@@ -10,6 +10,12 @@
 -- 3. A eliminação, 30 dias depois da confirmação do recebimento, SEM DDL: o papel dono apaga as linhas da rede por uma
 --    política de DELETE própria e os gatilhos de "só inclusão" aceitam a exclusão só da rede lacrada em eliminação
 --    (`app.purge_tenant_id`). Nada de LOCK TABLE, DISABLE TRIGGER, NO FORCE RLS nem índice temporário.
+--
+-- Os índices das chaves estrangeiras que a eliminação usa ficam em migrações próprias, uma por arquivo, com
+-- CREATE INDEX CONCURRENTLY (sem travar as gravações). Esta migração é só de metadados: ela pega, por instantes, a trava
+-- de cada tabela de rede (as políticas e os gatilhos). Roda pelo deploy-gate, que espera as operações longas da
+-- plataforma; as outras transações longas (o pg_dump, uma importação) ficam a cargo do horário e da conferência do
+-- pg_stat_activity antes do deploy (infra/production/README.md). Se esbarrar numa trava, falha inteira em 15 s.
 -- =====================================================================================================================
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -17,26 +23,44 @@
 -- ---------------------------------------------------------------------------------------------------------------------
 ALTER TABLE "tenants"
   ADD COLUMN "closing_started_at" TIMESTAMPTZ(6),
+  ADD COLUMN "pre_closing_suspended_at" TIMESTAMPTZ(6),
+  ADD COLUMN "pre_closing_suspend_reason" TEXT,
+  ADD COLUMN "sealing_started_at" TIMESTAMPTZ(6),
   ADD COLUMN "closed_at" TIMESTAMPTZ(6),
   ADD COLUMN "closing_export_id" UUID,
+  ADD COLUMN "purge_eligible_at" TIMESTAMPTZ(6),
   ADD COLUMN "purge_started_at" TIMESTAMPTZ(6),
   ADD COLUMN "purged_at" TIMESTAMPTZ(6);
 
--- Encerrando (sem lacre): a rede continua ativa, só para o administrador baixar e confirmar a exportação final.
+-- Encerrando (sem lacre): a rede continua ativa, só para o administrador baixar e confirmar a exportação final. A rede
+-- que estava suspensa guarda a suspensão, para voltar a ela se o encerramento for cancelado. Lacrando: a comparação do
+-- lacre em curso (nada entra, nem o login).
 ALTER TABLE "tenants" ADD CONSTRAINT "tenants_closing_check" CHECK (
-  "closing_started_at" IS NULL OR "closed_at" IS NOT NULL OR "status" = 'active');
--- Lacrada: suspensa, com a exportação conferida. A reativação desfaz o lacre (as três colunas voltam a nulo).
+  ("closing_started_at" IS NULL OR "closed_at" IS NOT NULL OR "status" = 'active')
+  AND ("sealing_started_at" IS NULL OR ("closing_started_at" IS NOT NULL AND "closed_at" IS NULL))
+  AND (("pre_closing_suspended_at" IS NULL) = ("pre_closing_suspend_reason" IS NULL))
+  AND ("pre_closing_suspended_at" IS NULL OR "closing_started_at" IS NOT NULL));
+-- Lacrada: suspensa, com a exportação conferida e a data a partir da qual pode ser eliminada. A reativação desfaz o
+-- lacre (as colunas voltam a nulo).
 ALTER TABLE "tenants" ADD CONSTRAINT "tenants_closed_check" CHECK (
   ("closed_at" IS NULL) = ("closing_export_id" IS NULL)
+  AND ("closed_at" IS NULL) = ("purge_eligible_at" IS NULL)
   AND ("closed_at" IS NULL OR ("closing_started_at" IS NOT NULL AND "status" = 'inactive')));
--- Em eliminação e eliminada: só com o lacre, e para sempre (a reativação, que tira o lacre, é recusada pelo banco).
+-- Em eliminação e eliminada: só com o lacre, só depois do prazo, e para sempre (a reativação, que tira o lacre, é
+-- recusada pelo banco).
 ALTER TABLE "tenants" ADD CONSTRAINT "tenants_purge_check" CHECK (
-  ("purge_started_at" IS NULL OR "closed_at" IS NOT NULL)
+  ("purge_started_at" IS NULL OR ("closed_at" IS NOT NULL AND "purge_started_at" >= "purge_eligible_at"))
   AND ("purged_at" IS NULL OR "purge_started_at" IS NOT NULL));
 
 COMMENT ON COLUMN "tenants"."closing_started_at" IS
   'ADR-0034: começo do encerramento. Daí em diante a rede não recebe dado novo (rotinas, webhook e telas param; só o '
   'login para baixar e confirmar a exportação final). A reativação cancela.';
+COMMENT ON COLUMN "tenants"."sealing_started_at" IS
+  'ADR-0034: o lacre em curso (a comparação da exportação final). Nada entra na rede, nem o login.';
+COMMENT ON COLUMN "tenants"."pre_closing_suspended_at" IS
+  'ADR-0034: a suspensão de antes do encerramento; o cancelamento do encerramento volta a ela.';
+COMMENT ON COLUMN "tenants"."purge_eligible_at" IS
+  'ADR-0034: a partir de quando a eliminação pode começar (30 dias depois da confirmação da exportação final).';
 COMMENT ON COLUMN "tenants"."closed_at" IS
   'ADR-0034: o lacre. A exportação final, tirada durante o encerramento, bate com o banco; a rede fica suspensa.';
 COMMENT ON COLUMN "tenants"."closing_export_id" IS
@@ -51,7 +75,8 @@ ALTER TABLE "platform_events" DROP CONSTRAINT "platform_events_action_check";
 ALTER TABLE "platform_events" ADD CONSTRAINT "platform_events_action_check" CHECK ("action" IN (
   'tenant.created', 'tenant.suspended', 'tenant.reactivated', 'tenant.exported', 'tenants.listed',
   'tenant.domain_added', 'tenant.domain_removed', 'tenant.limits_updated',
-  'tenant.closing_started', 'tenant.closed', 'tenant.purge_checked', 'tenant.purge_started', 'tenant.purged'));
+  'tenant.closing_started', 'tenant.closed', 'tenant.purge_checked', 'tenant.purge_started', 'tenant.purged',
+  'tenant.addendum_generated', 'tenant.addendum_delivered'));
 
 -- As rotinas e as filas percorrem só as redes que operam: a encerrando fica de fora desde o começo do encerramento.
 CREATE OR REPLACE FUNCTION "job_tenant_ids"()
@@ -60,6 +85,27 @@ CREATE OR REPLACE FUNCTION "job_tenant_ids"()
   SET search_path = pg_catalog, public, pg_temp
 AS $$
   SELECT t.id FROM public.tenants t WHERE t.status = 'active' AND t.closing_started_at IS NULL ORDER BY t.id
+$$;
+
+-- O login não acha as contas da rede lacrando, lacrada, em eliminação ou eliminada: nada grava nelas (nem a senha
+-- conferida de uma conta com o mesmo e-mail em outra rede) e elas não são oferecidas na escolha da rede.
+CREATE OR REPLACE FUNCTION "auth_find_users_by_email"(p_email text)
+  RETURNS TABLE (
+    id uuid,
+    tenant_id uuid,
+    password_hash text,
+    status text
+  )
+  LANGUAGE sql STABLE SECURITY DEFINER
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+  SELECT u.id, u.tenant_id, u.password_hash, u.status
+  FROM public.users AS u
+  JOIN public.tenants AS t ON t.id = u.tenant_id
+  WHERE u.email = p_email::public.citext
+    AND t.sealing_started_at IS NULL AND t.closed_at IS NULL AND t.purge_started_at IS NULL AND t.purged_at IS NULL
+  ORDER BY u.last_login_at DESC NULLS LAST, u.created_at DESC, u.id
+  LIMIT 5
 $$;
 
 -- ---------------------------------------------------------------------------------------------------------------------
@@ -92,6 +138,11 @@ CREATE TABLE "held_message_events" (
   "reply" TEXT,
   "provider_message_id" TEXT,
   "received_at" TIMESTAMPTZ(6) NOT NULL DEFAULT now(),
+  -- A aplicação na reativação que falhou (o evento fica e é tentado de novo na rodada seguinte).
+  "attempts" SMALLINT NOT NULL DEFAULT 0,
+  "last_error_code" TEXT,
+  -- A oposição guardada depois da exportação final vai num adendo entregue à rede antes da eliminação.
+  "addendum_id" UUID,
   CONSTRAINT "held_message_events_pkey" PRIMARY KEY ("id"),
   CONSTRAINT "held_message_events_tenant_id_id_key" UNIQUE ("tenant_id", "id"),
   CONSTRAINT "held_message_events_kind_check" CHECK ("kind" IN ('delivered', 'read', 'failed', 'reply')),
@@ -102,6 +153,8 @@ CREATE TABLE "held_message_events" (
     AND ("kind" = 'reply') = ("provider_message_id" IS NOT NULL)
     AND ("reply" IS NULL OR "reply" IN ('confirm', 'reschedule', 'opt_out', 'other'))
     AND ("provider_message_id" IS NULL OR char_length("provider_message_id") BETWEEN 1 AND 200)),
+  CONSTRAINT "held_message_events_attempts_check" CHECK (
+    "attempts" >= 0 AND ("last_error_code" IS NULL OR "last_error_code" ~ '^[a-z0-9_.-]{1,40}$')),
   CONSTRAINT "held_message_events_message_fkey" FOREIGN KEY ("tenant_id", "message_id")
     REFERENCES "outbound_messages" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
 );
@@ -120,6 +173,7 @@ CREATE POLICY tenant_isolation ON "held_message_events"
   WITH CHECK (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 REVOKE ALL ON "held_message_events" FROM sl_app, sl_readonly;
 GRANT SELECT, INSERT, DELETE ON "held_message_events" TO sl_app;
+GRANT UPDATE ("attempts", "last_error_code") ON "held_message_events" TO sl_app;
 COMMENT ON TABLE "held_message_events" IS
   'ADR-0034: o que o webhook do WhatsApp trouxe para a rede em encerramento ou encerrada, aplicado na reativação.';
 
@@ -146,7 +200,8 @@ BEGIN
   v_id := v_raw::uuid;
   IF EXISTS (SELECT 1 FROM public.tenants t
              WHERE t.id = v_id AND t.status = 'inactive' AND t.closed_at IS NOT NULL
-               AND t.purge_started_at IS NOT NULL AND t.purged_at IS NULL) THEN
+               AND t.purge_eligible_at IS NOT NULL AND t.purge_started_at >= t.purge_eligible_at
+               AND t.purged_at IS NULL) THEN
     RETURN v_id;
   END IF;
   RETURN NULL;
@@ -188,7 +243,8 @@ $$;
 
 -- Os gatilhos que barram DELETE nas tabelas de rede ganham a exceção da eliminação, sem mudar mais nada: cada um
 -- continua com os outros eventos (INSERT, UPDATE) como estava, e o DELETE passa para um gatilho próprio
--- (`<nome>_on_delete`, a mesma função) que só deixa de disparar na linha da rede em eliminação.
+-- (`<nome>_on_delete`, a mesma função) que só deixa de disparar na linha da rede em eliminação (a linha sem rede, de uma
+-- tabela futura, continua barrada).
 DO $$
 DECLARE
   r record;
@@ -220,7 +276,7 @@ BEGIN
     END IF;
     EXECUTE format(
       'CREATE TRIGGER %I BEFORE DELETE ON %I FOR EACH ROW '
-      'WHEN (OLD.tenant_id IS DISTINCT FROM tenant_purge_target()) EXECUTE FUNCTION %I()',
+      'WHEN ((OLD.tenant_id = tenant_purge_target()) IS NOT TRUE) EXECUTE FUNCTION %I()',
       r.tgname || '_on_delete', r.tbl, r.proname);
     n := n + 1;
   END LOOP;
@@ -229,110 +285,3 @@ BEGIN
   END IF;
 END
 $$;
-
--- Os dois ciclos de chaves estrangeiras entre tabelas de rede (a entrada e o pedido de estoque; o título, o pagamento,
--- a devolução e o pedido de venda) saem num só comando, e a conferência das chaves de dentro do ciclo procura pela
--- coluna: sem índice, ela leria a tabela inteira para cada linha apagada. Índices parciais (só as linhas com a ligação).
-CREATE INDEX "finance_titles_refund_purge_idx" ON "finance_titles" ("tenant_id", "refund_id")
-  WHERE "refund_id" IS NOT NULL;
-CREATE INDEX "sale_payments_not_received_title_purge_idx" ON "sale_payments" ("tenant_id", "not_received_title_id")
-  WHERE "not_received_title_id" IS NOT NULL;
-CREATE INDEX "sale_payments_correction_request_purge_idx" ON "sale_payments" ("tenant_id", "correction_request_id")
-  WHERE "correction_request_id" IS NOT NULL;
-CREATE INDEX "sale_refunds_payable_title_purge_idx" ON "sale_refunds" ("tenant_id", "payable_title_id")
-  WHERE "payable_title_id" IS NOT NULL;
-CREATE INDEX "sale_refunds_payment_purge_idx" ON "sale_refunds" ("tenant_id", "payment_id")
-  WHERE "payment_id" IS NOT NULL;
-CREATE INDEX "sale_refunds_request_purge_idx" ON "sale_refunds" ("tenant_id", "request_id")
-  WHERE "request_id" IS NOT NULL;
-CREATE INDEX "sale_requests_payment_purge_idx" ON "sale_requests" ("tenant_id", "payment_id")
-  WHERE "payment_id" IS NOT NULL;
-CREATE INDEX "stock_receipts_reversal_request_purge_idx" ON "stock_receipts" ("tenant_id", "reversal_request_id")
-  WHERE "reversal_request_id" IS NOT NULL;
-CREATE INDEX "stock_requests_receipt_purge_idx" ON "stock_requests" ("tenant_id", "receipt_id")
-  WHERE "receipt_id" IS NOT NULL;
-
--- A conferência da chave estrangeira, ao apagar uma linha de cima, procura na tabela de baixo quem aponta para ela.
--- Sem índice na coluna, ela lê a tabela de baixo (de todas as redes) para cada linha apagada: numa rede com dezenas de
--- milhares de pessoas, horas. As tabelas de cima que crescem com o uso (pessoas, vendas, títulos, lotes, entradas...)
--- ganham o índice em cada chave que aponta para elas; as de catálogo e configuração (`SMALL_PARENT_TABLES` em
--- tenant-purge.ts: usuários, unidades, vacinas...) têm poucas linhas por rede e ficam sem. O teste da lista da
--- eliminação falha se aparecer chave nova sem índice para uma tabela grande. Parciais quando a coluna aceita nulo.
-CREATE INDEX "appointment_contacts_contacted_person_id_purge_idx" ON "appointment_contacts" ("tenant_id", "contacted_person_id");
-CREATE INDEX "appointment_contacts_patient_id_purge_idx" ON "appointment_contacts" ("tenant_id", "patient_id");
-CREATE INDEX "appointment_items_application_id_purge_idx" ON "appointment_items" ("tenant_id", "application_id")
-  WHERE "application_id" IS NOT NULL;
-CREATE INDEX "appointment_items_entitlement_id_purge_idx" ON "appointment_items" ("tenant_id", "entitlement_id")
-  WHERE "entitlement_id" IS NOT NULL;
-CREATE INDEX "appointment_reservations_item_id_purge_idx" ON "appointment_reservations" ("tenant_id", "item_id");
-CREATE INDEX "appointment_reservations_lot_id_purge_idx" ON "appointment_reservations" ("tenant_id", "lot_id");
-CREATE INDEX "cash_reversal_requests_expense_id_purge_idx" ON "cash_reversal_requests" ("tenant_id", "expense_id")
-  WHERE "expense_id" IS NOT NULL;
-CREATE INDEX "cash_reversal_requests_income_id_purge_idx" ON "cash_reversal_requests" ("tenant_id", "income_id")
-  WHERE "income_id" IS NOT NULL;
-CREATE INDEX "cash_reversal_requests_transfer_id_purge_idx" ON "cash_reversal_requests" ("tenant_id", "transfer_id")
-  WHERE "transfer_id" IS NOT NULL;
-CREATE INDEX "consent_events_given_by_guardian_id_purge_idx" ON "consent_events" ("tenant_id", "given_by_guardian_id")
-  WHERE "given_by_guardian_id" IS NOT NULL;
-CREATE INDEX "crm_contacts_consent_event_id_purge_idx" ON "crm_contacts" ("tenant_id", "consent_event_id")
-  WHERE "consent_event_id" IS NOT NULL;
-CREATE INDEX "crm_contacts_contacted_person_id_purge_idx" ON "crm_contacts" ("tenant_id", "contacted_person_id");
-CREATE INDEX "dose_entitlements_sale_id_purge_idx" ON "dose_entitlements" ("tenant_id", "sale_id");
-CREATE INDEX "finance_movements_expense_id_purge_idx" ON "finance_movements" ("tenant_id", "expense_id")
-  WHERE "expense_id" IS NOT NULL;
-CREATE INDEX "finance_movements_income_id_purge_idx" ON "finance_movements" ("tenant_id", "income_id")
-  WHERE "income_id" IS NOT NULL;
-CREATE INDEX "finance_movements_payment_id_purge_idx" ON "finance_movements" ("tenant_id", "payment_id")
-  WHERE "payment_id" IS NOT NULL;
-CREATE INDEX "finance_movements_refund_id_purge_idx" ON "finance_movements" ("tenant_id", "refund_id")
-  WHERE "refund_id" IS NOT NULL;
-CREATE INDEX "finance_movements_settlement_id_purge_idx" ON "finance_movements" ("tenant_id", "settlement_id")
-  WHERE "settlement_id" IS NOT NULL;
-CREATE INDEX "finance_movements_transfer_id_purge_idx" ON "finance_movements" ("tenant_id", "transfer_id")
-  WHERE "transfer_id" IS NOT NULL;
-CREATE INDEX "finance_titles_person_id_purge_idx" ON "finance_titles" ("tenant_id", "person_id")
-  WHERE "person_id" IS NOT NULL;
-CREATE INDEX "finance_titles_stock_receipt_id_purge_idx" ON "finance_titles" ("tenant_id", "stock_receipt_id")
-  WHERE "stock_receipt_id" IS NOT NULL;
-CREATE INDEX "fiscal_documents_sale_id_purge_idx" ON "fiscal_documents" ("tenant_id", "sale_id");
-CREATE INDEX "fiscal_documents_taker_person_id_purge_idx" ON "fiscal_documents" ("tenant_id", "taker_person_id")
-  WHERE "taker_person_id" IS NOT NULL;
-CREATE INDEX "intercompany_closing_pairs_payable_title_id_purge_idx" ON "intercompany_closing_pairs" ("tenant_id", "payable_title_id")
-  WHERE "payable_title_id" IS NOT NULL;
-CREATE INDEX "intercompany_closing_pairs_receivable_title_id_purge_idx" ON "intercompany_closing_pairs" ("tenant_id", "receivable_title_id")
-  WHERE "receivable_title_id" IS NOT NULL;
-CREATE INDEX "intercompany_entries_lot_id_purge_idx" ON "intercompany_entries" ("tenant_id", "lot_id");
-CREATE INDEX "outbound_messages_patient_id_purge_idx" ON "outbound_messages" ("tenant_id", "patient_id");
-CREATE INDEX "outbound_messages_recipient_person_id_purge_idx" ON "outbound_messages" ("tenant_id", "recipient_person_id");
-CREATE INDEX "patient_recent_views_patient_id_purge_idx" ON "patient_recent_views" ("tenant_id", "patient_id");
-CREATE INDEX "sale_items_beneficiary_person_id_purge_idx" ON "sale_items" ("tenant_id", "beneficiary_person_id")
-  WHERE "beneficiary_person_id" IS NOT NULL;
-CREATE INDEX "sale_refunds_session_id_purge_idx" ON "sale_refunds" ("tenant_id", "session_id")
-  WHERE "session_id" IS NOT NULL;
-CREATE INDEX "sale_requests_sale_id_purge_idx" ON "sale_requests" ("tenant_id", "sale_id");
-CREATE INDEX "sale_requests_swap_entitlement_id_purge_idx" ON "sale_requests" ("tenant_id", "swap_entitlement_id")
-  WHERE "swap_entitlement_id" IS NOT NULL;
-CREATE INDEX "service_message_opt_outs_message_id_purge_idx" ON "service_message_opt_outs" ("tenant_id", "message_id")
-  WHERE "message_id" IS NOT NULL;
-CREATE INDEX "service_message_opt_outs_person_id_purge_idx" ON "service_message_opt_outs" ("tenant_id", "person_id");
-CREATE INDEX "stock_blocks_lot_id_purge_idx" ON "stock_blocks" ("tenant_id", "lot_id");
-CREATE INDEX "stock_blocks_receipt_id_purge_idx" ON "stock_blocks" ("tenant_id", "receipt_id")
-  WHERE "receipt_id" IS NOT NULL;
-CREATE INDEX "stock_blocks_request_id_purge_idx" ON "stock_blocks" ("tenant_id", "request_id")
-  WHERE "request_id" IS NOT NULL;
-CREATE INDEX "stock_inventory_counts_lot_id_purge_idx" ON "stock_inventory_counts" ("tenant_id", "lot_id");
-CREATE INDEX "stock_movements_block_id_purge_idx" ON "stock_movements" ("tenant_id", "block_id")
-  WHERE "block_id" IS NOT NULL;
-CREATE INDEX "stock_movements_lot_id_purge_idx" ON "stock_movements" ("tenant_id", "lot_id");
-CREATE INDEX "stock_movements_receipt_item_lot_id_purge_idx" ON "stock_movements" ("tenant_id", "receipt_item_lot_id")
-  WHERE "receipt_item_lot_id" IS NOT NULL;
-CREATE INDEX "stock_movements_request_id_purge_idx" ON "stock_movements" ("tenant_id", "request_id")
-  WHERE "request_id" IS NOT NULL;
-CREATE INDEX "stock_receipt_item_lots_lot_id_purge_idx" ON "stock_receipt_item_lots" ("tenant_id", "lot_id");
-CREATE INDEX "stock_receipt_refusals_receipt_id_purge_idx" ON "stock_receipt_refusals" ("tenant_id", "receipt_id");
-CREATE INDEX "stock_requests_lot_id_purge_idx" ON "stock_requests" ("tenant_id", "lot_id")
-  WHERE "lot_id" IS NOT NULL;
-CREATE INDEX "vaccine_applications_entitlement_id_purge_idx" ON "vaccine_applications" ("tenant_id", "entitlement_id");
-CREATE INDEX "vaccine_applications_guardian_person_id_purge_idx" ON "vaccine_applications" ("tenant_id", "guardian_person_id")
-  WHERE "guardian_person_id" IS NOT NULL;
-CREATE INDEX "vaccine_applications_lot_id_purge_idx" ON "vaccine_applications" ("tenant_id", "lot_id");

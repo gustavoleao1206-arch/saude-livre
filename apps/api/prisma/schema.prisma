@@ -29,6 +29,10 @@ datasource db {
   provider = "postgresql"
 }
 
+// ADR-0034: os índices das chaves estrangeiras que a eliminação da rede usa (`*_purge_idx`, quase todos parciais) e
+// os índices únicos parciais das respostas do WhatsApp ficam só nas migrações (o Prisma não descreve índice parcial).
+// Um `prisma migrate dev` que proponha apagá-los está errado: a migração gerada deve ser descartada.
+
 // ---------------------------------------------------------------- Organização
 
 /// Rede (cliente do sistema). Configurações de segurança por tenant (M01, seção 2.4.7).
@@ -57,9 +61,16 @@ model Tenant {
   /// (ADR-0034) Começo do encerramento: a rede para de receber dado novo (rotinas, webhook e telas param; só o login
   /// para baixar e confirmar a exportação final). A reativação cancela.
   closingStartedAt              DateTime? @map("closing_started_at") @db.Timestamptz(6)
+  /// (ADR-0034) A suspensão de antes do encerramento: o cancelamento do encerramento volta a ela.
+  preClosingSuspendedAt         DateTime? @map("pre_closing_suspended_at") @db.Timestamptz(6)
+  preClosingSuspendReason       String?   @map("pre_closing_suspend_reason")
+  /// (ADR-0034) O lacre em curso (a comparação da exportação final): nada entra na rede, nem o login.
+  sealingStartedAt              DateTime? @map("sealing_started_at") @db.Timestamptz(6)
   /// (ADR-0034) O lacre: a exportação final, tirada durante o encerramento, bate com o banco. A rede fica suspensa.
   closedAt                      DateTime? @map("closed_at") @db.Timestamptz(6)
   closingExportId               String?   @map("closing_export_id") @db.Uuid
+  /// (ADR-0034) A partir de quando a eliminação pode começar (30 dias depois da confirmação da exportação final).
+  purgeEligibleAt               DateTime? @map("purge_eligible_at") @db.Timestamptz(6)
   /// (ADR-0034) Eliminação começada (sem volta) e terminada; a linha fica só como registro.
   purgeStartedAt                DateTime? @map("purge_started_at") @db.Timestamptz(6)
   purgedAt                      DateTime? @map("purged_at") @db.Timestamptz(6)
@@ -2836,6 +2847,11 @@ model HeldMessageEvent {
   reply             String?
   providerMessageId String?  @map("provider_message_id")
   receivedAt        DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
+  /// A aplicação na reativação que falhou: o evento fica e é tentado de novo.
+  attempts          Int      @default(0) @db.SmallInt
+  lastErrorCode     String?  @map("last_error_code")
+  /// (B1 da quarta revisão) O adendo de oposições em que o evento foi entregue à rede antes da eliminação.
+  addendumId        String?  @map("addendum_id") @db.Uuid
 
   message OutboundMessage @relation(fields: [tenantId, messageId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
