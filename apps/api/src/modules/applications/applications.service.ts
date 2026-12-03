@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import type {
   ApplicationCreateRequestSchema,
   ApplicationDose,
+  ApplicationGuardianOption,
   ApplicationLotOption,
   ApplicationLotPatientList,
   OfficialRecordEnvironment,
@@ -28,7 +29,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
-import { isoDateOf, todayIn } from '../patients/patient-rules.js';
+import { displayNameOf, isoDateOf, todayIn } from '../patients/patient-rules.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import {
   closeItemByApplication,
@@ -198,12 +199,15 @@ export class ApplicationsService {
         orderBy: { appliedAt: 'asc' },
         select: { dose: true, appliedAt: true },
       });
+      const isMinor = this.isMinor(patient.birthDate, unit.timezone);
       return {
         entitlementId: entitlement.id,
         patient: {
           personId,
           name: patient.socialName ?? patient.fullName,
-          isMinor: this.isMinor(patient.birthDate, unit.timezone),
+          isMinor,
+          // (0.37.0) Quem aplica escolhe o responsável presente sem ler a ficha do paciente (`patients.read`).
+          guardians: isMinor ? await this.activeGuardians(tx, personId) : [],
         },
         vaccine: { id: vaccine.id, name: vaccine.name, route: vaccine.route as VaccineRoute },
         lots: await this.lots(
@@ -250,16 +254,16 @@ export class ApplicationsService {
         alerts.push('screening_risk');
       }
 
-      // Menor de idade: o responsável presente, com vínculo ativo.
+      // Menor de idade: o responsável presente, um dos responsáveis ativos (os mesmos das opções). (0.37.0) Informado
+      // para o adulto, também precisa ser um deles: nada de gravar outra pessoa como responsável.
       const patient = await tx.patient.findUniqueOrThrow({ where: { id: personId }, select: { birthDate: true } });
-      if (this.isMinor(patient.birthDate, unit.timezone)) {
-        const link = input.guardianId
-          ? await tx.patientGuardian.findFirst({
-              where: { patientId: personId, guardianId: input.guardianId, endedAt: null },
-              select: { id: true },
-            })
-          : null;
-        if (!link) throw new ProblemException('application.guardian_required');
+      const minor = this.isMinor(patient.birthDate, unit.timezone);
+      if (minor || input.guardianId) {
+        const guardians = input.guardianId ? await this.activeGuardians(tx, personId) : [];
+        if (!guardians.some((g) => g.id === input.guardianId)) {
+          if (minor) throw new ProblemException('application.guardian_required');
+          throw field('guardianId', 'Escolha um responsável com vínculo ativo com a pessoa');
+        }
       }
 
       // Lote: disponível na unidade, desta vacina; o reservado pelo agendamento vem primeiro (ADR-0018); fora do
@@ -747,6 +751,19 @@ export class ApplicationsService {
         reserved,
       };
     });
+  }
+
+  /**
+   * (0.37.0) Os responsáveis que podem acompanhar a pessoa na aplicação: o vínculo ativo e a pessoa responsável ativa,
+   * na ordem do cadastro. Só o id e o nome de exibição (LGPD: quem aplica não lê a ficha).
+   */
+  private async activeGuardians(tx: TenantTransactionClient, personId: string): Promise<ApplicationGuardianOption[]> {
+    const links = await tx.patientGuardian.findMany({
+      where: { patientId: personId, endedAt: null, guardian: { status: 'active' } },
+      select: { guardian: { select: { id: true, fullName: true, socialName: true } } },
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    });
+    return links.map((l) => ({ id: l.guardian.id, displayName: displayNameOf(l.guardian) }));
   }
 
   private isMinor(birthDate: Date | null, timezone: string): boolean {

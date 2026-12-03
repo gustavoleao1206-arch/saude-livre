@@ -1103,13 +1103,19 @@ export class SalesService {
     const after = query.cursor ? this.cursors.decodeName('dose_entitlements', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
       const aliases = query.personId ? await personAliases(tx, query.personId) : null;
+      // (0.37.0) Só a dose pedida, se ela vale nesta unidade (a fila abre a dose do link da agenda sem a pessoa).
+      if (query.entitlementId && !(await this.entitlementUsableAt(tx, query.entitlementId, query.unitId))) {
+        return { items: [], nextCursor: null };
+      }
       // Com a pessoa: também as doses vendidas em outra unidade que valem nesta (M09 Q1 e M10-2; mesmo saldo).
       const elsewhere = aliases && !query.saleId ? await dosesUsableAt(tx, query.unitId, aliases) : [];
       const rows = await tx.doseEntitlement.findMany({
         where: {
-          ...(elsewhere.length
-            ? { OR: [{ soldUnitId: query.unitId }, { id: { in: elsewhere } }] }
-            : { soldUnitId: query.unitId }),
+          ...(query.entitlementId
+            ? { id: query.entitlementId }
+            : elsewhere.length
+              ? { OR: [{ soldUnitId: query.unitId }, { id: { in: elsewhere } }] }
+              : { soldUnitId: query.unitId }),
           ...(query.saleId ? { saleId: query.saleId } : {}),
           ...(aliases ? { beneficiaryPersonId: { in: aliases } } : {}),
           ...(query.status ? { status: query.status } : {}),
@@ -1124,6 +1130,21 @@ export class SalesService {
       );
       return { items: await this.toEntitlements(tx, page.items), nextCursor: page.nextCursor };
     });
+  }
+
+  /**
+   * (0.37.0) A dose vale na unidade: vendida nela ou, vendida em outra, entre as que valem nesta para a pessoa da dose
+   * (`dosesUsableAt`, M09 Q1 e M10-2). Dose inexistente (ou de outra rede, pela RLS): não vale.
+   */
+  private async entitlementUsableAt(tx: TenantTransactionClient, id: string, unitId: string): Promise<boolean> {
+    const dose = await tx.doseEntitlement.findUnique({
+      where: { id },
+      select: { soldUnitId: true, beneficiaryPersonId: true },
+    });
+    if (!dose) return false;
+    if (dose.soldUnitId === unitId) return true;
+    if (!dose.beneficiaryPersonId) return false;
+    return (await dosesUsableAt(tx, unitId, [dose.beneficiaryPersonId])).includes(id);
   }
 
   private async toEntitlements(

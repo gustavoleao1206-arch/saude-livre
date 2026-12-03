@@ -11,6 +11,8 @@
 //
 // Respostas de GET /me:
 // - 401 `auth.unauthenticated` / `auth.session_expired` → /login;
+// - 403 `auth.tenant_suspended` (a rede suspensa encerrou a sessão, contratos 0.37.0) → /login com o aviso
+//   da rede suspensa;
 // - 403 com o código do passo pendente do login → a tela do passo;
 // - 403 `access.forbidden` (sessão válida, sem nenhuma unidade ativa acessível) → /sem-acesso,
 //   tela com "Sair" (não depende do error boundary, que em produção perde a mensagem);
