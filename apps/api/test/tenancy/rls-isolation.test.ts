@@ -12,48 +12,12 @@ import {
   type TenantTable,
 } from '../support/db.js';
 import { fakeInvoiceKey, postStock } from '../support/stock.js';
-import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture as BaseFixture } from '../support/fixtures.js';
-import { addApplicationRows, type ApplicationFixture } from '../support/applications.js';
-import { addTransferRows, type TransferFixture } from '../support/transfers.js';
-import { addNotificationRows, type NotificationFixture } from '../support/notifications.js';
-import { addTenantExportRows, type TenantExportFixture } from '../support/tenant-exports.js';
-import { addBrandRows, type BrandFixture } from '../support/brand.js';
-import { addPasswordResetRows, type PasswordResetFixture } from '../support/password-resets.js';
-import {
-  addIntercompanyRows,
-  entryInsert,
-  type IntercompanyFixture,
-  newIntercompanyClosing,
-  newIntercompanyEntry,
-} from '../support/intercompany.js';
+import { FAKE_PASSWORD_HASH } from '../support/fixtures.js';
+import { createFullTenantFixture, type FullTenantFixture as TenantFixture } from '../support/full-tenant.js';
+import { entryInsert, newIntercompanyClosing, newIntercompanyEntry } from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
 
-/**
- * A rede de teste com as linhas do M08 (ADR-0013), do M10a (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027 e 0029) e
- * da redefinição de senha (ADR-0035).
- */
-type TenantFixture = BaseFixture &
-  ApplicationFixture &
-  TransferFixture &
-  NotificationFixture &
-  IntercompanyFixture &
-  TenantExportFixture &
-  BrandFixture &
-  PasswordResetFixture;
-const withApplications = async (client: PrismaClient, owner: PrismaClient, label: string): Promise<TenantFixture> => {
-  const base = await createTenantFixture(client, label);
-  const transfers = await addTransferRows(client, base);
-  return {
-    ...base,
-    ...(await addApplicationRows(client, base)),
-    ...transfers,
-    ...(await addNotificationRows(client, base)),
-    ...(await addIntercompanyRows(client, { ...base, ...transfers })),
-    ...(await addTenantExportRows(client, owner, base)),
-    ...(await addBrandRows(client, owner, base)),
-    ...(await addPasswordResetRows(client, base)),
-  };
-};
+const withApplications = createFullTenantFixture;
 
 /**
  * Suíte de isolamento entre tenants no BANCO (ADR-0004), conectada como sl_app.
@@ -244,6 +208,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'outbound_messages',
       'outbound_message_events',
       'service_message_opt_outs',
+      // ADR-0034: o que o webhook guarda para a rede em encerramento: só inclusão e exclusão (aplicado, sai).
+      'held_message_events',
       // MIG-01 (ADR-0023): o código de origem é só de inclusão.
       'patient_legacy_refs',
       'calendar_feeds',
@@ -280,7 +246,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
           t !== 'company_contract_prices' &&
           // M07a: os horários e as exceções da grade se apagam (a grade é trocada inteira; a exceção é removida).
           t !== 'unit_opening_hours' &&
-          t !== 'unit_schedule_exceptions',
+          t !== 'unit_schedule_exceptions' &&
+          // ADR-0034: o guardado sai quando é aplicado.
+          t !== 'held_message_events',
       ),
       // M13 (ADR-0015): a configuração fiscal não se apaga (desliga-se).
       'fiscal_settings',
@@ -463,6 +431,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         appointment_contacts: 1,
         outbound_messages: 1,
         outbound_message_events: 2,
+        held_message_events: 1,
         service_message_opt_outs: 1,
         patient_legacy_refs: 1,
         calendar_feeds: 1,
@@ -1278,6 +1247,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       ],
       outbound_message_events: (t) => [
         `INSERT INTO outbound_message_events (tenant_id, message_id, kind) VALUES ($1::uuid, $2::uuid, 'delivered')`,
+        t.tenantId,
+        t.outboundMessageId,
+      ],
+      held_message_events: (t) => [
+        `INSERT INTO held_message_events (tenant_id, message_id, kind) VALUES ($1::uuid, $2::uuid, 'read')`,
         t.tenantId,
         t.outboundMessageId,
       ],

@@ -111,6 +111,8 @@ export const TENANT_TABLES = [
   'appointment_contacts',
   'outbound_messages',
   'outbound_message_events',
+  // ADR-0034: o que o webhook guarda para a rede em encerramento.
+  'held_message_events',
   'service_message_opt_outs',
   // MIG-01 (ADR-0023): o código do paciente no sistema de origem (só inclusão).
   'patient_legacy_refs',

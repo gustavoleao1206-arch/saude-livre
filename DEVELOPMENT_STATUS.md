@@ -369,6 +369,28 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     "Ambiente de demonstração" só fora de produção (`DATA_ENVIRONMENT`).
   - **M15e, limites por rede** (01/12, `863ef84`, ADR-0031): unidades e usuários ativos, gravados pela plataforma, com aviso a 80%;
     o `sl_app` só muda as colunas das configurações em `tenants`.
+  - **Encerramento e eliminação da rede: sexta versão, na branch `feature/claude-m15-eliminacao-da-rede`, sem junção nem publicação** (03/12, ADR-0034, decisão M15-6 A; a revisão final desta versão deu "pode ir para a produção", com as correções em `.ai/reports/ADR-0034-correcoes-7.md`; as da quinta revisão em `ADR-0034-correcoes-6.md`, e as das anteriores em `-5.md` e `-4.md`; a migração `20261202110000`, só de metadados, mais 63 de um comando só: os índices com `CREATE INDEX CONCURRENTLY` e duas conferências de que eles estão válidos). Os passos 2 e 3 do encerramento:
+    - `platform tenant-close --start`: a rede entra em encerramento e não recebe mais dado novo. As rotinas e as filas a
+      pulam, o WhatsApp que chega fica guardado (`held_message_events`), as telas recusam (menos o login, o perfil e a
+      exportação, só para quem tem `admin.data.export`), os comandos, os scripts e o seed recusam ou pulam;
+    - a exportação final, 5 minutos depois e sem envio externo em andamento, grava a impressão digital (versão 2);
+    - `platform tenant-close`: grava a marca de "lacrando" (as sessões caem, o login não acha mais a rede), compara a
+      impressão sem travar nada e, se bate, trava a linha só no fim, suspende e lacra. Se mudou, não grava nada, e
+      basta outra exportação final. `tenant-close --reopen` desfaz o lacre e volta ao encerramento;
+    - `platform tenant-addendum`: a oposição (SAIR) que chegou depois da exportação final vai à rede num ZIP cifrado,
+      e a plataforma registra a confirmação do recebimento;
+    - `platform tenant-purge`: 30 dias depois da confirmação, só com o lacre, sem ação nem linha nova depois dele, com
+      as oposições entregues e a impressão refeita só com as listas gravadas no dia (na conferência e no começo).
+      Elimina sem DDL (política do dono e gatilhos
+      com `app.purge_tenant_id`), em etapas e lotes na ordem das chaves estrangeiras, com VACUUM e retomada; as outras
+      redes continuam usando o sistema;
+    - o `deploy-gate` do `start.sh` não começa durante as operações longas da plataforma (sem espera, por padrão); o
+      README de produção explica o horário do deploy, o health check e o que fazer com uma migração que falhou.
+      **No deploy desta versão, o dono aumenta o início do health check no Coolify** (por exemplo, para 600 s).
+
+    Testes em `test/platform/` (`tenant-purge`, `tenant-closing`, `tenant-purge-ensaio`, `platform-lock` e
+    `tenant-export`), `test/isolation/same-email` e `test/auth/password-reset`. Falta a revisão independente desta
+    versão e o ensaio numa cópia restaurada da maior rede real.
   - **Rotinas e rede suspensa** (01/12, correção do ADR-0026, achada na revisão do ADR-0034; revisada por 23 revisores e céticos):
     - as filas fiscal, da RNDS e de mensagens, o job da agenda, as despesas fixas, as conferências do razão e a
       importação de planilhas conferem a rede na própria transação (`tenantStillActive`, `FOR SHARE`);
@@ -400,7 +422,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     - as permissões por unidade: os contratos 0.35.0 trazem `SessionUnit.permissions`, e o `GET /me` as preenche. A **T-0060** (Codex) fez o painel gerencial e o link do calendário oferecerem as unidades com a permissão, sem trocar a unidade ativa. As seções continuam só com a permissão na unidade ativa ou de rede. Parecer em `.ai/reports/T-0060-review.md`.
 - **Redefinição de senha por e-mail (ADR-0035, 02/12/2026, pedido do proprietário):** revê a decisão do M01 só para a senha esquecida. Contratos 0.36.0, tabela `password_reset_tokens` (RLS, só o HMAC do token), `POST /auth/password/forgot` e `/reset`, envio por `MAIL_PROVIDER` (`disabled` padrão, `simulated` fora de produção, `smtp` com TLS em produção, `nodemailer` 10.6.0) e as telas da **T-0061** (Codex), com o E2E de ponta a ponta pelo e-mail simulado. Parecer em `.ai/reports/T-0061-review.md`.
   - **Para valer em produção:** o dono define `MAIL_PROVIDER=smtp`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_USER`, `SMTP_PASSWORD` (segredo) e `MAIL_FROM` (`infra/production/README.md`); o remetente é decisão do proprietário. Até lá, o "Esqueci a senha" continua mandando procurar o administrador.
-  - **Pendências:** a tabela entra na eliminação da rede quando o ADR-0034 for juntado; o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
+  - **Pendências:** a tabela já está na lista da eliminação da rede na branch do ADR-0034 (apagada antes de `users`); o aviso baixo do `node-forge` (GHSA-w73w-hhm4-q25p, corrigido na 1.4.4) espera a idade mínima.
 - **Correções da aplicação e da suspensão (contratos 0.37.0, 02/12/2026):** três defeitos achados ao escrever os roteiros de homologação.
   - A dose vendida numa unidade e agendada em outra (M10-2) não abria pela agenda: `GET /dose-entitlements` aceita `entitlementId` (só aquela dose, se vale na unidade) e a fila da sala de vacina a abre com uma chamada, sem a pessoa na URL. O `POST /applications` já aceitava a dose de outra unidade autorizada (`doseUseAt`).
   - O Aplicador não aplicava em menor (a tela lia a ficha, e o papel não tem `patients.read`): `ApplicationOptions.patient.guardians` traz só o id e o nome dos responsáveis ativos; o registro confere o `guardianId` contra a mesma lista (vínculo e pessoa ativos; para o adulto, um responsável fora da lista é recusado).

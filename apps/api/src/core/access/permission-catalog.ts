@@ -94,6 +94,9 @@ export async function seedDefaultApprovalLimits(
  * - Com `sales.write` (Etapa 4a), semeia as alçadas de desconto (decisão 2) e as categorias
  *   financeiras do sistema.
  * - Grava `role.updated` na auditoria, com o sistema como autor (`changes.source`).
+ * - (ADR-0034) Pula a rede em encerramento, lacrada, em eliminação ou eliminada: nada grava dado novo nela (o lacre
+ *   recusaria, e a eliminação apagaria linhas que não estão no arquivo). A reativação concede o que foi introduzido
+ *   enquanto ela estava parada (`grantCodesIntroducedSince`). Uma migração com carga por rede segue a mesma regra.
  * Roda na transação do seed (papel de migração), tenant a tenant com `app.tenant_id`: as tabelas de
  * papéis têm RLS forçado sem política para o dono.
  */
@@ -102,6 +105,7 @@ const CATALOG_CODES: ReadonlySet<string> = new Set(PERMISSION_CATALOG.map((p) =>
 async function grantIntroducedCodes(
   tx: OwnerTransaction,
   codes: readonly string[],
+  only?: string,
 ): Promise<PermissionSeedResult['granted']> {
   if (codes.length === 0) return [];
   const introduced = new Set(codes);
@@ -112,7 +116,12 @@ async function grantIntroducedCodes(
     for (const code of rollout.codes) set.add(code);
     extrasByRole.set(rollout.role, set);
   }
-  const tenants = await tx.$queryRaw<{ id: string }[]>`SELECT id FROM tenants ORDER BY id`;
+  const tenants =
+    only === undefined
+      ? await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM tenants
+          WHERE closing_started_at IS NULL AND purge_started_at IS NULL AND purged_at IS NULL ORDER BY id`
+      : [{ id: only }];
   const granted: PermissionSeedResult['granted'] = [];
   for (const { id: tenantId } of tenants) {
     await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
@@ -167,6 +176,22 @@ async function grantIntroducedCodes(
   }
   await tx.$executeRaw`SELECT set_config('app.tenant_id', '', true)`;
   return granted;
+}
+
+/**
+ * (ADR-0034) Na reativação da rede que estava em encerramento ou lacrada: concede os códigos introduzidos pelo seed
+ * enquanto ela estava parada (o seed a pulou), com as mesmas regras. Roda na transação da reativação (papel dono).
+ */
+export async function grantCodesIntroducedSince(tx: OwnerTransaction, tenantId: string, since: Date): Promise<number> {
+  const codes = await tx.$queryRaw<{ code: string }[]>`
+    SELECT code FROM permissions WHERE introduced_at >= ${since} ORDER BY code`;
+  const granted = await grantIntroducedCodes(
+    tx,
+    codes.map((c) => c.code),
+    tenantId,
+  );
+  await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
+  return granted.reduce((sum, g) => sum + g.roles, 0);
 }
 
 /**

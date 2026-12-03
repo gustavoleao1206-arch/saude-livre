@@ -12,9 +12,17 @@ import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
+import { lockedTenantPhase, SEALING_DETAIL } from '../../core/tenancy/tenant-active.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
-import type { TenantExport as TenantExportRow } from '../../generated/prisma/client.js';
+import type { TenantExport as TenantExportModel } from '../../generated/prisma/client.js';
+
+/**
+ * A impressão digital (ADR-0034) é da plataforma: a API nunca a carrega, e o banco garante (o sl_app não tem SELECT na
+ * coluna). Toda leitura omite a coluna, e as gravações devolvem só o id.
+ */
+type TenantExportRow = Omit<TenantExportModel, 'fingerprint'>;
+const WITHOUT_FINGERPRINT = { fingerprint: true } as const;
 
 const OPEN: readonly TenantExportStatus[] = ['requested', 'ready'];
 
@@ -45,6 +53,7 @@ export class TenantExportsService {
   async list(auth: RequestAuth): Promise<TenantExportList> {
     return this.db.run(async (tx) => {
       const rows = await tx.tenantExport.findMany({
+        omit: WITHOUT_FINGERPRINT,
         where: { tenantId: auth.session.tenantId },
         orderBy: { requestedAt: 'desc' },
         take: 20,
@@ -60,6 +69,7 @@ export class TenantExportsService {
     return this.db.run(async (tx) => {
       // Serializa os pedidos da rede (o índice único parcial é a trava final).
       await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenantId}::uuid FOR NO KEY UPDATE`;
+      await this.requireWritable(tx, tenantId);
       const open = await tx.tenantExport.count({ where: { tenantId, status: { in: [...OPEN] } } });
       if (open > 0) throw new ProblemException('tenant_export.already_open');
       const [created] = await tx.$queryRaw<{ id: string }[]>`
@@ -89,6 +99,8 @@ export class TenantExportsService {
       await tx.tenantExport.update({
         where: { id },
         data: { status: 'canceled', canceledAt: this.clock.now(), canceledBy: auth.user.id },
+        // ADR-0034: o retorno é só o id (o sl_app não lê a impressão digital; o banco recusaria).
+        select: { id: true },
       });
       await this.audit.record(
         {
@@ -115,6 +127,8 @@ export class TenantExportsService {
       await tx.tenantExport.update({
         where: { id },
         data: { status: 'delivered', deliveredAt: this.clock.now(), deliveredBy: auth.user.id },
+        // ADR-0034: o retorno é só o id (o sl_app não lê a impressão digital; o banco recusaria).
+        select: { id: true },
       });
       await this.audit.record(
         {
@@ -143,6 +157,8 @@ export class TenantExportsService {
       await tx.tenantExport.update({
         where: { id },
         data: { downloads: download, lastDownloadAt: this.clock.now() },
+        // ADR-0034: o retorno é só o id (o sl_app não lê a impressão digital; o banco recusaria).
+        select: { id: true },
       });
       await this.audit.record(
         {
@@ -179,15 +195,26 @@ export class TenantExportsService {
     if (row.expiresAt.getTime() <= this.clock.now().getTime()) throw new ProblemException('tenant_export.not_open');
   }
 
+  /**
+   * (ADR-0034) A rede aceita a gravação: ativa ou em encerramento, com a linha dela travada (`FOR SHARE`) nesta
+   * transação. A marca do lacre espera esta transação terminar, ou esta já a enxerga e recusa.
+   */
+  private async requireWritable(tx: TenantTransactionClient, tenantId: string): Promise<void> {
+    const phase = await lockedTenantPhase(tx, tenantId);
+    if (phase !== 'active' && phase !== 'closing')
+      throw new ProblemException('access.forbidden', { detail: SEALING_DETAIL });
+  }
+
   private async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<TenantExportRow> {
+    await this.requireWritable(tx, auth.session.tenantId);
     const [locked] = await tx.$queryRaw<{ id: string }[]>`
       SELECT id FROM tenant_exports WHERE id = ${id}::uuid AND tenant_id = ${auth.session.tenantId}::uuid FOR UPDATE`;
     if (!locked) throw new ProblemException('resource.not_found');
-    return tx.tenantExport.findUniqueOrThrow({ where: { id } });
+    return tx.tenantExport.findUniqueOrThrow({ where: { id }, omit: WITHOUT_FINGERPRINT });
   }
 
   private async one(tx: TenantTransactionClient, id: string): Promise<TenantExport> {
-    const row = await tx.tenantExport.findUniqueOrThrow({ where: { id } });
+    const row = await tx.tenantExport.findUniqueOrThrow({ where: { id }, omit: WITHOUT_FINGERPRINT });
     const [item] = await this.present(tx, [row]);
     return item!;
   }

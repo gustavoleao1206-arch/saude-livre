@@ -12,11 +12,17 @@ import { buildBootstrapPlan } from '../../src/scripts/bootstrap/bootstrap-plan.j
 import { createTenant, listTenants, PlatformRefusedError } from '../../src/scripts/platform/platform-ops.js';
 import { ExportDecryptError } from '../../src/scripts/platform/tenant-export/build-export.js';
 import { ExportClassificationError, planColumns } from '../../src/scripts/platform/tenant-export/export-catalog.js';
+import { startClosing } from '../../src/scripts/platform/tenant-close.js';
+import {
+  compareFingerprint,
+  type ExportFingerprint,
+  FINGERPRINT_VERSION,
+} from '../../src/scripts/platform/tenant-export/fingerprint.js';
 import { exportTenant } from '../../src/scripts/platform/tenant-export/run-export.js';
 import { signInAdmin, signInWith } from '../support/admin.js';
 import { type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createTestApp, expectProblem, expectStatus, signIn, TestBrowser, type TestApp } from '../support/auth-app.js';
-import { createAppClient, createOwnerClient } from '../support/db.js';
+import { createAppClient, createOwnerClient, dbError } from '../support/db.js';
 import { semearFamilia } from '../support/patients.js';
 import { parseExportCsv, readZipAes } from '../support/zip-aes-reader.js';
 
@@ -241,6 +247,9 @@ describe('exportação da rede (M15a e M15c, ADR-0027)', () => {
       expect.arrayContaining(['sessions', 'mfa_totp', 'tenant_export_chunks', 'platform_events']),
     );
     expect(files.get('LEIA-ME.txt')).toContain('7-Zip');
+    // A tabela do que o WhatsApp mandou durante o encerramento é explicada, com o SAIR como oposição.
+    expect(files.get('LEIA-ME.txt')).toContain('dados/held_message_events.csv');
+    expect(files.get('LEIA-ME.txt')).toMatch(/opt_out \(SAIR: a pessoa NÃO QUER MAIS/);
 
     // A auditoria da plataforma só tem números; a da rede, o caminho inteiro.
     const [event] = await owner.platformEvent.findMany({ where: { action: 'tenant.exported' } });
@@ -262,6 +271,70 @@ describe('exportação da rede (M15a e M15c, ADR-0027)', () => {
     ]);
     // Entregue: a rede pode pedir outra.
     await requestExport();
+  });
+
+  it('a exportação final, da rede em encerramento, grava a impressão digital; a comum, não (ADR-0034)', async () => {
+    await semearFamilia(admin, 'Impressão');
+    const fingerprintOf = (id: string) =>
+      runInTenantTransaction(owner, { tenantId: net.tenantId }, async (tx) => {
+        const [row] = await tx.$queryRaw<{ fingerprint: ExportFingerprint | null }[]>`
+          SELECT fingerprint FROM tenant_exports WHERE id = ${id}::uuid`;
+        return row!.fingerprint;
+      });
+    // A exportação comum não é conferida por ninguém: sem impressão (e sem o tempo de tirá-la).
+    const comum = await requestExport();
+    expect((await exportTenant(owner, { slug, requestId: comum.id, operator: OPERATOR }, key)).final).toBe(false);
+    expect(await fingerprintOf(comum.id)).toBeNull();
+    expectStatus(await download(admin, comum.id), 200);
+    expectStatus(await admin.post(`/tenant-exports/${comum.id}/confirm`), 200);
+
+    // O começo do encerramento derruba as sessões; o administrador entra de novo (só para baixar e confirmar).
+    await startClosing(owner, { slug, operator: OPERATOR }, new Date(Date.now() - 10 * 60_000));
+    await signIn(admin, t.clock, { email: net.admin.email, password: PASSWORDS.adminNew });
+    const requested = await requestExport();
+    const generated = await exportTenant(owner, { slug, requestId: requested.id, operator: OPERATOR }, key);
+    expect(generated.final).toBe(true);
+    const diff = () =>
+      runInTenantTransaction(owner, { tenantId: net.tenantId }, async (tx) => {
+        const [row] = await tx.$queryRaw<{ fingerprint: ExportFingerprint }[]>`
+          SELECT fingerprint FROM tenant_exports WHERE id = ${requested.id}::uuid`;
+        expect(row?.fingerprint.version).toBe(FINGERPRINT_VERSION);
+        expect(row?.fingerprint.tables.patients?.rows).toBeGreaterThan(0);
+        // Só nomes, contagens e resumos: nada de dado da rede.
+        expect(JSON.stringify(row?.fingerprint)).not.toMatch(/Isolamento|Impressão/);
+        return compareFingerprint(tx, net.tenantId, row!.fingerprint);
+      });
+    expect(await diff()).toMatchObject({ tables: [], actions: [] });
+    // O banco garante que a API não lê a impressão (SELECT por coluna, sem ela).
+    expect(
+      await dbError(
+        runInTenantTransaction(
+          appDb,
+          { tenantId: net.tenantId },
+          (tx) => tx.$queryRaw`SELECT fingerprint FROM tenant_exports WHERE id = ${requested.id}::uuid`,
+        ),
+      ),
+    ).toMatch(/permission denied/);
+
+    expectStatus(await download(admin, requested.id), 200);
+    expectStatus(await admin.post(`/tenant-exports/${requested.id}/confirm`), 200);
+    expect(await diff()).toMatchObject({ tables: [], actions: [] });
+
+    // As telas não gravam na rede em encerramento; uma gravação de fora (que furasse o congelamento) aparece.
+    expectProblem(
+      await admin.post('/consent-terms', {
+        purpose: 'vaccination_reminders',
+        body: 'Termo novo depois da exportação. Texto de demonstração, sem validade jurídica.',
+      }),
+      403,
+      'access.forbidden',
+    );
+    await runInTenantTransaction(
+      owner,
+      { tenantId: net.tenantId },
+      (tx) => tx.$executeRaw`UPDATE units SET name = name || ' (renomeada)' WHERE tenant_id = ${net.tenantId}::uuid`,
+    );
+    expect(await diff()).toMatchObject({ tables: ['units'], actions: [] });
   });
 
   it('outra rede não vê, não baixa nem cancela; quem não tem a permissão não entra', async () => {

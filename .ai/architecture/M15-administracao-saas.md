@@ -174,20 +174,21 @@ Números das tarefas e versão dos contratos definidos na hora da junção.
 | M15e: limites por rede | Feito (`863ef84`, ADR-0031) |
 | Telas | Tarefa do Codex `T-M15` (número na junção), com as fachadas do web prontas |
 | Integração | E2E de ponta a ponta com duas redes e o roteiro no README, depois das telas |
-| Encerramento da rede (passo 3, eliminação depois do prazo) | Não feito: o prazo foi decidido (M15-6 A, 30 dias depois da confirmação do recebimento) |
+| Encerramento da rede (passos 2 e 3: lacre e eliminação) | Na branch, em revisão (ADR-0034, sexta versão). `platform tenant-close --start` põe a rede em encerramento (não recebe mais dado novo; o login fica só para quem baixa e confirma a exportação final); `platform tenant-close` confere a exportação final contra o banco e lacra (`--reopen` desfaz o lacre); `platform tenant-addendum` entrega as oposições que chegaram depois da exportação final; `platform tenant-purge` elimina sem DDL, em etapas, 30 dias depois da confirmação do recebimento (M15-6 A), só com o lacre e as oposições entregues |
 
 ## 10. Perguntas ao proprietário (Fase B, 01/12/2026)
 
 A análise e as decisões M15-1 a M15-4 não cobrem estes pontos de negócio. Recomendação marcada.
 
 **Respondidas em 01/12/2026:** o proprietário aceitou a recomendação das quatro ("Sim pode juntar"): **M15-5 A, M15-6 A,
-M15-7 A e M15-8 A**. O código já segue a M15-5, a M15-7 e a M15-8. A M15-6 (eliminar os dados 30 dias depois da
-confirmação do recebimento) é a regra do passo 3 do encerramento, que continua por fazer.
+M15-7 A e M15-8 A**. O código segue as quatro. A M15-6 (eliminar os dados 30 dias depois da confirmação do
+recebimento) é o passo 3 do encerramento, feito no ADR-0034.
 
 **M15-5 — Exportação de uma rede suspensa.** O administrador da rede suspensa não entra no sistema, então não pede nem
 baixa a exportação. O comando hoje recusa a rede suspensa.
 - **(A) Recomendada.** A equipe da plataforma reativa a rede só pelo tempo da entrega, com o motivo registrado na
-  auditoria da plataforma, e suspende de novo depois da confirmação do recebimento.
+  auditoria da plataforma, e suspende de novo depois da confirmação do recebimento. (ADR-0034: no encerramento, o
+  começo faz isso com o acesso ainda mais restrito, só para baixar e confirmar, e o lacre suspende de novo.)
 - (B) A rede suspensa deixa o administrador entrar só na tela da exportação. Muda o login e a sessão, e a superfície
   de ataque fica maior.
 - (C) A equipe da plataforma entrega o arquivo fora do sistema, em mídia, e o arquivo sai do servidor.

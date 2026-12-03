@@ -16,6 +16,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { STALE_ATTEMPT_MS, whatsappOf } from '../appointments/appointment-rules.js';
 import { displayNameOf } from '../patients/patient-rules.js';
+import { InboundMessagesService } from './inbound-messages.service.js';
 import {
   MESSAGING_PROVIDER,
   type MessagingProvider,
@@ -65,6 +66,7 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
     private readonly db: TenantDb,
     private readonly clock: ClockService,
     private readonly blind: BlindIndex,
+    private readonly inbound: InboundMessagesService,
     @Inject(MESSAGING_PROVIDER) private readonly provider: MessagingProvider,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'NODE_ENV'>,
   ) {}
@@ -86,7 +88,16 @@ export class MessageQueueService implements OnApplicationBootstrap, OnModuleDest
     try {
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
-        for (const m of await this.claim(tenantId, result)) await this.process(m, result);
+        // Cada rede por si: o erro de uma não para as outras nem a rodada seguinte.
+        try {
+          // ADR-0034: a rede que volta do encerramento recebe antes o que o webhook guardou (um SAIR vale antes de
+          // enviar); enquanto sobrar guardado por aplicar, nada sai para ela.
+          const held = await this.inbound.applyHeld(tenantId, (tx) => this.jobTenants.stillActive(tx, tenantId));
+          if (held.blocking) continue;
+          for (const m of await this.claim(tenantId, result)) await this.process(m, result);
+        } catch (error) {
+          this.logger.error({ tenantId, err: (error as Error).name }, 'Falha na fila de mensagens de uma rede');
+        }
       }
       return result;
     } catch (error) {

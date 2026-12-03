@@ -1,0 +1,46 @@
+import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { addApplicationRows, type ApplicationFixture } from './applications.js';
+import { addBrandRows, type BrandFixture } from './brand.js';
+import { createTenantFixture, type TenantFixture as BaseFixture } from './fixtures.js';
+import { addHeldMessageRows, type HeldMessageFixture } from './held-messages.js';
+import { addIntercompanyRows, type IntercompanyFixture } from './intercompany.js';
+import { addNotificationRows, type NotificationFixture } from './notifications.js';
+import { addPasswordResetRows, type PasswordResetFixture } from './password-resets.js';
+import { addTenantExportRows, type TenantExportFixture } from './tenant-exports.js';
+import { addTransferRows, type TransferFixture } from './transfers.js';
+
+/**
+ * A rede de teste com linha em TODA tabela de tenant: a base (M01 a M07) e as linhas do M08 (ADR-0013), do M10a
+ * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034) e da redefinição de senha (ADR-0035). Usada pela matriz de RLS e pela eliminação da rede
+ * (ADR-0034).
+ */
+export type FullTenantFixture = BaseFixture &
+  ApplicationFixture &
+  TransferFixture &
+  NotificationFixture &
+  IntercompanyFixture &
+  TenantExportFixture &
+  BrandFixture &
+  PasswordResetFixture &
+  HeldMessageFixture;
+
+export async function createFullTenantFixture(
+  client: PrismaClient,
+  owner: PrismaClient,
+  label: string,
+): Promise<FullTenantFixture> {
+  const base = await createTenantFixture(client, label);
+  const transfers = await addTransferRows(client, base);
+  const applications = await addApplicationRows(client, base);
+  return {
+    ...base,
+    ...applications,
+    ...transfers,
+    ...(await addNotificationRows(client, base)),
+    ...(await addIntercompanyRows(client, { ...base, ...transfers })),
+    ...(await addTenantExportRows(client, owner, base)),
+    ...(await addBrandRows(client, owner, base)),
+    ...(await addPasswordResetRows(client, base)),
+    ...(await addHeldMessageRows(client, { ...base, ...applications })),
+  };
+}
