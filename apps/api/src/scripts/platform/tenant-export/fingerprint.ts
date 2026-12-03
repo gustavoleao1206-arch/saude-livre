@@ -19,13 +19,24 @@ import { EXCLUDED_COLUMNS, EXCLUDED_TABLES } from './export-catalog.js';
  * - na auditoria, as linhas a partir de 5 minutos antes do retrato: as que já existiam vão pelo id; as novas só passam
  *   se forem da entrega do arquivo ou do acesso de quem baixa e confirma (`ALLOWED_AFTER_EXPORT`).
  *
- * A conferência é estrita na estrutura: uma coluna que apareceu, sumiu ou mudou de tipo desde o retrato recusa (o
- * arquivo não teria o que ela guarda). Como o lacre vem logo depois da entrega, o normal é a estrutura ser a mesma; se
- * um deploy mudou alguma tabela no meio, a rede precisa de uma exportação final nova (continua em encerramento).
+ * Duas conferências (`compareFingerprint`):
+ * - **o lacre** (`mode: 'seal'`), minutos depois da entrega, é estrito na estrutura: uma coluna que apareceu, sumiu ou
+ *   mudou de tipo desde o retrato recusa (o arquivo não teria o que ela guarda), e a rede precisa de uma exportação
+ *   final nova (continua em encerramento);
+ * - **o começo da eliminação** (`mode: 'purge'`), dias depois, com deploys no meio, refaz o resumo SÓ com o que foi
+ *   gravado na impressão no dia (as colunas, as expressões, as tabelas fora da conferência e as ações aceitas), sem as
+ *   listas do código de hoje. Cada coluna precisa existir; o tipo pode ter sido alargado (o resumo é do texto da
+ *   coluna: o mesmo texto, o mesmo resumo). Coluna nova não entra. Tabela ou coluna sumida, e tabela nova com linha da
+ *   rede, recusam: uma migração que mexe na rede lacrada mexe em dado que está no arquivo (ADR-0034, regra das
+ *   migrações de dados).
  */
 
-/** 2: a situação "em processamento" das filas normalizada e as tentativas da RNDS fora do resumo (ADR-0034). */
-export const FINGERPRINT_VERSION = 2;
+/**
+ * 3: a impressão grava as listas do dia (as expressões do resumo, as tabelas fora da conferência, as ações aceitas e as
+ * oposições guardadas que estavam no retrato), e o começo da eliminação confere só com elas (E1 da quinta revisão).
+ * 2: a situação "em processamento" das filas normalizada e as tentativas da RNDS fora do resumo.
+ */
+export const FINGERPRINT_VERSION = 3;
 /** Uma transação que começou antes do retrato e terminou depois fica fora do arquivo: a janela da auditoria cobre isso. */
 export const AUDIT_WINDOW_MINUTES = 5;
 
@@ -114,6 +125,8 @@ export interface TableFingerprint {
   readonly types: readonly string[];
   readonly rows: number;
   readonly md5: string;
+  /** As colunas que entraram no resumo por uma expressão (`NORMALIZED_COLUMNS` do dia), com a expressão. */
+  readonly expressions?: Readonly<Record<string, string>>;
 }
 
 export interface ExportFingerprint {
@@ -125,11 +138,49 @@ export interface ExportFingerprint {
   readonly tables: Readonly<Record<string, TableFingerprint>>;
   /** As linhas da auditoria da janela que já estavam no retrato (e no arquivo). */
   readonly auditEdge: readonly string[];
+  /** (3) As tabelas de rede que ficaram fora da conferência no dia (fora do arquivo ou guardado do webhook). */
+  readonly skippedTables?: readonly string[];
+  /** (3) As ações aceitas depois do arquivo, como no dia (`ALLOWED_AFTER_EXPORT`). */
+  readonly allowedActions?: readonly string[];
+  /** (3) As oposições (SAIR) guardadas pelo webhook que estavam no retrato: estão no arquivo, e o adendo não as repete. */
+  readonly heldOptOuts?: readonly string[];
 }
+
+/**
+ * As expressões que uma impressão gravada pode trazer (elas entram no SQL da conferência). Uma expressão que sair de
+ * `NORMALIZED_COLUMNS` continua aqui: as impressões antigas a usam. Outra qualquer recusa a conferência.
+ */
+const KNOWN_EXPRESSIONS: ReadonlySet<string> = new Set([...Object.values(NORMALIZED_COLUMNS)]);
+
+/**
+ * As listas que decidem o que a impressão cobre. A exportação usa as do código (`currentFingerprintLists`); os testes
+ * passam outras, para simular as listas de um deploy antigo.
+ */
+export interface FingerprintLists {
+  readonly excludedTables: ReadonlySet<string>;
+  readonly conferenceOnlyTables: ReadonlySet<string>;
+  readonly uncheckedTables: ReadonlySet<string>;
+  readonly excludedColumns: ReadonlySet<string>;
+  readonly volatileColumns: ReadonlySet<string>;
+  readonly normalizedColumns: Readonly<Record<string, string>>;
+  readonly allowedActions: ReadonlySet<string>;
+}
+
+export const currentFingerprintLists = (): FingerprintLists => ({
+  excludedTables: new Set(Object.keys(EXCLUDED_TABLES)),
+  conferenceOnlyTables: CONFERENCE_ONLY_TABLES,
+  uncheckedTables: new Set(Object.keys(UNCHECKED_TABLES)),
+  excludedColumns: new Set(Object.keys(EXCLUDED_COLUMNS)),
+  volatileColumns: VOLATILE_COLUMNS,
+  normalizedColumns: NORMALIZED_COLUMNS,
+  allowedActions: ALLOWED_AFTER_EXPORT,
+});
 
 export interface FingerprintDiff {
   /** Tabelas cujas linhas da rede (ou a estrutura) mudaram, apareceram ou sumiram desde o arquivo. */
   readonly tables: readonly string[];
+  /** Na conferência da eliminação: as tabelas e colunas da impressão que não existem mais ("tabela" ou "tabela.coluna"). */
+  readonly missing: readonly string[];
   /** Ações registradas depois do arquivo que não são da entrega dele, com a quantidade. */
   readonly actions: readonly { action: string; count: number }[];
   /** As linhas da rede hoje em cada tabela conferida (a eliminação compara com estas contagens do lacre). */
@@ -159,8 +210,8 @@ interface ColumnSet {
   readonly types: string[];
 }
 
-/** As tabelas da conferência (menos a linha da rede) e as colunas do resumo, com o tipo, pelo catálogo do banco. */
-async function fingerprintColumns(tx: TenantTransactionClient): Promise<Map<string, ColumnSet>> {
+/** Todas as tabelas de rede (com `tenant_id`) e as colunas delas, com o tipo, pelo catálogo do banco, sem lista. */
+async function catalogColumns(tx: TenantTransactionClient): Promise<Map<string, ColumnSet>> {
   const rows = await tx.$queryRaw<{ table: string; column: string; type: string }[]>`
     SELECT c.relname AS "table", a.attname AS "column", format_type(a.atttypid, a.atttypmod) AS "type"
     FROM pg_class c
@@ -171,10 +222,6 @@ async function fingerprintColumns(tx: TenantTransactionClient): Promise<Map<stri
     ORDER BY c.relname, a.attnum`;
   const out = new Map<string, ColumnSet>();
   for (const { table, column, type } of rows) {
-    if (table in EXCLUDED_TABLES && !CONFERENCE_ONLY_TABLES.has(table)) continue;
-    if (table in UNCHECKED_TABLES) continue;
-    const key = `${table}.${column}`;
-    if (key in EXCLUDED_COLUMNS || VOLATILE_COLUMNS.has(key)) continue;
     const entry = out.get(table) ?? { columns: [], types: [] };
     entry.columns.push(column);
     entry.types.push(type);
@@ -182,6 +229,41 @@ async function fingerprintColumns(tx: TenantTransactionClient): Promise<Map<stri
   }
   return out;
 }
+
+/** As tabelas da conferência (menos a linha da rede) e as colunas do resumo, com o tipo, pelas listas dadas. */
+function fingerprintColumns(
+  catalog: ReadonlyMap<string, ColumnSet>,
+  lists: FingerprintLists,
+): { tables: Map<string, ColumnSet>; skipped: string[] } {
+  const tables = new Map<string, ColumnSet>();
+  const skipped: string[] = [];
+  for (const [table, set] of catalog) {
+    if (
+      (lists.excludedTables.has(table) && !lists.conferenceOnlyTables.has(table)) ||
+      lists.uncheckedTables.has(table)
+    ) {
+      skipped.push(table);
+      continue;
+    }
+    const entry: ColumnSet = { columns: [], types: [] };
+    set.columns.forEach((column, i) => {
+      const key = `${table}.${column}`;
+      if (lists.excludedColumns.has(key) || lists.volatileColumns.has(key)) return;
+      entry.columns.push(column);
+      entry.types.push(set.types[i]!);
+    });
+    tables.set(table, entry);
+  }
+  return { tables, skipped };
+}
+
+/** As expressões do resumo da tabela (as colunas normalizadas), pelas listas dadas. */
+const expressionsOf = (table: string, columns: readonly string[], lists: FingerprintLists): Record<string, string> =>
+  Object.fromEntries(
+    columns
+      .map((c) => [c, lists.normalizedColumns[`${table}.${c}`]] as const)
+      .filter((e): e is readonly [string, string] => e[1] !== undefined),
+  );
 
 /**
  * Contagem e resumo das linhas da rede numa tabela, em memória limitada: o MD5 de cada linha vai para um de 256
@@ -191,10 +273,11 @@ async function digest(
   tx: TenantTransactionClient,
   table: string,
   columns: readonly string[],
+  expressions: Readonly<Record<string, string>>,
   tenantId: string,
   auditBefore: Date | null,
 ): Promise<{ rows: number; md5: string }> {
-  const row = `ROW(${columns.map((c) => NORMALIZED_COLUMNS[`${table}.${c}`] ?? quote(c)).join(', ')})::text`;
+  const row = `ROW(${columns.map((c) => expressions[c] ?? quote(c)).join(', ')})::text`;
   const window = auditBefore ? ' AND occurred_at < $2' : '';
   const params: unknown[] = auditBefore ? [tenantId, auditBefore] : [tenantId];
   const [result] = await tx.$queryRawUnsafe<{ n: bigint; d: string }[]>(
@@ -207,26 +290,48 @@ async function digest(
   return { rows: Number(result?.n ?? 0), md5: result?.d ?? '' };
 }
 
-/** Tira a impressão digital, dentro da transação REPEATABLE READ da exportação (o mesmo retrato do arquivo). */
-export async function takeFingerprint(tx: TenantTransactionClient, tenantId: string): Promise<ExportFingerprint> {
+/**
+ * Tira a impressão digital, dentro da transação REPEATABLE READ da exportação (o mesmo retrato do arquivo), com as
+ * listas do dia gravadas nela.
+ */
+export async function takeFingerprint(
+  tx: TenantTransactionClient,
+  tenantId: string,
+  lists: FingerprintLists = currentFingerprintLists(),
+): Promise<ExportFingerprint> {
   await setStableTextFormat(tx);
   const [clock] = await tx.$queryRaw<{ now: Date }[]>`SELECT now() AS now`;
   const takenAt = clock!.now;
   const auditFrom = new Date(takenAt.getTime() - AUDIT_WINDOW_MINUTES * 60_000);
   const tables: Record<string, TableFingerprint> = {};
-  for (const [table, { columns, types }] of await fingerprintColumns(tx)) {
-    const { rows, md5 } = await digest(tx, table, columns, tenantId, table === 'audit_events' ? auditFrom : null);
-    tables[table] = { columns, types, rows, md5 };
+  const { tables: chosen, skipped } = fingerprintColumns(await catalogColumns(tx), lists);
+  for (const [table, { columns, types }] of chosen) {
+    const expressions = expressionsOf(table, columns, lists);
+    const { rows, md5 } = await digest(
+      tx,
+      table,
+      columns,
+      expressions,
+      tenantId,
+      table === 'audit_events' ? auditFrom : null,
+    );
+    tables[table] = { columns, types, rows, md5, ...(Object.keys(expressions).length > 0 ? { expressions } : {}) };
   }
   const edge = await tx.$queryRaw<{ id: string }[]>`
     SELECT id::text AS id FROM audit_events
     WHERE tenant_id = ${tenantId}::uuid AND occurred_at >= ${auditFrom} ORDER BY id`;
+  const held = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id::text AS id FROM held_message_events
+    WHERE tenant_id = ${tenantId}::uuid AND kind = 'reply' AND reply = 'opt_out' ORDER BY id`;
   return {
     version: FINGERPRINT_VERSION,
     takenAt: takenAt.toISOString(),
     auditFrom: auditFrom.toISOString(),
     tables,
     auditEdge: edge.map((e) => e.id),
+    skippedTables: skipped.sort(),
+    allowedActions: [...lists.allowedActions].sort(),
+    heldOptOuts: held.map((h) => h.id),
   };
 }
 
@@ -234,46 +339,69 @@ const sameList = (a: readonly string[], b: readonly string[]) => a.length === b.
 
 /**
  * Refaz o resumo de cada tabela da impressão e diz o que mudou desde o arquivo. `bound` roda antes de cada consulta:
- * cada uma recebe o que falta do prazo da transação, e nenhuma passa do fim dela.
+ * cada uma recebe o que falta do prazo da transação, e nenhuma passa do fim dela. Ver o comentário do módulo para a
+ * diferença entre o lacre (`seal`, o padrão) e o começo da eliminação (`purge`).
  */
 export async function compareFingerprint(
   tx: TenantTransactionClient,
   tenantId: string,
   fingerprint: ExportFingerprint,
   bound: StatementBound = () => Promise.resolve(),
-  options: { allowNewColumns?: boolean } = {},
+  options: { mode?: 'seal' | 'purge'; lists?: FingerprintLists } = {},
 ): Promise<FingerprintDiff> {
+  const purge = options.mode === 'purge';
+  const lists = options.lists ?? currentFingerprintLists();
   await setStableTextFormat(tx);
   const auditFrom = new Date(fingerprint.auditFrom);
   await bound();
-  const current = await fingerprintColumns(tx);
+  const catalog = await catalogColumns(tx);
+  const current = fingerprintColumns(catalog, lists).tables;
   const changed: string[] = [];
+  const missing: string[] = [];
   const rows: Record<string, number> = {};
   for (const [table, before] of Object.entries(fingerprint.tables)) {
-    const now = current.get(table);
-    // Estrutura estrita: coluna nova, sumida, renomeada ou com outro tipo recusa (o arquivo não teria o que ela guarda).
-    // Na conferência do começo da eliminação, dias depois do lacre, uma coluna nova (de um deploy) é aceita: o resumo
-    // usa as colunas do retrato. Sumida ou com outro tipo continua recusando.
-    const sameShape = now && sameList(now.columns, before.columns) && sameList(now.types, before.types);
-    const grown =
-      !sameShape &&
-      options.allowNewColumns === true &&
-      now !== undefined &&
-      before.columns.every((c, i) => {
-        const at = now.columns.indexOf(c);
-        return at >= 0 && now.types[at] === before.types[i];
-      });
-    if (!sameShape && !grown) {
+    // As expressões do dia (a impressão 2 não as gravava: as de hoje, que eram as mesmas). Só as conhecidas.
+    const expressions = before.expressions ?? expressionsOf(table, before.columns, lists);
+    const unknown = Object.entries(expressions).filter(([, e]) => !KNOWN_EXPRESSIONS.has(e));
+    if (unknown.length > 0) {
+      missing.push(...unknown.map(([c]) => `${table}.${c} (expressão desconhecida)`));
       changed.push(table);
       continue;
     }
+    if (purge) {
+      // Só o que a impressão gravou: cada coluna precisa existir; o tipo pode ter sido alargado (o resumo é do texto).
+      const now = catalog.get(table);
+      const gone = now ? before.columns.filter((c) => !now.columns.includes(c)).map((c) => `${table}.${c}`) : [table];
+      if (gone.length > 0) {
+        missing.push(...gone);
+        changed.push(table);
+        continue;
+      }
+    } else {
+      // Estrutura estrita: coluna nova, sumida, renomeada ou com outro tipo recusa (o arquivo não teria o que ela guarda).
+      const now = current.get(table);
+      if (!now || !sameList(now.columns, before.columns) || !sameList(now.types, before.types)) {
+        changed.push(table);
+        continue;
+      }
+    }
     await bound();
-    const again = await digest(tx, table, before.columns, tenantId, table === 'audit_events' ? auditFrom : null);
+    const again = await digest(
+      tx,
+      table,
+      before.columns,
+      expressions,
+      tenantId,
+      table === 'audit_events' ? auditFrom : null,
+    );
     rows[table] = again.rows;
     if (again.rows !== before.rows || again.md5 !== before.md5) changed.push(table);
   }
-  // Uma tabela nova desde o arquivo, com linha da rede, não está nele.
-  for (const table of current.keys()) {
+  // Uma tabela nova desde o arquivo, com linha da rede, não está nele. Na eliminação, as tabelas que ficaram fora da
+  // conferência no dia continuam fora.
+  const skipped = new Set(purge && fingerprint.skippedTables ? fingerprint.skippedTables : []);
+  const candidates = purge ? [...catalog.keys()].filter((t) => !skipped.has(t)) : [...current.keys()];
+  for (const table of candidates) {
     if (table in fingerprint.tables) continue;
     await bound();
     const [row] = await tx.$queryRawUnsafe<{ n: bigint }[]>(
@@ -284,6 +412,7 @@ export async function compareFingerprint(
     rows[table] = n;
     if (n > 0) changed.push(table);
   }
+  const allowed = new Set(fingerprint.allowedActions ?? lists.allowedActions);
   const edge = new Set(fingerprint.auditEdge);
   await bound();
   const after = await tx.$queryRaw<{ id: string; action: string }[]>`
@@ -291,11 +420,12 @@ export async function compareFingerprint(
     WHERE tenant_id = ${tenantId}::uuid AND occurred_at >= ${auditFrom}`;
   const counts = new Map<string, number>();
   for (const { id, action } of after) {
-    if (edge.has(id) || ALLOWED_AFTER_EXPORT.has(action)) continue;
+    if (edge.has(id) || allowed.has(action)) continue;
     counts.set(action, (counts.get(action) ?? 0) + 1);
   }
   return {
-    tables: changed.sort(),
+    tables: [...new Set(changed)].sort(),
+    missing: missing.sort(),
     actions: [...counts].sort(([a], [b]) => a.localeCompare(b)).map(([action, count]) => ({ action, count })),
     rows,
   };

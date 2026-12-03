@@ -13,23 +13,77 @@ import { PlatformRefusedError } from './platform-errors.js';
  * - cada operação longa segura a trava COMPARTILHADA durante todo o comando (várias podem rodar juntas) e recusa
  *   começar enquanto um deploy aplica migrações;
  * - o deploy (`deploy-gate.ts`, no `start.sh`) pega a trava EXCLUSIVA antes de `prisma migrate deploy`: espera as
- *   operações em curso terminarem (1 minuto por padrão, dentro da espera do health check do Coolify), ou desiste sem
+ *   operações em curso terminarem (`DEPLOY_GATE_WAIT_MINUTES`, sem espera por padrão), ou desiste sem
  *   tocar no banco (o container não sobe e a versão anterior fica no ar).
  *
  * A trava é da sessão: uma conexão própria, fora do pool do Prisma. Se o processo morre, a conexão cai e a trava solta.
+ * Se a CONEXÃO cai com o processo vivo (a rede, o banco reiniciado, um `pg_terminate_backend`), a trava também solta: a
+ * conexão tem keepalive do TCP, o erro dela é tratado (o processo não cai com um erro solto), e o comando longo confere
+ * a trava antes de cada etapa (`assertHeld`) e para se ela sumiu (D6 e E7 da quinta revisão).
  */
 export const PLATFORM_LOCK_KEY = 7_340_034_000_034n;
 /** Prazo para conectar: o banco fora do ar não pendura o comando nem o deploy. */
 const CONNECT_TIMEOUT_MS = 10_000;
 
+/** A trava da plataforma sumiu: a conexão dela caiu (o comando para, e o mesmo comando continua depois). */
+export class PlatformLockLostError extends PlatformRefusedError {
+  override readonly name = 'PlatformLockLostError';
+  constructor() {
+    super(
+      'A conexão que segurava a trava da plataforma caiu: o comando parou antes da próxima etapa (outro comando ou um ' +
+        'deploy poderia começar). Rode o mesmo comando de novo.',
+    );
+  }
+}
+
 const connect = async (connectionString: string): Promise<pg.Client> => {
-  const client = new pg.Client({ connectionString, connectionTimeoutMillis: CONNECT_TIMEOUT_MS });
+  const client = new pg.Client({
+    connectionString,
+    connectionTimeoutMillis: CONNECT_TIMEOUT_MS,
+    keepAlive: true,
+    keepAliveInitialDelayMillis: 10_000,
+  });
+  // A queda da conexão chega como evento: sem ouvinte, o processo cairia com um erro solto.
+  client.on('error', () => undefined);
   await client.connect();
   return client;
 };
 
 export interface PlatformLock {
+  /** O processo do banco que segura a trava (para os testes derrubarem a conexão). */
+  readonly pid: number;
+  /** Lança `PlatformLockLostError` se a conexão da trava caiu (a trava da sessão foi junto). */
+  assertHeld(): Promise<void>;
   release(): Promise<void>;
+}
+
+/** A trava de uma conexão: acompanha a queda dela (sem erro solto) e confere com uma consulta. */
+async function held(client: pg.Client): Promise<PlatformLock> {
+  let lost = false;
+  client.on('error', () => {
+    lost = true;
+  });
+  client.on('end', () => {
+    lost = true;
+  });
+  const { rows } = await client.query<{ pid: number }>('SELECT pg_backend_pid() AS pid');
+  let released = false;
+  return {
+    pid: rows[0]!.pid,
+    assertHeld: async () => {
+      if (released || lost) throw new PlatformLockLostError();
+      try {
+        await client.query('SELECT 1');
+      } catch {
+        lost = true;
+        throw new PlatformLockLostError();
+      }
+    },
+    release: async () => {
+      released = true;
+      await client.end().catch(() => undefined);
+    },
+  };
 }
 
 /** A trava compartilhada da operação longa da plataforma, ou a recusa se um deploy estiver aplicando migrações. */
@@ -45,15 +99,11 @@ export async function acquirePlatformLock(connectionString: string): Promise<Pla
           'gravado.',
       );
     }
+    return await held(client);
   } catch (error) {
     await client.end().catch(() => undefined);
     throw error;
   }
-  return {
-    release: async () => {
-      await client.end().catch(() => undefined);
-    },
-  };
 }
 
 /** A trava exclusiva do deploy: tenta até `waitMs`, avisando a cada minuto. `null` quando não conseguiu. */
@@ -70,13 +120,7 @@ export async function acquireDeployLock(
       const { rows } = await client.query<{ ok: boolean }>('SELECT pg_try_advisory_lock($1::bigint) AS ok', [
         PLATFORM_LOCK_KEY.toString(),
       ]);
-      if (rows[0]?.ok === true) {
-        return {
-          release: async () => {
-            await client.end().catch(() => undefined);
-          },
-        };
-      }
+      if (rows[0]?.ok === true) return await held(client);
       const waited = Date.now() - started;
       if (waited >= options.waitMs) {
         await client.end().catch(() => undefined);
@@ -112,13 +156,9 @@ export async function acquireTenantLock(connectionString: string, tenantId: stri
           'gravado.',
       );
     }
+    return await held(client);
   } catch (error) {
     await client.end().catch(() => undefined);
     throw error;
   }
-  return {
-    release: async () => {
-      await client.end().catch(() => undefined);
-    },
-  };
 }

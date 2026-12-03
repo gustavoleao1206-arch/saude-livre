@@ -137,8 +137,10 @@ export class AuthService implements OnModuleInit {
     // Mais de uma rede com esta senha: nenhuma sessão ainda. A escolha vai cifrada no cookie, só com estas redes.
     await this.attempts.releaseLogin(input.email, matched[0]!.id, reservation.origin, true);
     const tenants = choosable.length > 1 ? await this.choiceOptions(choosable, client) : [];
-    // Nenhuma (todas em encerramento sem a exportação), ou o lacre de uma começou agora: a recusa do encerramento (de
-    // novo, a busca já não acha a rede do lacre e a pessoa entra direto na outra).
+    // O lacre de uma começou entre as duas leituras e sobrou uma: entra nela (D7 da quinta revisão; a escolha pede duas).
+    const remaining = tenants.length === 1 ? choosable.find((a) => a.tenantId === tenants[0]!.id) : undefined;
+    if (remaining) return this.enter(remaining, attempt, client, cookies);
+    // Nenhuma (todas em encerramento sem a exportação final): a recusa do encerramento.
     if (tenants.length < 2) throw new ProblemException('auth.tenant_suspended', { detail: CLOSING_DETAIL });
     const offered = new Set(tenants.map((option) => option.id));
     const expiresAt = new Date(this.clock.now().getTime() + LOGIN_CHOICE_TTL_MS);

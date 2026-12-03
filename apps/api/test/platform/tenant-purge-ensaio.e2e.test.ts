@@ -3,7 +3,7 @@ import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transactio
 import { Prisma, type PrismaClient } from '../../src/generated/prisma/client.js';
 import { closeTenant, startClosing } from '../../src/scripts/platform/tenant-close.js';
 import { takeFingerprint } from '../../src/scripts/platform/tenant-export/fingerprint.js';
-import { purgeTenant } from '../../src/scripts/platform/tenant-purge.js';
+import { checkTenantPurge, purgeTenant } from '../../src/scripts/platform/tenant-purge.js';
 import { createAppClient, createOwnerClient, resetTenantData } from '../support/db.js';
 import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture } from '../support/fixtures.js';
 
@@ -180,6 +180,17 @@ describe(`ensaio da eliminação numa rede sintética de ${PESSOAS} pessoas (ADR
         closeTenant(owner, { slug, operator: OPERATOR }, at(2 * MINUTE)),
       );
       expect(lacre.value).toMatchObject({ kind: 'closed', exportId: retrato.value });
+
+      // A conferência sem --confirm, com a impressão refeita (E1 e E5 da quinta revisão), e a fila de gatilhos do maior
+      // ciclo de chaves estrangeiras (E8).
+      const conferencia = await medir('conferência sem --confirm (com a impressão)', () =>
+        checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY)),
+      );
+      expect(conferencia.value.blockers).toEqual([]);
+      process.stderr.write(
+        `[ensaio ADR-0034] eventos da fila de gatilhos do maior ciclo: ${conferencia.value.cycleTriggerEvents} ` +
+          `(${PESSOAS} pessoas por rede)\n`,
+      );
 
       const total = await linhas(grande);
       // O tempo de cada etapa (com o VACUUM dela): as mais lentas vão para a saída.

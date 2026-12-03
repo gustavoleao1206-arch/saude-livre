@@ -1,3 +1,6 @@
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { AUDIT_ACTIONS } from '@sl/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { seedPermissionCatalog } from '../../src/core/access/permission-catalog.js';
@@ -13,15 +16,22 @@ import {
   setTenantLimits,
   suspendTenant,
 } from '../../src/scripts/platform/platform-ops.js';
-import { closeTenant, PURGE_DAYS_AFTER_DELIVERY, startClosing } from '../../src/scripts/platform/tenant-close.js';
+import {
+  closeTenant,
+  PURGE_DAYS_AFTER_DELIVERY,
+  reopenClosing,
+  startClosing,
+} from '../../src/scripts/platform/tenant-close.js';
+import { acquireTenantLock } from '../../src/scripts/platform/platform-lock.js';
 import {
   ALLOWED_AFTER_EXPORT,
   compareFingerprint,
   type ExportFingerprint,
   FINGERPRINT_VERSION,
+  currentFingerprintLists,
   takeFingerprint,
 } from '../../src/scripts/platform/tenant-export/fingerprint.js';
-import { confirmAddendum, generateAddendum, maskPhone } from '../../src/scripts/platform/tenant-addendum.js';
+import { confirmAddendum, generateAddendum } from '../../src/scripts/platform/tenant-addendum.js';
 import {
   checkTenantPurge,
   PURGE_STEPS,
@@ -65,6 +75,11 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
   let j: TenantFixture;
   let k: TenantFixture;
   let l: TenantFixture;
+  /** Redes da quinta revisão: a reabertura (E2), a segunda eliminação (E6), a gravação depois do retrato e o SAIR no começo. */
+  let m: TenantFixture;
+  let n: TenantFixture;
+  let o: TenantFixture;
+  let q: FullTenantFixture;
   /**
    * A hora "zero" (o relógio de verdade no começo). O encerramento começa 1 hora antes; o retrato da exportação final
    * é tirado pelo relógio do banco (agora), a entrega 1 minuto depois e o lacre 2 minutos depois.
@@ -197,6 +212,10 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     j = await createTenantFixture(app, 'j');
     k = await createTenantFixture(app, 'k');
     l = await createTenantFixture(app, 'l');
+    m = await createTenantFixture(app, 'm');
+    n = await createTenantFixture(app, 'n');
+    o = await createTenantFixture(app, 'o');
+    q = await createFullTenantFixture(app, owner, 'q');
     t0 = Date.now();
   });
 
@@ -262,6 +281,16 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
       SELECT column_name AS "column" FROM information_schema.columns
       WHERE table_schema = 'public' AND table_name = 'tenant_exports' ORDER BY 1`;
     expect(granted.map((c) => c.column)).toEqual(all.map((c) => c.column).filter((c) => c !== 'fingerprint'));
+    // E nem grava: a impressão que o lacre e a eliminação usam é só da plataforma (o INSERT e o UPDATE são por coluna).
+    const [writes] = await owner.$queryRaw<{ ins: boolean; upd: boolean }[]>`
+      SELECT has_column_privilege('sl_app', 'tenant_exports', 'fingerprint', 'INSERT') AS ins,
+             has_column_privilege('sl_app', 'tenant_exports', 'fingerprint', 'UPDATE') AS upd`;
+    expect(writes).toEqual({ ins: false, upd: false });
+    // D1 da quinta revisão: todos os índices válidos (a migração de conferência recusaria; a estrutura também).
+    const invalid = await owner.$queryRaw<{ name: string }[]>`
+      SELECT c.relname AS name FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+      WHERE c.relnamespace = 'public'::regnamespace AND NOT i.indisvalid`;
+    expect(invalid).toEqual([]);
     // A7: o gatilho de DELETE só deixa de disparar na linha da rede em eliminação (a linha sem rede continua barrada).
     const [when] = await owner.$queryRaw<{ def: string }[]>`
       SELECT pg_get_triggerdef(t.oid) AS def FROM pg_trigger t WHERE t.tgname = 'audit_events_append_only_on_delete'`;
@@ -289,6 +318,30 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
         throw new Error('desfaz');
       }),
     ).rejects.toThrow(/desfaz/);
+  });
+
+  it('as migrações de dados depois do encerramento não mexem na rede congelada (E1 da quinta revisão)', async () => {
+    // A impressão conferida no começo da eliminação recusaria para sempre uma rede lacrada que uma migração alterou. A
+    // regra: toda migração depois desta que grave em tabela de rede filtra as redes que operam (`job_tenant_ids()`, ou
+    // `closing_started_at IS NULL` na própria rede). Esta conferência acha o INSERT, o UPDATE e o DELETE sem o filtro.
+    const dir = fileURLToPath(new URL('../../prisma/migrations/', import.meta.url));
+    const tenantTables = new Set(await catalogTables());
+    const problems: string[] = [];
+    for (const name of readdirSync(dir)
+      .filter((n) => n > '20261202110000_' && !n.endsWith('.toml'))
+      .sort()) {
+      const sql = readFileSync(join(dir, name, 'migration.sql'), 'utf8').replace(/--.*$/gm, '');
+      const touched = [
+        ...sql.matchAll(
+          /\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+(?:ONLY\s+)?(?:"?public"?\.)?"?([a-z_][a-z0-9_]*)"?/gi,
+        ),
+      ]
+        .map((x) => x[1]!.toLowerCase())
+        .filter((t) => tenantTables.has(t));
+      const filtered = /job_tenant_ids\(\)|closing_started_at\s+IS\s+NULL/i.test(sql);
+      if (touched.length > 0 && !filtered) problems.push(`${name}: ${[...new Set(touched)].join(', ')}`);
+    }
+    expect(problems).toEqual([]);
   });
 
   it('a resposta do WhatsApp é única por rede: o SAIR digitado que bate em duas redes entra nas duas (A2)', async () => {
@@ -536,7 +589,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     await audit(f, 'auth.login_failed', new Date(closedF.getTime() + 20 * MINUTE), false);
     await audit(f, 'fiscal.document_authorized', at(5 * HOUR), false);
     const check = await checkTenantPurge(owner, { slug: slugF, operator: OPERATOR }, at(31 * DAY));
-    expect(check.blockers.map((x) => x.code)).toEqual(['activity_after_close']);
+    // A impressão refeita na conferência (E1 da quinta revisão) também acha a ação que não é do acesso.
+    expect(check.blockers.map((x) => x.code)).toEqual(['activity_after_close', 'changed_since_close']);
+    expect(check.changedSinceClose!.actions).toEqual([{ action: 'fiscal.document_authorized', count: 1 }]);
     expect(check.activityAfterClose).toEqual([
       { action: 'auth.login_failed', count: 1 },
       { action: 'fiscal.document_authorized', count: 1 },
@@ -554,7 +609,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
       tx.outboundMessageEvent.create({ data: { tenantId: b.tenantId, messageId: b.outboundMessageId, kind: 'read' } }),
     );
     const changed = await checkTenantPurge(owner, { slug: slugB, operator: OPERATOR }, at(31 * DAY));
-    expect(changed.blockers.map((x) => x.code)).toEqual(['rows_changed_after_close']);
+    // As contagens e a impressão refeita acham a mesma gravação.
+    expect(changed.blockers.map((x) => x.code)).toEqual(['rows_changed_after_close', 'changed_since_close']);
+    expect(changed.changedSinceClose!.tables).toEqual(['outbound_message_events']);
     // Uma linha a mais que no lacre (a rede b já tem a resposta do teste da resposta única por rede).
     expect(changed.rowsChanged).toHaveLength(1);
     const [diff] = changed.rowsChanged;
@@ -635,29 +692,59 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     expect(blocked.optOutsPending).toBe(1);
     expect(blocked.held).toMatchObject({ 'reply:opt_out': 1, delivered: 1 });
 
-    // A plataforma gera o adendo cifrado só com as oposições; a rede recebe e a plataforma registra.
-    const addendum = await generateAddendum(owner, { slug, operator: OPERATOR });
-    expect(addendum.optOuts).toBe(1);
-    const files = readZipAes(addendum.bytes, addendum.password);
+    // E4 da quinta revisão: sem o arquivo gravado, nada é registrado (o arquivo vem antes do commit).
+    const generated = () =>
+      owner.platformEvent.count({ where: { tenantId: a.tenantId, action: 'tenant.addendum_generated' } });
+    await expect(
+      generateAddendum(owner, { slug, operator: OPERATOR }, undefined, () => Promise.reject(new Error('disco cheio'))),
+    ).rejects.toThrow(/disco cheio/);
+    expect(await generated()).toBe(0);
+
+    // A plataforma gera o adendo cifrado só com as oposições, sem telefone; a rede recebe e a plataforma registra.
+    const first = await generateAddendum(owner, { slug, operator: OPERATOR });
+    expect(first.optOuts).toBe(1);
+    const files = readZipAes(first.bytes, first.password);
     const csv = files.find((x) => x.name === 'oposicoes.csv')!.content.toString('utf8');
-    expect(csv.startsWith('pessoa_id;nome;telefone;recebido_em;mensagem_id;resposta_whatsapp\r\n')).toBe(true);
+    expect(csv.startsWith('pessoa_id;nome;recebido_em;mensagem_id;resposta_whatsapp\r\n')).toBe(true);
     expect(csv).toContain(a.patientId);
     expect(csv).toContain('wamid.SAIR-DEPOIS-DO-LACRE');
-    // O número vai mascarado (a pessoa da rede de teste não tem telefone).
-    expect(maskPhone('5582988771122')).toBe('(82) *****-1122');
-    expect(maskPhone('(82) 98877-1122')).toBe('(82) *****-1122');
-    await expect(
-      confirmAddendum(owner, { slug, operator: OPERATOR, addendumId: addendum.addendumId, receivedBy: 'X' }),
-    ).rejects.toThrow(/quem recebeu/);
-    await confirmAddendum(owner, {
-      slug,
-      operator: OPERATOR,
-      addendumId: addendum.addendumId,
-      receivedBy: 'Responsável Fictícia da Rede',
-    });
+
+    // O adendo substituído por um mais novo (gerado de novo antes da entrega) não vale mais (E9).
+    const addendum = await generateAddendum(owner, { slug, operator: OPERATOR });
+    const confirm = (id: string, sha256: string, receivedBy = 'Responsável Fictícia da Rede') =>
+      confirmAddendum(owner, { slug, operator: OPERATOR, addendumId: id, receivedBy, sha256 });
+    await expect(confirm(first.addendumId, first.sha256)).rejects.toThrow(/substituído/);
+    // O SHA-256 que a rede calculou precisa ser o do arquivo gerado, e quem recebeu precisa ser informado.
+    await expect(confirm(addendum.addendumId, first.sha256)).rejects.toThrow(/outro arquivo/);
+    await expect(confirm(addendum.addendumId, '')).rejects.toThrow(/--sha256/);
+    await expect(confirm(addendum.addendumId, addendum.sha256, 'X')).rejects.toThrow(/quem recebeu/);
+    await confirm(addendum.addendumId, addendum.sha256.toUpperCase());
+    const [delivered] = await owner.$queryRaw<{ received_by: string }[]>`
+      SELECT details ->> 'receivedBy' AS received_by FROM platform_events
+      WHERE tenant_id = ${a.tenantId}::uuid AND action = 'tenant.addendum_delivered'`;
+    // Só as iniciais de quem recebeu ficam no registro da plataforma.
+    expect(delivered!.received_by).toBe('R. F. R.');
     const released = await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY));
     expect(released.optOutsPending).toBe(0);
     expect(released.blockers).toEqual([]);
+
+    // Um SAIR que chega depois da confirmação precisa de outro adendo (E9).
+    const late = () =>
+      runInTenantTransaction(
+        owner,
+        { tenantId: a.tenantId },
+        (tx) => tx.$executeRaw`
+          INSERT INTO held_message_events (tenant_id, message_id, kind, reply, provider_message_id)
+          VALUES (${a.tenantId}::uuid, ${a.outboundMessageId}::uuid, 'reply', 'opt_out', 'wamid.SAIR-DEPOIS-DO-ADENDO')`,
+      );
+    await late();
+    const again = await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY));
+    expect(again.optOutsPending).toBe(1);
+    expect(again.blockers.map((x) => x.code)).toEqual(['opt_outs_not_delivered']);
+    const second = await generateAddendum(owner, { slug, operator: OPERATOR });
+    expect(second.optOuts).toBe(1);
+    await confirm(second.addendumId, second.sha256);
+    expect((await checkTenantPurge(owner, { slug, operator: OPERATOR }, at(31 * DAY))).blockers).toEqual([]);
   });
 
   it('a eliminação sem DDL: para no meio, a rede não volta, e o mesmo comando continua de onde parou', async () => {
@@ -790,17 +877,36 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
         WHERE t.id = ${h.tenantId}::uuid`;
       return row!.fingerprint;
     });
-    // Uma coluna nova (um deploy entre o lacre e a eliminação) não recusa; sem a folga, recusaria.
+    // E1 da quinta revisão: um deploy entre o lacre e a eliminação. Uma coluna nova e um tipo alargado (o mesmo texto)
+    // não recusam a conferência da eliminação, que usa só o que a impressão gravou; o lacre (estrito) recusaria.
     await expect(
       runInTenantTransaction(owner, { tenantId: h.tenantId }, async (tx) => {
         await tx.$executeRawUnsafe(`ALTER TABLE suppliers ADD COLUMN purge_test_col int`);
-        expect(
-          (await compareFingerprint(tx, h.tenantId, fingerprint, undefined, { allowNewColumns: true })).tables,
-        ).toEqual([]);
+        await tx.$executeRawUnsafe(`ALTER TABLE suppliers ALTER COLUMN version TYPE bigint`);
+        const purge = await compareFingerprint(tx, h.tenantId, fingerprint, undefined, { mode: 'purge' });
+        expect(purge.tables).toEqual([]);
         expect((await compareFingerprint(tx, h.tenantId, fingerprint)).tables).toEqual(['suppliers']);
+        // Uma coluna sumida recusa, e a conferência diz qual.
+        await tx.$executeRawUnsafe(`ALTER TABLE suppliers DROP COLUMN trade_name`);
+        const gone = await compareFingerprint(tx, h.tenantId, fingerprint, undefined, { mode: 'purge' });
+        expect(gone).toMatchObject({ tables: ['suppliers'], missing: ['suppliers.trade_name'] });
         throw new Error('desfaz');
       }),
     ).rejects.toThrow(/desfaz/);
+
+    // As listas do código mudaram depois do lacre (aqui, as do dia tinham uma coluna a mais entre as voláteis): a
+    // conferência da eliminação não depende das listas de hoje (E9).
+    const ofThatDay = await runInTenantTransaction(owner, { tenantId: h.tenantId }, (tx) =>
+      takeFingerprint(tx, h.tenantId, {
+        ...currentFingerprintLists(),
+        volatileColumns: new Set([...currentFingerprintLists().volatileColumns, 'suppliers.corporate_name']),
+      }),
+    );
+    expect(ofThatDay.tables.suppliers!.columns).not.toContain('corporate_name');
+    await runInTenantTransaction(owner, { tenantId: h.tenantId }, async (tx) => {
+      expect((await compareFingerprint(tx, h.tenantId, ofThatDay, undefined, { mode: 'purge' })).tables).toEqual([]);
+      expect((await compareFingerprint(tx, h.tenantId, ofThatDay)).tables).toEqual(['suppliers']);
+    });
 
     // Um UPDATE sem auditoria e sem mudar a contagem passa pelas contagens, mas não pela impressão.
     await runInTenantTransaction(
@@ -809,7 +915,11 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
       (tx) =>
         tx.$executeRaw`UPDATE units SET name = name || ' (depois do lacre)' WHERE tenant_id = ${h.tenantId}::uuid`,
     );
-    expect((await checkTenantPurge(owner, { slug: slugH, operator: OPERATOR }, at(31 * DAY))).blockers).toEqual([]);
+    // A conferência sem --confirm refaz a mesma impressão do começo (E1 da quinta revisão): as duas dizem o mesmo.
+    const checked = await checkTenantPurge(owner, { slug: slugH, operator: OPERATOR }, at(31 * DAY));
+    expect(checked.blockers.map((x) => x.code)).toEqual(['changed_since_close']);
+    expect(checked.changedSinceClose).toMatchObject({ tables: ['units'], missing: [], actions: [] });
+    expect(checked.blockers[0]!.message).toMatch(/tenant-close --slug .* --reopen/);
     await expect(purgeTenant(owner, { slug: slugH, operator: OPERATOR, confirm: slugH }, at(31 * DAY))).rejects.toThrow(
       /mudou depois do lacre \(units\)/,
     );
@@ -826,6 +936,165 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
         ),
       ),
     ).toMatch(/tenants_purge_check/);
+  });
+
+  it('reabrir o encerramento e desfazer o lacre de uma rede que estava suspensa: a suspensão volta (E2)', async () => {
+    const slugN = await slugOf(n.tenantId);
+    await suspendTenant(owner, { slug: slugN, reason: 'Suspensão fictícia antes do encerramento', operator: OPERATOR });
+    const row = async () => {
+      const [r] = await owner.$queryRaw<
+        {
+          status: string;
+          suspended_at: Date | null;
+          suspend_reason: string | null;
+          pre_closing_suspended_at: Date | null;
+          closing_started_at: Date | null;
+          closed_at: Date | null;
+          purge_eligible_at: Date | null;
+        }[]
+      >`SELECT status, suspended_at, suspend_reason, pre_closing_suspended_at, closing_started_at, closed_at,
+               purge_eligible_at
+        FROM tenants WHERE id = ${n.tenantId}::uuid`;
+      return r!;
+    };
+    const before = await row();
+    await closeFlow(n);
+    // O lacre guarda a suspensão de antes do encerramento.
+    expect(await row()).toMatchObject({ status: 'inactive', pre_closing_suspended_at: before.suspended_at });
+
+    // Reabrir: o lacre sai numa transação só, e a rede volta ao encerramento (ainda com a suspensão de antes guardada).
+    expect(await reopenClosing(owner, { slug: slugN, operator: OPERATOR })).toMatchObject({ tenantId: n.tenantId });
+    expect(await row()).toMatchObject({
+      status: 'active',
+      suspended_at: null,
+      closed_at: null,
+      purge_eligible_at: null,
+      pre_closing_suspended_at: before.suspended_at,
+    });
+    expect((await row()).closing_started_at).not.toBeNull();
+    await expect(reopenClosing(owner, { slug: slugN, operator: OPERATOR })).rejects.toThrow(/não está lacrada/);
+    expect(
+      await owner.platformEvent.count({ where: { tenantId: n.tenantId, action: 'tenant.closing_reopened' } }),
+    ).toBe(1);
+
+    // Lacrada de novo (a exportação anterior ainda bate com o banco), desfazer o lacre pela reativação devolve a
+    // suspensão de antes, com a data e o motivo.
+    expect(await closeTenant(owner, { slug: slugN, operator: OPERATOR }, at(3 * MINUTE))).toMatchObject({
+      kind: 'closed',
+    });
+    expect(await reactivateTenant(owner, { slug: slugN, operator: OPERATOR })).toMatchObject({
+      unsealed: true,
+      restoredSuspension: true,
+    });
+    expect(await row()).toEqual({
+      status: 'inactive',
+      suspended_at: before.suspended_at,
+      suspend_reason: 'Suspensão fictícia antes do encerramento',
+      pre_closing_suspended_at: null,
+      closing_started_at: null,
+      closed_at: null,
+      purge_eligible_at: null,
+    });
+  });
+
+  it('o SAIR guardado durante o começo da eliminação faz o começo recusar, e a segunda eliminação não começa de novo (E3, E6)', async () => {
+    // A recontagem logo antes do ponto sem volta: uma oposição guardada no meio do começo (aqui, por outra conexão).
+    const slugQ = await closeFlow(q);
+    await expect(
+      purgeTenant(owner, { slug: slugQ, operator: OPERATOR, confirm: slugQ }, at(31 * DAY), {
+        beforeStartCommit: async () => {
+          await runInTenantTransaction(
+            other,
+            { tenantId: q.tenantId },
+            (tx) => tx.$executeRaw`
+              INSERT INTO held_message_events (tenant_id, message_id, kind, reply, provider_message_id)
+              VALUES (${q.tenantId}::uuid, ${q.outboundMessageId}::uuid, 'reply', 'opt_out', 'wamid.SAIR-NO-COMECO')`,
+          );
+        },
+      }),
+    ).rejects.toThrow(/oposições \(SAIR\)/);
+    expect((await tenantRow(q.tenantId)).purge_started_at).toBeNull();
+
+    // O webhook da rede lacrada trava a linha dela antes de guardar: durante o começo (que a trava), ele espera no
+    // máximo 2 s e desiste (o WhatsApp tenta de novo depois). Aqui, como o webhook faz, pelo sl_app.
+    const slugM = await closeFlow(m);
+    let webhook: unknown = null;
+    // E6: uma execução (outro operador, outra conexão) passa pela conferência sem trava; antes do começo dela, a
+    // primeira começa, grava o começo e para depois da primeira etapa. A segunda chega ao começo e recusa com explicação.
+    await expect(
+      purgeTenant(other, { slug: slugM, operator: OPERATOR, confirm: slugM }, at(31 * DAY), {
+        afterPreCheck: async () => {
+          await expect(
+            purgeTenant(owner, { slug: slugM, operator: OPERATOR, confirm: slugM }, at(31 * DAY), {
+              beforeStartCommit: async () => {
+                webhook = await dbError(
+                  runInTenantTransaction(app, { tenantId: m.tenantId }, async (tx) => {
+                    await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '2s'`);
+                    return tx.$queryRaw`SELECT id FROM tenants WHERE id = ${m.tenantId}::uuid FOR SHARE`;
+                  }),
+                );
+              },
+              afterStep: (index) =>
+                index === 0 ? Promise.reject(new Error('para na primeira etapa')) : Promise.resolve(),
+            }),
+          ).rejects.toThrow(/para na primeira etapa/);
+        },
+      }),
+    ).rejects.toThrow(/já começou em outra execução/);
+    expect(String(webhook)).toMatch(/lock|55P03/i);
+    expect((await tenantRow(m.tenantId)).purge_started_at).not.toBeNull();
+    // Na rede em eliminação, o webhook não guarda: só a contagem fica na auditoria da plataforma, sem dado pessoal.
+    const ignored = () =>
+      owner.platformEvent.findMany({ where: { tenantId: m.tenantId, action: 'tenant.webhook_ignored' } });
+    await runInTenantTransaction(
+      app,
+      { tenantId: m.tenantId },
+      (tx) => tx.$executeRaw`SELECT note_ignored_webhook(${m.tenantId}::uuid, 'reply:opt_out')`,
+    );
+    expect((await ignored()).map((x) => x.details)).toEqual([{ kind: 'reply:opt_out' }]);
+    // Para outra rede (não em eliminação), a função não grava nada.
+    await runInTenantTransaction(
+      app,
+      { tenantId: b.tenantId },
+      (tx) => tx.$executeRaw`SELECT note_ignored_webhook(${b.tenantId}::uuid, 'read')`,
+    );
+    expect(await owner.platformEvent.count({ where: { tenantId: b.tenantId, action: 'tenant.webhook_ignored' } })).toBe(
+      0,
+    );
+    // O mesmo comando termina.
+    expect(await purgeTenant(owner, { slug: slugM, operator: OPERATOR, confirm: slugM }, at(31 * DAY))).toMatchObject({
+      resumed: true,
+    });
+  });
+
+  it('o pedido que passou antes da marca e grava depois do retrato do lacre: a eliminação recusa (E9)', async () => {
+    const slugO = await slugOf(o.tenantId);
+    await start(o);
+    await finalExport(o);
+    // Entre a comparação do lacre e a trava final: um acesso permitido (o download) e uma gravação que a rede em
+    // encerramento não faz. O lacre não os vê (o retrato da comparação é de antes) e fecha.
+    const closed = await closeTenant(owner, { slug: slugO, operator: OPERATOR }, at(2 * MINUTE), {
+      beforeSeal: async () => {
+        await runInTenantTransaction(app, { tenantId: o.tenantId }, async (tx) => {
+          await tx.auditEvent.create({
+            data: {
+              tenantId: o.tenantId,
+              action: 'tenant_export.downloaded',
+              outcome: 'success',
+              actorUserId: o.userId,
+            },
+          });
+          await tx.auditEvent.create({
+            data: { tenantId: o.tenantId, action: 'patient.updated', outcome: 'success', actorUserId: o.userId },
+          });
+        });
+      },
+    });
+    expect(closed.kind).toBe('closed');
+    // A conferência da eliminação refaz a impressão e acha a gravação (o download passa).
+    const check = await checkTenantPurge(owner, { slug: slugO, operator: OPERATOR }, at(31 * DAY));
+    expect(check.blockers.map((x) => x.code)).toEqual(['changed_since_close']);
+    expect(check.changedSinceClose!.actions).toEqual([{ action: 'patient.updated', count: 1 }]);
   });
 
   it('as corridas: duas eliminações juntas, a eliminação contra a reativação e o lacre contra a reativação (C11)', async () => {
@@ -898,6 +1167,49 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
         },
       }),
     ).rejects.toBeInstanceOf(PurgeInterruptedError);
+    expect(users(await rowsOf(l.tenantId))).toBeGreaterThan(0);
+
+    // O DELETE de um lote espera uma linha travada por outra transação: o statement_timeout do lote o cancela (E9).
+    let release!: () => void;
+    const holding = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let locked!: () => void;
+    const isLocked = new Promise<void>((resolve) => {
+      locked = resolve;
+    });
+    const holder = runInTenantTransaction(other, { tenantId: l.tenantId }, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM users WHERE tenant_id = ${l.tenantId}::uuid FOR UPDATE`;
+      locked();
+      await holding;
+    });
+    await isLocked;
+    try {
+      await expect(
+        purgeTenant(owner, { slug: slugL, operator: OPERATOR, confirm: slugL }, at(32 * DAY), { stepTimeoutMs: 2_000 }),
+      ).rejects.toThrow(/users passou do prazo/);
+    } finally {
+      release();
+      await holder;
+    }
+    expect(users(await rowsOf(l.tenantId))).toBeGreaterThan(0);
+
+    // A conexão da trava da rede cai com o comando vivo (E7): ele para antes da próxima etapa, sem erro solto.
+    const lock = await acquireTenantLock(process.env.DATABASE_MIGRATION_URL!, l.tenantId);
+    await owner.$queryRaw`SELECT pg_terminate_backend(${lock.pid}::int)`;
+    await expect(
+      purgeTenant(
+        owner,
+        {
+          slug: slugL,
+          operator: OPERATOR,
+          confirm: slugL,
+          stillHeld: () => lock.assertHeld(),
+        },
+        at(32 * DAY),
+      ),
+    ).rejects.toThrow(/trava da plataforma caiu/);
+    await lock.release();
     expect(users(await rowsOf(l.tenantId))).toBeGreaterThan(0);
 
     // O mesmo comando termina.

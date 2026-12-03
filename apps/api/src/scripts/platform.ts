@@ -36,6 +36,7 @@ import {
   CLOSING_SETTLE_MINUTES,
   closeTenant,
   PURGE_DAYS_AFTER_DELIVERY,
+  reopenClosing,
   startClosing,
 } from './platform/tenant-close.js';
 import { checkTenantPurge, purgeTenant } from './platform/tenant-purge.js';
@@ -82,7 +83,8 @@ ${CREDENTIALS_OPTIONS_HELP}
                        no sistema por ${TENANT_EXPORT_DOWNLOAD_HOURS} horas, e a SENHA é exibida uma única vez, para entregar por OUTRO canal
                        (telefone ou pessoalmente). Precisa da DATA_ENCRYPTION_KEY do servidor (abre CPF, CNS etc.).
                        Aceita --credentials-file e --print-password, como a criação.
-  tenant-close         --slug <rede> --start: COMEÇA o encerramento da rede (ADR-0034). Daí em diante a rede não
+  tenant-close         --slug <rede> --start --confirm <rede>: COMEÇA o encerramento da rede (ADR-0034; o
+                       identificador repetido em --confirm). Daí em diante a rede não
                        recebe dado novo: as rotinas e as filas param, o WhatsApp que chega fica guardado, as sessões
                        caem e o login fica só para quem baixa e confirma a exportação final (a permissão
                        admin.data.export; as outras telas recusam).
@@ -92,6 +94,8 @@ ${CREDENTIALS_OPTIONS_HELP}
                        banco e LACRA: a rede fica suspensa e só a reativação (que desfaz o lacre) ou a eliminação a
                        mexem. Se algo mudou, nada é gravado e basta outra exportação final.
                        Saída: 0 lacrada, 3 falta um passo (a mensagem diz qual), 4 mudou, 2 recusa.
+                       --slug <rede> --reopen: DESFAZ o lacre e devolve a rede ao encerramento (para lacrar de novo
+                       com uma exportação final nova, quando a eliminação recusa por algo que mudou depois do lacre).
   tenant-purge         --slug <rede>: eliminação dos dados (decisão M15-6). Sem --confirm, só CONFERE e mostra o que
                        seria eliminado. Com --confirm <rede> (o identificador repetido), ELIMINA todos os dados da rede,
                        sem volta: só com o encerramento lacrado e ${PURGE_DAYS_AFTER_DELIVERY} dias depois da confirmação do recebimento
@@ -102,10 +106,12 @@ ${CREDENTIALS_OPTIONS_HELP}
   tenant-addendum      --slug <rede> --output <arquivo.zip>: o ADENDO das oposições (SAIR) que chegaram depois da
                        exportação final da rede lacrada, num ZIP cifrado (senha exibida uma vez, como a exportação). A
                        eliminação exige a entrega de toda oposição guardada.
-                       --slug <rede> --delivered <código> --received-by "<quem recebeu>": registra a entrega.
+                       --slug <rede> --delivered <código> --sha256 <o que a rede calculou> --received-by "<nome>":
+                       confere o arquivo que a rede recebeu e registra a entrega (ficam as iniciais de quem recebeu).
 
-  A exportação, o encerramento e a eliminação esperam a vez de um deploy que esteja aplicando migrações, e o deploy
-  espera a vez deles (deploy-gate). Os comandos do encerramento de uma rede não rodam dois ao mesmo tempo nela.
+  A exportação, o encerramento (tenant-close) e a eliminação recusam começar durante um deploy que esteja aplicando
+  migrações, e o deploy não começa durante eles (deploy-gate). Os comandos do encerramento de uma rede (tenant-close,
+  tenant-purge, tenant-reactivate e tenant-addendum) não rodam dois ao mesmo tempo nela.
 `;
 
 const out = (text = '') => process.stdout.write(`${text}\n`);
@@ -127,9 +133,11 @@ function parse() {
       remove: { type: 'string' },
       confirm: { type: 'string' },
       start: { type: 'boolean', default: false },
+      reopen: { type: 'boolean', default: false },
       output: { type: 'string' },
       delivered: { type: 'string' },
       'received-by': { type: 'string' },
+      sha256: { type: 'string' },
       'credentials-file': { type: 'string' },
       'print-password': { type: 'boolean', default: false },
       help: { type: 'boolean', default: false },
@@ -235,6 +243,23 @@ async function main(): Promise<number> {
         }
         for (const t of rows.filter((r) => r.exportRequestId)) {
           out(`Exportação pedida por "${t.slug}": --request ${t.exportRequestId}`);
+        }
+        // D11 da quinta revisão: o guardado do WhatsApp que não entrou na reativação.
+        for (const t of rows.filter((r) => r.heldFailing.optOuts + r.heldFailing.stopped > 0)) {
+          out(
+            `Guardado do WhatsApp com falha em "${t.slug}": ` +
+              [
+                t.heldFailing.optOuts > 0
+                  ? `${t.heldFailing.optOuts} oposição(ões) sem entrar (nada sai para a rede até entrarem)`
+                  : null,
+                t.heldFailing.stopped > 0
+                  ? `${t.heldFailing.stopped} situação(ões) ou resposta(s) que pararam depois de 5 tentativas`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join('; ') +
+              '. O código do erro fica em held_message_events (last_error_code).',
+          );
         }
         out(`${rows.length} rede(s).`);
         return 0;
@@ -380,7 +405,24 @@ async function main(): Promise<number> {
       }
       case 'tenant-close': {
         const slug = values.slug ?? '';
+        if (values.reopen) {
+          const r = await reopenClosing(owner, { slug, operator });
+          out(`Lacre de "${slug}" desfeito: a rede voltou ao ENCERRAMENTO (não recebe dado novo; o login fica só para`);
+          out(
+            'quem baixa e confirma a exportação final). Para lacrar de novo: o administrador pede uma exportação nova,',
+          );
+          out(`a plataforma gera, ele confirma o recebimento e você roda tenant-close --slug ${slug} (a exportação`);
+          out(`anterior, ${r.exportId}, só vale se o banco ainda bater com ela).`);
+          return 0;
+        }
         if (values.start) {
+          // D10 da quinta revisão: o começo derruba as sessões e congela a rede; como a eliminação, pede o identificador.
+          if ((values.confirm ?? '').trim() !== slug) {
+            console.error(
+              `Para começar o encerramento, repita o identificador da rede em --confirm (${slug}). Nada foi gravado.`,
+            );
+            return 2;
+          }
           const r = await startClosing(owner, { slug, operator });
           out(`Rede "${slug}" em ENCERRAMENTO: não recebe mais dado novo. Sessões encerradas: ${r.sessionsRevoked}.`);
           if (r.wasSuspended) out('Ela estava suspensa: o login volta só para baixar e confirmar a exportação final.');
@@ -459,6 +501,18 @@ async function main(): Promise<number> {
           }
           if (c.optOutsPending > 0) out(`Oposições ainda não entregues à rede: ${c.optOutsPending} (tenant-addendum).`);
           out(`Dados da rede hoje: ${c.rows} linha(s) em ${c.tables.length} tabela(s).`);
+          if (c.changedSinceClose) {
+            out(
+              c.changedSinceClose.tables.length + c.changedSinceClose.actions.length === 0
+                ? 'Impressão da exportação lacrada refeita: o banco bate com o arquivo entregue.'
+                : `Impressão da exportação lacrada refeita: NÃO bate (${[
+                    ...c.changedSinceClose.tables,
+                    ...c.changedSinceClose.missing.map((x) => `${x} sumiu`),
+                    ...c.changedSinceClose.actions.map((x) => `${x.action} (${x.count})`),
+                  ].join(', ')}).`,
+            );
+          }
+          out(`Fila de gatilhos do maior ciclo de chaves estrangeiras: ${c.cycleTriggerEvents} evento(s).`);
           if (c.blockers.length > 0) {
             out('NÃO PODE SER ELIMINADA:');
             c.blockers.forEach((b) => out(`- ${b.message}`));
@@ -470,7 +524,12 @@ async function main(): Promise<number> {
           );
           return 0;
         }
-        const r = await purgeTenant(owner, { slug, operator, confirm: values.confirm });
+        // E7 da quinta revisão: antes de cada etapa, as duas travas ainda de pé (a conexão delas não caiu).
+        const locks = [lock, tenantLock].filter((l): l is PlatformLock => l !== null);
+        const stillHeld = async () => {
+          for (const l of locks) await l.assertHeld();
+        };
+        const r = await purgeTenant(owner, { slug, operator, confirm: values.confirm, stillHeld });
         out(
           `Rede "${slug}" eliminada${r.resumed ? ' (a eliminação continuou de onde tinha parado)' : ''}: ${r.rows} ` +
             `linha(s) em ${r.tables} tabela(s), em ${brasilia(r.purgedAt)}.`,
@@ -486,6 +545,7 @@ async function main(): Promise<number> {
             operator,
             addendumId: values.delivered,
             receivedBy: values['received-by'] ?? '',
+            sha256: values.sha256 ?? '',
           });
           out(`Recebimento do adendo registrado: ${r.optOuts} oposição(ões), SHA-256 ${r.sha256}.`);
           return 0;
@@ -495,8 +555,12 @@ async function main(): Promise<number> {
           console.error('Informe o arquivo do adendo (--output <arquivo.zip>, novo, gravado com permissão 0600).');
           return 1;
         }
-        const r = await generateAddendum(owner, { slug, operator });
-        writeFileSync(resolve(process.env.INIT_CWD ?? process.cwd(), file), r.bytes, { mode: 0o600, flag: 'wx' });
+        // E4 da quinta revisão: o arquivo é gravado antes do registro no banco (sem arquivo, nada é registrado).
+        const target = resolve(process.env.INIT_CWD ?? process.cwd(), file);
+        const r = await generateAddendum(owner, { slug, operator }, undefined, (bytes) => {
+          writeFileSync(target, bytes, { mode: 0o600, flag: 'wx' });
+          return Promise.resolve();
+        });
         if (sink) await sink.saveLines([`Senha do adendo ${r.addendumId}: ${r.password}`]);
         delivered = true;
         const line = '='.repeat(68);
@@ -506,7 +570,8 @@ async function main(): Promise<number> {
         out(`   SHA-256: ${r.sha256}`);
         if (output?.kind === 'file') out(` SENHA gravada em: ${output.path} (entregue por outro canal e APAGUE).`);
         else out(`   Senha:   ${r.password}   (exibida UMA vez; entregue por outro canal que não o do arquivo)`);
-        out(` Depois da entrega: tenant-addendum --slug ${slug} --delivered ${r.addendumId} --received-by "<nome>"`);
+        out(` Depois da entrega, com o SHA-256 que a rede calcular do arquivo recebido:`);
+        out(`   tenant-addendum --slug ${slug} --delivered ${r.addendumId} --sha256 <hash> --received-by "<nome>"`);
         out(line);
         return 0;
       }

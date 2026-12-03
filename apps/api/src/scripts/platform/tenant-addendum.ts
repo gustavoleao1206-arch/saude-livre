@@ -1,5 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { runInTenantTransaction } from '../../core/tenancy/tenant-transaction.js';
+import { runInTenantTransaction, type TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { PlatformRefusedError } from './platform-errors.js';
 import { requireOperator, tenantBySlug } from './platform-ops.js';
@@ -11,11 +11,14 @@ import { generateExportPassword, type ZipSink, ZipAesWriter } from './tenant-exp
  * eliminação sem chegar à rede, que é a controladora.
  *
  * 1. `platform tenant-addendum --slug <rede> --output <arquivo.zip>`: a plataforma gera um ZIP cifrado (AES-256, como a
- *    exportação) só com as oposições ainda não entregues: a pessoa, o número mascarado, a data e a mensagem. A senha é
+ *    exportação) só com as oposições ainda não entregues (as que estavam no retrato da exportação final já estão no
+ *    arquivo): a pessoa (id e nome), a data e os ids da mensagem e da resposta. Sem número de telefone: o da ficha pode
+ *    não ser o que respondeu. O arquivo é gravado antes do registro no banco (sem arquivo, nada é registrado). A senha é
  *    mostrada uma vez e vai por outro canal. A rede lacrada não entra no sistema: o arquivo sai pelo mesmo caminho
  *    combinado para a entrega fora do sistema (mídia, e-mail cifrado), e a auditoria da plataforma guarda o SHA-256.
- * 2. `platform tenant-addendum --slug <rede> --delivered <id> --received-by "<quem recebeu>"`: a plataforma registra a
- *    confirmação do recebimento. A eliminação exige essa confirmação para toda oposição guardada.
+ * 2. `platform tenant-addendum --slug <rede> --delivered <id> --sha256 <o que a rede calculou> --received-by "<nome>"`:
+ *    a plataforma confere o SHA-256 do arquivo que a rede recebeu e registra a confirmação, com as iniciais de quem
+ *    recebeu. A eliminação exige essa confirmação para toda oposição guardada fora do arquivo.
  *
  * Os outros eventos guardados (a situação, as respostas de confirmar e remarcar) aparecem por tipo na conferência da
  * eliminação e somem com a rede: não são oposição, e a rede encerrada não atende mais.
@@ -51,12 +54,32 @@ class MemorySink implements ZipSink {
   }
 }
 
-/** O número só com o DDD e os 4 últimos dígitos: "(82) *****-1122". */
-export function maskPhone(phone: string | null): string {
-  const digits = (phone ?? '').replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '');
-  if (digits.length < 8) return '';
-  return `(${digits.slice(0, 2)}) *****-${digits.slice(-4)}`;
+/**
+ * As oposições guardadas que ainda não chegaram à rede: fora do arquivo lacrado (as que estavam no retrato da
+ * exportação final estão nele, `heldOptOuts` da impressão) e sem adendo com o recebimento confirmado.
+ */
+export async function undeliveredOptOuts(tx: TenantTransactionClient, tenantId: string): Promise<string[]> {
+  const rows = await tx.$queryRaw<{ id: string }[]>`
+    SELECT h.id::text AS id FROM held_message_events h
+    WHERE h.tenant_id = ${tenantId}::uuid AND h.kind = 'reply' AND h.reply = 'opt_out'
+      AND NOT EXISTS (
+        SELECT 1 FROM tenants t JOIN tenant_exports e ON e.tenant_id = t.id AND e.id = t.closing_export_id
+        WHERE t.id = h.tenant_id AND (e.fingerprint -> 'heldOptOuts') @> to_jsonb(h.id::text))
+      AND (h.addendum_id IS NULL OR NOT EXISTS (
+        SELECT 1 FROM platform_events p
+        WHERE p.tenant_id = h.tenant_id AND p.action = 'tenant.addendum_delivered'
+          AND p.details ->> 'addendumId' = h.addendum_id::text))
+    ORDER BY h.received_at, h.id`;
+  return rows.map((r) => r.id);
 }
+
+/** As iniciais do nome (o registro da plataforma fica depois da eliminação: só o necessário). */
+const initialsOf = (name: string): string =>
+  name
+    .split(/\s+/)
+    .filter((w) => w.length > 2 || /^[A-ZÀ-Ý]/.test(w))
+    .map((w) => `${w[0]!.toUpperCase()}.`)
+    .join(' ');
 
 const csvCell = (value: string): string => (/[;"\n\r]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value);
 
@@ -75,6 +98,8 @@ export async function generateAddendum(
   owner: PrismaClient,
   input: { slug: string; operator: string },
   now: Date = new Date(),
+  /** Grava o arquivo ANTES do registro no banco: se falhar, a transação desfaz e nada fica registrado. */
+  write: (bytes: Buffer) => Promise<void> = () => Promise.resolve(),
 ): Promise<AddendumGenerated> {
   const operator = requireOperator(input.operator);
   const tenant = await tenantBySlug(owner, input.slug);
@@ -91,44 +116,33 @@ export async function generateAddendum(
   const password = generateExportPassword();
   const fileName = `adendo-oposicoes-${input.slug}-${now.toISOString().slice(0, 10)}.zip`;
   return runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+    // A linha da rede travada: a eliminação não começa no meio (ela confere as oposições com a linha travada).
+    await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${tenant.id}::uuid FOR NO KEY UPDATE NOWAIT`;
+    const pending = await undeliveredOptOuts(tx, tenant.id);
     // Filtro explícito pela rede (o papel dono tem políticas próprias que alcançam todas).
     const rows = await tx.$queryRaw<
-      {
-        id: string;
-        person_id: string;
-        full_name: string;
-        phone: string | null;
-        received_at: Date;
-        message_id: string;
-        provider_message_id: string;
-      }[]
+      { id: string; person_id: string; full_name: string; received_at: Date; message_id: string; reply_id: string }[]
     >`
-      SELECT h.id, p.id AS person_id, p.full_name, coalesce(p.phone_1, p.phone_2) AS phone, h.received_at,
-             h.message_id, h.provider_message_id
+      SELECT h.id::text AS id, p.id AS person_id, p.full_name, h.received_at, h.message_id,
+             h.provider_message_id AS reply_id
       FROM held_message_events h
       JOIN outbound_messages m ON m.tenant_id = h.tenant_id AND m.id = h.message_id
       JOIN patients p ON p.tenant_id = m.tenant_id AND p.id = m.recipient_person_id
-      WHERE h.tenant_id = ${tenant.id}::uuid AND h.kind = 'reply' AND h.reply = 'opt_out'
-        AND (h.addendum_id IS NULL OR NOT EXISTS (
-          SELECT 1 FROM platform_events e
-          WHERE e.tenant_id = h.tenant_id AND e.action = 'tenant.addendum_delivered'
-            AND e.details ->> 'addendumId' = h.addendum_id::text))
+      WHERE h.tenant_id = ${tenant.id}::uuid AND h.id = ANY(${pending}::uuid[])
       ORDER BY h.received_at, h.id`;
     if (rows.length === 0) {
       throw new PlatformRefusedError(`A rede "${input.slug}" não tem oposição a entregar. Nada foi gerado.`);
     }
-    const lines = ['pessoa_id;nome;telefone;recebido_em;mensagem_id;resposta_whatsapp'];
+    const lines = ['pessoa_id;nome;recebido_em;mensagem_id;resposta_whatsapp'];
     for (const r of rows) {
       lines.push(
-        [r.person_id, r.full_name, maskPhone(r.phone), r.received_at.toISOString(), r.message_id, r.provider_message_id]
-          .map(csvCell)
-          .join(';'),
+        [r.person_id, r.full_name, r.received_at.toISOString(), r.message_id, r.reply_id].map(csvCell).join(';'),
       );
     }
     const readme = [
       `Adendo da exportação final da rede "${tenant.name}": as oposições às mensagens do serviço (SAIR) que chegaram`,
       'pelo WhatsApp depois do retrato do arquivo entregue. Elas não estão no arquivo e são entregues aqui antes da',
-      'eliminação dos dados (ADR-0034). O telefone vai mascarado: a pessoa é identificada pelo id e pelo nome.',
+      'eliminação dos dados (ADR-0034). A pessoa é identificada pelo id e pelo nome; a mensagem e a resposta, pelos ids.',
       '',
     ].join('\r\n');
     const sink = new MemorySink();
@@ -143,6 +157,7 @@ export async function generateAddendum(
     await zip.finish();
     const bytes = sink.bytes();
     const sha256 = createHash('sha256').update(bytes).digest('hex');
+    await write(bytes);
     await tx.$executeRaw`
       UPDATE held_message_events SET addendum_id = ${addendumId}::uuid
       WHERE tenant_id = ${tenant.id}::uuid AND id = ANY(${rows.map((r) => r.id)}::uuid[])`;
@@ -161,13 +176,19 @@ export async function generateAddendum(
 /** Registra a confirmação do recebimento do adendo pela rede (quem recebeu, quando e o SHA-256 do arquivo). */
 export async function confirmAddendum(
   owner: PrismaClient,
-  input: { slug: string; operator: string; addendumId: string; receivedBy: string },
+  input: { slug: string; operator: string; addendumId: string; receivedBy: string; sha256: string },
   now: Date = new Date(),
 ): Promise<{ sha256: string; optOuts: number }> {
   const operator = requireOperator(input.operator);
-  const receivedBy = input.receivedBy.trim();
-  if (receivedBy.length < 3 || receivedBy.length > 200) {
+  const receivedBy = initialsOf(input.receivedBy.trim());
+  if (input.receivedBy.trim().length < 3 || input.receivedBy.trim().length > 200 || receivedBy.length === 0) {
     throw new PlatformRefusedError('Informe quem recebeu o adendo na rede (--received-by, de 3 a 200 caracteres).');
+  }
+  const informed = input.sha256.trim().toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(informed)) {
+    throw new PlatformRefusedError(
+      'Informe o SHA-256 que a rede calculou do arquivo recebido (--sha256, 64 caracteres). Nada foi gravado.',
+    );
   }
   const tenant = await tenantBySlug(owner, input.slug);
   if (!tenant.closed_at || tenant.purged_at || tenant.purge_started_at) {
@@ -180,6 +201,12 @@ export async function confirmAddendum(
         AND details ->> 'addendumId' = ${input.addendumId}`;
     if (!generated) {
       throw new PlatformRefusedError(`A rede "${input.slug}" não tem o adendo ${input.addendumId}. Nada foi gravado.`);
+    }
+    if (generated.sha256 !== informed) {
+      throw new PlatformRefusedError(
+        `O SHA-256 informado não é o do adendo ${input.addendumId}: a rede recebeu outro arquivo (ou um arquivo ` +
+          'corrompido). Entregue de novo e confira. Nada foi gravado.',
+      );
     }
     const [covered] = await tx.$queryRaw<{ n: bigint }[]>`
       SELECT count(*)::bigint AS n FROM held_message_events

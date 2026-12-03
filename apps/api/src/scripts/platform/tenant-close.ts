@@ -425,7 +425,7 @@ async function compareAndSeal(
         UPDATE tenants SET status = 'inactive', suspended_at = clock_timestamp(),
           suspend_reason = 'Encerramento da rede (ADR-0034)', closed_at = clock_timestamp(),
           closing_export_id = ${reference.id}::uuid, purge_eligible_at = ${eligibleAt}, sealing_started_at = NULL,
-          pre_closing_suspended_at = NULL, pre_closing_suspend_reason = NULL, updated_at = clock_timestamp()
+          updated_at = clock_timestamp()
         WHERE id = ${tenant.id}::uuid AND sealing_started_at IS NOT NULL AND closed_at IS NULL
         RETURNING closed_at`;
       if (!sealed) throw new PlatformRefusedError(`A rede "${tenant.slug}" mudou ao mesmo tempo. Nada foi gravado.`);
@@ -451,4 +451,53 @@ async function compareAndSeal(
     },
     { isolationLevel: Prisma.TransactionIsolationLevel.RepeatableRead, timeout: CLOSE_TIMEOUT_MS, maxWait: 10_000 },
   );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// 3. Reabrir o encerramento (desfazer o lacre sem sair do encerramento)
+// ---------------------------------------------------------------------------------------------------------------------
+
+/**
+ * `platform tenant-close --slug <rede> --reopen` (E2 da quinta revisão): desfaz o lacre e devolve a rede ao
+ * encerramento, numa transação só. É o caminho quando a eliminação recusa por algo que mudou depois do lacre (ou quando
+ * a rede pede uma exportação final nova): o login volta só para quem baixa e confirma, a rede continua sem receber dado
+ * novo, e o lacre recomeça com uma exportação final nova (a anterior só vale se o banco ainda bater com ela). A
+ * suspensão de antes do encerramento continua guardada: cancelar o encerramento depois a devolve. A rede em eliminação
+ * não volta.
+ */
+export async function reopenClosing(
+  owner: PrismaClient,
+  input: { slug: string; operator: string },
+): Promise<{ tenantId: string; exportId: string }> {
+  const operator = requireOperator(input.operator);
+  const tenant = await tenantBySlug(owner, input.slug);
+  if (tenant.purged_at || tenant.purge_started_at) {
+    throw new PlatformRefusedError(
+      `A rede "${input.slug}" já está sendo ou foi eliminada: o encerramento não reabre. Nada foi feito.`,
+    );
+  }
+  if (!tenant.closed_at || !tenant.closing_export_id) {
+    throw new PlatformRefusedError(
+      `A rede "${input.slug}" não está lacrada: não há lacre para desfazer (tenants mostra a situação). Nada foi feito.`,
+    );
+  }
+  const closedAt = tenant.closed_at;
+  const exportId = tenant.closing_export_id;
+  await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
+    const updated = await tx.$executeRaw`
+      UPDATE tenants SET status = 'active', suspended_at = NULL, suspend_reason = NULL, closed_at = NULL,
+        closing_export_id = NULL, purge_eligible_at = NULL, sealing_started_at = NULL, updated_at = clock_timestamp()
+      WHERE id = ${tenant.id}::uuid AND date_trunc('milliseconds', closed_at) = ${closedAt}
+        AND purge_started_at IS NULL`;
+    if (updated !== 1) throw new PlatformRefusedError(`A rede "${input.slug}" mudou ao mesmo tempo. Nada foi gravado.`);
+    await tx.platformEvent.create({
+      data: {
+        operator,
+        action: 'tenant.closing_reopened',
+        tenantId: tenant.id,
+        details: { slug: input.slug, closedAt: closedAt.toISOString(), exportId },
+      },
+    });
+  });
+  return { tenantId: tenant.id, exportId };
 }

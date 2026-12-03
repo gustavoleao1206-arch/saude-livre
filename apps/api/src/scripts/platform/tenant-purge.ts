@@ -8,8 +8,11 @@ import {
   ALLOWED_AFTER_EXPORT,
   compareFingerprint,
   type ExportFingerprint,
+  type FingerprintDiff,
+  type StatementBound,
   UNCHECKED_TABLES,
 } from './tenant-export/fingerprint.js';
+import { undeliveredOptOuts } from './tenant-addendum.js';
 
 export { PURGE_DAYS_AFTER_DELIVERY } from './tenant-close.js';
 
@@ -214,11 +217,14 @@ const VACUUM_MIN_ROWS = 1_000;
 /** Linhas apagadas por transação nas etapas de uma tabela só (fora dos ciclos): cada lote tem o prazo dele. */
 const BATCH_ROWS = 20_000;
 /**
- * Os ciclos de chaves estrangeiras saem num só comando, sem lotes, dentro do prazo de 60 minutos da etapa. O ensaio
- * apagou cerca de 35 mil linhas por segundo: 20 milhões levariam uns 10 minutos, com folga para um servidor mais lento.
- * Acima disto, a eliminação recusa começar, antes do ponto sem volta (C10 da quarta revisão).
+ * Os ciclos de chaves estrangeiras saem num só comando, sem lotes. O que limita o comando é a memória da fila de
+ * gatilhos: cada linha apagada de uma tabela apontada põe na fila, até o fim do comando, um evento da conferência de cada
+ * chave estrangeira que aponta para ela (um ponteiro de linha e as marcas, cerca de 16 bytes por evento, em memória do
+ * processo do banco). Com mais de 10 milhões de eventos (cerca de 160 MB), a eliminação recusa começar, antes do ponto
+ * sem volta (C10 da quarta revisão e E8 da quinta). A conferência mostra o número (`cycleTriggerEvents`); o ensaio
+ * sintético não gera vendas (22 eventos), e o da cópia da maior rede real mede o de verdade.
  */
-export const MAX_CYCLE_ROWS = 20_000_000;
+export const MAX_CYCLE_TRIGGER_EVENTS = 10_000_000;
 const START_TIMEOUT_MS = 60 * 60 * 1000;
 const STEP_TIMEOUT_MS = 60 * 60 * 1000;
 const DAY_MS = 86_400_000;
@@ -266,8 +272,15 @@ export interface PurgeCheck {
    * a oposição (SAIR), que antes vai à rede num adendo entregue e confirmado (`tenant-addendum`).
    */
   readonly held: Readonly<Record<string, number>>;
-  /** As oposições guardadas que ainda não estão num adendo confirmado. */
+  /** As oposições guardadas fora do arquivo lacrado que ainda não estão num adendo confirmado. */
   readonly optOutsPending: number;
+  /**
+   * A impressão da exportação lacrada conferida contra o banco (E1 da quinta revisão), só com o que ela gravou no dia.
+   * Nulo quando a conferência não a refez (a retomada, ou faltou outra condição antes).
+   */
+  readonly changedSinceClose: Pick<FingerprintDiff, 'tables' | 'missing' | 'actions'> | null;
+  /** Os eventos da fila de gatilhos do maior ciclo de chaves estrangeiras (0 quando a conferência não contou). */
+  readonly cycleTriggerEvents: number;
   /** Linhas da rede em cada tabela (só as que têm alguma). Vazio quando a conferência não contou. */
   readonly tables: readonly { table: string; rows: number }[];
   readonly rows: number;
@@ -375,6 +388,17 @@ export async function purgeStructureProblems(tx: TenantTransactionClient): Promi
   if (triggers.length > 0) {
     problems.push(`Gatilhos que barram DELETE sem a exceção da eliminação: ${triggers.map((t) => t.name).join(', ')}.`);
   }
+  // D1 da quinta revisão: um CREATE INDEX CONCURRENTLY que falhou deixa o índice inválido (o banco não o usa), e a
+  // conferência das chaves estrangeiras voltaria a ler a tabela de baixo inteira para cada linha apagada.
+  const invalid = await tx.$queryRaw<{ name: string }[]>`
+    SELECT c.relname AS name FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+    WHERE c.relnamespace = 'public'::regnamespace AND NOT i.indisvalid ORDER BY 1`;
+  if (invalid.length > 0) {
+    problems.push(
+      `Índices inválidos (uma criação com CONCURRENTLY que falhou; infra/production/README.md): ` +
+        `${invalid.map((i) => i.name).join(', ')}.`,
+    );
+  }
   return problems;
 }
 
@@ -436,19 +460,20 @@ const BLOCKER_TEXT = {
   no_delivered_export: 'Nenhuma exportação com o recebimento confirmado.',
   export_in_progress: 'Há uma exportação pedida ou pronta para baixar. Espere a entrega ou o vencimento.',
   closing_export_mismatch:
-    'A exportação lacrada não é a última entregue: o lacre precisa ser refeito (reativar e encerrar de novo).',
+    'A exportação lacrada não é a última entregue: o lacre precisa ser refeito (reabra o encerramento com ' +
+    'tenant-close --reopen e lacre de novo).',
   activity_after_close:
-    'Há ações registradas depois do lacre que a rede suspensa não gera, e elas não estão no arquivo. Reative a rede ' +
-    'e refaça o encerramento.',
+    'Há ações registradas depois do lacre que a rede suspensa não gera, e elas não estão no arquivo. Reabra o ' +
+    'encerramento (tenant-close --reopen) e refaça a exportação final.',
   rows_changed_after_close:
-    'Há tabelas com outra quantidade de linhas da rede que no lacre: algo gravou depois do arquivo. Reative a rede e ' +
-    'refaça o encerramento.',
+    'Há tabelas com outra quantidade de linhas da rede que no lacre: algo gravou depois do arquivo. Reabra o ' +
+    'encerramento (tenant-close --reopen) e refaça a exportação final.',
   opt_outs_not_delivered:
     'Há oposições (SAIR) que chegaram depois da exportação final e ainda não foram entregues à rede: gere o adendo ' +
     '(tenant-addendum), entregue e registre a confirmação antes de eliminar.',
   cycle_too_large:
-    `Um ciclo de tabelas que sai num só comando tem mais de ${MAX_CYCLE_ROWS} linhas da rede: passaria do prazo de ` +
-    '60 minutos. Ensaie numa cópia do banco antes.',
+    `Um ciclo de tabelas que sai num só comando poria mais de ${MAX_CYCLE_TRIGGER_EVENTS} eventos na fila de gatilhos ` +
+    '(memória do banco). Ensaie numa cópia do banco e divida o ciclo antes.',
 } as const;
 const blocker = (code: keyof typeof BLOCKER_TEXT): PurgeBlocker => ({ code, message: BLOCKER_TEXT[code] });
 
@@ -465,12 +490,44 @@ async function sealedRows(
   return row?.rows ?? null;
 }
 
+/** A impressão digital gravada numa exportação (só o papel dono a lê). */
+async function storedFingerprint(
+  tx: TenantTransactionClient,
+  tenantId: string,
+  exportId: string,
+): Promise<ExportFingerprint | null> {
+  const [row] = await tx.$queryRaw<{ fingerprint: ExportFingerprint | null }[]>`
+    SELECT fingerprint FROM tenant_exports WHERE tenant_id = ${tenantId}::uuid AND id = ${exportId}::uuid`;
+  return row?.fingerprint ?? null;
+}
+
+/**
+ * Os eventos que o comando de cada ciclo poria na fila de gatilhos: cada linha da rede numa tabela do ciclo vezes as
+ * chaves estrangeiras que apontam para aquela tabela. Devolve o maior dos ciclos.
+ */
+async function cycleTriggerEvents(
+  tx: TenantTransactionClient,
+  counted: readonly { table: string; rows: number }[],
+): Promise<number> {
+  const cycles = PURGE_STEPS.filter((g) => g.length > 1);
+  const tables = cycles.flat();
+  const refs = await tx.$queryRaw<{ table: string; n: bigint }[]>`
+    SELECT ref.relname AS "table", count(*)::bigint AS n
+    FROM pg_constraint con JOIN pg_class ref ON ref.oid = con.confrelid
+    WHERE con.contype = 'f' AND ref.relnamespace = 'public'::regnamespace AND ref.relname = ANY(${tables}::text[])
+    GROUP BY 1`;
+  const fks = new Map(refs.map((r) => [r.table, Number(r.n)]));
+  const rowsOf = (t: string) => counted.find((c) => c.table === t)?.rows ?? 0;
+  return Math.max(0, ...cycles.map((g) => g.reduce((sum, t) => sum + rowsOf(t) * (fks.get(t) ?? 0), 0)));
+}
+
 /** Confere as condições da eliminação, dentro de uma transação da rede (papel dono, com `app.tenant_id`). */
 async function evaluatePurge(
   tx: TenantTransactionClient,
   tenant: { id: string; slug: string; name: string },
   now: Date,
-  options: { count: boolean; lock: boolean },
+  /** `compare`: refaz a conferência da impressão (cara: lê todas as linhas da rede), com o prazo de cada consulta. */
+  options: { count: boolean; lock: boolean; compare?: StatementBound },
 ): Promise<PurgeCheck> {
   const state = await tenantState(tx, tenant.id, options.lock);
   if (state.purgedAt) throw alreadyPurged(tenant.slug, state.purgedAt);
@@ -483,6 +540,12 @@ async function evaluatePurge(
     : null;
   let activityAfterClose: { action: string; count: number }[] = [];
   const rowsChanged: { table: string; sealed: number; now: number }[] = [];
+  let changedSinceClose: PurgeCheck['changedSinceClose'] = null;
+  // A impressão da exportação lacrada: as listas do dia valem também para as ações aceitas depois do lacre.
+  const sealedFingerprint = state.closingExportId
+    ? await storedFingerprint(tx, tenant.id, state.closingExportId)
+    : null;
+  const allowedActions = [...(sealedFingerprint?.allowedActions ?? ALLOWED_AFTER_EXPORT)];
   const counted = options.count ? await countRows(tx, await catalogTenantTables(tx), tenant.id) : [];
 
   // Retomada: as condições valeram no começo, e o que já foi apagado mudaria as contagens. Só a estrutura importa.
@@ -513,7 +576,7 @@ async function evaluatePurge(
         SELECT action, count(*)::bigint AS n FROM audit_events
         WHERE tenant_id = ${tenant.id}::uuid
           AND (occurred_at >= ${state.closedAt} OR uuid_extract_timestamp(id) >= ${state.closedAt})
-          AND NOT (action = ANY(${[...ALLOWED_AFTER_EXPORT]}::text[])
+          AND NOT (action = ANY(${allowedActions}::text[])
                    AND occurred_at < ${grace} AND uuid_extract_timestamp(id) < ${grace})
         GROUP BY action ORDER BY action`;
       activityAfterClose = rows.map((r) => ({ action: r.action, count: Number(r.n) }));
@@ -543,6 +606,32 @@ async function evaluatePurge(
         }
         if (rowsChanged.length > 0) blockers.push(blocker('rows_changed_after_close'));
       }
+
+      // E1 da quinta revisão: a impressão refeita só com o que ela gravou no dia (as colunas, as expressões, as tabelas
+      // fora da conferência e as ações aceitas), na conferência sem --confirm e no começo, igual.
+      if (options.compare && reference && reference.id === state.closingExportId) {
+        if (!sealedFingerprint) {
+          changedSinceClose = { tables: [], missing: [], actions: [] };
+          blockers.push({ code: 'changed_since_close', message: 'A exportação lacrada não tem a impressão digital.' });
+        } else {
+          const diff = await compareFingerprint(tx, tenant.id, sealedFingerprint, options.compare, { mode: 'purge' });
+          changedSinceClose = { tables: diff.tables, missing: diff.missing, actions: diff.actions };
+          if (diff.tables.length > 0 || diff.actions.length > 0) {
+            const what = [
+              ...diff.tables.map((t) =>
+                diff.missing.some((m) => m === t || m.startsWith(`${t}.`)) ? `${t} (estrutura)` : t,
+              ),
+              ...diff.actions.map((a) => a.action),
+            ];
+            blockers.push({
+              code: 'changed_since_close',
+              message:
+                `A rede mudou depois do lacre (${what.join(', ')}): o banco não bate mais com a exportação entregue. ` +
+                `Reabra o encerramento (tenant-close --slug ${tenant.slug} --reopen) e refaça a exportação final.`,
+            });
+          }
+        }
+      }
     }
   }
   if (structure.length > 0) {
@@ -551,25 +640,16 @@ async function evaluatePurge(
       message: `O banco tem o que a eliminação não conhece: ${structure.join(' ')}`,
     });
   }
-  // B1 da quarta revisão: a oposição (SAIR) guardada depois da exportação final vai à rede num adendo, entregue e
+  // B1 da quarta revisão: a oposição (SAIR) guardada fora do arquivo lacrado vai à rede num adendo, entregue e
   // confirmado, antes da eliminação. Os outros guardados aparecem por tipo e somem com a rede.
-  const heldRows = await tx.$queryRaw<{ kind: string; n: bigint; pending: bigint }[]>`
-    SELECT CASE WHEN h.kind = 'reply' THEN 'reply:' || h.reply ELSE h.kind END AS kind, count(*)::bigint AS n,
-           count(*) FILTER (
-             WHERE h.reply = 'opt_out' AND (h.addendum_id IS NULL OR NOT EXISTS (
-               SELECT 1 FROM platform_events p
-               WHERE p.tenant_id = h.tenant_id AND p.action = 'tenant.addendum_delivered'
-                 AND p.details ->> 'addendumId' = h.addendum_id::text)))::bigint AS pending
+  const heldRows = await tx.$queryRaw<{ kind: string; n: bigint }[]>`
+    SELECT CASE WHEN h.kind = 'reply' THEN 'reply:' || h.reply ELSE h.kind END AS kind, count(*)::bigint AS n
     FROM held_message_events h WHERE h.tenant_id = ${tenant.id}::uuid GROUP BY 1 ORDER BY 1`;
   const held = Object.fromEntries(heldRows.map((r) => [r.kind, Number(r.n)]));
-  const optOutsPending = heldRows.reduce((sum, r) => sum + Number(r.pending), 0);
+  const optOutsPending = (await undeliveredOptOuts(tx, tenant.id)).length;
   if (!state.purgeStartedAt && optOutsPending > 0) blockers.push(blocker('opt_outs_not_delivered'));
-  if (!state.purgeStartedAt && options.count) {
-    const inCycles = PURGE_STEPS.filter((g) => g.length > 1).map((g) =>
-      g.reduce((sum, t) => sum + (counted.find((c) => c.table === t)?.rows ?? 0), 0),
-    );
-    if (inCycles.some((n) => n > MAX_CYCLE_ROWS)) blockers.push(blocker('cycle_too_large'));
-  }
+  const cycleEvents = options.count ? await cycleTriggerEvents(tx, counted) : 0;
+  if (!state.purgeStartedAt && cycleEvents > MAX_CYCLE_TRIGGER_EVENTS) blockers.push(blocker('cycle_too_large'));
   return {
     tenantId: tenant.id,
     slug: tenant.slug,
@@ -591,10 +671,48 @@ async function evaluatePurge(
     structure,
     held,
     optOutsPending,
+    changedSinceClose,
+    cycleTriggerEvents: cycleEvents,
     tables: counted,
     rows: counted.reduce((sum, t) => sum + t.rows, 0),
     blockers,
   };
+}
+
+/**
+ * A conferência numa transação de prazo longo (E5 da quinta revisão): ela conta as linhas e, sem --confirm, refaz a
+ * impressão. Cada consulta recebe o que falta do prazo; o prazo vencido e a disputa viram recusa com explicação.
+ */
+async function inCheckTransaction<T>(
+  owner: PrismaClient,
+  tenant: { id: string; slug: string },
+  fn: (tx: TenantTransactionClient, bound: StatementBound) => Promise<T>,
+): Promise<T> {
+  try {
+    return await runInTenantTransaction(
+      owner,
+      { tenantId: tenant.id },
+      async (tx) => {
+        const { bound } = await limitTransaction(tx, START_TIMEOUT_MS);
+        return fn(tx, bound);
+      },
+      { timeout: START_TIMEOUT_MS, maxWait: 10_000 },
+    );
+  } catch (error) {
+    if (error instanceof PlatformRefusedError) throw error;
+    if (isTimeout(error)) {
+      throw new PlatformRefusedError(
+        `A conferência da eliminação de "${tenant.slug}" passou do prazo de 60 minutos. Nada foi apagado. Rode fora do ` +
+          'horário de atendimento (o ensaio numa cópia do banco mede o tempo).',
+      );
+    }
+    if (isContention(error)) {
+      throw new PlatformRefusedError(
+        `Outra operação estava mexendo na rede "${tenant.slug}" ao mesmo tempo. Rode de novo. Nada foi apagado.`,
+      );
+    }
+    throw error;
+  }
 }
 
 async function namedTenant(owner: PrismaClient, slug: string) {
@@ -611,8 +729,9 @@ export async function checkTenantPurge(
 ): Promise<PurgeCheck> {
   const operator = requireOperator(input.operator);
   const tenant = await namedTenant(owner, input.slug);
-  const check = await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
-    evaluatePurge(tx, tenant, now, { count: true, lock: false }),
+  // A mesma conferência do começo, impressão incluída (E1 da quinta revisão), com o prazo longo (E5).
+  const check = await inCheckTransaction(owner, tenant, (tx, bound) =>
+    evaluatePurge(tx, tenant, now, { count: true, lock: false, compare: bound }),
   );
   await recordPlatformEvent(owner, operator, 'tenant.purge_checked', tenant.id, {
     slug: input.slug,
@@ -644,6 +763,8 @@ export interface PurgeResult {
 export interface PurgeHooks {
   /** Roda depois da conferência sem travas, antes do começo. */
   readonly afterPreCheck?: () => Promise<void>;
+  /** Roda dentro da transação do começo, depois da conferência com a linha travada e antes da recontagem final. */
+  readonly beforeStartCommit?: () => Promise<void>;
   /** Roda depois de cada etapa gravada (uma falha aqui simula a interrupção no meio). */
   readonly afterStep?: (index: number, tables: readonly string[]) => Promise<void>;
   /** Roda dentro de cada lote, antes do DELETE (para simular o prazo vencido ou a conexão caída). */
@@ -664,7 +785,13 @@ export interface PurgeHooks {
  */
 export async function purgeTenant(
   owner: PrismaClient,
-  input: { slug: string; operator: string; confirm: string },
+  input: {
+    slug: string;
+    operator: string;
+    confirm: string;
+    /** Confere que as travas da plataforma continuam de pé (a conexão delas não caiu); lança se caíram (E7). */
+    stillHeld?: () => Promise<void>;
+  },
   now: Date = new Date(),
   hooks: PurgeHooks = {},
 ): Promise<PurgeResult> {
@@ -678,14 +805,16 @@ export async function purgeTenant(
   const resumed = tenant.purgeStartedAt !== null;
   let exportId: string | null = null;
   if (!resumed) {
-    const pre = await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+    // Sem a impressão: a conferência cara é feita uma vez, no começo, com a linha travada.
+    const pre = await inCheckTransaction(owner, tenant, (tx) =>
       evaluatePurge(tx, tenant, now, { count: false, lock: false }),
     );
     if (pre.blockers.length > 0) throw refusal(input.slug, 'ser eliminada', pre.blockers, 'Nada foi apagado.');
     await hooks.afterPreCheck?.();
-    exportId = await startPurge(owner, tenant, operator, now);
+    await input.stillHeld?.();
+    exportId = await startPurge(owner, tenant, operator, now, hooks);
   } else {
-    const check = await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) =>
+    const check = await inCheckTransaction(owner, tenant, (tx) =>
       evaluatePurge(tx, tenant, now, { count: false, lock: false }),
     );
     if (check.blockers.length > 0) {
@@ -694,13 +823,17 @@ export async function purgeTenant(
     exportId = check.export?.id ?? null;
   }
 
-  const selfRefs = await runInTenantTransaction(owner, { tenantId: tenant.id }, (tx) => selfReferences(tx));
+  const { selfRefs, uuidKeyed } = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => ({
+    selfRefs: await selfReferences(tx),
+    uuidKeyed: await uuidKeyedTables(tx),
+  }));
   const minRows = hooks.vacuumMinRows ?? VACUUM_MIN_ROWS;
   let rows = 0;
   let tables = 0;
   let vacuumed = 0;
   for (const [index, group] of PURGE_STEPS.entries()) {
-    const deleted = await purgeStep(owner, tenant, group, selfRefs, hooks);
+    await input.stillHeld?.();
+    const deleted = await purgeStep(owner, tenant, group, selfRefs, uuidKeyed, hooks);
     for (const [table, n] of Object.entries(deleted)) {
       rows += n;
       if (n > 0) tables += 1;
@@ -708,6 +841,7 @@ export async function purgeTenant(
     }
     await hooks.afterStep?.(index, group);
   }
+  await input.stillHeld?.();
   const swept = await finishPurge(owner, tenant, operator, now, { exportId, rows, tables, vacuumed, resumed });
   return {
     tenantId: tenant.id,
@@ -730,6 +864,7 @@ async function startPurge(
   tenant: { id: string; slug: string; name: string },
   operator: string,
   now: Date,
+  hooks: PurgeHooks,
 ): Promise<string> {
   try {
     return await runInTenantTransaction(
@@ -737,36 +872,26 @@ async function startPurge(
       { tenantId: tenant.id },
       async (tx) => {
         const { bound } = await limitTransaction(tx, START_TIMEOUT_MS);
-        const check = await evaluatePurge(tx, tenant, now, { count: true, lock: true });
+        const check = await evaluatePurge(tx, tenant, now, { count: true, lock: true, compare: bound });
+        // E6 da quinta revisão: outra execução começou depois da conferência sem trava desta (a retomada é outro caminho).
+        if (check.purgeStartedAt) {
+          throw new PlatformRefusedError(
+            `A eliminação de "${tenant.slug}" já começou em outra execução. Rode o mesmo comando para continuar de onde ` +
+              'parou. Nada mais foi feito.',
+          );
+        }
         if (check.blockers.length > 0) {
           throw refusal(tenant.slug, 'ser eliminada', check.blockers, 'Nada foi apagado.');
         }
-        const exportId = check.export!.id;
-        const [stored] = await tx.$queryRaw<{ fingerprint: ExportFingerprint | null }[]>`
-          SELECT fingerprint FROM tenant_exports WHERE tenant_id = ${tenant.id}::uuid AND id = ${exportId}::uuid`;
-        if (!stored?.fingerprint) {
-          throw refusal(
-            tenant.slug,
-            'ser eliminada',
-            [{ code: 'changed_since_close', message: 'A exportação lacrada não tem a impressão digital.' }],
-            'Nada foi apagado.',
-          );
-        }
-        const diff = await compareFingerprint(tx, tenant.id, stored.fingerprint, bound, { allowNewColumns: true });
-        if (diff.tables.length > 0 || diff.actions.length > 0) {
-          throw refusal(
-            tenant.slug,
-            'ser eliminada',
-            [
-              {
-                code: 'changed_since_close',
-                message:
-                  `A rede mudou depois do lacre (${[...diff.tables, ...diff.actions.map((a) => a.action)].join(', ')}): ` +
-                  'o banco não bate mais com a exportação entregue. Reative a rede e refaça o encerramento.',
-              },
-            ],
-            'Nada foi apagado.',
-          );
+        if (!check.export)
+          throw refusal(tenant.slug, 'ser eliminada', [blocker('no_delivered_export')], 'Nada foi apagado.');
+        const exportId = check.export.id;
+        await hooks.beforeStartCommit?.();
+        // E3 da quinta revisão: uma oposição que chegou durante a conferência (o webhook trava a linha da rede lacrada
+        // antes de guardar e espera esta transação; a contagem logo antes do ponto sem volta fecha a janela).
+        await bound();
+        if ((await undeliveredOptOuts(tx, tenant.id)).length > 0) {
+          throw refusal(tenant.slug, 'ser eliminada', [blocker('opt_outs_not_delivered')], 'Nada foi apagado.');
         }
         await bound();
         const updated = await tx.$executeRaw`
@@ -787,7 +912,7 @@ async function startPurge(
             details: {
               slug: tenant.slug,
               exportId,
-              deliveredAt: check.export!.deliveredAt.toISOString(),
+              deliveredAt: check.export.deliveredAt.toISOString(),
               ...proof,
               held: check.held,
               tables: check.tables.length,
@@ -835,6 +960,15 @@ async function inPurgeTransaction<T>(
   );
 }
 
+/** As tabelas da rede com a coluna `id` uuid (os lotes vão em ordem dela, retomando de onde pararam). */
+async function uuidKeyedTables(tx: TenantTransactionClient): Promise<Set<string>> {
+  const rows = await tx.$queryRaw<{ table: string }[]>`
+    SELECT c.relname AS "table" FROM pg_class c
+    JOIN pg_attribute a ON a.attrelid = c.oid AND a.attname = 'id' AND NOT a.attisdropped
+    WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND a.atttypid = 'uuid'::regtype`;
+  return new Set(rows.map((r) => r.table));
+}
+
 /** As chaves estrangeiras de cada tabela da rede para ela mesma (as colunas de baixo e as de cima). */
 type SelfRefs = ReadonlyMap<string, readonly { child: string[]; parent: string[] }[]>;
 
@@ -862,6 +996,7 @@ async function purgeStep(
   tenant: { id: string; slug: string },
   group: readonly string[],
   selfRefs: SelfRefs,
+  uuidKeyed: ReadonlySet<string>,
   hooks: PurgeHooks,
 ): Promise<Record<string, number>> {
   const timeout = hooks.stepTimeoutMs ?? STEP_TIMEOUT_MS;
@@ -880,6 +1015,7 @@ async function purgeStep(
       });
     }
     const table = group[0]!;
+    const limit = hooks.batchRows ?? BATCH_ROWS;
     // Primeiro as linhas que nenhuma outra da mesma tabela aponta (o estorno antes do movimento estornado, a correção
     // antes da leitura corrigida); a chave de cima é conferida no fim de cada lote.
     const leaf = (selfRefs.get(table) ?? []).map(
@@ -887,22 +1023,59 @@ async function purgeStep(
         `NOT EXISTS (SELECT 1 FROM ${quote(table)} r WHERE (${fk.child.map((c) => `r.${quote(c)}`).join(', ')}) = ` +
         `(${fk.parent.map((c) => `x.${quote(c)}`).join(', ')}))`,
     );
-    const where = ['x.tenant_id = $1::uuid', ...leaf].join(' AND ');
     let total = 0;
-    for (;;) {
-      const n = await inPurgeTransaction(owner, tenant.id, timeout, async (tx, bound) => {
-        await hooks.inBatch?.(tx, group);
-        await bound();
-        return tx.$executeRawUnsafe(
-          `DELETE FROM ${quote(table)} WHERE ctid IN (SELECT x.ctid FROM ${quote(table)} x WHERE ${where} LIMIT ${
-            hooks.batchRows ?? BATCH_ROWS
-          })`,
-          tenant.id,
-        );
-      });
-      total += n;
-      if (n === 0) break;
+    if (uuidKeyed.has(table)) {
+      // E8 da quinta revisão: em ordem de (tenant_id, id), cada lote começando onde o anterior parou (sem reler as
+      // linhas já vistas). Uma passada vai até o fim da rede; as linhas apontadas por outras da mesma tabela ficam para a
+      // passada seguinte, e para quando uma passada não apaga nada.
+      let after: string | null = null;
+      let inPass = 0;
+      for (;;) {
+        const from: string | null = after;
+        const where = ['x.tenant_id = $1::uuid', ...(from ? ['x.id > $2::uuid'] : []), ...leaf].join(' AND ');
+        type Batch = { n: number; last: string | null };
+        const [batch]: Batch[] = await inPurgeTransaction(owner, tenant.id, timeout, async (tx, bound) => {
+          await hooks.inBatch?.(tx, group);
+          await bound();
+          return tx.$queryRawUnsafe<Batch[]>(
+            `WITH d AS (DELETE FROM ${quote(table)} WHERE ctid IN (SELECT x.ctid FROM ${quote(table)} x WHERE ${where} ` +
+              `ORDER BY x.id LIMIT ${limit}) RETURNING id) ` +
+              'SELECT count(*)::int AS n, (array_agg(id ORDER BY id DESC))[1]::text AS last FROM d',
+            ...(from ? [tenant.id, from] : [tenant.id]),
+          );
+        });
+        const n = batch?.n ?? 0;
+        total += n;
+        inPass += n;
+        if (n === limit) {
+          after = batch!.last;
+          continue;
+        }
+        if (inPass === 0) break;
+        after = null;
+        inPass = 0;
+      }
+    } else {
+      const where = ['x.tenant_id = $1::uuid', ...leaf].join(' AND ');
+      for (;;) {
+        const n = await inPurgeTransaction(owner, tenant.id, timeout, async (tx, bound) => {
+          await hooks.inBatch?.(tx, group);
+          await bound();
+          return tx.$executeRawUnsafe(
+            `DELETE FROM ${quote(table)} WHERE ctid IN (SELECT x.ctid FROM ${quote(table)} x WHERE ${where} LIMIT ${limit})`,
+            tenant.id,
+          );
+        });
+        total += n;
+        if (n === 0) break;
+      }
     }
+    // A rede inteira da tabela num comando, por segurança: o que os lotes não alcançaram (linhas que se apontam em
+    // ciclo dentro da tabela; as chaves são conferidas no fim do comando). O normal é não sobrar nada.
+    total += await inPurgeTransaction(owner, tenant.id, timeout, async (tx, bound) => {
+      await bound();
+      return tx.$executeRawUnsafe(`DELETE FROM ${quote(table)} WHERE tenant_id = $1::uuid`, tenant.id);
+    });
     return { [table]: total };
   } catch (error) {
     const what = group.join(', ');

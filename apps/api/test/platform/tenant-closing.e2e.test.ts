@@ -11,7 +11,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { AppointmentsJobService } from '../../src/modules/appointments/appointments-job.service.js';
 import { InboundMessagesService } from '../../src/modules/messaging/inbound-messages.service.js';
 import { MessageQueueService } from '../../src/modules/messaging/message-queue.service.js';
-import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
+import { listTenants, reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { closeTenant, startClosing } from '../../src/scripts/platform/tenant-close.js';
 import { exportTenant } from '../../src/scripts/platform/tenant-export/run-export.js';
 import { runAdminRecovery } from '../../src/scripts/recover/run-recovery.js';
@@ -214,6 +214,15 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
     const recusa = await admin.get('/users');
     expectProblem(recusa, 403, 'access.forbidden');
     expect((recusa.body as { detail?: string }).detail).toBe(CLOSING_DETAIL);
+    // As rotas novas do develop (a dose de outra unidade pelo entitlementId e as opções da aplicação) recusam igual.
+    for (const rota of [
+      `/dose-entitlements?unitId=${unidade}&entitlementId=${filho.id}`,
+      `/applications/options?unitId=${unidade}&personId=${familia.filhoId}`,
+    ]) {
+      const r = await admin.get(rota, soUnidade(unidade));
+      expectProblem(r, 403, 'access.forbidden');
+      expect((r.body as { detail?: string }).detail).toBe(CLOSING_DETAIL);
+    }
 
     // As rotinas e as filas pulam a rede, mesmo com a lista da rodada lida antes do começo.
     t.clock.advance(DIA);
@@ -288,6 +297,28 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
 
     // Lacrada: o login é recusado, e o webhook continua guardando.
     expectProblem(await admin.get('/me'), 403, 'auth.tenant_suspended');
+    // E3 da quinta revisão: na rede lacrada, o webhook trava a linha dela antes de guardar. Com a linha travada (como
+    // no começo da eliminação), ele espera no máximo 2 s e desiste sem guardar (o WhatsApp tenta de novo).
+    let soltar!: () => void;
+    const travada = new Promise<void>((resolve) => {
+      soltar = resolve;
+    });
+    let travou!: () => void;
+    const jaTravou = new Promise<void>((resolve) => {
+      travou = resolve;
+    });
+    const trava = inTenant(owner, net.tenantId, async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tenants WHERE id = ${net.tenantId}::uuid FOR NO KEY UPDATE`;
+      travou();
+      await travada;
+    });
+    await jaTravou;
+    try {
+      await expect(responder(statusWhatsapp(`sim-${paraMae.id}`, 'delivered'))).rejects.toThrow(/lock|55P03/i);
+    } finally {
+      soltar();
+      await trava;
+    }
     expect(await responder(statusWhatsapp(`sim-${paraMae.id}`, 'delivered'))).toMatchObject({ held: 1 });
     expect(await estado()).toEqual({ ...antes, held: 5 });
 
@@ -340,6 +371,9 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
       await fila();
       expect(reserva).not.toHaveBeenCalled();
       expect((await guardados()).map((h) => h.attempts)).toEqual([5, 6]);
+      // A plataforma vê o guardado com falha na lista das redes (D11 da quinta revisão).
+      const listadas = await listTenants(owner, OPERATOR);
+      expect(listadas.find((r) => r.slug === slug)!.heldFailing).toEqual({ optOuts: 1, stopped: 1 });
     } finally {
       situacao.mockRestore();
       resposta.mockRestore();
@@ -369,6 +403,30 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
     }
   });
 
+  it('na rede em eliminação, o webhook não guarda nada: só a contagem, na auditoria da plataforma (E3)', async () => {
+    const { paraAna } = await enviarConfirmacoes();
+    await startClosing(owner, { slug, operator: OPERATOR }, new Date(Date.now() - 10 * MINUTE));
+    // A rede lacrada com a eliminação começada (o estado, gravado direto: o fluxo inteiro está em tenant-purge).
+    await inTenant(
+      owner,
+      net.tenantId,
+      (tx) => tx.$executeRaw`
+        UPDATE tenants SET status = 'inactive', suspended_at = now(), suspend_reason = 'Encerramento (teste)', closed_at = now(),
+          closing_export_id = gen_random_uuid(), purge_eligible_at = now(), purge_started_at = now()
+        WHERE id = ${net.tenantId}::uuid`,
+    );
+    const antes = await estado();
+    expect(await responder(statusWhatsapp(`sim-${paraAna.id}`, 'read'))).toMatchObject({ ignored: 1, held: 0 });
+    expect(await responder(respostaWhatsapp({ from: ana.telefone, text: 'SAIR' }))).toMatchObject({ held: 0 });
+    expect(await estado()).toEqual(antes);
+    const contados = await owner.platformEvent.findMany({
+      where: { tenantId: net.tenantId, action: 'tenant.webhook_ignored' },
+      orderBy: { occurredAt: 'asc' },
+      select: { details: true },
+    });
+    expect(contados.map((c) => c.details)).toEqual([{ kind: 'read' }, { kind: 'reply:opt_out' }]);
+  });
+
   it('a recuperação do administrador na rede em encerramento: a senha e o MFA passam (achado 15)', async () => {
     await startClosing(owner, { slug, operator: OPERATOR }, new Date(Date.now() - 10 * MINUTE));
     const recovered = await runAdminRecovery(owner, { email: net.admin.email });
@@ -383,13 +441,13 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
 });
 
 /**
- * ADR-0034 (C11 da quarta revisão): a lista fechada das rotas que GRAVAM e continuam abertas na rede em encerramento
- * (a quem tem a permissão da exportação final). Uma rota nova com `@AllowWhileClosing` numa dessas classes, ou uma
+ * ADR-0034 (C11 da quarta revisão e E9 da quinta): a lista fechada das rotas que continuam abertas na rede em
+ * encerramento (a quem tem a permissão da exportação final), de qualquer método: um GET também grava (o download). Uma rota nova com `@AllowWhileClosing` numa dessas classes, ou uma
  * classe nova com ele, falha aqui até alguém conferir que ela só grava o que o lacre aceita (`ALLOWED_AFTER_EXPORT`, as
  * sessões, os links da redefinição e o pedido da exportação).
  */
 describe('as rotas abertas à rede em encerramento (ADR-0034)', () => {
-  it('a lista das rotas @AllowWhileClosing que gravam é fechada', async () => {
+  it('a lista das rotas @AllowWhileClosing é fechada, inclusive os GET (o download grava)', async () => {
     const t = await createTestApp();
     try {
       const reflector = t.app.get(Reflector);
@@ -407,7 +465,7 @@ describe('as rotas abertas à rede em encerramento (ADR-0034)', () => {
             const handler = proto[name];
             if (name === 'constructor' || typeof handler !== 'function') continue;
             const method = Reflect.getMetadata(METHOD_METADATA, handler) as RequestMethod | undefined;
-            if (method === undefined || method === RequestMethod.GET || method === RequestMethod.HEAD) continue;
+            if (method === undefined) continue;
             const open = reflector.getAllAndOverride<boolean>(ALLOWED_WHILE_CLOSING, [handler, metatype]) === true;
             if (!open) continue;
             const path = [
@@ -420,12 +478,18 @@ describe('as rotas abertas à rede em encerramento (ADR-0034)', () => {
       }
       // O que cada uma grava: sessões, dispositivos confiáveis, o MFA, os links da redefinição e os pedidos de exportação
       // (tabelas fora do arquivo e da conferência), colunas de acesso de `users` (voláteis ou fora do arquivo) e as ações
-      // de `ALLOWED_AFTER_EXPORT`.
+      // de `ALLOWED_AFTER_EXPORT`. Os GET também entram (E9 da quinta revisão): o download grava a contagem e a
+      // auditoria (`tenant_export.downloaded`), e o guard toca a sessão em todos.
       expect(writes.sort()).toEqual([
         'DELETE /me/sessions',
         'DELETE /me/sessions/:id',
         'DELETE /me/trusted-devices',
         'DELETE /me/trusted-devices/:id',
+        'GET /me',
+        'GET /me/sessions',
+        'GET /me/trusted-devices',
+        'GET /tenant-exports',
+        'GET /tenant-exports/:id/file',
         'POST /auth/login',
         'POST /auth/login/tenant',
         'POST /auth/logout',

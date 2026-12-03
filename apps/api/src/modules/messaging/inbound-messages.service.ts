@@ -148,7 +148,10 @@ export class InboundMessagesService {
         : null;
     return this.db.runAs({ tenantId: owner.tenantId, userId: null }, async (tx) => {
       const phase = await this.lockedPhase(tx, owner.tenantId);
-      if (phase === 'purging' || phase === 'purged') return 'ignored';
+      if (phase === 'purging' || phase === 'purged') {
+        await this.noteIgnored(tx, owner.tenantId, kind);
+        return 'ignored';
+      }
       if (isFrozen(phase)) {
         await this.hold(tx, owner, { kind, errorCode });
         return 'held';
@@ -183,16 +186,26 @@ export class InboundMessagesService {
   }
 
   /**
-   * (ADR-0034) A fase da rede. Primeiro uma leitura sem trava: a rede em encerramento ou encerrada guarda o que chega
-   * (guardar é seguro em qualquer momento, e o lacre nunca espera o webhook). Na rede que opera, a linha dela é travada
-   * (`FOR SHARE`, com no máximo 2 s de espera): o começo do encerramento espera esta transação, ou esta já o enxerga. Sem a
-   * trava a tempo, o erro devolve 500 ao WhatsApp, que tenta de novo; a API não fica presa.
+   * (ADR-0034) A fase da rede. Primeiro uma leitura sem trava: a rede em encerramento (ou lacrando) guarda o que chega
+   * sem travar nada (o lacre nunca espera o webhook), e a rede em eliminação ignora. Na rede que opera e na LACRADA, a
+   * linha dela é travada (`FOR SHARE`, com no máximo 2 s de espera) e a fase relida: o começo do encerramento espera esta
+   * transação, ou esta já o enxerga; na lacrada, o começo da eliminação (que trava a linha) também (E3 da quinta revisão:
+   * um SAIR guardado no meio da conferência do começo ficaria fora do adendo e seria apagado). Sem a trava a tempo, o
+   * erro devolve 500 ao WhatsApp, que tenta de novo; a API não fica presa. O prazo de 2 s vale só para essa trava (D5).
    */
   private async lockedPhase(tx: TenantTransactionClient, tenantId: string): Promise<TenantPhase> {
     const seen = await readTenantPhase(tx, tenantId);
-    if (isFrozen(seen)) return seen;
+    if (isFrozen(seen) && seen !== 'closed') return seen;
     await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '2s'`);
-    return lockedTenantPhase(tx, tenantId);
+    const phase = await lockedTenantPhase(tx, tenantId);
+    await tx.$executeRawUnsafe('SET LOCAL lock_timeout TO DEFAULT');
+    return phase;
+  }
+
+  /** (E3 da quinta revisão) O que chegou para a rede em eliminação: só a contagem, na auditoria da plataforma. */
+  private async noteIgnored(tx: TenantTransactionClient, tenantId: string, kind: string): Promise<void> {
+    await tx.$executeRaw`SELECT note_ignored_webhook(${tenantId}::uuid, ${kind})`;
+    this.logger.log({ tenantId, kind }, 'Webhook ignorado: a rede está em eliminação');
   }
 
   /** (ADR-0034) Guarda o que chegou para a rede congelada (o WhatsApp reenvia: o repetido fica uma vez). */
@@ -302,7 +315,10 @@ export class InboundMessagesService {
     for (const owner of owners) {
       const outcome = await this.db.runAs({ tenantId: owner.tenantId, userId: null }, async (tx) => {
         const phase = await this.lockedPhase(tx, owner.tenantId);
-        if (phase === 'purging' || phase === 'purged') return 'ignored' as const;
+        if (phase === 'purging' || phase === 'purged') {
+          await this.noteIgnored(tx, owner.tenantId, `reply:${reply}`);
+          return 'ignored' as const;
+        }
         if (isFrozen(phase)) {
           return (await this.hold(tx, owner, { kind: 'reply', reply, providerMessageId: m.id }))
             ? ('held' as const)

@@ -54,6 +54,7 @@ export interface TenantRow {
   pre_closing_suspended_at: Date | null;
   sealing_started_at: Date | null;
   closed_at: Date | null;
+  closing_export_id: string | null;
   purge_started_at: Date | null;
   purged_at: Date | null;
 }
@@ -62,7 +63,7 @@ export interface TenantRow {
 export async function tenantBySlug(owner: PrismaClient, slug: string): Promise<TenantRow> {
   const [row] = await owner.$queryRaw<TenantRow[]>`
     SELECT id, name, status, suspended_at, closing_started_at, pre_closing_suspended_at, sealing_started_at, closed_at,
-           purge_started_at, purged_at
+           closing_export_id, purge_started_at, purged_at
     FROM tenants WHERE slug = ${slug}`;
   if (!row) throw new PlatformRefusedError(`Nenhuma rede com o identificador "${slug}". Nada foi gravado.`);
   return row;
@@ -211,8 +212,9 @@ export async function reactivateTenant(
   const closing = tenant.closing_started_at;
   if (tenant.status === 'active' && !closing) throw new PlatformRefusedError(`A rede "${input.slug}" já está ativa.`);
   const unsealed = tenant.closed_at !== null;
-  // Cancelar o encerramento de uma rede que estava suspensa a devolve suspensa (C8 da quarta revisão).
-  const restoreSuspension = closing !== null && !unsealed && tenant.pre_closing_suspended_at !== null;
+  // Cancelar o encerramento (ou desfazer o lacre) de uma rede que estava suspensa a devolve suspensa, com a data e o
+  // motivo de antes (C8 da quarta revisão e E2 da quinta: o lacre guarda a suspensão anterior).
+  const restoreSuspension = closing !== null && tenant.pre_closing_suspended_at !== null;
   const canceledClosing = closing !== null && !unsealed;
   const rolesGranted = await runInTenantTransaction(owner, { tenantId: tenant.id }, async (tx) => {
     // A trava do seed: um código introduzido agora entra aqui ou no seed, nunca em nenhum dos dois.
@@ -221,10 +223,10 @@ export async function reactivateTenant(
       ? await tx.$executeRaw`
           UPDATE tenants SET status = 'inactive', suspended_at = pre_closing_suspended_at,
             suspend_reason = pre_closing_suspend_reason, pre_closing_suspended_at = NULL,
-            pre_closing_suspend_reason = NULL, closing_started_at = NULL, sealing_started_at = NULL,
-            updated_at = now()
+            pre_closing_suspend_reason = NULL, closing_started_at = NULL, sealing_started_at = NULL, closed_at = NULL,
+            closing_export_id = NULL, purge_eligible_at = NULL, updated_at = now()
           WHERE id = ${tenant.id}::uuid AND date_trunc('milliseconds', closing_started_at) = ${closing}
-            AND closed_at IS NULL AND purge_started_at IS NULL`
+            AND (closed_at IS NULL) = ${!unsealed} AND purge_started_at IS NULL`
       : await tx.$executeRaw`
           UPDATE tenants SET status = 'active', suspended_at = NULL, suspend_reason = NULL, closing_started_at = NULL,
             sealing_started_at = NULL, closed_at = NULL, closing_export_id = NULL, purge_eligible_at = NULL,
@@ -233,10 +235,10 @@ export async function reactivateTenant(
             AND date_trunc('milliseconds', closing_started_at) IS NOT DISTINCT FROM ${closing}::timestamptz
             AND (closed_at IS NULL) = ${!unsealed} AND purge_started_at IS NULL`;
     if (updated !== 1) throw new PlatformRefusedError(`A rede "${input.slug}" mudou ao mesmo tempo. Nada foi gravado.`);
-    const granted =
-      closing && !restoreSuspension
-        ? await grantCodesIntroducedSince(tx, tenant.id, new Date(closing.getTime() - 10 * 60_000))
-        : 0;
+    // A rede suspensa também recebe os códigos (o seed só pula a rede em encerramento ou lacrada).
+    const granted = closing
+      ? await grantCodesIntroducedSince(tx, tenant.id, new Date(closing.getTime() - 10 * 60_000))
+      : 0;
     await tx.platformEvent.create({
       data: {
         operator,
@@ -278,6 +280,8 @@ export interface TenantSummary {
   closedAt: Date | null;
   purgeStartedAt: Date | null;
   purgedAt: Date | null;
+  /** (D11 da quinta revisão) O guardado do WhatsApp que falhou na reativação: as oposições e os que pararam. */
+  heldFailing: { optOuts: number; stopped: number };
 }
 
 /** As redes com o uso em números (unidades, usuários ativos, pessoas cadastradas), sem nenhum dado de negócio. */
@@ -319,6 +323,15 @@ export async function listTenants(owner: PrismaClient, operator: string): Promis
       domains: (await tx.tenantDomain.findMany({ where: { tenantId: t.id }, orderBy: { hostname: 'asc' } })).map(
         (d) => d.hostname,
       ),
+      heldFailing: {
+        // A oposição que falhou continua sendo tentada e segura a fila de mensagens da rede reativada.
+        optOuts: await tx.heldMessageEvent.count({
+          where: { tenantId: t.id, reply: 'opt_out', attempts: { gt: 0 } },
+        }),
+        stopped: await tx.heldMessageEvent.count({
+          where: { tenantId: t.id, attempts: { gte: 5 }, OR: [{ reply: null }, { reply: { not: 'opt_out' } }] },
+        }),
+      },
     }));
     out.push({
       slug: t.slug,
