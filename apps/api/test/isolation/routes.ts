@@ -772,6 +772,33 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     tenant: na(SEM_TENANT_NA_SESSAO),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0035: a redefinição de senha por e-mail (pública).
+  'POST /auth/password/forgot': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/auth/password/forgot', corpo: {}, status: [400] }),
+    tenant: na(
+      'pública: o corpo só leva o e-mail, a resposta é a mesma para qualquer e-mail e o link vai só para a caixa do ' +
+        'titular, nunca na resposta (provado em test/auth/password-reset.e2e.test.ts)',
+    ),
+    tenantForaDaFotografia: async (m, v, _atk, vic) => {
+      // E-mail de outro tenant ≡ e-mail inexistente (não revela a conta). Fora da fotografia: com o e-mail ligado, o
+      // pedido grava o link na rede da vítima, como faria o titular.
+      const nav = new Navegador(m.t);
+      const alvo = await nav.post('/auth/password/forgot', { email: vic.adminEmail });
+      const inexistente = await nav.post('/auth/password/forgot', { email: novoEmail('ninguem') });
+      v.mesmaResposta('pedido de redefinição com e-mail de outro tenant ≡ e-mail inexistente', alvo, inexistente);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /auth/password/reset': {
+    acesso: { tipo: 'publica' },
+    inocua: () => ({ caminho: '/auth/password/reset', corpo: {}, status: [400] }),
+    tenant: na(
+      'pública: o corpo não escolhe rede, conta nem unidade; a rede vem do link pelo HMAC do token no servidor, e um ' +
+        'token desconhecido responde como um vencido (provado em test/auth/password-reset.e2e.test.ts)',
+    ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /auth/mfa/enroll': {
     acesso: { tipo: 'passos', passos: ['mfa_enrollment_required', 'authenticated'] },
     // Sem MFA: inicia o cadastro (pendente até a confirmação); com MFA: 409 mfa_already_enrolled.

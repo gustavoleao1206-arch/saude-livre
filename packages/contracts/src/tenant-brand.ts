@@ -36,6 +36,12 @@ export const PublicBrandSchema = z
     tenant: BrandSchema.nullable(),
     /** Mostrar "Ambiente de demonstração · dados fictícios" (só fora de produção). */
     demonstration: z.boolean(),
+    /**
+     * (0.36.0, ADR-0035) A redefinição de senha por e-mail está ligada: o "Esqueci a senha" do login leva a
+     * `/esqueci-a-senha`; desligada (ou ausente), mostra `PASSWORD_HELP_MESSAGE`. A API sempre envia; o campo é
+     * opcional só para os dados fictícios do web.
+     */
+    passwordResetByEmail: z.boolean().optional(),
   })
   .meta({ id: 'PublicBrand' });
 export type PublicBrand = z.infer<typeof PublicBrandSchema>;

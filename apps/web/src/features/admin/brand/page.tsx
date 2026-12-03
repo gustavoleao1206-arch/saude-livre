@@ -20,7 +20,8 @@ function BrandContent() {
   const api = useSaas();
   const result = useLoad(api.brand);
   // Salvar atualiza a sessão (router.refresh) e a marca é lida de novo: o editor continua na tela enquanto isso, e a
-  // mensagem de sucesso fica fora dele, para não sumir quando ele volta com os dados novos.
+  // mensagem de sucesso fica fora dele. A chave é só a rede: o editor já se atualiza com a resposta de cada ação, e
+  // remontá-lo quando a leitura nova chega apagaria o que a pessoa digitou nesse meio-tempo.
   const [saved, setSaved] = useState("");
   return (
     <>
@@ -29,7 +30,7 @@ function BrandContent() {
         {saved}
       </p>
       {!result.error && result.data && (
-        <BrandEditor key={JSON.stringify(result.data)} initial={result.data} setSaved={setSaved} />
+        <BrandEditor key={result.data.tenantName} initial={result.data} setSaved={setSaved} />
       )}
     </>
   );

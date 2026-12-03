@@ -59,6 +59,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'auth.mfa_trusted_device_used': ['ipLocked'],
   'auth.trusted_device_revoked': ['scope', 'devicesRevoked'],
   'auth.password_changed': ['reason', 'sessionsRevoked', 'devicesRevoked'],
+  // (ADR-0035) Sem o token, a senha nem o e-mail: só quantos links abertos o pedido substituiu e o que caiu.
+  'auth.password_reset_requested': ['previousInvalidated'],
+  'auth.password_reset_completed': ['sessionsRevoked', 'devicesRevoked'],
   'auth.session_revoked': ['scope', 'sessionsRevoked'],
   'auth.access_denied': [
     'reason',

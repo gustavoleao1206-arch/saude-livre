@@ -5,8 +5,13 @@ import type { Env } from '../config/env.js';
 /** Chaves sensíveis ocultadas no primeiro nível do objeto logado e um nível abaixo (`*.chave`). */
 const SENSITIVE_LOG_KEYS = [
   'password',
+  // (ADR-0035) A senha nova e a atual dos formulários de credencial (o corpo nunca vai ao log; isto é a segunda barreira).
+  'newPassword',
+  'currentPassword',
   'senha',
+  // O token do link da redefinição de senha (ADR-0035), da sessão e dos demais links.
   'token',
+  'link',
   'cpf',
   'documento',
   'email',

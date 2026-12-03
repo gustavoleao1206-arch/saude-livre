@@ -44,6 +44,8 @@ const DASHBOARD_REAL_SPEC = /dashboard-real\.spec\.ts$/;
 const IMPORTS_REAL_SPEC = /imports-real\.spec\.ts$/;
 // M15 (T-0059): a marca da rede, a exportação e os limites, com a conta do administrador.
 const SAAS_REAL_SPEC = /saas-real\.spec\.ts$/;
+// ADR-0035 (T-0061): a redefinição de senha por e-mail, com o envio simulado (só fora de produção).
+const PASSWORD_RESET_REAL_SPEC = /password-reset-real\.spec\.ts$/;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -133,6 +135,13 @@ export default defineConfig({
           dependencies: ["fullstack-purchase-suggestions"],
           use: { ...devices["Desktop Chrome"] },
         },
+        // ADR-0035: depois da agenda (a conta do administrador cria a pessoa; cada login gasta um passo TOTP).
+        {
+          name: "fullstack-password-reset",
+          testMatch: PASSWORD_RESET_REAL_SPEC,
+          dependencies: ["fullstack-calendar"],
+          use: { ...devices["Desktop Chrome"] },
+        },
         // M14b: na fila das telas de 02/12 (ver abaixo).
         {
           name: "fullstack-purchase-suggestions",
@@ -195,6 +204,7 @@ export default defineConfig({
             MULTIUNIT_REAL_SPEC,
             NOTIFICATIONS_REAL_SPEC,
             CALENDAR_REAL_SPEC,
+            PASSWORD_RESET_REAL_SPEC,
             PURCHASE_SUGGESTIONS_REAL_SPEC,
             INTERCOMPANY_REAL_SPEC,
             FISCAL_EXPORT_REAL_SPEC,

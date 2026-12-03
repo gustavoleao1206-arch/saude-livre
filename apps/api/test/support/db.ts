@@ -136,6 +136,8 @@ export const TENANT_TABLES = [
   'intercompany_closings',
   'intercompany_closing_pairs',
   'intercompany_closing_entries',
+  // ADR-0035: os links da redefinição de senha por e-mail
+  'password_reset_tokens',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

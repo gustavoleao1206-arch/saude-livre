@@ -4,7 +4,13 @@ import { SessionService } from './session.service.js';
 import { TrustedDeviceService } from './trusted-device.service.js';
 
 /** Ações administrativas que derrubam o acesso de um usuário (M01 2.4.7 e 2.4.8). */
-export type AccessRevocationReason = 'user_disabled' | 'email_changed' | 'password_reset_by_admin' | 'mfa_reset';
+export type AccessRevocationReason =
+  | 'user_disabled'
+  | 'email_changed'
+  | 'password_reset_by_admin'
+  /** (ADR-0035) Senha redefinida pelo link do e-mail. */
+  | 'password_reset'
+  | 'mfa_reset';
 
 /**
  * Revogação de sessões e dispositivos confiáveis pelas ações do administrador (C-03), na mesma

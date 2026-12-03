@@ -3,6 +3,10 @@
 // substituem este módulo por `@/mocks/auth/data` (vi.mock).
 import {
   AuthStatusResponseSchema,
+  ForgotPasswordRequestSchema,
+  type PasswordResetRequested,
+  PasswordResetRequestedSchema,
+  ResetPasswordRequestSchema,
   MfaEnrollConfirmRequestSchema,
   MfaEnrollConfirmResponseSchema,
   MfaEnrollRequestSchema,
@@ -96,4 +100,26 @@ export async function changeRequiredPassword(input: RequiredPasswordChangeReques
 
 export async function logout(): Promise<void> {
   await browserApi.POST("/api/v1/auth/logout");
+}
+
+/**
+ * (0.36.0, ADR-0035) `POST /auth/password/forgot` → 202 com a mesma mensagem para qualquer e-mail (a tela mostra
+ * `message` e não diz se o e-mail tem conta). Só existe com `PublicBrand.passwordResetByEmail`; desligado no servidor,
+ * `auth.password_reset_unavailable` (ProblemError, 503).
+ */
+export async function requestPasswordReset(email: string): Promise<PasswordResetRequested> {
+  const body = parseInput(ForgotPasswordRequestSchema, { email });
+  return parseData(PasswordResetRequestedSchema, await browserApi.POST("/api/v1/auth/password/forgot", { body }));
+}
+
+/**
+ * (0.36.0, ADR-0035) `POST /auth/password/reset` → 204. O `token` vem do FRAGMENTO do link (`#token=`, em
+ * `window.location.hash`, que o navegador não envia ao servidor): a tela o lê uma vez e o tira da barra de endereço
+ * (`history.replaceState`) antes de pedir a senha. Link desconhecido, vencido ou usado: `auth.password_reset_invalid`;
+ * senha recusada: `auth.password_too_common` ou `auth.password_reused` (campo `newPassword`). Não abre sessão: depois,
+ * a tela leva ao login.
+ */
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  const body = parseInput(ResetPasswordRequestSchema, { token, newPassword });
+  await browserApi.POST("/api/v1/auth/password/reset", { body });
 }

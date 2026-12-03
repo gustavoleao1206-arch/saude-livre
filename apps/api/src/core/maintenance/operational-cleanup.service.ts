@@ -14,11 +14,14 @@ export interface CleanupResult {
   seenNotifications: number;
   /** ADR-0027: exportações da rede vencidas (o arquivo cifrado some do banco). */
   tenantExports: number;
+  /** ADR-0035: links da redefinição de senha com mais de 7 dias. */
+  passwordResetTokens: number;
 }
 
 /**
  * Apaga as linhas operacionais vencidas em todos os tenants (M02 3.5): chaves de idempotência
- * vencidas (antes ficavam para sempre) e contadores de uso com mais de 25 h. Chama a função
+ * vencidas (antes ficavam para sempre), contadores de uso com mais de 25 h e, desde o ADR-0035, os links da
+ * redefinição de senha com mais de 7 dias (`cleanup_password_reset_tokens()`). Chama a função
  * `cleanup_expired_operational_rows()` (SECURITY DEFINER, dona sl_owner): o papel da aplicação não
  * vê outros tenants, e a função só alcança linhas já vencidas. Roda ao subir e a cada hora; nos
  * testes não agenda (use `runOnce`).
@@ -52,21 +55,16 @@ export class OperationalCleanupService implements OnApplicationBootstrap, OnModu
       >`SELECT * FROM cleanup_expired_operational_rows()`;
       const [seen] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT cleanup_seen_notifications() AS n`;
       const [exports] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT expire_tenant_exports() AS n`;
+      const [resets] = await this.prisma.$queryRaw<{ n: bigint }[]>`SELECT cleanup_password_reset_tokens() AS n`;
       const result = {
         idempotencyKeys: Number(row?.idempotency_keys ?? 0),
         usageCounters: Number(row?.usage_counters ?? 0),
         usageSubjects: Number(row?.usage_subjects ?? 0),
         seenNotifications: Number(seen?.n ?? 0),
         tenantExports: Number(exports?.n ?? 0),
+        passwordResetTokens: Number(resets?.n ?? 0),
       };
-      if (
-        result.idempotencyKeys +
-          result.usageCounters +
-          result.usageSubjects +
-          result.seenNotifications +
-          result.tenantExports >
-        0
-      ) {
+      if (Object.values(result).some((n) => n > 0)) {
         this.logger.log(result, 'Linhas operacionais vencidas apagadas');
       }
       return result;
