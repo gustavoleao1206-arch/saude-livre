@@ -174,7 +174,10 @@ it.each([
 it("mostra o endereço na lista e no detalhe, inclusive o estado vazio", async () => {
   const user = userEvent.setup();
   mount();
-  expect(await screen.findByText(/Rua de Exemplo · 42 · Sala 1 · Bairro Demo.*CEP 57073-470/)).toBeVisible();
+  // A lista pode ser desenhada de novo logo depois da primeira carga: confere o elemento atual, não o primeiro achado.
+  await waitFor(() =>
+    expect(screen.getByText(/Rua de Exemplo · 42 · Sala 1 · Bairro Demo.*CEP 57073-470/)).toBeVisible(),
+  );
   expect(screen.getAllByText("Endereço não informado").length).toBeGreaterThan(0);
   await editUnit(user);
   expect(within(screen.getByRole("dialog")).getByText(/Rua de Exemplo · 42/)).toBeVisible();
