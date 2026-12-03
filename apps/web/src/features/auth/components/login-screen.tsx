@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import Link from "next/link";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
@@ -131,19 +132,25 @@ export function LoginScreen({ brand = { tenant: null, demonstration: true } }: {
               Entrar
             </Button>
           </form>
-          <Dialog>
-            <DialogTrigger asChild>
-              <Button variant="link" className="w-full">
-                Esqueci a senha
-              </Button>
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Ajuda com a senha</DialogTitle>
-                <DialogDescription>{PASSWORD_HELP_MESSAGE}</DialogDescription>
-              </DialogHeader>
-            </DialogContent>
-          </Dialog>
+          {brand.passwordResetByEmail ? (
+            <Button asChild variant="link" className="w-full">
+              <Link href="/esqueci-a-senha">Esqueci a senha</Link>
+            </Button>
+          ) : (
+            <Dialog>
+              <DialogTrigger asChild>
+                <Button variant="link" className="w-full">
+                  Esqueci a senha
+                </Button>
+              </DialogTrigger>
+              <DialogContent>
+                <DialogHeader>
+                  <DialogTitle>Ajuda com a senha</DialogTitle>
+                  <DialogDescription>{PASSWORD_HELP_MESSAGE}</DialogDescription>
+                </DialogHeader>
+              </DialogContent>
+            </Dialog>
+          )}
         </>
       )}
       {brand.demonstration && (
