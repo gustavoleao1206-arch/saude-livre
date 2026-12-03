@@ -31,7 +31,7 @@ Todos trabalham na unidade **Demo Maceió - Ponta Verde**. Para ter duas pessoas
 - Pessoas fictícias da rede de demonstração usadas aqui: **Helena Dantas Rocha** (adulta, com CPF e WhatsApp) e o filho **Davi Dantas Rocha** (7 anos), de quem ela é a responsável legal.
 - O envio ao DataSUS é **simulado**: a fila roda sozinha a cada 30 segundos, e nada sai do computador. O simulado recusa, de propósito, o primeiro envio de um lote cujo número começa com `RNDSFALHA`. A Parte B cria um lote assim da Influenza (`RNDSFALHA2`) para testar o reprocessamento; o `RNDSFALHA1` da base comum, da Hepatite B, fica para o roteiro 05.
 - Quando um passo pedir para esperar o envio, aguarde cerca de 1 minuto e recarregue a página (`Cmd+R`).
-- **Falha conhecida (Parte E):** hoje, a **Aplicadora** não consegue registrar a aplicação num **menor de idade**: a tela busca o responsável na ficha do paciente, que o papel Aplicador não lê. Por isso, neste roteiro, quem aplica no Davi é o Gerente. A correção está na lista de [pendências conhecidas](README.md#6-pendências-conhecidas-antes-de-homologar); depois dela, repita a Parte E com a Aplicadora.
+- **Corrigido em 03/12/2026 (Parte E):** a **Aplicadora** já registra a aplicação num **menor de idade**. A tela mostra só os nomes dos responsáveis ativos, sem abrir a ficha do paciente. O roteiro ainda usa o Gerente na Parte E; repita a Parte E com a Aplicadora para conferir a correção.
 
 ## Passo a passo
 

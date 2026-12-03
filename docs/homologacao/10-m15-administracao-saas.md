@@ -198,7 +198,7 @@ Conferir que o sistema opera várias redes, cada uma isolada das outras, e que:
 
     - **Esperado:** `Rede "rede-teste-homologacao" suspensa. Sessões encerradas: 1.` (ou mais, se houver outras janelas abertas nela). No `tenants`, a linha dela passa a `suspensa`.
 36. Volte à janela aberta e clique em qualquer item do menu.
-    - **Esperado:** a janela deixa de funcionar: a página não carrega e aparece "Não foi possível carregar esta página", com **Tentar novamente** e **Sair**. No sistema local, o Next também pode mostrar um aviso vermelho no canto da tela. Clique em **Sair**: volta ao login.
+    - **Esperado:** a janela vai para o login, com o aviso "Esta rede está suspensa. Fale com a equipe responsável pelo sistema." (corrigido em 03/12/2026; antes aparecia "Não foi possível carregar esta página").
 37. Entre com `admin@rede-demo.test` e a senha e escolha "Rede Teste Homologação". Em seguida, escolha "Rede Demo Vacinas Nordeste".
     - **Esperado:** a escolha continua mostrando as duas redes. Na de teste: "Esta rede está suspensa. Fale com a equipe responsável pelo sistema." Na de demonstração, o login segue normalmente: a suspensão de uma rede não afeta a outra.
 38. Reative a rede de teste:

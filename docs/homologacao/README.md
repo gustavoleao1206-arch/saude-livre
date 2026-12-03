@@ -180,7 +180,7 @@ O que depende de terceiros ou de decisões do proprietário não dá para homolo
 
 ## 6. Pendências conhecidas antes de homologar
 
-Ao escrever os roteiros (02/12/2026), a conferência das telas com o código achou estas falhas. A correção é técnica, sem decisão sua; depois dela, repita só os passos indicados.
+Ao escrever os roteiros (02/12/2026), a conferência das telas com o código achou as três falhas abaixo. **As três foram corrigidas em 03/12/2026** (contratos 0.37.0) e valem no ccasaude.com a partir da publicação desse dia; os roteiros já descrevem o comportamento corrigido.
 
 | Falha | Onde aparece | Efeito no roteiro |
 |---|---|---|
