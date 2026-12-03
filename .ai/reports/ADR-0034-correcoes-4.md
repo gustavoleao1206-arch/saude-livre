@@ -268,7 +268,7 @@ Medido no Mac de desenvolvimento, em 02/12/2026, sem paralelismo:
 - contrato OpenAPI em dia;
 - scope guard sem restrição (a branch não é do Codex);
 - gitleaks sem vazamento;
-- auditoria das dependências de produção: 1 vulnerabilidade baixa, abaixo do limite (o `node-forge` já registrado no status);
+- auditoria das dependências de produção: 1 vulnerabilidade abaixo do nível alto, que é o limite do comando (o status já registra o aviso baixo do `node-forge`, que espera a idade mínima);
 - Playwright: 278 testes passando.
 
 Terminou com "Tudo certo.".
