@@ -29,3 +29,4 @@ Os caminhos `allowed` de `.ai/scope/T-0061.json`.
 
 ## Histórico
 - 2026-12-02 — criada (pending)
+- 2026-12-02 — em andamento (in-progress), sobre o backend revisado do ADR-0035
