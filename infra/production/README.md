@@ -119,13 +119,109 @@ leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com 
 1. Homologar na `develop` e fazer a release para a `main` (CLAUDE.md, "Git").
 2. Conferir a CI verde no SHA exato da `main` que vai subir.
 3. Se a versão traz migração: `pg_dump` do `saude_livre` antes (`docker exec pg18 pg_dump -U postgres
-   -Fc -d saude_livre > /root/pre-<sha>.dump`). As migrações rodam no start do container NOVO enquanto
+   -Fc -d saude_livre > /root/pre-<sha>.dump`), **terminado antes do deploy** (o `pg_dump` segura uma
+   trava de leitura em todas as tabelas até o fim). As migrações rodam no start do container NOVO enquanto
    o antigo ainda atende: precisam ser compatíveis com a versão anterior (expandir, depois contrair).
    Voltar a imagem no Coolify **não** desfaz o schema. O `sl_owner` tem `lock_timeout` de 15 s: uma
-   migração que esbarre num lock falha rápido (o container novo não sobe e o antigo segue no ar).
-   Migração interrompida (erro P3009 no start): `docker exec -w /app/apps/api <container>
-   ./node_modules/.bin/prisma migrate resolve --rolled-back <migração>` e novo deploy.
+   migração que esbarre num lock falha rápido (o container novo não sobe e o antigo segue no ar). Ver
+   "Migrações, o deploy-gate e as transações longas", abaixo.
+   Migração interrompida (erro P3009 no start): ver "Migração que falhou (P3009)", abaixo.
 4. Levar a `main` para a `producao` com merge (nunca reset/force). O vigia da VPS publica em ~2–5 min.
+
+## Migrações, o deploy-gate e as transações longas (ADR-0034)
+
+**O deploy-gate.** O `start.sh` roda o `prisma migrate deploy` por `src/scripts/deploy-gate.ts`, que
+pega uma trava consultiva EXCLUSIVA do banco antes das migrações. As operações longas da plataforma
+(`tenant-export`, `tenant-close` e `tenant-purge`) seguram a mesma trava COMPARTILHADA enquanto rodam
+e recusam começar durante um deploy. A reativação e o adendo (`tenant-reactivate`, `tenant-addendum`)
+são transações curtas e não a seguram; os quatro comandos do encerramento seguram, além disso, uma
+trava POR REDE (dois operadores não mexem no encerramento da mesma rede ao mesmo tempo).
+
+- Por padrão o gate **não espera** (`DEPLOY_GATE_WAIT_MINUTES` = 0): com uma operação em curso, ele
+  sai na hora com o código **75, sem tocar no banco**. O `start.sh` termina com erro (sem as 12
+  tentativas), o container novo não sobe e a versão anterior continua no ar. Espere a operação
+  terminar (`platform tenants` mostra os encerramentos e as eliminações) e faça o deploy de novo. Não
+  defina uma espera no Coolify: o tempo dela conta contra o health check.
+- O gate e os comandos da plataforma conectam com prazo de 10 s e keepalive: o banco fora do ar não
+  os pendura, e a queda da conexão da trava não derruba o processo. O gate espera as migrações
+  terminarem mesmo se a conexão da trava cair (e avisa no log); a eliminação para antes da próxima
+  etapa.
+
+**O tempo das migrações e o health check.** O Coolify desiste do container novo em cerca de 165 s.
+As 64 migrações do encerramento (`20261202110000` e `20261202120001` a `…063`) levaram 0,2 s num
+banco local com as tabelas quase vazias, como a produção de hoje (uma rede, o administrador e o
+catálogo), sem ninguém usando o banco (medido em 03/12/2026). O tempo de verdade é o da espera pelas
+travas, e ele é curto ou vira falha: a migração principal tenta por cerca de 8 s, e os índices esperam
+até 15 s cada. **No deploy desta versão, o dono do Coolify aumenta o início do health check (por exemplo, para
+600 s)** e volta ao normal depois: é a folga para um índice esperar uma transação curta sem o
+container ser derrubado no meio (um índice interrompido fica inválido; ver abaixo).
+
+**A migração principal do encerramento** (`20261202110000_m15_encerramento_e_eliminacao`) é só de
+metadados, mas as políticas e os gatilhos pedem a trava ACCESS EXCLUSIVE de todas as tabelas de rede,
+de `tenants` e de `platform_events`. Ela pega todas de uma vez, no começo, **sem esperar** (`NOWAIT`):
+se alguma estiver em uso, solta as que pegou e tenta de novo depois de 100 a 200 ms, até 50 vezes
+(cerca de 8 s), e só então falha ("As tabelas da rede estão em uso…"), sem ter mudado nada. Como nunca
+espera com travas na mão, não entra em impasse com a API (que trava `tenants` primeiro em vários
+pontos) nem a segura na fila de uma trava. Ela roda numa transação só (a própria migração confere):
+se falhar, nada fica pela metade. Com as travas, o banco fica sem leituras e gravações dessas tabelas
+por cerca de 1 s.
+
+**As outras transações longas** (o `pg_dump`, uma importação de planilha pela tela, a exportação
+comum da rede, a exportação contábil, um relatório) não passam pelo gate. Uma migração que precise
+da tabela delas espera o `lock_timeout` e falha (P3009). Por isso, antes de publicar uma versão com
+migração:
+
+1. Publique fora do horário de atendimento e longe do `pg_dump` noturno.
+2. Confira, como superusuário (o `sl_owner` não vê as consultas dos outros papéis), que não há
+   transação aberta há mais de 1 minuto:
+
+   ```sql
+   SELECT pid, usename, state, now() - xact_start AS aberta_ha, left(query, 60) AS consulta
+   FROM pg_stat_activity
+   WHERE datname = 'saude_livre' AND xact_start < now() - interval '1 minute'
+   ORDER BY xact_start;
+   ```
+
+   (`docker exec pg18 psql -U postgres -d saude_livre -c "..."`). Havendo alguma, espere terminar.
+
+**Índices criados com `CREATE INDEX CONCURRENTLY`** (as migrações `*_m15_indice_*`, uma por arquivo,
+fora de transação, **sem `IF NOT EXISTS`**): constroem o índice sem travar as gravações, mas esperam
+as transações abertas antes delas, e o `lock_timeout` de 15 s do `sl_owner` vale nessa espera. O
+Prisma não deixa mudar o `lock_timeout` só para eles: o `CREATE INDEX CONCURRENTLY` precisa ficar
+sozinho no arquivo (com um `SET` junto, o banco recusa: "cannot run inside a transaction block"). Se
+um falhar (o `lock_timeout`, a conexão caída, o container parado no meio), a falha aparece na própria
+migração do índice, e ele pode ficar **inválido** (ver abaixo). Duas migrações de conferência
+(`…061_m15_indices_validos_antes_do_drop` e `…063_m15_indices_validos`) falham se algum deles faltar
+ou estiver inválido, o que só acontece se uma migração de índice for marcada como aplicada sem o
+índice válido (a de antes do `DROP` protege a unicidade das respostas do WhatsApp); a eliminação
+também recusa com índice inválido.
+
+### Migração que falhou (P3009)
+
+O start mostra qual migração falhou. Antes do `migrate resolve`, confira o que ela deixou no banco:
+
+```sql
+-- índice da migração (o nome está no arquivo dela): existe? está válido?
+SELECT c.relname, i.indisvalid FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid
+WHERE c.relname = '<nome_do_indice>';
+```
+
+- **A migração principal** (roda numa transação só e não deixa nada pela metade): `--rolled-back`.
+- **Uma migração de índice:**
+  - o índice **não existe**: `--rolled-back`;
+  - **existe e está inválido:** `DROP INDEX CONCURRENTLY IF EXISTS "<nome_do_indice>";` e depois
+    `--rolled-back` (sem o `DROP`, a nova tentativa falha com "already exists");
+  - **existe e está válido** (o índice terminou e só o registro da migração falhou): `--applied`.
+- **Uma migração de conferência** (`…061` ou `…063`; a mensagem lista os índices): recrie cada índice
+  como `sl_owner` (`DROP INDEX CONCURRENTLY IF EXISTS` do inválido e o `CREATE INDEX CONCURRENTLY` do
+  arquivo da migração dele), depois `--rolled-back` da migração de conferência.
+
+```
+docker exec -w /app/apps/api <container> ./node_modules/.bin/prisma migrate resolve --rolled-back <migração>
+docker exec -w /app/apps/api <container> ./node_modules/.bin/prisma migrate resolve --applied <migração>
+```
+
+Depois, um novo deploy (fora do horário, com a conferência do `pg_stat_activity`).
 
 ## Conferência depois de cada deploy
 

@@ -99,6 +99,7 @@ export const CurrentAuth = createParamDecorator((_data: unknown, context: Execut
 
 export const PUBLIC_ROUTE = 'sl:public';
 export const ALLOWED_AUTH_STEPS = 'sl:allowed-auth-steps';
+export const ALLOWED_WHILE_CLOSING = 'sl:allowed-while-closing';
 
 /** Rota sem sessão (login, health). O CSRF continua valendo nos métodos que alteram estado. */
 export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(PUBLIC_ROUTE, true);
@@ -109,3 +110,10 @@ export const Public = (): MethodDecorator & ClassDecorator => SetMetadata(PUBLIC
  */
 export const AllowAuthSteps = (...steps: AuthStatus[]): MethodDecorator & ClassDecorator =>
   SetMetadata(ALLOWED_AUTH_STEPS, steps);
+
+/**
+ * (ADR-0034) Rota aberta à rede em encerramento: só o que o administrador precisa para baixar e confirmar a exportação
+ * final (o login, a sessão e o próprio perfil, a exportação). As outras recusam com `access.forbidden`: desde o começo
+ * do encerramento, a rede não recebe dado novo.
+ */
+export const AllowWhileClosing = (): MethodDecorator & ClassDecorator => SetMetadata(ALLOWED_WHILE_CLOSING, true);

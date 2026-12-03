@@ -12,6 +12,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { PASSWORD_RESET_FLOOR_MS } from '../../src/modules/auth/password-reset.service.js';
 import { buildBootstrapPlan } from '../../src/scripts/bootstrap/bootstrap-plan.js';
 import { createTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
+import { startClosing } from '../../src/scripts/platform/tenant-close.js';
 import {
   createTestApp,
   expectProblem,
@@ -221,6 +222,38 @@ describe('redefinição de senha por e-mail (ADR-0035)', () => {
     expectStatus(await forgot(net.reception.email), 202);
     expect(await delivered()).toEqual([]);
     expectProblem(await reset(token), 400, 'auth.password_reset_invalid');
+  });
+
+  it('a rede em encerramento: só quem baixa a exportação final recebe o link; no lacre, ninguém (ADR-0034)', async () => {
+    const [row] = await owner.$queryRaw<{ slug: string }[]>`SELECT slug FROM tenants WHERE id = ${net.tenantId}::uuid`;
+    // O link da recepção (sem a permissão da exportação), pedido antes do encerramento.
+    const early = await requestToken(net.reception.email);
+    await startClosing(owner, { slug: row!.slug, operator: OPERATOR });
+    mail.clear();
+
+    // Em encerramento: a recepção não recebe e o link de antes deixa de valer; o administrador recebe e usa.
+    expectStatus(await forgot(net.reception.email), 202);
+    expect(await delivered()).toEqual([]);
+    expectProblem(await reset(early), 400, 'auth.password_reset_invalid');
+    expectStatus(await reset(await requestToken(net.admin.email)), 204);
+    // Um link novo do administrador, ainda aberto quando o lacre começa.
+    const pending = await requestToken(net.admin.email);
+    mail.clear();
+
+    // No lacre (a marca que o tenant-close grava antes da comparação): nenhum e-mail, nenhum link vale, nada gravado.
+    await inTenant(
+      owner,
+      net.tenantId,
+      (tx) =>
+        tx.$executeRaw`UPDATE tenants SET sealing_started_at = clock_timestamp() WHERE id = ${net.tenantId}::uuid`,
+    );
+    const auditsBefore = await inTenant(owner, net.tenantId, (tx) => tx.auditEvent.count());
+    const linksBefore = await inTenant(owner, net.tenantId, (tx) => tx.passwordResetToken.count());
+    expectStatus(await forgot(net.admin.email), 202);
+    expect(await delivered()).toEqual([]);
+    expectProblem(await reset(pending, OTHER_PASSWORD), 400, 'auth.password_reset_invalid');
+    expect(await inTenant(owner, net.tenantId, (tx) => tx.auditEvent.count())).toBe(auditsBefore);
+    expect(await inTenant(owner, net.tenantId, (tx) => tx.passwordResetToken.count())).toBe(linksBefore);
   });
 
   it('no máximo 3 e-mails por conta por hora: o 4º pedido responde igual e não envia; depois da hora, volta', async () => {

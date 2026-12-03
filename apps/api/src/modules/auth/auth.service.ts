@@ -15,6 +15,12 @@ import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { AuthLookupService, type AuthUserLookup } from '../../core/tenancy/auth-lookup.service.js';
+import {
+  CLOSING_DETAIL,
+  holdsClosingAccess,
+  lockedTenantPhase,
+  readTenantPhase,
+} from '../../core/tenancy/tenant-active.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { AuthStateService } from './auth-state.service.js';
@@ -123,14 +129,25 @@ export class AuthService implements OnModuleInit {
     };
     if (matched.length === 1) return this.enter(matched[0]!, attempt, client, cookies);
 
+    // ADR-0034: só as redes que podem receber esta conta entram na escolha (a rede em encerramento só para quem baixa
+    // a exportação final; a do lacre já saiu da busca). Sobrou uma: entra direto, sem gravar nada nas outras.
+    const choosable = await this.choosable(matched);
+    if (choosable.length === 1) return this.enter(choosable[0]!, attempt, client, cookies);
+
     // Mais de uma rede com esta senha: nenhuma sessão ainda. A escolha vai cifrada no cookie, só com estas redes.
     await this.attempts.releaseLogin(input.email, matched[0]!.id, reservation.origin, true);
-    const tenants = await this.choiceOptions(matched, client);
+    const tenants = choosable.length > 1 ? await this.choiceOptions(choosable, client) : [];
+    // O lacre de uma começou entre as duas leituras e sobrou uma: entra nela (D7 da quinta revisão; a escolha pede duas).
+    const remaining = tenants.length === 1 ? choosable.find((a) => a.tenantId === tenants[0]!.id) : undefined;
+    if (remaining) return this.enter(remaining, attempt, client, cookies);
+    // Nenhuma (todas em encerramento sem a exportação final): a recusa do encerramento.
+    if (tenants.length < 2) throw new ProblemException('auth.tenant_suspended', { detail: CLOSING_DETAIL });
+    const offered = new Set(tenants.map((option) => option.id));
     const expiresAt = new Date(this.clock.now().getTime() + LOGIN_CHOICE_TTL_MS);
     const value = this.choices.seal({
       email: input.email,
       origin: reservation.origin,
-      candidates: matched.map((a) => ({ tenantId: a.tenantId, userId: a.id })),
+      candidates: matched.filter((a) => offered.has(a.tenantId)).map((a) => ({ tenantId: a.tenantId, userId: a.id })),
       expiresAt,
     });
     return { status: 'tenant_selection_required', tenants, loginChoice: { value, expiresAt } };
@@ -180,19 +197,17 @@ export class AuthService implements OnModuleInit {
       await this.auditLoginFailure(account.tenantId, account.id, 'account_disabled', client);
       throw new ProblemException('auth.account_disabled');
     }
-    // M15a: a rede suspensa pela plataforma não entra (a senha já conferiu: a resposta específica não vaza nada).
-    const tenantStatus = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, (tx) =>
-      tx.tenant.findUnique({ where: { id: account.tenantId }, select: { status: true } }),
-    );
-    if (tenantStatus?.status !== 'active') {
-      await this.attempts.releaseLogin(email, account.id, origin, shared);
-      await this.auditLoginFailure(account.tenantId, account.id, 'tenant_suspended', client);
-      throw new ProblemException('auth.tenant_suspended');
-    }
-
     const outcome = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+      // M15a: a rede suspensa pela plataforma não entra (a senha já conferiu: a resposta específica não vaza nada).
+      // ADR-0034: a fase é lida na transação que grava a sessão, com a linha da rede travada (a marca do lacre espera
+      // ou é vista). A rede em encerramento só aceita quem baixa e confirma a exportação final; lacrando, lacrada ou
+      // eliminada, nada entra nem grava (a busca do login já não as acha).
+      const phase = await lockedTenantPhase(tx, account.tenantId);
+      if (phase === 'suspended') return { refused: 'suspended' as const };
+      if (phase !== 'active' && phase !== 'closing') return { refused: 'frozen' as const };
+      if (phase === 'closing' && !(await holdsClosingAccess(tx, account.id))) return { refused: 'frozen' as const };
       const state = await this.state.load(tx, account.tenantId, account.id);
-      if (this.state.temporaryPasswordExpired(state)) return { expired: true as const };
+      if (this.state.temporaryPasswordExpired(state)) return { expired: true as const, refused: null };
 
       const device = state.mfaEnrolled
         ? await this.devices.findValid(tx, cookies.deviceToken, account.id, state.tenant.mfaReauthIdleHours)
@@ -253,9 +268,19 @@ export class AuthService implements OnModuleInit {
           tx,
         );
       }
-      return { expired: false as const, status, session };
+      return { expired: false as const, refused: null, status, session };
     });
 
+    if (outcome.refused === 'suspended') {
+      await this.attempts.releaseLogin(email, account.id, origin, shared);
+      await this.auditLoginFailure(account.tenantId, account.id, 'tenant_suspended', client);
+      throw new ProblemException('auth.tenant_suspended');
+    }
+    if (outcome.refused === 'frozen') {
+      // Sem auditoria: a rede em encerramento ou encerrada não recebe registro novo.
+      await this.attempts.releaseLogin(email, account.id, origin, shared);
+      throw new ProblemException('auth.tenant_suspended', { detail: CLOSING_DETAIL });
+    }
     if (outcome.expired) {
       await this.attempts.releaseLogin(email, account.id, origin, shared);
       await this.auditLoginFailure(account.tenantId, account.id, 'temporary_password_expired', client);
@@ -279,6 +304,23 @@ export class AuthService implements OnModuleInit {
   }
 
   /**
+   * (ADR-0034) As contas cuja rede pode recebê-las: ativa ou suspensa (a suspensa recusa depois da escolha, como antes),
+   * ou em encerramento para quem tem a permissão da exportação final. Só leitura: nada é gravado em rede nenhuma.
+   */
+  private async choosable(matched: readonly AuthUserLookup[]): Promise<AuthUserLookup[]> {
+    const out: AuthUserLookup[] = [];
+    for (const account of matched) {
+      const ok = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+        const phase = await readTenantPhase(tx, account.tenantId);
+        if (phase === 'active' || phase === 'suspended') return true;
+        return phase === 'closing' && holdsClosingAccess(tx, account.id);
+      });
+      if (ok) out.push(account);
+    }
+    return out;
+  }
+
+  /**
    * As redes da escolha (id e nome, em ordem de nome). Cada uma registra a senha conferida com a escolha pendente (S5):
    * se não foi o titular, alguém sabe a senha daquela conta.
    */
@@ -286,6 +328,11 @@ export class AuthService implements OnModuleInit {
     const options: LoginTenantOption[] = [];
     for (const account of matched) {
       const option = await this.db.runAs({ tenantId: account.tenantId, userId: account.id }, async (tx) => {
+        // ADR-0034: a rede que entrou no lacre depois da busca não é oferecida nem recebe registro; a rede em
+        // encerramento só é oferecida a quem baixa e confirma a exportação final (o login a recusaria aos outros).
+        const phase = await lockedTenantPhase(tx, account.tenantId);
+        if (phase !== 'active' && phase !== 'suspended' && phase !== 'closing') return null;
+        if (phase === 'closing' && !(await holdsClosingAccess(tx, account.id))) return null;
         const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: account.tenantId }, select: { name: true } });
         const user = await tx.user.findUniqueOrThrow({ where: { id: account.id }, select: { name: true } });
         await this.audit.record(
@@ -304,7 +351,7 @@ export class AuthService implements OnModuleInit {
         );
         return { id: account.tenantId, name: tenant.name };
       });
-      options.push(option);
+      if (option) options.push(option);
     }
     return options.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
   }

@@ -8,6 +8,7 @@ import {
 import { clearLoginAttemptsOf, originLocksOf } from '../../core/auth/login-attempt-queries.js';
 import { generateTemporaryPassword, hashPassword, temporaryPasswordExpiresAt } from '../../core/auth/passwords.js';
 import { findAuthUsersByEmail } from '../../core/tenancy/auth-lookup.service.js';
+import { lockedTenantPhase, type TenantPhase } from '../../core/tenancy/tenant-active.js';
 import { runInTenantTransaction, type TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 
@@ -90,6 +91,15 @@ async function locate(
   const email = parseEmail(rawEmail);
   const found = await findAuthUsersByEmail(owner, email);
   if (found.length === 0) {
+    // ADR-0034: a busca do login não acha as contas da rede lacrada (nada grava nela): a recusa diz o porquê.
+    const slug = tenantSlug?.trim();
+    const [closed] = slug
+      ? await owner.$queryRaw<{ name: string }[]>`
+          SELECT name FROM tenants
+          WHERE slug = ${slug}
+            AND (sealing_started_at IS NOT NULL OR closed_at IS NOT NULL OR purge_started_at IS NOT NULL)`
+      : [];
+    if (closed) refuseSealed(closed.name, 'closed');
     throw new RecoveryRefusedError('Nenhum usuário com este e-mail neste banco. Nada foi gravado.');
   }
   const slugs = new Map<string, string>();
@@ -113,6 +123,32 @@ async function locate(
     );
   }
   return { userId: found[0]!.id, tenantId: found[0]!.tenantId };
+}
+
+/**
+ * (ADR-0034) A fase da rede no encerramento, com a linha dela travada (`FOR SHARE`) na transação que vai gravar: a marca
+ * do lacre espera a recuperação terminar, ou a recuperação já a enxerga.
+ */
+async function phaseOf(tx: TenantTransactionClient, tenantId: string): Promise<{ name: string; phase: TenantPhase }> {
+  const row = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { name: true } });
+  return { name: row.name, phase: await lockedTenantPhase(tx, tenantId) };
+}
+
+/**
+ * (ADR-0034) A rede encerrada (lacrada), em eliminação ou eliminada não recebe recuperação: a conta e os vínculos não
+ * estão mais em uso, e o que fosse gravado sumiria na eliminação sem estar no arquivo. O caminho é a reativação, que
+ * desfaz o lacre.
+ */
+function refuseSealed(name: string, phase: TenantPhase): void {
+  if (phase === 'sealing' || phase === 'closed' || phase === 'purging' || phase === 'purged') {
+    throw new RecoveryRefusedError(
+      `A rede "${name}" está encerrada (${
+        phase === 'sealing' ? 'o lacre está em curso' : phase === 'closed' ? 'lacrada' : 'eliminação começada ou feita'
+      }, ` +
+        'ADR-0034): a recuperação não grava nela. Se a rede precisa de acesso, a plataforma a reativa ' +
+        '(tenant-reactivate), o que desfaz o lacre. Nada foi gravado.',
+    );
+  }
 }
 
 async function readTarget(tx: TenantTransactionClient, tenantId: string, userId: string): Promise<RecoveryTarget> {
@@ -152,7 +188,11 @@ export async function findRecoveryTarget(
   tenantSlug?: string,
 ): Promise<RecoveryTarget> {
   const { userId, tenantId } = await locate(owner, rawEmail, tenantSlug);
-  return runInTenantTransaction(owner, { tenantId }, (tx) => readTarget(tx, tenantId, userId));
+  return runInTenantTransaction(owner, { tenantId }, async (tx) => {
+    const { name, phase } = await phaseOf(tx, tenantId);
+    refuseSealed(name, phase);
+    return readTarget(tx, tenantId, userId);
+  });
 }
 
 /**
@@ -191,6 +231,8 @@ export async function runAdminRecovery(
         SELECT id::text AS id, status FROM users WHERE id = ${userId}::uuid FOR UPDATE`;
       const current = locked[0];
       if (!current) throw new RecoveryRefusedError('A conta deixou de existir. Nada foi gravado.');
+      const lifecycle = await phaseOf(tx, tenantId);
+      refuseSealed(lifecycle.name, lifecycle.phase);
 
       const user = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { name: true, email: true } });
       const tenant = await tx.tenant.findUniqueOrThrow({ where: { id: tenantId }, select: { id: true, name: true } });
@@ -271,6 +313,25 @@ export async function runAdminRecovery(
         sessionsRevoked: sessions.count,
         trustedDevicesRevoked: devices.count,
       };
+      // ADR-0034: na rede em encerramento, só a senha e o MFA passam pelo lacre (são as colunas e as ações do acesso).
+      // Reativar a conta, recriar o vínculo, criar papéis ou devolver permissões mudariam dados que estão (ou estarão)
+      // na exportação final: a recusa desfaz tudo o que esta transação fez.
+      if (lifecycle.phase === 'closing') {
+        const beyond = [
+          ...(reactivated ? ['reativar a conta'] : []),
+          ...(actions.membershipCreated ? ['recriar o vínculo de administrador da rede'] : []),
+          ...(systemRolesCreated.length > 0 ? ['criar os papéis do sistema que faltam'] : []),
+          ...(permissionsRestored.length > 0 ? ['devolver permissões ao papel de administrador'] : []),
+        ];
+        if (beyond.length > 0) {
+          throw new RecoveryRefusedError(
+            `A rede "${lifecycle.name}" está em encerramento (ADR-0034): a recuperação só pode redefinir a senha e o ` +
+              `MFA, e esta conta precisaria também de: ${beyond.join('; ')}. Isso mudaria dados que estão na ` +
+              'exportação final. Cancele o encerramento (platform tenant-reactivate), recupere o acesso e recomece ' +
+              'o encerramento. Nada foi gravado.',
+          );
+        }
+      }
 
       // Auditoria sem ator (comando local) e sem e-mail ou senha (rótulo = nome).
       const onUser = { tenantId, outcome: 'success', entityType: 'user', entityId: userId, entityLabel: user.name };
