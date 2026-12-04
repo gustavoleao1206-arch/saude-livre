@@ -1,5 +1,49 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.40.0 — 2026-12-03 (ADR-0038: conferência do estoque físico e o frasco multidose aberto)
+
+Pedido do proprietário: "o estoque físico não bater com o do sistema". Escolha: "As duas de uma vez". A parte 1 é a
+conferência do dia e os avisos ao gerente; a parte 2 é o controle do frasco multidose aberto.
+
+### Acrescentado
+- **A conferência do dia** é um inventário com `scope: 'daily'` (`STOCK_INVENTORY_SCOPES`, com
+  `STOCK_INVENTORY_SCOPE_LABELS`).
+  - `POST /stock/inventories` aceita `scope`; sem ele, vale `full`, o inventário de sempre.
+  - `GET /stock/inventories` filtra por `scope`.
+  - O inventário traz `scope`, `day` (o dia da abertura, no fuso da unidade) e `dayLots`: os lotes que movimentaram
+    na unidade no dia, mais os lotes com frasco aberto. A conferência do dia exige contar todos eles.
+- **A situação `closed`** ("Conferido sem diferença"): a conferência do dia em que tudo bateu fecha sozinha ao ser
+  enviada.
+- **`dayApplications`** em cada contagem: as aplicações do lote na unidade no dia do inventário. Vem só junto com o
+  esperado (para quem aprova e não contou); nulo para os outros.
+- **Quatro avisos novos no estoque** (`STOCK_ALERT_KINDS`):
+  - `inventory_awaiting_approval`;
+  - `daily_check_pending`;
+  - `inventory_overdue`;
+  - `open_vial_expired`.
+
+  E três entidades novas em `StockAlert.entityType`: `stock_inventory`, `stock_open_vial` e `unit`. O aviso da
+  unidade tem um id por dia, para o "visto" da central de avisos valer só naquele dia.
+- **Três rotinas novas** em `NOTIFICATION_ROUTINES`: `daily_stock_check`, `inventory_overdue` (com prazo de 1 a 180
+  dias, 30 por padrão) e `open_vial_expired`. A rotina desligada também tira o aviso de `GET /stock/alerts`.
+- **O frasco multidose aberto:**
+  - `StockOpenVial`;
+  - `STOCK_OPEN_VIAL_STATUSES` (`open`, `used_up`, `discarded`), com `STOCK_OPEN_VIAL_STATUS_LABELS`;
+  - `STOCK_OPEN_VIAL_CLOSE_REASONS`;
+  - `GET /stock/open-vials` (`stock.read`; `unitId` e `status`, com `open` por padrão; paginado).
+- **`ApplicationLotOption.openVial`**: `{ remainingDoses, expiresAt }` do frasco aberto e não vencido, ou nulo. O lote
+  com frasco aberto vem primeiro.
+- **`StockLossCreateRequest.openVialId`** (nulo por padrão): o frasco que a perda fecha. Sem ele, a perda com o motivo
+  `opened_vial_expired` fecha o frasco vencido mais antigo do lote.
+- **Problema `stock.daily_check_incomplete`** (422): "Conte todos os lotes do dia antes de enviar a conferência." O
+  `detail` diz quantos lotes faltam.
+- **Auditoria `stock.inventory_closed`.**
+
+### Alterado
+- `stock.inventory_open` agora diz "Já há um inventário aberto ou aguardando aprovação nesta unidade."
+- `POST /stock/inventories/:id/cancel`: a contagem já enviada só é cancelada por quem tem `stock.adjust` e não contou
+  (`stock.self_approval`). O banco também recusa.
+
 ## 0.39.1 — 2026-12-03 (cartão de vacinas: clicar no espaço vazio e adicionar)
 
 Pedido do proprietário: "Verifique se no cartão de vacina ao cadastrar a vacina aparece o campo só para clicar e

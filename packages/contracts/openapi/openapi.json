@@ -6097,6 +6097,7 @@
                 "stock.inventory_counted",
                 "stock.inventory_submitted",
                 "stock.inventory_approved",
+                "stock.inventory_closed",
                 "stock.inventory_cancelled",
                 "stock.minimums_updated",
                 "stock.ledger_divergence",
@@ -14833,6 +14834,129 @@
         ]
       }
     },
+    "/api/v1/stock/open-vials": {
+      "get": {
+        "operationId": "listStockOpenVials",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "open",
+              "type": "string",
+              "enum": [
+                "open",
+                "used_up",
+                "discarded"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de frascos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockOpenVialPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Frascos multidose abertos (ou de outra situação), com as doses que restam e o vencimento",
+        "tags": [
+          "suprimentos: estoque"
+        ]
+      }
+    },
     "/api/v1/stock/inventories": {
       "get": {
         "operationId": "listStockInventories",
@@ -14888,7 +15012,20 @@
                 "open",
                 "submitted",
                 "approved",
+                "closed",
                 "cancelled"
+              ]
+            }
+          },
+          {
+            "name": "scope",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "full",
+                "daily"
               ]
             }
           }
@@ -15060,7 +15197,7 @@
             }
           }
         },
-        "summary": "Abre um inventário (um em andamento por unidade)",
+        "summary": "Abre um inventário completo ou a conferência do dia (um em andamento por unidade)",
         "tags": [
           "suprimentos: estoque"
         ]
@@ -15349,7 +15486,7 @@
         },
         "responses": {
           "200": {
-            "description": "Inventário submetido",
+            "description": "Inventário submetido ou conferido sem diferença",
             "content": {
               "application/json": {
                 "schema": {
@@ -15432,9 +15569,24 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `stock.daily_check_incomplete`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
           }
         },
-        "summary": "Submete o inventário para aprovação",
+        "summary": "Submete o inventário para aprovação (a conferência do dia sem diferença fecha sozinha)",
         "tags": [
           "suprimentos: estoque"
         ]
@@ -15645,7 +15797,7 @@
             }
           },
           "403": {
-            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `stock.self_approval`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15690,7 +15842,7 @@
             }
           }
         },
-        "summary": "Cancela o inventário (motivo)",
+        "summary": "Cancela o inventário (motivo); o já enviado, só quem aprova e não contou",
         "tags": [
           "suprimentos: estoque"
         ]
@@ -48534,6 +48686,7 @@
               "stock.receipt_issuer_mismatch",
               "stock.invoice_total_mismatch",
               "stock.inventory_open",
+              "stock.daily_check_incomplete",
               "stock.block_origin_forbidden",
               "stock.self_approval",
               "stock.request_decided",
@@ -51387,6 +51540,7 @@
               "stock.inventory_counted",
               "stock.inventory_submitted",
               "stock.inventory_approved",
+              "stock.inventory_closed",
               "stock.inventory_cancelled",
               "stock.minimums_updated",
               "stock.ledger_divergence",
@@ -54925,7 +55079,11 @@
                   "ledger_divergence",
                   "appointment_doses_unreserved",
                   "transfer_to_receive",
-                  "transfer_discrepancy"
+                  "transfer_discrepancy",
+                  "inventory_awaiting_approval",
+                  "daily_check_pending",
+                  "inventory_overdue",
+                  "open_vial_expired"
                 ]
               },
               "entityType": {
@@ -54940,7 +55098,10 @@
                   "receipt",
                   "stock_request",
                   "balance",
-                  "stock_transfer"
+                  "stock_transfer",
+                  "stock_inventory",
+                  "stock_open_vial",
+                  "unit"
                 ]
               },
               "key": {
@@ -55229,7 +55390,10 @@
               "transfer_to_receive",
               "package_dose_overdue",
               "title_overdue",
-              "cash_session_day_over"
+              "cash_session_day_over",
+              "daily_stock_check",
+              "inventory_overdue",
+              "open_vial_expired"
             ]
           },
           "enabled": {
@@ -55260,8 +55424,8 @@
         "type": "object",
         "properties": {
           "items": {
-            "minItems": 6,
-            "maxItems": 6,
+            "minItems": 9,
+            "maxItems": 9,
             "type": "array",
             "items": {
               "type": "object",
@@ -55274,7 +55438,10 @@
                     "transfer_to_receive",
                     "package_dose_overdue",
                     "title_overdue",
-                    "cash_session_day_over"
+                    "cash_session_day_over",
+                    "daily_stock_check",
+                    "inventory_overdue",
+                    "open_vial_expired"
                   ]
                 },
                 "enabled": {
@@ -57237,6 +57404,13 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "openVialId": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           }
         },
         "required": [
@@ -57696,7 +57870,11 @@
               "ledger_divergence",
               "appointment_doses_unreserved",
               "transfer_to_receive",
-              "transfer_discrepancy"
+              "transfer_discrepancy",
+              "inventory_awaiting_approval",
+              "daily_check_pending",
+              "inventory_overdue",
+              "open_vial_expired"
             ]
           },
           "severity": {
@@ -57732,7 +57910,10 @@
               "receipt",
               "stock_request",
               "balance",
-              "stock_transfer"
+              "stock_transfer",
+              "stock_inventory",
+              "stock_open_vial",
+              "unit"
             ]
           },
           "entityId": {
@@ -57756,6 +57937,139 @@
           "entityType",
           "entityId",
           "dueOn"
+        ],
+        "additionalProperties": false
+      },
+      "StockOpenVialPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockOpenVial"
+            }
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "StockOpenVial": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "unitName": {
+            "type": "string"
+          },
+          "lot": {
+            "$ref": "#/components/schemas/StockLotRef"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "used_up",
+              "discarded"
+            ]
+          },
+          "dosesPerVial": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 9007199254740991
+          },
+          "openVialHours": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "dosesUsed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "remainingDoses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "opened": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "expired": {
+            "type": "boolean"
+          },
+          "closedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "closeReason": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "loss",
+              "inventory"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "unitId",
+          "unitName",
+          "lot",
+          "status",
+          "dosesPerVial",
+          "openVialHours",
+          "dosesUsed",
+          "remainingDoses",
+          "opened",
+          "expiresAt",
+          "expired",
+          "closedAt",
+          "closeReason"
         ],
         "additionalProperties": false
       },
@@ -57786,8 +58100,29 @@
                     "open",
                     "submitted",
                     "approved",
+                    "closed",
                     "cancelled"
                   ]
+                },
+                "scope": {
+                  "type": "string",
+                  "enum": [
+                    "full",
+                    "daily"
+                  ]
+                },
+                "day": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "dayLots": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  }
                 },
                 "uncountedLots": {
                   "type": "integer",
@@ -57915,6 +58250,9 @@
                 "unitId",
                 "unitName",
                 "status",
+                "scope",
+                "day",
+                "dayLots",
                 "uncountedLots",
                 "opened",
                 "submitted",
@@ -57959,8 +58297,29 @@
               "open",
               "submitted",
               "approved",
+              "closed",
               "cancelled"
             ]
+          },
+          "scope": {
+            "type": "string",
+            "enum": [
+              "full",
+              "daily"
+            ]
+          },
+          "day": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "dayLots": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
           },
           "counts": {
             "type": "array",
@@ -58019,6 +58378,12 @@
                     "name"
                   ],
                   "additionalProperties": false
+                },
+                "dayApplications": {
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
                 }
               },
               "required": [
@@ -58028,7 +58393,8 @@
                 "expectedDoses",
                 "difference",
                 "foundLot",
-                "counted"
+                "counted",
+                "dayApplications"
               ],
               "additionalProperties": false
             }
@@ -58159,6 +58525,9 @@
           "unitId",
           "unitName",
           "status",
+          "scope",
+          "day",
+          "dayLots",
           "counts",
           "uncountedLots",
           "opened",
@@ -58177,6 +58546,14 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "scope": {
+            "default": "full",
+            "type": "string",
+            "enum": [
+              "full",
+              "daily"
+            ]
           }
         },
         "required": [
@@ -69276,6 +69653,28 @@
           "reserved": {
             "default": false,
             "type": "boolean"
+          },
+          "openVial": {
+            "default": null,
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "remainingDoses": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 9007199254740991
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              }
+            },
+            "required": [
+              "remainingDoses",
+              "expiresAt"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -69286,7 +69685,8 @@
           "tradeName",
           "manufacturer",
           "availableDoses",
-          "reserved"
+          "reserved",
+          "openVial"
         ],
         "additionalProperties": false
       },

@@ -85,6 +85,10 @@ export const NOTIFICATION_ROUTINES = [
   'package_dose_overdue',
   'title_overdue',
   'cash_session_day_over',
+  // (0.40.0, ADR-0038) Conferência do estoque físico.
+  'daily_stock_check',
+  'inventory_overdue',
+  'open_vial_expired',
 ] as const;
 export const NotificationRoutineSchema = z.enum(NOTIFICATION_ROUTINES, { error: 'Selecione a rotina' });
 export type NotificationRoutine = z.infer<typeof NotificationRoutineSchema>;
@@ -128,6 +132,25 @@ export const NOTIFICATION_ROUTINE_CATALOG: Record<
     source: 'sales',
     kind: 'cash_session_day_over',
     label: 'Caixa aberto de um dia anterior',
+    days: null,
+  },
+  daily_stock_check: {
+    source: 'stock',
+    kind: 'daily_check_pending',
+    label: 'Conferência do estoque do dia',
+    days: null,
+  },
+  /** O prazo é o intervalo máximo entre dois inventários completos aprovados na unidade. */
+  inventory_overdue: {
+    source: 'stock',
+    kind: 'inventory_overdue',
+    label: 'Inventário completo atrasado',
+    days: { min: 1, max: 180, default: 30 },
+  },
+  open_vial_expired: {
+    source: 'stock',
+    kind: 'open_vial_expired',
+    label: 'Frasco multidose aberto vencido',
     days: null,
   },
 };

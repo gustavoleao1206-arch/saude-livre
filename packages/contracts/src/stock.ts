@@ -746,6 +746,11 @@ export const StockLossCreateRequestSchema = z
     note: nullableFormField(cleanMultilineText(3, 500)).default(null),
     /** Descarte de doses de um bloqueio (o descarte também conta no limite). */
     blockId: UuidSchema.nullable().default(null),
+    /**
+     * (0.40.0, ADR-0038) O frasco multidose aberto descartado: a perda o fecha. Sem ele, a perda com o motivo "Frasco
+     * aberto vencido" fecha o frasco vencido mais antigo do lote na unidade.
+     */
+    openVialId: UuidSchema.nullable().default(null),
   })
   .superRefine((v, ctx) => {
     if (v.reason === 'other' && v.note === null) {
@@ -859,14 +864,28 @@ export type StockRecallEndRequest = z.input<typeof StockRecallEndRequestSchema>;
 
 // ---------------------------------------------------------------- inventário (2.4.10)
 
-export const STOCK_INVENTORY_STATUSES = ['open', 'submitted', 'approved', 'cancelled'] as const;
+/** (0.40.0, ADR-0038) `closed`: a conferência do dia em que tudo bateu fecha sozinha, sem ajuste a aprovar. */
+export const STOCK_INVENTORY_STATUSES = ['open', 'submitted', 'approved', 'closed', 'cancelled'] as const;
 export const StockInventoryStatusSchema = z.enum(STOCK_INVENTORY_STATUSES);
 export type StockInventoryStatus = z.infer<typeof StockInventoryStatusSchema>;
 export const STOCK_INVENTORY_STATUS_LABELS: Record<StockInventoryStatus, string> = {
   open: 'Em contagem',
   submitted: 'Aguardando aprovação',
   approved: 'Aprovado',
+  closed: 'Conferido sem diferença',
   cancelled: 'Cancelado',
+};
+
+/**
+ * (0.40.0, ADR-0038) `full`: o inventário de sempre. `daily`: a conferência do dia, que exige contar os lotes do dia
+ * (`dayLots`) e fecha sozinha quando tudo bate.
+ */
+export const STOCK_INVENTORY_SCOPES = ['full', 'daily'] as const;
+export const StockInventoryScopeSchema = z.enum(STOCK_INVENTORY_SCOPES, { error: 'Selecione o tipo de contagem' });
+export type StockInventoryScope = z.infer<typeof StockInventoryScopeSchema>;
+export const STOCK_INVENTORY_SCOPE_LABELS: Record<StockInventoryScope, string> = {
+  full: 'Inventário completo',
+  daily: 'Conferência do dia',
 };
 
 /**
@@ -882,6 +901,11 @@ export const StockInventoryCountSchema = z.object({
   /** Lote achado na contagem que não estava no saldo. */
   foundLot: z.boolean(),
   counted: PersonStampSchema,
+  /**
+   * (0.40.0, ADR-0038) Pista da falta: as aplicações registradas deste lote, na unidade, no dia do inventário. Nulo
+   * quando o esperado não é revelado.
+   */
+  dayApplications: z.number().int().min(0).nullable(),
 });
 
 export const StockInventorySchema = z
@@ -890,6 +914,15 @@ export const StockInventorySchema = z
     unitId: UuidSchema,
     unitName: z.string(),
     status: StockInventoryStatusSchema,
+    /** (0.40.0) Inventário completo ou conferência do dia. */
+    scope: StockInventoryScopeSchema,
+    /** (0.40.0) O dia do inventário no fuso da unidade (o da abertura). */
+    day: IsoDateSchema,
+    /**
+     * (0.40.0) Na conferência do dia, os lotes que precisam de contagem: movimento físico no dia ou frasco multidose
+     * aberto na unidade. Calculados na hora; vazio no inventário completo.
+     */
+    dayLots: z.array(UuidSchema),
     counts: z.array(StockInventoryCountSchema),
     /** Lotes com saldo na unidade ainda sem contagem (só a quantidade, para não revelar o esperado). */
     uncountedLots: z.number().int().min(0),
@@ -907,6 +940,7 @@ export type StockInventory = z.infer<typeof StockInventorySchema>;
 export const StockInventoryListQuerySchema = CursorQuerySchema.extend({
   unitId: UuidSchema.optional(),
   status: StockInventoryStatusSchema.optional(),
+  scope: StockInventoryScopeSchema.optional(),
 });
 export type StockInventoryListQuery = z.input<typeof StockInventoryListQuerySchema>;
 export type StockInventoryListQueryParsed = z.output<typeof StockInventoryListQuerySchema>;
@@ -916,7 +950,11 @@ export const StockInventoryPageSchema = pageOf(StockInventorySchema.omit({ count
 export type StockInventoryPage = z.infer<typeof StockInventoryPageSchema>;
 
 export const StockInventoryCreateRequestSchema = z
-  .object({ unitId: z.uuid({ error: 'Selecione a unidade' }) })
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    /** (0.40.0) Sem o campo, o inventário completo. */
+    scope: StockInventoryScopeSchema.default('full'),
+  })
   .meta({ id: 'StockInventoryCreateRequest' });
 export type StockInventoryCreateRequest = z.input<typeof StockInventoryCreateRequestSchema>;
 
@@ -1139,6 +1177,11 @@ export const STOCK_ALERT_KINDS = [
   // M10a (0.27.0, ADR-0024): transferência chegando para a unidade e diferença a resolver.
   'transfer_to_receive',
   'transfer_discrepancy',
+  // (0.40.0, ADR-0038) Conferência do estoque físico.
+  'inventory_awaiting_approval',
+  'daily_check_pending',
+  'inventory_overdue',
+  'open_vial_expired',
 ] as const;
 export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
 export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
@@ -1157,6 +1200,10 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   appointment_doses_unreserved: 'Doses agendadas sem estoque para reservar',
   transfer_to_receive: 'Transferência a receber',
   transfer_discrepancy: 'Transferência com diferença a resolver',
+  inventory_awaiting_approval: 'Contagem do estoque aguardando aprovação',
+  daily_check_pending: 'Conferência do estoque do dia pendente',
+  inventory_overdue: 'Inventário completo atrasado',
+  open_vial_expired: 'Frasco multidose aberto vencido',
 };
 
 export const StockAlertSchema = z
@@ -1178,6 +1225,10 @@ export const StockAlertSchema = z
       'stock_request',
       'balance',
       'stock_transfer',
+      // (0.40.0) A contagem, o frasco aberto e a própria unidade (o aviso que não aponta uma entidade).
+      'stock_inventory',
+      'stock_open_vial',
+      'unit',
     ]),
     entityId: UuidSchema,
     dueOn: IsoDateSchema.nullable(),
@@ -1190,3 +1241,52 @@ export const StockAlertListQuerySchema = z.object({ unitId: UuidSchema.optional(
 export type StockAlertListQuery = z.input<typeof StockAlertListQuerySchema>;
 export const StockAlertListSchema = listOf(StockAlertSchema).meta({ id: 'StockAlertList' });
 export type StockAlertList = z.infer<typeof StockAlertListSchema>;
+
+// ---------------------------------------------------------------- frasco multidose aberto (0.40.0, ADR-0038)
+
+/** `used_up`: todas as doses usadas. "Vencido" não é situação: é `open` com `expiresAt` no passado (`expired`). */
+export const STOCK_OPEN_VIAL_STATUSES = ['open', 'used_up', 'discarded'] as const;
+export const StockOpenVialStatusSchema = z.enum(STOCK_OPEN_VIAL_STATUSES);
+export type StockOpenVialStatus = z.infer<typeof StockOpenVialStatusSchema>;
+export const STOCK_OPEN_VIAL_STATUS_LABELS: Record<StockOpenVialStatus, string> = {
+  open: 'Aberto',
+  used_up: 'Doses usadas',
+  discarded: 'Descartado',
+};
+/** Quem fechou o frasco descartado: a perda lançada (ou o pedido de perda) ou a aprovação de um inventário. */
+export const STOCK_OPEN_VIAL_CLOSE_REASONS = ['loss', 'inventory'] as const;
+export const StockOpenVialCloseReasonSchema = z.enum(STOCK_OPEN_VIAL_CLOSE_REASONS);
+export type StockOpenVialCloseReason = z.infer<typeof StockOpenVialCloseReasonSchema>;
+
+export const StockOpenVialSchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    unitName: z.string(),
+    lot: StockLotRefSchema,
+    status: StockOpenVialStatusSchema,
+    /** Copiadas da apresentação na abertura. */
+    dosesPerVial: z.number().int().min(2),
+    openVialHours: z.number().int().min(1),
+    dosesUsed: z.number().int().min(0),
+    /** As que restam no frasco, limitadas ao saldo físico do lote na unidade (0 quando fechado). */
+    remainingDoses: z.number().int().min(0),
+    opened: PersonStampSchema,
+    expiresAt: IsoDateTimeSchema,
+    /** Aberto e com o prazo depois de aberto vencido. */
+    expired: z.boolean(),
+    closedAt: IsoDateTimeSchema.nullable(),
+    closeReason: StockOpenVialCloseReasonSchema.nullable(),
+  })
+  .meta({ id: 'StockOpenVial' });
+export type StockOpenVial = z.infer<typeof StockOpenVialSchema>;
+
+/** `GET /stock/open-vials` (`stock.read`): os frascos abertos (padrão) ou de outra situação, na ordem da abertura. */
+export const StockOpenVialListQuerySchema = CursorQuerySchema.extend({
+  unitId: UuidSchema.optional(),
+  status: StockOpenVialStatusSchema.default('open'),
+});
+export type StockOpenVialListQuery = z.input<typeof StockOpenVialListQuerySchema>;
+export type StockOpenVialListQueryParsed = z.output<typeof StockOpenVialListQuerySchema>;
+export const StockOpenVialPageSchema = pageOf(StockOpenVialSchema).meta({ id: 'StockOpenVialPage' });
+export type StockOpenVialPage = z.infer<typeof StockOpenVialPageSchema>;

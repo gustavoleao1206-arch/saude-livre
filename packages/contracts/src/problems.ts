@@ -682,7 +682,12 @@ export const PROBLEM_CODES = [
   {
     code: 'stock.inventory_open',
     status: 409,
-    message: 'Já há um inventário aberto nesta unidade.',
+    message: 'Já há um inventário aberto ou aguardando aprovação nesta unidade.',
+  },
+  {
+    code: 'stock.daily_check_incomplete',
+    status: 422,
+    message: 'Conte todos os lotes do dia antes de enviar a conferência.',
   },
   {
     code: 'stock.block_origin_forbidden',
