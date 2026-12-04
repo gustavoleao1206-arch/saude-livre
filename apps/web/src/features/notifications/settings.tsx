@@ -67,17 +67,21 @@ function SettingsForm({ settings }: { settings: C.NotificationSettingList }) {
   const [enabled, setEnabled] = useState(() =>
     Object.fromEntries(settings.items.map((item) => [item.routine, item.enabled])),
   );
-  const [days, setDays] = useState(
-    String(
-      settings.items.find((item) => item.routine === "lot_expiring")?.days ??
-        C.NOTIFICATION_ROUTINE_CATALOG.lot_expiring.days!.default,
+  const [days, setDays] = useState<Record<string, string>>(() =>
+    Object.fromEntries(
+      C.NOTIFICATION_ROUTINES.filter((r) => C.NOTIFICATION_ROUTINE_CATALOG[r].days).map((r) => [
+        r,
+        String(
+          settings.items.find((item) => item.routine === r)?.days ?? C.NOTIFICATION_ROUTINE_CATALOG[r].days!.default,
+        ),
+      ]),
     ),
   );
-  const [invalid, setInvalid] = useState(false);
+  const [invalid, setInvalid] = useState<Record<string, boolean>>({});
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState("");
   const [saveError, setSaveError] = useState(false);
-  const daysInput = useRef<HTMLInputElement>(null);
+  const daysInputs = useRef<Record<string, HTMLInputElement | null>>({});
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (saving) return;
@@ -85,16 +89,20 @@ function SettingsForm({ settings }: { settings: C.NotificationSettingList }) {
       items: C.NOTIFICATION_ROUTINES.map((routine) => ({
         routine,
         enabled: enabled[routine] ?? true,
-        days: C.NOTIFICATION_ROUTINE_CATALOG[routine].days ? Number(days) : null,
+        days: C.NOTIFICATION_ROUTINE_CATALOG[routine].days ? Number(days[routine]) : null,
       })),
     });
     if (!input.success) {
-      setInvalid(true);
+      const fields = input.error.issues.flatMap((issue) => {
+        const routine = C.NOTIFICATION_ROUTINES[Number(issue.path[1])];
+        return routine && issue.path[2] === "days" ? [routine] : [];
+      });
+      setInvalid(Object.fromEntries(fields.map((routine) => [routine, true])));
       setFeedback("");
-      daysInput.current?.focus();
+      if (fields[0]) daysInputs.current[fields[0]]?.focus();
       return;
     }
-    setInvalid(false);
+    setInvalid({});
     setSaving(true);
     setFeedback("");
     setSaveError(false);
@@ -143,34 +151,38 @@ function SettingsForm({ settings }: { settings: C.NotificationSettingList }) {
               </div>
               {entry.days && (
                 <div className="max-w-xs space-y-2">
-                  <label htmlFor="notification-days" className="block text-sm font-medium">
-                    Antecedência em dias
+                  <label htmlFor={`notification-days-${routine}`} className="block text-sm font-medium">
+                    {routine === "inventory_overdue"
+                      ? "Avisar depois de quantos dias sem inventário completo"
+                      : "Antecedência em dias"}
                   </label>
                   <Input
-                    ref={daysInput}
-                    id="notification-days"
+                    ref={(node) => {
+                      daysInputs.current[routine] = node;
+                    }}
+                    id={`notification-days-${routine}`}
                     type="number"
                     inputMode="numeric"
                     min={entry.days.min}
                     max={entry.days.max}
                     step={1}
-                    value={days}
-                    aria-invalid={invalid || undefined}
-                    aria-describedby="notification-days-help"
+                    value={days[routine] ?? ""}
+                    aria-invalid={invalid[routine] || undefined}
+                    aria-describedby={`notification-days-help-${routine}`}
                     onChange={(event) => {
-                      setDays(event.target.value);
-                      setInvalid(false);
+                      setDays((previous) => ({ ...previous, [routine]: event.target.value }));
+                      setInvalid((previous) => ({ ...previous, [routine]: false }));
                       setFeedback("");
                     }}
                   />
                   <p
-                    id="notification-days-help"
+                    id={`notification-days-help-${routine}`}
                     className="text-xs text-muted-foreground"
-                    role={invalid ? "alert" : undefined}
+                    role={invalid[routine] ? "alert" : undefined}
                   >
-                    {invalid
-                      ? "Informe um número inteiro de 1 a 90 dias."
-                      : "Escolha de 1 a 90 dias antes do vencimento."}
+                    {invalid[routine]
+                      ? `Informe um número inteiro de ${entry.days.min} a ${entry.days.max} dias.`
+                      : `Escolha de ${entry.days.min} a ${entry.days.max} dias.`}
                   </p>
                 </div>
               )}
