@@ -3,7 +3,14 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
-import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds, unitId } from '../support/admin.js';
+import {
+  createUser,
+  expectNoInternalFields,
+  signInAdmin,
+  signInWith,
+  systemRoleIds,
+  unitId,
+} from '../support/admin.js';
 import { createOwnerClient } from '../support/db.js';
 
 /**
@@ -80,7 +87,11 @@ describe('consulta do CEP no cadastro de endereço (sl_test)', () => {
 
   it('sem cabeçalho anti-CSRF é recusado; sem sessão também', async () => {
     expectProblem(await lookup(admin, '57035126', { csrf: false }), 403, 'auth.csrf_failed');
-    expectProblem(await new TestBrowser(t).post('/addresses/cep-lookup', { cep: '57035126' }), 401, 'auth.unauthenticated');
+    expectProblem(
+      await new TestBrowser(t).post('/addresses/cep-lookup', { cep: '57035126' }),
+      401,
+      'auth.unauthenticated',
+    );
   });
 
   it('quem não cadastra paciente nem unidade (aplicador, auditor) não consulta', async () => {
@@ -93,8 +104,9 @@ describe('consulta do CEP no cadastro de endereço (sl_test)', () => {
         { login: true },
       )
     ).browser!;
-    const auditor = (await createUser(t, admin, { memberships: [{ roleId: roles.auditor, unitId: null }] }, { login: true }))
-      .browser!;
+    const auditor = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.auditor, unitId: null }] }, { login: true })
+    ).browser!;
     expectProblem(await lookup(aplicador, '57035127'), 403, 'access.forbidden');
     expectProblem(await lookup(auditor, '57035127'), 403, 'access.forbidden');
     expectNoInternalFields([...aplicador.responses, ...auditor.responses]);

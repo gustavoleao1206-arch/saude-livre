@@ -139,7 +139,13 @@ export function addressFromBrasilApi(cep: string, payload: unknown): CepAddressD
   const parsed = BrasilApiCepSchema.safeParse(payload);
   if (!parsed.success) throw new CepLookupUnavailableError('resposta fora do formato esperado');
   const r = parsed.data;
-  return addressOf(cep, 'brasilapi', { cep: r.cep, uf: r.state, city: r.city, district: r.neighborhood, street: r.street });
+  return addressOf(cep, 'brasilapi', {
+    cep: r.cep,
+    uf: r.state,
+    city: r.city,
+    district: r.neighborhood,
+    street: r.street,
+  });
 }
 
 /** A resposta do ViaCEP (`{"erro": true}` é o CEP que não existe). */
@@ -148,7 +154,13 @@ export function addressFromViaCep(cep: string, payload: unknown): CepAddressData
   if (!parsed.success) throw new CepLookupUnavailableError('resposta fora do formato esperado');
   const r = parsed.data;
   if (r.erro === true || r.erro === 'true') throw new CepNotFoundError();
-  return addressOf(cep, 'viacep', { cep: r.cep, uf: r.uf, city: r.localidade, district: r.bairro, street: r.logradouro });
+  return addressOf(cep, 'viacep', {
+    cep: r.cep,
+    uf: r.uf,
+    city: r.localidade,
+    district: r.bairro,
+    street: r.logradouro,
+  });
 }
 
 type Outcome = { readonly kind: 'found'; readonly address: CepAddressData } | { readonly kind: 'not_found' | 'failed' };

@@ -306,6 +306,42 @@ test("edição simultânea em duas abas: a segunda recebe o conflito de versão"
   await second.close();
 });
 
+test("CEP (ADR-0039): a API preenche o endereço pelo CEP, que vai só no corpo, e o cadastro salva com ele", async () => {
+  await admin.goto("/pacientes/novo");
+  await admin.getByLabel(/^Nome civil/).fill(`Pessoa do CEP ${tag}`);
+  await admin.getByLabel(/^Data de nascimento/).fill("1990-02-14");
+  await admin.getByLabel(/^Sexo/).selectOption("female");
+  await admin.getByLabel(/^CPF/).fill(fictitiousCpf());
+  await admin.getByRole("button", { name: "Adicionar telefone" }).click();
+  await admin.getByLabel(/^Telefone 1 \*/).fill("82955554444");
+  const lookup = apiResponse(admin, "POST", /^\/api\/v1\/addresses\/cep-lookup$/);
+  await admin.getByLabel("CEP", { exact: true }).fill("57035-123");
+  const answered = await lookup;
+  expect(answered.status()).toBe(200);
+  expect(answered.request().postDataJSON()).toEqual({ cep: "57035123" });
+  // Fora de produção, a API usa o provedor simulado (sem rede).
+  expect(await answered.json()).toMatchObject({ street: "Rua Simulada 123", city: "Maceió", source: "simulated" });
+  await expect(admin.getByLabel("Logradouro", { exact: true })).toHaveValue("Rua Simulada 123");
+  await expect(admin.getByLabel("Bairro", { exact: true })).toHaveValue("Bairro Simulado");
+  await expect(admin.getByLabel("UF", { exact: true })).toHaveValue("AL");
+  await admin.getByLabel("Número", { exact: true }).fill("45");
+  const created = apiResponse(admin, "POST", /^\/api\/v1\/patients$/);
+  await admin.getByRole("button", { name: "Cadastrar pessoa" }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  expect((response.request().postDataJSON() as { address: unknown }).address).toMatchObject({
+    postalCode: "57035123",
+    street: "Rua Simulada 123",
+    number: "45",
+    district: "Bairro Simulado",
+    city: "Maceió",
+    uf: "AL",
+  });
+  await expect(admin.getByRole("heading", { name: "Detalhes do cadastro", exact: true })).toBeVisible();
+  await expect(admin.getByText(/Rua Simulada 123/).first()).toBeVisible();
+  expect(urls.filter((url) => url.includes("57035"))).toEqual([]);
+});
+
 test("limite de buscas por hora: a busca é recusada com o horário de liberação", async () => {
   const before = (await (await api("get", "/settings/security")).json()) as { patientSearchesPerHour: number };
   expect((await api("patch", "/settings/security", { patientSearchesPerHour: 10 })).status()).toBe(200);

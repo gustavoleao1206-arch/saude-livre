@@ -60,8 +60,9 @@ describe('consulta do CEP (ADR-0039)', () => {
   });
 
   it('CEP geral da cidade: logradouro e bairro vazios viram nulos', () => {
-    expect(addressFromBrasilApi('57000000', { cep: '57000000', state: 'AL', city: 'Maceió', street: '', neighborhood: ' ' }))
-      .toEqual({ postalCode: '57000000', street: null, district: null, city: 'Maceió', uf: 'AL', source: 'brasilapi' });
+    expect(
+      addressFromBrasilApi('57000000', { cep: '57000000', state: 'AL', city: 'Maceió', street: '', neighborhood: ' ' }),
+    ).toEqual({ postalCode: '57000000', street: null, district: null, city: 'Maceió', uf: 'AL', source: 'brasilapi' });
   });
 
   it('texto do provedor: sem caracteres de controle, espaços juntados e tamanho do campo do cadastro', () => {
@@ -136,7 +137,10 @@ describe('consulta do CEP (ADR-0039)', () => {
       CepLookupUnavailableError,
     );
 
-    const viaBadRequest = vi.fn<typeof fetch>().mockResolvedValueOnce(json(503, {})).mockResolvedValueOnce(json(400, {}));
+    const viaBadRequest = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(json(503, {}))
+      .mockResolvedValueOnce(json(400, {}));
     await expect(new BrasilApiCepLookupProvider(viaBadRequest).lookup('57035999')).rejects.toBeInstanceOf(
       CepLookupUnavailableError,
     );
