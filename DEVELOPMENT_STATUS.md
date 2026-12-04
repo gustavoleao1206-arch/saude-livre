@@ -43,6 +43,18 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   dose do espaço, a rede pública e o cartão de vacinas, e o operador digita só a data ("Ao nascer" já vem com o
   nascimento). A impressão não mostra o botão. A dose de outro local continua sem envio ao DataSUS (decisão L9). Tela
   do Codex numa rodada (`.ai/reports/T-0064-review.md`), com E2E de ponta a ponta no `applications-real.spec.ts`.
+- **Conferência do estoque físico (ADR-0038, contratos 0.40.0, 03/12/2026), API pronta e telas a fazer (T-0065):**
+  - a conferência do dia: conta os lotes que movimentaram e os de frasco aberto. Sem diferença, fecha sozinha; com
+    diferença, vai para quem aprova e não contou, com as aplicações do dia como pista;
+  - a contagem enviada só é cancelada por quem aprova;
+  - quatro avisos ao gerente: contagem esperando aprovação, conferência de hoje (ou de ontem) pendente, inventário
+    completo atrasado e frasco aberto vencido. Cada um tem uma rotina para ligar e desligar;
+  - o frasco multidose aberto: a aplicação abre e usa o frasco, e o FEFO põe o frasco aberto primeiro. O estorno
+    devolve a dose, e a perda ou a aprovação do inventário fecham o frasco vencido.
+
+  A baixa da dose aplicada já era garantida pelo banco, na mesma transação da aplicação e do envio ao DataSUS. A
+  conferência acha o que acontece fora do sistema. Migração `20261204100000_conferencia_do_estoque`, a avisar ao
+  dono da VPS antes da produção.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;
