@@ -73,3 +73,6 @@ existe). Um 404 dela não prova que o CEP não existe.
 - **Serpro (Conecta gov.br):** fica para quando houver adesão e credenciais. Entra como um terceiro provedor
   (`serpro`), com as credenciais só no `.env` do servidor, sem mudar o contrato. O `source` ganha o valor novo.
 - Nenhuma migração: publica-se sem o backup prévio do protocolo de migrações.
+- **Testes sem rede:** os testes da API usam o provedor simulado; o E2E de ponta a ponta no build de produção (CI)
+  roda a API com `CEP_LOOKUP_PROVIDER=disabled` (`scripts/e2e-fullstack.sh`), e o teste confere o aviso e o endereço
+  digitado à mão. Nenhum teste chama a BrasilAPI ou o ViaCEP.

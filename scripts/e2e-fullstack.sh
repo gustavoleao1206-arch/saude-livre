@@ -41,6 +41,9 @@ API_NODE_ENV="$([ -n "${CI:-}" ] && echo production || echo development)"
 # (ADR-0022) Nenhum teste chama a Receita de verdade: em produção (CI=1) a consulta do CNPJ fica desligada; em
 # desenvolvimento, simulada.
 CNPJ_PROVIDER="${CNPJ_LOOKUP_PROVIDER:-$([ -n "${CI:-}" ] && echo disabled || echo simulated)}"
+# (ADR-0039) Nem o CEP vai à BrasilAPI ou ao ViaCEP de verdade: em produção (CI=1) a consulta fica desligada (a tela
+# avisa e o endereço é digitado à mão); em desenvolvimento, simulada.
+CEP_PROVIDER="${CEP_LOOKUP_PROVIDER:-$([ -n "${CI:-}" ] && echo disabled || echo simulated)}"
 # TRUST_PROXY=loopback (a configuração de produção com web e API no mesmo host): a API, só em
 # 127.0.0.1, confia apenas no salto do web, que repassa um único IP confiável (o teste faz o papel
 # do proxy de borda; ver e2e/support/env.ts, TRUSTED_PROXY_HOPS).
@@ -51,7 +54,7 @@ if [ "$API_NODE_ENV" != production ]; then
   export E2E_MAIL_OUTBOX_DIR="$WORK/mail"
   MAIL_ENV=(MAIL_PROVIDER=simulated MAIL_OUTBOX_DIR="$E2E_MAIL_OUTBOX_DIR")
 fi
-(cd apps/api && exec env ${MAIL_ENV[@]+"${MAIL_ENV[@]}"} NODE_ENV="$API_NODE_ENV" CNPJ_LOOKUP_PROVIDER="$CNPJ_PROVIDER" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
+(cd apps/api && exec env ${MAIL_ENV[@]+"${MAIL_ENV[@]}"} NODE_ENV="$API_NODE_ENV" CNPJ_LOOKUP_PROVIDER="$CNPJ_PROVIDER" CEP_LOOKUP_PROVIDER="$CEP_PROVIDER" API_PORT="$API_PORT" APP_ORIGIN="http://localhost:$WEB_PORT" TRUST_PROXY=loopback \
   node dist/main.js >"$WORK/api.log" 2>&1) &
 API_PID=$!
 for _ in $(seq 1 60); do

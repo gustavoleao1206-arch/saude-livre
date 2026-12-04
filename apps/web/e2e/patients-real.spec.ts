@@ -18,7 +18,7 @@
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from "@playwright/test";
 import { CSRF_HEADER, CSRF_HEADER_VALUE, formatCpf, isValidCpf } from "@sl/contracts";
-import { WEB_ORIGIN } from "./support/env";
+import { PRODUCTION_BUILD, WEB_ORIGIN } from "./support/env";
 import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
 
@@ -306,7 +306,7 @@ test("edição simultânea em duas abas: a segunda recebe o conflito de versão"
   await second.close();
 });
 
-test("CEP (ADR-0039): a API preenche o endereço pelo CEP, que vai só no corpo, e o cadastro salva com ele", async () => {
+test("CEP (ADR-0039): o CEP vai só no corpo; a API preenche o endereço (ou avisa, desligada) e o cadastro salva", async () => {
   await admin.goto("/pacientes/novo");
   await admin.getByLabel(/^Nome civil/).fill(`Pessoa do CEP ${tag}`);
   await admin.getByLabel(/^Data de nascimento/).fill("1990-02-14");
@@ -317,13 +317,24 @@ test("CEP (ADR-0039): a API preenche o endereço pelo CEP, que vai só no corpo,
   const lookup = apiResponse(admin, "POST", /^\/api\/v1\/addresses\/cep-lookup$/);
   await admin.getByLabel("CEP", { exact: true }).fill("57035-123");
   const answered = await lookup;
-  expect(answered.status()).toBe(200);
   expect(answered.request().postDataJSON()).toEqual({ cep: "57035123" });
-  // Fora de produção, a API usa o provedor simulado (sem rede).
-  expect(await answered.json()).toMatchObject({ street: "Rua Simulada 123", city: "Maceió", source: "simulated" });
-  await expect(admin.getByLabel("Logradouro", { exact: true })).toHaveValue("Rua Simulada 123");
-  await expect(admin.getByLabel("Bairro", { exact: true })).toHaveValue("Bairro Simulado");
-  await expect(admin.getByLabel("UF", { exact: true })).toHaveValue("AL");
+  if (PRODUCTION_BUILD) {
+    // No build de produção (CI) a API roda em produção com a consulta desligada (scripts/e2e-fullstack.sh): nenhum
+    // teste chama a BrasilAPI ou o ViaCEP. A tela avisa e o endereço é digitado à mão.
+    expect(answered.status()).toBe(503);
+    await expect(admin.getByText("A consulta do CEP não respondeu agora. Preencha o endereço à mão.")).toBeVisible();
+    await admin.getByLabel("Logradouro", { exact: true }).fill("Rua Simulada 123");
+    await admin.getByLabel("Bairro", { exact: true }).fill("Bairro Simulado");
+    await admin.getByLabel("Cidade", { exact: true }).fill("Maceió");
+    await admin.getByLabel("UF", { exact: true }).selectOption("AL");
+  } else {
+    // Fora de produção, a API usa o provedor simulado (sem rede).
+    expect(answered.status()).toBe(200);
+    expect(await answered.json()).toMatchObject({ street: "Rua Simulada 123", city: "Maceió", source: "simulated" });
+    await expect(admin.getByLabel("Logradouro", { exact: true })).toHaveValue("Rua Simulada 123");
+    await expect(admin.getByLabel("Bairro", { exact: true })).toHaveValue("Bairro Simulado");
+    await expect(admin.getByLabel("UF", { exact: true })).toHaveValue("AL");
+  }
   await admin.getByLabel("Número", { exact: true }).fill("45");
   const created = apiResponse(admin, "POST", /^\/api\/v1\/patients$/);
   await admin.getByRole("button", { name: "Cadastrar pessoa" }).click();
