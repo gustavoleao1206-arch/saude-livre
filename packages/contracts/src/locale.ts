@@ -44,9 +44,14 @@ const contractsLocaleError: z.core.$ZodErrorMap = (issue) => {
   return ptBR?.(issue);
 };
 
-/** Idempotente. Já é chamada ao importar o pacote; exportada para testes e scripts. */
+/**
+ * Idempotente. Já é chamada ao importar o pacote; exportada para testes e scripts.
+ * No navegador, sem a compilação de validadores (`jitless`): ela testa o `eval` (`Function("")`), que a CSP do web
+ * recusa, e o Firefox registra cada recusa como erro no console.
+ */
 export function configureContractsLocale(): void {
-  z.config({ localeError: contractsLocaleError });
+  const inBrowser = typeof (globalThis as { document?: unknown }).document !== 'undefined';
+  z.config({ localeError: contractsLocaleError, ...(inBrowser ? { jitless: true } : {}) });
 }
 
 configureContractsLocale();

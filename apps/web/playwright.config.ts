@@ -46,6 +46,8 @@ const IMPORTS_REAL_SPEC = /imports-real\.spec\.ts$/;
 const SAAS_REAL_SPEC = /saas-real\.spec\.ts$/;
 // ADR-0035 (T-0061): a redefinição de senha por e-mail, com o envio simulado (só fora de produção).
 const PASSWORD_RESET_REAL_SPEC = /password-reset-real\.spec\.ts$/;
+// No Firefox (com a API fictícia): o login, a sessão e a navegação básica.
+const FIREFOX_SPECS = [/auth\.spec\.ts$/, /sessao\.spec\.ts$/, /credenciais\.spec\.ts$/, /smoke\.spec\.ts$/];
 
 export default defineConfig({
   testDir: "./e2e",
@@ -214,6 +216,12 @@ export default defineConfig({
           ],
           // Sessão de administrador já aberta na API fictícia; specs de login começam sem cookies.
           use: { ...devices["Desktop Chrome"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
+        },
+        {
+          // O login e a navegação básica também no Firefox (o proprietário entra pelo Firefox).
+          name: "firefox",
+          testMatch: FIREFOX_SPECS,
+          use: { ...devices["Desktop Firefox"], storageState: { cookies: [profileCookie("admin")], origins: [] } },
         },
       ],
   webServer: {

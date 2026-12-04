@@ -75,7 +75,7 @@ say "Instalando hooks do Git (gitleaks + scope guard)"
 pnpm hooks:install
 
 say "Instalando navegador do Playwright (testes E2E)"
-pnpm --filter @sl/web exec playwright install chromium
+pnpm --filter @sl/web exec playwright install chromium firefox
 
 say "Pronto! Rode 'pnpm dev' — web: http://localhost:3100 · api: http://localhost:3333/api/v1/health"
 echo "Primeiro acesso (banco vazio): pnpm --filter @sl/api admin:bootstrap  (ou --demo para dados fictícios)"
