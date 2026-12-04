@@ -1,5 +1,22 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.39.1 — 2026-12-03 (cartão de vacinas: clicar no espaço vazio e adicionar)
+
+Pedido do proprietário: "Verifique se no cartão de vacina ao cadastrar a vacina aparece o campo só para clicar e
+adicionar, caso não apareça crie essa opção". Hoje, a dose de outro local se registra só pelo formulário, escolhendo a
+vacina numa lista; a grade do cartão não tinha ação.
+
+### Acrescentado
+- `vaccinationCardSlotDose(slot)` (`vaccination-card.ts`): a dose sugerida ao registrar pelo espaço vazio do cartão.
+  - Nos espaços com dose definida, vale a dose do espaço.
+  - BCG e campanha ficam com a dose única; dTpa-VIP dos 4 anos e dTpa do adulto, com o reforço; influenza, com a dose
+    anual.
+  - COVID-19, pneumo 23 e VSR seguem a ordem do espaço: 1ª, 2ª e 3ª.
+
+  É só a sugestão: o encaixe continua com `placeOnVaccinationCard`, e a pessoa pode trocar a dose.
+
+Sem rota nova: a tela usa o `POST /patients/:id/external-doses` de sempre (ADR-0014).
+
 ## 0.39.0 — 2026-12-03 (ADR-0037: leitura de documentos para digitar o mínimo, primeira etapa)
 
 Pedido do proprietário: "INCLUA NOS MODULOS BOTOES ONDE O OPERADOR DIGITE O MINIMO POSSIVEL. EXEMPLO: CONTAS A PAGAR
