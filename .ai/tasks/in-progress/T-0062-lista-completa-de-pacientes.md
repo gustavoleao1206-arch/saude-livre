@@ -29,3 +29,4 @@ Os caminhos `allowed` de `.ai/scope/T-0062.json`.
 
 ## Histórico
 - 2026-12-03 — criada (pending)
+- 2026-12-03 — em andamento (in-progress), sobre o backend e a fachada do ADR-0036 (feature/claude-lista-pacientes-tela)
