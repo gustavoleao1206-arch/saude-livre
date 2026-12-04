@@ -38,6 +38,11 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   boleto em PDF. Em seguida vêm as etapas 2 (estoque pela DANFE) e 3 (cartão de vacina, com a autorização do
   paciente). A IA em produção depende da conta paga na Anthropic e da chave entregue ao dono da VPS; até lá, só a
   leitura grátis.
+- **Cartão de vacinas, clicar e adicionar (T-0064, contratos 0.39.1, 03/12/2026):** cada espaço vazio da grade tem
+  "Adicionar" para quem tem `applications.write`. O formulário da dose de outro local abre com a vacina da linha, a
+  dose do espaço, a rede pública e o cartão de vacinas, e o operador digita só a data ("Ao nascer" já vem com o
+  nascimento). A impressão não mostra o botão. A dose de outro local continua sem envio ao DataSUS (decisão L9). Tela
+  do Codex numa rodada (`.ai/reports/T-0064-review.md`), com E2E de ponta a ponta no `applications-real.spec.ts`.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;

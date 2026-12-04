@@ -37,3 +37,6 @@ Os caminhos `allowed` de `.ai/scope/T-0064.json`.
 
 - 2026-12-03 — criada e em andamento (in-progress); executada da worktree feature/claude-cartao-adicionar, por isso o
   caminho relativo a ela
+- 2026-12-03 — aprovada na rodada 1 (`.ai/reports/T-0064-review.md`): commit 1e082b7 na branch do Codex e junção na
+  feature/claude-cartao-adicionar (c7f57f8). O Claude pôs o E2E de ponta a ponta do "Adicionar" no
+  `applications-real.spec.ts`
