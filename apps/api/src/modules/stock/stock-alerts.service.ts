@@ -4,6 +4,7 @@ import {
   addDays,
   instantOf,
   localDateTimeOf,
+  NOTIFICATION_ROUTINE_CATALOG,
   PRICE_VARIANCE_ALERT_PERCENT,
   STOCK_EXPIRY_ALERT_DAYS,
   type StockAlert,
@@ -12,11 +13,16 @@ import {
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
-import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { hasAt, startOfDayIn, unitsWith } from '../purchases/purchase-rules.js';
 import { READING_LATE_HOURS } from './cold-chain.service.js';
+import { unitDayAlertId } from './open-vials.js';
 import { dateColumn, dateOf, daysBetween, todayIn, unitOf } from './stock-views.js';
 
 const DAY_MS = 86_400_000;
+/** ADR-0038: a conferência do dia anterior só cobra até 7 dias para trás. */
+const DAILY_CHECK_LOOKBACK_DAYS = 7;
+const brDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
+const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
 
 /**
  * Alertas do estoque (M04 2.1.13), calculados na hora para as unidades em que o usuário lê o estoque e
@@ -35,6 +41,18 @@ export class StockAlertsService {
     const items: StockAlert[] = [];
     const discrepancies = new Set<string>();
     await this.db.run(async (tx) => {
+      // ADR-0038: as rotinas da rede ligam e desligam os avisos da conferência e dão o prazo do inventário completo.
+      const routines = new Map(
+        (
+          await tx.notificationSetting.findMany({
+            where: { routine: { in: ['daily_stock_check', 'inventory_overdue', 'open_vial_expired'] } },
+            select: { routine: true, enabled: true, days: true },
+          })
+        ).map((r) => [r.routine, r]),
+      );
+      const enabled = (routine: string) => routines.get(routine)?.enabled ?? true;
+      const overdueDays =
+        routines.get('inventory_overdue')?.days ?? NOTIFICATION_ROUTINE_CATALOG.inventory_overdue.days!.default;
       for (const uid of readable) {
         const unit = unitOf(auth, uid)!;
         const today = todayIn(unit.timezone, now);
@@ -291,6 +309,151 @@ export class StockAlertsService {
               t.id,
               t.receivedAt ? localDateTimeOf(t.receivedAt, unit.timezone).date : null,
             );
+          }
+        }
+
+        // ADR-0038: a conferência do estoque físico.
+        // A contagem enviada espera quem aprova e não contou; com diferença, é crítica.
+        if (hasAt(auth.grants, uid, 'stock.adjust')) {
+          const waiting = await tx.stockInventory.findMany({
+            where: {
+              unitId: uid,
+              status: 'submitted',
+              NOT: { counterIds: { has: auth.user.id } },
+              counts: { none: { countedBy: auth.user.id } },
+            },
+            select: {
+              id: true,
+              scope: true,
+              submittedAt: true,
+              counts: { select: { countedDoses: true, expectedDoses: true } },
+            },
+          });
+          for (const w of waiting) {
+            const lots = w.counts.filter((c) => c.countedDoses !== c.expectedDoses).length;
+            const what = w.scope === 'daily' ? 'Conferência do dia' : 'Inventário';
+            at(
+              'inventory_awaiting_approval',
+              lots > 0 ? 'critical' : 'warning',
+              lots > 0
+                ? `${what} com diferença em ${plural(lots, 'lote', 'lotes')}, aguardando sua aprovação`
+                : `${what} aguardando sua aprovação`,
+              'stock_inventory',
+              w.id,
+              w.submittedAt ? localDateTimeOf(w.submittedAt, unit.timezone).date : null,
+            );
+          }
+        }
+        // A conferência do dia: a aplicação depois da última contagem enviada cobra a de hoje; a do último dia com
+        // aplicação que ficou sem conferência (na unidade que já conferiu alguma vez) vira atenção.
+        if (hasAt(auth.grants, uid, 'stock.count') && enabled('daily_stock_check')) {
+          const dayStart = startOfDayIn(unit.timezone, today);
+          const lookback = new Date(dayStart.getTime() - DAILY_CHECK_LOOKBACK_DAYS * DAY_MS);
+          const [consumed] = await tx.$queryRaw<{ today: Date | null; before: Date | null }[]>`
+            SELECT max(recorded_at) FILTER (WHERE recorded_at >= ${dayStart}) AS today,
+                   max(recorded_at) FILTER (WHERE recorded_at < ${dayStart}) AS before
+              FROM stock_movements
+             WHERE unit_id = ${uid}::uuid AND kind = 'consume' AND recorded_at >= ${lookback}`;
+          const lastCheck = await tx.stockInventory.findFirst({
+            where: { unitId: uid, status: { in: ['submitted', 'approved', 'closed'] }, submittedAt: { not: null } },
+            orderBy: { submittedAt: 'desc' },
+            select: { submittedAt: true },
+          });
+          const checkedAt = lastCheck?.submittedAt ?? null;
+          const before = consumed?.before ?? null;
+          const todayConsumed = consumed?.today ?? null;
+          if (before && checkedAt && checkedAt < before) {
+            const day = localDateTimeOf(before, unit.timezone).date;
+            at(
+              'daily_check_pending',
+              'warning',
+              `A conferência do estoque de ${brDate(day)} não foi feita: faça a de hoje`,
+              'unit',
+              unitDayAlertId('daily_check_pending', uid, day),
+              day,
+            );
+          } else if (todayConsumed && (!checkedAt || checkedAt < todayConsumed)) {
+            at(
+              'daily_check_pending',
+              'info',
+              'Conferência do estoque de hoje pendente',
+              'unit',
+              unitDayAlertId('daily_check_pending', uid, today),
+              today,
+            );
+          }
+        }
+        // O inventário completo: N dias depois do último aprovado (ou do primeiro movimento da unidade).
+        if (
+          (hasAt(auth.grants, uid, 'stock.count') || hasAt(auth.grants, uid, 'stock.adjust')) &&
+          enabled('inventory_overdue')
+        ) {
+          const lastFull = await tx.stockInventory.findFirst({
+            where: { unitId: uid, scope: 'full', status: 'approved' },
+            orderBy: { approvedAt: 'desc' },
+            select: { approvedAt: true },
+          });
+          let base = lastFull?.approvedAt ?? null;
+          if (!base) {
+            const [first] = await tx.$queryRaw<{ at: Date | null }[]>`
+              SELECT min(recorded_at) AS at FROM stock_movements WHERE unit_id = ${uid}::uuid`;
+            base = first?.at ?? null;
+          }
+          if (base) {
+            const baseDay = localDateTimeOf(base, unit.timezone).date;
+            const due = addDays(baseDay, overdueDays);
+            if (today >= due) {
+              at(
+                'inventory_overdue',
+                'warning',
+                lastFull
+                  ? `Inventário completo atrasado: o último foi aprovado em ${brDate(baseDay)}`
+                  : `Nenhum inventário completo aprovado desde ${brDate(baseDay)}`,
+                'unit',
+                unitDayAlertId('inventory_overdue', uid, due),
+                due,
+              );
+            }
+          }
+        }
+        // O frasco multidose aberto vencido com sobra: a perda das doses que restam (no máximo o saldo do lote).
+        if (hasAt(auth.grants, uid, 'stock.loss') && enabled('open_vial_expired')) {
+          const vials = await tx.stockOpenVial.findMany({
+            where: { unitId: uid, status: 'open', expiresAt: { lte: now } },
+            select: { id: true, lotId: true, dosesPerVial: true, dosesUsed: true, expiresAt: true },
+            orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+          });
+          if (vials.length > 0) {
+            const lotIds = [...new Set(vials.map((v) => v.lotId))];
+            const lots = new Map(
+              (
+                await tx.stockLot.findMany({
+                  where: { id: { in: lotIds } },
+                  select: { id: true, lotNumber: true, product: { select: { tradeName: true } } },
+                })
+              ).map((l) => [l.id, l]),
+            );
+            const onHand = new Map(
+              (
+                await tx.stockBalance.findMany({
+                  where: { unitId: uid, lotId: { in: lotIds } },
+                  select: { lotId: true, onHand: true },
+                })
+              ).map((b) => [b.lotId, b.onHand]),
+            );
+            for (const v of vials) {
+              const left = Math.min(v.dosesPerVial - v.dosesUsed, onHand.get(v.lotId) ?? 0);
+              const lot = lots.get(v.lotId);
+              if (left <= 0 || !lot) continue;
+              at(
+                'open_vial_expired',
+                'critical',
+                `${lot.product.tradeName}, lote ${lot.lotNumber}: o frasco aberto venceu (registre a perda de ${plural(left, 'dose', 'doses')})`,
+                'stock_open_vial',
+                v.id,
+                localDateTimeOf(v.expiresAt, unit.timezone).date,
+              );
+            }
           }
         }
       }

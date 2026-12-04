@@ -338,9 +338,11 @@ function FlowForm({
         {step === 2 && (
           <>
             <p className="text-sm">
-              {o.lots[0]?.reserved
-                ? "O lote reservado para esta dose aparece primeiro."
-                : "O primeiro lote é sugerido por vencer antes (FEFO)."}
+              {o.lots[0]?.openVial
+                ? "O lote com frasco aberto aparece primeiro."
+                : o.lots[0]?.reserved
+                  ? "O lote reservado para esta dose aparece primeiro."
+                  : "O primeiro lote é sugerido por vencer antes (FEFO)."}
             </p>
             <Field id="lotId" label="Lote" error={errors.lotId}>
               <select {...a11y("lotId")} className={selectClass} value={lotId} onChange={(e) => setLot(e.target.value)}>
@@ -349,10 +351,17 @@ function FlowForm({
                   <option key={l.lotId} value={l.lotId}>
                     {l.lotNumber} · {date(l.expiresOn)}
                     {l.reserved ? " · Reservado para esta dose" : i === 0 ? " · Sugerido" : ""}
+                    {l.reserved && l.openVial && i === 0 ? " · Sugerido" : ""}
+                    {l.openVial ? ` · ${openVialLabel(l.openVial, timezone)}` : ""}
                   </option>
                 ))}
               </select>
             </Field>
+            {lot?.openVial && (
+              <span className="inline-flex max-w-full rounded-md bg-secondary px-2 py-1 text-sm font-medium text-secondary-foreground">
+                {openVialLabel(lot.openVial, timezone)}
+              </span>
+            )}
             {lot?.reserved && (
               <span className="inline-flex rounded-md bg-secondary px-2 py-1 text-sm font-medium text-secondary-foreground">
                 Reservado para esta dose
@@ -490,4 +499,11 @@ function FlowForm({
       </div>
     </form>
   );
+}
+
+function openVialLabel(vial: NonNullable<C.ApplicationLotOption["openVial"]>, timeZone: string) {
+  const time = new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone }).format(
+    new Date(vial.expiresAt),
+  );
+  return `Frasco aberto · restam ${new Intl.NumberFormat("pt-BR").format(vial.remainingDoses)} doses até ${time}`;
 }

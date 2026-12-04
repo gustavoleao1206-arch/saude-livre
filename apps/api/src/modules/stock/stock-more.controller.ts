@@ -15,6 +15,9 @@ import {
   StockInventoryListQuerySchema,
   StockInventoryPageSchema,
   StockInventorySchema,
+  type StockOpenVialListQueryParsed,
+  StockOpenVialListQuerySchema,
+  StockOpenVialPageSchema,
   StockMinimumListSchema,
   StockMinimumsUpdateRequestSchema,
   StockSummaryQuerySchema,
@@ -65,6 +68,20 @@ export class StockInventoriesController {
     return this.alerts.list(auth, query.unitId);
   }
 
+  @Get('open-vials')
+  @ApiOperation({
+    operationId: 'listStockOpenVials',
+    summary: 'Frascos multidose abertos (ou de outra situação), com as doses que restam e o vencimento',
+  })
+  @ResponseSchema(StockOpenVialPageSchema, { description: 'Página de frascos' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  listOpenVials(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: StockOpenVialListQuerySchema }) query: StockOpenVialListQueryParsed,
+  ) {
+    return this.inventories.openVials(auth, query);
+  }
+
   @Get('inventories')
   @ApiOperation({ operationId: 'listStockInventories', summary: 'Inventários' })
   @ResponseSchema(StockInventoryPageSchema, { description: 'Página de inventários' })
@@ -90,17 +107,20 @@ export class StockInventoriesController {
   @Post('inventories')
   @RequirePermission('stock.count')
   @ApiIdempotencyKey({ required: true })
-  @ApiOperation({ operationId: 'openStockInventory', summary: 'Abre um inventário (um em andamento por unidade)' })
+  @ApiOperation({
+    operationId: 'openStockInventory',
+    summary: 'Abre um inventário completo ou a conferência do dia (um em andamento por unidade)',
+  })
   @ResponseSchema(StockInventorySchema, { status: HttpStatus.CREATED, description: 'Inventário aberto' })
   @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'stock.inventory_open')
   open(
-    @Body({ schema: StockInventoryCreateRequestSchema }) body: { unitId: string },
+    @Body({ schema: StockInventoryCreateRequestSchema }) body: z.output<typeof StockInventoryCreateRequestSchema>,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ) {
     return this.idempotency.run(
       { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...CREATE },
-      () => this.inventories.open(auth, meta.client, body.unitId),
+      () => this.inventories.open(auth, meta.client, body.unitId, body.scope),
     );
   }
 
@@ -124,9 +144,12 @@ export class StockInventoriesController {
   @Post('inventories/:id/submit')
   @RequirePermission('stock.count')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ operationId: 'submitStockInventory', summary: 'Submete o inventário para aprovação' })
-  @ResponseSchema(StockInventorySchema, { description: 'Inventário submetido' })
-  @ApiProblems(...VERSIONED, 'stock.request_decided')
+  @ApiOperation({
+    operationId: 'submitStockInventory',
+    summary: 'Submete o inventário para aprovação (a conferência do dia sem diferença fecha sozinha)',
+  })
+  @ResponseSchema(StockInventorySchema, { description: 'Inventário submetido ou conferido sem diferença' })
+  @ApiProblems(...VERSIONED, 'stock.request_decided', 'stock.daily_check_incomplete')
   submit(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: VersionedRequestSchema }) body: { version: number },
@@ -154,9 +177,12 @@ export class StockInventoriesController {
   @Post('inventories/:id/cancel')
   @RequirePermission(['stock.count', 'stock.adjust'])
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ operationId: 'cancelStockInventory', summary: 'Cancela o inventário (motivo)' })
+  @ApiOperation({
+    operationId: 'cancelStockInventory',
+    summary: 'Cancela o inventário (motivo); o já enviado, só quem aprova e não contou',
+  })
   @ResponseSchema(StockInventorySchema, { description: 'Inventário cancelado' })
-  @ApiProblems(...VERSIONED, 'stock.request_decided')
+  @ApiProblems(...VERSIONED, 'stock.request_decided', 'stock.self_approval')
   cancel(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: StockInventoryCancelRequestSchema }) body: { version: number; reason: string },

@@ -135,6 +135,33 @@ describe('CNPJ_LOOKUP_PROVIDER (ADR-0022)', () => {
   });
 });
 
+describe('DOCUMENT_READER (ADR-0037)', () => {
+  const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
+  const key = 'sk-ant-chave-ficticia-de-teste-0000';
+  it('padrão: simulada fora de produção e desligada em produção', () => {
+    expect(loadEnv(base()).DOCUMENT_READER).toBe('simulated');
+    expect(loadEnv(base(https)).DOCUMENT_READER).toBe('disabled');
+    expect(loadEnv(base({ ...https, DOCUMENT_READER: 'anthropic', ANTHROPIC_API_KEY: key })).DOCUMENT_READER).toBe(
+      'anthropic',
+    );
+  });
+  it('a simulada não sobe em produção, e a Anthropic exige a chave', () => {
+    expect(() => loadEnv(base({ ...https, DOCUMENT_READER: 'simulated' }))).toThrow(/DOCUMENT_READER/);
+    expect(() => loadEnv(base({ ...https, DOCUMENT_READER: 'anthropic' }))).toThrow(/DOCUMENT_READER/);
+    expect(() => loadEnv(base({ DOCUMENT_READER: 'openai' }))).toThrow(/DOCUMENT_READER/);
+  });
+  it('o erro não mostra a chave', () => {
+    let message = '';
+    try {
+      loadEnv(base({ ...https, DOCUMENT_READER: 'simulated', ANTHROPIC_API_KEY: key }));
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/DOCUMENT_READER/);
+    expect(message).not.toContain(key);
+  });
+});
+
 describe('CPF_LOOKUP_PROVIDER (ADR-0012)', () => {
   const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
   it('padrão: simulada fora de produção e desligada em produção', () => {

@@ -8,6 +8,8 @@ import {
   FinanceUnitSettingsController,
 } from './finance-config.controller.js';
 import { FinanceConfigService } from './finance-config.service.js';
+import { FinanceDocumentReadingController } from './finance-document-reading.controller.js';
+import { FinanceDocumentReadingService } from './finance-document-reading.service.js';
 import { FinanceReconciliationService } from './finance-reconciliation.service.js';
 import { FinanceRecurringController } from './finance-recurring.controller.js';
 import { FinanceRecurringService } from './finance-recurring.service.js';
@@ -37,6 +39,8 @@ import { IntercompanyService } from './intercompany.service.js';
     FinanceUnitSettingsController,
     CardAcquirersController,
     FinanceCategoriesController,
+    // (ADR-0037) Antes dos títulos: `POST /finance/titles/read-document` não cai em nenhuma rota com `:id`.
+    FinanceDocumentReadingController,
     FinanceTitlesController,
     SettlementBatchesController,
     SettlementsController,
@@ -51,6 +55,7 @@ import { IntercompanyService } from './intercompany.service.js';
     FinanceConfigService,
     FinanceReconciliationService,
     FinanceTitlesService,
+    FinanceDocumentReadingService,
     FinanceSettlementsService,
     FinanceReportsService,
     FinanceRecurringService,

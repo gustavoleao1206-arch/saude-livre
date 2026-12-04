@@ -77,6 +77,35 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
       touch(row);
       return view(row);
     },
+    // (0.39.0, ADR-0037) A Receita fictícia segue a simulada da API: `00…` não existe, `99…` está fora do ar.
+    async lookupCnpj(input) {
+      await manage();
+      const { cnpj } = parse(C.SupplierCnpjLookupRequestSchema, { cnpj: input });
+      const row = db.suppliers.find((s) => s.cnpj === cnpj);
+      if (row) {
+        const { id, corporateName, tradeName, status } = row;
+        return C.SupplierCnpjLookupSchema.parse({
+          cnpj,
+          existing: { id, corporateName, tradeName, status },
+          receita: null,
+        });
+      }
+      if (cnpj.startsWith("00")) fail("legal_entity.receita_not_found");
+      if (cnpj.startsWith("99")) fail("legal_entity.receita_unavailable");
+      const tail = cnpj.slice(8, 12);
+      return C.SupplierCnpjLookupSchema.parse({
+        cnpj,
+        existing: null,
+        receita: {
+          corporateName: `EMPRESA SIMULADA ${tail} LTDA`,
+          tradeName: `SIMULADA ${tail}`,
+          status: "ATIVA",
+          city: "MACEIO",
+          uf: "AL",
+          source: "simulated",
+        },
+      });
+    },
     deactivate: (id, input) => status(id, input, "inactive"),
     reactivate: (id, input) => status(id, input, "active"),
   };

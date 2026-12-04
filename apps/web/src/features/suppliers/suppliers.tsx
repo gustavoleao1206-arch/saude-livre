@@ -1,7 +1,9 @@
 "use client";
 import { RecordControls } from "@/components/ds/record-controls";
-import { useCallback, useState } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import Link from "next/link";
+import { useFormContext, useWatch } from "react-hook-form";
+import { ProblemError } from "@/lib/api/problem";
 import { DeferredRecordControls } from "@/components/ds/record-controls";
 import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
@@ -33,6 +35,7 @@ function SuppliersList() {
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("active");
   const [create, setCreate] = useState(false);
+  const closeCreate = () => setCreate(false);
   const [editing, setEditing] = useState<C.Supplier>();
   const [message, setMessage] = useState("");
   const list = useCursor(
@@ -123,16 +126,16 @@ function SuppliersList() {
           />
         </Modal>
       )}
-      {create && (
-        <Modal title="Novo fornecedor" onClose={() => setCreate(false)}>
+      {manage && create && (
+        <Modal title="Novo fornecedor" onClose={closeCreate}>
           <SupplierForm
             onSaved={() => {
-              setCreate(false);
+              closeCreate();
               setMessage("Fornecedor cadastrado com sucesso.");
               list.reload();
             }}
             onReload={() => {
-              setCreate(false);
+              closeCreate();
               list.reload();
             }}
           />
@@ -266,17 +269,22 @@ function SupplierDetail({ id }: { id: string }) {
 }
 export function SupplierForm({
   supplier,
+  initialCnpj = "",
   onSaved,
   onReload,
 }: {
   supplier?: C.Supplier;
-  onSaved: () => void;
+  initialCnpj?: string;
+  onSaved: (saved?: C.Supplier) => void;
   onReload: () => void;
 }) {
   const { suppliers } = useSupplies();
+  const session = useSession();
+  const [lookupBlocked, setLookupBlocked] = useState(false);
   return (
     <SupplyForm
       preventUnchanged={!!supplier}
+      disabled={!supplier && lookupBlocked}
       schema={C.SupplierCreateRequestSchema}
       defaults={
         supplier
@@ -286,7 +294,7 @@ export function SupplierForm({
               contactPhone: supplier.contactPhone ? C.formatPhone(supplier.contactPhone) : "",
             }
           : {
-              cnpj: "",
+              cnpj: C.formatCnpj(initialCnpj),
               corporateName: "",
               tradeName: "",
               contactName: "",
@@ -300,8 +308,8 @@ export function SupplierForm({
           const { cnpj: _cnpj, ...fields } = data;
           void _cnpj;
           await suppliers.update(supplier.id, { ...fields, version: supplier.version });
-        } else await suppliers.create(data);
-        onSaved();
+          onSaved();
+        } else onSaved(await suppliers.create(data));
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -317,8 +325,14 @@ export function SupplierForm({
           }
           required
         />
-        <Field name="corporateName" label="Razão social" required />
-        <Field name="tradeName" label="Nome fantasia" />
+        {!supplier && session.networkPermissions.includes("suppliers.manage") ? (
+          <SupplierCnpjFields onBlocked={setLookupBlocked} />
+        ) : (
+          <>
+            <Field name="corporateName" label="Razão social" required />
+            <Field name="tradeName" label="Nome fantasia" />
+          </>
+        )}
       </div>
       <fieldset className="space-y-4 rounded-lg border p-4">
         <legend className="px-2 font-medium">Contato comercial</legend>
@@ -335,5 +349,111 @@ export function SupplierForm({
         />
       </fieldset>
     </SupplyForm>
+  );
+}
+
+function SupplierCnpjFields({ onBlocked }: { onBlocked: (blocked: boolean) => void }) {
+  const { suppliers } = useSupplies();
+  const form = useFormContext();
+  const cnpj = useWatch({ control: form.control, name: "cnpj" });
+  const corporateName = useWatch({ control: form.control, name: "corporateName" });
+  const tradeName = useWatch({ control: form.control, name: "tradeName" });
+  const parsed = C.CnpjSchema.safeParse(cnpj);
+  const value = parsed.success ? parsed.data : "";
+  const attempted = useRef(new Set<string>());
+  const pending = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<C.SupplierCnpjLookup>();
+  const [error, setError] = useState<{ cnpj: string; value: unknown }>();
+  const [filled, setFilled] = useState<{ corporateName?: string; tradeName?: string }>({});
+  const current = result?.cnpj === value ? result : undefined;
+  const lookup = useCallback(
+    async (cnpjValue: string) => {
+      if (!cnpjValue || pending.current) return;
+      attempted.current.add(cnpjValue);
+      pending.current = true;
+      setBusy(true);
+      setError(undefined);
+      try {
+        const response = await suppliers.lookupCnpj(cnpjValue);
+        if (C.CnpjSchema.safeParse(form.getValues("cnpj")).data !== cnpjValue) return;
+        setResult(response);
+        const marks: { corporateName?: string; tradeName?: string } = {};
+        for (const name of ["corporateName", "tradeName"] as const) {
+          const text = response.receita?.[name];
+          if (text && (!form.getValues(name) || !form.getFieldState(name).isDirty)) {
+            form.setValue(name, text, { shouldValidate: true });
+            marks[name] = text;
+          }
+        }
+        setFilled(marks);
+      } catch (e) {
+        setError({ cnpj: cnpjValue, value: e });
+      } finally {
+        pending.current = false;
+        setBusy(false);
+      }
+    },
+    [suppliers, form],
+  );
+  useEffect(() => {
+    if (value && !attempted.current.has(value) && !busy) void lookup(value);
+  }, [value, lookup, busy]);
+  useEffect(() => {
+    onBlocked(busy || !!current?.existing);
+  }, [busy, current?.existing, onBlocked]);
+  const failure = error?.cnpj === value ? error.value : undefined;
+  const wait =
+    failure instanceof ProblemError && failure.status === 429 ? failure.problem.retryAfterSeconds : undefined;
+  return (
+    <>
+      <div className="space-y-2 self-start">
+        <Button type="button" variant="outline" disabled={!value || busy} onClick={() => void lookup(value)}>
+          Buscar pelo CNPJ
+        </Button>
+        {busy && (
+          <p role="status" className="text-sm">
+            Consultando o CNPJ…
+          </p>
+        )}
+      </div>
+      <Field
+        name="corporateName"
+        label="Razão social"
+        required
+        help={filled.corporateName && filled.corporateName === corporateName ? "preenchido pela Receita" : undefined}
+      />
+      <Field
+        name="tradeName"
+        label="Nome fantasia"
+        help={filled.tradeName && filled.tradeName === tradeName ? "preenchido pela Receita" : undefined}
+      />
+      <div className="space-y-2 break-words text-sm sm:col-span-2">
+        {current?.existing && (
+          <p role="status">
+            Este fornecedor já está cadastrado:{" "}
+            <Link
+              className="inline-flex min-h-6 items-center text-link underline"
+              href={`/fornecedores/${current.existing.id}`}
+            >
+              {current.existing.corporateName}
+            </Link>
+          </p>
+        )}
+        {current?.receita && (
+          <>
+            {current.receita.status && current.receita.status !== "ATIVA" && (
+              <p role="status">Na Receita, a situação deste CNPJ é {current.receita.status}.</p>
+            )}
+            {(current.receita.city || current.receita.uf) && (
+              <p>{[current.receita.city, current.receita.uf].filter(Boolean).join(" / ")}</p>
+            )}
+            {current.receita.source === "simulated" && <p>{C.CNPJ_LOOKUP_SOURCE_LABELS.simulated}</p>}
+          </>
+        )}
+        <SupplyError error={failure} />
+        {wait !== undefined && <p role="status">Tente de novo em {Math.ceil(wait / 60)} minutos.</p>}
+      </div>
+    </>
   );
 }

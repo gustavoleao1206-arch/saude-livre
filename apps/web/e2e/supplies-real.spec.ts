@@ -15,7 +15,9 @@
 // 4. Perda acima do limite do dia: vira pedido com as doses bloqueadas; o Gerente aprova.
 // 5. Inventário cego: o administrador conta sem ver o esperado e submete; o Gerente aprova e o ajuste
 //    entra no razão.
-// 6. Recolhimento: o administrador bloqueia o lote em toda a rede, e liberar o bloqueio é recusado
+// 6. Conferência do dia (ADR-0038): os lotes do dia primeiro; sem contar todos, a API recusa; com diferença, o Gerente
+//    vê as aplicações do dia e as pistas da falta e aprova.
+// 7. Recolhimento: o administrador bloqueia o lote em toda a rede, e liberar o bloqueio é recusado
 //    (`stock.lot_recalled`). Ao encerrar, as doses voltam.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
@@ -394,6 +396,77 @@ test("inventário cego: o administrador conta sem ver o esperado e o Gerente apr
   await expect(manager.getByText("Inventário aprovado e ajustes registrados", { exact: true })).toBeVisible();
   expect(await lotBalance(data.lotA)).toMatchObject({ onHand: 9 });
   expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 19, available: 19 });
+});
+
+test("conferência do dia: os lotes do dia primeiro e, com diferença, o Gerente vê as aplicações do dia e aprova", async () => {
+  test.setTimeout(180_000);
+  const before = (await lotBalance(data.lotA)).onHand;
+  await admin.goto("/estoque/inventarios");
+  await settled(admin);
+  await admin.getByRole("button", { name: "Conferir o dia", exact: true }).click();
+  await expect(admin).toHaveURL(/\/estoque\/inventarios\/[0-9a-f-]{36}#contagem$/);
+  await settled(admin);
+  const dayLots = admin.getByRole("region", { name: "Lotes do dia" });
+  await expect(dayLots.getByText("Conte todos os lotes do dia", { exact: true })).toBeVisible();
+  await expect(dayLots.getByRole("spinbutton", { name: new RegExp(`^Lote ${data.lotA} — `) })).toBeVisible();
+  await expect(dayLots.getByRole("spinbutton", { name: new RegExp(`^Lote ${data.lotB} — `) })).toBeVisible();
+  await expect(admin.getByRole("columnheader", { name: /Esperado|Diferença/ })).toHaveCount(0);
+
+  // Enviar sem contar: a API diz quantos lotes do dia faltam.
+  const missing = admin.getByRole("alert").filter({ hasText: /^Falta contar \d+ lotes? do dia\.$/ });
+  await admin.getByRole("button", { name: "Submeter contagem", exact: true }).click();
+  await confirm(admin);
+  await expect(missing).toBeVisible();
+
+  // Conta os lotes do dia pelo saldo da API, com uma dose a menos no lote A. Outro projeto pode movimentar a unidade
+  // ao mesmo tempo: se a API pedir mais um lote, ele aparece na lista e é contado na volta seguinte.
+  const sent = admin.getByText("Conferência enviada: há diferença, e quem aprova foi avisado", { exact: true });
+  for (let round = 1; ; round++) {
+    for (const field of await dayLots.getByRole("spinbutton").all()) {
+      if ((await field.inputValue()) !== "") continue;
+      const label = await field.evaluate((el: HTMLInputElement) => el.labels?.[0]?.textContent ?? "");
+      const lotNumber = /^Lote (\S+) — /.exec(label)?.[1];
+      expect(lotNumber, label).toBeDefined();
+      const onHand = (await lotBalance(lotNumber!)).onHand;
+      await field.fill(String(lotNumber === data.lotA ? onHand - 1 : onHand));
+    }
+    await confirm(admin, "Salvar contagem parcial", admin);
+    await expect(admin.getByText("Contagem parcial salva", { exact: true })).toBeVisible();
+    await expect(missing).toHaveCount(0);
+    await admin.getByRole("button", { name: "Submeter contagem", exact: true }).click();
+    await confirm(admin);
+    await expect(sent.or(missing)).toBeVisible();
+    if (await sent.isVisible()) break;
+    expect(round, "a lista dos lotes do dia não estabilizou").toBeLessThan(3);
+    await settled(admin);
+  }
+  // Quem contou não vê o esperado nem cancela a contagem enviada.
+  await expect(admin.getByRole("columnheader", { name: "Esperado", exact: true })).toHaveCount(0);
+  await expect(admin.getByText("Só quem aprova pode cancelar a contagem enviada", { exact: true })).toBeVisible();
+  const inventoryUrl = admin.url().replace(/#.*$/, "");
+
+  await manager.goto(inventoryUrl);
+  await settled(manager);
+  await expect(manager.getByRole("columnheader", { name: "Aplicações no dia", exact: true })).toBeVisible();
+  const row = manager.getByRole("row").filter({ hasText: data.lotA });
+  await expect(row.getByText("Confira as doses aplicadas e não registradas", { exact: true })).toBeVisible();
+  await expect(row.getByRole("link", { name: "Pessoas vacinadas com este lote", exact: true })).toHaveAttribute(
+    "href",
+    `/estoque?lote=${(await lotBalance(data.lotA)).lot.id}`,
+  );
+  await expect(row.getByRole("link", { name: "Fila de aplicação", exact: true })).toHaveAttribute(
+    "href",
+    "/aplicacoes",
+  );
+  await manager.getByRole("button", { name: "Aprovar inventário", exact: true }).click();
+  await confirm(manager);
+  await expect(manager.getByText("Inventário aprovado e ajustes registrados", { exact: true })).toBeVisible();
+  expect(await lotBalance(data.lotA)).toMatchObject({ onHand: before - 1 });
+  expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 19, available: 19 });
+
+  await manager.goto("/estoque/inventarios");
+  await settled(manager);
+  await expect(manager.getByText(/^Conferência do dia · \d{2}\/\d{2}\/\d{4}$/).first()).toBeVisible();
 });
 
 test("recolhimento: bloqueia o lote, recusa liberar bloqueio do lote e devolve as doses ao encerrar", async () => {

@@ -222,6 +222,25 @@ Papéis do sistema:
     - **Lote achado que não estava na lista:** entra com os dados do lote. Se o lote não existe na rede, exige número, validade e apresentação, e a aprovação.
     - **Aprovação:** só no aprovar saem os ajustes (ADJUST_IN/ADJUST_OUT, motivo "inventário"), por quem tem `stock.adjust` e não contou.
     - **Quem contou** (C-11) inclui quem teve a contagem substituída (`counter_ids`). Essas pessoas não aprovam e não veem o esperado, nem depois de submetido.
+    - **Conferência do estoque físico (ADR-0038, 03/12/2026, contratos 0.40.0):**
+      - **A conferência do dia** é um inventário com `scope = 'daily'` (o de sempre é `full`). Usa a mesma contagem cega e a mesma aprovação, e continua valendo um ativo por unidade.
+        - Exige os **lotes do dia**: os que movimentaram o saldo físico na unidade no dia da abertura, mais os que têm frasco multidose aberto.
+        - Sem diferença, fecha sozinha (`closed`, "Conferido sem diferença"). Com diferença, espera a aprovação.
+      - **Cancelamento:** a contagem já enviada só é cancelada por quem tem `stock.adjust` e não contou. A guarda do banco também confere.
+      - **Avisos no estoque e na central:**
+        - `inventory_awaiting_approval`: crítico quando há diferença;
+        - `daily_check_pending`: a aplicação depois da última contagem enviada cobra a conferência de hoje; a do último dia com aplicação que ficou sem conferência vira atenção;
+        - `inventory_overdue`: N dias sem inventário completo aprovado (rotina, de 1 a 180 dias, 30 por padrão);
+        - `open_vial_expired`.
+
+        As rotinas `daily_stock_check`, `inventory_overdue` e `open_vial_expired` ligam e desligam esses avisos.
+      - **Para quem aprova:** cada contagem revelada traz `dayApplications`, as aplicações do lote no dia, como pista da dose que faltou.
+      - **O frasco multidose aberto** (`stock_open_vials`):
+        - a aplicação abre o frasco, ou usa o aberto e não vencido mais antigo do lote, na mesma transação da baixa;
+        - o lote com frasco aberto vem primeiro no FEFO;
+        - o estorno sem descarte devolve a dose ao frasco;
+        - o frasco vencido com sobra vira aviso de perda, nunca perda automática;
+        - o frasco é fechado pela perda (`openVialId`, ou pelo motivo "Frasco aberto vencido") ou pela aprovação do inventário que contou o lote.
 11. **Vencido e bloqueado nunca saem** por FEFO, reserva ou consumo: regra no domínio e, no consumo, na própria função `stock_post`.
 12. **Data:** "vencido" = `expires_on < hoje` no fuso da unidade. No FEFO para uma data futura, compara com aquela data.
 13. **Cadeia de frio:**

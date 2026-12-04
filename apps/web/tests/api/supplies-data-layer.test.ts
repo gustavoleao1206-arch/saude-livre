@@ -192,6 +192,12 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: `suppliers/${ID}/reactivate`,
   },
+  {
+    name: "suppliers.lookupCnpj",
+    call: (a) => a.suppliers.lookupCnpj("11.444.777/0001-61"),
+    method: "POST",
+    path: "suppliers/cnpj-lookup",
+  },
   // --- compras
   {
     name: "purchases.list",
@@ -441,10 +447,11 @@ const CASES: readonly Case[] = [
   { name: "stock.inventory", call: (a) => a.stock.inventory(ID), method: "GET", path: `stock/inventories/${ID}` },
   {
     name: "stock.openInventory",
-    call: (a) => a.stock.openInventory({ unitId }),
+    call: (a) => a.stock.openInventory({ unitId, scope: "daily" }),
     method: "POST",
     path: "stock/inventories",
     creation: true,
+    body: { unitId, scope: "daily" },
   },
   {
     name: "stock.saveCounts",
@@ -469,6 +476,13 @@ const CASES: readonly Case[] = [
     call: (a) => a.stock.cancelInventory(ID, { version: 3, ...reason }),
     method: "POST",
     path: `stock/inventories/${ID}/cancel`,
+  },
+  {
+    name: "stock.openVials",
+    call: (a) => a.stock.openVials({ unitId, status: "discarded" }),
+    method: "GET",
+    path: "stock/open-vials",
+    query: { unitId, status: "discarded" },
   },
   // --- mínimos
   {

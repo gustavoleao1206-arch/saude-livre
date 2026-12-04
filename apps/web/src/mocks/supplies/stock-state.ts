@@ -12,6 +12,8 @@ export interface StockState {
   openings: Record<string, C.StockOpeningRequest>;
   inventories: C.StockInventory[];
   counters: Record<string, string[]>;
+  /** ADR-0038: frascos multidose abertos (as doses que restam e o "vencido" saem na leitura). */
+  openVials: C.StockOpenVial[];
   minimums: Record<string, C.StockMinimum[]>;
   recalls: C.StockRecall[];
   equipments: C.ColdEquipment[];
@@ -216,6 +218,7 @@ export function getStockState(s: C.SessionContext): StockState {
     openings: {},
     inventories: [],
     counters: {},
+    openVials: [],
     minimums: {},
     recalls: [],
     equipments: [],
@@ -294,6 +297,28 @@ export function getStockState(s: C.SessionContext): StockState {
         });
     }
   });
+  // ADR-0038: um frasco multidose aberto há 1 h (validade de 6 h, 3 doses usadas) no DEMO-2, da apresentação de 10 doses.
+  const multidose = db.lots.find((l) => l.lotNumber === "DEMO-2");
+  const product = supplies.products.find((p) => p.id === multidose?.product.id);
+  if (multidose && product && product.dosesPerVial > 1 && product.openVialHours) {
+    const openedAt = Date.parse(now()) - 3_600_000;
+    db.openVials.push({
+      id: stockId(db),
+      unitId: s.activeUnitId!,
+      unitName: s.units.find((u) => u.id === s.activeUnitId)!.name,
+      lot: multidose,
+      status: "open",
+      dosesPerVial: product.dosesPerVial,
+      openVialHours: product.openVialHours,
+      dosesUsed: 3,
+      remainingDoses: 7,
+      opened: { userId: supplyId(999), name: "Operador sintético", at: new Date(openedAt).toISOString() },
+      expiresAt: new Date(openedAt + product.openVialHours * 3_600_000).toISOString(),
+      expired: false,
+      closedAt: null,
+      closeReason: null,
+    });
+  }
   const other = s.units.find((u) => u.id !== s.activeUnitId);
   if (other) {
     // Unidade de demonstração ainda em implantação: nenhum movimento no razão.
@@ -302,6 +327,9 @@ export function getStockState(s: C.SessionContext): StockState {
       unitId: other.id,
       unitName: other.name,
       status: "open",
+      scope: "full",
+      day: today(s, other.id),
+      dayLots: [],
       counts: [],
       uncountedLots: 0,
       opened: stamp(s),

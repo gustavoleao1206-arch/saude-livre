@@ -58,6 +58,7 @@ const ROUTES = [
   // --- fornecedores (4.1)
   route("GET", "suppliers", 200, (a, _i, q) => a.suppliers.list(q)),
   route("POST", "suppliers", 201, (a, _i, _q, b) => a.suppliers.create(b), true),
+  route("POST", "suppliers/cnpj-lookup", 200, (a, _i, _q, b) => a.suppliers.lookupCnpj((b as { cnpj: string }).cnpj)),
   route("GET", "suppliers/:id", 200, (a, [id]) => a.suppliers.get(id!)),
   route("PATCH", "suppliers/:id", 200, (a, [id], _q, b) => a.suppliers.update(id!, b)),
   route("POST", "suppliers/:id/deactivate", 200, (a, [id], _q, b) => a.suppliers.deactivate(id!, b)),
@@ -112,6 +113,7 @@ const ROUTES = [
   route("POST", "stock/inventories/:id/submit", 200, (a, [id], _q, b) => a.stock.submitInventory(id!, b)),
   route("POST", "stock/inventories/:id/approve", 200, (a, [id], _q, b) => a.stock.approveInventory(id!, b)),
   route("POST", "stock/inventories/:id/cancel", 200, (a, [id], _q, b) => a.stock.cancelInventory(id!, b)),
+  route("GET", "stock/open-vials", 200, (a, _i, q) => a.stock.openVials(q)),
   route("GET", "stock/minimums", 200, (a, _i, q) => a.stock.minimums(q as never)),
   route("PUT", "stock/minimums", 200, (a, _i, _q, b) => a.stock.updateMinimums(b)),
   // --- cadeia de frio (4.3)

@@ -231,6 +231,7 @@ export class FinanceTitlesService {
         version: r.version,
         createdAt: r.createdAt.toISOString(),
         paymentKeyMasked: hint ? `•••• ${hint}` : null,
+        paymentCode: r.paymentCode,
         created: stamp(r.createdAt, r.createdBy),
         reviewed: stamp(r.reviewedAt, r.reviewedBy),
         approved: stamp(r.approvedAt, r.approvedBy),
@@ -405,6 +406,7 @@ export class FinanceTitlesService {
         items: items.map(
           ({
             paymentKeyMasked: _k,
+            paymentCode: _pc,
             created: _c,
             reviewed: _r,
             approved: _a,
@@ -584,6 +586,8 @@ export class FinanceTitlesService {
                 : input.description,
             categoryId: input.categoryId,
             expectedAccountId: input.expectedAccountId,
+            // (ADR-0037) Só a conta a pagar de uma parcela traz o código (o contrato confere).
+            paymentCode: input.paymentCode,
             issuedOn,
             dueOn: addMonthsClamped(firstDue, i),
             amount: centsToMoney(amount),
@@ -610,6 +614,8 @@ export class FinanceTitlesService {
         categoryId: input.categoryId,
         counterpartyKind: input.counterparty.kind,
         titleIds: ids,
+        // (ADR-0037) Só se veio o código, nunca o código.
+        paymentCode: input.paymentCode !== null,
       });
       return { items: await this.views(tx, rows) };
     });
@@ -774,7 +780,12 @@ export class FinanceTitlesService {
         before[key] = current[key];
         after[key] = value;
       }
-      if (Object.keys(after).length === 0) throw noChanges();
+      // (ADR-0037) O código de pagamento: só na conta a pagar. A auditoria diz só se foi lançado ou apagado.
+      const codeChanged = input.paymentCode !== undefined && input.paymentCode !== row.paymentCode;
+      if (codeChanged && input.paymentCode !== null && row.direction !== 'payable') {
+        throw fieldError('paymentCode', 'O código de pagamento é só da conta a pagar');
+      }
+      if (Object.keys(after).length === 0 && !codeChanged) throw noChanges();
       // Revisão da 4b (N2, 2.4.11): os títulos da nota não passam do total dela (tolerância do M04).
       if (after.amount !== undefined && row.origin === 'stock_receipt' && row.stockReceiptId) {
         const [receipt, siblings] = await Promise.all([
@@ -802,6 +813,7 @@ export class FinanceTitlesService {
         ...(after.categoryId !== undefined ? { categoryId: after.categoryId } : {}),
         ...(after.dueOn !== undefined ? { dueOn: dateColumn(after.dueOn as string) } : {}),
         ...('expectedAccountId' in after ? { expectedAccountId: after.expectedAccountId as string | null } : {}),
+        ...(codeChanged ? { paymentCode: input.paymentCode ?? null } : {}),
         // Revisão da 4b (decisão 12): quem muda o valor não aprova, e a dispensa da aprovação cai.
         ...(after.amount !== undefined
           ? {
@@ -812,7 +824,11 @@ export class FinanceTitlesService {
           : {}),
         version: { increment: 1 },
       });
-      await this.record(tx, auth, client, row, 'finance.title_updated', { before, after });
+      await this.record(tx, auth, client, row, 'finance.title_updated', {
+        before,
+        after,
+        ...(codeChanged ? { paymentCode: input.paymentCode === null ? 'removed' : 'set' } : {}),
+      });
       return this.view(tx, id);
     });
   }

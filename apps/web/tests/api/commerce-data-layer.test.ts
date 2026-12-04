@@ -655,6 +655,7 @@ const CASES: readonly Case[] = [
       amount: "300.00",
       installments: 3,
       expectedAccountId: null,
+      paymentCode: null,
     },
   },
   {

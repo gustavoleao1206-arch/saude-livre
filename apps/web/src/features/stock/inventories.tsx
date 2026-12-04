@@ -1,9 +1,12 @@
 "use client";
 import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFieldArray, useFormContext } from "react-hook-form";
+import { toast } from "sonner";
+import { ProblemError, problemMessage } from "@/lib/api/problem";
+import { DailyCheck } from "./daily-check";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -27,6 +30,7 @@ import {
   dateLabel,
   doseLabel,
   Table,
+  Filter,
 } from "./shared";
 export function InventoriesPage() {
   return (
@@ -38,11 +42,65 @@ export function InventoriesPage() {
 function Inventories() {
   const { stock, unitId, can } = useStock(),
     router = useRouter(),
-    [open, setOpen] = useState(false);
-  const list = useCursor(useCallback((cursor?: string) => stock.inventories({ unitId, cursor }), [stock, unitId]));
+    [open, setOpen] = useState(false),
+    [scope, setScope] = useState(""),
+    [opening, setOpening] = useState(false),
+    [error, setError] = useState("");
+  const list = useCursor(
+    useCallback(
+      (cursor?: string) =>
+        stock.inventories({ unitId, cursor, scope: (scope || undefined) as C.StockInventoryScope | undefined }),
+      [stock, unitId, scope],
+    ),
+  );
+  async function openDaily() {
+    if (opening) return;
+    setOpening(true);
+    setError("");
+    try {
+      try {
+        const inventory = await stock.openInventory({ unitId, scope: "daily" });
+        router.push(`/estoque/inventarios/${inventory.id}#contagem`);
+      } catch (error) {
+        if (!(error instanceof ProblemError) || error.code !== "stock.inventory_open") throw error;
+        const active =
+          (await stock.inventories({ unitId, status: "open" })).items[0] ??
+          (await stock.inventories({ unitId, status: "submitted" })).items[0];
+        const message = "Já existe um inventário em andamento nesta unidade.";
+        if (active) {
+          toast.info(message);
+          router.push(`/estoque/inventarios/${active.id}#contagem`);
+        } else setError(message + " Atualize a lista para conferir a situação.");
+      }
+    } catch (error) {
+      setError(problemMessage(error));
+    } finally {
+      setOpening(false);
+    }
+  }
   return (
     <>
-      {can("stock.count") && <Button onClick={() => setOpen(true)}>Abrir inventário</Button>}
+      {can("stock.count") && (
+        <div className="flex flex-wrap gap-3">
+          <Button disabled={opening} onClick={() => setOpen(true)}>
+            Abrir inventário
+          </Button>
+          <Button disabled={opening} variant="outline" onClick={() => void openDaily()}>
+            Conferir o dia
+          </Button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" className="text-danger">
+          {error}
+        </p>
+      )}
+      <Filter
+        label="Tipo de inventário"
+        value={scope}
+        onChange={setScope}
+        options={{ "": "Todos", ...C.STOCK_INVENTORY_SCOPE_LABELS }}
+      />
       <ListState list={list} />
       {list.items.map((r) => (
         <article key={r.id} className="surface space-y-3 p-5">
@@ -55,7 +113,15 @@ function Inventories() {
               Inventário · {r.unitName}
             </Link>
           </h2>
-          <p>{C.STOCK_INVENTORY_STATUS_LABELS[r.status]}</p>
+          <p>
+            {C.STOCK_INVENTORY_SCOPE_LABELS[r.scope]} · {dateLabel(r.day)}
+          </p>
+          <p className={r.status === "closed" ? "font-medium text-success" : undefined}>
+            {C.STOCK_INVENTORY_STATUS_LABELS[r.status]}
+          </p>
+          {r.status === "submitted" && !r.canApprove && (
+            <p className="text-sm">Só quem aprova pode cancelar a contagem enviada</p>
+          )}
           <Stamp value={r.opened} />
           <RecordControls
             label={`Inventário ${r.unitName}`}
@@ -70,23 +136,27 @@ function Inventories() {
                       ? "A contagem só pode ser alterada no inventário aberto."
                       : null,
             }}
-            remove={{
-              effect: "cancel",
-              recordName: "este inventário",
-              reason: { kind: "text" },
-              disabledReason:
-                r.unitId !== unitId
-                  ? "Troque para a unidade do inventário."
-                  : !(can("stock.count") || can("stock.adjust"))
-                    ? "Sem permissão para cancelar inventários."
-                    : !["open", "submitted"].includes(r.status)
-                      ? "Este inventário não pode mais ser cancelado."
-                      : null,
-              onConfirm: async (reason) => {
-                await stock.cancelInventory(r.id, { version: r.version, reason });
-                list.reload();
-              },
-            }}
+            remove={
+              r.status === "submitted" && !r.canApprove
+                ? undefined
+                : {
+                    effect: "cancel",
+                    recordName: "este inventário",
+                    reason: { kind: "text" },
+                    disabledReason:
+                      r.unitId !== unitId
+                        ? "Troque para a unidade do inventário."
+                        : !(can("stock.count") || can("stock.adjust"))
+                          ? "Sem permissão para cancelar inventários."
+                          : !["open", "submitted"].includes(r.status)
+                            ? "Este inventário não pode mais ser cancelado."
+                            : null,
+                    onConfirm: async (reason) => {
+                      await stock.cancelInventory(r.id, { version: r.version, reason });
+                      list.reload();
+                    },
+                  }
+            }
           />
         </article>
       ))}
@@ -121,24 +191,52 @@ function Inventory({ id }: { id: string }) {
     { catalog } = useSupplies(),
     [action, setAction] = useState<"submit" | "approve" | "cancel" | null>(null),
     [result, setResult] = useState(""),
+    [incomplete, setIncomplete] = useState<{ detail: string; attempt: number }>(),
     [saving, setSaving] = useState(false),
     [updated, setUpdated] = useState<C.StockInventory>();
   const data = useLoad(useCallback(() => stock.inventory(id), [stock, id]));
-  const r = updated?.id === id && (!data.data || updated.version >= data.data.version) ? updated : data.data;
+  const r = updated?.id === id && (!data.data || updated.version > data.data.version) ? updated : data.data;
   const inventoryUnitId = r?.unitId;
+  const daily = r?.scope === "daily";
   const readOnly = r?.unitId !== unitId;
   const lots = useLoad(
     useCallback(
       async () => ({
-        lots: inventoryUnitId
-          ? (await allPages((cursor) => stock.balances({ unitId: inventoryUnitId, cursor }))).map((b) => b.lot)
+        balances: inventoryUnitId
+          ? await allPages((cursor) =>
+              stock.balances({ unitId: inventoryUnitId, cursor, ...(daily ? { includeEmpty: "true" as const } : {}) }),
+            )
           : [],
+        openVials:
+          inventoryUnitId && daily
+            ? await allPages((cursor) => stock.openVials({ unitId: inventoryUnitId, cursor }))
+            : [],
         products: await allPages((cursor) => catalog.listProducts({ cursor })),
       }),
-      [stock, inventoryUnitId, catalog],
+      [stock, inventoryUnitId, catalog, daily],
     ),
   );
+  const countLots =
+    lots.data?.balances
+      .filter(
+        (b) => !daily || b.onHand > 0 || r?.dayLots.includes(b.lot.id) || r?.counts.some((c) => c.lot.id === b.lot.id),
+      )
+      .map((b) => b.lot) ?? [];
   const busy = saving || data.loading || lots.loading;
+  const missingLot = countLots.find(
+    (lot) => r?.dayLots.includes(lot.id) && !r.counts.some((c) => c.lot.id === lot.id),
+  )?.id;
+  useEffect(() => {
+    if (!incomplete || busy || action) return;
+    // Aguarda a restauração de foco do diálogo antes de apontar a contagem pendente.
+    const timer = setTimeout(() => {
+      const row = Array.from(document.querySelectorAll<HTMLElement>("[data-count-lot]")).find(
+        (element) => element.dataset.countLot === missingLot,
+      );
+      (row?.querySelector<HTMLInputElement>("input") ?? document.getElementById("daily-check-error"))?.focus();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [incomplete, busy, action, missingLot]);
   const schema = z
     .object({
       version: z.number(),
@@ -171,6 +269,12 @@ function Inventory({ id }: { id: string }) {
           <p>
             {r.unitName} · <Stamp value={r.opened} />
           </p>
+          <p className={r.status === "closed" ? "text-success" : undefined}>
+            {C.STOCK_INVENTORY_SCOPE_LABELS[r.scope]} · {dateLabel(r.day)}
+          </p>
+          {r.status === "submitted" && !r.canApprove && (
+            <Notice>Só quem aprova pode cancelar a contagem enviada</Notice>
+          )}
           <RecordControls
             label={`Inventário ${r.unitName}`}
             variant="detail"
@@ -186,25 +290,29 @@ function Inventory({ id }: { id: string }) {
                       ? "Aguarde a operação em andamento."
                       : null,
             }}
-            remove={{
-              effect: "cancel",
-              recordName: "este inventário",
-              reason: { kind: "text" },
-              disabledReason: readOnly
-                ? "Troque para a unidade do inventário."
-                : !(can("stock.count") || can("stock.adjust"))
-                  ? "Sem permissão para cancelar inventários."
-                  : !["open", "submitted"].includes(r.status)
-                    ? "Este inventário não pode mais ser cancelado."
-                    : busy
-                      ? "Aguarde a operação em andamento."
-                      : null,
-              onConfirm: async (reason) => {
-                setUpdated(await stock.cancelInventory(id, { version: r.version, reason }));
-                setResult("Inventário cancelado");
-                data.reload();
-              },
-            }}
+            remove={
+              r.status === "submitted" && !r.canApprove
+                ? undefined
+                : {
+                    effect: "cancel",
+                    recordName: "este inventário",
+                    reason: { kind: "text" },
+                    disabledReason: readOnly
+                      ? "Troque para a unidade do inventário."
+                      : !(can("stock.count") || can("stock.adjust"))
+                        ? "Sem permissão para cancelar inventários."
+                        : !["open", "submitted"].includes(r.status)
+                          ? "Este inventário não pode mais ser cancelado."
+                          : busy
+                            ? "Aguarde a operação em andamento."
+                            : null,
+                    onConfirm: async (reason) => {
+                      setUpdated(await stock.cancelInventory(id, { version: r.version, reason }));
+                      setResult("Inventário cancelado");
+                      data.reload();
+                    },
+                  }
+            }
           />
 
           {readOnly && <Notice>Para contar ou decidir, troque para a unidade {r.unitName}</Notice>}
@@ -214,6 +322,11 @@ function Inventory({ id }: { id: string }) {
                 Contagem cega: informe apenas o que foi contado. {r.uncountedLots} lotes ainda sem contagem.
               </Notice>
               <LoadState state={lots} />
+              {incomplete && (
+                <p id="daily-check-error" tabIndex={-1} role="alert" className="text-danger">
+                  {incomplete.detail}
+                </p>
+              )}
               {readOnly && (
                 <ul aria-label="Contagens registradas" className="space-y-2">
                   {r.counts.map((c) => (
@@ -227,18 +340,18 @@ function Inventory({ id }: { id: string }) {
               {!readOnly && can("stock.count") && lots.data && (
                 <div id="contagem">
                   <StockForm
-                    key={r.version}
+                    key={`${r.version}:${countLots.map((lot) => lot.id).join(":")}`}
                     disabled={busy}
                     schema={schema}
                     label="Salvar contagem parcial"
                     defaults={{
                       version: r.version,
-                      existing: lots.data.lots.map((l) => ({
+                      existing: countLots.map((l) => ({
                         lotId: l.id,
                         countedDoses: r.counts.find((c) => c.lot.id === l.id)?.countedDoses ?? null,
                       })),
                       found: r.counts
-                        .filter((c) => c.foundLot && !lots.data!.lots.some((l) => l.id === c.lot.id))
+                        .filter((c) => c.foundLot && !countLots.some((l) => l.id === c.lot.id))
                         .map((c) => ({
                           newLot: {
                             productId: c.lot.product.id,
@@ -253,6 +366,7 @@ function Inventory({ id }: { id: string }) {
                       try {
                         setUpdated(await stock.saveCounts(id, { ...v, version: r.version }));
                         setResult("Contagem parcial salva");
+                        setIncomplete(undefined);
                         data.reload();
                         lots.reload();
                       } finally {
@@ -260,20 +374,24 @@ function Inventory({ id }: { id: string }) {
                       }
                     }}
                   >
-                    <div className="grid gap-4 sm:grid-cols-2">
-                      {lots.data.lots.map((l, i) => (
-                        <div key={l.id} className="rounded-lg border p-4">
-                          <p>
-                            {l.product.vaccineName} · {dateLabel(l.expiresOn)}
-                          </p>
-                          <Field
-                            name={`existing.${i}.countedDoses`}
-                            label={`Lote ${l.lotNumber} — ${l.product.vaccineName} ${l.product.tradeName} — doses contadas`}
-                            type="number"
-                          />
-                        </div>
-                      ))}
-                    </div>
+                    {daily ? (
+                      <DailyCheck lots={countLots} dayLots={r.dayLots} openVials={lots.data.openVials} />
+                    ) : (
+                      <div className="grid gap-4 sm:grid-cols-2">
+                        {countLots.map((l, i) => (
+                          <div key={l.id} className="rounded-lg border p-4">
+                            <p>
+                              {l.product.vaccineName} · {dateLabel(l.expiresOn)}
+                            </p>
+                            <Field
+                              name={`existing.${i}.countedDoses`}
+                              label={`Lote ${l.lotNumber} — ${l.product.vaccineName} ${l.product.tradeName} — doses contadas`}
+                              type="number"
+                            />
+                          </div>
+                        ))}
+                      </div>
+                    )}
                     <FoundLots products={lots.data.products} />
                   </StockForm>
                 </div>
@@ -291,7 +409,9 @@ function Inventory({ id }: { id: string }) {
                 labels={[
                   "Lote",
                   "Contado",
-                  ...(r.counts.some((c) => c.expectedDoses !== null) ? ["Esperado", "Diferença"] : []),
+                  ...(r.counts.some((c) => c.expectedDoses !== null)
+                    ? ["Esperado", "Diferença", "Aplicações no dia"]
+                    : []),
                   "Quem contou",
                 ]}
               >
@@ -307,6 +427,20 @@ function Inventory({ id }: { id: string }) {
                         <td>
                           {c.difference! > 0 ? "+" : ""}
                           {doseLabel(c.difference!)}
+                          {c.difference !== null && c.difference < 0 && (
+                            <div className="mt-2 space-y-2">
+                              <p>Confira as doses aplicadas e não registradas</p>
+                              <Link className="block underline" href={`/estoque?lote=${c.lot.id}`}>
+                                Pessoas vacinadas com este lote
+                              </Link>
+                              <Link className="block underline" href="/aplicacoes">
+                                Fila de aplicação
+                              </Link>
+                            </div>
+                          )}
+                        </td>
+                        <td>
+                          {c.dayApplications === null ? "—" : new Intl.NumberFormat("pt-BR").format(c.dayApplications)}
                         </td>
                       </>
                     )}
@@ -361,11 +495,21 @@ function Inventory({ id }: { id: string }) {
                   action === "approve"
                     ? "Inventário aprovado e ajustes registrados"
                     : action === "submit"
-                      ? "Inventário submetido para aprovação"
+                      ? daily
+                        ? next.status === "closed"
+                          ? "Conferência fechada: tudo bateu"
+                          : "Conferência enviada: há diferença, e quem aprova foi avisado"
+                        : "Inventário submetido para aprovação"
                       : "Inventário cancelado",
                 );
                 setAction(null);
                 data.reload();
+              } catch (error) {
+                if (!(error instanceof ProblemError) || error.code !== "stock.daily_check_incomplete") throw error;
+                setIncomplete((previous) => ({ detail: problemMessage(error), attempt: (previous?.attempt ?? 0) + 1 }));
+                setAction(null);
+                data.reload();
+                lots.reload();
               } finally {
                 setSaving(false);
               }
@@ -376,7 +520,7 @@ function Inventory({ id }: { id: string }) {
                 ? "Os ajustes serão lançados pela diferença registrada no instante de cada contagem."
                 : "Confira se deseja continuar."}
             </p>
-            {action === "submit" && r.uncountedLots > 0 && (
+            {action === "submit" && !daily && r.uncountedLots > 0 && (
               <Notice>{r.uncountedLots} lotes sem contagem não serão ajustados</Notice>
             )}
             {action === "cancel" && <Field name="reason" label="Motivo do cancelamento" type="textarea" />}
