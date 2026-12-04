@@ -21,6 +21,8 @@ import {
   type PatientDuplicateCheckResult,
   type PatientIdentifiers,
   type PatientInactivateRequest,
+  type PatientListQueryParsed,
+  type PatientPage,
   type PatientRecentList,
   type PatientReactivateRequest,
   type PatientSearchKind,
@@ -306,6 +308,70 @@ export class PatientsService {
         tx,
       );
       return { ok: { items, truncated } };
+    });
+    return unwrap(outcome);
+  }
+
+  /**
+   * ADR-0036: a lista completa da rede (`patients.list`), em páginas numeradas, pelo nome exibido sem acento: a chave do
+   * nome social, quando houver (o fim de `search_name`, ver `nameColumns`), ou a do nome civil (`name_key`). Cada
+   * página conta uma busca no limite de buscas e grava `patient.listed`, sem nomes; o filtro de unidade e a letra
+   * entram na auditoria só como "houve filtro". O paciente é da rede: o filtro de unidade aceita qualquer unidade dela;
+   * a de outra rede é recusada igual a uma inexistente (C-10), antes de contar no limite.
+   */
+  async list(auth: RequestAuth, client: ClientInfo, query: PatientListQueryParsed): Promise<PatientPage> {
+    const today = this.store.today(auth);
+    const outcome = await this.db.run(async (tx): Promise<Outcome<PatientPage>> => {
+      if (
+        query.registeredUnitId &&
+        !(await tx.unit.findFirst({ where: { id: query.registeredUnitId }, select: { id: true } }))
+      ) {
+        throw validation([fieldError('registeredUnitId', 'Unidade não encontrada')]);
+      }
+      const refused = await this.consumeLookup(tx, auth, client, false);
+      if (refused) return refused;
+
+      const sortKey = sql`(CASE WHEN p.search_name <> p.name_key THEN substr(p.search_name, length(p.name_key) + 2) ELSE p.name_key END)`;
+      const filters: Sql[] = [sql`TRUE`];
+      if (query.status !== 'all') filters.push(sql`p.status = ${query.status}`);
+      if (query.registeredUnitId) filters.push(sql`p.registered_unit_id = ${query.registeredUnitId}::uuid`);
+      if (query.initial) filters.push(sql`${sortKey} LIKE ${`${query.initial.toLowerCase()}%`}`);
+      const where = joinSql(filters, ' AND ');
+      const [counted] = await tx.$queryRaw<
+        { total: bigint }[]
+      >`SELECT count(*) AS total FROM patients p WHERE ${where}`;
+      const total = Number(counted?.total ?? 0);
+      const offset = (query.page - 1) * query.pageSize;
+      const rows =
+        offset < total
+          ? await tx.$queryRaw<{ id: string }[]>`
+              SELECT p.id FROM patients p WHERE ${where}
+              ORDER BY ${sortKey}, p.id LIMIT ${query.pageSize} OFFSET ${offset}`
+          : [];
+      const items = await this.store.listItems(
+        tx,
+        rows.map((r) => r.id),
+        today,
+      );
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'patient.listed',
+          entityType: 'patient',
+          entityLabel: null,
+          changes: {
+            page: query.page,
+            pageSize: query.pageSize,
+            results: items.length,
+            total,
+            status: query.status,
+            unitFilter: query.registeredUnitId !== undefined,
+            initialFilter: query.initial !== undefined,
+          },
+        },
+        tx,
+      );
+      return { ok: { items, total, page: query.page, pageSize: query.pageSize } };
     });
     return unwrap(outcome);
   }

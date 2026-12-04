@@ -47,6 +47,7 @@ describe("Massa, respostas e permissões", () => {
       expect(response).not.toHaveProperty("cns");
     }
     C.PatientRecentListSchema.parse(await api().recent());
+    C.PatientPageSchema.parse(await api().list({ status: "all", pageSize: 100 }));
     C.PatientSearchResultSchema.parse(await api().search({ query: "Exemplo" }));
     C.PatientIdentifiersSchema.parse(await api().revealIdentifiers(patientId(1)));
     C.PatientConsentsSchema.parse(await api().consents(patientId(3)));
@@ -60,6 +61,7 @@ describe("Massa, respostas e permissões", () => {
       () => a.search({ query: "Ana" }),
       () => a.get(patientId(1)),
       () => a.recent(),
+      () => a.list({}),
       () => a.create(adult()),
       () => a.update(patientId(1), { version: 1, notes: "Teste" }),
       () => a.duplicateCheck(adult()),

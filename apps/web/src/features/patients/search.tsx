@@ -9,6 +9,8 @@ import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { EmptyState } from "@/components/ds/empty-state";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { PatientFullList, usePatientListLocation } from "./full-list";
 import { PatientDialog, PatientError, PatientPage, PersonList, selectClass, usePatients } from "./shared";
 
 export function PatientSearch({
@@ -290,6 +292,7 @@ export function PatientsPage() {
   return (
     <PatientPage
       title="Pacientes"
+      permission={session.permissions.includes("patients.list") ? "patients.list" : "patients.read"}
       actions={
         session.permissions.includes("patients.write") && (
           <Button asChild>
@@ -298,7 +301,29 @@ export function PatientsPage() {
         )
       }
     >
-      <PatientSearch />
+      {session.permissions.includes("patients.list") ? <PatientTabs /> : <PatientSearch />}
     </PatientPage>
+  );
+}
+
+function PatientTabs() {
+  const { tab, query, replace } = usePatientListLocation();
+  return (
+    <Tabs value={tab} onValueChange={(value) => replace(query, value === "buscar" ? "buscar" : "todos")}>
+      <TabsList aria-label="Visualização dos pacientes" className="min-h-11 max-w-full">
+        <TabsTrigger value="todos" className="min-h-10 px-3 motion-reduce:transition-none">
+          Todos os pacientes
+        </TabsTrigger>
+        <TabsTrigger value="buscar" className="min-h-10 px-3 motion-reduce:transition-none">
+          Buscar
+        </TabsTrigger>
+      </TabsList>
+      <TabsContent value="todos" forceMount hidden={tab !== "todos"}>
+        <PatientFullList query={query} onChange={replace} enabled={tab === "todos"} />
+      </TabsContent>
+      <TabsContent value="buscar">
+        <PatientSearch />
+      </TabsContent>
+    </Tabs>
   );
 }

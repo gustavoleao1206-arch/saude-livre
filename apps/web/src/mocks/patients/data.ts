@@ -434,6 +434,36 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       await authorize("patients.read");
       return { items: usage().recent.map((id) => list(person(id))) };
     },
+    async list(input) {
+      // ADR-0036: como a API, a permissão primeiro, depois a query, a unidade e o limite de buscas.
+      await authorize("patients.list");
+      const q = parse(C.PatientListQuerySchema, input);
+      const unitName = q.registeredUnitId
+        ? (
+            session.units.find((u) => u.id === q.registeredUnitId) ??
+            fieldFail("validation_failed", "registeredUnitId", "Unidade não encontrada")
+          ).name
+        : null;
+      const u = usage();
+      limit(u.searches, patientMockControls.limits.searchesPerHour, hour);
+      u.searches.push(Date.now());
+      const key = (p: Person) => C.normalizePersonName(p.socialName || p.fullName);
+      const found = db.people
+        .filter(
+          (p) =>
+            (q.status === "all" || p.status === q.status) &&
+            (unitName === null || p.registeredUnitName === unitName) &&
+            (!q.initial || key(p).startsWith(q.initial.toLowerCase())),
+        )
+        .sort((a, b) => (key(a) === key(b) ? (a.id < b.id ? -1 : 1) : key(a) < key(b) ? -1 : 1));
+      const start = (q.page - 1) * q.pageSize;
+      return {
+        items: found.slice(start, start + q.pageSize).map((p) => list(p)),
+        total: found.length,
+        page: q.page,
+        pageSize: q.pageSize,
+      };
+    },
     async duplicateCheck(input) {
       await authorize("patients.write");
       return candidates(parse(C.PatientDuplicateCheckRequestSchema, input));

@@ -31,6 +31,14 @@ export interface PatientsData {
   search(input: C.PatientSearchRequest): Promise<C.PatientSearchResult>;
   /** `GET /patients/recent` (`patients.read`): últimos 20 cadastros abertos pelo próprio usuário. */
   recent(): Promise<C.PatientRecentList>;
+  /**
+   * `GET /patients` (`patients.list`, ADR-0036): a lista completa da rede, em páginas de 25, 50 ou 100, com o total,
+   * pela ordem do nome exibido sem acento. Filtros: unidade do cadastro (`registeredUnitId`, a de fora da rede vira
+   * `validation_failed` no campo), inicial (`initial`, A–Z) e situação (`status`). Cada página conta uma busca no
+   * limite de buscas (`patient.usage_limit_reached`, com `retryAfterSeconds`). A query leva só números, o id da
+   * unidade e uma letra: nunca nome ou documento.
+   */
+  list(query: C.PatientListQuery): Promise<C.PatientPage>;
   /** `POST /patients/duplicate-check` (`patients.write`): mesmo identificador e provável duplicidade. */
   duplicateCheck(input: C.PatientDuplicateCheckRequest): Promise<C.PatientDuplicateCheckResult>;
   /**
@@ -103,6 +111,13 @@ export function createPatientsData(session: C.SessionContext): PatientsData {
       parseData(
         C.PatientRecentListSchema,
         await browserApi.GET("/api/v1/patients/recent", { params: { header: unit } }),
+      ),
+    list: async (query) =>
+      parseData(
+        C.PatientPageSchema,
+        await browserApi.GET("/api/v1/patients", {
+          params: { header: unit, query: parseInput(C.PatientListQuerySchema, query) },
+        }),
       ),
     duplicateCheck: async (input) =>
       parseData(

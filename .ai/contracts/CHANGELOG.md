@@ -1,5 +1,23 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.38.0 — 2026-12-03 (lista completa de pacientes, ADR-0036)
+
+Pedido do proprietário depois da carga de 2.364 pacientes: a tela de Pacientes só tinha a busca. Revê a decisão 7 do
+M02 ("Sem 'listar todos'") para quem tiver a permissão nova.
+
+### Acrescentado
+- Permissão `patients.list` ("Ver a lista completa de pacientes da rede"), módulo `patients`, não sensível e não só de
+  rede. Por padrão, só o Administrador da rede a recebe (o seed a concede uma vez aos administradores das redes
+  existentes). O Gerente e a Recepção ficam sem ela, por exclusão explícita na regra do papel.
+- `GET /patients` (`listPatients`, `patients.list`) → `PatientPage` (`items: PatientListItem[]`, `total`, `page`,
+  `pageSize`). Query `PatientListQuerySchema`: `page` (a partir de 1), `pageSize` (25, 50 ou 100; padrão 50),
+  `registeredUnitId` (unidade do cadastro, qualquer uma da rede; a de outra rede é recusada como inexistente, no campo),
+  `initial` (A–Z, inicial do nome exibido sem acento) e `status` (`active` padrão, `inactive` ou `all`). Ordem pelo nome
+  exibido sem acento, depois o id. Cada página conta uma busca no limite de buscas (`patient.usage_limit_reached`).
+- Constantes `PATIENT_LIST_PAGE_SIZES`, `PATIENT_LIST_DEFAULT_PAGE_SIZE` e `PATIENT_LIST_INITIALS`.
+- Evento de auditoria `patient.listed` ("Lista de pacientes consultada"): página, tamanho, quantidade, total, situação
+  e se houve filtro de unidade e de letra. Nunca nomes, a unidade ou a letra.
+
 ## 0.37.0 — 2026-12-02 (correções da aplicação: a dose de outra unidade, o menor com o Aplicador e a rede suspensa)
 
 Três defeitos achados ao escrever os roteiros de homologação.

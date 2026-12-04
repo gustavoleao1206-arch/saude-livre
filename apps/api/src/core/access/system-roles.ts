@@ -54,6 +54,12 @@ const VACCINATOR_STOCK_CODES = new Set([
   // M10a (ADR-0024): envia e recebe as transferências da unidade.
   'stock.transfer',
 ]);
+/**
+ * ADR-0036 (0.38.0): a lista completa de pacientes nasce só com o Administrador da rede. O Gerente e a Recepção recebem
+ * o módulo `patients` inteiro pela regra, então ela sai deles aqui; o administrador a dá a outros papéis.
+ */
+const ADMIN_ONLY_CODES = new Set(['patients.list']);
+const notAdminOnly = (e: CatalogEntry) => !ADMIN_ONLY_CODES.has(e.code);
 /** Papéis com MFA opcional (seção 2.3) nunca recebem permissão sensível. */
 const nonSensitive = (pick: (e: CatalogEntry) => boolean) => (e: CatalogEntry) => !e.sensitive && pick(e);
 
@@ -87,20 +93,21 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     // Vendas inteiro da unidade (M05 2.3): contém a Recepção e o Caixa, e aprova descontos,
     // correções e cancelamentos e confere os caixas. A tabela de preços é só de rede (escopo).
     select: (e) =>
-      isDashboard(e) ||
-      isRead(e) ||
-      // M08 (ADR-0013): aplicações inteiras da unidade, para conter o Aplicador (contenção do M01) e
-      // aprovar o estorno de aplicação feito por outra pessoa. A configuração é só de rede (escopo).
-      inModules('patients', 'stock', 'purchases', 'sales', 'applications')(e) ||
-      // M13 (ADR-0015): reenviar e cancelar as notas da unidade (a configuração é só de rede, pelo escopo).
-      e.code === 'fiscal.write' ||
-      // M11 modo A (ADR-0017, C11): a lista de contatos do CRM, junto com a Recepção.
-      e.module === 'crm' ||
-      // M07a (ADR-0018, AG6): agenda inteira da unidade, inclusive a grade (`appointments.settings`).
-      e.module === 'appointments' ||
-      // M12 (ADR-0021, RL3): exporta os relatórios das próprias unidades (sensível, MFA; o papel já exige).
-      e.code === 'reports.export' ||
-      e.code === 'admin.users.manage',
+      notAdminOnly(e) &&
+      (isDashboard(e) ||
+        isRead(e) ||
+        // M08 (ADR-0013): aplicações inteiras da unidade, para conter o Aplicador (contenção do M01) e
+        // aprovar o estorno de aplicação feito por outra pessoa. A configuração é só de rede (escopo).
+        inModules('patients', 'stock', 'purchases', 'sales', 'applications')(e) ||
+        // M13 (ADR-0015): reenviar e cancelar as notas da unidade (a configuração é só de rede, pelo escopo).
+        e.code === 'fiscal.write' ||
+        // M11 modo A (ADR-0017, C11): a lista de contatos do CRM, junto com a Recepção.
+        e.module === 'crm' ||
+        // M07a (ADR-0018, AG6): agenda inteira da unidade, inclusive a grade (`appointments.settings`).
+        e.module === 'appointments' ||
+        // M12 (ADR-0021, RL3): exporta os relatórios das próprias unidades (sensível, MFA; o papel já exige).
+        e.code === 'reports.export' ||
+        e.code === 'admin.users.manage'),
   },
   {
     key: 'finance',
@@ -134,7 +141,9 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       (e) =>
         isDashboard(e) ||
         // M09 (ADR-0016): consulta os pacotes para vender; gerir o catálogo é sensível e de rede.
-        (inModules('patients', 'appointments', 'sales', 'crm', 'packages')(e) && e.code !== 'appointments.settings'),
+        (inModules('patients', 'appointments', 'sales', 'crm', 'packages')(e) &&
+          e.code !== 'appointments.settings' &&
+          notAdminOnly(e)),
     ),
   },
   {
