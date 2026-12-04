@@ -14,6 +14,8 @@
 // 5. Conta a pagar manual em 3 parcelas: o administrador aprova a 1ª; o teto de juros recusa a baixa
 //    (decisão 29) até o administrador autorizar; o Financeiro baixa em parte e o administrador abate
 //    o saldo (decisão 31).
+// 5b. (ADR-0037) Conta a pagar pelo documento: o PDF do boleto preenche valor, vencimento e código; o título guarda
+//     o código e o detalhe o mostra com "Copiar código".
 // 6. Depósito do cofre no banco: quem registrou não confirma com diferença (decisão 30); o
 //    administrador confirma e o extrato do banco mostra a entrada.
 // 7. O fluxo de caixa e os alertas aparecem; nenhum CNPJ nem razão social em URL.
@@ -24,11 +26,14 @@ import {
   CSRF_HEADER_VALUE,
   type CreateUserResponse,
   type FinanceTitle,
+  formatDigitableLine,
   isValidCnpj,
+  parsePaymentCode,
   type RoleList,
   type Sale,
   type SessionContext,
 } from "@sl/contracts";
+import { boletoBarcode, syntheticPdf } from "./support/documents";
 import { WEB_ORIGIN } from "./support/env";
 import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
@@ -67,6 +72,7 @@ const data = {
   bank: `Banco Financeiro ${tag}`,
   category: `Energia ${tag}`,
   payable: `Energia elétrica ${tag}`,
+  boleto: `Água pelo boleto ${tag}`,
   depositNote: `Depósito do cofre ${tag}`,
   finance: { name: `Financeiro ${tag}`, email: `financeiro.${tag.toLowerCase()}@rede-demo.test` },
 };
@@ -432,6 +438,46 @@ test("conta a pagar manual: aprovação, teto de juros, baixa em parte e abatime
   await confirm(w, "Confirmar abatimento");
   await expect.poll(async () => (await titleOf(first.id)).status).toBe("settled");
   expect((await titleOf(first.id)).writtenOff).toMatchObject({ amount: "40.00" });
+});
+
+test("conta a pagar pelo documento: o PDF do boleto preenche o lançamento e o código fica no título", async () => {
+  test.setTimeout(120_000);
+  const dueOn = new Date(Date.parse(`${today}T12:00:00Z`) + 20 * 86_400_000).toISOString().slice(0, 10);
+  const code = parsePaymentCode(boletoBarcode(dueOn, 15_990), today);
+  if (!code.ok) throw new Error("boleto fictício inválido");
+  await fin.goto("/financeiro/pagar");
+  await settled(fin);
+  // O PDF tem texto: a API o lê de graça, sem IA (no E2E a IA fica desligada).
+  await fin.getByLabel("Ler documento", { exact: true }).setInputFiles({
+    name: "boleto.pdf",
+    mimeType: "application/pdf",
+    buffer: syntheticPdf(["Boleto de água (fictício)", formatDigitableLine(code.digitableLine)]),
+  });
+  const d = fin.getByRole("dialog", { name: "Conferir lançamento" });
+  await expect(d.getByText("Boleto: confira os campos lidos antes de salvar.")).toBeVisible();
+  await expect(d.getByLabel(/^Valor/)).toHaveValue("159,90");
+  await expect(d.getByLabel(/^Vencimento/)).toHaveValue(dueOn);
+  await expect(d.getByLabel(/^Código de pagamento/)).toHaveValue(formatDigitableLine(code.digitableLine));
+  await expect(d.getByText("lido do documento")).toHaveCount(3);
+
+  // O operador completa só o que o boleto não diz.
+  await d.getByLabel("Unidade do título", { exact: true }).selectOption(unitId);
+  await d.getByLabel("Nome da contraparte", { exact: true }).fill("Companhia Fictícia de Águas");
+  await d.getByLabel(/^Descrição/).fill(data.boleto);
+  await d.getByLabel(/^Categoria/).selectOption({ label: data.category });
+  await confirm(d, "Lançar títulos");
+  await expect(d).toHaveCount(0);
+
+  const payables = await api(financeContext).get<{ items: FinanceTitle[] }>(
+    `/finance/titles?direction=payable&origin=manual&unitId=${unitId}`,
+  );
+  const title = payables.items.find((t) => t.description === data.boleto)!;
+  expect(title).toMatchObject({ amount: "159.90", dueOn, paymentCode: code.digitableLine });
+
+  await openTitle(fin, title.id);
+  await expect(fin.getByRole("heading", { name: "Código de pagamento" })).toBeVisible();
+  await expect(fin.getByText(formatDigitableLine(code.digitableLine), { exact: true })).toBeVisible();
+  await expect(fin.getByRole("button", { name: "Copiar código", exact: true })).toBeVisible();
 });
 
 test("depósito do cofre no banco: quem registrou não confirma com diferença; o administrador confirma", async () => {
