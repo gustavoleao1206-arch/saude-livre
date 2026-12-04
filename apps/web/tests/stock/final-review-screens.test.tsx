@@ -17,6 +17,10 @@ import { ReceiptFormPage } from "@/features/stock/receipt-form";
 import { dateLabel } from "@/features/stock/shared";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, manager, unitId, key, xml } from "./fixtures";
+vi.mock("@/features/stock/data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/stock/data")>()),
+  createStockData: (...args: Parameters<typeof createStockMock>) => createStockMock(...args),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 beforeAll(installBrowserMocks);
 beforeEach(() => {

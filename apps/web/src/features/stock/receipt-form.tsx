@@ -4,9 +4,9 @@ import { useRouter } from "next/navigation";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
-import { readNfeFile, NfeXmlError } from "@/lib/nfe/read-nfe-xml";
 import { createCatalogData } from "@/features/catalog/data";
 import { Button } from "@/components/ui/button";
+import { ReceiptDocument } from "./receipt-document";
 import {
   StockPage,
   useStock,
@@ -110,7 +110,11 @@ const blankItem = {
   lots: [blankLot],
   confirmShortExpiry: false,
 };
-export function draftFields(draft: C.NfeDraft, products: C.VaccineProduct[]) {
+export function draftFields(
+  draft: C.NfeDraft,
+  products: C.VaccineProduct[],
+  suggestions: readonly { itemNumber: number; productId: string | null }[] = [],
+) {
   return {
     installments: draft.installments ?? [],
     invoice: {
@@ -123,7 +127,9 @@ export function draftFields(draft: C.NfeDraft, products: C.VaccineProduct[]) {
       total: moneyInput(draft.total),
     },
     items: draft.items.map((i) => {
-      const p = products.find((p) => i.gtin !== null && p.gtin === i.gtin);
+      const p =
+        products.find((p) => i.gtin !== null && p.gtin === i.gtin) ??
+        products.find((p) => p.id === suggestions.find((s) => s.itemNumber === i.itemNumber)?.productId);
       const commercialUnit: C.CommercialUnit | "" = /^(CX|CAIXA|EMB|PACK)$/i.test(i.commercialUnitText)
         ? "pack"
         : /^(FR|FRASCO|VIAL)$/i.test(i.commercialUnitText)
@@ -226,11 +232,10 @@ function ReceiptFields({
   equipment: C.ColdEquipment[];
   recipient: string;
 }) {
-  const { control, setValue, setError, clearErrors, getFieldState, formState, getValues } = useFormContext();
+  const { control, setValue, getValues } = useFormContext();
   const { unitId, stock } = useStock();
   const [warnings, setWarnings] = useState<string[]>([]),
     [imported, setImported] = useState("");
-  const importGeneration = useRef(0);
   const importedInvoice = useRef<{ accessKey: string; number: number } | null>(null);
   const invoice = useWatch({ control, name: "invoice" }),
     items = useWatch({ control, name: "items" }) as z.input<typeof receiptFormSchema>["items"],
@@ -267,58 +272,29 @@ function ReceiptFields({
   // Decisão 16 (integração, Claude): bonificação ou doação também exige a justificativa.
   const bonus = items.some((i) => i.isBonus);
   const mismatch = C.nfeKeyMismatch(invoice.accessKey ?? "", { ...invoice, issuerCnpj });
-  const xmlError = getFieldState("xml", formState).error;
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <label className="grid gap-2 text-sm font-medium">
-          Importar XML da NF-e (opcional)
-          <input
-            type="file"
-            accept=".xml"
-            aria-invalid={!!xmlError}
-            aria-describedby={xmlError ? "xml-error" : undefined}
-            onChange={async (event) => {
-              const file = event.target.files?.[0];
-              event.target.value = "";
-              if (!file) return;
-              const generation = ++importGeneration.current;
-              clearErrors("xml");
-              setImported("");
-              try {
-                const draft = await readNfeFile(file);
-                if (generation !== importGeneration.current) return;
-                const values = draftFields(draft, products);
-                importedInvoice.current = { accessKey: values.invoice.accessKey, number: values.invoice.number };
-                setValue("installments", values.installments);
-                if (
-                  C.normalizeCnpj(getValues("invoice.issuerCnpj") ?? "") !== C.normalizeCnpj(values.invoice.issuerCnpj)
-                )
-                  setValue("supplierId", "");
-                setValue("invoice", values.invoice);
-                setValue("items", values.items);
-                const nextWarnings = [...draft.warnings];
-                if (draft.items.some((i) => /^UN$/i.test(i.commercialUnitText)))
-                  nextWarnings.push("A nota usa 'UN': escolha se é frasco, embalagem ou dose");
-                if (values.items.some((i) => !i.commercialUnit))
-                  nextWarnings.push(
-                    "Unidade comercial não reconhecida: selecione a unidade e confira as doses dos lotes.",
-                  );
-                setWarnings(nextWarnings);
-                setImported("Dados importados. Confira apresentações, unidades comerciais e doses dos lotes.");
-              } catch (error) {
-                setError("xml", {
-                  message: error instanceof NfeXmlError ? error.message : "Não foi possível ler o arquivo",
-                });
-              }
-            }}
-          />
-        </label>
-        {xmlError && (
-          <p id="xml-error" role="alert" className="text-sm text-danger">
-            {xmlError.message}
-          </p>
-        )}
+        <ReceiptDocument
+          stock={stock}
+          onStart={() => setImported("")}
+          onRead={(draft, suggestions, messages, success) => {
+            const values = draftFields(draft, products, suggestions);
+            importedInvoice.current = { accessKey: values.invoice.accessKey, number: values.invoice.number };
+            setValue("installments", values.installments);
+            if (C.normalizeCnpj(getValues("invoice.issuerCnpj") ?? "") !== C.normalizeCnpj(values.invoice.issuerCnpj))
+              setValue("supplierId", "");
+            setValue("invoice", values.invoice);
+            setValue("items", values.items);
+            const nextWarnings = [...messages];
+            if (draft.items.some((i) => /^UN$/i.test(i.commercialUnitText)))
+              nextWarnings.push("A nota usa 'UN': escolha se é frasco, embalagem ou dose");
+            if (values.items.some((i) => !i.commercialUnit))
+              nextWarnings.push("Unidade comercial não reconhecida: selecione a unidade e confira as doses dos lotes.");
+            setWarnings(nextWarnings);
+            setImported(success);
+          }}
+        />
         <Result>{imported}</Result>
         {warnings.map((w, i) => (
           <Notice key={i}>{w}</Notice>

@@ -22,6 +22,10 @@ import { LotActions } from "@/features/stock/lot-actions";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, unitId, xml, key } from "./fixtures";
 const routing = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
+vi.mock("@/features/stock/data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/stock/data")>()),
+  createStockData: (...args: Parameters<typeof createStockMock>) => createStockMock(...args),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => routing }));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 beforeAll(installBrowserMocks);
