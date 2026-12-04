@@ -155,16 +155,22 @@ it("NetworkBrand mostra o logotipo da mesma origem com o nome e recusa endereço
   expect(screen.queryByAltText("")).not.toBeInTheDocument();
   expect(screen.getByText("Rede Exemplo")).toBeVisible();
 });
-it("BrandLogo usa nome acessível, imagem local e fallback sem logotipo", () => {
+it("BrandLogo usa o logotipo da rede; sem logotipo (ou com endereço externo), a marca da Saúde Livre", () => {
   const s = { ...session(), brand: { name: "Rede Exemplo", logoUrl: "/api/v1/brand/logo" } };
   const { rerender } = render(<BrandLogo session={s} />);
   expect(screen.getByRole("link", { name: "Rede Exemplo — início" })).toBeVisible();
   expect(screen.getByAltText("")).toHaveAttribute("src", s.brand.logoUrl);
+  const saudeLivre = (file: string) => {
+    expect(screen.getByRole("link", { name: "Saúde Livre CRM — início" })).toBeVisible();
+    expect(decodeURIComponent(screen.getByAltText("").getAttribute("src")!)).toContain(file);
+    expect(screen.queryByText("Rede Exemplo")).not.toBeInTheDocument();
+  };
   rerender(<BrandLogo session={{ ...s, brand: { ...s.brand, logoUrl: null } }} compact />);
-  expect(screen.getByText("Rede Exemplo")).toBeVisible();
-  expect(screen.queryByAltText("")).not.toBeInTheDocument();
+  saudeLivre("/brand/saude-livre-simbolo-branco.png");
+  rerender(<BrandLogo session={{ ...s, brand: { ...s.brand, logoUrl: null } }} />);
+  saudeLivre("/brand/saude-livre-marca-branca.png");
   rerender(<BrandLogo session={{ ...s, brand: { ...s.brand, logoUrl: "https://externo.test/logo.png" } }} />);
-  expect(screen.queryByAltText("")).not.toBeInTheDocument();
+  saudeLivre("/brand/saude-livre-marca-branca.png");
 });
 it("marca: valida nome e arquivo, troca, remove a versão exibida e lista domínios", async () => {
   mount(<BrandPage />);

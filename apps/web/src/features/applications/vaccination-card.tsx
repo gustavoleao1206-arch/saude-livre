@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { NetworkBrand } from "@/components/shell/network-brand";
+import { brandImageSource, NetworkBrand } from "@/components/shell/network-brand";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session/session-provider";
@@ -38,7 +38,7 @@ function CardCover({ patient: p }: { patient: C.Patient }) {
   return (
     <section className="vaccine-card-cover vaccine-card-sheet" aria-label="Capa do cartão">
       <header className="vaccine-card-brand">
-        {brand ? (
+        {brand && brandImageSource(brand.logoUrl) ? (
           <NetworkBrand brand={brand} />
         ) : (
           <Image
