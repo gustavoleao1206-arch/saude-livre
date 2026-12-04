@@ -6,6 +6,7 @@ import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { createFinanceMock } from "@/mocks/commerce/finance";
 import * as financeData from "@/features/finance/data";
+import * as suppliersData from "@/features/suppliers/data";
 import { createSuppliersMock } from "@/mocks/supplies/suppliers";
 import { TitlesPage, TitleDetailPage } from "@/features/finance/titles";
 import { RecurringDetailPage } from "@/features/finance/recurring";
@@ -113,10 +114,8 @@ it("anuncia leitura, preenche sem salvar, marca campos e mostra avisos e cadastr
   expect(dialog.getAllByText("lido do documento")).toHaveLength(5);
   expect(dialog.getByText(C.DOCUMENT_READING_WARNING_LABELS.several_installments)).toBeVisible();
   expect(dialog.getByText(/Lido com inteligência artificial:/)).toBeVisible();
-  expect(dialog.getByRole("link", { name: "Cadastrar este fornecedor" })).toHaveAttribute(
-    "href",
-    "/fornecedores?novo=1&cnpj=12345678000195",
-  );
+  expect(dialog.getByRole("button", { name: "Cadastrar este fornecedor" })).toBeVisible();
+  expectNoCnpjHref();
   expect(dialog.getByRole("button", { name: "Lançar títulos" })).toBeEnabled();
 });
 it("liga o CNPJ ao fornecedor ativo da lista e ignora categoria inexistente", async () => {
@@ -133,7 +132,7 @@ it("liga o CNPJ ao fornecedor ativo da lista e ignora categoria inexistente", as
   const d = within(await screen.findByRole("dialog"));
   expect(d.getByLabelText(/Fornecedor/)).toHaveValue(supplier.id);
   expect(d.getByLabelText("Categoria")).toHaveValue("");
-  expect(d.queryByRole("link", { name: "Cadastrar este fornecedor" })).not.toBeInTheDocument();
+  expect(d.queryByRole("button", { name: "Cadastrar este fornecedor" })).not.toBeInTheDocument();
 });
 it.each(["document.file_invalid", "validation_failed"] as const)(
   "erro %s oferece preenchimento manual",
@@ -325,5 +324,114 @@ it("lançar como avulsa não atualiza o título encontrado e respeita suppliers.
   await userEvent.click(d.getByRole("button", { name: "Lançar como conta avulsa" }));
   expect(d.getByRole("button", { name: "Lançar títulos" })).toBeVisible();
   expect(d.getByLabelText(/Descrição/)).toHaveValue("Conta sintética");
-  expect(d.queryByRole("link", { name: "Cadastrar este fornecedor" })).not.toBeInTheDocument();
+  expect(d.queryByRole("button", { name: "Cadastrar este fornecedor" })).not.toBeInTheDocument();
+});
+
+function expectNoCnpjHref() {
+  for (const element of document.querySelectorAll("[href]")) {
+    const href = decodeURIComponent(element.getAttribute("href")!);
+    expect(href).not.toContain("12345678000195");
+    expect(href).not.toContain(C.formatCnpj("12345678000195"));
+  }
+}
+function editTitleFields(d: ReturnType<typeof within>) {
+  fireEvent.change(d.getByLabelText(/Descrição/), { target: { value: "Descrição conferida pela pessoa" } });
+  fireEvent.change(d.getByLabelText(/Valor/), { target: { value: "200,00" } });
+  fireEvent.change(d.getByLabelText(/Vencimento/), { target: { value: "2027-01-10" } });
+  fireEvent.change(d.getByLabelText("Categoria"), { target: { value: cid(407) } });
+  fireEvent.change(d.getByLabelText("Código de pagamento"), { target: { value: code() } });
+  fireEvent.change(d.getByLabelText(/Documento/), { target: { value: "DOC-EDITADO" } });
+}
+function expectTitleFields(d: ReturnType<typeof within>) {
+  expect(d.getByLabelText(/Descrição/)).toHaveValue("Descrição conferida pela pessoa");
+  expect(d.getByLabelText(/Valor/)).toHaveValue("200,00");
+  expect(d.getByLabelText(/Vencimento/)).toHaveValue("2027-01-10");
+  expect(d.getByLabelText("Categoria")).toHaveValue(cid(407));
+  expect(d.getByLabelText("Código de pagamento")).toHaveValue(C.formatDigitableLine(code()));
+  expect(d.getByLabelText(/Documento/)).toHaveValue("DOC-EDITADO");
+}
+it("cadastra no mesmo diálogo, preserva o título e recarrega fornecedores para a próxima leitura", async () => {
+  const api = createFinanceMock(admin());
+  const createTitle = vi.spyOn(api, "createTitle");
+  vi.spyOn(financeData, "createFinanceData").mockReturnValue(api);
+  const suppliers = createSuppliersMock(admin());
+  const createSupplier = vi.spyOn(suppliers, "create");
+  const listSuppliers = vi.spyOn(suppliers, "list");
+  vi.spyOn(suppliersData, "createSuppliersData").mockReturnValue(suppliers);
+  fake.read.mockResolvedValue(draft());
+  mount();
+  await upload();
+  const dialog = await screen.findByRole("dialog", { name: "Conferir lançamento" });
+  const d = within(dialog);
+  const originalUrl = window.location.href;
+  expect(d.getByText(C.DOCUMENT_READING_WARNING_LABELS.supplier_not_registered)).toBeVisible();
+  editTitleFields(d);
+  expectNoCnpjHref();
+  await userEvent.click(d.getByRole("button", { name: "Cadastrar este fornecedor" }));
+  expect(screen.getAllByRole("dialog")).toEqual([dialog]);
+  expect(d.queryByLabelText(/Descrição/)).not.toBeInTheDocument();
+  expect(d.getByLabelText("CNPJ")).toHaveValue(C.formatCnpj("12345678000195"));
+  await waitFor(() => expect(d.getByLabelText("Razão social")).toHaveValue("EMPRESA SIMULADA 0001 LTDA"));
+  expect(d.getByLabelText("Nome fantasia")).toHaveValue("SIMULADA 0001");
+  expectNoCnpjHref();
+  await userEvent.click(d.getByRole("button", { name: "Salvar" }));
+  expect(await d.findByText("Fornecedor cadastrado.")).toHaveAttribute("role", "status");
+  const supplier = (await createSupplier.mock.results[0]!.value) as C.Supplier;
+  expectTitleFields(d);
+  expect(d.getByLabelText("Tipo de contraparte")).toHaveValue("supplier");
+  expect(d.getByLabelText(/Fornecedor/)).toHaveValue(supplier.id);
+  expect(d.getByRole("option", { name: supplier.corporateName })).toHaveValue(supplier.id);
+  expect(d.queryByText(C.DOCUMENT_READING_WARNING_LABELS.supplier_not_registered)).not.toBeInTheDocument();
+  expect(d.queryByText(/Fornecedor sintético novo/)).not.toBeInTheDocument();
+  expect(d.queryByRole("button", { name: "Cadastrar este fornecedor" })).not.toBeInTheDocument();
+  expectNoCnpjHref();
+  expect(window.location.href).toBe(originalUrl);
+  expect(fake.read).toHaveBeenCalledTimes(1);
+  expect(createTitle).not.toHaveBeenCalled();
+  const callsBeforeSave = listSuppliers.mock.calls.length;
+  await userEvent.click(d.getByLabelText("Conferi os dados e confirmo esta operação"));
+  await userEvent.click(d.getByRole("button", { name: "Lançar títulos" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(createTitle).toHaveBeenCalledExactlyOnceWith(
+    expect.objectContaining({
+      description: "Descrição conferida pela pessoa",
+      amount: "200.00",
+      dueOn: "2027-01-10",
+      categoryId: cid(407),
+      paymentCode: code(),
+      counterparty: { kind: "supplier", supplierId: supplier.id },
+    }),
+  );
+  await waitFor(() => expect(listSuppliers.mock.calls.length).toBeGreaterThan(callsBeforeSave));
+  await upload();
+  const next = within(await screen.findByRole("dialog"));
+  expect(next.getByLabelText(/Fornecedor/)).toHaveValue(supplier.id);
+  expect(next.queryByRole("button", { name: "Cadastrar este fornecedor" })).not.toBeInTheDocument();
+  expect(next.queryByText(C.DOCUMENT_READING_WARNING_LABELS.supplier_not_registered)).not.toBeInTheDocument();
+});
+it("voltar ao lançamento preserva os campos e permite continuar sem repetir a leitura", async () => {
+  fake.read.mockResolvedValue(draft());
+  mount();
+  await upload();
+  const dialog = await screen.findByRole("dialog", { name: "Conferir lançamento" });
+  const d = within(dialog);
+  editTitleFields(d);
+  await userEvent.click(d.getByRole("button", { name: "Cadastrar este fornecedor" }));
+  await d.findByText(C.CNPJ_LOOKUP_SOURCE_LABELS.simulated);
+  await userEvent.click(d.getByRole("button", { name: "Voltar ao lançamento" }));
+  expect(screen.getByRole("dialog")).toBe(dialog);
+  expectTitleFields(d);
+  expect(d.getByLabelText(/Descrição/)).toHaveFocus();
+  expect(d.getByLabelText("Tipo de contraparte")).toHaveValue("other");
+  expect(d.getByText(C.DOCUMENT_READING_WARNING_LABELS.supplier_not_registered)).toBeVisible();
+  expect(d.getByRole("button", { name: "Cadastrar este fornecedor" })).toBeVisible();
+  expect(fake.read).toHaveBeenCalledTimes(1);
+  expectNoCnpjHref();
+});
+it.each([null, "123"])("não oferece cadastro para CNPJ inválido ou ausente: %s", async (cnpj) => {
+  fake.read.mockResolvedValue(draft({ supplier: { supplierId: null, name: "Sem CNPJ válido", cnpj } }));
+  mount();
+  await upload();
+  const d = within(await screen.findByRole("dialog"));
+  expect(d.queryByRole("button", { name: "Cadastrar este fornecedor" })).not.toBeInTheDocument();
 });

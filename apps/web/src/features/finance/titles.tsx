@@ -4,7 +4,7 @@ import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { Filter, ResponsiveFinanceTable } from "@/features/finance/shared";
 import Link from "next/link";
 import { useCallback, useState, useMemo, useId, useRef, useEffect, type ComponentProps } from "react";
-import { useFormContext, useWatch, useController } from "react-hook-form";
+import { useFormContext, useWatch, useController, type FieldValues } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Input } from "@/components/ui/input";
@@ -12,6 +12,7 @@ import { DocumentReader, DocumentWarnings } from "./document-reader";
 import { matchSupplier } from "./document-reading-data";
 import { Button } from "@/components/ui/button";
 import { createSuppliersData } from "@/features/suppliers/data";
+import { SupplierForm } from "@/features/suppliers/suppliers";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import {
@@ -125,7 +126,14 @@ function Titles({
             <>
               <Button onClick={() => setAction("new")}>Lançamento manual</Button>
               {direction === "payable" && (
-                <DocumentTitleFlow key={session.activeUnitId} options={options.data} onDone={list.reload} />
+                <DocumentTitleFlow
+                  key={session.activeUnitId}
+                  options={options.data}
+                  onDone={() => {
+                    list.reload();
+                    options.reload();
+                  }}
+                />
               )}
               <Button variant="outline" onClick={() => setAction("received")}>
                 {direction === "receivable" ? "Receita recebida" : "Despesa já paga"}
@@ -932,9 +940,9 @@ const editSchema = z
   .transform(contractInput(C.FinanceTitleUpdateRequestSchema));
 export function TitleForm({
   direction,
-  options,
+  options: initialOptions,
   title,
-  draft,
+  draft: initialDraft,
   defaultUnitId,
   onDone,
   onConflict = () => {},
@@ -948,122 +956,188 @@ export function TitleForm({
   onConflict?: () => void;
 }) {
   const { finance, session, unitId, timezone, canAt } = useCommerce();
+  const [registeringSupplier, setRegisteringSupplier] = useState(false);
+  const [values, setValues] = useState<FieldValues>();
+  const [savedSupplier, setSavedSupplier] = useState<C.Supplier>();
+  const step = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (values) {
+      step.current
+        ?.querySelector<HTMLInputElement>(registeringSupplier ? 'input[name="cnpj"]' : 'input[name="description"]')
+        ?.focus();
+    }
+  }, [registeringSupplier, values]);
+  const draft =
+    savedSupplier && initialDraft?.supplier
+      ? {
+          ...initialDraft,
+          supplier: { ...initialDraft.supplier, supplierId: savedSupplier.id },
+          reading: {
+            ...initialDraft.reading,
+            warnings: initialDraft.reading.warnings.filter((warning) => warning !== "supplier_not_registered"),
+          },
+        }
+      : initialDraft;
+  const options = savedSupplier
+    ? {
+        ...initialOptions,
+        suppliers: [...initialOptions.suppliers.filter((s) => s.id !== savedSupplier.id), savedSupplier],
+      }
+    : initialOptions;
   const filled = (field: C.FinanceDraftField) => !!draft?.filled.includes(field);
   const category = options.categories.find(
     (c) => c.id === draft?.categoryId && c.status === "active" && c.direction === "expense",
   );
-  return (
-    <CommerceForm
-      schema={title ? editSchema : manualSchema}
-      defaults={
-        title
-          ? {
-              ...title,
-              categoryId: title.category?.id ?? "",
-              documentNumber: title.documentNumber ?? "",
-              dueOn: draft?.dueOn ?? title.dueOn ?? "",
-              paymentCode: C.formatDigitableLine(draft?.paymentCode ?? title.paymentCode ?? ""),
-              amount: moneyInput(title.status === "to_review" ? (draft?.amount ?? title.amount) : title.amount),
-              expectedAccountId: title.expectedAccount?.id ?? "",
-            }
-          : {
-              direction,
-              unitId: defaultUnitId ?? unitId,
-              counterparty: draft?.supplier?.supplierId
-                ? { kind: "supplier", supplierId: draft.supplier.supplierId }
-                : { kind: "other", name: draft?.supplier?.name ?? "" },
-              categoryId: category?.id ?? "",
-              description: draft?.description ?? "",
-              documentNumber: draft?.documentNumber ?? "",
-              paymentCode: C.formatDigitableLine(draft?.paymentCode ?? ""),
-              dueOn: draft ? (draft.dueOn ?? "") : unitToday(timezone),
-              amount: draft?.amount ? moneyInput(draft.amount) : "0,00",
-              installments: 1,
-              expectedAccountId: "",
-            }
-      }
-      label={title ? "Salvar título" : "Lançar títulos"}
-      onSave={async (v) => {
-        if (title) {
-          const { amount, paymentCode, ...editable } = C.FinanceTitleUpdateRequestSchema.parse(v);
-          await withConflict(
-            finance.updateTitle(title.id, {
-              ...editable,
-              ...(title.status === "to_review" ? { amount } : {}),
-              ...(direction === "payable" ? { paymentCode } : {}),
-            }),
-            onConflict,
-          );
-        } else await finance.createTitle(C.FinanceTitleCreateRequestSchema.parse(v));
-        onDone();
-      }}
-    >
-      {draft && <DocumentWarnings draft={draft} />}
-      {draft?.supplier && !title && !draft.supplier.supplierId && (
-        <div className="space-y-2 break-words text-sm">
-          <p>
-            {draft.supplier.name}
-            {draft.supplier.cnpj && ` · ${C.formatCnpj(draft.supplier.cnpj)}`}
-          </p>
-          {draft.supplier.cnpj &&
-            C.CnpjSchema.safeParse(draft.supplier.cnpj).success &&
-            session.networkPermissions.includes("suppliers.manage") && (
-              <Link
-                className="inline-flex min-h-6 items-center text-link underline"
-                href={`/fornecedores?novo=1&cnpj=${C.CnpjSchema.parse(draft.supplier.cnpj)}`}
-              >
-                Cadastrar este fornecedor
-              </Link>
-            )}
-        </div>
-      )}
-      {!title && (
-        <>
-          <p>{C.FINANCE_TITLE_DIRECTION_LABELS[direction]}</p>
-          <Field
-            name="unitId"
-            label="Unidade do título"
-            options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.write")))}
-          />
-          <CounterpartyFields options={options} documentRead={filled("supplier")} />
-        </>
-      )}
-      <ReadField name="description" label="Descrição" read={filled("description") && !title} />
-      <ReadField name="documentNumber" label="Documento" read={filled("documentNumber") && !title} />
-      <ReadField
-        read={filled("categoryId") && !!category && !title}
-        name="categoryId"
-        label="Categoria"
-        options={optionsFor(
-          options.categories.filter(
-            (c) => c.status === "active" && c.direction === (direction === "receivable" ? "income" : "expense"),
-          ),
-        )}
-      />
-      <ReadField name="dueOn" label="Vencimento" type="date" read={filled("dueOn")} />
-      <ReadField
-        read={filled("amount") && (!title || title.status === "to_review")}
-        name="amount"
-        label="Valor"
-        type="money"
-        readOnly={!!title && title.status !== "to_review"}
-        help={title && title.status !== "to_review" ? "O valor só muda enquanto o título está a conferir." : undefined}
-      />
-      {direction === "payable" && (
-        <PaymentCodeField
-          editing={!!title}
-          read={filled("paymentCode")}
-          amountEditable={!title || title.status === "to_review"}
+  if (registeringSupplier) {
+    return (
+      <div ref={step} className="space-y-5">
+        <h3 className="font-semibold">Cadastrar fornecedor</h3>
+        <SupplierForm
+          initialCnpj={draft?.supplier?.cnpj ?? ""}
+          onSaved={(saved) => {
+            if (!saved) return;
+            setSavedSupplier(saved);
+            setValues((current) => ({ ...current, counterparty: { kind: "supplier", supplierId: saved.id } }));
+            setRegisteringSupplier(false);
+          }}
+          onReload={() => setRegisteringSupplier(false)}
         />
-      )}
-      <ExpectedAccount options={options} />
-      {!title && (
-        <>
-          <Field name="installments" label="Parcelas (1 a 60)" type="number" />
-          <InstallmentsPreview />
-        </>
-      )}
-    </CommerceForm>
+        <Button type="button" variant="outline" onClick={() => setRegisteringSupplier(false)}>
+          Voltar ao lançamento
+        </Button>
+      </div>
+    );
+  }
+  return (
+    <div ref={step}>
+      <CommerceForm
+        schema={title ? editSchema : manualSchema}
+        defaults={
+          values ??
+          (title
+            ? {
+                ...title,
+                categoryId: title.category?.id ?? "",
+                documentNumber: title.documentNumber ?? "",
+                dueOn: draft?.dueOn ?? title.dueOn ?? "",
+                paymentCode: C.formatDigitableLine(draft?.paymentCode ?? title.paymentCode ?? ""),
+                amount: moneyInput(title.status === "to_review" ? (draft?.amount ?? title.amount) : title.amount),
+                expectedAccountId: title.expectedAccount?.id ?? "",
+              }
+            : {
+                direction,
+                unitId: defaultUnitId ?? unitId,
+                counterparty: draft?.supplier?.supplierId
+                  ? { kind: "supplier", supplierId: draft.supplier.supplierId }
+                  : { kind: "other", name: draft?.supplier?.name ?? "" },
+                categoryId: category?.id ?? "",
+                description: draft?.description ?? "",
+                documentNumber: draft?.documentNumber ?? "",
+                paymentCode: C.formatDigitableLine(draft?.paymentCode ?? ""),
+                dueOn: draft ? (draft.dueOn ?? "") : unitToday(timezone),
+                amount: draft?.amount ? moneyInput(draft.amount) : "0,00",
+                installments: 1,
+                expectedAccountId: "",
+              })
+        }
+        label={title ? "Salvar título" : "Lançar títulos"}
+        onSave={async (v) => {
+          if (title) {
+            const { amount, paymentCode, ...editable } = C.FinanceTitleUpdateRequestSchema.parse(v);
+            await withConflict(
+              finance.updateTitle(title.id, {
+                ...editable,
+                ...(title.status === "to_review" ? { amount } : {}),
+                ...(direction === "payable" ? { paymentCode } : {}),
+              }),
+              onConflict,
+            );
+          } else await finance.createTitle(C.FinanceTitleCreateRequestSchema.parse(v));
+          onDone();
+        }}
+      >
+        {savedSupplier && (
+          <p role="status" className="text-sm text-success">
+            Fornecedor cadastrado.
+          </p>
+        )}
+        {draft && <DocumentWarnings draft={draft} />}
+        {draft?.supplier && !title && !draft.supplier.supplierId && (
+          <div className="space-y-2 break-words text-sm">
+            <p>
+              {draft.supplier.name}
+              {draft.supplier.cnpj && ` · ${C.formatCnpj(draft.supplier.cnpj)}`}
+            </p>
+            {draft.supplier.cnpj &&
+              C.CnpjSchema.safeParse(draft.supplier.cnpj).success &&
+              session.networkPermissions.includes("suppliers.manage") && (
+                <RegisterDocumentSupplier
+                  onRegister={(current) => {
+                    setValues(current);
+                    setRegisteringSupplier(true);
+                  }}
+                />
+              )}
+          </div>
+        )}
+        {!title && (
+          <>
+            <p>{C.FINANCE_TITLE_DIRECTION_LABELS[direction]}</p>
+            <Field
+              name="unitId"
+              label="Unidade do título"
+              options={optionsFor(session.units.filter((u) => canAt(u.id, "finance.write")))}
+            />
+            <CounterpartyFields options={options} documentRead={filled("supplier")} />
+          </>
+        )}
+        <ReadField name="description" label="Descrição" read={filled("description") && !title} />
+        <ReadField name="documentNumber" label="Documento" read={filled("documentNumber") && !title} />
+        <ReadField
+          read={filled("categoryId") && !!category && !title}
+          name="categoryId"
+          label="Categoria"
+          options={optionsFor(
+            options.categories.filter(
+              (c) => c.status === "active" && c.direction === (direction === "receivable" ? "income" : "expense"),
+            ),
+          )}
+        />
+        <ReadField name="dueOn" label="Vencimento" type="date" read={filled("dueOn")} />
+        <ReadField
+          read={filled("amount") && (!title || title.status === "to_review")}
+          name="amount"
+          label="Valor"
+          type="money"
+          readOnly={!!title && title.status !== "to_review"}
+          help={
+            title && title.status !== "to_review" ? "O valor só muda enquanto o título está a conferir." : undefined
+          }
+        />
+        {direction === "payable" && (
+          <PaymentCodeField
+            editing={!!title}
+            read={filled("paymentCode")}
+            amountEditable={!title || title.status === "to_review"}
+          />
+        )}
+        <ExpectedAccount options={options} />
+        {!title && (
+          <>
+            <Field name="installments" label="Parcelas (1 a 60)" type="number" />
+            <InstallmentsPreview />
+          </>
+        )}
+      </CommerceForm>
+    </div>
+  );
+}
+function RegisterDocumentSupplier({ onRegister }: { onRegister: (values: FieldValues) => void }) {
+  const { getValues } = useFormContext();
+  return (
+    <Button type="button" variant="outline" onClick={() => onRegister(getValues())}>
+      Cadastrar este fornecedor
+    </Button>
   );
 }
 export function CounterpartyFields({

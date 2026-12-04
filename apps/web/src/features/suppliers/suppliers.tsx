@@ -1,8 +1,7 @@
 "use client";
 import { RecordControls } from "@/components/ds/record-controls";
-import { useCallback, useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useState, useEffect, useRef } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useFormContext, useWatch } from "react-hook-form";
 import { ProblemError } from "@/lib/api/problem";
 import { DeferredRecordControls } from "@/components/ds/record-controls";
@@ -29,37 +28,14 @@ export function SuppliersPage() {
     </SupplyPage>
   );
 }
-const subscribeSearch = (listener: () => void) => {
-  window.addEventListener("popstate", listener);
-  return () => window.removeEventListener("popstate", listener);
-};
 function SuppliersList() {
-  const router = useRouter();
-  const search = useSyncExternalStore(
-    subscribeSearch,
-    () => window.location.search,
-    () => "",
-  );
-  const params = new URLSearchParams(search);
   const { suppliers } = useSupplies();
   const session = useSession();
   const manage = session.networkPermissions.includes("suppliers.manage");
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("active");
   const [create, setCreate] = useState(false);
-  const [dismissedSearch, setDismissedSearch] = useState<string>();
-  const linkedCreate = manage && params.get("novo") === "1" && dismissedSearch !== search;
-  const rawCnpj = params.get("cnpj") ?? "";
-  const initialCnpj = rawCnpj.length === 14 && C.CnpjSchema.safeParse(rawCnpj).success ? rawCnpj : "";
-  const closeCreate = () => {
-    setCreate(false);
-    setDismissedSearch(search);
-    if (params.has("novo") || params.has("cnpj")) {
-      params.delete("novo");
-      params.delete("cnpj");
-      router.replace(`/fornecedores${params.size ? `?${params}` : ""}`, { scroll: false });
-    }
-  };
+  const closeCreate = () => setCreate(false);
   const [editing, setEditing] = useState<C.Supplier>();
   const [message, setMessage] = useState("");
   const list = useCursor(
@@ -150,10 +126,9 @@ function SuppliersList() {
           />
         </Modal>
       )}
-      {manage && (create || linkedCreate) && (
+      {manage && create && (
         <Modal title="Novo fornecedor" onClose={closeCreate}>
           <SupplierForm
-            initialCnpj={linkedCreate ? initialCnpj : ""}
             onSaved={() => {
               closeCreate();
               setMessage("Fornecedor cadastrado com sucesso.");
@@ -300,7 +275,7 @@ export function SupplierForm({
 }: {
   supplier?: C.Supplier;
   initialCnpj?: string;
-  onSaved: () => void;
+  onSaved: (saved?: C.Supplier) => void;
   onReload: () => void;
 }) {
   const { suppliers } = useSupplies();
@@ -333,8 +308,8 @@ export function SupplierForm({
           const { cnpj: _cnpj, ...fields } = data;
           void _cnpj;
           await suppliers.update(supplier.id, { ...fields, version: supplier.version });
-        } else await suppliers.create(data);
-        onSaved();
+          onSaved();
+        } else onSaved(await suppliers.create(data));
       }}
     >
       <div className="grid gap-4 sm:grid-cols-2">

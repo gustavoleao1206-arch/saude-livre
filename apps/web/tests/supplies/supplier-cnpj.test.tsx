@@ -17,7 +17,6 @@ beforeEach(() => {
   vi.restoreAllMocks();
   resetSuppliesStore();
   suppliesMockControls.latencyMs = 0;
-  router.replace.mockClear();
   window.history.replaceState(null, "", "/fornecedores");
 });
 const session = () => getMockSession();
@@ -116,31 +115,40 @@ it("resposta atrasada não altera outro CNPJ nem nome digitado durante a consult
   expect(screen.getByLabelText("Razão social")).toHaveValue("Nome durante a consulta");
   expect(screen.getByLabelText("Nome fantasia")).toHaveValue("");
 });
-it.each(["12345678000195", "invalido"])("URL abre criação e valida CNPJ %s; fechar limpa parâmetros", async (cnpj) => {
-  window.history.replaceState(null, "", `/fornecedores?novo=1&cnpj=${cnpj}&situacao=ativa`);
+it.each(["12345678000195", "invalido"])("parâmetros antigos não abrem cadastro nem preenchem CNPJ %s", async (cnpj) => {
+  window.history.replaceState(null, "", `/fornecedores?novo=1&cnpj=${cnpj}`);
   mount(true);
-  await screen.findByRole("dialog", { name: "Novo fornecedor" });
-  if (cnpj === "invalido") expect(screen.getByLabelText("CNPJ")).toHaveValue("");
-  else {
-    expect(screen.getByLabelText("CNPJ")).toHaveValue(C.formatCnpj(cnpj));
-    await screen.findAllByText("preenchido pela Receita");
-  }
-  await userEvent.keyboard("{Escape}");
-  expect(router.replace).toHaveBeenCalledWith("/fornecedores?situacao=ativa", { scroll: false });
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Novo fornecedor" }));
+  expect(await screen.findByRole("dialog", { name: "Novo fornecedor" })).toBeVisible();
+  expect(screen.getByLabelText("CNPJ")).toHaveValue("");
 });
-it("URL não abre criação e busca não aparece sem gestão de fornecedores", async () => {
-  window.history.replaceState(null, "", "/fornecedores?novo=1&cnpj=12345678000195");
+it("não oferece cadastro sem gestão de fornecedores", () => {
   const s = session();
   s.networkPermissions = s.networkPermissions.filter((p) => p !== "suppliers.manage");
   mount(true, s);
-  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.queryByRole("button", { name: "Buscar pelo CNPJ" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Novo fornecedor" })).not.toBeInTheDocument();
 });
-it("salvar o fornecedor pré-preenchido limpa os parâmetros", async () => {
-  window.history.replaceState(null, "", "/fornecedores?novo=1&cnpj=12345678000195");
-  mount(true);
-  await screen.findByRole("dialog");
+it("initialCnpj consulta a Receita e devolve o fornecedor criado", async () => {
+  const onSaved = vi.fn();
+  render(
+    <SessionProvider session={session()}>
+      <SupplierForm initialCnpj="12345678000195" onSaved={onSaved} onReload={vi.fn()} />
+    </SessionProvider>,
+  );
+  expect(screen.getByLabelText("CNPJ")).toHaveValue(C.formatCnpj("12345678000195"));
   await waitFor(() => expect(screen.getByLabelText("Razão social")).toHaveValue("EMPRESA SIMULADA 0001 LTDA"));
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
-  await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/fornecedores", { scroll: false }));
+  await waitFor(() =>
+    expect(onSaved).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: expect.any(String),
+        cnpj: "12345678000195",
+        corporateName: "EMPRESA SIMULADA 0001 LTDA",
+        tradeName: "SIMULADA 0001",
+      }),
+    ),
+  );
+  const saved = onSaved.mock.calls[0]![0] as C.Supplier;
+  expect(await createSuppliersMock(session()).get(saved.id)).toEqual(saved);
 });

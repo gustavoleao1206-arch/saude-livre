@@ -41,3 +41,30 @@
 ## Solicitações ao Claude
 
 - Executar o E2E e a revisão visual prevista na tarefa; acompanhar a instabilidade de ponteiro do teste de estoque se reaparecer.
+
+## Rodada 2
+
+### Correções
+
+- **Cadastrar este fornecedor** agora é um botão, disponível para fornecedor lido sem cadastro, CNPJ válido e `suppliers.manage` na rede. Abre `SupplierForm` no mesmo diálogo **Conferir lançamento**, com `initialCnpj` e consulta automática já existente.
+- Os valores do título ficam em memória ao alternar os formulários. Salvar ou **Voltar ao lançamento** preserva descrição, valor, vencimento, código, categoria e os demais campos digitados. O foco acompanha a troca de formulário.
+- `SupplierForm.onSaved(saved?: C.Supplier)` devolve o resultado de `suppliers.create`; os consumidores sem argumento continuam compatíveis.
+- Após o cadastro, a contraparte muda para fornecedor, o novo cadastro entra imediatamente nas opções locais e fica selecionado. O rascunho usado pelo formulário recebe `supplierId`, perde `supplier_not_registered` e deixa de mostrar o bloco de fornecedor desconhecido. A confirmação **Fornecedor cadastrado.** usa `role="status"`.
+- Ao salvar o título lido, contas a pagar recarrega a lista e suas opções. A próxima leitura reconhece o fornecedor criado.
+- Removida a abertura do cadastro por parâmetros de URL, incluindo `useSyncExternalStore`, `router.replace`, `dismissedSearch` e `linkedCreate`. `initialCnpj` continua disponível no formulário. Esta rodada substitui as decisões da entrega original sobre o link com CNPJ: o fluxo não escreve dados documentais em URL nem storage.
+
+### Testes e verificações
+
+- Testes dos dois arquivos afetados: **34 aprovados**. Cobrem leitura → edição dos campos → Receita simulada → cadastro → retorno ao mesmo diálogo → salvamento com `counterparty.kind = "supplier"` e nova leitura reconhecendo o fornecedor; cancelamento preservando campos e foco; ausência de CNPJ em `href`; restrição por permissão e CNPJ válido; parâmetros antigos ignorados; retorno do fornecedor persistido por `onSaved`.
+- `pnpm --filter @sl/web lint`: aprovado.
+- `pnpm --filter @sl/web typecheck`: aprovado.
+- `pnpm --filter @sl/web test`: aprovado — **168 arquivos, 3.010 testes**, 24,70 s.
+- `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"`: aprovado.
+- `git diff --check`: aprovado. Cinco arquivos alterados, todos permitidos por `.ai/scope/T-0063.json`.
+- Busca nos fontes não encontrou links que carreguem CNPJ; a rota estática `/financeiro/acerto-entre-cnpjs` contém apenas o nome da área.
+- `WEB_PORT=3200 pnpm --filter @sl/web test:e2e`: tentado, mas o sandbox impediu iniciar o servidor (`listen EPERM: operation not permitted 0.0.0.0:3200`). Nenhum teste E2E executou; os arquivos E2E não foram alterados.
+- Permanecem os avisos do ambiente de testes sobre `HTMLCanvasElement.getContext` e `vite-tsconfig-paths`; a suíte passou sem falhas.
+
+### Solicitações ao Claude
+
+- Executar o E2E em ambiente com permissão para abrir a porta local e realizar a revisão visual. Não houve alteração de fachadas, mocks, contratos, dependências ou arquivos fora do escopo; sem commits e sem acesso externo à rede.
