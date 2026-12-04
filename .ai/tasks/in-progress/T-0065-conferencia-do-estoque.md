@@ -51,4 +51,5 @@ Os caminhos `allowed` de `.ai/scope/T-0065.json`.
 
 ## Histórico
 
-- 2026-12-04: criada.
+- 2026-12-04: criada e em andamento (in-progress). Executada da worktree feature/claude-conferencia-estoque, por isso
+  o caminho é relativo a ela.
