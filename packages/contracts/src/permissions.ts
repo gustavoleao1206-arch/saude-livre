@@ -43,6 +43,14 @@ export const PERMISSION_CATALOG = [
     description: 'Mostrar CPF, CNS e documento estrangeiro completos',
   },
   {
+    // ADR-0036 (0.38.0): revê a decisão 7 do M02 para quem tiver esta permissão. Por padrão, só o Administrador.
+    code: 'patients.list',
+    module: 'patients',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Ver a lista completa de pacientes da rede',
+  },
+  {
     code: 'appointments.read',
     module: 'appointments',
     sensitive: false,

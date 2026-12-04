@@ -16,7 +16,7 @@ import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createPatientsMock } from "../../src/mocks/patients/data";
 import { patientMockControls } from "../../src/mocks/patients/store";
 
-type Handler = (api: PatientsData, ids: string[], body: never) => Promise<unknown>;
+type Handler = (api: PatientsData, ids: string[], body: never, query: Record<string, string>) => Promise<unknown>;
 
 const ID = "([0-9a-fA-F-]{36})";
 const route = (method: string, path: string, status: number, handler: Handler, idempotent = false) =>
@@ -25,6 +25,8 @@ const route = (method: string, path: string, status: number, handler: Handler, i
 const ROUTES = [
   route("POST", "patients/search", 200, (api, _ids, body) => api.search(body)),
   route("GET", "patients/recent", 200, (api) => api.recent()),
+  // ADR-0036: a lista completa (`patients.list`), com a query da URL.
+  route("GET", "patients", 200, (api, _ids, _body, query) => api.list(query as never)),
   route("POST", "patients/duplicate-check", 200, (api, _ids, body) => api.duplicateCheck(body)),
   // ADR-0012 (T-0025): a consulta de CPF simulada, com as regras do mock.
   route("POST", "patients/cpf-lookup", 200, (api, _ids, body) => api.cpfLookup(body)),
@@ -54,6 +56,8 @@ export interface PatientsRequest {
   unitHeader: string | null;
   idempotencyKey: string | null;
   csrfHeader: string | null;
+  /** Query da URL (só a lista completa usa). */
+  search?: URLSearchParams;
 }
 
 export function createFakePatientsApi() {
@@ -90,7 +94,7 @@ export function createFakePatientsApi() {
     if (!tenantId) tenants.set(token, (tenantId = randomUUID()));
     const api = createPatientsMock({ ...session, tenant: { ...session.tenant, id: tenantId } });
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
-    const result = await found.r.handler(api, ids, request.body as never);
+    const result = await found.r.handler(api, ids, request.body as never, Object.fromEntries(request.search ?? []));
     return { status: found.r.status, body: result };
   }
 
