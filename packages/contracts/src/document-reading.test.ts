@@ -66,7 +66,11 @@ describe('código de pagamento no lançamento manual', () => {
   });
 
   it('só na conta a pagar e de uma parcela', () => {
-    const receivable = FinanceTitleCreateRequestSchema.safeParse({ ...base, direction: 'receivable', paymentCode: LINE });
+    const receivable = FinanceTitleCreateRequestSchema.safeParse({
+      ...base,
+      direction: 'receivable',
+      paymentCode: LINE,
+    });
     expect(receivable.error?.issues[0]).toMatchObject({ path: ['paymentCode'] });
     const split = FinanceTitleCreateRequestSchema.safeParse({ ...base, installments: 2, paymentCode: LINE });
     expect(split.error?.issues[0]).toMatchObject({ path: ['paymentCode'] });

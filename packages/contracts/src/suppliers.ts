@@ -108,9 +108,7 @@ export const SUPPLIER_CNPJ_LOOKUPS_PER_HOUR = 60;
  * `POST /suppliers/cnpj-lookup` (`suppliers.manage`, rede): o operador digita só o CNPJ. O CNPJ vai no corpo (nunca na
  * URL). Já cadastrado na rede, volta o cadastro e a Receita não é consultada.
  */
-export const SupplierCnpjLookupRequestSchema = z
-  .object({ cnpj: CnpjSchema })
-  .meta({ id: 'SupplierCnpjLookupRequest' });
+export const SupplierCnpjLookupRequestSchema = z.object({ cnpj: CnpjSchema }).meta({ id: 'SupplierCnpjLookupRequest' });
 export type SupplierCnpjLookupRequest = z.input<typeof SupplierCnpjLookupRequestSchema>;
 
 /**

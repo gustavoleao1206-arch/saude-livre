@@ -120,7 +120,12 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
     expect(await aiReads()).toEqual([]);
     const [audit] = await audits();
     expect(audit).toMatchObject({ outcome: 'success', entityType: 'document', unitId: MCZ() });
-    expect(audit!.changes).toMatchObject({ screen: 'finance_title', source: 'local', kind: 'boleto', bytes: pdf.length });
+    expect(audit!.changes).toMatchObject({
+      screen: 'finance_title',
+      source: 'local',
+      kind: 'boleto',
+      bytes: pdf.length,
+    });
     const stored = JSON.stringify(audit);
     for (const secret of [LINE, SUPPLIER_CNPJ, ownCnpj, '159.90', 'Fictícia']) expect(stored).not.toContain(secret);
 
@@ -222,7 +227,12 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
     const draft = draftOf(
       await read(
         admin,
-        syntheticPng({ paymentCode: wrongLine, amount: 'cento e dez', dueOn: '2026-02-30', issuerCnpj: '11.111.111/1111-11' }),
+        syntheticPng({
+          paymentCode: wrongLine,
+          amount: 'cento e dez',
+          dueOn: '2026-02-30',
+          issuerCnpj: '11.111.111/1111-11',
+        }),
         'image/png',
       ),
     );
@@ -232,7 +242,8 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
 
   it('recusa e indisponibilidade da IA: o rascunho volta com o aviso; a recusa cobra, a falha não', async () => {
     const refused = draftOf(await read(admin, syntheticPng({ simulate: 'refusal' }), 'image/png'));
-    expect(refused.reading).toMatchObject({ source: 'local', warnings: expect.arrayContaining(['ai_refused']) });
+    expect(refused.reading.source).toBe('local');
+    expect(refused.reading.warnings).toContain('ai_refused');
     const down = draftOf(await read(admin, syntheticPng({ simulate: 'unavailable' }), 'image/png'));
     expect(down.reading.warnings).toContain('ai_unavailable');
     // Sem o marcador, a simulação não "lê" o arquivo (nunca um documento real fora de produção).
@@ -246,9 +257,9 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
     const off = await admin.patch('/settings/security', { documentAiReadsPerMonth: 0 });
     expectStatus(off, 200);
     expect(draftOf(await read(admin, png, 'image/png')).reading.warnings).toContain('ai_disabled');
-    expect(DocumentReadingStatusSchema.parse((await admin.get('/finance/titles/read-document/status')).body)).toMatchObject(
-      { aiEnabled: false, monthlyLimit: 0 },
-    );
+    expect(
+      DocumentReadingStatusSchema.parse((await admin.get('/finance/titles/read-document/status')).body),
+    ).toMatchObject({ aiEnabled: false, monthlyLimit: 0 });
 
     expectStatus(await admin.patch('/settings/security', { documentAiReadsPerMonth: 1 }), 200);
     expect(draftOf(await read(admin, png, 'image/png')).reading.source).toBe('ai');
@@ -293,7 +304,8 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
     net = await seedNetwork(owner, t.clock.now());
     admin = await signInAdmin(t, net);
     const draft = draftOf(await read(admin, syntheticPng({ amount: '10.00' }), 'image/png'));
-    expect(draft.reading).toMatchObject({ source: 'local', warnings: expect.arrayContaining(['ai_disabled']) });
+    expect(draft.reading.source).toBe('local');
+    expect(draft.reading.warnings).toContain('ai_disabled');
     expect(
       DocumentReadingStatusSchema.parse((await admin.get('/finance/titles/read-document/status')).body).aiEnabled,
     ).toBe(false);

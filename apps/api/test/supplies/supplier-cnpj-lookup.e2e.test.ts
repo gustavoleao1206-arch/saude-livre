@@ -23,7 +23,9 @@ describe('busca do fornecedor pelo CNPJ (sl_test)', () => {
   const inT = <T>(fn: Parameters<typeof inTenant<T>>[2]) => inTenant(owner, net.tenantId, fn);
   const counted = async () =>
     (
-      await inT((tx) => tx.usageCounter.findMany({ where: { bucket: 'supplier_cnpj_lookup' }, select: { count: true } }))
+      await inT((tx) =>
+        tx.usageCounter.findMany({ where: { bucket: 'supplier_cnpj_lookup' }, select: { count: true } }),
+      )
     ).reduce((sum, row) => sum + row.count, 0);
 
   beforeAll(async () => {
@@ -70,7 +72,12 @@ describe('busca do fornecedor pelo CNPJ (sl_test)', () => {
     const again = SupplierCnpjLookupSchema.parse((await lookup(admin, cnpj)).body);
     expect(again).toEqual({
       cnpj,
-      existing: { id: supplier.id, corporateName: supplier.corporateName, tradeName: supplier.tradeName, status: 'active' },
+      existing: {
+        id: supplier.id,
+        corporateName: supplier.corporateName,
+        tradeName: supplier.tradeName,
+        status: 'active',
+      },
       receita: null,
     });
     // O já cadastrado não consulta a Receita nem conta no limite.

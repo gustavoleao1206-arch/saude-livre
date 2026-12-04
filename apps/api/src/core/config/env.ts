@@ -347,8 +347,7 @@ const EnvSchema = z
         CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       CNPJ_LOOKUP_PROVIDER:
         CNPJ_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('brasilapi' as const) : ('simulated' as const)),
-      DOCUMENT_READER:
-        DOCUMENT_READER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+      DOCUMENT_READER: DOCUMENT_READER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       RNDS_PROVIDER: RNDS_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       WHATSAPP_PROVIDER:

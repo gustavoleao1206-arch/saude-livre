@@ -155,7 +155,11 @@ export class SimulatedDocumentReader implements DocumentReader {
     const text = bytes.toString('latin1');
     const at = text.indexOf(SYNTHETIC_DOCUMENT_MARKER);
     if (at < 0) return Promise.reject(new DocumentReaderUnavailableError('simulação só lê documento sintético'));
-    const line = text.slice(at + SYNTHETIC_DOCUMENT_MARKER.length).split(/[\r\n]/, 1)[0]?.trim() ?? '';
+    const line =
+      text
+        .slice(at + SYNTHETIC_DOCUMENT_MARKER.length)
+        .split(/[\r\n]/, 1)[0]
+        ?.trim() ?? '';
     let parsed: z.infer<typeof SimulationSchema>;
     try {
       parsed = SimulationSchema.parse(line ? JSON.parse(line) : {});

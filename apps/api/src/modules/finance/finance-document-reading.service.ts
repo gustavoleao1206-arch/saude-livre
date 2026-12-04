@@ -63,8 +63,13 @@ function magicMatches(type: AiDocumentMediaType, bytes: Buffer): boolean {
 /** Texto curto de uma linha, sem controles; nulo se ficar curto demais. */
 function cleanLine(value: string | null | undefined, min: number, max: number): string | null {
   if (!value) return null;
-  // eslint-disable-next-line no-control-regex -- tira os caracteres de controle do texto lido
-  const text = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, max).trim();
+  const text = value
+    // eslint-disable-next-line no-control-regex -- tira os caracteres de controle do texto lido
+    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+    .trim();
   return text.length >= min ? text : null;
 }
 
