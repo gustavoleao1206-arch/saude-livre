@@ -166,14 +166,15 @@ it("contato fica fora da lista, aparece formatado só no detalhe", async () => {
   expect(screen.getByText("Contato fictício")).toBeVisible();
   expect(screen.getByText("(82) 99999-8888")).toBeVisible();
 });
-it("CNPJ minúsculo normaliza, duplicado marca cnpj e edição é leitura", async () => {
+it("CNPJ minúsculo normaliza, duplicado bloqueia salvar e edição é leitura", async () => {
   const mounted = mount(<SupplierForm onSaved={noop} onReload={noop} />);
   const user = userEvent.setup();
   await user.type(screen.getByLabelText("CNPJ"), "12abc34501de35");
   expect(screen.getByLabelText("CNPJ")).toHaveValue("12.ABC.345/01DE-35");
   await user.type(screen.getByLabelText("Razão social"), "Fornecedor teste");
   await user.click(screen.getByRole("button", { name: "Salvar" }));
-  await waitFor(() => expect(screen.getByLabelText("CNPJ")).toHaveAttribute("aria-invalid", "true"));
+  expect(await screen.findByText(/Este fornecedor já está cadastrado:/)).toBeVisible();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Salvar" })).toBeDisabled());
   mounted.unmount();
   mount(<SupplierForm supplier={getSuppliesStore(getMockSession()).suppliers[0]} onSaved={noop} onReload={noop} />);
   expect(screen.getByLabelText("CNPJ")).toHaveAttribute("readonly");
