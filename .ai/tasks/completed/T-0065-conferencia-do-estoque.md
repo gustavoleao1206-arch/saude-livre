@@ -53,3 +53,6 @@ Os caminhos `allowed` de `.ai/scope/T-0065.json`.
 
 - 2026-12-04: criada e em andamento (in-progress). Executada da worktree feature/claude-conferencia-estoque, por isso
   o caminho é relativo a ela.
+- 2026-12-04: aprovada na rodada 1 (`.ai/reports/T-0065-review.md`): commit 66befaf na branch do Codex e junção na
+  feature/claude-conferencia-estoque (b914a5d). O Claude pôs o E2E de ponta a ponta da conferência do dia no
+  `supplies-real.spec.ts`.

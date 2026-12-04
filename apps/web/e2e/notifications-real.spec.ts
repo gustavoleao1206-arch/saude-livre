@@ -272,7 +272,8 @@ test("a rotina desligada some da lista, e a configuração é do Administrador",
     (
       await api(ctx.admin!, mcz).get<{ items: { routine: string; enabled: boolean }[] }>("/notification-settings")
     ).items.find((r) => r.routine === "transfer_to_receive")!.enabled;
-  await expect.poll(routineEnabled).toBe(false);
+  // Folga para a primeira chamada da API por um contexto novo (no macOS, a resolução de localhost já levou 5 s).
+  await expect.poll(routineEnabled, { timeout: 20_000 }).toBe(false);
   await admin.goto("/avisos");
   await settled(admin);
   await expect(admin.getByText(`Transferência nº ${String(transferNumber)} a receber`)).toHaveCount(0);
@@ -287,6 +288,7 @@ test("a rotina desligada some da lista, e a configuração é do Administrador",
         (
           await api(ctx.admin!, mcz).get<{ items: { routine: string; enabled: boolean }[] }>("/notification-settings")
         ).items.find((s) => s.routine === "transfer_to_receive")!.enabled,
+      { timeout: 20_000 },
     )
     .toBe(true);
 });

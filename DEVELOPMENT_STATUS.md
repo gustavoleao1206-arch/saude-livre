@@ -43,7 +43,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   dose do espaço, a rede pública e o cartão de vacinas, e o operador digita só a data ("Ao nascer" já vem com o
   nascimento). A impressão não mostra o botão. A dose de outro local continua sem envio ao DataSUS (decisão L9). Tela
   do Codex numa rodada (`.ai/reports/T-0064-review.md`), com E2E de ponta a ponta no `applications-real.spec.ts`.
-- **Conferência do estoque físico (ADR-0038, contratos 0.40.0, 03/12/2026), API pronta e telas a fazer (T-0065):**
+- **Conferência do estoque físico (ADR-0038, contratos 0.40.0, 03 e 04/12/2026), API e telas prontas (T-0065):**
   - a conferência do dia: conta os lotes que movimentaram e os de frasco aberto. Sem diferença, fecha sozinha; com
     diferença, vai para quem aprova e não contou, com as aplicações do dia como pista;
   - a contagem enviada só é cancelada por quem aprova;
@@ -55,6 +55,14 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   A baixa da dose aplicada já era garantida pelo banco, na mesma transação da aplicação e do envio ao DataSUS. A
   conferência acha o que acontece fora do sistema. Migração `20261204100000_conferencia_do_estoque`, a avisar ao
   dono da VPS antes da produção.
+
+  As telas (Codex, uma rodada, `.ai/reports/T-0065-review.md`): "Conferir o dia" com os lotes do dia primeiro, as
+  pistas da falta para quem aprova, a seção "Frascos abertos" com a perda já preenchida, os links dos avisos, as
+  rotinas novas e o selo do frasco aberto na escolha do lote. E2E de ponta a ponta no `supplies-real.spec.ts`.
+- **A marca da Saúde Livre na barra e na capa do cartão (04/12/2026):** desde a marca por rede (ADR-0029), a rede sem
+  logotipo próprio aparecia só com o nome em texto, e a logo da Saúde Livre sumia do sistema (no login ela aparecia).
+  Agora a rede com logotipo usa o dela, e a sem logotipo mostra a marca da Saúde Livre. O recibo, em preto e branco,
+  continua com o nome.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;
