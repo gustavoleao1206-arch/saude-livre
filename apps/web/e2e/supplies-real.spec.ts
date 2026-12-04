@@ -517,34 +517,23 @@ test("recolhimento: bloqueia o lote, recusa liberar bloqueio do lote e devolve a
   expect(blocks.items.filter((b) => b.lot.lotNumber === data.lotB).map((b) => b.origin)).toEqual(["manual"]);
 });
 
-test("recebimento pela foto ou PDF da DANFE: a chave do texto, o item e o lote pela IA simulada, nada do arquivo guardado", async () => {
+// (ADR-0037, etapa 2) Com CI=1 a API roda em produção: a IA simulada é recusada e a leitura fica desligada, como no
+// ccasaude.com até a chave da Anthropic. Este é o caminho de hoje: a chave vem de graça do texto do PDF, e o operador
+// digita o que ela não traz. A leitura dos itens pela IA (simulada) está nos testes da API e no E2E com a API fictícia.
+test("recebimento pela foto ou PDF da DANFE sem a IA: a chave e os dados dela pelo texto do PDF, os itens digitados, nada do arquivo guardado", async () => {
   test.setTimeout(120_000);
   const lotC = `PP${tag}C`;
   const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const first43 = `27${yesterday.slice(2, 4)}${yesterday.slice(5, 7)}${data.supplierCnpj}55001${String(4322).padStart(9, "0")}187654321`;
   const key = first43 + String(nfeAccessKeyCheckDigit(first43));
-  const pdf = syntheticPdf(
-    ["DANFE - Documento Auxiliar da Nota Fiscal Eletronica", "CHAVE DE ACESSO", key.replace(/(\d{4})(?=\d)/g, "$1 ")],
-    {
-      kind: "nfe",
-      issuedOn: `${yesterday.slice(8, 10)}/${yesterday.slice(5, 7)}/${yesterday.slice(0, 4)}`,
-      issuerName: data.supplier,
-      total: "150,00",
-      items: [
-        {
-          description: data.product,
-          gtin: data.gtin,
-          commercialUnit: "CX",
-          quantity: "1,0000",
-          unitPrice: "150,00",
-          productValue: "150,00",
-          lots: [{ lotNumber: lotC, quantity: "1", expiresOn: "12/2099" }],
-        },
-      ],
-    },
-  );
+  const pdf = syntheticPdf([
+    "DANFE - Documento Auxiliar da Nota Fiscal Eletronica",
+    "CHAVE DE ACESSO",
+    key.replace(/(\d{4})(?=\d)/g, "$1 "),
+  ]);
   await admin.goto("/estoque/recebimentos/novo");
   await settled(admin);
+  await expect(admin.getByText(/A leitura dos itens por IA está desligada/)).toBeVisible();
   const read = admin.waitForResponse(
     (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/stock/receipts/read-document",
   );
@@ -554,9 +543,25 @@ test("recebimento pela foto ou PDF da DANFE: a chave do texto, o item e o lote p
   const answer = await read;
   expect(answer.status(), await answer.text()).toBe(200);
   expect(answer.request().headers()["content-type"]).toBe("application/pdf");
-  await expect(admin.getByText(/Nota lida\./)).toBeVisible();
+  await expect(admin.getByText("Lemos só os dados da nota. Informe os itens, os lotes e as validades.")).toBeVisible();
+  await expect(admin.getByText("Arquivo: danfe-sintetica.pdf")).toBeVisible();
+  await expect(admin.getByLabel("Chave de acesso", { exact: true })).toHaveValue(key);
+  await expect(admin.getByLabel("Número da nota", { exact: true })).toHaveValue("4322");
+  await expect(admin.getByLabel("Série", { exact: true })).toHaveValue("1");
+  await expect(admin.getByLabel("CNPJ do emitente", { exact: true })).toHaveValue(data.supplierCnpj);
   await expect(admin.getByLabel("Fornecedor identificado pelo CNPJ", { exact: true })).toHaveValue(/.+/);
-  await expect(admin.getByLabel("Doses do lote 1", { exact: true })).toHaveValue("10");
+
+  // O que a leitura grátis não traz: a emissão, o total e os itens.
+  await admin.getByLabel("Emissão", { exact: true }).fill(yesterday);
+  await admin.getByLabel("Total da nota", { exact: true }).fill("150,00");
+  await admin.getByRole("button", { name: "Adicionar item", exact: true }).click();
+  await admin.getByLabel("Apresentação", { exact: true }).selectOption({ label: data.product });
+  await admin.getByLabel("Unidade comercial", { exact: true }).selectOption({ label: "Embalagem" });
+  await admin.getByLabel("Quantidade comercial", { exact: true }).fill("1");
+  await admin.getByLabel("Produto", { exact: true }).fill("150,00");
+  await admin.getByLabel("Número do lote 1", { exact: true }).fill(lotC);
+  await admin.getByLabel("Validade do lote 1", { exact: true }).fill("12/2099");
+  await admin.getByLabel("Doses do lote 1", { exact: true }).fill("10");
   await admin.getByLabel("Temperatura de chegada (°C)", { exact: true }).fill("5");
   // O pedido já foi recebido inteiro: esta nota entra sem pedido, com a justificativa.
   await admin
