@@ -38,3 +38,4 @@ Os caminhos `allowed` de `.ai/scope/T-0067.json`.
 
 - 2026-12-04: criada e em andamento (in-progress). Executada da worktree feature/claude-cep-endereco, por isso o
   caminho é relativo a ela.
+- 2026-12-04: aprovada na rodada 1, com dois ajustes do Claude (`.ai/reports/T-0067-review.md`).
