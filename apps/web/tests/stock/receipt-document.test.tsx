@@ -9,6 +9,7 @@ import { getMockSession } from "@/mocks/session";
 import { getSuppliesStore, resetSuppliesStore, suppliesMockControls } from "@/mocks/supplies/store";
 import { createStockMock } from "@/mocks/supplies/stock";
 import { MOCK_DANFE_MARKERS } from "@/mocks/supplies/stock-receipts";
+import * as nfeReader from "@/lib/nfe/read-nfe-xml";
 import * as stockData from "@/features/stock/data";
 import { draftFields, ReceiptFormPage } from "@/features/stock/receipt-form";
 import { installBrowserMocks } from "../browser-mocks";
@@ -16,10 +17,6 @@ import { approvedOrder, key, xml } from "./fixtures";
 
 const routing = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => routing }));
-vi.mock("@/features/stock/data", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/features/stock/data")>()),
-  createStockData: (...args: Parameters<typeof createStockMock>) => createStockMock(...args),
-}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.restoreAllMocks();
@@ -28,8 +25,9 @@ beforeEach(() => {
   suppliesMockControls.latencyMs = 0;
   suppliesMockControls.now = "2026-11-13T15:00:00Z";
 });
-const documentLabel = "Ler a nota (foto ou PDF)";
-const xmlLabel = "Importar XML da NF-e (opcional)";
+const noteLabel = "Enviar a nota (XML, PDF ou foto)";
+const noteHelp =
+  "Envie o XML da NF-e, o PDF ou a foto da DANFE: o sistema preenche o recebimento. Confira tudo antes de confirmar.";
 const session = () => getMockSession("aplicador");
 const api = () => createStockMock(session());
 function mount(stock = api(), strict = false) {
@@ -47,8 +45,9 @@ function file(content = "%PDF-1.4 DANFE sintética", name = "danfe.pdf", type = 
   Object.defineProperty(result, "arrayBuffer", { value: async () => new TextEncoder().encode(content).buffer });
   return result;
 }
-async function upload(document = file(), label = documentLabel) {
-  await userEvent.setup({ applyAccept: false }).upload(await screen.findByLabelText(label), document);
+async function upload(document = file()) {
+  // O seletor é oculto: simula a entrega do arquivo pelo diálogo nativo.
+  fireEvent.change(await screen.findByLabelText(noteLabel), { target: { files: [document] } });
 }
 function change(label: string, value: string) {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -149,28 +148,36 @@ it.each([
   file("planilha", "planilha.xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
   file(""),
   new File([new Uint8Array(C.DOCUMENT_READING_MAX_BYTES + 1)], "grande.pdf", { type: "application/pdf" }),
-])("recusa $name antes da API com alerta associado e foco no campo", async (invalid) => {
+])("recusa $name antes da API com alerta associado e foco no botão", async (invalid) => {
   const stock = api();
   const read = vi.spyOn(stock, "readReceiptDocument");
+  const readXml = vi.spyOn(nfeReader, "readNfeFile");
   mount(stock);
   await upload(invalid);
-  const input = screen.getByLabelText(documentLabel);
-  expect(input).toHaveFocus();
-  expect(input).toHaveAttribute("aria-invalid", "true");
-  expect(input).toHaveAccessibleDescription(expect.stringContaining(stockData.receiptDocumentFileProblem(invalid)!));
-  expect(screen.getByRole("alert")).toHaveTextContent(stockData.receiptDocumentFileProblem(invalid)!);
+  const button = screen.getByRole("button", { name: noteLabel });
+  expect(button).toHaveFocus();
+  expect(button).toHaveAttribute("aria-invalid", "true");
+  expect(button).toHaveAccessibleDescription(expect.stringContaining(stockData.receiptNoteFileProblem(invalid)!));
+  expect(screen.getByRole("alert")).toHaveTextContent(stockData.receiptNoteFileProblem(invalid)!);
   expect(read).not.toHaveBeenCalled();
+  expect(readXml).not.toHaveBeenCalled();
+  expect(screen.queryByText(/^Arquivo:/)).not.toBeInTheDocument();
 });
 
-it("mantém rótulos visíveis, formatos aceitos e escolha de câmera/galeria sem capture", async () => {
-  mount();
-  const input = await screen.findByLabelText(documentLabel);
-  expect(input).toBeVisible();
-  expect(screen.getByText(documentLabel)).toBeVisible();
-  expect(screen.getByLabelText(xmlLabel)).toBeVisible();
-  expect(screen.getByText(xmlLabel)).toBeVisible();
-  expect(input).toHaveAttribute("accept", stockData.RECEIPT_DOCUMENT_ACCEPT);
+it("tem botão acessível, ajuda associada e seletor oculto sem forçar câmera", async () => {
+  const { container } = mount();
+  const button = await screen.findByRole("button", { name: noteLabel });
+  const input = screen.getByLabelText(noteLabel);
+  expect(button).toBeVisible();
+  expect(button).toHaveAccessibleDescription(noteHelp);
+  expect(input).not.toBeVisible();
+  expect(container.querySelectorAll('input[type="file"]')).toHaveLength(1);
+  expect(input).toHaveAttribute("accept", stockData.RECEIPT_NOTE_ACCEPT);
   expect(input).not.toHaveAttribute("capture");
+  const open = vi.spyOn(input, "click");
+  button.focus();
+  await userEvent.setup().keyboard("{Enter}");
+  expect(open).toHaveBeenCalledOnce();
 });
 
 it("desabilita a leitura com aria-busy enquanto aguarda a API", async () => {
@@ -180,12 +187,14 @@ it("desabilita a leitura com aria-busy enquanto aguarda a API", async () => {
   vi.spyOn(stock, "readReceiptDocument").mockReturnValue(pending.promise);
   mount(stock);
   await upload();
-  const input = screen.getByLabelText("Lendo a nota…");
-  expect(input).toBeDisabled();
-  expect(input).toHaveAttribute("aria-busy", "true");
+  const button = screen.getByRole("button", { name: "Lendo a nota…" });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute("aria-busy", "true");
+  expect(screen.queryByText(/^Arquivo:/)).not.toBeInTheDocument();
   expect(screen.getByText("A leitura pode levar até 2 minutos.")).toBeVisible();
   await act(async () => pending.resolve(draft));
-  expect(screen.getByLabelText(documentLabel)).toBeEnabled();
+  expect(screen.getByRole("button", { name: noteLabel })).toBeEnabled();
+  expect(screen.getByText("Arquivo: danfe.pdf")).toBeVisible();
 });
 
 it.each(["success", "error"])("ignora resposta antiga da DANFE após o XML (%s)", async (result) => {
@@ -195,12 +204,17 @@ it.each(["success", "error"])("ignora resposta antiga da DANFE após o XML (%s)"
   vi.spyOn(stock, "readReceiptDocument").mockReturnValue(pending.promise);
   mount(stock);
   await upload();
-  await upload(file(xml(1234), "nota.xml", "text/xml"), xmlLabel);
+  // Um evento de seleção já em trânsito também deve invalidar a leitura anterior,
+  // mesmo com o botão desabilitado durante a chamada da API.
+  fireEvent.change(screen.getByLabelText("Lendo a nota…"), {
+    target: { files: [file(xml(1234), "nota.xml", "text/xml")] },
+  });
   await screen.findByText(/Dados importados/);
   await act(async () => (result === "success" ? pending.resolve(draft) : pending.reject(new Error("falha antiga"))));
   expect(screen.getByLabelText("Chave de acesso")).toHaveValue(key(1234));
   expect(screen.queryByText(/^Nota lida\./)).not.toBeInTheDocument();
-  expect(screen.getByLabelText(documentLabel)).toHaveAttribute("aria-invalid", "false");
+  expect(screen.getByRole("button", { name: noteLabel })).toHaveAttribute("aria-invalid", "false");
+  expect(screen.getByText("Arquivo: nota.xml")).toBeVisible();
   expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(10);
   expect(screen.getByLabelText("Doses do lote 2")).toHaveValue(10);
 });
@@ -216,7 +230,7 @@ it("a DANFE mais recente prevalece sobre outro documento e XML ainda pendentes",
   Object.defineProperty(xmlFile, "text", { value: () => oldXml.promise, configurable: true });
   mount(stock);
   await upload();
-  await upload(xmlFile, xmlLabel);
+  fireEvent.change(screen.getByLabelText("Lendo a nota…"), { target: { files: [xmlFile] } });
   await upload();
   await screen.findByText(/^Nota lida\./);
   await act(async () => {
@@ -225,6 +239,50 @@ it("a DANFE mais recente prevalece sobre outro documento e XML ainda pendentes",
   });
   expect(screen.getByLabelText("Número da nota")).toHaveValue(draft.nfe.number);
   expect(screen.getByLabelText("Chave de acesso")).toHaveValue(draft.nfe.accessKey);
+});
+
+it.each(["success", "error"])("ignora resposta antiga do XML após o PDF (%s)", async (result) => {
+  const stock = api();
+  const draft = await stock.readReceiptDocument(file());
+  const pendingXml = deferred<string>();
+  const pendingPdf = deferred<C.StockReceiptDocumentDraft>();
+  const xmlFile = file(xml(1234), "antiga.xml", "text/xml");
+  Object.defineProperty(xmlFile, "text", { value: () => pendingXml.promise });
+  vi.spyOn(stock, "readReceiptDocument").mockReturnValue(pendingPdf.promise);
+  mount(stock);
+  await upload(xmlFile);
+  await upload(file());
+  await act(async () =>
+    result === "success" ? pendingXml.resolve(xml(1234)) : pendingXml.reject(new Error("falha antiga")),
+  );
+  const button = screen.getByRole("button", { name: "Lendo a nota…" });
+  expect(button).toBeDisabled();
+  expect(button).toHaveAttribute("aria-busy", "true");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Dados importados/)).not.toBeInTheDocument();
+  await act(async () => pendingPdf.resolve(draft));
+  expect(screen.getByLabelText("Chave de acesso")).toHaveValue(draft.nfe.accessKey);
+  expect(screen.getByText("Arquivo: danfe.pdf")).toBeVisible();
+});
+
+it("usa o mesmo alerta para XML e PDF e o remove após uma leitura válida", async () => {
+  const stock = api();
+  vi.spyOn(stock, "readReceiptDocument").mockRejectedValue(
+    new ProblemError(problemFromCode("document.file_invalid", { detail: "PDF ilegível." })),
+  );
+  mount(stock);
+  await upload(file("<outro/>", "nota.xml", "text/xml"));
+  const alert = await screen.findByRole("alert");
+  expect(alert).toHaveTextContent("O XML não é de uma NF-e (falta o grupo infNFe).");
+  expect(screen.getByRole("button", { name: noteLabel })).toHaveFocus();
+  await upload();
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("PDF ilegível."));
+  expect(screen.getAllByRole("alert")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: noteLabel })).toHaveAccessibleDescription(`${noteHelp} PDF ilegível.`);
+  await upload(file(xml(), "nota.xml", "text/xml"));
+  await screen.findByText(/Dados importados/);
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  expect(screen.getByText("Arquivo: nota.xml")).toBeVisible();
 });
 
 it.each(["document.file_invalid", "validation_failed", "payload_too_large"] as const)(
@@ -237,11 +295,11 @@ it.each(["document.file_invalid", "validation_failed", "payload_too_large"] as c
         : problemFromCode(code, { detail: "Não foi possível ler este documento sintético." });
     vi.spyOn(stock, "readReceiptDocument").mockRejectedValue(new ProblemError(problem));
     mount(stock);
-    await upload(file(xml(), "nota.xml", "text/xml"), xmlLabel);
+    await upload(file(xml(), "nota.xml", "text/xml"));
     await screen.findByText(/Dados importados/);
     await upload();
     expect(await screen.findByRole("alert")).toHaveTextContent(problem.detail!);
-    expect(screen.getByLabelText(documentLabel)).toHaveFocus();
+    expect(screen.getByRole("button", { name: noteLabel })).toHaveFocus();
     expect(screen.getByLabelText("Chave de acesso")).toHaveValue(key());
     expect(screen.getByLabelText("Número do lote 1")).toHaveValue("TESTE-A");
   },
@@ -254,11 +312,14 @@ it("consulta o status uma vez, inclusive em StrictMode, e avisa que a IA está d
     .mockResolvedValue({ aiEnabled: false, monthlyLimit: 300, usedThisMonth: 0, estimatedCostUsd: "0.00" });
   mount(stock, true);
   expect(
-    await screen.findByText("A leitura dos itens por IA está desligada: da foto ou do PDF, só a chave da nota."),
+    await screen.findByText(/A leitura dos itens por IA está desligada: da foto ou do PDF, só a chave da nota\./),
   ).toBeVisible();
   await upload();
   await screen.findByText(/^Nota lida\./);
   expect(status).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: noteLabel })).toHaveAccessibleDescription(
+    `${noteHelp} A leitura dos itens por IA está desligada: da foto ou do PDF, só a chave da nota.`,
+  );
 });
 
 it("falha do status não impede a leitura", async () => {

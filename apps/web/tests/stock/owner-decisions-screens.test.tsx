@@ -16,10 +16,6 @@ import { ReceiptFormPage } from "@/features/stock/receipt-form";
 import { dateTime } from "@/features/stock/shared";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, manager, unitId, xml } from "./fixtures";
-vi.mock("@/features/stock/data", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/features/stock/data")>()),
-  createStockData: (...args: Parameters<typeof createStockMock>) => createStockMock(...args),
-}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }) }));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
@@ -141,7 +137,7 @@ it("bonificação sem justificativa identifica e foca o campo; envio válido rec
   mount(<ReceiptFormPage />);
   const file = new File([xml()], "nota.xml", { type: "text/xml" });
   Object.defineProperty(file, "text", { value: async () => xml() });
-  await userEvent.setup().upload(await screen.findByLabelText("Importar XML da NF-e (opcional)"), file);
+  await userEvent.setup().upload(await screen.findByLabelText("Enviar a nota (XML, PDF ou foto)"), file);
   await screen.findByText(/Dados importados/);
   await screen.findByRole("option", { name: /Pedido 3 .*100 doses pendentes/ });
   change("Temperatura de chegada (°C)", "5");

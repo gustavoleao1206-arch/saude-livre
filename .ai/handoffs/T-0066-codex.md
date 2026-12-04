@@ -43,3 +43,44 @@ As primeiras tentativas locais detectaram um campo obrigatório ausente na fixtu
 3. **Revisão visual:** conferir em 375 px ausência de corte/rolagem lateral, rótulos e seletor nativo de arquivo, foco, avisos, estado de espera e escolha de câmera/galeria no celular. O sandbox impediu a inspeção no servidor real; não declaro essa revisão aprovada.
 
 Nenhuma dependência ou alteração dos contratos/API é necessária para a implementação entregue.
+
+## Rodada 2
+
+### O que mudou
+
+- Os dois campos de arquivo foram substituídos pelo `Button` **Enviar a nota (XML, PDF ou foto)**. Ele abre um único input com `className="hidden"`, atributo `hidden`, `accept={RECEIPT_NOTE_ACCEPT}` e rótulo igual ao texto do botão, sem `capture`.
+- Ajuda completa associada por `aria-describedby`; quando a IA está desligada, o aviso é acrescentado à ajuda, sem substituí-la.
+- `receiptNoteFileProblem` valida todos os arquivos antes de qualquer leitura. `receiptNoteFileKind` encaminha XML ao leitor local e PDF/foto à fachada existente. Erros dos dois caminhos usam um único alerta junto ao botão, com `aria-invalid`, descrição associada e foco no botão.
+- Durante a leitura de PDF/foto, o botão fica desabilitado e mostra **Lendo a nota…**, com `aria-busy` pelo estado `loading` do primitivo. A animação respeita redução de movimento.
+- Depois de uma leitura válida, **Arquivo: nome.ext** aparece abaixo do botão. O nome fica apenas no estado local e é limpo na próxima seleção; nenhuma persistência foi adicionada.
+- Mantidos o preenchimento compartilhado, as mensagens do XML/DANFE, os avisos de unidades comerciais, as parcelas e a confirmação humana. Uma única `importGeneration` protege dados, mensagens, erros, nome do arquivo e estado de espera contra respostas antigas.
+- Removidos os mocks parciais da fachada nos cinco arquivos de teste. Em `receipt-document.test.tsx`, permanecem somente os spies necessários para controlar respostas e conferir chamadas.
+- Atualizados os rótulos nos testes de XML. Os **23 casos** de `receipt-document.test.tsx` cobrem também arquivo não aceito sem chamar XML/API, foco e descrição do erro, seletor oculto, abertura por teclado, nome do arquivo, alerta compartilhado e concorrência XML→PDF/PDF→XML com sucesso ou falha antigos.
+
+### Decisões
+
+- O componente `receipt-document.tsx` concentra a mudança; não foi necessário alterar o formulário nem `draftFields`.
+- O botão usa altura automática, largura máxima e quebra de texto; o nome do arquivo também permite quebra. Isso evita impor largura mínima ao bloco. A inspeção real em **375 px** continua pendente: o servidor E2E não pôde iniciar no sandbox.
+- Os testes de concorrência entregam eventos de seleção diretamente ao input, inclusive para simular um evento já em trânsito quando o botão está desabilitado. O fluxo normal mantém botão e seletor desabilitados durante a leitura da DANFE.
+- O atributo `hidden` complementa a classe, inclusive sem CSS carregado. Os testes de componente usam o evento de seleção nativo, sem simular clique em um campo invisível.
+- Não houve alterações em fachada, auxiliares de arquivo, mocks compartilhados, contratos, E2E, dependências ou segurança. Sem commits, acesso a serviços externos ou dados de documento em console, storage ou URL.
+
+### Comandos e resultados
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | Aprovado. |
+| `pnpm --filter @sl/web typecheck` | Aprovado na execução final. |
+| `pnpm --filter @sl/web test` | Aprovado: **174 arquivos, 3.083 testes**, em 28,55 s. O travamento da primeira rodada não ocorreu. |
+| `pnpm --filter @sl/web exec vitest run tests/stock/receipt-document.test.tsx tests/stock/receipt-installments.test.tsx tests/stock/screens.test.tsx tests/stock/final-review-screens.test.tsx tests/stock/owner-decisions-screens.test.tsx --maxWorkers=2` | Aprovado: **5 arquivos, 104 testes**. |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"` | Aprovado. |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | Bloqueado pelo sandbox: `listen EPERM: operation not permitted 0.0.0.0:3200`. Nenhum E2E executado. |
+| `git diff --check` | Aprovado. |
+| `node scripts/scope-guard.mjs --base HEAD --branch feature/codex-T-0066` | Aprovado: 7 arquivos, todos no escopo da T-0066. |
+
+As execuções intermediárias apontaram um erro de sintaxe durante a edição, diferenças da simulação de upload no JSDOM e a opção `exact` do Playwright usada indevidamente em consultas do Testing Library; todos foram corrigidos. As consultas por nome em string do Testing Library já conferem o nome completo. A suíte completa terminou com código zero, com os avisos existentes sobre `vite-tsconfig-paths` e `HTMLCanvasElement.getContext()` sem o pacote canvas.
+
+### Solicitações ao Claude
+
+- Executar os E2E e conferir visualmente a tela em 375 px, incluindo foco, quebra de rótulo/nome longo e ausência de rolagem lateral. A limitação de ambiente permanece; não declaro essas verificações aprovadas.
+- A solicitação anterior sobre o mock global foi resolvida pelo ajuste do Claude: os testes agora utilizam o setup compartilhado e a suíte completa passa.

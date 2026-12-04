@@ -10,10 +10,6 @@ import { ReceiptFormPage } from "@/features/stock/receipt-form";
 import { installBrowserMocks } from "../browser-mocks";
 import { approvedOrder, xml } from "./fixtures";
 const routing = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
-vi.mock("@/features/stock/data", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@/features/stock/data")>()),
-  createStockData: (...args: Parameters<typeof createStockMock>) => createStockMock(...args),
-}));
 vi.mock("next/navigation", () => ({ useRouter: () => routing }));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
@@ -44,7 +40,7 @@ it.each(["with", "without", "key", "number"] as const)(
       : xml();
     const file = new File([content], "nota.xml", { type: "text/xml" });
     Object.defineProperty(file, "text", { value: async () => content });
-    await userEvent.setup().upload(await screen.findByLabelText("Importar XML da NF-e (opcional)"), file);
+    await userEvent.setup().upload(await screen.findByLabelText("Enviar a nota (XML, PDF ou foto)"), file);
     await screen.findByText(/Dados importados/);
     if (variant === "key" || variant === "number") {
       const field = screen.getByLabelText(variant === "key" ? "Chave de acesso" : "Número da nota") as HTMLInputElement;
