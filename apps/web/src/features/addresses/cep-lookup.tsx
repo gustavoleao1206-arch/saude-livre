@@ -96,9 +96,14 @@ export function useCepLookup<T extends FieldValues, O extends FieldValues>(
     } catch (error) {
       result = { error };
     }
-    if (request !== generation.current || C.onlyDigits(String(form.getValues(postalCode) ?? "")) !== cep) return;
+    if (request !== generation.current) return;
+    // Ajuste do Claude (revisão da T-0067): a busca termina mesmo se o CEP mudou por outro caminho (setValue, reset),
+    // senão o mesmo CEP nunca mais seria consultado neste formulário.
     pending.current = null;
-    results.current.set(cep, result);
+    if (C.onlyDigits(String(form.getValues(postalCode) ?? "")) !== cep) return;
+    // Só o endereço e o "não existe" ficam guardados; "fora do ar" e "limite" passam, e o mesmo CEP tenta de novo.
+    if ("address" in result || (result.error instanceof ProblemError && result.error.code === "address.cep_not_found"))
+      results.current.set(cep, result);
     apply(result);
   }
 

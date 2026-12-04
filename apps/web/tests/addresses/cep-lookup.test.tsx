@@ -218,6 +218,21 @@ it("não repete não encontrado ou limite ao sair do campo", async () => {
   expect(requests).toHaveBeenCalledTimes(2);
 });
 
+// Ajuste do Claude (revisão da T-0067): "fora do ar" e "limite" não ficam guardados; o "não existe", sim.
+it("fora do ar e limite não ficam guardados: digitar o mesmo CEP de novo consulta de novo", async () => {
+  mount();
+  for (const cep of ["99000123", "98000123", "00000123"]) {
+    await enter(cep);
+    await waitFor(() => expect(screen.getByRole("status")).not.toHaveTextContent("Buscando"));
+    await enter("57035123");
+    await found();
+    await enter(cep);
+    await waitFor(() => expect(screen.getByRole("status")).not.toHaveTextContent("Buscando"));
+  }
+  // 99… e 98…: 2 consultas cada; 00…: 1 (guardado); 57035123: 1 (guardado).
+  expect(requests).toHaveBeenCalledTimes(6);
+});
+
 it("anuncia a busca e ignora resposta antiga, inclusive se o CEP voltar ao original", async () => {
   mount();
   addressesMockControls.delayMs = 120;
