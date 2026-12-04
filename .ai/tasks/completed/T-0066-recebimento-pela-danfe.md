@@ -1,6 +1,6 @@
 ---
 id: T-0066
-titulo: Recebimento de estoque pela foto ou PDF da DANFE — o botão "Ler a nota (foto ou PDF)"
+titulo: Recebimento de estoque pela foto ou PDF da DANFE — o botão "Enviar a nota (XML, PDF ou foto)"
 responsavel: codex
 branch: feature/codex-T-0066-recebimento-pela-danfe
 worktree: ../codex-T-0066
@@ -40,3 +40,11 @@ Os caminhos `allowed` de `.ai/scope/T-0066.json`.
 
 - 2026-12-04: criada e em andamento (in-progress). Executada da worktree feature/claude-leitura-danfe, por isso o
   caminho é relativo a ela.
+- 2026-12-04: rodada 1 entregue (commit 7d276e5 na branch do Codex): a leitura da foto ou do PDF, a sugestão do
+  produto em `draftFields` e os avisos, ainda com os campos de arquivo nativos. O Claude corrigiu o ciclo do mock
+  global do estoque nos testes (`features/stock/receipt-files.ts`).
+- 2026-12-04: pedido do proprietário, "crie um botao de envio da nota": a r2 (`T-0066-r2.md`) troca os dois campos
+  por um botão só, "Enviar a nota (XML, PDF ou foto)".
+- 2026-12-04: aprovada na rodada 2 (`.ai/reports/T-0066-review.md`): commit 1b16d86 na branch do Codex e junção na
+  feature/claude-leitura-danfe (3266c40). O Claude pôs os E2E da DANFE no `stock.spec.ts` (API fictícia) e no
+  `supplies-real.spec.ts` (de ponta a ponta).

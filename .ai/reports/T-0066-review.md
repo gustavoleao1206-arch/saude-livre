@@ -53,3 +53,36 @@ PDF ou só a foto.
   - `receiptNoteFileProblem(file)`.
   Os testes estão em `tests/api/receipt-document-data.test.ts`.
 - **O prompt:** `.ai/prompts/codex/T-0066-r2.md`.
+
+## Rodada 2 (04/12/2026)
+
+**Parecer:** aprovada.
+
+### Escopo
+
+`scope-guard --base feature/claude-leitura-danfe`: todos os arquivos no escopo de `.ai/scope/T-0066.json`.
+- **Alterados:** `receipt-document.tsx`, `receipt-document.test.tsx` (23 testes), os quatro testes de tela do XML e o
+  relatório do Codex.
+
+### O que foi aprovado
+
+- **Um botão só, "Enviar a nota (XML, PDF ou foto)":** o `Button` de sempre abre um `<input type="file">` oculto
+  (`hidden`), com `accept={RECEIPT_NOTE_ACCEPT}` e o mesmo rótulo. Sem `capture`: no celular, o navegador oferece a
+  câmera e a galeria.
+- **O caminho de cada arquivo:**
+  - `receiptNoteFileProblem` confere antes de ler; o arquivo não aceito não chega ao XML nem à API;
+  - `receiptNoteFileKind` manda o XML para `readNfeFile` (no navegador) e o PDF ou a foto para a API.
+- **Um erro só, junto do botão:** `role="alert"`, ligado ao botão por `aria-describedby`, com `aria-invalid` e o foco no
+  botão.
+- **Uma geração só:** a leitura antiga (XML ou DANFE, com sucesso ou falha) não sobrescreve a mais nova.
+- **Enquanto lê a foto ou o PDF:** o botão desabilitado, com "Lendo a nota…" e `aria-busy`, mais o aviso de até 2
+  minutos.
+- **Depois de ler:** "Arquivo: nome" abaixo do botão, só no estado da tela.
+- **A ajuda:** ligada ao botão. Com a IA desligada, acrescenta que da foto ou do PDF só vem a chave.
+- **Os mocks parciais** dos testes antigos saíram: valem o mock global do `setup.ts`.
+- **Segurança e LGPD:** nada do documento em console, storage ou URL. Nada é recebido sem o "Confirmar recebimento".
+
+### Verificação do Claude
+
+Na worktree do Codex: lint, typecheck, prettier e a suíte do web (os números estão no `DEVELOPMENT_STATUS.md`). Os E2E
+(com a API fictícia e de ponta a ponta) e a conferência visual a 375 px foram feitos pelo Claude depois da junção.
