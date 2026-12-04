@@ -6040,6 +6040,7 @@
                 "settings.security_updated",
                 "notifications.settings_updated",
                 "patient.searched",
+                "patient.listed",
                 "patient.created",
                 "patient.updated",
                 "patient.viewed",
@@ -8602,6 +8603,310 @@
         ]
       }
     },
+    "/api/v1/patients": {
+      "get": {
+        "description": "Só com `patients.list` (por padrão, só o Administrador da rede). Ordem pelo nome exibido, sem acento; páginas de 25, 50 ou 100 com o total; filtros pela unidade do cadastro, pela inicial e pela situação. A URL não leva dado pessoal. Cada página conta uma busca no limite de buscas (`patient.usage_limit_reached`) e grava `patient.listed`, sem nomes.",
+        "operationId": "listPatients",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "page",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 1,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100000
+            }
+          },
+          {
+            "name": "pageSize",
+            "required": false,
+            "in": "query",
+            "description": "25, 50 ou 100 itens por página (padrão 50)",
+            "schema": {
+              "default": 50,
+              "description": "25, 50 ou 100 itens por página (padrão 50)",
+              "type": "integer",
+              "minimum": -9007199254740991,
+              "maximum": 9007199254740991
+            }
+          },
+          {
+            "name": "registeredUnitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "initial",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "A",
+                "B",
+                "C",
+                "D",
+                "E",
+                "F",
+                "G",
+                "H",
+                "I",
+                "J",
+                "K",
+                "L",
+                "M",
+                "N",
+                "O",
+                "P",
+                "Q",
+                "R",
+                "S",
+                "T",
+                "U",
+                "V",
+                "W",
+                "X",
+                "Y",
+                "Z"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": "active",
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive",
+                "all"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uma página, com o total (nome exibido e máscara curta)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `patient.usage_limit_reached`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lista completa de pacientes da rede, em páginas (ADR-0036)",
+        "tags": [
+          "pacientes"
+        ]
+      },
+      "post": {
+        "description": "Uma transação: responsáveis já cadastrados ou novos, vínculos e consentimentos iniciais. Menor exige responsável legal (`patient.guardian_required`). A repetição com a mesma `Idempotency-Key` relê o cadastro (nenhum dado pessoal fica guardado na chave).",
+        "operationId": "createPatient",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Cadastro criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Patient"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `patient.cpf_duplicate`, `patient.cns_duplicate`, `patient.foreign_document_duplicate`, `patient.possible_duplicate`, `conflict.idempotency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `patient.guardian_required`, `patient.guardian_invalid`, `consent.guardian_required`, `consent.term_invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cadastra uma pessoa, com responsáveis e consentimentos iniciais",
+        "tags": [
+          "pacientes"
+        ]
+      }
+    },
     "/api/v1/patients/recent": {
       "get": {
         "operationId": "listRecentPatients",
@@ -8883,134 +9188,6 @@
           }
         },
         "summary": "Consulta o CPF com a data de nascimento para preencher o cadastro (ADR-0012)",
-        "tags": [
-          "pacientes"
-        ]
-      }
-    },
-    "/api/v1/patients": {
-      "post": {
-        "description": "Uma transação: responsáveis já cadastrados ou novos, vínculos e consentimentos iniciais. Menor exige responsável legal (`patient.guardian_required`). A repetição com a mesma `Idempotency-Key` relê o cadastro (nenhum dado pessoal fica guardado na chave).",
-        "operationId": "createPatient",
-        "parameters": [
-          {
-            "name": "x-unit-id",
-            "in": "header",
-            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/PatientCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "Cadastro criado",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Patient"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Problem (application/problem+json): `validation_failed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Problem (application/problem+json): `patient.cpf_duplicate`, `patient.cns_duplicate`, `patient.foreign_document_duplicate`, `patient.possible_duplicate`, `conflict.idempotency`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Problem (application/problem+json): `patient.guardian_required`, `patient.guardian_invalid`, `consent.guardian_required`, `consent.term_invalid`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Cadastra uma pessoa, com responsáveis e consentimentos iniciais",
         "tags": [
           "pacientes"
         ]
@@ -48499,6 +48676,7 @@
                 "patients.read",
                 "patients.write",
                 "patients.identifiers.reveal",
+                "patients.list",
                 "appointments.read",
                 "appointments.manage",
                 "appointments.settings",
@@ -48568,6 +48746,7 @@
                 "patients.read",
                 "patients.write",
                 "patients.identifiers.reveal",
+                "patients.list",
                 "appointments.read",
                 "appointments.manage",
                 "appointments.settings",
@@ -48737,6 +48916,7 @@
                 "patients.read",
                 "patients.write",
                 "patients.identifiers.reveal",
+                "patients.list",
                 "appointments.read",
                 "appointments.manage",
                 "appointments.settings",
@@ -50239,6 +50419,7 @@
                 "patients.read",
                 "patients.write",
                 "patients.identifiers.reveal",
+                "patients.list",
                 "appointments.read",
                 "appointments.manage",
                 "appointments.settings",
@@ -50361,6 +50542,7 @@
                 "patients.read",
                 "patients.write",
                 "patients.identifiers.reveal",
+                "patients.list",
                 "appointments.read",
                 "appointments.manage",
                 "appointments.settings",
@@ -50453,6 +50635,7 @@
                 "patients.read",
                 "patients.write",
                 "patients.identifiers.reveal",
+                "patients.list",
                 "appointments.read",
                 "appointments.manage",
                 "appointments.settings",
@@ -50540,6 +50723,7 @@
               "patients.read",
               "patients.write",
               "patients.identifiers.reveal",
+              "patients.list",
               "appointments.read",
               "appointments.manage",
               "appointments.settings",
@@ -50808,6 +50992,7 @@
               "settings.security_updated",
               "notifications.settings_updated",
               "patient.searched",
+              "patient.listed",
               "patient.created",
               "patient.updated",
               "patient.viewed",
@@ -52112,6 +52297,39 @@
           "registeredUnitName",
           "status",
           "hasPendingIssues"
+        ],
+        "additionalProperties": false
+      },
+      "PatientPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatientListItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize"
         ],
         "additionalProperties": false
       },

@@ -23,13 +23,18 @@ import { installBrowserMocks } from "../browser-mocks";
 const routing = vi.hoisted(() => ({
   push: vi.fn(),
   refresh: vi.fn(),
+  replace: vi.fn(),
   skipPreflight: false,
   reactivateForbidden: false,
   duplicateCheck: vi.fn(),
   inactivate: vi.fn(),
   endGuardian: vi.fn(),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => routing }));
+// Os cenários existentes exercitam a busca, agora disponível na aba Buscar.
+vi.mock("next/navigation", () => ({
+  useRouter: () => routing,
+  useSearchParams: () => new URLSearchParams("aba=buscar"),
+}));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 vi.mock("@/features/patients/data", async () => {
   const { createPatientsMock } = await import("@/mocks/patients/data");

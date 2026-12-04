@@ -48,6 +48,8 @@ export const AUDIT_ACTIONS = [
   'notifications.settings_updated',
   // M02 — pacientes e consentimentos (0.3.0). Sem nome do paciente no evento (`entityLabel` nulo).
   'patient.searched',
+  // ADR-0036 (0.38.0): uma página da lista completa (sem nomes).
+  'patient.listed',
   'patient.created',
   'patient.updated',
   'patient.viewed',
@@ -414,6 +416,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'settings.security_updated': 'Configurações de segurança alteradas',
   'notifications.settings_updated': 'Rotinas da central de avisos alteradas',
   'patient.searched': 'Busca de pacientes',
+  'patient.listed': 'Lista de pacientes consultada',
   'patient.created': 'Paciente cadastrado',
   'patient.updated': 'Cadastro de paciente alterado',
   'patient.viewed': 'Cadastro de paciente aberto',

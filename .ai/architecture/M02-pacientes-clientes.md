@@ -199,6 +199,7 @@ Papéis do sistema (a regra de cada papel decide os códigos novos):
      - CPF, CNS ou documento estrangeiro completos; ou
      - telefone com DDD.
    - **Sem "listar todos":** a tela inicial mostra os **últimos 20 cadastros abertos pelo próprio usuário**.
+     - **Revisto em 03/12/2026 (ADR-0036):** quem tem a permissão `patients.list` (por padrão, só o Administrador da rede) vê a lista completa, em páginas, com o total e filtros por unidade, letra e situação. Cada página conta no limite de buscas e grava `patient.listed`.
    - **Até 50 resultados por busca, sem página seguinte:** "Mostrando os 50 mais parecidos; refine a busca". Paginar pelo alfabeto inteiro permitiria copiar a base.
    - **Limites por usuário, gravados no banco** (valem em todas as sessões e não zeram quando a API reinicia):
 

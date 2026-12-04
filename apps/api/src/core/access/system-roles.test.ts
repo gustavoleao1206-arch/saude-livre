@@ -169,6 +169,11 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     }
   });
 
+  it('ADR-0036: a lista completa de pacientes nasce só com o Administrador da rede', () => {
+    const holders = SYSTEM_ROLES.filter((r) => systemRolePermissions(r).includes('patients.list')).map((r) => r.key);
+    expect(holders).toEqual(['network_admin']);
+  });
+
   it('Gerente contém a Recepção (contenção do M01, 3.6): continua criando e gerindo recepcionistas', () => {
     const manager = new Set(byKey.unit_manager);
     expect(byKey.reception?.filter((code) => !manager.has(code))).toEqual([]);
