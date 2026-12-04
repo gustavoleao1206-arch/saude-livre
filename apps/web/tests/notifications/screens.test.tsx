@@ -187,6 +187,10 @@ it("troca de unidade descarta a resposta atrasada da unidade anterior", async ()
 it.each([
   [{}, `/estoque#${refId}`],
   [{ entityType: "stock_transfer", kind: "transfer_to_receive" }, `/estoque/transferencias/${refId}`],
+  [{ entityType: "stock_inventory", kind: "inventory_awaiting_approval" }, `/estoque/inventarios/${refId}`],
+  [{ entityType: "unit", kind: "daily_check_pending" }, "/estoque/inventarios"],
+  [{ entityType: "unit", kind: "inventory_overdue" }, "/estoque/inventarios"],
+  [{ entityType: "stock_open_vial", kind: "open_vial_expired" }, "/estoque#frascos-abertos"],
   [{ source: "finance", kind: "title_overdue", entityType: null }, "/financeiro"],
   [{ source: "sales", kind: "cash_session_day_over", entityType: null }, "/vendas/caixa"],
   [{ source: "sales", kind: "sale_request_pending", entityType: null }, "/vendas/aprovacoes"],
@@ -224,28 +228,36 @@ it("filtra a lista por módulo e por não vistos", async () => {
   await userEvent.selectOptions(screen.getByRole("combobox"), "stock");
   expect(screen.getByText("Lote sintético perto do vencimento")).toBeVisible();
 });
-it("mostra seis rotinas, prazo só no lote e salva todas com liga/desliga", async () => {
+it("mostra nove rotinas, dois prazos independentes e salva todas com liga/desliga", async () => {
   mount(<NotificationSettingsPage />);
   const switches = await screen.findAllByRole("switch");
-  expect(switches).toHaveLength(6);
+  expect(switches).toHaveLength(9);
   const input = screen.getByRole("spinbutton", { name: "Antecedência em dias" });
-  expect(screen.getAllByRole("spinbutton")).toHaveLength(1);
+  expect(screen.getAllByRole("spinbutton")).toHaveLength(2);
   expect(input.closest("div.rounded-lg")).toHaveTextContent("Lote perto do vencimento");
   await userEvent.click(screen.getByRole("switch", { name: "Transferência a receber" }));
   fireEvent.change(input, { target: { value: "90" } });
+  const overdue = screen.getByRole("spinbutton", { name: "Avisar depois de quantos dias sem inventário completo" });
+  expect(overdue).toHaveValue(30);
+  expect(overdue).toHaveAttribute("min", String(C.NOTIFICATION_ROUTINE_CATALOG.inventory_overdue.days!.min));
+  expect(overdue).toHaveAttribute("max", String(C.NOTIFICATION_ROUTINE_CATALOG.inventory_overdue.days!.max));
+  fireEvent.change(overdue, { target: { value: "180" } });
+  for (const routine of ["daily_stock_check", "inventory_overdue", "open_vial_expired"] as const) {
+    expect(screen.getByRole("switch", { name: C.NOTIFICATION_ROUTINE_CATALOG[routine].label })).toBeVisible();
+  }
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
   expect(api.updateSettings).toHaveBeenCalledWith({
     items: defaults.items.map(({ routine, enabled, days }) => ({
       routine,
       enabled: routine === "transfer_to_receive" ? false : enabled,
-      days: routine === "lot_expiring" ? 90 : days,
+      days: routine === "lot_expiring" ? 90 : routine === "inventory_overdue" ? 180 : days,
     })),
   });
   expect(await screen.findByRole("status")).toHaveTextContent("Rotinas salvas para toda a rede.");
 });
 it.each(["", "0", "91", "1.5"])("recusa prazo inválido %s e foca o campo", async (value) => {
   mount(<NotificationSettingsPage />);
-  const input = await screen.findByRole("spinbutton");
+  const input = await screen.findByRole("spinbutton", { name: "Antecedência em dias" });
   fireEvent.change(input, { target: { value } });
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
   expect(screen.getByRole("alert")).toHaveTextContent("Informe um número inteiro de 1 a 90 dias.");
@@ -254,7 +266,7 @@ it.each(["", "0", "91", "1.5"])("recusa prazo inválido %s e foca o campo", asyn
 });
 it("aceita o limite de um dia", async () => {
   mount(<NotificationSettingsPage />);
-  fireEvent.change(await screen.findByRole("spinbutton"), { target: { value: "1" } });
+  fireEvent.change(await screen.findByRole("spinbutton", { name: "Antecedência em dias" }), { target: { value: "1" } });
   await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
   expect(
     api.updateSettings.mock.calls[0]![0].items.find((item: C.NotificationSetting) => item.routine === "lot_expiring")
@@ -311,4 +323,18 @@ describe.each(["claro", "escuro"])("axe no tema %s", (theme) => {
       writeFileSync(`${process.env.NOTIFICATIONS_VISUAL_DIR}/${view}-${theme}.html`, root.outerHTML);
     }
   });
+});
+
+it.each(["", "0", "181", "1.5"])("valida só o prazo de inventário inválido %s e foca esse campo", async (value) => {
+  mount(<NotificationSettingsPage />);
+  const input = await screen.findByRole("spinbutton", {
+    name: "Avisar depois de quantos dias sem inventário completo",
+  });
+  fireEvent.change(input, { target: { value } });
+  await userEvent.click(screen.getByRole("button", { name: "Salvar" }));
+  expect(screen.getByRole("alert")).toHaveTextContent("Informe um número inteiro de 1 a 180 dias.");
+  expect(input).toHaveFocus();
+  expect(input).toHaveAttribute("aria-invalid", "true");
+  expect(screen.getByRole("spinbutton", { name: "Antecedência em dias" })).not.toHaveAttribute("aria-invalid", "true");
+  expect(api.updateSettings).not.toHaveBeenCalled();
 });
