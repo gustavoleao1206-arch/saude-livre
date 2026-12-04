@@ -1,4 +1,6 @@
 "use client";
+import { useSession } from "@/lib/session/session-provider";
+import { useDocumentReadingStatus } from "@/features/finance/document-reader";
 import { useState } from "react";
 import { useForm, type FieldPath } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
@@ -35,6 +37,13 @@ const sessionFields = [
   },
 ] as const;
 const limits = [
+  {
+    name: "documentAiReadsPerMonth",
+    label: "Leituras por IA por mês na rede",
+    min: 0,
+    max: 10000,
+    help: "Leituras de fotos e PDFs escaneados com inteligência artificial (cerca de US$ 0,05 cada). 0 desliga.",
+  },
   {
     name: "patientSearchesPerHour",
     label: "Buscas de pacientes por hora",
@@ -73,6 +82,12 @@ const limits = [
 ] as const;
 export function SecurityForm({ defaults }: { defaults: C.SecuritySettings }) {
   const api = useAdmin();
+  const session = useSession();
+  const readingStatus = useDocumentReadingStatus(
+    session.networkPermissions.includes("finance.write") ||
+      session.permissions.includes("finance.write") ||
+      session.units.some((unit) => unit.permissions?.includes("finance.write")),
+  );
   const form = useForm<C.SecuritySettings>({
     resolver: zodResolver(C.SecuritySettingsSchema),
     defaultValues: defaults,
@@ -138,33 +153,44 @@ export function SecurityForm({ defaults }: { defaults: C.SecuritySettings }) {
         </FormField>
         <p className="mt-3 text-sm font-medium">Ligue antes de usar dados reais de pacientes</p>
       </div>
-      <h2 className="text-lg font-semibold">Limites de uso por usuário</h2>
+      <h2 className="text-lg font-semibold">Limites de uso</h2>
       <p className="text-sm text-muted-foreground">
-        Os limites valem em todas as sessões do usuário e não zeram ao sair e entrar.
+        O limite de leituras por IA vale para toda a rede. Os demais limites valem em todas as sessões do usuário e não
+        zeram ao sair e entrar.
       </p>
       <div className="grid gap-4 md:grid-cols-2">
         {limits.map((f) => (
-          <FormField
-            key={f.name}
-            control={form.control}
-            name={f.name}
-            label={f.label}
-            help={`${f.help} De ${f.min} a ${f.max}.`}
-          >
-            {(field, a) => (
-              <Input
-                {...a}
-                name={field.name}
-                ref={field.ref}
-                onBlur={field.onBlur}
-                type="number"
-                min={f.min}
-                max={f.max}
-                value={typeof field.value === "number" && Number.isFinite(field.value) ? field.value : ""}
-                onChange={(e) => field.onChange(e.target.value === "" ? NaN : Number(e.target.value))}
-              />
+          <div key={f.name} className="min-w-0 space-y-2">
+            <FormField control={form.control} name={f.name} label={f.label} help={`${f.help} De ${f.min} a ${f.max}.`}>
+              {(field, a) => (
+                <Input
+                  {...a}
+                  name={field.name}
+                  ref={field.ref}
+                  onBlur={field.onBlur}
+                  type="number"
+                  min={f.min}
+                  max={f.max}
+                  value={typeof field.value === "number" && Number.isFinite(field.value) ? field.value : ""}
+                  onChange={(e) => field.onChange(e.target.value === "" ? NaN : Number(e.target.value))}
+                />
+              )}
+            </FormField>
+            {f.name === "documentAiReadsPerMonth" && readingStatus && (
+              <div className="text-sm text-muted-foreground">
+                <p>
+                  Neste mês: {readingStatus.usedThisMonth} de {readingStatus.monthlyLimit} (cerca de US${" "}
+                  {new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 2 }).format(
+                    Number(readingStatus.estimatedCostUsd),
+                  )}
+                  ).
+                </p>
+                {!readingStatus.aiEnabled && (
+                  <p>A leitura por inteligência artificial não está ligada neste servidor.</p>
+                )}
+              </div>
             )}
-          </FormField>
+          </div>
         ))}
       </div>
       <PatientError error={error} />

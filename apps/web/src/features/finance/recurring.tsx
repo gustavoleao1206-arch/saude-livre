@@ -28,7 +28,13 @@ import {
   brazilianMoneySchema,
 } from "@/features/sales/shared";
 import { Filter, unitToday, withConflict, ResponsiveFinanceTable } from "./shared";
-import { useFinanceOptions, CounterpartyFields, ExpectedAccount, type FinanceOptions } from "./titles";
+import {
+  useFinanceOptions,
+  DocumentTitleFlow,
+  CounterpartyFields,
+  ExpectedAccount,
+  type FinanceOptions,
+} from "./titles";
 
 export function RecurringPage({ initialStatus = "" }: { initialStatus?: string }) {
   return (
@@ -178,6 +184,15 @@ function RecurringDetail({ id }: { id: string }) {
       {r && (
         <Section title={r.description}>
           <RecurringActions variant="detail" model={r} options={options.data} onDone={done} onConflict={conflict} />
+          {canAt(r.unitId, "finance.write") && (
+            <DocumentTitleFlow
+              key={r.unitId}
+              unitId={r.unitId}
+              label="Ler a conta do mês"
+              options={options.data}
+              onDone={done}
+            />
+          )}
           <p>{C.FINANCE_RECURRING_STATUS_LABELS[r.status]}</p>
           <dl className="grid gap-3 sm:grid-cols-2">
             {[
