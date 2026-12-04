@@ -3,26 +3,23 @@ import { brandImageSource } from "./network-brand";
 import Image from "next/image";
 import Link from "next/link";
 // A arte branca deve ser usada somente sobre uma superfície azul-marinho.
+// A rede com logotipo próprio aparece com ele (ADR-0029); sem logotipo, vale a marca da Saúde Livre (o nome da rede
+// sozinho, em texto, fazia a marca sumir da barra).
 export function BrandLogo({ compact = false, session }: { compact?: boolean; session?: SessionContext }) {
-  if (session?.brand) {
-    const { name, logoUrl } = session.brand;
-    const src = brandImageSource(logoUrl);
+  const src = session?.brand ? brandImageSource(session.brand.logoUrl) : undefined;
+  if (session?.brand && src) {
     return (
       <Link
         href="/dashboard"
-        aria-label={`${name} — início`}
+        aria-label={`${session.brand.name} — início`}
         className="brand-logo flex min-h-14 min-w-0 items-center rounded-lg"
       >
-        {src ? (
-          // eslint-disable-next-line @next/next/no-img-element -- Logotipo da API na mesma origem.
-          <img
-            src={src}
-            alt=""
-            className={compact ? "h-8 w-8 object-contain" : "max-h-16 w-auto max-w-full object-contain"}
-          />
-        ) : (
-          <span className={compact ? "truncate text-xs" : "break-words font-semibold"}>{name}</span>
-        )}
+        {/* eslint-disable-next-line @next/next/no-img-element -- Logotipo da API na mesma origem. */}
+        <img
+          src={src}
+          alt=""
+          className={compact ? "h-8 w-8 object-contain" : "max-h-16 w-auto max-w-full object-contain"}
+        />
       </Link>
     );
   }
