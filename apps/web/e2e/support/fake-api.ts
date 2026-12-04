@@ -77,6 +77,7 @@ import {
   intercompanyReversedClosing,
   intercompanySettings,
 } from "../../src/mocks/intercompany/fixtures";
+import { createAddressesMock } from "../../src/mocks/addresses/data";
 import { createDashboardManagementMock } from "../../src/mocks/dashboard-management/data";
 import { createFakePatientsApi } from "./fake-patients-api";
 import { createFakeSuppliesApi } from "./fake-supplies-api";
@@ -494,6 +495,16 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       }
       if (revoke[1] === "trusted-devices" && (!revoke[2] || revoke[2] === session.id)) session.trusted = false;
       return noContent();
+    }
+    // (ADR-0039) A consulta do CEP dos cadastros de paciente e de unidade: a API fictícia `src/mocks/addresses/data`
+    // (as regras do provedor simulado da API). Como a API real, o `X-Unit-Id` precisa ser uma unidade da sessão.
+    if (method === "POST" && path === "/api/v1/addresses/cep-lookup") {
+      const { session } = requireStep(req, "authenticated");
+      const scoped = context(session);
+      const unitHeader = header(req, UNIT_HEADER)?.toLowerCase();
+      if (unitHeader && !scoped.units.some((u) => u.id === unitHeader))
+        throw new ProblemError(problemFromCode("access.unit_not_allowed"));
+      return json(await createAddressesMock(scoped).lookupCep(String(input.cep ?? "")));
     }
     if (patients.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");

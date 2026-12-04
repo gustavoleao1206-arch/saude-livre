@@ -31668,6 +31668,140 @@
         ]
       }
     },
+    "/api/v1/addresses/cep-lookup": {
+      "post": {
+        "description": "A BrasilAPI, com o ViaCEP de reserva (gratuitos, sem chave). O CEP geral de uma cidade traz só a cidade e a UF. O mesmo CEP fica guardado na API por 7 dias; até 120 consultas ao provedor por pessoa, por hora.",
+        "operationId": "lookupCep",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CepLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O endereço do CEP",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CepAddress"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `address.cep_not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `address.cep_lookup_limit_reached`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem (application/problem+json): `address.cep_lookup_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "O endereço do CEP (logradouro, bairro, cidade e UF) para preencher o cadastro; nada é gravado",
+        "tags": [
+          "endereços"
+        ]
+      }
+    },
     "/api/v1/vaccines": {
       "get": {
         "operationId": "listVaccines",
@@ -48617,6 +48751,9 @@
               "legal_entity.receita_unavailable",
               "legal_entity.receita_not_found",
               "supplier.cnpj_lookup_limit_reached",
+              "address.cep_not_found",
+              "address.cep_lookup_unavailable",
+              "address.cep_lookup_limit_reached",
               "report.export_limit_reached",
               "application.entitlement_unavailable",
               "application.lot_unavailable",
@@ -68008,6 +68145,92 @@
           "incomingTransfers",
           "suggestedDoses",
           "products"
+        ],
+        "additionalProperties": false
+      },
+      "CepLookupRequest": {
+        "type": "object",
+        "properties": {
+          "cep": {
+            "type": "string",
+            "maxLength": 12,
+            "pattern": "^[\\d.\\s-]+$",
+            "description": "CEP (8 dígitos), com ou sem hífen",
+            "example": "57000-000"
+          }
+        },
+        "required": [
+          "cep"
+        ]
+      },
+      "CepAddress": {
+        "type": "object",
+        "properties": {
+          "postalCode": {
+            "type": "string",
+            "pattern": "^\\d{8}$"
+          },
+          "street": {
+            "nullable": true,
+            "type": "string"
+          },
+          "district": {
+            "nullable": true,
+            "type": "string"
+          },
+          "city": {
+            "nullable": true,
+            "type": "string"
+          },
+          "uf": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "brasilapi",
+              "viacep",
+              "simulated"
+            ]
+          }
+        },
+        "required": [
+          "postalCode",
+          "street",
+          "district",
+          "city",
+          "uf",
+          "source"
         ],
         "additionalProperties": false
       },

@@ -53,6 +53,7 @@ import { CalendarFeedsModule } from './modules/calendar-feeds/calendar-feeds.mod
 import { AppointmentsModule } from './modules/appointments/appointments.module.js';
 import { MessagingModule } from './modules/messaging/messaging.module.js';
 import { SuppliersModule } from './modules/suppliers/suppliers.module.js';
+import { AddressesModule } from './modules/addresses/addresses.module.js';
 import { SettingsModule } from './modules/settings/settings.module.js';
 import { TenantExportsModule } from './modules/tenant-exports/tenant-exports.module.js';
 import { DataImportsModule } from './modules/data-imports/data-imports.module.js';
@@ -97,6 +98,8 @@ import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purcha
     NotificationsModule,
     PurchaseSuggestionsModule,
     PatientsModule,
+    // ADR-0039: a consulta do CEP (cadastro do paciente e da unidade).
+    AddressesModule,
     CatalogModule,
     SuppliersModule,
     PurchasesModule,

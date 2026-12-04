@@ -292,6 +292,23 @@ export const PROBLEM_CODES = [
     status: 429,
     message: 'Você atingiu o limite de buscas de CNPJ desta hora. Tente de novo mais tarde ou digite os dados.',
   },
+  // ------------------------------------------------------------------ consulta do CEP (0.41.0, ADR-0039)
+  {
+    code: 'address.cep_not_found',
+    status: 422,
+    message: 'CEP não encontrado. Confira o número ou preencha o endereço à mão.',
+  },
+  {
+    code: 'address.cep_lookup_unavailable',
+    status: 503,
+    message: 'A consulta do CEP não respondeu agora. Preencha o endereço à mão.',
+  },
+  /** Consultas de CEP por pessoa em uma hora (`CEP_LOOKUPS_PER_HOUR`); `retryAfterSeconds`. */
+  {
+    code: 'address.cep_lookup_limit_reached',
+    status: 429,
+    message: 'Você atingiu o limite de consultas de CEP desta hora. Preencha o endereço à mão.',
+  },
   /** (0.20.0, M12) Exportações de relatório por pessoa em uma hora (`REPORT_EXPORTS_PER_HOUR`); `retryAfterSeconds`. */
   {
     code: 'report.export_limit_reached',
