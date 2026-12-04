@@ -3,7 +3,7 @@ id: T-0063
 titulo: Ler o documento para digitar o mínimo (contas a pagar, despesas fixas e fornecedor pelo CNPJ)
 responsavel: codex
 branch: feature/codex-T-0063-leitura-de-documentos
-worktree: ../saude-livre-worktrees/codex-T-0063
+worktree: ../codex-T-0063
 base: feature/claude-leitura-documentos (o backend, a fachada e os mocks do ADR-0037)
 prompt: .ai/prompts/codex/T-0063-leitura-de-documentos.md
 contrato: 0.39.0 (document-reading.ts, payment-codes.ts, finance-titles.ts: paymentCode, suppliers.ts: SupplierCnpjLookup, settings.ts: documentAiReadsPerMonth)
@@ -32,3 +32,4 @@ Os caminhos `allowed` de `.ai/scope/T-0063.json`.
 
 ## Histórico
 - 2026-12-03 — criada (pending)
+- 2026-12-03 — em andamento (in-progress); executada da worktree feature/claude-leitura-documentos, por isso o caminho relativo a ela
