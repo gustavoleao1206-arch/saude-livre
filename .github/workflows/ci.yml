@@ -112,7 +112,7 @@ jobs:
       #    dois specs ficam em arquivos temporários do runner (0600), nunca no log.
       - name: E2E (build de produção + axe; com mocks e de ponta a ponta)
         run: |
-          pnpm --filter @sl/web exec playwright install --with-deps chromium
+          pnpm --filter @sl/web exec playwright install --with-deps chromium firefox
           pnpm --filter @sl/api build
           CREDENTIALS="$RUNNER_TEMP/e2e-admin.txt"
           bash scripts/e2e-seed.sh "$CREDENTIALS"
