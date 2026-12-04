@@ -15,7 +15,8 @@ const api = () => createNotificationsData(session);
 const items = C.NOTIFICATION_ROUTINES.map((routine) => ({
   routine,
   enabled: true,
-  days: routine === "lot_expiring" ? 30 : null,
+  // Só as rotinas com prazo levam os dias (o lote perto do vencimento e, desde a 0.40.0, o inventário atrasado).
+  days: C.NOTIFICATION_ROUTINE_CATALOG[routine].days?.default ?? null,
 }));
 
 const CASES = [

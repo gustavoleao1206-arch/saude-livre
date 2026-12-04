@@ -157,6 +157,14 @@ export const ApplicationLotOptionSchema = z
      * monta a opção sem agenda, como os mocks).
      */
     reserved: z.boolean().default(false),
+    /**
+     * (0.40.0, ADR-0038) O frasco multidose aberto e não vencido deste lote na unidade: a próxima dose sai dele. O lote
+     * com frasco aberto vem primeiro, porque é o que vence antes. Nulo sem frasco aberto (padrão para os mocks).
+     */
+    openVial: z
+      .object({ remainingDoses: z.number().int().min(1), expiresAt: IsoDateTimeSchema })
+      .nullable()
+      .default(null),
   })
   .meta({ id: 'ApplicationLotOption' });
 export type ApplicationLotOption = z.infer<typeof ApplicationLotOptionSchema>;

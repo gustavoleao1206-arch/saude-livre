@@ -105,14 +105,14 @@ describe('Central de avisos (ADR-0025)', () => {
 
   it('as rotinas prontas da rede desligam o aviso e são só do Administrador, com auditoria', async () => {
     const padrao = NotificationSettingListSchema.parse((await admin.get('/notification-settings')).body);
-    expect(padrao.items).toHaveLength(6);
+    expect(padrao.items).toHaveLength(9);
     expect(padrao.items.find((s) => s.routine === 'lot_expiring')).toMatchObject({ enabled: true, days: 30 });
     expect(padrao.items.every((s) => s.enabled)).toBe(true);
 
     const items = padrao.items.map((s) => ({
       routine: s.routine,
       enabled: s.routine !== 'transfer_to_receive',
-      days: s.routine === 'lot_expiring' ? 15 : null,
+      days: s.routine === 'lot_expiring' ? 15 : s.routine === 'inventory_overdue' ? 30 : null,
     }));
     const salvo = await admin.put('/notification-settings', { items });
     expectStatus(salvo, 200);

@@ -94,12 +94,23 @@ it.each(actions)(
     });
   },
 );
-it.each(["open", "submitted"] as const)("contador pode cancelar inventário %s mesmo sem ajuste", async (status) => {
+it("contador pode cancelar inventário aberto mesmo sem ajuste", async () => {
   const a = createStockMock(getMockSession("aplicador"));
-  let r = await a.openInventory({ unitId });
-  if (status === "submitted") r = await a.submitInventory(r.id, { version: r.version });
+  const r = await a.openInventory({ unitId });
   const cancelled = await a.cancelInventory(r.id, { version: r.version, reason: "Contagem reiniciada" });
   expect(cancelled).toMatchObject({ status: "cancelled", uncountedLots: 0 });
+});
+it("a contagem enviada só é cancelada por quem aprova e não contou (ADR-0038)", async () => {
+  const a = createStockMock(getMockSession("aplicador"));
+  const l = getStockState(admin()).lots[0]!;
+  let r = await a.openInventory({ unitId });
+  r = await a.saveCounts(r.id, { version: r.version, counts: [{ lotId: l.id, countedDoses: 1 }] });
+  r = await a.submitInventory(r.id, { version: r.version });
+  await expect(a.cancelInventory(r.id, { version: r.version, reason: "Contei errado" })).rejects.toMatchObject({
+    code: "access.forbidden",
+  });
+  const cancelled = await api.cancelInventory(r.id, { version: r.version, reason: "Contagem refeita" });
+  expect(cancelled.status).toBe("cancelled");
 });
 it("submissão parcial ajusta somente os lotes contados", async () => {
   const db = getStockState(admin()),

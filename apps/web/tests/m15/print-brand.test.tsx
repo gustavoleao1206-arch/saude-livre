@@ -12,18 +12,26 @@ import { installBrowserMocks } from "../browser-mocks";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 beforeAll(installBrowserMocks);
 const session = { ...getMockSession(), brand: { name: "Rede de teste", logoUrl: "/api/v1/brand/logo" } };
-it.each([session.brand.logoUrl, null])("cartão usa nome da rede, com logotipo %s", async (logoUrl) => {
-  const patient = await createPatientsMock(getMockSession()).get(patientId(3));
-  render(
-    <SessionProvider session={{ ...session, brand: { ...session.brand, logoUrl } }}>
-      <VaccinationCard patient={patient} items={[]} timezone="America/Maceio" />
-    </SessionProvider>,
-  );
-  const cover = screen.getByRole("region", { name: "Capa do cartão" });
-  expect(within(cover).getByText("Rede de teste")).toBeVisible();
-  if (logoUrl) expect(within(cover).getByAltText("")).toHaveAttribute("src", logoUrl);
-  else expect(within(cover).queryByAltText("")).not.toBeInTheDocument();
-});
+it.each([session.brand.logoUrl, null])(
+  "capa do cartão com logotipo %s: o da rede; sem ele, a Saúde Livre",
+  async (logoUrl) => {
+    const patient = await createPatientsMock(getMockSession()).get(patientId(3));
+    render(
+      <SessionProvider session={{ ...session, brand: { ...session.brand, logoUrl } }}>
+        <VaccinationCard patient={patient} items={[]} timezone="America/Maceio" />
+      </SessionProvider>,
+    );
+    const cover = screen.getByRole("region", { name: "Capa do cartão" });
+    if (logoUrl) {
+      expect(within(cover).getByText("Rede de teste")).toBeVisible();
+      expect(within(cover).getByAltText("")).toHaveAttribute("src", logoUrl);
+    } else {
+      // Sem logotipo próprio, vale a marca da Saúde Livre (o nome sozinho fazia a marca sumir da capa).
+      expect(within(cover).getByAltText("Saúde Livre")).toHaveAttribute("src", "/brand/saude-livre-marca-branca.png");
+      expect(within(cover).queryByText("Rede de teste")).not.toBeInTheDocument();
+    }
+  },
+);
 it("recibo inclui marca na prévia e na cópia impressa", () => {
   const receipt = C.SaleReceiptSchema.parse({
     kind: "payment",

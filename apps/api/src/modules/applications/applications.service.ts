@@ -39,6 +39,7 @@ import {
 } from '../appointments/reservations.js';
 import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
 import { postStock } from '../stock/stock-ledger.js';
+import { returnDoseToVial, useOpenVial } from '../stock/open-vials.js';
 import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { DEFAULT_SCREENING_QUESTIONS } from './default-screening.js';
@@ -298,6 +299,15 @@ export class ApplicationsService {
         throw error;
       }
       if (fromReservation) await consumeReservation(tx, reservation.reservationId, movementId, now);
+      // ADR-0038: na apresentação multidose, a dose sai do frasco aberto do lote (ou abre um), depois da baixa.
+      const openVialId = await useOpenVial(tx, {
+        tenantId,
+        unitId: unit.id,
+        lotId: lot.lotId,
+        productId: lot.productId,
+        userId: auth.user.id,
+        now,
+      });
 
       const owner = { tenantId, patientId: personId };
       const application = await tx.vaccineApplication.create({
@@ -328,6 +338,7 @@ export class ApplicationsService {
             ? this.pii.sealNote(owner, 'application_note', input.lotReason!)
             : null,
           stockMovementId: movementId,
+          openVialId,
         },
         select: { id: true },
       });
@@ -395,8 +406,10 @@ export class ApplicationsService {
           applied_by: string;
           stock_movement_id: string;
           reversed_at: Date | null;
+          open_vial_id: string | null;
         }[]
-      >`SELECT id, unit_id, lot_id, patient_person_id, entitlement_id, applied_by, stock_movement_id, reversed_at
+      >`SELECT id, unit_id, lot_id, patient_person_id, entitlement_id, applied_by, stock_movement_id, reversed_at,
+               open_vial_id
           FROM vaccine_applications WHERE id = ${id}::uuid FOR UPDATE`;
       if (!row || !hasAt(auth.grants, row.unit_id, 'applications.reverse')) {
         throw new ProblemException('resource.not_found');
@@ -426,6 +439,8 @@ export class ApplicationsService {
             recordedBy: auth.user.id,
           })
         : null;
+      // ADR-0038: sem descarte, a dose volta ao frasco aberto (se ainda aberto e não vencido).
+      if (row.open_vial_id && !input.lossReason) await returnDoseToVial(tx, row.open_vial_id, this.clock.now());
       await tx.vaccineApplication.update({
         where: { id: row.id },
         data: {
@@ -707,8 +722,9 @@ export class ApplicationsService {
   }
 
   /**
-   * Lotes da vacina com dose disponível na unidade, não vencidos no fuso dela, na ordem FEFO. Com a reserva do
-   * agendamento (ADR-0018), o lote reservado vem primeiro e conta a dose reservada para esta pessoa.
+   * Lotes da vacina com dose disponível na unidade, não vencidos no fuso dela, na ordem FEFO. O lote com frasco
+   * multidose aberto e não vencido vem primeiro (ADR-0038: é o que vence antes). Com a reserva do agendamento
+   * (ADR-0018), o lote reservado vem em seguida e conta a dose reservada para esta pessoa.
    */
   private async lots(
     tx: TenantTransactionClient,
@@ -728,18 +744,32 @@ export class ApplicationsService {
         trade_name: string;
         manufacturer: string;
         available: number;
+        vial_left: number | null;
+        vial_expires_at: Date | null;
       }[]
     >`SELECT l.id AS lot_id, l.lot_number, l.expires_on, p.id AS product_id, p.trade_name, p.manufacturer,
-             (b.on_hand - b.reserved - b.blocked)::int AS available
+             (b.on_hand - b.reserved - b.blocked)::int AS available,
+             v.vial_left, v.vial_expires_at
         FROM stock_balances b
         JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
         JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+        LEFT JOIN LATERAL (
+          SELECT (o.doses_per_vial - o.doses_used)::int AS vial_left, o.expires_at AS vial_expires_at
+            FROM stock_open_vials o
+           WHERE o.tenant_id = b.tenant_id AND o.unit_id = b.unit_id AND o.lot_id = b.lot_id AND o.status = 'open'
+             AND o.expires_at > ${this.clock.now()}
+           ORDER BY o.opened_at, o.id
+           LIMIT 1) v ON true
        WHERE b.unit_id = ${unitId}::uuid AND p.vaccine_id = ${vaccineId}::uuid
          AND (b.on_hand - b.reserved - b.blocked > 0 OR b.lot_id = ${reservedLot}::uuid)
          AND l.expires_on >= ${today}::date
-       ORDER BY (b.lot_id = ${reservedLot}::uuid) IS TRUE DESC, l.expires_on ASC, l.lot_number ASC`;
+       ORDER BY v.vial_expires_at ASC NULLS LAST, (b.lot_id = ${reservedLot}::uuid) IS TRUE DESC, l.expires_on ASC,
+                l.lot_number ASC`;
     return rows.map((r) => {
       const reserved = r.lot_id === reservedLot;
+      const availableDoses = r.available + (reserved ? 1 : 0);
+      // ADR-0038: o frasco aberto e não vencido vem primeiro (é o que vence antes); as doses dele, até o disponível.
+      const vialLeft = r.vial_left === null ? 0 : Math.min(r.vial_left, availableDoses);
       return {
         lotId: r.lot_id,
         lotNumber: r.lot_number,
@@ -747,8 +777,12 @@ export class ApplicationsService {
         productId: r.product_id,
         tradeName: r.trade_name,
         manufacturer: r.manufacturer,
-        availableDoses: r.available + (reserved ? 1 : 0),
+        availableDoses,
         reserved,
+        openVial:
+          vialLeft > 0 && r.vial_expires_at
+            ? { remainingDoses: vialLeft, expiresAt: r.vial_expires_at.toISOString() }
+            : null,
       };
     });
   }

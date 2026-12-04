@@ -143,6 +143,42 @@ for (const theme of ["light", "dark"])
         await expect(page.getByText("Inventário aprovado e ajustes registrados", { exact: true })).toBeVisible();
         await axe(page);
       });
+      test("conferência do dia com os lotes do dia primeiro e o frasco multidose aberto (ADR-0038)", async ({
+        page,
+        context,
+      }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/inventarios");
+        await settled(page);
+        await page.getByRole("button", { name: "Conferir o dia", exact: true }).click();
+        await expect(page).toHaveURL(/\/estoque\/inventarios\/[^/#]+#contagem$/);
+        await settled(page);
+        const day = page.getByRole("region", { name: "Lotes do dia" });
+        await expect(day.getByText("Conte todos os lotes do dia", { exact: true })).toBeVisible();
+        // A semente tem um frasco aberto no DEMO-2.
+        await expect(day.getByText("Frasco aberto", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Outros lotes (opcional)" })).toHaveAttribute(
+          "aria-expanded",
+          "false",
+        );
+        await expect(page.getByRole("columnheader", { name: /Esperado|Diferença/ })).toHaveCount(0);
+        await page.screenshot({ path: test.info().outputPath("conferencia-do-dia.png"), fullPage: true });
+        await axe(page);
+        await page.getByRole("button", { name: "Submeter contagem", exact: true }).click();
+        await confirm(page);
+        await expect(page.getByRole("alert").filter({ hasText: /^Falta contar \d+ lotes? do dia\.$/ })).toBeVisible();
+        await axe(page);
+
+        await page.goto("/estoque#frascos-abertos");
+        await settled(page);
+        const vial = page.locator("#frascos-abertos article").filter({ hasText: "Lote DEMO-2" });
+        await expect(vial.getByText("3 de 10 doses usadas", { exact: true })).toBeVisible();
+        await expect(vial.getByText("Restam 7 doses", { exact: true })).toBeVisible();
+        await expect(vial.getByText(/^Vence às \d{2}:\d{2}$/)).toBeVisible();
+        await vial.scrollIntoViewIfNeeded();
+        await page.screenshot({ path: test.info().outputPath("frascos-abertos.png"), fullPage: true });
+        await axe(page);
+      });
       test("leitura fora da faixa e bloqueio por excursão", async ({ page, context }) => {
         await useProfile(context, "gerente");
         await page.goto("/estoque/cadeia-de-frio");

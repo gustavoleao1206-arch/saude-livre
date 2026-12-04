@@ -81,6 +81,22 @@ export function vaccinationCardSlot(key: string): VaccinationCardSlot {
 }
 
 /**
+ * (0.39.1) A dose sugerida ao registrar pelo espaço vazio do cartão ("clicar e adicionar", pedido do proprietário de
+ * 03/12/2026): a dose do espaço; nas linhas sem dose, a dose única (BCG e campanha), o reforço (dTpa-VIP dos 4 anos e
+ * dTpa do adulto), a dose anual (influenza) ou a dose na ordem do espaço (COVID-19, pneumo 23 e VSR: 1ª, 2ª, 3ª). É só
+ * a sugestão: a pessoa pode trocar no formulário. O encaixe continua com `placeOnVaccinationCard`.
+ */
+export function vaccinationCardSlotDose(slot: VaccinationCardSlot): ApplicationDose {
+  if (slot.doses) return slot.doses[0]!;
+  if (slot.group === 'bcg' || slot.group === 'campaign') return 'DU';
+  if (slot.group === 'dtpa_ipv' || slot.group === 'dtpa_adult') return 'REF';
+  if (slot.group === 'influenza') return 'DA';
+  const position = Number(slot.key.split(':')[1]);
+  const ordered: readonly ApplicationDose[] = ['D1', 'D2', 'D3', 'D4', 'D5'];
+  return ordered[Math.min(Math.max(Number.isInteger(position) ? position : 1, 1), ordered.length) - 1]!;
+}
+
+/**
  * As duas páginas internas do cartão impresso, na posição de leitura: linhas de 7 espaços, da esquerda
  * para a direita (chaves de `VACCINATION_CARD_SLOTS`). No impresso, espaços vizinhos da mesma linha do
  * catálogo dividem o título (ex.: "Hexavalente / Pentavalente" sobre 4 espaços).

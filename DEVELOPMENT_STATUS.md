@@ -25,6 +25,44 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   2. O Aplicador não aplica em menor: o fluxo lê a ficha do paciente para achar o responsável, e o papel não tem `patients.read`. Roteiro 02, Parte E.
   3. A sessão aberta de uma rede suspensa mostra "Não foi possível carregar esta página", porque o web não trata `auth.tenant_suspended`.
   4. Textos da tela. A lista está no `ROADMAP.md`, em "Técnico".
+- **Leitura de documentos (ADR-0037, contratos 0.39.0, 03/12/2026), primeira etapa com as telas:**
+  - "Ler documento" em Contas a pagar: o PDF ou a foto abre o lançamento preenchido. A leitura grátis do código e do
+    texto vem primeiro; a IA Claude Opus 5.5 só entra quando falta algo, com limite por pessoa e por rede e o custo
+    registrado;
+  - "Ler a conta do mês" na despesa fixa;
+  - o código de pagamento no título, com "Copiar código";
+  - o fornecedor pelo CNPJ, cadastrado no mesmo lançamento;
+  - o limite mensal da IA em Configurações.
+
+  As telas são a T-0063 (Codex, duas rodadas; `.ai/reports/T-0063-review.md`), e o E2E de ponta a ponta lê um
+  boleto em PDF. Em seguida vêm as etapas 2 (estoque pela DANFE) e 3 (cartão de vacina, com a autorização do
+  paciente). A IA em produção depende da conta paga na Anthropic e da chave entregue ao dono da VPS; até lá, só a
+  leitura grátis.
+- **Cartão de vacinas, clicar e adicionar (T-0064, contratos 0.39.1, 03/12/2026):** cada espaço vazio da grade tem
+  "Adicionar" para quem tem `applications.write`. O formulário da dose de outro local abre com a vacina da linha, a
+  dose do espaço, a rede pública e o cartão de vacinas, e o operador digita só a data ("Ao nascer" já vem com o
+  nascimento). A impressão não mostra o botão. A dose de outro local continua sem envio ao DataSUS (decisão L9). Tela
+  do Codex numa rodada (`.ai/reports/T-0064-review.md`), com E2E de ponta a ponta no `applications-real.spec.ts`.
+- **Conferência do estoque físico (ADR-0038, contratos 0.40.0, 03 e 04/12/2026), API e telas prontas (T-0065):**
+  - a conferência do dia: conta os lotes que movimentaram e os de frasco aberto. Sem diferença, fecha sozinha; com
+    diferença, vai para quem aprova e não contou, com as aplicações do dia como pista;
+  - a contagem enviada só é cancelada por quem aprova;
+  - quatro avisos ao gerente: contagem esperando aprovação, conferência de hoje (ou de ontem) pendente, inventário
+    completo atrasado e frasco aberto vencido. Cada um tem uma rotina para ligar e desligar;
+  - o frasco multidose aberto: a aplicação abre e usa o frasco, e o FEFO põe o frasco aberto primeiro. O estorno
+    devolve a dose, e a perda ou a aprovação do inventário fecham o frasco vencido.
+
+  A baixa da dose aplicada já era garantida pelo banco, na mesma transação da aplicação e do envio ao DataSUS. A
+  conferência acha o que acontece fora do sistema. Migração `20261204100000_conferencia_do_estoque`, a avisar ao
+  dono da VPS antes da produção.
+
+  As telas (Codex, uma rodada, `.ai/reports/T-0065-review.md`): "Conferir o dia" com os lotes do dia primeiro, as
+  pistas da falta para quem aprova, a seção "Frascos abertos" com a perda já preenchida, os links dos avisos, as
+  rotinas novas e o selo do frasco aberto na escolha do lote. E2E de ponta a ponta no `supplies-real.spec.ts`.
+- **A marca da Saúde Livre na barra e na capa do cartão (04/12/2026):** desde a marca por rede (ADR-0029), a rede sem
+  logotipo próprio aparecia só com o nome em texto, e a logo da Saúde Livre sumia do sistema (no login ela aparecia).
+  Agora a rede com logotipo usa o dela, e a sem logotipo mostra a marca da Saúde Livre. O recibo, em preto e branco,
+  continua com o nome.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;

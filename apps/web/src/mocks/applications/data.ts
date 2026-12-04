@@ -86,7 +86,13 @@ export function createApplicationsData(
           availableDoses: lot.availableDoses + (lot.lotId === reservedLotId ? 1 : 0),
         }))
         .filter((l) => l.availableDoses > 0 && l.expiresOn >= db.now.slice(0, 10) && !db.blockedLots.includes(l.lotId))
-        .sort((a, b) => Number(b.reserved) - Number(a.reserved) || a.expiresOn.localeCompare(b.expiresOn)),
+        .sort(
+          (a, b) =>
+            // ADR-0038: o lote com frasco multidose aberto vem primeiro (é o que vence antes); depois o reservado.
+            (a.openVial?.expiresAt ?? "~").localeCompare(b.openVial?.expiresAt ?? "~") ||
+            Number(b.reserved) - Number(a.reserved) ||
+            a.expiresOn.localeCompare(b.expiresOn),
+        ),
       screening: db.screening,
       previousDoses: db.applications
         .filter((a) => a.patient.personId === patient.personId && a.vaccine.id === entitlement.vaccineId && !a.reversed)

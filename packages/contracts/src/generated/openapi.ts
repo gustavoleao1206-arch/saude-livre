@@ -1414,6 +1414,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/suppliers/cnpj-lookup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Busca o fornecedor pelo CNPJ: o já cadastrado na rede ou os dados da Receita para preencher o cadastro (nada é gravado) */
+    post: operations['lookupSupplierCnpj'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/suppliers/{id}': {
     parameters: {
       query?: never;
@@ -1864,6 +1881,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/open-vials': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Frascos multidose abertos (ou de outra situação), com as doses que restam e o vencimento */
+    get: operations['listStockOpenVials'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/inventories': {
     parameters: {
       query?: never;
@@ -1874,7 +1908,7 @@ export interface paths {
     /** Inventários */
     get: operations['listStockInventories'];
     put?: never;
-    /** Abre um inventário (um em andamento por unidade) */
+    /** Abre um inventário completo ou a conferência do dia (um em andamento por unidade) */
     post: operations['openStockInventory'];
     delete?: never;
     options?: never;
@@ -1925,7 +1959,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Submete o inventário para aprovação */
+    /** Submete o inventário para aprovação (a conferência do dia sem diferença fecha sozinha) */
     post: operations['submitStockInventory'];
     delete?: never;
     options?: never;
@@ -1959,7 +1993,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Cancela o inventário (motivo) */
+    /** Cancela o inventário (motivo); o já enviado, só quem aprova e não contou */
     post: operations['cancelStockInventory'];
     delete?: never;
     options?: never;
@@ -2549,6 +2583,43 @@ export interface paths {
     put?: never;
     /** Reativa uma categoria */
     post: operations['reactivateFinanceCategory'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/read-document': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Lê a conta a pagar (o corpo é o próprio PDF ou a foto, até 5 MB) e devolve o rascunho do lançamento
+     * @description Primeiro a leitura grátis (o código do boleto ou da conta e a chave da nota no texto do PDF, conferidos pelos dígitos verificadores). Quando falta o valor, o vencimento ou quem recebe, a leitura por IA, dentro do limite do mês da rede e de 30 por hora por pessoa. A IA desligada, no limite ou fora do ar não é erro: o rascunho volta com o que a leitura grátis achou e o aviso. Acima de 5 MB, 413.
+     */
+    post: operations['readFinanceTitleDocument'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/titles/read-document/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Se a leitura por IA está ligada, o limite do mês da rede, o uso e o custo estimado */
+    get: operations['getDocumentReadingStatus'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -5888,6 +5959,7 @@ export interface components {
         | 'patient.usage_limit_reached'
         | 'legal_entity.receita_unavailable'
         | 'legal_entity.receita_not_found'
+        | 'supplier.cnpj_lookup_limit_reached'
         | 'report.export_limit_reached'
         | 'application.entitlement_unavailable'
         | 'application.lot_unavailable'
@@ -5957,6 +6029,7 @@ export interface components {
         | 'stock.receipt_issuer_mismatch'
         | 'stock.invoice_total_mismatch'
         | 'stock.inventory_open'
+        | 'stock.daily_check_incomplete'
         | 'stock.block_origin_forbidden'
         | 'stock.self_approval'
         | 'stock.request_decided'
@@ -6043,6 +6116,7 @@ export interface components {
         | 'tenant_export.not_open'
         | 'tenant_export.not_downloaded'
         | 'tenant_export.download_limit_reached'
+        | 'document.file_invalid'
         | 'data_import.file_invalid'
         | 'data_import.header_invalid'
         | 'data_import.no_rows'
@@ -7269,6 +7343,7 @@ export interface components {
         | 'stock.inventory_counted'
         | 'stock.inventory_submitted'
         | 'stock.inventory_approved'
+        | 'stock.inventory_closed'
         | 'stock.inventory_cancelled'
         | 'stock.minimums_updated'
         | 'stock.ledger_divergence'
@@ -7437,7 +7512,8 @@ export interface components {
         | 'data_import.started'
         | 'data_import.completed'
         | 'data_import.failed'
-        | 'data_import.canceled';
+        | 'data_import.canceled'
+        | 'document.read';
       /** @enum {string} */
       outcome: 'success' | 'failure' | 'denied';
       actor: {
@@ -7506,6 +7582,7 @@ export interface components {
         | 'calendar_feed'
         | 'intercompany_closing'
         | 'data_import'
+        | 'document'
         | null;
       entityId: string | null;
       entityLabel: string | null;
@@ -7525,6 +7602,7 @@ export interface components {
       patientViewsPerDay: number;
       identifierRevealsPerHour: number;
       identifierRevealsPerDay: number;
+      documentAiReadsPerMonth: number;
     };
     UpdateSecuritySettingsRequest: {
       sessionIdleMinutes?: number;
@@ -7536,6 +7614,7 @@ export interface components {
       patientViewsPerDay?: number;
       identifierRevealsPerHour?: number;
       identifierRevealsPerDay?: number;
+      documentAiReadsPerMonth?: number;
     };
     TenantLimits: {
       units: {
@@ -8244,6 +8323,33 @@ export interface components {
       /** Format: date-time */
       updatedAt: string;
     };
+    SupplierCnpjLookupRequest: {
+      /**
+       * @description CNPJ numérico ou alfanumérico, com ou sem máscara
+       * @example 11.222.333/0001-81
+       */
+      cnpj: string;
+    };
+    SupplierCnpjLookup: {
+      cnpj: string;
+      existing: {
+        /** Format: uuid */
+        id: string;
+        corporateName: string;
+        tradeName: string | null;
+        /** @enum {string} */
+        status: 'active' | 'inactive';
+      } | null;
+      receita: {
+        corporateName: string | null;
+        tradeName: string | null;
+        status: string | null;
+        city: string | null;
+        uf: string | null;
+        /** @enum {string} */
+        source: 'simulated' | 'brasilapi';
+      } | null;
+    };
     SupplierUpdateRequest: {
       version: number;
       corporateName?: string;
@@ -8283,7 +8389,11 @@ export interface components {
             | 'ledger_divergence'
             | 'appointment_doses_unreserved'
             | 'transfer_to_receive'
-            | 'transfer_discrepancy';
+            | 'transfer_discrepancy'
+            | 'inventory_awaiting_approval'
+            | 'daily_check_pending'
+            | 'inventory_overdue'
+            | 'open_vial_expired';
           /** @enum {string} */
           entityType:
             | 'lot'
@@ -8295,7 +8405,10 @@ export interface components {
             | 'receipt'
             | 'stock_request'
             | 'balance'
-            | 'stock_transfer';
+            | 'stock_transfer'
+            | 'stock_inventory'
+            | 'stock_open_vial'
+            | 'unit';
           key: string;
           /** @enum {string} */
           severity: 'info' | 'warning' | 'critical';
@@ -8385,7 +8498,10 @@ export interface components {
         | 'transfer_to_receive'
         | 'package_dose_overdue'
         | 'title_overdue'
-        | 'cash_session_day_over';
+        | 'cash_session_day_over'
+        | 'daily_stock_check'
+        | 'inventory_overdue'
+        | 'open_vial_expired';
       enabled: boolean;
       days: number | null;
       /** Format: date-time */
@@ -8400,7 +8516,10 @@ export interface components {
           | 'transfer_to_receive'
           | 'package_dose_overdue'
           | 'title_overdue'
-          | 'cash_session_day_over';
+          | 'cash_session_day_over'
+          | 'daily_stock_check'
+          | 'inventory_overdue'
+          | 'open_vial_expired';
         enabled: boolean;
         days?: number | null;
       }[];
@@ -8942,6 +9061,11 @@ export interface components {
        * @default null
        */
       blockId: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      openVialId: string | null;
     };
     StockLossResult: {
       /** @enum {string} */
@@ -9068,7 +9192,11 @@ export interface components {
         | 'ledger_divergence'
         | 'appointment_doses_unreserved'
         | 'transfer_to_receive'
-        | 'transfer_discrepancy';
+        | 'transfer_discrepancy'
+        | 'inventory_awaiting_approval'
+        | 'daily_check_pending'
+        | 'inventory_overdue'
+        | 'open_vial_expired';
       /** @enum {string} */
       severity: 'info' | 'warning' | 'critical';
       /** Format: uuid */
@@ -9086,11 +9214,46 @@ export interface components {
         | 'receipt'
         | 'stock_request'
         | 'balance'
-        | 'stock_transfer';
+        | 'stock_transfer'
+        | 'stock_inventory'
+        | 'stock_open_vial'
+        | 'unit';
       /** Format: uuid */
       entityId: string;
       /** Format: date */
       dueOn: string | null;
+    };
+    StockOpenVialPage: {
+      items: components['schemas']['StockOpenVial'][];
+      nextCursor: string | null;
+    };
+    StockOpenVial: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      lot: components['schemas']['StockLotRef'];
+      /** @enum {string} */
+      status: 'open' | 'used_up' | 'discarded';
+      dosesPerVial: number;
+      openVialHours: number;
+      dosesUsed: number;
+      remainingDoses: number;
+      opened: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      /** Format: date-time */
+      expiresAt: string;
+      expired: boolean;
+      /** Format: date-time */
+      closedAt: string | null;
+      /** @enum {string|null} */
+      closeReason: 'loss' | 'inventory' | null;
     };
     StockInventoryPage: {
       items: {
@@ -9100,7 +9263,12 @@ export interface components {
         unitId: string;
         unitName: string;
         /** @enum {string} */
-        status: 'open' | 'submitted' | 'approved' | 'cancelled';
+        status: 'open' | 'submitted' | 'approved' | 'closed' | 'cancelled';
+        /** @enum {string} */
+        scope: 'full' | 'daily';
+        /** Format: date */
+        day: string;
+        dayLots: string[];
         uncountedLots: number;
         opened: {
           /** Format: date-time */
@@ -9143,7 +9311,12 @@ export interface components {
       unitId: string;
       unitName: string;
       /** @enum {string} */
-      status: 'open' | 'submitted' | 'approved' | 'cancelled';
+      status: 'open' | 'submitted' | 'approved' | 'closed' | 'cancelled';
+      /** @enum {string} */
+      scope: 'full' | 'daily';
+      /** Format: date */
+      day: string;
+      dayLots: string[];
       counts: {
         /** Format: uuid */
         id: string;
@@ -9159,6 +9332,7 @@ export interface components {
           userId: string | null;
           name: string;
         };
+        dayApplications: number | null;
       }[];
       uncountedLots: number;
       opened: {
@@ -9196,6 +9370,11 @@ export interface components {
     StockInventoryCreateRequest: {
       /** Format: uuid */
       unitId: string;
+      /**
+       * @default full
+       * @enum {string}
+       */
+      scope: 'full' | 'daily';
     };
     StockInventoryCountsRequest: {
       version: number;
@@ -9767,6 +9946,63 @@ export interface components {
       name: string;
       version: number;
     };
+    FinanceTitleDocumentDraft: {
+      reading: {
+        /** @enum {string} */
+        source: 'local' | 'ai';
+        /** @enum {string} */
+        kind: 'boleto' | 'utility_bill' | 'nfe' | 'other';
+        warnings: (
+          | 'ai_disabled'
+          | 'ai_network_limit'
+          | 'ai_user_limit'
+          | 'ai_unavailable'
+          | 'ai_refused'
+          | 'code_invalid'
+          | 'amount_from_code'
+          | 'due_date_from_code'
+          | 'supplier_not_registered'
+          | 'several_installments'
+          | 'nothing_found'
+          | 'pdf_unreadable'
+        )[];
+      };
+      filled: ('supplier' | 'documentNumber' | 'description' | 'dueOn' | 'amount' | 'paymentCode' | 'categoryId')[];
+      supplier: {
+        /** Format: uuid */
+        supplierId: string | null;
+        name: string | null;
+        cnpj: string | null;
+      } | null;
+      documentNumber: string | null;
+      description: string | null;
+      /** Format: date */
+      dueOn: string | null;
+      amount: string | null;
+      paymentCode: string | null;
+      /** Format: uuid */
+      categoryId: string | null;
+      installments: number | null;
+      recurringMatch: {
+        /** Format: uuid */
+        recurringPayableId: string;
+        description: string;
+        title: {
+          /** Format: uuid */
+          id: string;
+          /** Format: date */
+          dueOn: string;
+          amount: string;
+          version: number;
+        } | null;
+      } | null;
+    };
+    DocumentReadingStatus: {
+      aiEnabled: boolean;
+      monthlyLimit: number;
+      usedThisMonth: number;
+      estimatedCostUsd: string;
+    };
     FinanceTitlePage: {
       items: components['schemas']['FinanceTitleListItem'][];
       nextCursor: string | null;
@@ -9881,6 +10117,7 @@ export interface components {
        * @default null
        */
       expectedAccountId: string | null;
+      paymentCode?: string | null;
     };
     FinanceManualCounterparty:
       | {
@@ -9982,6 +10219,7 @@ export interface components {
       /** Format: date-time */
       createdAt: string;
       paymentKeyMasked: string | null;
+      paymentCode: string | null;
       created: {
         /** Format: date-time */
         at: string;
@@ -10108,6 +10346,7 @@ export interface components {
        * @example 1234.50
        */
       amount?: string;
+      paymentCode?: string | null;
     };
     FinanceTitleCancelRequest: {
       version: number;
@@ -12244,6 +12483,12 @@ export interface components {
       availableDoses: number;
       /** @default false */
       reserved: boolean;
+      /** @default null */
+      openVial: {
+        remainingDoses: number;
+        /** Format: date-time */
+        expiresAt: string;
+      } | null;
     };
     ApplicationCreateRequest: {
       /** Format: uuid */
@@ -18725,6 +18970,7 @@ export interface operations {
           | 'stock.inventory_counted'
           | 'stock.inventory_submitted'
           | 'stock.inventory_approved'
+          | 'stock.inventory_closed'
           | 'stock.inventory_cancelled'
           | 'stock.minimums_updated'
           | 'stock.ledger_divergence'
@@ -18893,7 +19139,8 @@ export interface operations {
           | 'data_import.started'
           | 'data_import.completed'
           | 'data_import.failed'
-          | 'data_import.canceled';
+          | 'data_import.canceled'
+          | 'document.read';
         outcome?: 'success' | 'failure' | 'denied';
         actorUserId?: string;
         unitId?: string;
@@ -18953,7 +19200,8 @@ export interface operations {
           | 'tenant_export'
           | 'calendar_feed'
           | 'intercompany_closing'
-          | 'data_import';
+          | 'data_import'
+          | 'document';
         entityId?: string;
         from?: string;
         to?: string;
@@ -21574,6 +21822,93 @@ export interface operations {
       };
     };
   };
+  lookupSupplierCnpj: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SupplierCnpjLookupRequest'];
+      };
+    };
+    responses: {
+      /** @description O fornecedor da rede ou os dados do cartão CNPJ */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupplierCnpjLookup'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `legal_entity.receita_not_found` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `supplier.cnpj_lookup_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `legal_entity.receita_unavailable` */
+      503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   getSupplier: {
     parameters: {
       query?: never;
@@ -23674,13 +24009,72 @@ export interface operations {
       };
     };
   };
+  listStockOpenVials: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        status?: 'open' | 'used_up' | 'discarded';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de frascos */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockOpenVialPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listStockInventories: {
     parameters: {
       query?: {
         cursor?: string;
         limit?: number;
         unitId?: string;
-        status?: 'open' | 'submitted' | 'approved' | 'cancelled';
+        status?: 'open' | 'submitted' | 'approved' | 'closed' | 'cancelled';
+        scope?: 'full' | 'daily';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -23973,7 +24367,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Inventário submetido */
+      /** @description Inventário submetido ou conferido sem diferença */
       200: {
         headers: {
           [name: string]: unknown;
@@ -24024,6 +24418,16 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.request_decided` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.daily_check_incomplete` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -24160,7 +24564,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `stock.self_approval` */
       403: {
         headers: {
           [name: string]: unknown;
@@ -27371,6 +27775,129 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.category_system` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  readFinanceTitleDocument: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/pdf': string;
+        'image/jpeg': string;
+        'image/png': string;
+        'image/webp': string;
+      };
+    };
+    responses: {
+      /** @description Rascunho da conta a pagar */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FinanceTitleDocumentDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` (arquivo acima de 5 MB) */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `document.file_invalid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getDocumentReadingStatus: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Uso da leitura por IA no mês */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DocumentReadingStatus'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

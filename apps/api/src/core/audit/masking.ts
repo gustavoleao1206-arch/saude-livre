@@ -246,6 +246,20 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // linhas). Os registros de cada pessoa ou fornecedor vêm dos serviços (`patient.created` com a origem,
   // `supplier.created`).
   'data_import.started': ['kind', 'format', 'rows'],
+  // ADR-0037: só a tela, a fonte, o tipo, o tamanho, os avisos, os tokens e o custo. Nunca o conteúdo lido.
+  'document.read': [
+    'screen',
+    'fileType',
+    'bytes',
+    'source',
+    'kind',
+    'warnings',
+    'filled',
+    'model',
+    'inputTokens',
+    'outputTokens',
+    'costMicroUsd',
+  ],
   'data_import.completed': [
     'kind',
     'rows',
@@ -301,6 +315,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
       'patientViewsPerDay',
       'identifierRevealsPerHour',
       'identifierRevealsPerDay',
+      // ADR-0037
+      'documentAiReadsPerMonth',
     ].flatMap((f) => [`before.${f}`, `after.${f}`]),
     'sessionsShortened',
   ],
@@ -387,10 +403,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'arrivalOutOfRange',
     'priceAboveOrder',
   ],
-  'stock.request_created': ['kind', 'doses', 'lossReason', 'receiptId', 'reason'],
+  // ADR-0038: a perda que fecha o frasco multidose aberto diz qual.
+  'stock.request_created': ['kind', 'doses', 'lossReason', 'receiptId', 'reason', 'openVialId'],
   'stock.request_approved': ['kind', 'doses', 'reason', 'lotId', 'expiresOnBefore', 'expiresOnAfter'],
   'stock.request_rejected': ['kind', 'doses', 'reason'],
-  'stock.loss_posted': ['lotId', 'doses', 'reason', 'blockId'],
+  'stock.loss_posted': ['lotId', 'doses', 'reason', 'blockId', 'openVialId'],
   'stock.block_created': ['lotId', 'doses', 'origin', 'reason'],
   'stock.block_released': ['lotId', 'doses', 'origin', 'reason'],
   // M10a (ADR-0024): sem dado pessoal; o motivo é texto do operador.
@@ -404,13 +421,15 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'intercompany.settings_changed': ['crossEntityEnabled', 'feePerDose'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'intercompany.closed': ['number', 'competence', 'dueOn', 'entries', 'pairs', 'titleIds'],
   'intercompany.closing_reversed': ['number', 'competence', 'reason', 'titleIds'],
-  'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason'],
+  'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason', 'openVialId'],
   'stock.recall_created': ['vaccineId', 'manufacturer', 'lotNumber', 'reason', 'affectedBalances'],
   'stock.recall_ended': ['lotNumber', 'reason'],
-  'stock.inventory_opened': [],
+  // ADR-0038: o escopo (inventário completo ou conferência do dia) e os frascos vencidos que a aprovação fechou.
+  'stock.inventory_opened': ['scope'],
   'stock.inventory_counted': ['countedLots'],
-  'stock.inventory_submitted': ['countedLots'],
-  'stock.inventory_approved': ['adjustments'],
+  'stock.inventory_submitted': ['countedLots', 'scope'],
+  'stock.inventory_closed': ['countedLots', 'scope'],
+  'stock.inventory_approved': ['adjustments', 'closedVials'],
   'stock.inventory_cancelled': ['reason'],
   'stock.minimums_updated': ['minimums.vaccineId', 'minimums.minDoses'],
   'stock.ledger_divergence': ['count'],
@@ -531,13 +550,19 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'categoryId',
     'counterpartyKind',
     'titleIds',
+    // ADR-0037: só se veio o código de pagamento.
+    'paymentCode',
     // 0.16.1: receita recebida ou despesa já paga
     'mode',
   ],
-  'finance.title_updated': ['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
-    `before.${f}`,
-    `after.${f}`,
-  ]),
+  'finance.title_updated': [
+    ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
+      `before.${f}`,
+      `after.${f}`,
+    ]),
+    // ADR-0037: `set` ou `removed`, nunca o código.
+    'paymentCode',
+  ],
   'finance.title_reviewed': ['amount'],
   'finance.title_approved': ['amount'],
   'finance.title_cancelled': ['amount', 'reason'],

@@ -74,6 +74,30 @@ export function createStockMock(session: C.SessionContext): StockData {
     });
   const blockView = (b: C.StockBlock) =>
     C.StockBlockSchema.parse({ ...b, lot: currentLot(b.lot), canRelease: mayRelease(session, b) });
+  /** ADR-0038: os lotes que movimentaram o físico na unidade no dia da conferência, mais os de frasco aberto. */
+  function dayLotsOf(r: C.StockInventory) {
+    const ids = new Set(
+      db.movements
+        .filter(
+          (m) => m.unitId === r.unitId && m.onHandDelta !== 0 && dateInUnit(session, m.recorded.at, r.unitId) === r.day,
+        )
+        .map((m) => m.lot.id),
+    );
+    for (const v of db.openVials) if (v.unitId === r.unitId && v.status === "open") ids.add(v.lot.id);
+    return [...ids].sort();
+  }
+  const counterIds = (r: C.StockInventory) => db.counters[r.id] ?? r.counts.map((c) => c.counted.userId);
+  const vialExpired = (v: C.StockOpenVial) => v.status === "open" && Date.parse(v.expiresAt) <= Date.parse(now());
+  function openVialView(v: C.StockOpenVial): C.StockOpenVial {
+    const open = v.status === "open";
+    const onHand = balance(db, session, v.unitId, currentLot(v.lot)).onHand;
+    return C.StockOpenVialSchema.parse({
+      ...v,
+      lot: currentLot(v.lot),
+      remainingDoses: open ? Math.max(0, Math.min(v.dosesPerVial - v.dosesUsed, onHand)) : 0,
+      expired: vialExpired(v),
+    });
+  }
   function inventoryView(r: C.StockInventory): C.StockInventory {
     const canApprove =
       r.status === "submitted" &&
@@ -83,14 +107,25 @@ export function createStockMock(session: C.SessionContext): StockData {
       r.status !== "open" &&
       hasAt(session, r.unitId, "stock.adjust") &&
       !(db.counters[r.id] ?? r.counts.map((c) => c.counted.userId)).includes(session.user.id);
+    // A pista de quem aprova: as baixas por aplicação do lote no dia do inventário.
+    const applied = (lotId: string) =>
+      db.movements.filter(
+        (m) =>
+          m.unitId === r.unitId &&
+          m.lot.id === lotId &&
+          m.kind === "consume" &&
+          dateInUnit(session, m.recorded.at, r.unitId) === r.day,
+      ).length;
     return C.StockInventorySchema.parse({
       ...r,
       canApprove,
+      dayLots: r.scope === "daily" ? dayLotsOf(r) : [],
       counts: r.counts.map((c) => ({
         ...c,
         lot: currentLot(c.lot),
         expectedDoses: reveal ? c.expectedDoses : null,
         difference: reveal ? c.difference : null,
+        dayApplications: reveal ? applied(c.lot.id) : null,
       })),
       uncountedLots:
         r.status === "open"
@@ -636,9 +671,26 @@ export function createStockMock(session: C.SessionContext): StockData {
           )
           .reduce((n, m) => n - m.onHandDelta, 0);
         const reason = data.note ?? C.STOCK_LOSS_REASON_LABELS[data.reason];
+        // ADR-0038: o frasco informado (aberto, deste lote e desta unidade) ou, pelo motivo, o vencido mais antigo.
+        const vial = data.openVialId
+          ? (db.openVials.find(
+              (v) => v.id === data.openVialId && v.unitId === data.unitId && v.lot.id === l.id && v.status === "open",
+            ) ?? fail("validation_failed", "openVialId"))
+          : data.reason === "opened_vial_expired"
+            ? db.openVials
+                .filter((v) => v.unitId === data.unitId && v.lot.id === l.id && vialExpired(v))
+                .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt) || a.id.localeCompare(b.id))[0]
+            : undefined;
+        const closeVial = () => {
+          if (!vial) return;
+          vial.status = "discarded";
+          vial.closedAt = now();
+          vial.closeReason = "loss";
+        };
         if (used + data.doses > C.STOCK_LOSS_AUTO_LIMIT_DOSES) {
           const held = b ?? block(data.unitId, l, data.doses, "pending_loss", reason);
           const r = request("loss", data.unitId, reason, [line(l, data.doses, held.id)], { lossReason: data.reason });
+          closeVial();
           return C.StockLossResultSchema.parse({ outcome: "pending_approval", movementId: null, request: r });
         }
         const m = post(db, session, {
@@ -651,6 +703,7 @@ export function createStockMock(session: C.SessionContext): StockData {
           reason: data.reason,
           note: data.note,
         });
+        closeVial();
         return C.StockLossResultSchema.parse({ outcome: "posted", movementId: m.id, request: null });
       });
     },
@@ -836,7 +889,12 @@ export function createStockMock(session: C.SessionContext): StockData {
       return C.StockInventoryPageSchema.parse(
         paginate(
           db.inventories
-            .filter((r) => visible(r.unitId, q.unitId) && (!q.status || r.status === q.status))
+            .filter(
+              (r) =>
+                visible(r.unitId, q.unitId) &&
+                (!q.status || r.status === q.status) &&
+                (!q.scope || r.scope === q.scope),
+            )
             .map(inventoryView),
           q,
         ),
@@ -858,6 +916,9 @@ export function createStockMock(session: C.SessionContext): StockData {
           unitId: u.id,
           unitName: u.name,
           status: "open",
+          scope: data.scope,
+          day: today(session, u.id),
+          dayLots: [],
           counts: [],
           uncountedLots: 0,
           opened: stamp(session),
@@ -916,6 +977,7 @@ export function createStockMock(session: C.SessionContext): StockData {
             difference: c.countedDoses - expectedDoses,
             foundLot: "newLot" in c,
             counted: stamp(session),
+            dayApplications: null,
           };
           if (old >= 0) r.counts[old] = count;
           else r.counts.push(count);
@@ -932,7 +994,19 @@ export function createStockMock(session: C.SessionContext): StockData {
       version(r, input);
       return tx(() => {
         if (r.status !== "open") fail("stock.request_decided");
-        r.status = "submitted";
+        // ADR-0038: a conferência do dia exige os lotes do dia e fecha sozinha quando tudo bate.
+        if (r.scope === "daily") {
+          const missing = dayLotsOf(r).filter((id) => !r.counts.some((c) => c.lot.id === id)).length;
+          if (missing || !r.counts.length)
+            throw new ProblemError(
+              problemFromCode("stock.daily_check_incomplete", {
+                detail: missing
+                  ? `Falta contar ${missing} ${missing === 1 ? "lote" : "lotes"} do dia.`
+                  : "Conte ao menos um lote.",
+              }),
+            );
+        }
+        r.status = r.scope === "daily" && r.counts.every((c) => c.difference === 0) ? "closed" : "submitted";
         r.submitted = stamp(session);
         r.version++;
         return inventoryView(r);
@@ -997,6 +1071,13 @@ export function createStockMock(session: C.SessionContext): StockData {
             reason: "Inventário",
           });
         }
+        // ADR-0038: os frascos vencidos dos lotes contados saem; a contagem já acertou o físico.
+        for (const v of db.openVials)
+          if (v.unitId === r.unitId && vialExpired(v) && r.counts.some((c) => c.lot.id === v.lot.id)) {
+            v.status = "discarded";
+            v.closedAt = now();
+            v.closeReason = "inventory";
+          }
         r.status = "approved";
         r.approved = stamp(session);
         r.version++;
@@ -1013,11 +1094,30 @@ export function createStockMock(session: C.SessionContext): StockData {
       version(r, data);
       return tx(() => {
         if (!["open", "submitted"].includes(r.status)) fail("stock.request_decided");
+        // ADR-0038: a contagem enviada só é cancelada por quem aprova e não contou.
+        if (r.status === "submitted") {
+          if (!hasAt(session, r.unitId, "stock.adjust")) fail("access.forbidden");
+          if (counterIds(r).includes(session.user.id)) fail("stock.self_approval");
+        }
         r.status = "cancelled";
         r.cancelled = { ...stamp(session), reason: data.reason };
         r.version++;
         return inventoryView(r);
       });
+    },
+    async openVials(input) {
+      await read();
+      const q = parse(C.StockOpenVialListQuerySchema, input);
+      if (q.unitId) inputUnit(q.unitId);
+      return C.StockOpenVialPageSchema.parse(
+        paginate(
+          db.openVials
+            .filter((v) => visible(v.unitId, q.unitId) && v.status === q.status)
+            .sort((a, b) => b.id.localeCompare(a.id))
+            .map(openVialView),
+          q,
+        ),
+      );
     },
     async minimums(input) {
       await read();
@@ -1133,6 +1233,85 @@ export function createStockMock(session: C.SessionContext): StockData {
                 : `${e.name}: correção de leitura fora da faixa aguardando a confirmação de outra pessoa`,
             );
         }
+        // ADR-0038: a conferência do estoque físico (como a API, sem as rotinas da central).
+        if (hasAt(session, u.id, "stock.adjust"))
+          for (const r of db.inventories.filter(
+            (r) => r.unitId === u.id && r.status === "submitted" && !counterIds(r).includes(session.user.id),
+          )) {
+            const lots = r.counts.filter((c) => c.difference !== 0).length;
+            const what = r.scope === "daily" ? "Conferência do dia" : "Inventário";
+            add(
+              "inventory_awaiting_approval",
+              "stock_inventory",
+              r.id,
+              u.id,
+              lots ? "critical" : "warning",
+              r.day,
+              lots
+                ? `${what} com diferença em ${lots} ${lots === 1 ? "lote" : "lotes"}, aguardando sua aprovação`
+                : `${what} aguardando sua aprovação`,
+            );
+          }
+        if (hasAt(session, u.id, "stock.count")) {
+          const day = today(session, u.id);
+          const consumed = db.movements
+            .filter(
+              (m) => m.unitId === u.id && m.kind === "consume" && dateInUnit(session, m.recorded.at, u.id) === day,
+            )
+            .map((m) => m.recorded.at)
+            .sort()
+            .at(-1);
+          const checked = db.inventories
+            .filter((r) => r.unitId === u.id && r.submitted && ["submitted", "approved", "closed"].includes(r.status))
+            .map((r) => r.submitted!.at)
+            .sort()
+            .at(-1);
+          if (consumed && (!checked || checked < consumed))
+            add("daily_check_pending", "unit", u.id, u.id, "info", day, "Conferência do estoque de hoje pendente");
+        }
+        if (hasAt(session, u.id, "stock.count") || hasAt(session, u.id, "stock.adjust")) {
+          const lastFull = db.inventories
+            .filter((r) => r.unitId === u.id && r.scope === "full" && r.status === "approved" && r.approved)
+            .map((r) => r.approved!.at)
+            .sort()
+            .at(-1);
+          const base =
+            lastFull ??
+            db.movements
+              .filter((m) => m.unitId === u.id)
+              .map((m) => m.recorded.at)
+              .sort()[0];
+          if (base) {
+            const baseDay = dateInUnit(session, base, u.id);
+            const due = new Date(Date.parse(baseDay) + 30 * 86400000).toISOString().slice(0, 10);
+            if (today(session, u.id) >= due)
+              add(
+                "inventory_overdue",
+                "unit",
+                u.id,
+                u.id,
+                "warning",
+                due,
+                lastFull
+                  ? `Inventário completo atrasado: o último foi aprovado em ${baseDay.split("-").reverse().join("/")}`
+                  : `Nenhum inventário completo aprovado desde ${baseDay.split("-").reverse().join("/")}`,
+              );
+          }
+        }
+        if (hasAt(session, u.id, "stock.loss"))
+          for (const v of db.openVials.filter((v) => v.unitId === u.id && vialExpired(v))) {
+            const left = openVialView(v).remainingDoses;
+            if (left > 0)
+              add(
+                "open_vial_expired",
+                "stock_open_vial",
+                v.id,
+                u.id,
+                "critical",
+                dateInUnit(session, v.expiresAt, u.id),
+                `${v.lot.product.tradeName}, lote ${v.lot.lotNumber}: o frasco aberto venceu (registre a perda de ${left} ${left === 1 ? "dose" : "doses"})`,
+              );
+          }
         if (hasAt(session, u.id, "purchases.approve"))
           for (const o of supplies.orders.filter(
             (o) =>
