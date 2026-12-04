@@ -1,6 +1,7 @@
 import * as C from "@sl/contracts";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
-import { receiptDocumentFileProblem, type StockData } from "@/features/stock/data";
+import type { StockData } from "@/features/stock/data";
+import { receiptDocumentFileProblem } from "@/features/stock/receipt-files";
 import { authorize, fail, getSuppliesStore, now, paginate, parse, today, version } from "./store";
 import {
   atomic,

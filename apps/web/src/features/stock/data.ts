@@ -24,6 +24,7 @@ import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
+import { receiptDocumentFileProblem, receiptDocumentFileType } from "./receipt-files";
 
 export interface StockData {
   // --- Saldo e razão ---
@@ -400,32 +401,14 @@ export function createStockData(session: C.SessionContext): StockData {
 
 // ---------------------------------------------------------------- leitura da DANFE (ADR-0037, etapa 2)
 
-/** O que o botão "Ler a nota (foto ou PDF)" aceita, para o `accept` do `<input type="file">` (o XML tem o seu). */
-export const RECEIPT_DOCUMENT_ACCEPT = ".pdf,.jpg,.jpeg,.png,.webp,application/pdf,image/jpeg,image/png,image/webp";
-
-const RECEIPT_DOCUMENT_EXTENSIONS: Readonly<Record<string, C.DocumentReadingFileType>> = {
-  pdf: "application/pdf",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  png: "image/png",
-  webp: "image/webp",
-};
-
-/** O tipo do arquivo para a leitura (pelo tipo do navegador ou pela extensão); nulo = não aceito (o XML inclusive). */
-export function receiptDocumentFileType(file: Pick<File, "name" | "type">): C.DocumentReadingFileType | null {
-  if ((C.DOCUMENT_READING_FILE_TYPES as readonly string[]).includes(file.type))
-    return file.type as C.DocumentReadingFileType;
-  return RECEIPT_DOCUMENT_EXTENSIONS[file.name.trim().toLowerCase().split(".").pop() ?? ""] ?? null;
-}
-
-/** O problema do arquivo antes de enviar (a tela avisa sem esperar a rede); nulo = pode ler. */
-export function receiptDocumentFileProblem(file: File): string | null {
-  if (!receiptDocumentFileType(file)) return "Use o PDF ou a foto (JPG, PNG ou WebP) da nota. O XML tem o botão dele.";
-  if (file.size === 0) return "O arquivo está vazio.";
-  if (file.size > C.DOCUMENT_READING_MAX_BYTES)
-    return "O arquivo pode ter até 5 MB. Tire a foto de novo ou envie o PDF.";
-  return null;
-}
+export {
+  RECEIPT_DOCUMENT_ACCEPT,
+  RECEIPT_NOTE_ACCEPT,
+  receiptDocumentFileProblem,
+  receiptDocumentFileType,
+  receiptNoteFileKind,
+  receiptNoteFileProblem,
+} from "./receipt-files";
 
 /** O aviso de campo quando a emissão lida não cai no mês da chave (o mesmo texto da API). */
 const ISSUED_ON_MISMATCH = "A data de emissão lida não confere com a chave de acesso: digite-a.";

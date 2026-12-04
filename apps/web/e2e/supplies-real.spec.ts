@@ -19,6 +19,8 @@
 //    vê as aplicações do dia e as pistas da falta e aprova.
 // 7. Recolhimento: o administrador bloqueia o lote em toda a rede, e liberar o bloqueio é recusado
 //    (`stock.lot_recalled`). Ao encerrar, as doses voltam.
+// 8. Recebimento pela DANFE (ADR-0037, etapa 2): o PDF sintético vai como os próprios bytes; a chave vem do texto e o
+//    item e o lote, da leitura por IA SIMULADA da API. A nota entra pelo recebimento de sempre.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import {
@@ -33,6 +35,7 @@ import {
   type StockBlockPage,
   type StockReceipt,
 } from "@sl/contracts";
+import { syntheticPdf } from "./support/documents";
 import { WEB_ORIGIN } from "./support/env";
 import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
@@ -302,7 +305,7 @@ test("recebimento pelo XML da NF-e: fornecedor e item do pedido pelas opções, 
   await settled(admin);
   const options = admin.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/stock/receipts/options");
   await admin
-    .getByLabel("Importar XML da NF-e (opcional)", { exact: true })
+    .getByLabel("Enviar a nota (XML, PDF ou foto)", { exact: true })
     .setInputFiles({ name: "nota-sintetica.xml", mimeType: "text/xml", buffer: Buffer.from(nfeXml()) });
   await expect(admin.getByText(/Dados importados/)).toBeVisible();
   expect((await options).status()).toBe(200);
@@ -512,4 +515,66 @@ test("recolhimento: bloqueia o lote, recusa liberar bloqueio do lote e devolve a
 
   const blocks = await api(adminContext).get<StockBlockPage>(`/stock/blocks?unitId=${unitId}&active=true`);
   expect(blocks.items.filter((b) => b.lot.lotNumber === data.lotB).map((b) => b.origin)).toEqual(["manual"]);
+});
+
+test("recebimento pela foto ou PDF da DANFE: a chave do texto, o item e o lote pela IA simulada, nada do arquivo guardado", async () => {
+  test.setTimeout(120_000);
+  const lotC = `PP${tag}C`;
+  const yesterday = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const first43 = `27${yesterday.slice(2, 4)}${yesterday.slice(5, 7)}${data.supplierCnpj}55001${String(4322).padStart(9, "0")}187654321`;
+  const key = first43 + String(nfeAccessKeyCheckDigit(first43));
+  const pdf = syntheticPdf(
+    ["DANFE - Documento Auxiliar da Nota Fiscal Eletronica", "CHAVE DE ACESSO", key.replace(/(\d{4})(?=\d)/g, "$1 ")],
+    {
+      kind: "nfe",
+      issuedOn: `${yesterday.slice(8, 10)}/${yesterday.slice(5, 7)}/${yesterday.slice(0, 4)}`,
+      issuerName: data.supplier,
+      total: "150,00",
+      items: [
+        {
+          description: data.product,
+          gtin: data.gtin,
+          commercialUnit: "CX",
+          quantity: "1,0000",
+          unitPrice: "150,00",
+          productValue: "150,00",
+          lots: [{ lotNumber: lotC, quantity: "1", expiresOn: "12/2099" }],
+        },
+      ],
+    },
+  );
+  await admin.goto("/estoque/recebimentos/novo");
+  await settled(admin);
+  const read = admin.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/stock/receipts/read-document",
+  );
+  await admin
+    .getByLabel("Enviar a nota (XML, PDF ou foto)", { exact: true })
+    .setInputFiles({ name: "danfe-sintetica.pdf", mimeType: "application/pdf", buffer: pdf });
+  const answer = await read;
+  expect(answer.status(), await answer.text()).toBe(200);
+  expect(answer.request().headers()["content-type"]).toBe("application/pdf");
+  await expect(admin.getByText(/Nota lida\./)).toBeVisible();
+  await expect(admin.getByLabel("Fornecedor identificado pelo CNPJ", { exact: true })).toHaveValue(/.+/);
+  await expect(admin.getByLabel("Doses do lote 1", { exact: true })).toHaveValue("10");
+  await admin.getByLabel("Temperatura de chegada (°C)", { exact: true }).fill("5");
+  // O pedido já foi recebido inteiro: esta nota entra sem pedido, com a justificativa.
+  await admin
+    .getByLabel("Justificativa do recebimento sem pedido", { exact: true })
+    .fill("Nota sintética lida pela DANFE no E2E");
+
+  const answered = admin.waitForResponse(
+    (r) => r.request().method() === "POST" && new URL(r.url()).pathname === "/api/v1/stock/receipts",
+  );
+  await confirm(admin, "Confirmar recebimento", admin);
+  const response = await answered;
+  expect(response.status(), await response.text()).toBe(201);
+  const receipt = (await response.json()) as StockReceipt;
+  expect(receipt.invoice).toMatchObject({ accessKey: key, number: 4322, series: 1, issuedOn: yesterday });
+  expect(receipt.withoutOrder).toBe(true);
+  await expect(admin.getByRole("heading", { name: "Detalhes do recebimento", exact: true })).toBeVisible();
+  expect(await lotBalance(lotC)).toMatchObject({ onHand: 10, available: 10 });
+  // A chave e o arquivo nunca vão para a URL nem para o storage.
+  expect(urls.filter((u) => u.includes(key) || u.includes("SL-DOCUMENTO"))).toEqual([]);
+  expect(await admin.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(key);
 });

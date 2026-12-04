@@ -6,9 +6,12 @@ import * as C from "@sl/contracts";
 import {
   createStockData,
   RECEIPT_DOCUMENT_ACCEPT,
+  RECEIPT_NOTE_ACCEPT,
   receiptDocumentFileProblem,
   receiptDocumentFileType,
   receiptDocumentMessages,
+  receiptNoteFileKind,
+  receiptNoteFileProblem,
   withAccessKey,
 } from "@/features/stock/data";
 import { getMockSession } from "@/mocks/session";
@@ -66,6 +69,21 @@ describe("leitura da DANFE no recebimento (fachada)", () => {
     expect(receiptDocumentFileProblem(new File(["<nfeProc/>"], "nota.xml"))).toMatch(/XML/);
     const big = new File([new Uint8Array(C.DOCUMENT_READING_MAX_BYTES + 1)], "nota.pdf");
     expect(receiptDocumentFileProblem(big)).toMatch(/5 MB/);
+  });
+
+  it('o botão "Enviar a nota" aceita o XML, o PDF e a foto, e diz para onde cada um vai', () => {
+    for (const accepted of [".xml", ".pdf", ".jpg", "image/webp"]) expect(RECEIPT_NOTE_ACCEPT).toContain(accepted);
+    expect(receiptNoteFileKind(new File(["<nfeProc/>"], "nota.XML"))).toBe("xml");
+    expect(receiptNoteFileKind(new File(["<nfeProc/>"], "nota", { type: "application/xml" }))).toBe("xml");
+    expect(receiptNoteFileKind(new File(["x"], "nota.pdf"))).toBe("document");
+    expect(receiptNoteFileKind(new File(["x"], "foto", { type: "image/jpeg" }))).toBe("document");
+    expect(receiptNoteFileKind(new File(["x"], "planilha.xlsx"))).toBeNull();
+    expect(receiptNoteFileProblem(new File(["x"], "planilha.xlsx"))).toMatch(/XML, o PDF ou a foto/);
+    expect(receiptNoteFileProblem(new File(["<nfeProc/>"], "nota.xml"))).toBeNull();
+    expect(receiptNoteFileProblem(new File([""], "nota.xml"))).toMatch(/vazio/);
+    expect(receiptNoteFileProblem(new File(["x"], "foto.png"))).toBeNull();
+    const big = new File([new Uint8Array(C.DOCUMENT_READING_MAX_BYTES + 1)], "foto.jpg");
+    expect(receiptNoteFileProblem(big)).toMatch(/5 MB/);
   });
 
   it("o PDF vai como os próprios bytes, com o tipo, o CSRF e a unidade; o arquivo não aceito nem sai do navegador", async () => {
