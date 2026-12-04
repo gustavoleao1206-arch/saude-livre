@@ -100,4 +100,25 @@ O que foi recusado:
 
 ## Resultado
 
-Preenchido na junção.
+Verificação depois da junção, já com a `develop` 7e219dd:
+- **`pnpm check --e2e` na branch da leitura, no `sl_integ_test`:**
+  - contratos 336, web 3.010 (168 arquivos) e API 1.555 (30 ignorados);
+  - OpenAPI em dia, scope guard, gitleaks e auditoria;
+  - E2E com mocks: 281 de 281.
+- **E2E de ponta a ponta até o `fullstack-finance`, no `sl_integ_test`:** 53 de 53, com o boleto em PDF e o "nenhum
+  CNPJ em URL".
+
+Na primeira execução:
+- **"O administrador prepara o financeiro"** passou na segunda tentativa. Já era instável antes desta tarefa, pela
+  espera do TOTP.
+- **A auditoria parou** num aviso novo do cross-spawn (GHSA-m6qr-m48x-3xhh, publicado em 04/12 às 00:14 UTC). Ele foi
+  ignorado na `develop` 7e219dd até 12/12, com a mesma justificativa do GHSA-ghv9.
+
+Ajustes do Claude na integração:
+- **Limpeza dos dados de teste:** `scripts/lib/tenant-data.sh` agora apaga `document_ai_reads`. A limpeza do E2E de
+  ponta a ponta falhava pela chave estrangeira da tabela nova.
+- **E2E:** confere o código de pagamento no detalhe do título, porque a lista não traz o código, por desenho do
+  contrato.
+- **Revisão visual:** fotos do diálogo "Conferir lançamento" a 375, 768 e 1440 px, tiradas no E2E de ponta a ponta e
+  não gravadas no Git. Não há corte nem rolagem lateral; os campos lidos ficam no fim do formulário, na ordem de
+  sempre.
