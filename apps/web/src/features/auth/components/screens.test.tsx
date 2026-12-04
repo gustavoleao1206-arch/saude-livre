@@ -8,6 +8,7 @@ import { RequiredPasswordScreen } from "./required-password-screen";
 import { EnrollmentScreen } from "./enrollment-screen";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import * as data from "../data";
+import { fullNavigation } from "../navigation";
 const { replace } = vi.hoisted(() => ({ replace: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ replace }) }));
 vi.mock("../data", () => ({
@@ -24,6 +25,8 @@ const error = (code: Parameters<typeof problemFromCode>[0], retryAfterSeconds?: 
 beforeEach(() => {
   vi.clearAllMocks();
   installBrowserMocks();
+  // A sessão aberta entra no /dashboard por navegação completa (o jsdom não navega).
+  vi.spyOn(fullNavigation, "replace").mockImplementation(() => undefined);
 });
 afterEach(() => {
   vi.useRealTimers();
@@ -97,7 +100,8 @@ describe("MFA", () => {
     await waitFor(() =>
       expect(data.verifyMfa).toHaveBeenCalledExactlyOnceWith({ code: "123456", rememberDevice: true }),
     );
-    expect(replace).toHaveBeenCalledWith("/dashboard");
+    expect(fullNavigation.replace).toHaveBeenCalledWith("/dashboard");
+    expect(replace).not.toHaveBeenCalledWith("/dashboard");
   });
   it("associa MFA inválido ao campo; recuperação envia rememberDevice false", async () => {
     vi.mocked(data.verifyMfa)
@@ -179,7 +183,8 @@ describe("Cadastro de MFA", () => {
     await user.click(screen.getByRole("checkbox", { name: "Guardei os códigos em local seguro" }));
     await user.click(screen.getByRole("button", { name: "Continuar" }));
     expect(screen.queryByText(codes[0]!)).not.toBeInTheDocument();
-    expect(replace).toHaveBeenCalledWith("/dashboard");
+    expect(fullNavigation.replace).toHaveBeenCalledWith("/dashboard");
+    expect(replace).not.toHaveBeenCalledWith("/dashboard");
     unmount();
     vi.mocked(data.startMfaEnrollment).mockRejectedValue(error("auth.mfa_already_enrolled"));
     render(<EnrollmentScreen />);
