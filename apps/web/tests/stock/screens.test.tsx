@@ -66,7 +66,7 @@ it.each(pages)("%s sem permissão não monta dados nem ações", async (_name, p
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 });
 async function importXml(content = xml()) {
-  const input = await screen.findByLabelText("Importar XML da NF-e (opcional)");
+  const input = await screen.findByLabelText("Enviar a nota (XML, PDF ou foto)");
   const file = new File([content], "nota-sintetica.xml", { type: "text/xml" });
   Object.defineProperty(file, "text", { value: async () => content });
   await userEvent.setup().upload(input, file);
@@ -138,7 +138,10 @@ it("XML inválido aparece no campo e avisos da leitura aparecem na tela", async 
   mount(<ReceiptFormPage />);
   await importXml("<outro/>");
   await waitFor(() =>
-    expect(screen.getByLabelText("Importar XML da NF-e (opcional)")).toHaveAttribute("aria-invalid", "true"),
+    expect(screen.getByRole("button", { name: "Enviar a nota (XML, PDF ou foto)" })).toHaveAttribute(
+      "aria-invalid",
+      "true",
+    ),
   );
   await importXml(xml().replace(/<rastro>.*?<\/rastro>/g, ""));
   expect(await screen.findByText(/a nota não traz o lote/)).toBeVisible();
