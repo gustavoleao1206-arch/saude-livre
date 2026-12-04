@@ -54,10 +54,15 @@ overrides:
 # - GHSA-m6qr-m48x-3xhh (cross-spawn >=7.0.4 <7.1.0, alta, publicado em 2026-12-04; revisado pelo Claude em
 #   2026-12-03): injeção de argumento só no Windows (barras invertidas antes de aspas). Mesmo caminho (eslint em
 #   packages/config), mesma correção (7.1.0) e mesmo prazo do aviso acima: sai daqui em 2026-12-12, com o override.
+# - GHSA-w3gc-668g-rf8f (cross-spawn >=7.0.0 <7.1.1, alta, publicado em 2026-12-04; revisado pelo Claude no mesmo
+#   dia): injeção de comando só no Windows, quando o comando não é um nome de programa ou caminho simples. Mesmo
+#   caminho (eslint em packages/config). A correção (7.1.1, de 2026-11-28) passa da idade mínima em 2026-12-12: o
+#   override desse dia deve ser 7.1.1 ou mais nova, e este aviso sai daqui com os outros dois.
 auditConfig:
   ignoreGhsas:
     - GHSA-ghv9-86vm-4v8m
     - GHSA-m6qr-m48x-3xhh
+    - GHSA-w3gc-668g-rf8f
 
 saveExact: true
 engineStrict: true

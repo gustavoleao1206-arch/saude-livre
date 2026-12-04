@@ -112,6 +112,8 @@ async function nextTotp(): Promise<string> {
   return totpAtStep(account.secret, step);
 }
 
+// A resposta que abre a sessão (`authenticated`) é conferida pelo status e pelo /dashboard, sem ler o corpo: ao
+// entrar, o web troca o documento (navegação completa) e o corpo some junto.
 async function login(target: Page, email: string, password: string) {
   await target.goto("/login");
   await target.getByLabel("E-mail", { exact: true }).fill(email);
@@ -175,7 +177,7 @@ test("o administrador entra com a senha e o TOTP e vê o menu de Administração
   const verify = admin.waitForResponse((r) => r.url().endsWith("/api/v1/auth/mfa/verify"));
   // Seis dígitos enviam sozinhos.
   await admin.getByLabel("Código do autenticador").fill(await nextTotp());
-  expect(await (await verify).json()).toEqual({ status: "authenticated" });
+  expect((await verify).status()).toBe(200);
   await expect(admin).toHaveURL(/\/dashboard$/);
   const nav = admin.getByRole("navigation", { name: "Navegação principal" });
   for (const label of ADMIN_LINKS) await expect(nav.getByRole("link", { name: label, exact: true })).toBeVisible();
@@ -274,7 +276,7 @@ test("o usuário de unidade entra com a senha provisória, troca a senha e só v
     await staffPage.getByLabel("Confirme a nova senha").fill(staff.password);
     const changed = staffPage.waitForResponse((r) => r.url().endsWith("/api/v1/auth/password/change-required"));
     await staffPage.getByRole("button", { name: "Salvar nova senha" }).click();
-    expect(await (await changed).json()).toEqual({ status: "authenticated" });
+    expect((await changed).status()).toBe(200);
     await expect(staffPage).toHaveURL(/\/dashboard$/);
     await expect(staffPage.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
     await expect(staffPage.getByRole("combobox", { name: `Unidade ativa: ${data.unitName}` })).toBeVisible();
