@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 02/12/2026 pelo Claude._
+_Atualizado em 03/12/2026 pelo Claude._
 
 ## Situação em 02/12/2026
 
@@ -25,6 +25,11 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   2. O Aplicador não aplica em menor: o fluxo lê a ficha do paciente para achar o responsável, e o papel não tem `patients.read`. Roteiro 02, Parte E.
   3. A sessão aberta de uma rede suspensa mostra "Não foi possível carregar esta página", porque o web não trata `auth.tenant_suspended`.
   4. Textos da tela. A lista está no `ROADMAP.md`, em "Técnico".
+- **Leitura de documentos (ADR-0037, contratos 0.39.0, 03/12/2026), primeira etapa na API:** a conta a pagar pelo PDF
+  ou pela foto (leitura grátis do código e do texto; a IA Claude Opus 5.5 só quando falta algo, com limite por pessoa e
+  por rede e o custo registrado), a despesa fixa do mesmo fornecedor e o fornecedor pelo CNPJ. As telas são a tarefa
+  do Codex. Etapas 2 (estoque pela DANFE) e 3 (cartão de vacina, com a autorização do paciente) em seguida. A IA em
+  produção depende da conta paga na Anthropic e da chave entregue ao dono da VPS; até lá, só a leitura grátis.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;

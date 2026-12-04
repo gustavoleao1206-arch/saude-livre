@@ -246,6 +246,20 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // linhas). Os registros de cada pessoa ou fornecedor vêm dos serviços (`patient.created` com a origem,
   // `supplier.created`).
   'data_import.started': ['kind', 'format', 'rows'],
+  // ADR-0037: só a tela, a fonte, o tipo, o tamanho, os avisos, os tokens e o custo. Nunca o conteúdo lido.
+  'document.read': [
+    'screen',
+    'fileType',
+    'bytes',
+    'source',
+    'kind',
+    'warnings',
+    'filled',
+    'model',
+    'inputTokens',
+    'outputTokens',
+    'costMicroUsd',
+  ],
   'data_import.completed': [
     'kind',
     'rows',
@@ -301,6 +315,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
       'patientViewsPerDay',
       'identifierRevealsPerHour',
       'identifierRevealsPerDay',
+      // ADR-0037
+      'documentAiReadsPerMonth',
     ].flatMap((f) => [`before.${f}`, `after.${f}`]),
     'sessionsShortened',
   ],
@@ -529,13 +545,19 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'categoryId',
     'counterpartyKind',
     'titleIds',
+    // ADR-0037: só se veio o código de pagamento.
+    'paymentCode',
     // 0.16.1: receita recebida ou despesa já paga
     'mode',
   ],
-  'finance.title_updated': ['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
-    `before.${f}`,
-    `after.${f}`,
-  ]),
+  'finance.title_updated': [
+    ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
+      `before.${f}`,
+      `after.${f}`,
+    ]),
+    // ADR-0037: `set` ou `removed`, nunca o código.
+    'paymentCode',
+  ],
   'finance.title_reviewed': ['amount'],
   'finance.title_approved': ['amount'],
   'finance.title_cancelled': ['amount', 'reason'],

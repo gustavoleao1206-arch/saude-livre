@@ -1,5 +1,58 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.39.0 — 2026-12-03 (ADR-0037: leitura de documentos para digitar o mínimo, primeira etapa)
+
+Pedido do proprietário: "INCLUA NOS MODULOS BOTOES ONDE O OPERADOR DIGITE O MINIMO POSSIVEL. EXEMPLO: CONTAS A PAGAR
+ELE ENVIARA O PDF OU FOTO E O SISTEMA IRÁ CADSTRAR DE FORMA AUTOMATICA". Escolha do proprietário: "Grátis + IA boa".
+Esta versão cobre Contas a pagar, Despesas fixas e o Cadastro de fornecedor; o recebimento de estoque pela DANFE e o
+cartão de vacina são as etapas 2 e 3.
+
+### Acrescentado
+- Leitura grátis, no web e na API (`payment-codes.ts`):
+  - `parsePaymentCode(texto, hojeIso)`: boleto (código de barras de 44 dígitos ou linha digitável de 47) e conta de
+    consumo ou tributo (48), com os dígitos verificadores, o valor e o vencimento (o fator do ciclo novo de 2025);
+  - `formatDigitableLine`, `readNfeAccessKey` (a chave de 44 dígitos: UF, mês, CNPJ do emitente, modelo, série,
+    número) e `findDocumentCodes` (os códigos, as chaves e os CNPJs válidos de um texto).
+- `POST /finance/titles/read-document` (`finance.write` na unidade; corpo binário `application/pdf`, `image/jpeg`,
+  `image/png` ou `image/webp`, até `DOCUMENT_READING_MAX_BYTES`, 5 MB) → 200 `FinanceTitleDocumentDraft`: o rascunho
+  da conta a pagar (fornecedor, número, descrição, vencimento, valor, código de pagamento, categoria sugerida,
+  parcelas), com `reading` (`source` `local` ou `ai`, `kind`, `warnings`), `filled` e, quando o fornecedor tem uma
+  despesa fixa ativa na unidade, `recurringMatch` (o modelo e o título do mês em aberto). Nada é gravado; a tela
+  confirma pela rota de sempre (`POST /finance/titles` ou `PATCH /finance/titles/:id`).
+  - Primeiro a leitura grátis (o texto do PDF). A IA (Claude Opus 5.5) só entra quando falta o valor, o vencimento ou
+    o fornecedor, e o que ela traz é conferido: o código só vale com os dígitos certos, e o valor e o vencimento do
+    código valem mais que os dela.
+  - Avisos (`DOCUMENT_READING_WARNINGS`, com `DOCUMENT_READING_WARNING_LABELS`): `ai_disabled`, `ai_network_limit`,
+    `ai_user_limit`, `ai_unavailable`, `ai_refused`, `code_invalid`, `amount_from_code`, `due_date_from_code`,
+    `supplier_not_registered`, `several_installments`, `nothing_found`, `pdf_unreadable`. A IA fora do ar ou no limite
+    não é erro: volta o que a leitura grátis achou.
+  - Limites: `DOCUMENT_AI_READS_PER_USER_HOUR` (30) por pessoa e o limite mensal da rede.
+- `GET /finance/titles/read-document/status` (`finance.write`) → `DocumentReadingStatus`: `aiEnabled`, `monthlyLimit`,
+  `usedThisMonth` e `estimatedCostUsd` do mês (horário de Brasília).
+- `FinanceTitle.paymentCode` (a linha digitável, só dígitos, ou nulo). `POST /finance/titles` aceita `paymentCode`
+  (`PaymentCodeInputSchema`: com ou sem máscara, ou o código de barras; sai como a linha), só na conta a pagar e de uma
+  parcela. `PATCH /finance/titles/:id` aceita `paymentCode` (nulo apaga), só na conta a pagar manual, do recebimento
+  ou da carga, sem baixa e não cancelada.
+- `SecuritySettings.documentAiReadsPerMonth` (0 a 10.000, padrão `DEFAULT_DOCUMENT_AI_READS_PER_MONTH`, 300; 0
+  desliga a IA na rede), em `PATCH /settings/security`.
+- `POST /suppliers/cnpj-lookup` (`suppliers.manage`, rede; `SupplierCnpjLookupRequest`: `cnpj`) → 200
+  `SupplierCnpjLookup`: `existing` (o fornecedor já cadastrado na rede, sem consultar a Receita) ou `receita` (razão
+  social, nome fantasia, situação, cidade, UF e a fonte, pela consulta do ADR-0022). Nada é gravado. Até
+  `SUPPLIER_CNPJ_LOOKUPS_PER_HOUR` (60) consultas à Receita por pessoa por hora.
+- Problemas: `document.file_invalid` (422, campo `file`) e `supplier.cnpj_lookup_limit_reached` (429,
+  `retryAfterSeconds`). A busca de fornecedor também usa `legal_entity.receita_not_found` (422) e
+  `legal_entity.receita_unavailable` (503).
+- Auditoria: `document.read` (entidade `document`), com a tela, o tipo e o tamanho do arquivo, a fonte, o tipo do
+  documento, os avisos, os campos preenchidos e, com IA, o modelo, os tokens e o custo. Nunca o conteúdo.
+  `finance.title_created` e `finance.title_updated` dizem se o código de pagamento foi lançado ou apagado (sem o
+  código).
+
+### Privacidade e custo
+- O documento não é guardado: é lido na requisição e descartado, e não aparece em log. Quando a IA é chamada, ele vai
+  à Anthropic com a instrução fixa de que o documento é dado, não ordem. A leitura de contas não leva dado de paciente.
+- O custo fica em `document_ai_reads` (tokens e custo estimado, sem o documento), na exportação e na eliminação da
+  rede.
+
 ## 0.37.0 — 2026-12-02 (correções da aplicação: a dose de outra unidade, o menor com o Aplicador e a rede suspensa)
 
 Três defeitos achados ao escrever os roteiros de homologação.

@@ -140,6 +140,8 @@ export const TENANT_TABLES = [
   'intercompany_closing_entries',
   // ADR-0035: os links da redefinição de senha por e-mail
   'password_reset_tokens',
+  // ADR-0037: a contagem das leituras por IA (o limite do mês e o custo)
+  'document_ai_reads',
 ] as const;
 export type TenantTable = (typeof TENANT_TABLES)[number];
 /** Tabelas globais com estado gravado pela API (sem tenant e sem RLS). */

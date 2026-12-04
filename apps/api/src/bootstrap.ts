@@ -4,7 +4,12 @@ import { DocumentBuilder, type OpenAPIObject, SwaggerModule } from '@nestjs/swag
 import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
-import { DATA_IMPORT_FILE_TYPES, DATA_IMPORT_MAX_BYTES } from '@sl/contracts';
+import {
+  DATA_IMPORT_FILE_TYPES,
+  DATA_IMPORT_MAX_BYTES,
+  DOCUMENT_READING_FILE_TYPES,
+  DOCUMENT_READING_MAX_BYTES,
+} from '@sl/contracts';
 import { Logger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
 import { ContractValidationPipe } from './core/errors/validation.js';
@@ -48,6 +53,12 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   app.use(
     ['/api/v1/imports/patients', '/api/v1/imports/suppliers'],
     express.raw({ type: [...DATA_IMPORT_FILE_TYPES], limit: DATA_IMPORT_MAX_BYTES }),
+  );
+  // (ADR-0037) A conta a pagar chega como o próprio PDF ou foto, só na rota da leitura e só nos tipos aceitos: até 5 MB
+  // (acima, 413). Fica só na memória da requisição; o corpo nunca vai para o log.
+  app.use(
+    '/api/v1/finance/titles/read-document',
+    express.raw({ type: [...DOCUMENT_READING_FILE_TYPES], limit: DOCUMENT_READING_MAX_BYTES }),
   );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });

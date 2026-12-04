@@ -80,6 +80,8 @@ model Tenant {
   patientViewsPerDay            Int      @default(300) @map("patient_views_per_day")
   identifierRevealsPerHour      Int      @default(30) @map("identifier_reveals_per_hour")
   identifierRevealsPerDay       Int      @default(100) @map("identifier_reveals_per_day")
+  /// (ADR-0037) Leituras de documentos por IA por mês na rede; 0 desliga a IA.
+  documentAiReadsPerMonth       Int      @default(300) @map("document_ai_reads_per_month")
   createdAt                     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
@@ -741,7 +743,7 @@ model PatientRecentView {
 model UsageCounter {
   tenantId    String   @map("tenant_id") @db.Uuid
   userId      String   @map("user_id") @db.Uuid
-  /// patient_search | identifier_miss | identifier_reveal
+  /// patient_search | identifier_miss | identifier_reveal | cpf_lookup | report_export | fiscal_export | document_ai_read
   bucket      String
   windowStart DateTime @map("window_start") @db.Timestamptz(6)
   count       Int      @default(0)
@@ -752,6 +754,28 @@ model UsageCounter {
   @@id([tenantId, userId, bucket, windowStart])
   @@index([windowStart])
   @@map("usage_counters")
+}
+
+/// (ADR-0037) Cada leitura de documento por IA: quem, onde, quando, a tela, os tokens e o custo estimado (milionésimos
+/// de dólar). Nunca o conteúdo. Conta o limite mensal da rede. Só inclusão.
+model DocumentAiRead {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  userId       String   @map("user_id") @db.Uuid
+  unitId       String   @map("unit_id") @db.Uuid
+  readAt       DateTime @default(now()) @map("read_at") @db.Timestamptz(6)
+  /// finance_title | stock_receipt | vaccine_card
+  screen       String
+  model        String
+  inputTokens  Int      @map("input_tokens")
+  outputTokens Int      @map("output_tokens")
+  costMicroUsd BigInt   @map("cost_micro_usd")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, readAt])
+  @@index([tenantId, userId], map: "document_ai_reads_user_idx")
+  @@index([tenantId, unitId], map: "document_ai_reads_unit_idx")
+  @@map("document_ai_reads")
 }
 
 /// Itens DISTINTOS contados por usuário nas últimas 24 h (ex.: cadastros diferentes abertos).
@@ -2017,6 +2041,8 @@ model FinanceTitle {
   documentNumber             String?   @map("document_number")
   description                String
   categoryId                 String?   @map("category_id") @db.Uuid
+  /// (ADR-0037) Linha digitável do boleto (47) ou da arrecadação (48), conferida; só na conta a pagar.
+  paymentCode                String?   @map("payment_code")
   /// Conta onde o dinheiro é esperado (conta de recebimento do PIX, conta do adquirente).
   expectedAccountId          String?   @map("expected_account_id") @db.Uuid
   issuedOn                   DateTime  @map("issued_on") @db.Date

@@ -6264,7 +6264,8 @@
                 "data_import.started",
                 "data_import.completed",
                 "data_import.failed",
-                "data_import.canceled"
+                "data_import.canceled",
+                "document.read"
               ]
             }
           },
@@ -6363,7 +6364,8 @@
                 "tenant_export",
                 "calendar_feed",
                 "intercompany_closing",
-                "data_import"
+                "data_import",
+                "document"
               ]
             }
           },
@@ -10859,6 +10861,139 @@
           }
         },
         "summary": "Cadastra um fornecedor",
+        "tags": [
+          "suprimentos: fornecedores"
+        ]
+      }
+    },
+    "/api/v1/suppliers/cnpj-lookup": {
+      "post": {
+        "operationId": "lookupSupplierCnpj",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierCnpjLookupRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O fornecedor da rede ou os dados do cartão CNPJ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierCnpjLookup"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `legal_entity.receita_not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `supplier.cnpj_lookup_limit_reached`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Problem (application/problem+json): `legal_entity.receita_unavailable`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Busca o fornecedor pelo CNPJ: o já cadastrado na rede ou os dados da Receita para preencher o cadastro (nada é gravado)",
         "tags": [
           "suprimentos: fornecedores"
         ]
@@ -20720,6 +20855,207 @@
         "summary": "Reativa uma categoria",
         "tags": [
           "financeiro: configuração"
+        ]
+      }
+    },
+    "/api/v1/finance/titles/read-document": {
+      "post": {
+        "description": "Primeiro a leitura grátis (o código do boleto ou da conta e a chave da nota no texto do PDF, conferidos pelos dígitos verificadores). Quando falta o valor, o vencimento ou quem recebe, a leitura por IA, dentro do limite do mês da rede e de 30 por hora por pessoa. A IA desligada, no limite ou fora do ar não é erro: o rascunho volta com o que a leitura grátis achou e o aviso. Acima de 5 MB, 413.",
+        "operationId": "readFinanceTitleDocument",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rascunho da conta a pagar",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FinanceTitleDocumentDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Problem (application/problem+json): `validation_failed` (arquivo acima de 5 MB)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `document.file_invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lê a conta a pagar (o corpo é o próprio PDF ou a foto, até 5 MB) e devolve o rascunho do lançamento",
+        "tags": [
+          "financeiro: títulos"
+        ]
+      }
+    },
+    "/api/v1/finance/titles/read-document/status": {
+      "get": {
+        "operationId": "getDocumentReadingStatus",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uso da leitura por IA no mês",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReadingStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Se a leitura por IA está ligada, o limite do mês da rede, o uso e o custo estimado",
+        "tags": [
+          "financeiro: títulos"
         ]
       }
     },
@@ -47951,6 +48287,7 @@
               "patient.usage_limit_reached",
               "legal_entity.receita_unavailable",
               "legal_entity.receita_not_found",
+              "supplier.cnpj_lookup_limit_reached",
               "report.export_limit_reached",
               "application.entitlement_unavailable",
               "application.lot_unavailable",
@@ -48106,6 +48443,7 @@
               "tenant_export.not_open",
               "tenant_export.not_downloaded",
               "tenant_export.download_limit_reached",
+              "document.file_invalid",
               "data_import.file_invalid",
               "data_import.header_invalid",
               "data_import.no_rows",
@@ -51032,7 +51370,8 @@
               "data_import.started",
               "data_import.completed",
               "data_import.failed",
-              "data_import.canceled"
+              "data_import.canceled",
+              "document.read"
             ]
           },
           "outcome": {
@@ -51131,7 +51470,8 @@
               "tenant_export",
               "calendar_feed",
               "intercompany_closing",
-              "data_import"
+              "data_import",
+              "document"
             ]
           },
           "entityId": {
@@ -51218,6 +51558,11 @@
             "type": "integer",
             "minimum": 10,
             "maximum": 2000
+          },
+          "documentAiReadsPerMonth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
           }
         },
         "required": [
@@ -51229,7 +51574,8 @@
           "patientIdentifierMissesPerDay",
           "patientViewsPerDay",
           "identifierRevealsPerHour",
-          "identifierRevealsPerDay"
+          "identifierRevealsPerDay",
+          "documentAiReadsPerMonth"
         ],
         "additionalProperties": false
       },
@@ -51278,6 +51624,11 @@
             "type": "integer",
             "minimum": 10,
             "maximum": 2000
+          },
+          "documentAiReadsPerMonth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 10000
           }
         }
       },
@@ -54144,6 +54495,110 @@
           "version",
           "createdAt",
           "updatedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SupplierCnpjLookupRequest": {
+        "type": "object",
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "maxLength": 32,
+            "pattern": "^[0-9A-Za-z./\\s-]+$",
+            "description": "CNPJ numérico ou alfanumérico, com ou sem máscara",
+            "example": "11.222.333/0001-81"
+          }
+        },
+        "required": [
+          "cnpj"
+        ]
+      },
+      "SupplierCnpjLookup": {
+        "type": "object",
+        "properties": {
+          "cnpj": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{12}\\d{2}$"
+          },
+          "existing": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "corporateName": {
+                "type": "string"
+              },
+              "tradeName": {
+                "nullable": true,
+                "type": "string"
+              },
+              "status": {
+                "type": "string",
+                "enum": [
+                  "active",
+                  "inactive"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "corporateName",
+              "tradeName",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "receita": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "corporateName": {
+                "nullable": true,
+                "type": "string"
+              },
+              "tradeName": {
+                "nullable": true,
+                "type": "string"
+              },
+              "status": {
+                "nullable": true,
+                "type": "string"
+              },
+              "city": {
+                "nullable": true,
+                "type": "string"
+              },
+              "uf": {
+                "nullable": true,
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "enum": [
+                  "simulated",
+                  "brasilapi"
+                ]
+              }
+            },
+            "required": [
+              "corporateName",
+              "tradeName",
+              "status",
+              "city",
+              "uf",
+              "source"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "cnpj",
+          "existing",
+          "receita"
         ],
         "additionalProperties": false
       },
@@ -59742,6 +60197,229 @@
           "version"
         ]
       },
+      "FinanceTitleDocumentDraft": {
+        "type": "object",
+        "properties": {
+          "reading": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "ai"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "boleto",
+                  "utility_bill",
+                  "nfe",
+                  "other"
+                ]
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "ai_disabled",
+                    "ai_network_limit",
+                    "ai_user_limit",
+                    "ai_unavailable",
+                    "ai_refused",
+                    "code_invalid",
+                    "amount_from_code",
+                    "due_date_from_code",
+                    "supplier_not_registered",
+                    "several_installments",
+                    "nothing_found",
+                    "pdf_unreadable"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "source",
+              "kind",
+              "warnings"
+            ],
+            "additionalProperties": false
+          },
+          "filled": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "supplier",
+                "documentNumber",
+                "description",
+                "dueOn",
+                "amount",
+                "paymentCode",
+                "categoryId"
+              ]
+            }
+          },
+          "supplier": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "supplierId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "nullable": true,
+                "type": "string"
+              },
+              "cnpj": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "supplierId",
+              "name",
+              "cnpj"
+            ],
+            "additionalProperties": false
+          },
+          "documentNumber": {
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "nullable": true,
+            "type": "string"
+          },
+          "dueOn": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "amount": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "paymentCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "categoryId": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "installments": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "recurringMatch": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "recurringPayableId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "description": {
+                "type": "string"
+              },
+              "title": {
+                "nullable": true,
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                  },
+                  "dueOn": {
+                    "type": "string",
+                    "format": "date",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                  },
+                  "amount": {
+                    "type": "string",
+                    "pattern": "^\\d{1,12}\\.\\d{2}$"
+                  },
+                  "version": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "id",
+                  "dueOn",
+                  "amount",
+                  "version"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "recurringPayableId",
+              "description",
+              "title"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "reading",
+          "filled",
+          "supplier",
+          "documentNumber",
+          "description",
+          "dueOn",
+          "amount",
+          "paymentCode",
+          "categoryId",
+          "installments",
+          "recurringMatch"
+        ],
+        "additionalProperties": false
+      },
+      "DocumentReadingStatus": {
+        "type": "object",
+        "properties": {
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "monthlyLimit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "usedThisMonth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "estimatedCostUsd": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d{2}$"
+          }
+        },
+        "required": [
+          "aiEnabled",
+          "monthlyLimit",
+          "usedThisMonth",
+          "estimatedCostUsd"
+        ],
+        "additionalProperties": false
+      },
       "FinanceTitlePage": {
         "type": "object",
         "properties": {
@@ -60115,6 +60793,11 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "paymentCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 120
           }
         },
         "required": [
@@ -60438,6 +61121,10 @@
             "nullable": true,
             "type": "string"
           },
+          "paymentCode": {
+            "nullable": true,
+            "type": "string"
+          },
           "created": {
             "nullable": true,
             "type": "object",
@@ -60683,6 +61370,7 @@
           "version",
           "createdAt",
           "paymentKeyMasked",
+          "paymentCode",
           "created",
           "reviewed",
           "approved",
@@ -60939,6 +61627,11 @@
             "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
             "description": "Valor em reais, texto decimal com ponto",
             "example": "1234.50"
+          },
+          "paymentCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 120
           }
         },
         "required": [

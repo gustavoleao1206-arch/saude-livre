@@ -12,6 +12,7 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
+import { CnpjLookupSourceSchema } from './organization.js';
 
 /*
  * Fornecedores da rede (M03 2.4.3, 0.4.0). Ler: `suppliers.read`. Gerenciar: `suppliers.manage`
@@ -97,3 +98,48 @@ export type SupplierListItem = z.infer<typeof SupplierListItemSchema>;
 
 export const SupplierPageSchema = pageOf(SupplierListItemSchema).meta({ id: 'SupplierPage' });
 export type SupplierPage = z.infer<typeof SupplierPageSchema>;
+
+// ---------------------------------------------------------------- busca pelo CNPJ (0.39.0, ADR-0037)
+
+/** Buscas de fornecedor pelo CNPJ na Receita por pessoa em uma hora (o fornecedor já cadastrado não conta). */
+export const SUPPLIER_CNPJ_LOOKUPS_PER_HOUR = 60;
+
+/**
+ * `POST /suppliers/cnpj-lookup` (`suppliers.manage`, rede): o operador digita só o CNPJ. O CNPJ vai no corpo (nunca na
+ * URL). Já cadastrado na rede, volta o cadastro e a Receita não é consultada.
+ */
+export const SupplierCnpjLookupRequestSchema = z
+  .object({ cnpj: CnpjSchema })
+  .meta({ id: 'SupplierCnpjLookupRequest' });
+export type SupplierCnpjLookupRequest = z.input<typeof SupplierCnpjLookupRequestSchema>;
+
+/**
+ * O resultado da busca: `existing` (o fornecedor já cadastrado) ou `receita` (o que o cartão CNPJ traz para preencher o
+ * cadastro). Só dados da empresa: o quadro de sócios, o telefone e o e-mail do cartão não são lidos (LGPD, ADR-0022);
+ * o contato comercial continua digitado pelo operador.
+ */
+export const SupplierCnpjLookupSchema = z
+  .object({
+    cnpj: CnpjValueSchema,
+    existing: z
+      .object({
+        id: UuidSchema,
+        corporateName: z.string(),
+        tradeName: z.string().nullable(),
+        status: ActiveStatusSchema,
+      })
+      .nullable(),
+    receita: z
+      .object({
+        corporateName: z.string().nullable(),
+        tradeName: z.string().nullable(),
+        /** A situação cadastral como a Receita escreve (ex.: "ATIVA"); a tela avisa quando não é ativa. */
+        status: z.string().nullable(),
+        city: z.string().nullable(),
+        uf: z.string().nullable(),
+        source: CnpjLookupSourceSchema,
+      })
+      .nullable(),
+  })
+  .meta({ id: 'SupplierCnpjLookup' });
+export type SupplierCnpjLookup = z.infer<typeof SupplierCnpjLookupSchema>;

@@ -23,6 +23,7 @@ import { ResponseSerializerInterceptor } from './core/serialization/response-ser
 import { TenancyModule } from './core/tenancy/tenancy.module.js';
 import { TenantContextInterceptor } from './core/tenancy/tenant-context.interceptor.js';
 import { UsageModule } from './core/usage/usage.module.js';
+import { DocumentsModule } from './core/documents/documents.module.js';
 import { AppThrottlerGuard } from './core/throttling/app-throttler.guard.js';
 import { throttlerOptions } from './core/throttling/auth-rate-limit.js';
 import { AccessAdminModule } from './modules/access/access-admin.module.js';
@@ -75,6 +76,7 @@ import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purcha
     AuthCoreModule,
     IdempotencyModule,
     UsageModule,
+    DocumentsModule,
     MaintenanceModule,
     // ADR-0035: o envio de e-mail (redefinição de senha).
     MailModule,

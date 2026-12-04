@@ -99,6 +99,7 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['trusted_devices'],
   ['unit_opening_hours'],
   ['unit_schedule_exceptions'],
+  ['document_ai_reads'],
   ['usage_counters'],
   ['usage_subjects'],
   ['vaccine_package_items'],

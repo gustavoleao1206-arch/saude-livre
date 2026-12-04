@@ -237,6 +237,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // ADR-0035: o link de redefinição só muda as colunas do fechamento (usado, invalidado), sem exclusão (a limpeza
       // é da função do dono).
       'password_reset_tokens',
+      // ADR-0037: a contagem das leituras por IA é só de inclusão (o limite do mês e o custo).
+      'document_ai_reads',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -453,6 +455,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         intercompany_closing_pairs: 1,
         intercompany_closing_entries: 1,
         password_reset_tokens: 1,
+        document_ai_reads: 1,
       });
     });
 
@@ -1207,6 +1210,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.userId,
         hash(),
+      ],
+      document_ai_reads: (t) => [
+        `INSERT INTO document_ai_reads (tenant_id, user_id, unit_id, screen, model, input_tokens, output_tokens,
+           cost_micro_usd)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'finance_title', 'simulated', 1, 1, 1)`,
+        t.tenantId,
+        t.userId,
+        t.unitId,
       ],
       intercompany_closing_entries: (t) => [
         `INSERT INTO intercompany_closing_entries (tenant_id, closing_id, entry_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,

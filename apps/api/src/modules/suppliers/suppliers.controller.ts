@@ -2,6 +2,9 @@ import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   type Supplier,
+  type SupplierCnpjLookup,
+  SupplierCnpjLookupRequestSchema,
+  SupplierCnpjLookupSchema,
   SupplierCreateRequestSchema,
   type SupplierListQueryParsed,
   SupplierListQuerySchema,
@@ -20,6 +23,7 @@ import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
+import { SupplierCnpjLookupService } from './supplier-cnpj-lookup.service.js';
 import { type SupplierCreateInput, SuppliersService, type SupplierUpdateInput } from './suppliers.service.js';
 
 const MANAGE = { scope: 'network' } as const;
@@ -33,6 +37,7 @@ export class SuppliersController {
   constructor(
     private readonly suppliers: SuppliersService,
     private readonly idempotency: IdempotencyService,
+    private readonly cnpjLookup: SupplierCnpjLookupService,
   ) {}
 
   @Get()
@@ -75,6 +80,28 @@ export class SuppliersController {
       () => this.suppliers.create(auth, meta.client, body),
       { idOf: (s) => s.id, reload: (id) => this.suppliers.get(auth, id) },
     );
+  }
+
+  @Post('cnpj-lookup')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('suppliers.manage', MANAGE)
+  @ApiOperation({
+    operationId: 'lookupSupplierCnpj',
+    summary:
+      'Busca o fornecedor pelo CNPJ: o já cadastrado na rede ou os dados da Receita para preencher o cadastro (nada é gravado)',
+  })
+  @ResponseSchema(SupplierCnpjLookupSchema, { description: 'O fornecedor da rede ou os dados do cartão CNPJ' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'supplier.cnpj_lookup_limit_reached',
+    'legal_entity.receita_unavailable',
+    'legal_entity.receita_not_found',
+  )
+  lookupCnpj(
+    @Body({ schema: SupplierCnpjLookupRequestSchema }) body: { readonly cnpj: string },
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<SupplierCnpjLookup> {
+    return this.cnpjLookup.lookup(auth, body.cnpj);
   }
 
   @Get(':id')

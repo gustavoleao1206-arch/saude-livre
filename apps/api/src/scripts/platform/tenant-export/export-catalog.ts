@@ -41,10 +41,13 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
 
 /**
  * Nomes que parecem de segredo mas não são: chaves normalizadas de busca, chaves de acesso de notas fiscais (públicas
- * na Receita), datas e marcas da troca de senha.
+ * na Receita), datas e marcas da troca de senha e a contagem de tokens da leitura por IA.
  */
 export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'card_acquirers.name_key',
+  // ADR-0037: a contagem de tokens da leitura por IA (o consumo e o custo), não credencial.
+  'document_ai_reads.input_tokens',
+  'document_ai_reads.output_tokens',
   'dose_entitlements.dose_index',
   'finance_accounts.name_key',
   'finance_categories.name_key',

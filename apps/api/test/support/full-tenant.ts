@@ -1,6 +1,7 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
+import { addDocumentReadRows, type DocumentReadFixture } from './document-reads.js';
 import { createTenantFixture, type TenantFixture as BaseFixture } from './fixtures.js';
 import { addHeldMessageRows, type HeldMessageFixture } from './held-messages.js';
 import { addIntercompanyRows, type IntercompanyFixture } from './intercompany.js';
@@ -11,7 +12,7 @@ import { addTransferRows, type TransferFixture } from './transfers.js';
 
 /**
  * A rede de teste com linha em TODA tabela de tenant: a base (M01 a M07) e as linhas do M08 (ADR-0013), do M10a
- * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034) e da redefinição de senha (ADR-0035). Usada pela matriz de RLS e pela eliminação da rede
+ * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035) e da leitura por IA (ADR-0037). Usada pela matriz de RLS e pela eliminação da rede
  * (ADR-0034).
  */
 export type FullTenantFixture = BaseFixture &
@@ -22,7 +23,8 @@ export type FullTenantFixture = BaseFixture &
   TenantExportFixture &
   BrandFixture &
   PasswordResetFixture &
-  HeldMessageFixture;
+  HeldMessageFixture &
+  DocumentReadFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -42,5 +44,6 @@ export async function createFullTenantFixture(
     ...(await addBrandRows(client, owner, base)),
     ...(await addPasswordResetRows(client, base)),
     ...(await addHeldMessageRows(client, { ...base, ...applications })),
+    ...(await addDocumentReadRows(client, base)),
   };
 }

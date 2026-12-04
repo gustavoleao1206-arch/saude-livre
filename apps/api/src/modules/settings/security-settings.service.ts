@@ -19,6 +19,7 @@ const SELECT = {
   patientViewsPerDay: true,
   identifierRevealsPerHour: true,
   identifierRevealsPerDay: true,
+  documentAiReadsPerMonth: true,
 } as const;
 
 /**
