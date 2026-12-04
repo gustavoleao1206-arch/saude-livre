@@ -472,7 +472,8 @@ test("conta a pagar pelo documento: o PDF do boleto preenche o lançamento e o c
     `/finance/titles?direction=payable&origin=manual&unitId=${unitId}`,
   );
   const title = payables.items.find((t) => t.description === data.boleto)!;
-  expect(title).toMatchObject({ amount: "159.90", dueOn, paymentCode: code.digitableLine });
+  // A lista não traz o código; o detalhe, sim.
+  expect(await titleOf(title.id)).toMatchObject({ amount: "159.90", dueOn, paymentCode: code.digitableLine });
 
   await openTitle(fin, title.id);
   await expect(fin.getByRole("heading", { name: "Código de pagamento" })).toBeVisible();
