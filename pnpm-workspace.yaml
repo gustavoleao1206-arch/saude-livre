@@ -51,9 +51,13 @@ overrides:
 #   arquivos .bat/.cmd. Chega só pelo eslint (packages/config), que roda no macOS e no Linux da CI, nunca no
 #   Windows nem na produção. A correção (7.1.0) saiu em 2026-11-28 e só passa da idade mínima de 14 dias em
 #   2026-12-12. Nessa data, trocar este aviso ignorado por um override `cross-spawn` 7.1.x e tirá-lo daqui.
+# - GHSA-m6qr-m48x-3xhh (cross-spawn >=7.0.4 <7.1.0, alta, publicado em 2026-12-04; revisado pelo Claude em
+#   2026-12-03): injeção de argumento só no Windows (barras invertidas antes de aspas). Mesmo caminho (eslint em
+#   packages/config), mesma correção (7.1.0) e mesmo prazo do aviso acima: sai daqui em 2026-12-12, com o override.
 auditConfig:
   ignoreGhsas:
     - GHSA-ghv9-86vm-4v8m
+    - GHSA-m6qr-m48x-3xhh
 
 saveExact: true
 engineStrict: true
