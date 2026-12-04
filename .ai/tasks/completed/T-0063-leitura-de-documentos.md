@@ -33,3 +33,5 @@ Os caminhos `allowed` de `.ai/scope/T-0063.json`.
 ## Histórico
 - 2026-12-03 — criada (pending)
 - 2026-12-03 — em andamento (in-progress); executada da worktree feature/claude-leitura-documentos, por isso o caminho relativo a ela
+- 2026-12-03 — rodada 1 revisada: o link de cadastro do fornecedor perdia o rascunho e levava o CNPJ na URL; rodada 2 (`T-0063-r2`) com o cadastro no mesmo lançamento
+- 2026-12-03 — aprovada (completed); parecer em `.ai/reports/T-0063-review.md`
