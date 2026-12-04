@@ -37,17 +37,17 @@ datasource db {
 
 /// Rede (cliente do sistema). Configurações de segurança por tenant (M01, seção 2.4.7).
 model Tenant {
-  id                            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  id                            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   name                          String
   /// Identificador curto e estável (minúsculas, dígitos e hífen). Único no sistema.
-  slug                          String   @unique
+  slug                          String    @unique
   /// active | inactive
-  status                        String   @default("active")
-  sessionIdleMinutes            Int      @default(30) @map("session_idle_minutes")
-  sessionMaxHours               Int      @default(12) @map("session_max_hours")
-  mfaReauthIdleHours            Int      @default(4) @map("mfa_reauth_idle_hours")
+  status                        String    @default("active")
+  sessionIdleMinutes            Int       @default(30) @map("session_idle_minutes")
+  sessionMaxHours               Int       @default(12) @map("session_max_hours")
+  mfaReauthIdleHours            Int       @default(4) @map("mfa_reauth_idle_hours")
   /// (M02, decisão 8) MFA exigido de todos os usuários, além dos papéis sensíveis.
-  mfaRequiredForAll             Boolean  @default(false) @map("mfa_required_for_all")
+  mfaRequiredForAll             Boolean   @default(false) @map("mfa_required_for_all")
   /// (M15-1) Rede de fora do grupo: só com as referências do contrato SaaS e dos documentos da LGPD.
   external                      Boolean   @default(false)
   saasContractRef               String?   @map("saas_contract_ref")
@@ -75,15 +75,15 @@ model Tenant {
   purgeStartedAt                DateTime? @map("purge_started_at") @db.Timestamptz(6)
   purgedAt                      DateTime? @map("purged_at") @db.Timestamptz(6)
   /// (M02 2.4.9) Limites por usuário contra cópia em massa da base.
-  patientSearchesPerHour        Int      @default(300) @map("patient_searches_per_hour")
-  patientIdentifierMissesPerDay Int      @default(30) @map("patient_identifier_misses_per_day")
-  patientViewsPerDay            Int      @default(300) @map("patient_views_per_day")
-  identifierRevealsPerHour      Int      @default(30) @map("identifier_reveals_per_hour")
-  identifierRevealsPerDay       Int      @default(100) @map("identifier_reveals_per_day")
+  patientSearchesPerHour        Int       @default(300) @map("patient_searches_per_hour")
+  patientIdentifierMissesPerDay Int       @default(30) @map("patient_identifier_misses_per_day")
+  patientViewsPerDay            Int       @default(300) @map("patient_views_per_day")
+  identifierRevealsPerHour      Int       @default(30) @map("identifier_reveals_per_hour")
+  identifierRevealsPerDay       Int       @default(100) @map("identifier_reveals_per_day")
   /// (ADR-0037) Leituras de documentos por IA por mês na rede; 0 desliga a IA.
-  documentAiReadsPerMonth       Int      @default(300) @map("document_ai_reads_per_month")
-  createdAt                     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt                     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  documentAiReadsPerMonth       Int       @default(300) @map("document_ai_reads_per_month")
+  createdAt                     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                     DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   legalEntities    LegalEntity[]
   units            Unit[]
@@ -1258,8 +1258,10 @@ model StockInventory {
   tenantId     String    @map("tenant_id") @db.Uuid
   id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   unitId       String    @map("unit_id") @db.Uuid
-  /// open | submitted | approved | cancelled
+  /// open | submitted | approved | closed (conferência do dia sem diferença, ADR-0038) | cancelled
   status       String    @default("open")
+  /// ADR-0038: full (inventário completo) | daily (conferência do dia)
+  scope        String    @default("full")
   openedAt     DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
   openedBy     String    @map("opened_by") @db.Uuid
   submittedAt  DateTime? @map("submitted_at") @db.Timestamptz(6)
@@ -1278,7 +1280,44 @@ model StockInventory {
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, openedAt(sort: Desc)])
+  @@index([tenantId, unitId, scope, submittedAt(sort: Desc)], map: "stock_inventories_unit_scope_submitted_idx")
   @@map("stock_inventories")
+}
+
+/// ADR-0038: frasco multidose aberto de um lote numa unidade. Aberto pela aplicação, na mesma transação da baixa;
+/// fechado pela perda ou pela aprovação de um inventário. "Vencido" = `open` com `expiresAt` no passado. As FKs
+/// compostas (unidade, lote, apresentação, pessoas, lançamento, pedido e inventário) ficam na migração.
+model StockOpenVial {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId         String    @map("unit_id") @db.Uuid
+  lotId          String    @map("lot_id") @db.Uuid
+  productId      String    @map("product_id") @db.Uuid
+  dosesPerVial   Int       @map("doses_per_vial")
+  openVialHours  Int       @map("open_vial_hours")
+  dosesUsed      Int       @map("doses_used")
+  /// open | used_up | discarded
+  status         String    @default("open")
+  openedAt       DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  openedBy       String    @map("opened_by") @db.Uuid
+  expiresAt      DateTime  @map("expires_at") @db.Timestamptz(6)
+  closedAt       DateTime? @map("closed_at") @db.Timestamptz(6)
+  closedBy       String?   @map("closed_by") @db.Uuid
+  /// loss | inventory
+  closeReason    String?   @map("close_reason")
+  lossMovementId String?   @map("loss_movement_id") @db.Uuid
+  lossRequestId  String?   @map("loss_request_id") @db.Uuid
+  inventoryId    String?   @map("inventory_id") @db.Uuid
+  version        Int       @default(1)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, lotId, unitId], map: "stock_open_vials_tenant_id_id_lot_id_unit_id_key")
+  @@index([tenantId, unitId, lotId, status, openedAt], map: "stock_open_vials_unit_lot_status_idx")
+  @@index([tenantId, unitId, status, expiresAt], map: "stock_open_vials_unit_status_expires_idx")
+  @@index([tenantId, lotId], map: "stock_open_vials_lot_idx")
+  @@index([tenantId, productId], map: "stock_open_vials_product_idx")
+  @@index([tenantId, openedBy], map: "stock_open_vials_opened_by_idx")
+  @@map("stock_open_vials")
 }
 
 /// Contagem de um lote: o contado e o ESPERADO no instante da contagem (saldo do lote naquele
@@ -2362,6 +2401,8 @@ model VaccineApplication {
   reversalMovementId      String?   @map("reversal_movement_id") @db.Uuid
   /// M09 (C-26): perda física do produto descartado no estorno; nulo = a dose voltou ao estoque.
   reversalLossMovementId  String?   @map("reversal_loss_movement_id") @db.Uuid
+  /// ADR-0038: o frasco multidose aberto de onde saiu a dose (nulo na dose única). FK composta na migração.
+  openVialId              String?   @map("open_vial_id") @db.Uuid
   createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
   @@unique([tenantId, id])
@@ -2370,6 +2411,7 @@ model VaccineApplication {
   @@unique([tenantId, reversalLossMovementId], map: "vaccine_applications_reversal_loss_key")
   @@index([tenantId, patientPersonId, appliedAt(sort: Desc)], map: "vaccine_applications_patient_idx")
   @@index([tenantId, unitId, appliedAt(sort: Desc)], map: "vaccine_applications_unit_idx")
+  @@index([tenantId, openVialId, lotId, unitId], map: "vaccine_applications_open_vial_idx")
   @@map("vaccine_applications")
 }
 

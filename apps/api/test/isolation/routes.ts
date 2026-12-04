@@ -469,6 +469,7 @@ async function cursorAlheio(
     stock_receipts: '/stock/receipts',
     stock_requests: '/stock/requests',
     stock_blocks: '/stock/blocks',
+    stock_open_vials: '/stock/open-vials',
     stock_transfers: '/stock/transfers',
     stock_recalls: '/stock/recalls',
     stock_inventories: '/stock/inventories',
@@ -2318,6 +2319,24 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.suprimentos.recolhimentoId,
         { reason: 'Teste de isolamento' },
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0038: os frascos multidose abertos (só os da própria rede, nas unidades em que lê o estoque).
+  'GET /stock/open-vials': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/open-vials', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/open-vials',
+        await atk.admin.get('/stock/open-vials?limit=100'),
+        atk,
+        vic,
+        'stock_open_vials',
+        { podeSerVazia: true },
+      );
+    },
     contencao: na(SEM_ALVO),
   },
   'GET /stock/inventories': {

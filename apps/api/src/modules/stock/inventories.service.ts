@@ -4,9 +4,13 @@ import type {
   StockInventoryCountsRequest,
   StockInventoryListQueryParsed,
   StockInventoryPage,
+  StockInventoryScope,
   StockInventoryStatus,
   StockMinimumList,
   StockMinimumsUpdateRequest,
+  StockOpenVial,
+  StockOpenVialListQueryParsed,
+  StockOpenVialPage,
 } from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { actorOf } from '../../core/audit/actor.js';
@@ -20,15 +24,17 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
-import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { hasAt, startOfDayIn, unitsWith } from '../purchases/purchase-rules.js';
+import { closeExpiredVialsByInventory } from './open-vials.js';
 import { activeRecallOf, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
-import { dateColumn, dateOf, LOT_SELECT, stampOf, toLotRef, unitOf, userNames } from './stock-views.js';
+import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
 
 const INVENTORY_SELECT = {
   id: true,
   unitId: true,
   status: true,
+  scope: true,
   openedAt: true,
   openedBy: true,
   submittedAt: true,
@@ -79,6 +85,7 @@ export class InventoriesService {
       const filters: Prisma.StockInventoryWhereInput[] = [{ unitId: { in: readable } }];
       if (query.unitId) filters.push({ unitId: query.unitId });
       if (query.status) filters.push({ status: query.status });
+      if (query.scope) filters.push({ scope: query.scope });
       if (after) filters.push({ id: { lt: after.id } });
       const rows = await tx.stockInventory.findMany({
         where: { AND: filters },
@@ -102,20 +109,32 @@ export class InventoriesService {
     return this.db.run(async (tx) => this.view(tx, auth, await this.visible(tx, auth, id)));
   }
 
-  async open(auth: RequestAuth, client: ClientInfo, unitId: string): Promise<StockInventory> {
+  async open(
+    auth: RequestAuth,
+    client: ClientInfo,
+    unitId: string,
+    scope: StockInventoryScope = 'full',
+  ): Promise<StockInventory> {
     const unit = requireUnit(auth, unitId, 'stock.count', 'contar o estoque');
     return this.db.run(async (tx) => {
       let created: { id: string };
       try {
         created = await tx.stockInventory.create({
-          data: { tenantId: auth.session.tenantId, unitId: unit.id, openedBy: auth.user.id },
+          // ADR-0038: a abertura no relógio da API, como o envio e a aprovação (o dia da conferência sai dela).
+          data: {
+            tenantId: auth.session.tenantId,
+            unitId: unit.id,
+            openedBy: auth.user.id,
+            openedAt: this.clock.now(),
+            scope,
+          },
           select: { id: true },
         });
       } catch (error) {
         if (isUniqueViolation(error)) throw new ProblemException('stock.inventory_open');
         throw error;
       }
-      await this.record(tx, auth, client, unit.id, 'stock.inventory_opened', created.id, {});
+      await this.record(tx, auth, client, unit.id, 'stock.inventory_opened', created.id, { scope });
       return this.view(tx, auth, await this.visible(tx, auth, created.id));
     });
   }
@@ -233,13 +252,34 @@ export class InventoriesService {
       if (to === 'submitted') {
         if (!hasAt(auth.grants, inv.unitId, 'stock.count')) throw new ProblemException('access.forbidden');
         if (inv.status !== 'open') throw new ProblemException('stock.request_decided');
+        // ADR-0038: a conferência do dia exige os lotes do dia (calculados agora) e fecha sozinha quando tudo bate.
+        let status: 'submitted' | 'closed' = 'submitted';
+        if (inv.scope === 'daily') {
+          const counted = new Set(inv.counts.map((c) => c.lotId));
+          const missing = (await this.dayLots(tx, auth, inv)).filter((lotId) => !counted.has(lotId)).length;
+          if (missing > 0) {
+            throw new ProblemException('stock.daily_check_incomplete', {
+              detail: `Falta contar ${String(missing)} ${missing === 1 ? 'lote' : 'lotes'} do dia.`,
+            });
+          }
+          if (inv.counts.length === 0) {
+            throw new ProblemException('stock.daily_check_incomplete', { detail: 'Conte ao menos um lote.' });
+          }
+          if (inv.counts.every((c) => c.countedDoses === c.expectedDoses)) status = 'closed';
+        }
         await tx.stockInventory.update({
           where: { id },
-          data: { status: 'submitted', submittedAt: now, submittedBy: me, version: { increment: 1 } },
+          data: { status, submittedAt: now, submittedBy: me, version: { increment: 1 } },
         });
-        await this.record(tx, auth, client, inv.unitId, 'stock.inventory_submitted', id, {
-          countedLots: inv.counts.length,
-        });
+        await this.record(
+          tx,
+          auth,
+          client,
+          inv.unitId,
+          status === 'closed' ? 'stock.inventory_closed' : 'stock.inventory_submitted',
+          id,
+          { countedLots: inv.counts.length, scope: inv.scope },
+        );
       } else if (to === 'approved') {
         if (!hasAt(auth.grants, inv.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
         if (inv.status !== 'submitted') throw new ProblemException('stock.request_decided');
@@ -276,15 +316,30 @@ export class InventoriesService {
           }
           adjustments += 1;
         }
+        // ADR-0038: os frascos abertos vencidos dos lotes contados saem; a contagem já acertou o físico.
+        const closedVials = await closeExpiredVialsByInventory(tx, {
+          unitId: inv.unitId,
+          lotIds: inv.counts.map((c) => c.lotId),
+          inventoryId: id,
+          userId: me,
+          now,
+        });
         await tx.stockInventory.update({
           where: { id },
           data: { status: 'approved', approvedAt: now, approvedBy: me, version: { increment: 1 } },
         });
-        await this.record(tx, auth, client, inv.unitId, 'stock.inventory_approved', id, { adjustments });
+        await this.record(tx, auth, client, inv.unitId, 'stock.inventory_approved', id, { adjustments, closedVials });
       } else {
-        const can = hasAt(auth.grants, inv.unitId, 'stock.adjust') || hasAt(auth.grants, inv.unitId, 'stock.count');
-        if (!can) throw new ProblemException('access.forbidden');
         if (inv.status !== 'open' && inv.status !== 'submitted') throw new ProblemException('stock.request_decided');
+        if (inv.status === 'open') {
+          const can = hasAt(auth.grants, inv.unitId, 'stock.adjust') || hasAt(auth.grants, inv.unitId, 'stock.count');
+          if (!can) throw new ProblemException('access.forbidden');
+        } else {
+          // ADR-0038: a contagem enviada só é cancelada por quem aprova e não contou (a diferença não some).
+          if (!hasAt(auth.grants, inv.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
+          if (inv.counterIds.includes(me) || inv.counts.some((c) => c.countedBy === me))
+            throw new ProblemException('stock.self_approval');
+        }
         await tx.stockInventory.update({
           where: { id },
           data: {
@@ -298,6 +353,68 @@ export class InventoriesService {
         await this.record(tx, auth, client, inv.unitId, 'stock.inventory_cancelled', id, { reason: input.reason });
       }
       return this.view(tx, auth, await this.visible(tx, auth, id));
+    });
+  }
+
+  // ---------------------------------------------------------------- frascos multidose abertos (ADR-0038)
+
+  /** Os frascos da situação pedida (abertos, por padrão) nas unidades em que a pessoa lê o estoque. */
+  async openVials(auth: RequestAuth, query: StockOpenVialListQueryParsed): Promise<StockOpenVialPage> {
+    const readable = unitsWith(auth.grants, auth.units, 'stock.read').filter(
+      (u) => !query.unitId || u === query.unitId,
+    );
+    const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
+    const after = query.cursor ? this.cursors.decodeName('stock_open_vials', owner, query.cursor) : null;
+    return this.db.run(async (tx) => {
+      const rows = await tx.stockOpenVial.findMany({
+        where: { unitId: { in: readable }, status: query.status, ...(after ? { id: { lt: after.id } } : {}) },
+        orderBy: [{ id: 'desc' }],
+        take: query.limit + 1,
+      });
+      const page = pageFrom(rows, query.limit, (last) =>
+        this.cursors.encodeName('stock_open_vials', owner, { name: '', id: last.id }),
+      );
+      if (page.items.length === 0) return { items: [], nextCursor: page.nextCursor };
+      const lots = new Map(
+        (
+          await tx.stockLot.findMany({
+            where: { id: { in: [...new Set(page.items.map((v) => v.lotId))] } },
+            select: LOT_SELECT,
+          })
+        ).map((l) => [l.id, l]),
+      );
+      const balances = await tx.stockBalance.findMany({
+        where: { OR: page.items.map((v) => ({ unitId: v.unitId, lotId: v.lotId })) },
+        select: { unitId: true, lotId: true, onHand: true },
+      });
+      const onHand = new Map(balances.map((b) => [`${b.unitId}:${b.lotId}`, b.onHand]));
+      const names = await userNames(
+        tx,
+        page.items.map((v) => v.openedBy),
+      );
+      const now = this.clock.now();
+      const items: StockOpenVial[] = page.items.map((v) => {
+        const open = v.status === 'open';
+        return {
+          id: v.id,
+          unitId: v.unitId,
+          unitName: unitOf(auth, v.unitId)?.name ?? '',
+          lot: toLotRef(lots.get(v.lotId)!),
+          status: v.status as StockOpenVial['status'],
+          dosesPerVial: v.dosesPerVial,
+          openVialHours: v.openVialHours,
+          dosesUsed: v.dosesUsed,
+          remainingDoses: open
+            ? Math.max(0, Math.min(v.dosesPerVial - v.dosesUsed, onHand.get(`${v.unitId}:${v.lotId}`) ?? 0))
+            : 0,
+          opened: stampOf(names, v.openedAt, v.openedBy)!,
+          expiresAt: v.expiresAt.toISOString(),
+          expired: open && v.expiresAt <= now,
+          closedAt: v.closedAt ? v.closedAt.toISOString() : null,
+          closeReason: (v.closeReason as StockOpenVial['closeReason']) ?? null,
+        };
+      });
+      return { items, nextCursor: page.nextCursor };
     });
   }
 
@@ -432,6 +549,33 @@ export class InventoriesService {
     if (left > 0) await post(left, null);
   }
 
+  /** O dia do inventário no fuso da unidade (o da abertura). */
+  private dayOf(auth: RequestAuth, inv: InventoryRow): string {
+    return todayIn(unitOf(auth, inv.unitId)?.timezone ?? 'America/Sao_Paulo', inv.openedAt);
+  }
+
+  private dayRange(auth: RequestAuth, inv: InventoryRow): { start: Date; end: Date } {
+    const timezone = unitOf(auth, inv.unitId)?.timezone ?? 'America/Sao_Paulo';
+    const day = this.dayOf(auth, inv);
+    const next = dateOf(new Date(dateColumn(day).getTime() + 86_400_000));
+    return { start: startOfDayIn(timezone, day), end: startOfDayIn(timezone, next) };
+  }
+
+  /**
+   * ADR-0038: os lotes da conferência do dia — movimento físico na unidade no dia do inventário, ou frasco multidose
+   * aberto na unidade. Na ordem do id, para a resposta ser estável.
+   */
+  private async dayLots(tx: TenantTransactionClient, auth: RequestAuth, inv: InventoryRow): Promise<string[]> {
+    const { start, end } = this.dayRange(auth, inv);
+    const rows = await tx.$queryRaw<{ lot_id: string }[]>`
+      SELECT lot_id FROM stock_movements
+       WHERE unit_id = ${inv.unitId}::uuid AND recorded_at >= ${start} AND recorded_at < ${end} AND on_hand_delta <> 0
+      UNION
+      SELECT lot_id FROM stock_open_vials WHERE unit_id = ${inv.unitId}::uuid AND status = 'open'
+      ORDER BY lot_id`;
+    return rows.map((r) => r.lot_id);
+  }
+
   private async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<InventoryRow> {
     await tx.$queryRaw`SELECT id FROM stock_inventories WHERE id = ${id}::uuid FOR UPDATE`;
     return this.visible(tx, auth, id);
@@ -454,11 +598,32 @@ export class InventoriesService {
     const uncounted = await tx.stockBalance.count({
       where: { unitId: inv.unitId, onHand: { gt: 0 }, lotId: { notIn: [...counted] } },
     });
+    const scope = inv.scope as StockInventoryScope;
+    const dayLots = scope === 'daily' ? await this.dayLots(tx, auth, inv) : [];
+    // ADR-0038: a pista da falta, só com o esperado revelado: as aplicações do lote na unidade, no dia do inventário.
+    const applied = new Map<string, number>();
+    if (reveal && inv.counts.length > 0) {
+      const { start, end } = this.dayRange(auth, inv);
+      const rows = await tx.vaccineApplication.groupBy({
+        by: ['lotId'],
+        where: {
+          unitId: inv.unitId,
+          lotId: { in: inv.counts.map((c) => c.lotId) },
+          appliedAt: { gte: start, lt: end },
+          reversedAt: null,
+        },
+        _count: { _all: true },
+      });
+      for (const r of rows) applied.set(r.lotId, r._count._all);
+    }
     return {
       id: inv.id,
       unitId: inv.unitId,
       unitName: unitOf(auth, inv.unitId)?.name ?? '',
       status,
+      scope,
+      day: this.dayOf(auth, inv),
+      dayLots,
       counts: inv.counts.map((c) => ({
         id: c.id,
         lot: toLotRef(c.lot),
@@ -467,6 +632,7 @@ export class InventoriesService {
         difference: reveal ? c.countedDoses - c.expectedDoses : null,
         foundLot: c.foundLot,
         counted: stampOf(names, c.countedAt, c.countedBy)!,
+        dayApplications: reveal ? (applied.get(c.lotId) ?? 0) : null,
       })),
       uncountedLots: status === 'open' ? uncounted : 0,
       opened: stampOf(names, inv.openedAt, inv.openedBy)!,
@@ -490,6 +656,7 @@ export class InventoriesService {
       | 'stock.inventory_counted'
       | 'stock.inventory_submitted'
       | 'stock.inventory_approved'
+      | 'stock.inventory_closed'
       | 'stock.inventory_cancelled',
     id: string,
     changes: Record<string, unknown>,

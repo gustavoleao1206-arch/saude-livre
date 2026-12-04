@@ -122,6 +122,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['finance_titles', 'sale_payments', 'sale_refunds', 'sale_requests'],
   ['stock_transfer_lines'],
   ['vaccine_applications'],
+  // ADR-0038: o frasco aberto é apontado pela aplicação e aponta o lançamento, o pedido e o inventário.
+  ['stock_open_vials'],
   ['card_acquirers'],
   ['cash_sessions'],
   ['dose_entitlements'],

@@ -44,6 +44,8 @@ export const TENANT_TABLES = [
   'stock_movements',
   'stock_inventories',
   'stock_inventory_counts',
+  // ADR-0038
+  'stock_open_vials',
   'stock_minimums',
   'cold_equipments',
   'temperature_readings',
