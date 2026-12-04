@@ -104,7 +104,8 @@ export function PatientFullList({
       live = false;
     };
   }, [api, enabled, key, query]);
-  const busy = result.api !== api || result.key !== key;
+  // Com a aba "Buscar" aberta a lista não pede nada: sem "Carregando" (nem aria-busy) escondido na página.
+  const busy = enabled && (result.api !== api || result.key !== key);
   const error = busy ? undefined : result.error;
   const unitError = patientFieldErrors(error).find((issue) => issue.path === "registeredUnitId")?.message;
   const data = result.data;

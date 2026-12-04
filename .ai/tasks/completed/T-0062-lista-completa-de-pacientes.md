@@ -30,3 +30,5 @@ Os caminhos `allowed` de `.ai/scope/T-0062.json`.
 ## Histórico
 - 2026-12-03 — criada (pending)
 - 2026-12-03 — em andamento (in-progress), sobre o backend e a fachada do ADR-0036 (feature/claude-lista-pacientes-tela)
+- 2026-12-03 — entregue pelo Codex (lint, tipos, 2.967 testes do web; sem conferência visual)
+- 2026-12-03 — aprovada pelo Claude na rodada 1 (`.ai/reports/T-0062-review.md`), com o E2E com dados simulados e o de ponta a ponta; concluída (completed)

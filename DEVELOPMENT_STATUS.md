@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 02/12/2026 pelo Claude._
+_Atualizado em 03/12/2026 pelo Claude._
 
 ## Situação em 02/12/2026
 
@@ -427,7 +427,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - A dose vendida numa unidade e agendada em outra (M10-2) não abria pela agenda: `GET /dose-entitlements` aceita `entitlementId` (só aquela dose, se vale na unidade) e a fila da sala de vacina a abre com uma chamada, sem a pessoa na URL. O `POST /applications` já aceitava a dose de outra unidade autorizada (`doseUseAt`).
   - O Aplicador não aplicava em menor (a tela lia a ficha, e o papel não tem `patients.read`): `ApplicationOptions.patient.guardians` traz só o id e o nome dos responsáveis ativos; o registro confere o `guardianId` contra a mesma lista (vínculo e pessoa ativos; para o adulto, um responsável fora da lista é recusado).
   - Rede suspensa com a tela aberta caía no erro genérico: `auth.tenant_suspended` leva ao `/login?suspensa=1`, com o aviso do catálogo, no servidor e no navegador.
-- **Lista completa de pacientes (ADR-0036, contratos 0.38.0, 03/12/2026, pedido do proprietário):** depois da carga de 2.364 pacientes, a tela só tinha a busca e o proprietário achou que eles não tinham entrado. Revê a decisão 7 do M02 para quem tiver a permissão nova `patients.list` (por padrão, só o Administrador da rede). `GET /patients` em páginas de 25, 50 ou 100, com o total, pela ordem do nome exibido sem acento e com filtros de unidade do cadastro, inicial e situação. Cada página conta uma busca no limite e grava `patient.listed`, sem nomes. A tela é a **T-0062** (Codex).
+- **Lista completa de pacientes (ADR-0036, contratos 0.38.0, 03/12/2026, pedido do proprietário):** depois da carga de 2.364 pacientes, a tela só tinha a busca e o proprietário achou que eles não tinham entrado. Revê a decisão 7 do M02 para quem tiver a permissão nova `patients.list` (por padrão, só o Administrador da rede). `GET /patients` em páginas de 25, 50 ou 100, com o total, pela ordem do nome exibido sem acento e com filtros de unidade do cadastro, inicial e situação. Cada página conta uma busca no limite e grava `patient.listed`, sem nomes. A tela é a **T-0062** (Codex), aprovada na rodada 1: a aba "Todos os pacientes" (padrão para quem tem a permissão) e a aba "Buscar", com o estado só na URL (aba, página, tamanho, unidade, inicial e situação, sem nomes). Parecer em `.ai/reports/T-0062-review.md`.
 - **Decisão 17** (aprovador "sósia"): só um vínculo de rede concede papel com permissão de aprovação. Vale também para o estoque e as compras da Etapa 3.
 
 Antes de dados reais (ROADMAP; a produção com dados reais começou em 01/12/2026):

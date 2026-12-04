@@ -14,6 +14,7 @@
 // 5. provável duplicidade: o diálogo aparece e "cadastrar mesmo assim" funciona;
 // 6. edição simultânea em duas abas: a segunda recebe o conflito de versão;
 // 7. limite de buscas por hora (ajustado pela API e restaurado no fim).
+// (ADR-0036) Antes da busca, a lista completa: a página abre no total da rede, e a inicial filtra.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page, type Request } from "@playwright/test";
 import { CSRF_HEADER, CSRF_HEADER_VALUE, formatCpf, isValidCpf } from "@sl/contracts";
@@ -115,8 +116,35 @@ test("o administrador entra com a senha e o TOTP", async () => {
   await expect(admin).toHaveURL(/\/dashboard$/);
 });
 
-test("busca e abre: o termo vai no corpo, mostrar completo é no-store e nada vai para URL ou storage", async () => {
+test("lista completa (ADR-0036): o administrador abre a página no total da rede, com páginas e a inicial", async () => {
+  const listed = apiResponse(admin, "GET", /^\/api\/v1\/patients$/);
   await admin.goto("/pacientes");
+  const response = await listed;
+  expect(response.status()).toBe(200);
+  expect(response.request().headers()[CSRF_HEADER]).toBe(CSRF_HEADER_VALUE);
+  const body = (await response.json()) as { total: number; pageSize: number; items: { displayName: string }[] };
+  expect(body.total).toBeGreaterThan(0);
+  expect(body.pageSize).toBe(50);
+  await expect(admin.getByRole("tab", { name: "Todos os pacientes", exact: true })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+  const label = body.total === 1 ? "1 paciente" : `${body.total.toLocaleString("pt-BR")} pacientes`;
+  await expect(admin.getByText(label, { exact: true })).toBeVisible();
+  await expect(admin.getByRole("link", { name: body.items[0]!.displayName, exact: true })).toBeVisible();
+
+  const byInitial = apiResponse(admin, "GET", /^\/api\/v1\/patients$/);
+  await admin.getByRole("group", { name: "Inicial" }).getByRole("button", { name: "J", exact: true }).click();
+  const filtered = await byInitial;
+  expect(new URL(filtered.url()).searchParams.get("initial")).toBe("J");
+  const names = ((await filtered.json()) as { items: { displayName: string }[] }).items.map((i) => i.displayName);
+  expect(names).toContain("Juliana Cavalcanti Moura");
+  for (const name of names) expect(name.normalize("NFD").toUpperCase()).toMatch(/^J/);
+  await expect(admin.getByRole("link", { name: "Juliana Cavalcanti Moura", exact: true })).toBeVisible();
+});
+
+test("busca e abre: o termo vai no corpo, mostrar completo é no-store e nada vai para URL ou storage", async () => {
+  await admin.goto("/pacientes?aba=buscar");
   await admin.getByLabel("Buscar pessoa").fill("Cavalcanti Moura");
   const sent = apiRequest(admin, "POST", /^\/api\/v1\/patients\/search$/);
   const answered = apiResponse(admin, "POST", /^\/api\/v1\/patients\/search$/);
@@ -287,7 +315,7 @@ test("limite de buscas por hora: a busca é recusada com o horário de liberaç�
       refused = (await api("post", "/patients/search", { query: "Moura" })).status() === 429;
     }
     expect(refused).toBe(true);
-    await admin.goto("/pacientes");
+    await admin.goto("/pacientes?aba=buscar");
     await admin.getByLabel("Buscar pessoa").fill("Cavalcanti");
     const answered = apiResponse(admin, "POST", /^\/api\/v1\/patients\/search$/);
     await admin.getByRole("button", { name: "Buscar", exact: true }).click();

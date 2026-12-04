@@ -176,6 +176,9 @@ it("restaura filtros válidos e mantém apenas chaves autorizadas na URL", async
   mount();
   expect(screen.getByRole("tab", { name: "Buscar" })).toHaveAttribute("aria-selected", "true");
   expect(routing.list).not.toHaveBeenCalled();
+  // A lista escondida não pede nada, então não deixa um "Carregando" nem aria-busy na página.
+  expect(screen.queryByText("Carregando pacientes…")).not.toBeInTheDocument();
+  expect(document.querySelector('section[aria-label="Lista completa de pacientes"] [aria-busy="true"]')).toBeNull();
   await userEvent.setup().click(screen.getByRole("tab", { name: "Todos os pacientes" }));
   await settled();
   expect(routing.list).toHaveBeenLastCalledWith({
