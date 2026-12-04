@@ -92,6 +92,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     postReviewed: null,
     recurringPayableId: null,
     amountChangedBy: null,
+    paymentCode: null,
     ...t.meta,
     settlements: db.batches
       .flatMap((b) =>
@@ -164,6 +165,7 @@ export function newTitle(
     postReviewed: null,
     recurringPayableId: null,
     amountChangedBy: null,
+    paymentCode: null,
     settlements: [],
     lateCharges: null,
     ...values,
@@ -680,6 +682,12 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         if (v.dueOn !== undefined) t.dueOn = m.dueOn = v.dueOn;
         if (v.description !== undefined) m.description = v.description;
         if (v.documentNumber !== undefined) m.documentNumber = v.documentNumber;
+        // (0.39.0, ADR-0037) O código de pagamento só na conta a pagar; nulo apaga.
+        if (v.paymentCode !== undefined) {
+          if (t.direction !== "payable")
+            fail("validation_failed", "paymentCode", "O código de pagamento é só da conta a pagar");
+          m.paymentCode = v.paymentCode;
+        }
         m.version++;
         return titleView(db(), s, t);
       });

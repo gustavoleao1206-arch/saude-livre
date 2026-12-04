@@ -176,8 +176,8 @@ export const FinanceTitleDocumentDraftSchema = z
 export type FinanceTitleDocumentDraft = z.infer<typeof FinanceTitleDocumentDraftSchema>;
 
 /**
- * `GET /settings/document-reading` (`finance.write` ou `admin.settings.manage`): se a leitura por IA está ligada neste
- * servidor, o limite do mês da rede e quanto já foi usado (para a tela avisar antes).
+ * `GET /finance/titles/read-document/status` (`finance.write`): se a leitura por IA está ligada neste servidor, o
+ * limite do mês da rede e quanto já foi usado (para a tela avisar antes).
  */
 export const DocumentReadingStatusSchema = z
   .object({

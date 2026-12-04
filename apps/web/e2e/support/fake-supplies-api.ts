@@ -58,6 +58,7 @@ const ROUTES = [
   // --- fornecedores (4.1)
   route("GET", "suppliers", 200, (a, _i, q) => a.suppliers.list(q)),
   route("POST", "suppliers", 201, (a, _i, _q, b) => a.suppliers.create(b), true),
+  route("POST", "suppliers/cnpj-lookup", 200, (a, _i, _q, b) => a.suppliers.lookupCnpj((b as { cnpj: string }).cnpj)),
   route("GET", "suppliers/:id", 200, (a, [id]) => a.suppliers.get(id!)),
   route("PATCH", "suppliers/:id", 200, (a, [id], _q, b) => a.suppliers.update(id!, b)),
   route("POST", "suppliers/:id/deactivate", 200, (a, [id], _q, b) => a.suppliers.deactivate(id!, b)),

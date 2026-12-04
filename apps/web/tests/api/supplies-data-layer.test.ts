@@ -192,6 +192,12 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: `suppliers/${ID}/reactivate`,
   },
+  {
+    name: "suppliers.lookupCnpj",
+    call: (a) => a.suppliers.lookupCnpj("11.444.777/0001-61"),
+    method: "POST",
+    path: "suppliers/cnpj-lookup",
+  },
   // --- compras
   {
     name: "purchases.list",
