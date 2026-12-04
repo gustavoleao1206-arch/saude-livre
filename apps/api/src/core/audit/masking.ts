@@ -246,7 +246,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // linhas). Os registros de cada pessoa ou fornecedor vêm dos serviços (`patient.created` com a origem,
   // `supplier.created`).
   'data_import.started': ['kind', 'format', 'rows'],
-  // ADR-0037: só a tela, a fonte, o tipo, o tamanho, os avisos, os tokens e o custo. Nunca o conteúdo lido.
+  // ADR-0037: só a tela, a fonte, o tipo, o tamanho, os avisos, os tokens e o custo; no recebimento (etapa 2), se a
+  // chave foi lida e quantos itens e lotes. Nunca o conteúdo lido.
   'document.read': [
     'screen',
     'fileType',
@@ -255,6 +256,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'kind',
     'warnings',
     'filled',
+    'keyRead',
+    'items',
+    'lots',
     'model',
     'inputTokens',
     'outputTokens',

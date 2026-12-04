@@ -327,6 +327,18 @@ const CASES: readonly Case[] = [
     path: "stock/receipts",
     creation: true,
   },
+  {
+    name: "stock.readReceiptDocument",
+    call: (a) => a.stock.readReceiptDocument(new File(["%PDF-1.4 sintético"], "nota.pdf", { type: "application/pdf" })),
+    method: "POST",
+    path: "stock/receipts/read-document",
+  },
+  {
+    name: "stock.receiptDocumentStatus",
+    call: (a) => a.stock.receiptDocumentStatus(),
+    method: "GET",
+    path: "stock/receipts/read-document/status",
+  },
   // --- pedidos do estoque
   {
     name: "stock.requestReversal",

@@ -150,42 +150,63 @@ export const dosesPerCommercialUnit = (
 // ---------------------------------------------------------------- rascunho lido do XML
 
 /**
- * O que a leitura do XML (navegador) extrai da nota para PRÉ-PREENCHER o recebimento. Nada disto é
- * confiado pela API: o formulário é conferido e enviado como `StockReceiptCreateRequest`.
- * `rastro` (lote, validade, fabricação, quantidade) e `med` (código ANVISA) vêm do grupo do item.
+ * Um item do rascunho da nota. Os valores vêm como texto decimal com ponto ("10.0000", "1234.56"), como no XML; o que
+ * a nota não traz vem `"0.00"` (valores), nulo (GTIN, código ANVISA, fabricação) ou vazio (validade).
+ * `rastro` (lote, validade, fabricação, quantidade na unidade comercial) e `med` (código ANVISA) vêm do grupo do item.
  */
-export interface NfeDraft {
-  accessKey: string;
-  number: number;
-  series: number;
-  issuedOn: string;
-  issuerCnpj: string;
-  issuerName: string;
-  recipientCnpj: string;
-  /** vNF, em reais com 2 casas. */
-  total: string;
-  items: NfeDraftItem[];
-  /** (4b) Duplicatas (`cobr/dup`): número, vencimento (AAAA-MM-DD) e valor. */
-  installments: { number: string; dueOn: string; amount: string }[];
-  /** Avisos da leitura (campo ausente, unidade não reconhecida), em pt-BR. */
-  warnings: string[];
-}
+export const NfeDraftItemSchema = z
+  .object({
+    itemNumber: z.number().int().min(1),
+    gtin: z.string().nullable(),
+    description: z.string(),
+    anvisaCode: z.string().nullable(),
+    /** uCom como veio na nota (ex.: "CX", "FR", "DOSE"). */
+    commercialUnitText: z.string(),
+    quantity: z.string(),
+    unitPrice: z.string(),
+    productValue: z.string(),
+    discount: z.string(),
+    freight: z.string(),
+    insurance: z.string(),
+    other: z.string(),
+    ipi: z.string(),
+    icmsSt: z.string(),
+    lots: z.array(
+      z.object({
+        lotNumber: z.string(),
+        quantity: z.string(),
+        manufacturedOn: z.string().nullable(),
+        /** AAAA-MM-DD; vazio quando a nota não traz. */
+        expiresOn: z.string(),
+      }),
+    ),
+  })
+  .meta({ id: 'NfeDraftItem' });
+export type NfeDraftItem = z.infer<typeof NfeDraftItemSchema>;
 
-export interface NfeDraftItem {
-  itemNumber: number;
-  gtin: string | null;
-  description: string;
-  anvisaCode: string | null;
-  /** uCom como veio na nota (ex.: "CX", "FR", "DOSE"). */
-  commercialUnitText: string;
-  quantity: string;
-  unitPrice: string;
-  productValue: string;
-  discount: string;
-  freight: string;
-  insurance: string;
-  other: string;
-  ipi: string;
-  icmsSt: string;
-  lots: { lotNumber: string; quantity: string; manufacturedOn: string | null; expiresOn: string }[];
-}
+/**
+ * O que a leitura da nota extrai para PRÉ-PREENCHER o recebimento: a do XML, no navegador (`lib/nfe`), e, desde a
+ * 0.41.0, a da foto ou do PDF da DANFE, na API (`POST /stock/receipts/read-document`). Nada disto é confiado pela API:
+ * o formulário é conferido e enviado como `StockReceiptCreateRequest`. Na leitura da DANFE, o que não foi lido vem vazio
+ * (`accessKey`, `issuedOn`, o emitente e o nome), zero (`number`, `series`) ou `"0.00"` (`total`); o destinatário não
+ * lido é o CNPJ da unidade que recebe.
+ */
+export const NfeDraftSchema = z
+  .object({
+    accessKey: z.string(),
+    number: z.number().int().min(0),
+    series: z.number().int().min(0),
+    issuedOn: z.string(),
+    issuerCnpj: z.string(),
+    issuerName: z.string(),
+    recipientCnpj: z.string(),
+    /** vNF, em reais com 2 casas. */
+    total: z.string(),
+    items: z.array(NfeDraftItemSchema),
+    /** (4b) Duplicatas (`cobr/dup`): número, vencimento (AAAA-MM-DD) e valor. */
+    installments: z.array(z.object({ number: z.string(), dueOn: z.string(), amount: z.string() })),
+    /** Avisos da leitura (campo ausente, unidade não reconhecida), em pt-BR. Nunca citam o que foi lido. */
+    warnings: z.array(z.string()),
+  })
+  .meta({ id: 'NfeDraft' });
+export type NfeDraft = z.infer<typeof NfeDraftSchema>;

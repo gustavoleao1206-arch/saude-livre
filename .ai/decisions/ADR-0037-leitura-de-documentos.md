@@ -1,6 +1,6 @@
 # ADR-0037 — Leitura de documentos para digitar o mínimo
 
-- **Situação:** aceita (03/12/2026).
+- **Situação:** aceita (03/12/2026); etapa 2 entregue em 04/12/2026 (contratos 0.41.0).
 - **Pedido do proprietário (03/12/2026):** "INCLUA NOS MODULOS BOTOES ONDE O OPERADOR DIGITE O MINIMO POSSIVEL.
   EXEMPLO: CONTAS A PAGAR ELE ENVIARA O PDF OU FOTO E O SISTEMA IRÁ CADSTRAR DE FORMA AUTOMATICA".
 - **Respostas do proprietário (03/12/2026):**
@@ -113,6 +113,31 @@
      pela IA.
    - A conferência de lotes de sempre segue, e a API confere de novo.
    - Fica para a **segunda etapa**, depois de Contas a pagar.
+   - **Como ficou (etapa 2, contratos 0.41.0, 04/12/2026):**
+     - `stock.receive` na unidade ativa. O corpo é o próprio arquivo (PDF, JPEG, PNG ou WEBP, até 5 MB), como na conta
+       a pagar. Devolve `StockReceiptDocumentDraft`: a leitura, o `NfeDraft` e a sugestão do produto de cada item.
+       Mais `GET /stock/receipts/read-document/status`. Nada é recebido.
+     - A chave vem de graça do texto do PDF (e, na foto, do código de barras lido no navegador, quando ele tem o
+       leitor). A IA é chamada sempre que pode, porque só ela lê os itens, os lotes e as validades. A chave da IA só
+       vale se passar nos dígitos verificadores.
+     - Com a chave, o número, a série e o emitente vêm dela (aviso `nfe_fields_from_key` quando os lidos diferem). A
+       data de emissão fora do mês da chave volta vazia.
+     - Cada valor lido é conferido aqui: o CNPJ pelos dígitos, o lote normalizado e no padrão do recebimento, a
+       validade e a fabricação como datas reais (o mês sozinho vira o último dia na validade e o primeiro na
+       fabricação), os valores em reais e as quantidades.
+     - O que não confere volta vazio e vira aviso. Os avisos gerais são códigos do contrato; os de cada campo, frases
+       em `nfe.warnings` que citam o item, nunca o valor lido.
+     - Limites: até 60 itens, 20 lotes por item e 60 duplicatas.
+     - O produto sugerido sai do catálogo ativo da rede: pelo GTIN, depois pelo registro na ANVISA, depois pelo nome
+       comercial que aparece na descrição, quando só um bate.
+     - Os mesmos limites da IA (o do mês é da rede e vale para as duas telas). O registro fica em `document_ai_reads`
+       com `screen: 'stock_receipt'`.
+     - A auditoria `document.read` acrescenta só se a chave foi lida e quantos itens e lotes. **Sem migração** (a
+       restrição da tabela já aceitava `stock_receipt`).
+     - O uso comum da IA (limites, chamada e registro) passou para `DocumentAiService`. A limpeza dos valores passou
+       para `core/documents/document-values.ts`, usada pelas duas telas.
+     - A tela (T-0066, Codex) ganha o botão "Ler a nota (foto ou PDF)" ao lado do XML e preenche o formulário com o
+       mesmo `draftFields`.
 8. **Cartão de vacina, só com a autorização do paciente ou do responsável** (terceira etapa):
    - finalidade nova de consentimento, "Leitura do cartão de vacina por inteligência artificial", registrada pela tela
      de consentimentos de sempre. No menor, quem autoriza é o responsável legal;
