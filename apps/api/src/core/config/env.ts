@@ -170,6 +170,14 @@ const EnvSchema = z
      */
     CNPJ_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated', 'brasilapi']).optional(),
     /**
+     * (ADR-0037) Leitura de documentos por IA. `simulated`: só documentos sintéticos, sem chamada externa (padrão fora
+     * de produção, recusado em produção); `anthropic`: Claude Opus 5.5, exige `ANTHROPIC_API_KEY`; `disabled`: só a
+     * leitura grátis (padrão em produção até o proprietário entregar a chave).
+     */
+    DOCUMENT_READER: z.enum(['disabled', 'simulated', 'anthropic']).optional(),
+    /** Segredo: só no ambiente do servidor, definido pelo dono da VPS (nunca no repositório). */
+    ANTHROPIC_API_KEY: z.string().trim().min(20).optional(),
+    /**
      * (ADR-0015) Emissor de NFS-e. `simulated`: autoriza com chave fictícia, sem valor fiscal (padrão fora de
      * produção, recusado em produção); `disabled`: a fila não é processada (padrão em produção até o emissor
      * nacional, decisão F3).
@@ -276,6 +284,14 @@ const EnvSchema = z
     message: 'A consulta de CNPJ simulada não vale em produção (use brasilapi ou disabled)',
     path: ['CNPJ_LOOKUP_PROVIDER'],
   })
+  .refine((env) => !(env.NODE_ENV === 'production' && env.DOCUMENT_READER === 'simulated'), {
+    message: 'A leitura de documentos simulada não vale em produção (use anthropic ou disabled)',
+    path: ['DOCUMENT_READER'],
+  })
+  .refine((env) => env.DOCUMENT_READER !== 'anthropic' || !!env.ANTHROPIC_API_KEY, {
+    message: 'A leitura de documentos pela Anthropic exige ANTHROPIC_API_KEY',
+    path: ['DOCUMENT_READER'],
+  })
   .refine((env) => !(env.NODE_ENV === 'production' && env.FISCAL_PROVIDER === 'simulated'), {
     message: 'O emissor de notas simulado não vale em produção (use disabled até o emissor nacional)',
     path: ['FISCAL_PROVIDER'],
@@ -319,6 +335,7 @@ const EnvSchema = z
       NODE_ENV,
       CPF_LOOKUP_PROVIDER,
       CNPJ_LOOKUP_PROVIDER,
+      DOCUMENT_READER,
       FISCAL_PROVIDER,
       RNDS_PROVIDER,
       WHATSAPP_PROVIDER,
@@ -330,6 +347,7 @@ const EnvSchema = z
         CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       CNPJ_LOOKUP_PROVIDER:
         CNPJ_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('brasilapi' as const) : ('simulated' as const)),
+      DOCUMENT_READER: DOCUMENT_READER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       RNDS_PROVIDER: RNDS_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       WHATSAPP_PROVIDER:

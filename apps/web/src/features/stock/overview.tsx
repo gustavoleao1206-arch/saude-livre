@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
+import { OpenVials } from "./open-vials";
 import { LotActions } from "./lot-actions";
 import {
   StockPage,
@@ -34,7 +35,8 @@ function Overview({ lotId }: { lotId: string }) {
   const [vaccineId, setVaccine] = useState(""),
     [productId, setProduct] = useState(""),
     [days, setDays] = useState(""),
-    [empty, setEmpty] = useState(false);
+    [empty, setEmpty] = useState(false),
+    [vialRevision, setVialRevision] = useState(0);
   const data = useLoad(
     useCallback(
       async () => ({
@@ -172,6 +174,7 @@ function Overview({ lotId }: { lotId: string }) {
                 onDone={() => {
                   rows.reload();
                   data.reload();
+                  setVialRevision((value) => value + 1);
                 }}
               />
             </article>
@@ -198,6 +201,13 @@ function Overview({ lotId }: { lotId: string }) {
           </Table>
         </Section>
       )}
+      <OpenVials
+        key={`${unitId}:${vialRevision}`}
+        onDone={() => {
+          rows.reload();
+          data.reload();
+        }}
+      />
       <Section title="Alertas">
         <ul className="space-y-3">
           {data.data?.alerts.items.map((a, i) => (
@@ -219,6 +229,8 @@ function Overview({ lotId }: { lotId: string }) {
   );
 }
 export function alertHref(a: C.StockAlert) {
+  if (a.entityType === "unit") return "/estoque/inventarios";
+  if (a.entityType === "stock_open_vial") return "/estoque#frascos-abertos";
   const base = {
     lot: "/estoque",
     vaccine: "/estoque/minimos",
@@ -228,10 +240,13 @@ export function alertHref(a: C.StockAlert) {
     purchase_order: "/compras",
     receipt: "/estoque/recebimentos",
     stock_transfer: "/estoque/transferencias",
+    stock_inventory: "/estoque/inventarios",
     stock_request: "/estoque/aprovacoes",
     balance: "/estoque",
   }[a.entityType];
-  return ["supplier", "cold_equipment", "purchase_order", "receipt", "stock_transfer"].includes(a.entityType)
+  return ["supplier", "cold_equipment", "purchase_order", "receipt", "stock_transfer", "stock_inventory"].includes(
+    a.entityType,
+  )
     ? `${base}/${a.entityId}`
     : `${base}#${a.entityId}`;
 }

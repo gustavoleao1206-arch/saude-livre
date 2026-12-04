@@ -25,6 +25,11 @@ const SecuritySettingsShape = z.object({
   /** "Mostrar completo" (CPF, CNS e documento). */
   identifierRevealsPerHour: z.number().int().min(5).max(500),
   identifierRevealsPerDay: z.number().int().min(10).max(2000),
+  /**
+   * (0.39.0, ADR-0037) Leituras de documentos por inteligência artificial por mês, na rede toda (o custo, cerca de
+   * US$ 0,05 cada). 0 desliga a IA na rede; a leitura grátis (código do boleto, chave e XML da nota) continua.
+   */
+  documentAiReadsPerMonth: z.number().int().min(0).max(10000),
 });
 
 type SettingsDraft = Partial<Record<keyof z.infer<typeof SecuritySettingsShape>, unknown>>;
@@ -77,4 +82,5 @@ export const DEFAULT_SECURITY_SETTINGS: SecuritySettings = {
   patientViewsPerDay: 300,
   identifierRevealsPerHour: 30,
   identifierRevealsPerDay: 100,
+  documentAiReadsPerMonth: 300,
 };

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Image from "next/image";
-import { NetworkBrand } from "@/components/shell/network-brand";
+import { brandImageSource, NetworkBrand } from "@/components/shell/network-brand";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session/session-provider";
@@ -38,7 +38,7 @@ function CardCover({ patient: p }: { patient: C.Patient }) {
   return (
     <section className="vaccine-card-cover vaccine-card-sheet" aria-label="Capa do cartão">
       <header className="vaccine-card-brand">
-        {brand ? (
+        {brand && brandImageSource(brand.logoUrl) ? (
           <NetworkBrand brand={brand} />
         ) : (
           <Image
@@ -117,7 +117,13 @@ function rowGroups(row: readonly string[]) {
   return groups;
 }
 
-export function VaccinationCard({ patient, items, externalDoses = [], timezone }: CardProps) {
+export function VaccinationCard({
+  patient,
+  items,
+  externalDoses = [],
+  timezone,
+  onAdd,
+}: CardProps & { onAdd?: (slot: C.VaccinationCardSlot) => void }) {
   const { slots, others } = C.placeOnVaccinationCard<CardEntry>(
     [...items, ...externalDoses.map(C.externalDoseCardEntry)],
     patient.birthDate,
@@ -171,6 +177,17 @@ export function VaccinationCard({ patient, items, externalDoses = [], timezone }
                               {slot.label && <span>{slot.label}</span>}
                             </h4>
                             <ApplicationLines application={slots[key]} timezone={timezone} />
+                            {!slots[key] && onAdd && (
+                              <Button
+                                type="button"
+                                size="sm"
+                                className="vaccine-card-add mt-2 h-auto min-h-8 max-w-full whitespace-normal"
+                                aria-label={`Adicionar dose: ${C.VACCINE_CARD_GROUP_LABELS[slot.group]}${slot.label ? ` · ${slot.label}` : ""}`}
+                                onClick={() => onAdd(slot)}
+                              >
+                                Adicionar
+                              </Button>
+                            )}
                           </div>
                         </td>
                       );

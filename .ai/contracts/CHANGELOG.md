@@ -1,5 +1,118 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.40.0 — 2026-12-03 (ADR-0038: conferência do estoque físico e o frasco multidose aberto)
+
+Pedido do proprietário: "o estoque físico não bater com o do sistema". Escolha: "As duas de uma vez". A parte 1 é a
+conferência do dia e os avisos ao gerente; a parte 2 é o controle do frasco multidose aberto.
+
+### Acrescentado
+- **A conferência do dia** é um inventário com `scope: 'daily'` (`STOCK_INVENTORY_SCOPES`, com
+  `STOCK_INVENTORY_SCOPE_LABELS`).
+  - `POST /stock/inventories` aceita `scope`; sem ele, vale `full`, o inventário de sempre.
+  - `GET /stock/inventories` filtra por `scope`.
+  - O inventário traz `scope`, `day` (o dia da abertura, no fuso da unidade) e `dayLots`: os lotes que movimentaram
+    na unidade no dia, mais os lotes com frasco aberto. A conferência do dia exige contar todos eles.
+- **A situação `closed`** ("Conferido sem diferença"): a conferência do dia em que tudo bateu fecha sozinha ao ser
+  enviada.
+- **`dayApplications`** em cada contagem: as aplicações do lote na unidade no dia do inventário. Vem só junto com o
+  esperado (para quem aprova e não contou); nulo para os outros.
+- **Quatro avisos novos no estoque** (`STOCK_ALERT_KINDS`):
+  - `inventory_awaiting_approval`;
+  - `daily_check_pending`;
+  - `inventory_overdue`;
+  - `open_vial_expired`.
+
+  E três entidades novas em `StockAlert.entityType`: `stock_inventory`, `stock_open_vial` e `unit`. O aviso da
+  unidade tem um id por dia, para o "visto" da central de avisos valer só naquele dia.
+- **Três rotinas novas** em `NOTIFICATION_ROUTINES`: `daily_stock_check`, `inventory_overdue` (com prazo de 1 a 180
+  dias, 30 por padrão) e `open_vial_expired`. A rotina desligada também tira o aviso de `GET /stock/alerts`.
+- **O frasco multidose aberto:**
+  - `StockOpenVial`;
+  - `STOCK_OPEN_VIAL_STATUSES` (`open`, `used_up`, `discarded`), com `STOCK_OPEN_VIAL_STATUS_LABELS`;
+  - `STOCK_OPEN_VIAL_CLOSE_REASONS`;
+  - `GET /stock/open-vials` (`stock.read`; `unitId` e `status`, com `open` por padrão; paginado).
+- **`ApplicationLotOption.openVial`**: `{ remainingDoses, expiresAt }` do frasco aberto e não vencido, ou nulo. O lote
+  com frasco aberto vem primeiro.
+- **`StockLossCreateRequest.openVialId`** (nulo por padrão): o frasco que a perda fecha. Sem ele, a perda com o motivo
+  `opened_vial_expired` fecha o frasco vencido mais antigo do lote.
+- **Problema `stock.daily_check_incomplete`** (422): "Conte todos os lotes do dia antes de enviar a conferência." O
+  `detail` diz quantos lotes faltam.
+- **Auditoria `stock.inventory_closed`.**
+
+### Alterado
+- `stock.inventory_open` agora diz "Já há um inventário aberto ou aguardando aprovação nesta unidade."
+- `POST /stock/inventories/:id/cancel`: a contagem já enviada só é cancelada por quem tem `stock.adjust` e não contou
+  (`stock.self_approval`). O banco também recusa.
+
+## 0.39.1 — 2026-12-03 (cartão de vacinas: clicar no espaço vazio e adicionar)
+
+Pedido do proprietário: "Verifique se no cartão de vacina ao cadastrar a vacina aparece o campo só para clicar e
+adicionar, caso não apareça crie essa opção". Hoje, a dose de outro local se registra só pelo formulário, escolhendo a
+vacina numa lista; a grade do cartão não tinha ação.
+
+### Acrescentado
+- `vaccinationCardSlotDose(slot)` (`vaccination-card.ts`): a dose sugerida ao registrar pelo espaço vazio do cartão.
+  - Nos espaços com dose definida, vale a dose do espaço.
+  - BCG e campanha ficam com a dose única; dTpa-VIP dos 4 anos e dTpa do adulto, com o reforço; influenza, com a dose
+    anual.
+  - COVID-19, pneumo 23 e VSR seguem a ordem do espaço: 1ª, 2ª e 3ª.
+
+  É só a sugestão: o encaixe continua com `placeOnVaccinationCard`, e a pessoa pode trocar a dose.
+
+Sem rota nova: a tela usa o `POST /patients/:id/external-doses` de sempre (ADR-0014).
+
+## 0.39.0 — 2026-12-03 (ADR-0037: leitura de documentos para digitar o mínimo, primeira etapa)
+
+Pedido do proprietário: "INCLUA NOS MODULOS BOTOES ONDE O OPERADOR DIGITE O MINIMO POSSIVEL. EXEMPLO: CONTAS A PAGAR
+ELE ENVIARA O PDF OU FOTO E O SISTEMA IRÁ CADSTRAR DE FORMA AUTOMATICA". Escolha do proprietário: "Grátis + IA boa".
+Esta versão cobre Contas a pagar, Despesas fixas e o Cadastro de fornecedor; o recebimento de estoque pela DANFE e o
+cartão de vacina são as etapas 2 e 3.
+
+### Acrescentado
+- Leitura grátis, no web e na API (`payment-codes.ts`):
+  - `parsePaymentCode(texto, hojeIso)`: boleto (código de barras de 44 dígitos ou linha digitável de 47) e conta de
+    consumo ou tributo (48), com os dígitos verificadores, o valor e o vencimento (o fator do ciclo novo de 2025);
+  - `formatDigitableLine`, `readNfeAccessKey` (a chave de 44 dígitos: UF, mês, CNPJ do emitente, modelo, série,
+    número) e `findDocumentCodes` (os códigos, as chaves e os CNPJs válidos de um texto).
+- `POST /finance/titles/read-document` (`finance.write` na unidade; corpo binário `application/pdf`, `image/jpeg`,
+  `image/png` ou `image/webp`, até `DOCUMENT_READING_MAX_BYTES`, 5 MB) → 200 `FinanceTitleDocumentDraft`: o rascunho
+  da conta a pagar (fornecedor, número, descrição, vencimento, valor, código de pagamento, categoria sugerida,
+  parcelas), com `reading` (`source` `local` ou `ai`, `kind`, `warnings`), `filled` e, quando o fornecedor tem uma
+  despesa fixa ativa na unidade, `recurringMatch` (o modelo e o título do mês em aberto). Nada é gravado; a tela
+  confirma pela rota de sempre (`POST /finance/titles` ou `PATCH /finance/titles/:id`).
+  - Primeiro a leitura grátis (o texto do PDF). A IA (Claude Opus 5.5) só entra quando falta o valor, o vencimento ou
+    o fornecedor, e o que ela traz é conferido: o código só vale com os dígitos certos, e o valor e o vencimento do
+    código valem mais que os dela.
+  - Avisos (`DOCUMENT_READING_WARNINGS`, com `DOCUMENT_READING_WARNING_LABELS`): `ai_disabled`, `ai_network_limit`,
+    `ai_user_limit`, `ai_unavailable`, `ai_refused`, `code_invalid`, `amount_from_code`, `due_date_from_code`,
+    `supplier_not_registered`, `several_installments`, `nothing_found`, `pdf_unreadable`. A IA fora do ar ou no limite
+    não é erro: volta o que a leitura grátis achou.
+  - Limites: `DOCUMENT_AI_READS_PER_USER_HOUR` (30) por pessoa e o limite mensal da rede.
+- `GET /finance/titles/read-document/status` (`finance.write`) → `DocumentReadingStatus`: `aiEnabled`, `monthlyLimit`,
+  `usedThisMonth` e `estimatedCostUsd` do mês (horário de Brasília).
+- `FinanceTitle.paymentCode` (a linha digitável, só dígitos, ou nulo). `POST /finance/titles` aceita `paymentCode`
+  (`PaymentCodeInputSchema`: com ou sem máscara, ou o código de barras; sai como a linha), só na conta a pagar e de uma
+  parcela. `PATCH /finance/titles/:id` aceita `paymentCode` (nulo apaga), só na conta a pagar manual, do recebimento
+  ou da carga, sem baixa e não cancelada.
+- `SecuritySettings.documentAiReadsPerMonth` (0 a 10.000, padrão `DEFAULT_DOCUMENT_AI_READS_PER_MONTH`, 300; 0
+  desliga a IA na rede), em `PATCH /settings/security`.
+- `POST /suppliers/cnpj-lookup` (`suppliers.manage`, rede; `SupplierCnpjLookupRequest`: `cnpj`) → 200
+  `SupplierCnpjLookup`: `existing` (o fornecedor já cadastrado na rede, sem consultar a Receita) ou `receita` (razão
+  social, nome fantasia, situação, cidade, UF e a fonte, pela consulta do ADR-0022). Nada é gravado. Até
+  `SUPPLIER_CNPJ_LOOKUPS_PER_HOUR` (60) consultas à Receita por pessoa por hora.
+- Problemas: `document.file_invalid` (422, campo `file`) e `supplier.cnpj_lookup_limit_reached` (429,
+  `retryAfterSeconds`). A busca de fornecedor também usa `legal_entity.receita_not_found` (422) e
+  `legal_entity.receita_unavailable` (503).
+- Auditoria: `document.read` (entidade `document`), com a tela, o tipo e o tamanho do arquivo, a fonte, o tipo do
+  documento, os avisos, os campos preenchidos e, com IA, o modelo, os tokens e o custo. Nunca o conteúdo.
+  `finance.title_created` e `finance.title_updated` dizem se o código de pagamento foi lançado ou apagado (sem o
+  código).
+
+### Privacidade e custo
+- O documento não é guardado: é lido na requisição e descartado, e não aparece em log. Quando a IA é chamada, ele vai
+  à Anthropic com a instrução fixa de que o documento é dado, não ordem. A leitura de contas não leva dado de paciente.
+- O custo fica em `document_ai_reads` (tokens e custo estimado, sem o documento), na exportação e na eliminação da
+  rede.
 ## 0.38.0 — 2026-12-03 (lista completa de pacientes, ADR-0036)
 
 Pedido do proprietário depois da carga de 2.364 pacientes: a tela de Pacientes só tinha a busca. Revê a decisão 7 do

@@ -1,7 +1,9 @@
 import { randomBytes } from 'node:crypto';
 import {
   type AuthStatus,
+  formatDigitableLine,
   isNetworkOnlyPermission,
+  parsePaymentCode,
   nfeAccessKeyCheckDigit,
   type MembershipInput,
   PERMISSION_CATALOG,
@@ -26,6 +28,7 @@ import { withNetworkAdminLockHeld } from '../support/locks.js';
 import { chave, cpfValido, type Familia } from '../support/patients.js';
 import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
+import { boletoBarcode, syntheticPdf } from '../support/documents.js';
 import type { AgendaSemeada } from '../support/appointments.js';
 import type { PacotesSemeados } from '../support/packages.js';
 import {
@@ -466,6 +469,7 @@ async function cursorAlheio(
     stock_receipts: '/stock/receipts',
     stock_requests: '/stock/requests',
     stock_blocks: '/stock/blocks',
+    stock_open_vials: '/stock/open-vials',
     stock_transfers: '/stock/transfers',
     stock_recalls: '/stock/recalls',
     stock_inventories: '/stock/inventories',
@@ -1390,6 +1394,26 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'POST /suppliers/cnpj-lookup': {
+    acesso: FORNECEDORES_GERIR,
+    inocua: () => ({ caminho: '/suppliers/cnpj-lookup', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      // O CNPJ do fornecedor da vítima: a busca não revela o cadastro de outro tenant. Vem a Receita (simulada) ou,
+      // se a prova do `POST /suppliers` já cadastrou o mesmo CNPJ na rede do atacante, o cadastro do próprio atacante.
+      const cnpj = vic.suprimentos.fornecedorCnpj;
+      if (cnpj === atk.suprimentos.fornecedorCnpj) return;
+      const res = await atk.admin.post('/suppliers/cnpj-lookup', { cnpj });
+      if (!v.status('busca pelo CNPJ de fornecedor de outro tenant', res, 200)) return;
+      const existing = (res.body as { existing: { id: string; corporateName: string } | null }).existing;
+      v.verdade(
+        'o fornecedor de outro tenant não aparece como cadastrado',
+        existing === null ||
+          (existing.id !== vic.suprimentos.fornecedorId && existing.corporateName !== vic.suprimentos.fornecedorNome),
+        JSON.stringify(existing),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /suppliers/{id}': {
     acesso: FORNECEDORES_LER,
     inocua: () => ({ caminho: `/suppliers/${rnd()}`, status: [404] }),
@@ -2295,6 +2319,24 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.suprimentos.recolhimentoId,
         { reason: 'Teste de isolamento' },
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0038: os frascos multidose abertos (só os da própria rede, nas unidades em que lê o estoque).
+  'GET /stock/open-vials': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/open-vials', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/open-vials',
+        await atk.admin.get('/stock/open-vials?limit=100'),
+        atk,
+        vic,
+        'stock_open_vials',
+        { podeSerVazia: true },
+      );
+    },
     contencao: na(SEM_ALVO),
   },
   'GET /stock/inventories': {
@@ -3801,6 +3843,7 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
             patientViewsPerDay: true,
             identifierRevealsPerHour: true,
             identifierRevealsPerDay: true,
+            documentAiReadsPerMonth: true,
           },
         });
         return valores;
@@ -7564,6 +7607,43 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         v.problema(`título com ${campo} de outro tenant`, res, 'validation_failed', campo);
       }
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- 0.39.0 (ADR-0037): a leitura do documento
+  'POST /finance/titles/read-document': {
+    acesso: FIN_ESCREVER,
+    // Corpo JSON não é arquivo: recusado antes de qualquer leitura.
+    inocua: () => ({ caminho: '/finance/titles/read-document', corpo: {}, status: [422] }),
+    tenant: async (_m, v, atk, vic) => {
+      // A conta traz o CNPJ do fornecedor da vítima: o rascunho não aponta o cadastro de outro tenant.
+      const cnpj = vic.suprimentos.fornecedorCnpj;
+      if (cnpj === atk.suprimentos.fornecedorCnpj) return;
+      const code = parsePaymentCode(boletoBarcode('2026-12-28', 4590), '2026-12-03');
+      if (!code.ok) throw new Error('boleto sintético inválido');
+      const mask = `${cnpj.slice(0, 2)}.${cnpj.slice(2, 5)}.${cnpj.slice(5, 8)}/${cnpj.slice(8, 12)}-${cnpj.slice(12)}`;
+      const pdf = syntheticPdf({ lines: [`Fornecedor CNPJ ${mask}`, formatDigitableLine(code.digitableLine)] });
+      const res = await atk.admin.post('/finance/titles/read-document', pdf, {
+        headers: { 'Content-Type': 'application/pdf', [UNIT_HEADER]: atk.unitId },
+      });
+      if (!v.status('leitura de conta com o CNPJ de fornecedor de outro tenant', res, 200)) return;
+      const draft = res.body as { supplier: { supplierId: string | null } | null; categoryId: string | null };
+      v.verdade(
+        'o rascunho não aponta o fornecedor de outro tenant',
+        draft.supplier?.supplierId !== vic.suprimentos.fornecedorId,
+        `supplierId ${String(draft.supplier?.supplierId)}`,
+      );
+      v.verdade(
+        'o rascunho não sugere a categoria de outro tenant',
+        draft.categoryId !== vic.comercial.categoriaId,
+        `categoryId ${String(draft.categoryId)}`,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/titles/read-document/status': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles/read-document/status', status: [200] }),
+    tenant: na('o limite e a contagem do mês são da rede da sessão (RLS): não recebe id, filtro nem referência'),
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- 0.16.1 (decisões 36 e 37)

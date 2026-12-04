@@ -141,15 +141,21 @@ test("a marca da rede: o nome e o logotipo aparecem na barra lateral e saem ao r
   await admin.getByLabel("Nome de exibição").fill(name);
   await admin.getByRole("button", { name: "Salvar nome" }).click();
   await expect(status).toBeVisible();
+  // Sem logotipo próprio, a barra continua com a marca da Saúde Livre (a imagem carrega de verdade).
+  const productBrand = admin.getByRole("link", { name: "Saúde Livre CRM — início" });
   const sidebarBrand = admin.getByRole("link", { name: `${name} — início` });
-  await expect(sidebarBrand).toBeVisible();
+  await expect(productBrand).toBeVisible();
+  await expect
+    .poll(() => productBrand.locator("img").evaluate((img: HTMLImageElement) => img.complete && img.naturalWidth))
+    .toBeGreaterThan(0);
+  await expect(sidebarBrand).toHaveCount(0);
 
   // Nome com 1 caractere: a validação do contrato, sem chamar a API.
   await admin.getByLabel("Nome de exibição").fill("X");
   await admin.getByRole("button", { name: "Salvar nome" }).click();
   // Na área principal: o anunciador de rotas do Next também tem role="alert".
   await expect(admin.getByRole("main").getByRole("alert")).toContainText("2 caracteres");
-  await expect(sidebarBrand).toBeVisible();
+  await expect(productBrand).toBeVisible();
 
   await admin.getByLabel("Enviar logotipo").setInputFiles({
     name: "logotipo.png",
@@ -166,13 +172,13 @@ test("a marca da rede: o nome e o logotipo aparecem na barra lateral e saem ao r
 
   await admin.getByRole("button", { name: "Remover", exact: true }).click();
   await expect(admin.getByLabel("Enviar logotipo")).toBeVisible();
-  await expect(sidebarBrand.locator("img")).toHaveCount(0);
-  await expect(sidebarBrand).toContainText(name);
+  await expect(sidebarBrand).toHaveCount(0);
+  await expect(productBrand).toBeVisible();
 
-  // Vazio volta ao nome da rede.
+  // Vazio volta ao nome da rede; sem logotipo, a barra segue com a marca da Saúde Livre.
   await admin.getByLabel("Nome de exibição").fill("");
   await admin.getByRole("button", { name: "Salvar nome" }).click();
-  await expect(admin.getByRole("link", { name: `${name} — início` })).toHaveCount(0);
+  await expect(productBrand).toBeVisible();
 });
 
 test("a exportação da rede: o pedido avisa dos dados pessoais, não repete e pode ser cancelado", async () => {

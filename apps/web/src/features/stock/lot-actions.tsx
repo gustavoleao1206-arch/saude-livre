@@ -117,30 +117,12 @@ export function LotActions({
           </p>
           {action === "patients" && <LotPatients lotId={balance.lot.id} />}
           {action === "loss" && (
-            <StockForm
-              schema={C.StockLossCreateRequestSchema}
-              defaults={{
-                unitId,
-                lotId: balance.lot.id,
-                doses: 1,
-                reason: balance.expired ? "expired" : "broken",
-                note: "",
-                blockId: block?.id ?? null,
-              }}
-              onSave={async (v) => {
-                const r = await stock.recordLoss(v);
-                done(
-                  r.outcome === "posted"
-                    ? "Perda registrada"
-                    : "Acima do limite de 10 doses no dia: as doses ficaram bloqueadas até a aprovação",
-                  r.request?.id,
-                );
-              }}
-            >
-              <Field name="doses" label="Quantidade de doses" type="number" />
-              <Field name="reason" label="Motivo da perda" options={C.STOCK_LOSS_REASON_LABELS} />
-              <Field name="note" label="Descrição (obrigatória para outro motivo)" type="textarea" />
-            </StockForm>
+            <LossForm
+              lotId={balance.lot.id}
+              blockId={block?.id}
+              reason={balance.expired ? "expired" : "broken"}
+              onDone={done}
+            />
           )}
           {action === "block" && (
             <StockForm
@@ -199,5 +181,77 @@ export function LotActions({
         </Modal>
       )}
     </div>
+  );
+}
+
+function LossForm({
+  lotId,
+  blockId,
+  reason,
+  doses = 1,
+  openVialId,
+  onDone,
+}: {
+  lotId: string;
+  blockId?: string;
+  reason: C.StockLossCreateRequest["reason"];
+  doses?: number;
+  openVialId?: string;
+  onDone: (text: string, id?: string) => void;
+}) {
+  const { stock, unitId } = useStock();
+  return (
+    <StockForm
+      schema={C.StockLossCreateRequestSchema}
+      defaults={{ unitId, lotId, doses, reason, note: "", blockId: blockId ?? null, openVialId: openVialId ?? null }}
+      onSave={async (v) => {
+        const r = await stock.recordLoss(v);
+        onDone(
+          r.outcome === "posted"
+            ? "Perda registrada"
+            : "Acima do limite de 10 doses no dia: as doses ficaram bloqueadas até a aprovação",
+          r.request?.id,
+        );
+      }}
+    >
+      <Field name="doses" label="Quantidade de doses" type="number" />
+      <Field name="reason" label="Motivo da perda" options={C.STOCK_LOSS_REASON_LABELS} />
+      <Field name="note" label="Descrição (obrigatória para outro motivo)" type="textarea" />
+    </StockForm>
+  );
+}
+export function OpenVialLossAction({
+  vial,
+  onDone,
+}: {
+  vial: C.StockOpenVial;
+  onDone: (text: string, id?: string) => void;
+}) {
+  const { can } = useStock();
+  const [open, setOpen] = useState(false);
+  if (!can("stock.loss") || !vial.expired || vial.remainingDoses <= 0) return null;
+  return (
+    <>
+      <Button variant="outline" onClick={() => setOpen(true)}>
+        Registrar perda
+      </Button>
+      {open && (
+        <Modal title="Registrar perda" onClose={() => setOpen(false)}>
+          <p>
+            Lote {vial.lot.lotNumber} · {vial.lot.product.tradeName}
+          </p>
+          <LossForm
+            lotId={vial.lot.id}
+            doses={vial.remainingDoses}
+            reason="opened_vial_expired"
+            openVialId={vial.id}
+            onDone={(text, id) => {
+              setOpen(false);
+              onDone(text, id);
+            }}
+          />
+        </Modal>
+      )}
+    </>
   );
 }

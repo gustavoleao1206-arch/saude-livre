@@ -30,5 +30,7 @@ import { UnitsService } from './units.service.js';
             : new DisabledCnpjLookupProvider(),
     },
   ],
+  // ADR-0037: a busca do fornecedor pelo CNPJ usa a mesma consulta.
+  exports: [CNPJ_LOOKUP_PROVIDER],
 })
 export class OrganizationModule {}

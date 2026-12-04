@@ -1,0 +1,30 @@
+{
+  "$comment": "T-0063 (ADR-0037: ler o documento para digitar o mínimo; contratos 0.39.0). As fachadas features/finance/data.ts, features/finance/document-reading-data.ts e features/suppliers/data.ts, os mocks, e2e/**, tests/api/**, src/lib/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/finance/titles.tsx",
+    "apps/web/src/features/finance/recurring.tsx",
+    "apps/web/src/features/finance/document-reader.tsx",
+    "apps/web/src/features/suppliers/suppliers.tsx",
+    "apps/web/src/features/admin/settings/security.tsx",
+    "apps/web/tests/finance/document-reader.test.tsx",
+    "apps/web/tests/supplies/supplier-cnpj.test.tsx",
+    "apps/web/tests/supplies/screens.test.tsx",
+    "apps/web/tests/admin/security-ai-limit.test.tsx",
+    "apps/web/tests/admin/settings.test.tsx",
+    "apps/web/tests/commerce/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/finance/data.ts",
+    "apps/web/src/features/finance/document-reading-data.ts",
+    "apps/web/src/features/finance/document-reading-data.test.ts",
+    "apps/web/src/features/suppliers/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/supplies/data.test.ts",
+    "packages/**"
+  ]
+}

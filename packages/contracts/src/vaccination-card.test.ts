@@ -6,6 +6,7 @@ import {
   VACCINATION_CARD_PAGES,
   VACCINATION_CARD_SLOTS,
   vaccinationCardSlot,
+  vaccinationCardSlotDose,
 } from './vaccination-card.js';
 
 let seq = 0;
@@ -57,5 +58,30 @@ describe('cartão de vacinas (0.9.0)', () => {
     const { slots, others } = placeOnVaccinationCard([...gripes, reforco2, menC], '1980-01-01');
     expect(Array.from({ length: 6 }, (_, i) => slots[`influenza:${i + 1}`])).toEqual(gripes.slice(0, 6));
     expect(others).toEqual([gripes[6], reforco2, menC]);
+  });
+
+  it('clicar e adicionar (0.39.1): a dose sugerida de cada espaço cabe nele, e no cartão vazio vai para o 1º da linha', () => {
+    for (const key of VACCINATION_CARD_PAGES.flat(2)) {
+      const slot = vaccinationCardSlot(key);
+      const dose = vaccinationCardSlotDose(slot);
+      expect(slot.doses === null || slot.doses.includes(dose), key).toBe(true);
+    }
+    expect(vaccinationCardSlotDose(vaccinationCardSlot('hepatitis_b:birth'))).toBe('D1');
+    expect(vaccinationCardSlotDose(vaccinationCardSlot('hexa_penta:ref'))).toBe('REF');
+    expect(vaccinationCardSlotDose(vaccinationCardSlot('yellow_fever:2'))).toBe('D2');
+    expect(vaccinationCardSlotDose(vaccinationCardSlot('bcg:1'))).toBe('DU');
+    expect(vaccinationCardSlotDose(vaccinationCardSlot('dtpa_ipv:1'))).toBe('REF');
+    expect(vaccinationCardSlotDose(vaccinationCardSlot('influenza:4'))).toBe('DA');
+    expect(vaccinationCardSlotDose(vaccinationCardSlot('covid:3'))).toBe('D3');
+    // No cartão vazio, a dose sugerida do 1º espaço de cada linha cai nele (a 2ª dose sem a 1ª também vai para o seu).
+    for (const group of VACCINE_CARD_GROUPS) {
+      const [first] = VACCINATION_CARD_SLOTS[group];
+      const placed = placeOnVaccinationCard(
+        [app(group, vaccinationCardSlotDose(first!), '2026-01-10T12:00:00Z')],
+        null,
+      );
+      const expected = first!.atBirth ? VACCINATION_CARD_SLOTS[group][1]!.key : first!.key;
+      expect(Object.keys(placed.slots), group).toEqual([expected]);
+    }
   });
 });

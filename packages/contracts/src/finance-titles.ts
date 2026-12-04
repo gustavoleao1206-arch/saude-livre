@@ -29,6 +29,7 @@ import {
   percentToBasisPoints,
 } from './money.js';
 import { IsoDateSchema } from './patients.js';
+import { PaymentCodeInputSchema } from './document-reading.js';
 
 /*
  * Títulos a receber e a pagar (M06, Etapa 4b, 0.6.0; `.ai/architecture/M05-M06-vendas-financeiro.md`,
@@ -244,6 +245,11 @@ export const FinanceTitleSchema = z
     ...titleCore,
     /** Devolução por PIX ou transferência: a chave mascarada; a completa por `POST …/payment-key` (auditado). */
     paymentKeyMasked: z.string().nullable(),
+    /**
+     * (0.39.0, ADR-0037) Conta a pagar: a linha digitável do boleto (47 dígitos) ou da arrecadação (48), já conferida,
+     * para quem paga copiar (a tela agrupa com `formatDigitableLine`).
+     */
+    paymentCode: z.string().nullable(),
     created: PersonStampSchema.nullable(),
     reviewed: PersonStampSchema.nullable(),
     approved: PersonStampSchema.nullable(),
@@ -404,6 +410,20 @@ export const FinanceTitleCreateRequestSchema = z
       .max(MAX_MANUAL_TITLE_INSTALLMENTS, `De 1 a ${MAX_MANUAL_TITLE_INSTALLMENTS} parcelas`)
       .default(1),
     expectedAccountId: z.uuid({ error: 'Selecione a conta' }).nullable().default(null),
+    /** (0.39.0, ADR-0037) Só na conta a pagar de uma parcela (cada boleto tem o seu código). */
+    paymentCode: nullableFormField(PaymentCodeInputSchema).default(null),
+  })
+  .superRefine((v, ctx) => {
+    if (v.paymentCode === null) return;
+    if (v.direction !== 'payable') {
+      ctx.addIssue({ code: 'custom', path: ['paymentCode'], message: 'O código de pagamento é só da conta a pagar' });
+    } else if (v.installments > 1) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['paymentCode'],
+        message: 'Com parcelas, lance o código de cada boleto na parcela dele',
+      });
+    }
   })
   .meta({ id: 'FinanceTitleCreateRequest' });
 export type FinanceTitleCreateRequest = z.input<typeof FinanceTitleCreateRequestSchema>;
@@ -421,6 +441,8 @@ export const FinanceTitleUpdateRequestSchema = z
     dueOn: IsoDateSchema.optional(),
     expectedAccountId: z.uuid({ error: 'Selecione a conta' }).nullable().optional(),
     amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero').optional(),
+    /** (0.39.0, ADR-0037) Só na conta a pagar, enquanto nada foi baixado; `null` apaga. */
+    paymentCode: nullableFormField(PaymentCodeInputSchema).optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'FinanceTitleUpdateRequest' });

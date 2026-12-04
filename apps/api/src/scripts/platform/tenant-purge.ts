@@ -99,6 +99,7 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['trusted_devices'],
   ['unit_opening_hours'],
   ['unit_schedule_exceptions'],
+  ['document_ai_reads'],
   ['usage_counters'],
   ['usage_subjects'],
   ['vaccine_package_items'],
@@ -121,6 +122,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['finance_titles', 'sale_payments', 'sale_refunds', 'sale_requests'],
   ['stock_transfer_lines'],
   ['vaccine_applications'],
+  // ADR-0038: o frasco aberto é apontado pela aplicação e aponta o lançamento, o pedido e o inventário.
+  ['stock_open_vials'],
   ['card_acquirers'],
   ['cash_sessions'],
   ['dose_entitlements'],

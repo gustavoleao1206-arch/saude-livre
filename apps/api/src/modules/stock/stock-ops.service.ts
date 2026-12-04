@@ -41,6 +41,7 @@ import { cancelReceiptPayables, flagSupplierReturn } from '../finance/receipt-pa
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { releaseForBlock, reReserve } from '../appointments/reservations.js';
+import { closeVialByLoss, vialForLoss } from './open-vials.js';
 import { ReceiptsService } from './receipts.service.js';
 import { activeRecallOf, byLotThenUnit, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
@@ -355,11 +356,20 @@ export class StockOpsService {
         if (input.doses > b.dosesRemaining) throw new ProblemException('stock.insufficient_available');
       }
       const doses = input.doses;
-      const today = todayIn(unit.timezone, this.clock.now());
+      const now = this.clock.now();
+      const today = todayIn(unit.timezone, now);
       const since = startOfDayIn(unit.timezone, today);
       // Duas perdas simultâneas do mesmo lote na unidade não leem a mesma soma do dia (cada uma
       // passaria no limite sozinha): a soma e o lançamento ficam sob uma trava por unidade × lote.
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-loss:${auth.session.tenantId}:${unit.id}:${lot.id}`}))`;
+      // ADR-0038: o frasco multidose aberto que esta perda fecha (o informado ou, pelo motivo, o vencido mais antigo).
+      const vialId = await vialForLoss(tx, {
+        unitId: unit.id,
+        lotId: lot.id,
+        openVialId: input.openVialId ?? null,
+        reason,
+        now,
+      });
       const [out] = await tx.$queryRaw<{ n: number }[]>`
         SELECT coalesce(-sum(on_hand_delta), 0)::int AS n FROM stock_movements
          WHERE unit_id = ${unit.id}::uuid AND lot_id = ${lot.id}::uuid AND recorded_at >= ${since}
@@ -377,6 +387,9 @@ export class StockOpsService {
           note,
           recordedBy: auth.user.id,
         });
+        if (vialId) {
+          await closeVialByLoss(tx, { openVialId: vialId, movementId, requestId: null, userId: auth.user.id, now });
+        }
         await this.audit.record(
           {
             ...actorOf(auth, client),
@@ -386,7 +399,7 @@ export class StockOpsService {
             entityType: 'stock_lot',
             entityId: lot.id,
             entityLabel: lot.lotNumber,
-            changes: { lotId: lot.id, doses, reason, blockId: block?.id ?? null },
+            changes: { lotId: lot.id, doses, reason, blockId: block?.id ?? null, openVialId: vialId },
           },
           tx,
         );
@@ -452,10 +465,19 @@ export class StockOpsService {
           entityType: 'stock_request',
           entityId: request.id,
           entityLabel: 'loss',
-          changes: { kind: 'loss', doses, lossReason: reason, reason: note },
+          changes: { kind: 'loss', doses, lossReason: reason, reason: note, openVialId: vialId },
         },
         tx,
       );
+      if (vialId) {
+        await closeVialByLoss(tx, {
+          openVialId: vialId,
+          movementId: null,
+          requestId: request.id,
+          userId: auth.user.id,
+          now,
+        });
+      }
       const fresh = await tx.stockRequest.findUniqueOrThrow({ where: { id: request.id } });
       return { outcome: 'pending_approval', movementId: null, request: await this.requestView(tx, auth, fresh) };
     });

@@ -59,3 +59,12 @@ it("lista o alerta de transferência a receber com a mensagem e o link para o de
   expect(link).toHaveAttribute("href", `/estoque/transferencias/${alert.entityId}`);
   await waitFor(() => expect(screen.queryAllByText(/Carregando (dados|registros)…/)).toHaveLength(0));
 });
+
+it.each([
+  ["stock_inventory", "inventory_awaiting_approval", `/estoque/inventarios/${supplyId(4701)}`],
+  ["unit", "daily_check_pending", "/estoque/inventarios"],
+  ["unit", "inventory_overdue", "/estoque/inventarios"],
+  ["stock_open_vial", "open_vial_expired", "/estoque#frascos-abertos"],
+] as const)("alertHref direciona a entidade %s e o aviso %s", (entityType, kind, href) => {
+  expect(alertHref({ ...transferAlert("transfer_to_receive"), entityType, kind })).toBe(href);
+});

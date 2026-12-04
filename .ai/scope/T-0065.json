@@ -1,0 +1,34 @@
+{
+  "$comment": "T-0065 (conferência do estoque físico: as telas da conferência do dia, dos avisos novos e do frasco multidose aberto; contratos 0.40.0, ADR-0038). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, os testes de mock do estoque (*.test.ts), src/lib/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/stock/inventories.tsx",
+    "apps/web/src/features/stock/overview.tsx",
+    "apps/web/src/features/stock/lot-actions.tsx",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/stock/daily-check.tsx",
+    "apps/web/src/features/stock/open-vials.tsx",
+    "apps/web/src/features/notifications/settings.tsx",
+    "apps/web/src/features/notifications/items.tsx",
+    "apps/web/src/features/applications/flow.tsx",
+    "apps/web/tests/stock/daily-check.test.tsx",
+    "apps/web/tests/stock/open-vials.test.tsx",
+    "apps/web/tests/stock/screens.test.tsx",
+    "apps/web/tests/stock/final-review-screens.test.tsx",
+    "apps/web/tests/stock/owner-decisions-screens.test.tsx",
+    "apps/web/tests/stock/record-actions.test.tsx",
+    "apps/web/tests/stock/transfer-alerts.test.tsx",
+    "apps/web/tests/notifications/screens.test.tsx",
+    "apps/web/tests/applications/screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*.test.ts",
+    "packages/**"
+  ]
+}

@@ -286,6 +286,12 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'A Receita não encontrou este CNPJ.',
   },
+  /** (0.39.0, ADR-0037) Buscas de fornecedor pelo CNPJ por pessoa em uma hora (`SUPPLIER_CNPJ_LOOKUPS_PER_HOUR`); `retryAfterSeconds`. */
+  {
+    code: 'supplier.cnpj_lookup_limit_reached',
+    status: 429,
+    message: 'Você atingiu o limite de buscas de CNPJ desta hora. Tente de novo mais tarde ou digite os dados.',
+  },
   /** (0.20.0, M12) Exportações de relatório por pessoa em uma hora (`REPORT_EXPORTS_PER_HOUR`); `retryAfterSeconds`. */
   {
     code: 'report.export_limit_reached',
@@ -676,7 +682,12 @@ export const PROBLEM_CODES = [
   {
     code: 'stock.inventory_open',
     status: 409,
-    message: 'Já há um inventário aberto nesta unidade.',
+    message: 'Já há um inventário aberto ou aguardando aprovação nesta unidade.',
+  },
+  {
+    code: 'stock.daily_check_incomplete',
+    status: 422,
+    message: 'Conte todos os lotes do dia antes de enviar a conferência.',
   },
   {
     code: 'stock.block_origin_forbidden',
@@ -1165,6 +1176,14 @@ export const PROBLEM_CODES = [
     code: 'tenant_export.download_limit_reached',
     status: 429,
     message: 'Esta exportação já foi baixada o número máximo de vezes. Confirme o recebimento ou cancele e peça outra.',
+  },
+  // ------------------------------------------------------------------ leitura de documentos (0.39.0, ADR-0037)
+  // Nenhum cita o conteúdo do documento. A IA indisponível ou no limite não é erro: a leitura grátis volta com aviso.
+  {
+    code: 'document.file_invalid',
+    status: 422,
+    message: 'Não foi possível abrir o arquivo. Envie o PDF ou a foto (JPG, PNG ou WebP), até 5 MB.',
+    field: 'file',
   },
   // ------------------------------------------------------------------ importação de planilhas (0.34.0, ADR-0033)
   // Nenhum destes cita valores da planilha: o `detail`, quando há, diz só a linha, a coluna esperada ou o limite.

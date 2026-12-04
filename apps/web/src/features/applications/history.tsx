@@ -27,6 +27,7 @@ function History({ patient }: { patient: C.Patient }) {
   const [record, setRecord] = useState<C.VaccinationRecord>();
   const items = record?.applications;
   const [registering, setRegistering] = useState(false);
+  const [addingSlot, setAddingSlot] = useState<C.VaccinationCardSlot>();
   const [voiding, setVoiding] = useState<C.ExternalDose>();
   const canWrite = session.permissions.includes("applications.write");
   const [busy, setBusy] = useState(false);
@@ -89,7 +90,20 @@ function History({ patient }: { patient: C.Patient }) {
       {record && items && (
         <>
           <VaccinationStatus status={record.status} />
-          <VaccinationCard patient={patient} items={items} externalDoses={record.externalDoses} timezone={timezone} />
+          <VaccinationCard
+            patient={patient}
+            items={items}
+            externalDoses={record.externalDoses}
+            timezone={timezone}
+            onAdd={
+              canWrite
+                ? (slot) => {
+                    setAddingSlot(slot);
+                    setRegistering(true);
+                  }
+                : undefined
+            }
+          />
           <ExternalDoses doses={record.externalDoses} timezone={timezone} canWrite={canWrite} onVoid={setVoiding} />
           <section className="surface min-w-0 space-y-4 p-4 sm:p-6" aria-label="Histórico de aplicações">
             <h2 className="text-lg font-semibold">Histórico de aplicações</h2>
@@ -138,9 +152,15 @@ function History({ patient }: { patient: C.Patient }) {
       {registering && (
         <ExternalDoseForm
           patientId={patient.id}
-          onClose={() => setRegistering(false)}
+          birthDate={patient.birthDate}
+          slot={addingSlot}
+          onClose={() => {
+            setRegistering(false);
+            setAddingSlot(undefined);
+          }}
           onDone={() => {
             setRegistering(false);
+            setAddingSlot(undefined);
             void open();
           }}
         />

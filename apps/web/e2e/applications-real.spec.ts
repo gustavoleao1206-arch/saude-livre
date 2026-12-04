@@ -305,6 +305,46 @@ test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê
   await expect(gripe).not.toContainText(lotNumber);
 });
 
+// T-0064: clicar no espaço vazio do cartão e adicionar a dose de outro local digitando só a data. O espaço já
+// traz a linha, a dose e o local; a dose aparece no espaço e não vai para o DataSUS (L9).
+test("no cartão, o administrador clica em Adicionar no espaço vazio e registra a dose digitando só a data", async () => {
+  await page.setViewportSize({ width: 375, height: 900 });
+  const slot = page.getByRole("group", { name: "Febre Amarela · 2ª dose" });
+  await expect(slot).not.toContainText("Outro local");
+  await expect(page.getByRole("group", { name: "Febre Amarela · 1ª dose" }).getByRole("button")).toHaveCount(0);
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.screenshot({ path: test.info().outputPath("cartao-adicionar-375.png"), fullPage: true });
+  await slot.getByRole("button", { name: "Adicionar dose: Febre Amarela · 2ª dose" }).click();
+  const dialog = page.getByRole("dialog", { name: "Adicionar dose ao cartão" });
+  await expect(dialog).toContainText("Febre Amarela · 2ª dose");
+  const vaccine = dialog.getByLabel("Vacina", { exact: true });
+  await expect(vaccine).toBeEnabled();
+  // Uma vacina da linha no catálogo já vem escolhida; várias, a pessoa escolhe; nenhuma, "fora do catálogo".
+  if (!(await vaccine.inputValue())) await vaccine.selectOption({ index: 2 });
+  await expect(dialog.getByLabel("Dose")).toHaveValue("D2");
+  await expect(dialog.getByLabel("Data da aplicação")).toBeFocused();
+  await page.screenshot({ path: test.info().outputPath("cartao-adicionar-dialogo-375.png") });
+  await dialog.getByLabel("Data da aplicação").fill("2021-06-15");
+  const created = page.waitForResponse(
+    (r) =>
+      r.request().method() === "POST" && /\/api\/v1\/patients\/[^/]+\/external-doses$/.test(new URL(r.url()).pathname),
+  );
+  await dialog.getByRole("button", { name: "Registrar dose" }).click();
+  const response = await created;
+  expect(response.status()).toBe(201);
+  expect(response.request().postDataJSON()).toMatchObject({
+    dose: "D2",
+    appliedOn: "2021-06-15",
+    place: "public_network",
+    source: "vaccination_card",
+  });
+  await expect(dialog).toHaveCount(0);
+  await expect(slot).toContainText("Outro local");
+  await expect(slot).toContainText("15/06/2021");
+  await expect(slot.getByRole("button", { name: /^Adicionar dose/ })).toHaveCount(0);
+  await page.setViewportSize({ width: 1280, height: 720 });
+});
+
 // Envio ao DataSUS (T-0045): o painel dos envios com a API real, nas três larguras e nos dois temas.
 test("painel dos envios ao DataSUS: o envio da aplicação aparece, com axe e sem rolagem em 375, 768 e 1440 px", async () => {
   test.setTimeout(240_000);

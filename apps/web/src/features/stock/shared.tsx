@@ -198,3 +198,6 @@ export function Table({ caption, labels, children }: { caption: string; labels: 
 }
 export const optionsFor = (rows: { id: string; tradeName?: string; name?: string }[]) =>
   Object.fromEntries(rows.map((r) => [r.id, r.tradeName ?? r.name ?? r.id]));
+
+export const timeLabel = (value: string, timeZone: string) =>
+  new Intl.DateTimeFormat("pt-BR", { hour: "2-digit", minute: "2-digit", timeZone }).format(new Date(value));

@@ -571,6 +571,8 @@ describe('Configurações de segurança', () => {
       patientViewsPerDay: 300,
       identifierRevealsPerHour: 30,
       identifierRevealsPerDay: 100,
+      // 0.39.0 (ADR-0037)
+      documentAiReadsPerMonth: 300,
     });
   });
 

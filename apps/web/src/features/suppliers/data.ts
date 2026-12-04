@@ -32,6 +32,13 @@ export interface SuppliersData {
   deactivate(id: string, input: C.VersionedRequest): Promise<C.Supplier>;
   /** `POST /suppliers/:id/reactivate` com `version`. */
   reactivate(id: string, input: C.VersionedRequest): Promise<C.Supplier>;
+  /**
+   * (0.39.0, ADR-0037) `POST /suppliers/cnpj-lookup` (`suppliers.manage`, rede): o fornecedor já cadastrado
+   * (`existing`) ou os dados da Receita para preencher o cadastro (`receita`). Nada é gravado. Erros:
+   * `legal_entity.receita_not_found` (422), `legal_entity.receita_unavailable` (503),
+   * `supplier.cnpj_lookup_limit_reached` (429, com `retryAfterSeconds`) e `validation_failed` (CNPJ inválido).
+   */
+  lookupCnpj(cnpj: string): Promise<C.SupplierCnpjLookup>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -78,6 +85,14 @@ export function createSuppliersData(session: C.SessionContext): SuppliersData {
         await browserApi.POST("/api/v1/suppliers/{id}/reactivate", {
           params: byId(id),
           body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    lookupCnpj: async (cnpj) =>
+      parseData(
+        C.SupplierCnpjLookupSchema,
+        await browserApi.POST("/api/v1/suppliers/cnpj-lookup", {
+          params: { header },
+          body: parseInput(C.SupplierCnpjLookupRequestSchema, { cnpj }),
         }),
       ),
   };

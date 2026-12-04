@@ -92,8 +92,13 @@ export interface StockData {
   submitInventory(id: string, input: C.VersionedRequest): Promise<C.StockInventory>;
   /** `POST /stock/inventories/:id/approve` (`stock.adjust`, quem não contou): gera os ajustes. */
   approveInventory(id: string, input: C.VersionedRequest): Promise<C.StockInventory>;
-  /** `POST /stock/inventories/:id/cancel` (motivo). */
+  /** `POST /stock/inventories/:id/cancel` (motivo; a contagem já enviada, só quem aprova e não contou — 0.40.0). */
   cancelInventory(id: string, input: C.StockInventoryCancelRequest): Promise<C.StockInventory>;
+  /**
+   * `GET /stock/open-vials` (cursor; 0.40.0, ADR-0038): os frascos multidose da situação pedida (abertos, por
+   * padrão), com as doses que restam e se venceram.
+   */
+  openVials(query: C.StockOpenVialListQuery): Promise<C.StockOpenVialPage>;
 
   // --- Estoque mínimo (decisão 12) ---
   /** `GET /stock/minimums?unitId=`. */
@@ -325,6 +330,13 @@ export function createStockData(session: C.SessionContext): StockData {
         await browserApi.POST("/api/v1/stock/inventories/{id}/cancel", {
           params: byId(id),
           body: parseInput(C.StockInventoryCancelRequestSchema, input),
+        }),
+      ),
+    openVials: async (query) =>
+      parseData(
+        C.StockOpenVialPageSchema,
+        await browserApi.GET("/api/v1/stock/open-vials", {
+          params: { query: queryOf(C.StockOpenVialListQuerySchema, query), header },
         }),
       ),
 

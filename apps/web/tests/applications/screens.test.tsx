@@ -758,3 +758,29 @@ it("dose de outra unidade autorizada avisa onde o lote será baixado e recusa ou
   expect(await screen.findByText(C.problemCodeInfo("package.unit_not_allowed").message)).toBeVisible();
   expect(screen.queryByRole("button", { name: "Continuar" })).not.toBeInTheDocument();
 });
+
+it("sugere o frasco aberto, mostra doses e hora e exige motivo ao escolher outro lote", async () => {
+  const session = getMockSession("admin");
+  const entitlement = db.entitlements[0]!;
+  const options = await createApplicationsData(session).options({
+    unitId: session.activeUnitId!,
+    entitlementId: entitlement.id,
+  });
+  options.lots[0]!.openVial = { remainingDoses: 7, expiresAt: "2026-11-13T20:00:00Z" };
+  calls.options.mockResolvedValueOnce(options);
+  const user = userEvent.setup();
+  mount(<ApplicationFlow entitlement={entitlement} onClose={vi.fn()} />, session);
+  await screen.findByRole("heading", { name: "1. Pessoa e vacina" });
+  await screening(user);
+  await next(user);
+  const select = screen.getByRole("combobox", { name: "Lote" });
+  expect(select).toHaveValue(options.lots[0]!.lotId);
+  expect(
+    screen.getByRole("option", { name: /Sugerido.*Frasco aberto · restam 7 doses até 17:00/ }),
+  ).toBeInTheDocument();
+  expect(screen.getByText("Frasco aberto · restam 7 doses até 17:00", { selector: "span" })).toBeVisible();
+  await user.selectOptions(select, options.lots[1]!.lotId);
+  expect(screen.getByLabelText("Motivo para escolher outro lote")).toBeVisible();
+  await next(user);
+  expect(screen.getByLabelText("Motivo para escolher outro lote")).toHaveAttribute("aria-invalid", "true");
+});

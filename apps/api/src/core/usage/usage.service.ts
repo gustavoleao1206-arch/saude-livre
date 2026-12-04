@@ -21,7 +21,10 @@ export type UsageBucket =
   | 'cpf_lookup'
   | 'report_export'
   // M13 (ADR-0032): o pacote mensal do contador.
-  | 'fiscal_export';
+  | 'fiscal_export'
+  // ADR-0037: leituras de documentos por IA (30 por hora por pessoa) e buscas de fornecedor pelo CNPJ na Receita.
+  | 'document_ai_read'
+  | 'supplier_cnpj_lookup';
 export type DistinctUsageBucket = 'patient_view';
 
 export interface UsageLimit {
