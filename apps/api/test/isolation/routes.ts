@@ -4090,6 +4090,32 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // ADR-0036: a lista completa (só com `patients.list`).
+  'GET /patients': {
+    acesso: permissao('patients.list'),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/patients', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /patients',
+        await atk.admin.get('/patients?status=all&pageSize=100'),
+        atk,
+        vic,
+        'patients',
+      );
+      // A unidade da outra rede no filtro: recusada igual a uma inexistente.
+      const alvo = await comoInexistente(
+        v,
+        'GET /patients com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/patients?registeredUnitId=${unitId}`),
+        vic.unitId,
+      );
+      v.problema('GET /patients com a unidade de outro tenant', alvo, 'validation_failed', 'registeredUnitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /patients/recent': {
     acesso: PACIENTES_LER,
     csrfNaLeitura: true,

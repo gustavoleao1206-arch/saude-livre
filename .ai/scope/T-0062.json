@@ -1,0 +1,21 @@
+{
+  "$comment": "T-0062 (ADR-0036: a lista completa de pacientes na página Pacientes; contratos 0.38.0). A fachada features/patients/data.ts, os mocks, e2e/**, tests/api/**, tests/patients/data.test.ts, src/lib/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/patients/search.tsx",
+    "apps/web/src/features/patients/full-list.tsx",
+    "apps/web/src/features/patients/shared.tsx",
+    "apps/web/tests/patients/screens.test.tsx",
+    "apps/web/tests/patients/full-list.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/patients/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/patients/data.test.ts",
+    "packages/**"
+  ]
+}

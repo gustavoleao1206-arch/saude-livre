@@ -1121,6 +1121,30 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/patients': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Lista completa de pacientes da rede, em páginas (ADR-0036)
+     * @description Só com `patients.list` (por padrão, só o Administrador da rede). Ordem pelo nome exibido, sem acento; páginas de 25, 50 ou 100 com o total; filtros pela unidade do cadastro, pela inicial e pela situação. A URL não leva dado pessoal. Cada página conta uma busca no limite de buscas (`patient.usage_limit_reached`) e grava `patient.listed`, sem nomes.
+     */
+    get: operations['listPatients'];
+    put?: never;
+    /**
+     * Cadastra uma pessoa, com responsáveis e consentimentos iniciais
+     * @description Uma transação: responsáveis já cadastrados ou novos, vínculos e consentimentos iniciais. Menor exige responsável legal (`patient.guardian_required`). A repetição com a mesma `Idempotency-Key` relê o cadastro (nenhum dado pessoal fica guardado na chave).
+     */
+    post: operations['createPatient'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/patients/recent': {
     parameters: {
       query?: never;
@@ -1172,26 +1196,6 @@ export interface paths {
      * @description Fonte oficial (Serpro, Consulta CPF v3) ou simulada fora de produção. `matched: false` quando o CPF e o nascimento não conferem. Limite próprio por pessoa (20 por hora, 100 por dia); auditada sem o CPF. `patient.cpf_lookup_unavailable` (503): consulta desligada, fora do ar ou demorada; o cadastro segue à mão.
      */
     post: operations['lookupPatientCpf'];
-    delete?: never;
-    options?: never;
-    head?: never;
-    patch?: never;
-    trace?: never;
-  };
-  '/api/v1/patients': {
-    parameters: {
-      query?: never;
-      header?: never;
-      path?: never;
-      cookie?: never;
-    };
-    get?: never;
-    put?: never;
-    /**
-     * Cadastra uma pessoa, com responsáveis e consentimentos iniciais
-     * @description Uma transação: responsáveis já cadastrados ou novos, vínculos e consentimentos iniciais. Menor exige responsável legal (`patient.guardian_required`). A repetição com a mesma `Idempotency-Key` relê o cadastro (nenhum dado pessoal fica guardado na chave).
-     */
-    post: operations['createPatient'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6204,6 +6208,7 @@ export interface components {
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
+        | 'patients.list'
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
@@ -6267,6 +6272,7 @@ export interface components {
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
+        | 'patients.list'
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
@@ -6368,6 +6374,7 @@ export interface components {
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
+        | 'patients.list'
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
@@ -6908,6 +6915,7 @@ export interface components {
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
+        | 'patients.list'
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
@@ -6982,6 +6990,7 @@ export interface components {
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
+        | 'patients.list'
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
@@ -7049,6 +7058,7 @@ export interface components {
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
+        | 'patients.list'
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
@@ -7118,6 +7128,7 @@ export interface components {
         | 'patients.read'
         | 'patients.write'
         | 'patients.identifiers.reveal'
+        | 'patients.list'
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
@@ -7257,6 +7268,7 @@ export interface components {
         | 'settings.security_updated'
         | 'notifications.settings_updated'
         | 'patient.searched'
+        | 'patient.listed'
         | 'patient.created'
         | 'patient.updated'
         | 'patient.viewed'
@@ -7756,6 +7768,12 @@ export interface components {
       /** @enum {string} */
       status: 'active' | 'inactive';
       hasPendingIssues: boolean;
+    };
+    PatientPage: {
+      items: components['schemas']['PatientListItem'][];
+      total: number;
+      page: number;
+      pageSize: number;
     };
     PatientRecentList: {
       items: components['schemas']['PatientListItem'][];
@@ -18797,6 +18815,7 @@ export interface operations {
           | 'settings.security_updated'
           | 'notifications.settings_updated'
           | 'patient.searched'
+          | 'patient.listed'
           | 'patient.created'
           | 'patient.updated'
           | 'patient.viewed'
@@ -20216,6 +20235,181 @@ export interface operations {
       };
     };
   };
+  listPatients: {
+    parameters: {
+      query?: {
+        page?: number;
+        /** @description 25, 50 ou 100 itens por página (padrão 50) */
+        pageSize?: number;
+        registeredUnitId?: string;
+        initial?:
+          | 'A'
+          | 'B'
+          | 'C'
+          | 'D'
+          | 'E'
+          | 'F'
+          | 'G'
+          | 'H'
+          | 'I'
+          | 'J'
+          | 'K'
+          | 'L'
+          | 'M'
+          | 'N'
+          | 'O'
+          | 'P'
+          | 'Q'
+          | 'R'
+          | 'S'
+          | 'T'
+          | 'U'
+          | 'V'
+          | 'W'
+          | 'X'
+          | 'Y'
+          | 'Z';
+        status?: 'active' | 'inactive' | 'all';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Uma página, com o total (nome exibido e máscara curta) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PatientPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `patient.usage_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createPatient: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PatientCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Cadastro criado */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Patient'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `patient.cpf_duplicate`, `patient.cns_duplicate`, `patient.foreign_document_duplicate`, `patient.possible_duplicate`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `patient.guardian_required`, `patient.guardian_invalid`, `consent.guardian_required`, `consent.term_invalid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listRecentPatients: {
     parameters: {
       query?: never;
@@ -20393,85 +20587,6 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `patient.cpf_lookup_unavailable` */
       503: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-          'application/json': components['schemas']['Problem'];
-        };
-      };
-    };
-  };
-  createPatient: {
-    parameters: {
-      query?: never;
-      header: {
-        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
-        'x-unit-id'?: string;
-        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
-        'Idempotency-Key': string;
-      };
-      path?: never;
-      cookie?: never;
-    };
-    requestBody: {
-      content: {
-        'application/json': components['schemas']['PatientCreateRequest'];
-      };
-    };
-    responses: {
-      /** @description Cadastro criado */
-      201: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/json': components['schemas']['Patient'];
-        };
-      };
-      /** @description Problem (application/problem+json): `validation_failed` */
-      400: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-          'application/json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
-      401: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-          'application/json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
-      403: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-          'application/json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Problem (application/problem+json): `patient.cpf_duplicate`, `patient.cns_duplicate`, `patient.foreign_document_duplicate`, `patient.possible_duplicate`, `conflict.idempotency` */
-      409: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-          'application/json': components['schemas']['Problem'];
-        };
-      };
-      /** @description Problem (application/problem+json): `patient.guardian_required`, `patient.guardian_invalid`, `consent.guardian_required`, `consent.term_invalid` */
-      422: {
         headers: {
           [name: string]: unknown;
         };

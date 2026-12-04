@@ -92,7 +92,7 @@ for (const theme of ["light", "dark"] as const)
       await expect(page).toHaveURL(/\/pacotes\/demanda$/);
 
       // A aba "Meus pacotes" da ficha de uma pessoa do mock.
-      await page.goto("/pacientes");
+      await page.goto("/pacientes?aba=buscar");
       await settled(page);
       await page.getByLabel("Buscar pessoa").fill("Ana Família Exemplo");
       await page.getByRole("button", { name: "Buscar", exact: true }).click();

@@ -504,6 +504,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         unitHeader: header(req, UNIT_HEADER),
         idempotencyKey: header(req, "idempotency-key"),
         csrfHeader: header(req, CSRF_HEADER),
+        search,
       });
       if (result) return send(res, result.status, result.body);
     }
