@@ -63,6 +63,12 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   logotipo próprio aparecia só com o nome em texto, e a logo da Saúde Livre sumia do sistema (no login ela aparecia).
   Agora a rede com logotipo usa o dela, e a sem logotipo mostra a marca da Saúde Livre. O recibo, em preto e branco,
   continua com o nome.
+- **O login no Firefox (04/12/2026, relato do proprietário):** no Firefox, quem entra sem MFA clicava em "Entrar" e
+  ficava no login. A logo da tela pré-carregava o `/dashboard`, que sem sessão respondia "vá para o login"; depois da
+  senha, o roteador reaproveitava essa resposta. Agora a sessão aberta entra no painel por navegação completa, e a logo
+  das telas do login não pré-carrega o painel. No navegador, o Zod roda sem compilar validadores (`jitless`), porque o
+  teste de `eval` dele esbarrava na CSP e o Firefox registrava erro no console. Os E2E com mocks ganharam o projeto
+  `firefox` (login, sessão, credenciais e smoke), também na CI.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;

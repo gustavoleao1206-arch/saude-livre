@@ -81,6 +81,9 @@ test.afterAll(async () => {
     writeAdminState({ password: state.password, secret: state.secret, lastTotpStep: state.lastTotpStep });
 });
 
+// A resposta que abre a sessão (`authenticated`) é conferida pelo status e pelo /dashboard, sem ler o corpo: ao
+// entrar, o web troca o documento (navegação completa) e o corpo some junto. Os passos do login (MFA, nova senha)
+// e os erros não trocam o documento, e o corpo continua legível.
 async function login(target: Page, password: string) {
   await target.goto("/login");
   await target.getByLabel("E-mail", { exact: true }).fill(ADMIN_EMAIL);
@@ -142,7 +145,7 @@ async function verifyRecoveryCode(target: Page, code: string, remember: boolean)
   await target.getByLabel("Código de recuperação").fill(code);
   const response = target.waitForResponse((r) => r.url().endsWith("/api/v1/auth/mfa/verify"));
   await target.getByRole("button", { name: "Verificar código" }).click();
-  expect(await (await response).json()).toEqual({ status: "authenticated" });
+  expect((await response).status()).toBe(200);
   await expect(target).toHaveURL(/\/dashboard$/);
 }
 
@@ -275,7 +278,7 @@ test("sair mantém o dispositivo confiável e o novo login não pede MFA", async
   await expect(page).toHaveURL(/\/login$/);
 
   const response = await login(page, state.password);
-  expect(await response.json()).toEqual({ status: "authenticated" });
+  expect(response.status()).toBe(200);
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.getByRole("heading", { level: 1, name: "Dashboard" })).toBeVisible();
 });
@@ -300,7 +303,7 @@ test("outro navegador: MFA com código errado, TOTP sem lembrar o dispositivo e 
   await test.step("TOTP com 'Lembrar este dispositivo' desmarcado não grava o cookie de confiança", async () => {
     await otherPage.getByRole("checkbox", { name: "Lembrar este dispositivo" }).uncheck();
     const response = await verifyMfa(otherPage, await nextTotp());
-    expect(await response.json()).toEqual({ status: "authenticated" });
+    expect(response.status()).toBe(200);
     await expect(otherPage).toHaveURL(/\/dashboard$/);
     expect(await cookiesOf(other, "sl_mfa_trust")).toEqual([]);
     expect(await cookiesOf(other, "sl_session")).toHaveLength(1);
@@ -411,7 +414,7 @@ test("trocar a senha em Meu perfil gira o token, encerra as outras sessões e re
     expect(await response.json()).toEqual({ status: "mfa_required" });
     await expect(page).toHaveURL(/\/login\/mfa$/);
     const verify = await verifyMfa(page, await nextTotp());
-    expect(await verify.json()).toEqual({ status: "authenticated" });
+    expect(verify.status()).toBe(200);
     await expect(page).toHaveURL(/\/dashboard$/);
     await signOut(page);
   });

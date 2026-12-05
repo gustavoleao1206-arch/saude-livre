@@ -26,6 +26,8 @@ export function BrandLogo({ compact = false, session }: { compact?: boolean; ses
   return (
     <Link
       href="/dashboard"
+      // Sem sessão (telas do login), o /dashboard não é pré-carregado: a resposta seria "vá para o login".
+      prefetch={session ? undefined : false}
       aria-label="Saúde Livre CRM — início"
       className="brand-logo flex min-h-14 shrink-0 items-center rounded-lg"
     >
