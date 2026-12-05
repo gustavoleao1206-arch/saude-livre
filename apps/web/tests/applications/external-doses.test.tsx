@@ -78,6 +78,7 @@ it("registra fora do catálogo na linha escolhida, recarrega, anula com motivo e
   const url = window.location.href;
   mount(<PatientApplications patient={p} />);
   await screen.findByText("Nenhuma dose de outro local registrada");
+  await user.click(screen.getByRole("button", { name: "Infantil" }));
   expect(calls.record).toHaveBeenCalledExactlyOnceWith(p.id);
   await user.click(screen.getByRole("button", { name: "Registrar dose de outro local" }));
   await user.selectOptions(screen.getByLabelText("Vacina", { exact: true }), "outside");
