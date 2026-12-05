@@ -112,6 +112,42 @@ describe("fachada de pacientes (API real)", () => {
     expect(last().headers.get("idempotency-key")).toMatch(uuid);
   });
 
+  it("mães já cadastradas (ADR-0040): a prévia é GET com CSRF; a ligação leva o número e uma Idempotency-Key", async () => {
+    const preview: C.MotherLinkPreview = {
+      minorsWithoutLegalGuardian: 3,
+      withoutMotherName: 1,
+      linkable: 1,
+      motherNotFound: 1,
+      ambiguous: 0,
+      motherMissingBirthDate: 0,
+      notEligible: 0,
+      checkedAt: "2026-12-05T12:00:00.000Z",
+    };
+    fetchMock.mockResolvedValueOnce(Response.json(preview));
+    await expect(api().motherLinksPreview()).resolves.toEqual(preview);
+    let request = last();
+    expect([request.method, new URL(request.url).pathname]).toEqual(["GET", "/api/v1/patients/mother-links/preview"]);
+    expect(request.headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
+    expect(request.headers.get(C.UNIT_HEADER)).toBe(session.activeUnitId);
+
+    const result = { linked: 1, skipped: 0, preview: { ...preview, minorsWithoutLegalGuardian: 2, linkable: 0 } };
+    fetchMock.mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json(result));
+    await expect(api().applyMotherLinks({ expectedLinkable: 1 })).resolves.toEqual(result);
+    request = last();
+    expect([request.method, new URL(request.url).pathname]).toEqual(["POST", "/api/v1/patients/mother-links"]);
+    expect(await request.clone().json()).toEqual({ expectedLinkable: 1 });
+    expect(request.headers.get("idempotency-key")).toMatch(uuid);
+    // A mesma chave para repetir o MESMO pedido.
+    await api().applyMotherLinks({ expectedLinkable: 1 }, "repetir-o-mesmo-pedido");
+    expect(last().headers.get("idempotency-key")).toBe("repetir-o-mesmo-pedido");
+
+    // Zero não vai para a rede.
+    await expect(api().applyMotherLinks({ expectedLinkable: 0 })).rejects.toMatchObject({
+      problem: { code: "validation_failed" },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
   it("id fora do formato UUID não vai para a URL (resource.not_found sem chamar a rede)", async () => {
     for (const call of [
       () => api().get("../users"),

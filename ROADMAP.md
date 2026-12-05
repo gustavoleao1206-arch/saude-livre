@@ -2,11 +2,11 @@
 
 Cada etapa percorre as fases A–J (ver `CLAUDE.md`) e **só começa com aprovação do proprietário**.
 
-## Situação em 02/12/2026
+## Situação em 05/12/2026
 
 Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (código, testes e telas), esperando homologação · 🏗️ em arquitetura ou em construção · ⏳ pendente de decisão ou de terceiros · — não iniciada.
 
-- **Homologado:** Fundação, M01 a M04 e a Etapa 4a (M05 e a base do M06), na `main` desde 14/11/2026.
+- **Homologado:** Fundação, M01 a M04 e a Etapa 4a (M05 e a base do M06), na `main` desde 14/11/2026. Nenhum dos 12 roteiros foi homologado depois disso.
 - **Implementado e publicado no ccasaude.com, esperando homologação:**
   - Etapa 4b e a revisão do financeiro (frentes 1 e 2, com o "Alterar" e "Excluir" em todas as telas);
   - M07a com o calendário e o link `.ics`;
@@ -17,41 +17,63 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - M12 (painel gerencial e relatórios em tabela);
   - M13 até a exportação contábil (o emissor nacional só testado contra uma Sefin falsa);
   - M14 (avisos, rotinas prontas e sugestão de compra);
-  - M15 sem a eliminação da rede;
+  - M15, com a eliminação da rede encerrada (ADR-0034), no ar desde 03/12;
   - a importação de planilhas e a redefinição de senha por e-mail.
+- **Acréscimos de 03 e 04/12, no ar e esperando homologação:**
+  - a lista completa de pacientes (ADR-0036);
+  - a leitura de documentos em Contas a pagar (ADR-0037) e a da DANFE em foto ou PDF no recebimento do estoque, com
+    o botão "Enviar a nota (XML, PDF ou foto)" (ADR-0037, etapa 2). A IA continua desligada no ar;
+  - o "Adicionar" no cartão de vacinas (T-0064);
+  - a conferência do estoque físico e o frasco multidose aberto (ADR-0038);
+  - a consulta do CEP no cadastro do paciente e no da unidade (ADR-0039). O proprietário conferiu no ar em 05/12:
+    o CEP preenche o endereço;
+  - o login sem MFA no Firefox e a marca da Saúde Livre quando a rede não tem logotipo.
+- **Acréscimo de 05/12:** a mãe já cadastrada como responsável legal do menor (ADR-0040): a prévia e o "Ligar N
+  mães" em Importar planilhas e a sugestão no cadastro do menor.
+- **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
+  tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".
-- **Falhas achadas ao escrever os roteiros:**
-  - a tela de aplicação não acha a dose vendida em outra unidade, o que trava o teste de aceite 5 do M09 e a aplicação do M10;
-  - o Aplicador não aplica em menor de idade.
+- **Falhas achadas ao escrever os roteiros:** as três foram corrigidas (contratos 0.37.0) e estão no ar desde 03/12:
+  - a dose vendida em outra unidade, aberta pela agenda;
+  - o Aplicador em menor de idade;
+  - a rede suspensa com a tela aberta.
 
-  As duas estão em "Técnico", abaixo. A homologação desses passos espera a correção.
-- **Integração:** `develop` 8154548 (02/12), contratos 0.36.0, publicado pela release 3e04847 da `main`. A última verificação completa (T-0061) teve: contratos 289, web 2.915, API 1.463 (30 ignorados), E2E com mocks 278 e a fila de ponta a ponta com 30 de 30.
+  Os ajustes de texto continuam em "Técnico".
+- **Integração e produção:**
+  - `develop` 6c05a5d, contratos 0.42.0;
+  - `main` 5238484;
+  - `producao` d8586a1, no ar desde 04/12/2026 às 23h29.
+
+  A última verificação completa (a junção da DANFE com o CEP, 04/12) teve:
+  - contratos 345, web 3.110 e API 1.601 (30 ignorados);
+  - a CI do `develop` e da `main` verde;
+  - a fila de ponta a ponta com 87 de 90 (3 ignorados), antes da junção.
 - **Percentual estimado.** O método é o mesmo de 28/11: 15 módulos, a Fundação e a migração do ERP somam 17 partes de peso 1. Em cada parte, o Claude estima a fração implementada e a homologada (de 0 a 1):
-  - **implementado:** cerca de **81%** (13,8 de 17; era 61%, ou 10,5, em 28/11);
+  - **implementado:** cerca de **83%** (14,2 de 17). Era 81% (13,8) em 02/12 e 61% (10,5) em 28/11;
   - **homologado:** cerca de **35%** (6 de 17), sem mudança desde 14/11;
-  - com os 12 roteiros homologados, o homologado chega perto do implementado, a cerca de 81%.
+  - com os 12 roteiros homologados, o homologado chega perto do implementado, a cerca de 83%.
   - O que falta pesa mais em terceiros: o WhatsApp oficial, o credenciamento na RNDS, a emissão real da NFS-e, o jurídico, o responsável técnico, o contador e a virada do SuaERPWeb.
 
-| Parte | Implementado | Homologado | Situação em 02/12/2026 |
+| Parte | Implementado | Homologado | Situação em 05/12/2026 |
 |---|---|---|---|
 | Fundação | 1 | 1 | ✅ 06/11 |
-| M01 Núcleo administrativo | 1 | 1 | ✅ 12/11. Acréscimos esperando homologação: o mesmo e-mail em várias redes (M15b, roteiro 10) e a redefinição de senha por e-mail (ADR-0035, roteiro 12) |
-| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimo esperando: a consulta de CPF simulada (ADR-0012, roteiro 02); a real depende do Serpro |
+| M01 Núcleo administrativo | 1 | 1 | ✅ 12/11. Acréscimos esperando homologação: o mesmo e-mail em várias redes (M15b, roteiro 10), a redefinição de senha por e-mail (ADR-0035, roteiro 12) e o login sem MFA no Firefox (04/12) |
+| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF simulada (ADR-0012, roteiro 02; a real depende do Serpro), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
 | M03 Fornecedores e compras | 1 | 1 | ✅ 13/11. Acréscimos esperando: a planilha de fornecedores (roteiro 11) e a sugestão de compra (roteiro 08) |
-| M04 Estoque de vacinas | 1 | 1 | ✅ 13/11 |
+| M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038) e o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) |
 | M05 Vendas e caixa | 1 | 1 | ✅ 14/11 (Etapa 4a) |
-| M06 Financeiro | 0,95 | 0 | 🔨 4b e a revisão (caixa, receitas, despesas, despesa fixa, estornos, "Alterar" e "Excluir"); roteiro 01. Faltam: o reparcelamento (decisão 33), o estorno da linha de ajuste da maquininha (D12), o cancelamento por origem no banco e o campo do limite da receita extra na tela |
+| M06 Financeiro | 0,95 | 0 | 🔨 4b e a revisão (caixa, receitas, despesas, despesa fixa, estornos, "Alterar" e "Excluir") e a leitura de contas em Contas a pagar (ADR-0037); roteiro 01. Faltam: o reparcelamento (decisão 33), o estorno da linha de ajuste da maquininha (D12), o cancelamento por origem no banco e o campo do limite da receita extra na tela |
 | M07 Agendamentos | 0,7 | 0 | 🔨 M07a, o calendário do mês e o link `.ics`; roteiro 03. ⏳ M07b (domicílio, espera o RT) e o WhatsApp oficial |
-| M08 Aplicações | 0,9 | 0 | 🔨 aplicação com triagem, cartão de vacinas, doses de outro local, situação vacinal, envio ao DataSUS simulado (o transmissor RIA-R 2.0 está pronto e desligado); roteiro 02. Faltam: a falha do Aplicador no menor, o ESAVI, o frasco multidose, os alertas de intervalo e de idade e a configuração da triagem (com o RT). ⏳ credenciamento na RNDS |
-| M09 Pacotes | 0,9 | 0 | 🔨 completo, com os 10 testes de aceite automatizados; roteiro 05. Falta a falha da aplicação em outra unidade autorizada (teste de aceite 5 pela tela). ⏳ P8, P10 e o termo pelo jurídico |
-| M10 Multiunidade | 0,8 | 0 | 🔨 M10a, M10b e M10c, com as telas; roteiro 06. Faltam: a falha da aplicação em outra unidade, a sugestão de transferência, o relatório "Doses entre unidades", os avisos na agenda, na aplicação e no caixa e o acerto no painel. ⏳ contador e acordo entre os CNPJs para ligar a chave da rede |
+| M08 Aplicações | 0,93 | 0 | 🔨 aplicação com triagem, cartão de vacinas (com o "Adicionar", T-0064), doses de outro local, situação vacinal, frasco multidose aberto (ADR-0038), envio ao DataSUS simulado (o transmissor RIA-R 2.0 está pronto e desligado); roteiro 02. O Aplicador aplica no menor desde 03/12. Faltam: o ESAVI, os alertas de intervalo e de idade e a configuração da triagem (com o RT). ⏳ credenciamento na RNDS |
+| M09 Pacotes | 0,95 | 0 | 🔨 completo, com os 10 testes de aceite automatizados; roteiro 05. A aplicação em outra unidade autorizada (teste de aceite 5 pela tela) foi corrigida em 03/12. ⏳ P8, P10 e o termo pelo jurídico |
+| M10 Multiunidade | 0,85 | 0 | 🔨 M10a, M10b e M10c, com as telas; roteiro 06. A aplicação em outra unidade foi corrigida em 03/12. Faltam: a sugestão de transferência, o relatório "Doses entre unidades", os avisos na agenda, na aplicação e no caixa e o acerto no painel. ⏳ contador e acordo entre os CNPJs para ligar a chave da rede |
 | M11 CRM | 0,35 | 0 | 🔨 modo A; roteiro 04. ⏳ modos B e C (decisões C1, C5, C6 e C8 e o WhatsApp oficial) e o termo pelo jurídico |
 | M12 Dashboard e relatórios | 0,6 | 0 | 🔨 painel gerencial por competência e 9 relatórios com CSV e impressão; roteiro 09. Faltam: os relatórios gerenciais REL-10 a REL-16, a exportação do fluxo de caixa, o caixa por unidade e os cartões no painel e os blocos do dia (G9). ⏳ os regulatórios REL-20 a REL-23 (modelos do RT) |
 | M13 Fiscal | 0,8 | 0 | 🔨 fila, emissor simulado, A1 cifrado, DPS assinada, adaptador nacional, XML e DANFSe e exportação contábil; roteiro 07. Faltam: o cancelamento automático na devolução, a nota da fatura da empresa cliente, o resumo fiscal do mês, o XML do evento de cancelamento e o fechamento do mês. ⏳ A1 real, códigos do contador, Produção Restrita e produção |
 | M14 Automações e IA | 0,75 | 0 | 🔨 central de avisos, rotinas prontas e sugestão de compra; roteiro 08. Faltam: o rascunho de compra semanal, os títulos "vencendo em N dias" e a sugestão de transferência. A IA (M14d) está fora por decisão (M14-3) |
-| M15 Administração SaaS | 0,75 | 0 | 🔨 comandos da plataforma, exportação da rede, e-mail por rede, marca e limites; roteiro 10. Faltam: a eliminação da rede encerrada (ADR-0034, em revisão), o usuário de suporte com prazo, o E2E com duas redes e o aviso da suspensão na sessão aberta. A cobrança está fora do escopo |
-| Migração do SuaERPWeb | 0,3 | 0 | 🔨 comando `patients:import` (ADR-0023) e importação de planilhas pela tela (ADR-0033, roteiro 11). ⏳ carga dos dados reais, P8, exportações do fornecedor, unificação completa dos duplicados e virada por unidade |
-| **Total** | **13,8 de 17 (81%)** | **6 de 17 (35%)** | |
+| M15 Administração SaaS | 0,85 | 0 | 🔨 comandos da plataforma, exportação da rede, e-mail por rede, marca e limites; roteiro 10. A eliminação da rede encerrada (ADR-0034) está no ar desde 03/12, e o aviso da suspensão na sessão aberta foi corrigido no mesmo dia. Faltam: o ensaio da eliminação numa cópia da maior rede e o `lock_timeout` do `sl_app` (antes do primeiro encerramento real), o usuário de suporte com prazo, o tamanho de cada rede na listagem e o E2E com duas redes. A cobrança está fora do escopo |
+| Migração do SuaERPWeb | 0,45 | 0 | 🔨 comando `patients:import` (ADR-0023) e importação de planilhas pela tela (ADR-0033, roteiro 11). Carga inicial da rede real feita em 03/12: a Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes; a mesma planilha enviada por outra unidade não duplica. ⏳ P8, exportações do fornecedor, unificação completa dos duplicados e virada por unidade |
+| **Total** | **14,2 de 17 (83%)** | **6 de 17 (35%)** | |
 
 | Etapa | Entrega | Módulos | Status |
 |---|---|---|---|
@@ -64,17 +86,18 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 | 6 | Pacotes | 09 Pacotes de vacinação | 🔨 **Implementada em 28/11/2026** (`.ai/architecture/M09-pacotes.md`, ADR-0016; telas T-0027, T-0036 e T-0043), com o aceite do pedido em 10 de 10 nos testes automáticos — **roteiro 05**. Pendentes: a falha da aplicação em outra unidade autorizada, P8, P10 e o termo pelo jurídico |
 | 7 | Rede | 10 Gestão multiunidade (transferências, aplicação em outra unidade, repasses) | 🔨 **Implementada** (`.ai/architecture/M10-multiunidade.md`): M10a (ADR-0024) e M10b em 29/11, com as telas T-0046 e T-0047; M10c (ADR-0030; Q1 a Q4 respondidas em 01/12) com a tela T-0056 em 02/12 — **roteiro 06**. O fechamento do acerto só pode ser homologado a partir de 01/01/2027 (precisa de um mês encerrado) |
 | 8 | Gestão | 12 Dashboard e relatórios | 🔨 **Relatórios** (ADR-0021: 9 relatórios, CSV e impressão; T-0040 a T-0043, 28/11) e **painel gerencial** (C-24, T-0053 e T-0060, até 02/12) — **roteiro 09**. Faltam os relatórios gerenciais REL-10 a REL-16 e, depois do RT, os regulatórios |
-| ★ | **Substituição do ERP atual** | Migração do SuaERPWeb (inventário desde a etapa 2; virada por unidade após 1–6 homologadas; rollback com ERP antigo em modo leitura) | 🔨 Ferramentas da carga prontas: `patients:import` (ADR-0023) e a importação de planilhas pela tela (ADR-0033, T-0057) — **roteiro 11**. ⏳ A carga e a virada (ver abaixo) |
+| ★ | **Substituição do ERP atual** | Migração do SuaERPWeb (inventário desde a etapa 2; virada por unidade após 1–6 homologadas; rollback com ERP antigo em modo leitura) | 🔨 Ferramentas da carga prontas: `patients:import` (ADR-0023) e a importação de planilhas pela tela (ADR-0033, T-0057) — **roteiro 11**. Carga inicial da rede real feita em 03/12 (Ponta Verde, 4 fornecedores e 2.364 pacientes). ⏳ A virada (ver abaixo) |
 | 9 | Relacionamento | 11 CRM comercial (LGPD + regras de publicidade em saúde) | 🔨 **Modo A** (`.ai/architecture/M11-chatbot.md`, ADR-0017; telas T-0026 e a anulação do contato na T-0034) — **roteiro 04**. ⏳ Modos B e C (WhatsApp e chatbot): decisões C1, C5, C6 e C8 |
 | 10 | Fiscal | 13 Fiscal e contábil (NFS-e, integração contábil) | 🔨 **Implementado até a exportação contábil** (`.ai/architecture/M13-fiscal.md`, ADR-0015, ADR-0020 e ADR-0032): fila e emissor simulado (T-0024), A1 cifrado, DPS v1.01 assinada, adaptador nacional testado contra uma Sefin falsa (T-0048), XML e DANFSe (T-0050) e "Exportar para o contador" (T-0055) — **roteiro 07**. ⏳ Primeiro envio à Produção Restrita, com o A1 e o OK do proprietário e do contador; a emissão real só depois da homologação |
 | 11 | Inteligência | 14 Automações e IA | 🔨 **M14a, M14b e M14c** (`.ai/architecture/M14-automacoes-ia.md`, ADR-0025; telas T-0052 e T-0054) — **roteiro 08**. A IA externa fica fora (decisão M14-3) |
-| 12 | Plataforma | 15 Administração SaaS | 🔨 **M15a a M15e** (`.ai/architecture/M15-administracao-saas.md`, ADR-0026 a ADR-0029 e ADR-0031; telas T-0059) — **roteiro 10**. 🏗️ A eliminação da rede encerrada (ADR-0034) está em revisão, sem junção. Sem cobrança |
+| 12 | Plataforma | 15 Administração SaaS | 🔨 **M15a a M15e** (`.ai/architecture/M15-administracao-saas.md`, ADR-0026 a ADR-0029 e ADR-0031; telas T-0059) — **roteiro 10**. A eliminação da rede encerrada (ADR-0034) está no ar desde 03/12; antes do primeiro encerramento real, o ensaio numa cópia da maior rede. Sem cobrança |
 
 ## O que falta
 
 ### Depende do proprietário ou de terceiros
 
-- **Homologação dos 12 roteiros** (`docs/homologacao/`): é o passo do proprietário em todas as partes 🔨 acima.
+- **Homologação dos 12 roteiros** (`docs/homologacao/`): é o passo do proprietário em todas as partes 🔨 acima. Também
+  com ele: entrar no ccasaude.com pelo próprio Firefox, para conferir a correção do login de 04/12.
 - **Jurídico (LGPD), antes de qualquer uso com dados reais:**
   - textos dos termos de consentimento, inclusive "Ofertas pelo histórico vacinal" (M11; minuta em `.ai/legal/termo-historico-vacinal-minuta.md`);
   - o termo do pacote (M09; minuta em `.ai/legal/termo-pacote-vacinas-minuta.md`);
@@ -102,7 +125,10 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 - **WhatsApp oficial:** contratação (custo a decidir), verificação da empresa na Meta, aprovação dos modelos e contrato de operador. Destrava a confirmação da agenda (M07) e os modos B e C do CRM.
 - **Credenciamento na RNDS:** o CNES das unidades em nome da CCA, o certificado, o credenciamento no DATASUS (primeiro a homologação, depois a produção), o identificador do solicitante e a autorização do proprietário e do RT. Até lá, o envio fica simulado fora de produção e desligado nela.
 - **Emissão real da NFS-e:** o certificado A1 real de cada CNPJ, enviado pela tela; os códigos do contador; o primeiro envio à Produção Restrita; e a liberação da produção depois dessa homologação.
-- **Carga dos dados reais:** o ccasaude.com passou a ser a produção com dados reais em 01/12/2026, com banco e chaves novos. A carga dos pacientes e dos fornecedores do SuaERPWeb é feita pelo dono do servidor (`infra/production/carga-inicial.md` e `importar-pacientes.md`, ou pela tela de importação), com a decisão do proprietário sobre os adultos sem CPF válido, que ficam de fora.
+- **Carga dos dados reais:** o ccasaude.com é a produção com dados reais desde 01/12/2026. A carga inicial foi feita
+  em 03/12, pela tela de importação: a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes. Ficaram de
+  fora 6 sem CPF válido. Falta a recepção conferir a lista de 03/12 (só os totais aqui): 4 prováveis óbitos, 14
+  nascimentos diferentes da Receita, 6 adultos sem telefone e 14 prováveis cadastros repetidos.
 - **Virada do SuaERPWeb (★):**
   - as exportações e a portabilidade dos dados com o fornecedor do SuaERPWeb;
   - P8 (a lista atual de pacotes);
@@ -110,27 +136,22 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 - **Decisões do proprietário:**
   - C1 (canal e número), C5 (quem atende as respostas), C6 (limites de mensagens) e C8 (contratar a API do WhatsApp), para os modos B e C do M11;
   - o M07b (domicílio), que já tem AG8 a AG10 respondidas e espera o RT;
-  - a contratação do Serpro para a consulta de CPF real;
+  - a contratação do Serpro para a consulta de CPF real e, se quiser, para a do CEP (hoje pela BrasilAPI, ADR-0039);
   - o envio do logotipo da rede em **Configurações → Marca da rede**: sem ele, o cartão de vacinas e os recibos mostram o nome da rede;
   - a aprovação do logotipo pelo departamento de publicidade.
 
 ### Técnico
 
-- **Falhas achadas ao escrever os roteiros (corrigir antes de homologar os passos afetados):**
-  1. A fila de aplicação (`features/applications/queue.tsx`) busca as doses sem a pessoa, e a API só devolve a dose vendida em outra unidade quando a recebe (`sales.service.ts`, `dosesUsableAt`). Por isso a dose de pacote em unidade autorizada (M09 Q1) e a dose avulsa em outra unidade do mesmo CNPJ ou de outro CNPJ (M10-2 e M10c) são agendadas, mas não são aplicadas pela tela. Afeta o roteiro 05, passo 32, e o roteiro 06, passos 25 e 36 a 44.
-  2. O fluxo da aplicação (`features/applications/flow.tsx`) lê a ficha do paciente para achar o responsável do menor, e o papel Aplicador não tem `patients.read`. O Aplicador não registra aplicação em menor. Afeta o roteiro 02, Parte E.
-  3. A sessão aberta de uma rede suspensa cai em "Não foi possível carregar esta página": o web não trata `auth.tenant_suspended` (`lib/api/session-redirect.ts`).
-  4. Textos da tela: "1 agendamentos", "1 vendas", "Quem fechou" com o código do usuário, os botões **Ações** dos consentimentos sem a finalidade, a marca de aprovação dispensada no título da despesa fixa, o sinal da baixa de conta a pagar, a exportação da rede que cita só o 7-Zip e a saída do `platform tenant-export`, que aponta "Administração > Exportação da rede".
-- **Eliminação da rede encerrada (ADR-0034, M15-6):** está na branch `feature/claude-m15-eliminacao-da-rede`, sem junção. A terceira revisão deixou 19 achados (`.ai/reports/ADR-0034-revisao-3.md`, na branch). Para retomar:
-  - o estado "encerrando", que congela a rede a partir do retrato;
-  - o webhook pelo lacre;
-  - a eliminação sem DDL;
-  - o restante (seed, `admin:recover`, cargas e o lacre que reaproveita a exportação antiga);
-  - o ensaio numa cópia da maior rede.
-
-  A conferência da rede em cada transação das filas já entrou no `develop` em 01/12 (correção do ADR-0026). A tabela `password_reset_tokens` entra na eliminação.
+- **Falhas achadas ao escrever os roteiros:** as três que travavam a homologação foram corrigidas (contratos 0.37.0,
+  no ar desde 03/12): a dose vendida em outra unidade, aberta pela agenda; o Aplicador em menor de idade; e a rede
+  suspensa com a tela aberta, que agora leva ao login com o aviso. Falta só o ajuste de textos da tela, que não impede
+  a homologação: "1 agendamentos", "1 vendas", "Quem fechou" com o código do usuário, os botões **Ações** dos consentimentos sem a finalidade, a marca de aprovação dispensada no título da despesa fixa, o sinal da baixa de conta a pagar, a exportação da rede que cita só o 7-Zip e a saída do `platform tenant-export`, que aponta "Administração > Exportação da rede".
+- **Eliminação da rede encerrada (ADR-0034, M15-6):** no ar desde 03/12/2026 (producao f3ac19b). Antes do primeiro
+  encerramento de uma rede real:
+  - o ensaio numa cópia da maior rede;
+  - o `lock_timeout` do `sl_app`.
 - **Dependências com data:**
-  - **12/12/2026:** trocar o aviso ignorado GHSA-ghv9-86vm-4v8m (cross-spawn, só no Windows) por um override 7.1.x no `pnpm-workspace.yaml`, quando a correção passar da idade mínima de 14 dias;
+  - **12/12/2026:** trocar os três avisos ignorados do cross-spawn (GHSA-ghv9-86vm-4v8m, GHSA-m6qr-m48x-3xhh e GHSA-w3gc-668g-rf8f, só no Windows, pelo eslint) por um override 7.1.1 ou mais novo no `pnpm-workspace.yaml`, quando a correção passar da idade mínima de 14 dias;
   - `node-forge` 1.4.4 (GHSA-w73w-hhm4-q25p, aviso baixo), quando passar da idade mínima.
 - **Partes técnicas que faltam nos módulos:**
   - M06: o reparcelamento (decisão 33), o estorno da linha de ajuste da maquininha (D12), o cancelamento por origem no banco e o campo do limite da receita extra na tela;
@@ -142,7 +163,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - migração: a unificação completa dos cadastros duplicados, com vendas, aplicações e pacotes, e a nova medida da busca por nome com o tamanho real da base (acima de ~500 mil pessoas, o plano B da seção 3.3 do M02), antes do ★.
 - **Varredura de segurança (HawkScan):** precisa da `HAWK_API_KEY`.
 - **Limpeza:** as colunas legadas `users.failed_attempts`, `locked_until` e `last_failed_at`; o texto de ajuda do `catalog:import-vaccines`, que ainda fala em 26 vacinas (são 29).
-- **Documentos:** alinhar as arquiteturas aos nomes do código (`DEVELOPMENT_STATUS.md`, "Situação em 02/12/2026") e o `infra/production/README.md`, que ainda descreve o ccasaude.com como homologação só com dados fictícios.
+- **Documentos:** alinhar as arquiteturas aos nomes do código (`DEVELOPMENT_STATUS.md`, "Documentos que divergem do código") e o `infra/production/README.md`, que ainda descreve o ccasaude.com como homologação só com dados fictícios.
 
 ### Decisões já tomadas (para não reabrir)
 

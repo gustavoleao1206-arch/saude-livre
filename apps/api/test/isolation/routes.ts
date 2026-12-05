@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUIDv7 } from 'node:crypto';
 import {
   type AuthStatus,
   formatDigitableLine,
@@ -13,6 +13,8 @@ import {
   type SecuritySettings,
   type TenantExportList,
   type DataImportList,
+  type MotherLinkPreview,
+  MotherLinkPreviewSchema,
   type TenantLimits,
   type SessionContext,
   UNIT_HEADER,
@@ -25,7 +27,8 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
-import { chave, cpfValido, type Familia } from '../support/patients.js';
+import { chave, cpfValido, type Familia, nascidoHa } from '../support/patients.js';
+import { dateColumn, nameColumns } from '../../src/modules/patients/patient-rules.js';
 import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
 import { boletoBarcode, syntheticPdf } from '../support/documents.js';
@@ -606,6 +609,84 @@ const itemDe = (atk: Lado) => ({
 });
 
 /** Recusas sem efeito: fotografia do tenant (sem colunas voláteis e sem a auditoria) antes e depois. */
+/**
+ * (ADR-0040) Um menor da vítima, sem responsável e com o nome da mãe da família dela, gravado direto no banco (como a
+ * carga inicial): a prévia do atacante não o conta, e a ligação que só daria certo contando-o (`expectedLinkable` + 1)
+ * é recusada sem ligar nada. A prévia da própria vítima o conta (controle positivo). No fim o menor é inativado.
+ */
+async function maesDeOutraRede(m: Mundo, v: Verificador, atk: Lado, vic: Lado, ligar: boolean): Promise<void> {
+  const previa = async (nav: Navegador, contexto: string): Promise<Omit<MotherLinkPreview, 'checkedAt'> | null> => {
+    const res = await nav.get('/patients/mother-links/preview');
+    if (!v.status(contexto, res, 200)) return null;
+    const { checkedAt: _, ...contagens } = MotherLinkPreviewSchema.parse(res.body);
+    return contagens;
+  };
+  const doAtacante = await previa(atk.admin, 'GET /patients/mother-links/preview (atacante, antes)');
+  const daVitima = await previa(vic.admin, 'GET /patients/mother-links/preview (vítima, antes)');
+  if (!doAtacante || !daVitima) return;
+  const id = randomUUIDv7();
+  const naRede = <T>(fn: (tx: Parameters<Parameters<typeof runInTenantTransaction>[2]>[0]) => Promise<T>) =>
+    runInTenantTransaction(m.owner, { tenantId: vic.tenantId }, fn);
+  await naRede((tx) =>
+    tx.patient.create({
+      data: {
+        tenantId: vic.tenantId,
+        id,
+        fullName: `Menor Isolamento Sem Responsável ${vic.nome}`,
+        ...nameColumns({
+          fullName: `Menor Isolamento Sem Responsável ${vic.nome}`,
+          socialName: null,
+          motherName: vic.familia.nomeMae,
+        }),
+        birthDate: dateColumn(nascidoHa(3, m.t.clock.now())),
+        sex: 'female',
+        motherName: vic.familia.nomeMae,
+        cpfPending: true,
+        registeredUnitId: vic.unitId,
+        status: 'active',
+      },
+    }),
+  );
+  try {
+    v.igual(
+      'a prévia do atacante não conta o menor sem responsável da outra rede',
+      await previa(atk.admin, 'GET /patients/mother-links/preview (atacante, depois)'),
+      doAtacante,
+    );
+    v.igual(
+      'a prévia da vítima conta o menor dela (controle positivo)',
+      (await previa(vic.admin, 'GET /patients/mother-links/preview (vítima, depois)'))?.linkable,
+      daVitima.linkable + 1,
+    );
+    if (ligar) {
+      const res = await atk.admin.post(
+        '/patients/mother-links',
+        { expectedLinkable: doAtacante.linkable + 1 },
+        chave(),
+      );
+      v.problema('POST /patients/mother-links contando o menor da outra rede', res, 'patient.mother_links_changed');
+      v.igual(
+        'o menor da outra rede continua sem vínculo',
+        await naRede((tx) => tx.patientGuardian.count({ where: { patientId: id } })),
+        0,
+      );
+    }
+  } finally {
+    // Cadastro de pessoa não se exclui (trigger): sai das contas pela inativação.
+    await naRede((tx) =>
+      tx.patient.update({
+        where: { id },
+        data: {
+          status: 'inactive',
+          inactivationReason: 'other',
+          inactivatedAt: m.t.clock.now(),
+          version: { increment: 1 },
+        },
+      }),
+    );
+  }
+}
+
 async function semEfeito(m: Mundo, v: Verificador, contexto: string, acao: () => Promise<void>): Promise<void> {
   const antes = await fotografia(m.owner, m.A.tenantId, { volateis: true, semAuditoria: true });
   const recusasAntes = await recusasAuditadas(m.owner, m.A.tenantId);
@@ -5563,6 +5644,28 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.familia.maeId,
         { version: 1 },
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0040: as mães já cadastradas como responsáveis legais dos menores sem responsável (só contagens).
+  'GET /patients/mother-links/preview': {
+    acesso: permissao('admin.data.import', 'network'),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/patients/mother-links/preview', status: [200] }),
+    tenant: na(
+      'sem id, filtro nem referência: a procura roda na transação do tenant da sessão (RLS em patients e ' +
+        'patient_guardians) e devolve só contagens; o menor da outra rede é provado fora da fotografia',
+    ),
+    tenantForaDaFotografia: (m, v, atk, vic) => maesDeOutraRede(m, v, atk, vic, false),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /patients/mother-links': {
+    acesso: permissao('admin.data.import', 'network'),
+    inocua: () => ({ caminho: '/patients/mother-links', corpo: {}, status: [400], idempotente: true }),
+    tenant: na(
+      'o corpo só leva o número da prévia; a procura e a gravação rodam na transação do tenant da sessão (RLS) e o ' +
+        'menor da outra rede é provado fora da fotografia (a ligação que o contaria é recusada)',
+    ),
+    tenantForaDaFotografia: (m, v, atk, vic) => maesDeOutraRede(m, v, atk, vic, true),
     contencao: na(SEM_ALVO),
   },
   'POST /patients/{id}/guardians': {

@@ -31,6 +31,9 @@ const ROUTES = [
   // ADR-0012 (T-0025): a consulta de CPF simulada, com as regras do mock.
   route("POST", "patients/cpf-lookup", 200, (api, _ids, body) => api.cpfLookup(body)),
   route("POST", "patients", 201, (api, _ids, body) => api.create(body), true),
+  // ADR-0040: as mães já cadastradas (antes de `patients/:id`, que só casa com um UUID).
+  route("GET", "patients/mother-links/preview", 200, (api) => api.motherLinksPreview()),
+  route("POST", "patients/mother-links", 200, (api, _ids, body) => api.applyMotherLinks(body), true),
   route("GET", "patients/:id", 200, (api, [id]) => api.get(id!)),
   route("PATCH", "patients/:id", 200, (api, [id], body) => api.update(id!, body)),
   route("POST", "patients/:id/reveal-identifiers", 200, (api, [id]) => api.revealIdentifiers(id!)),

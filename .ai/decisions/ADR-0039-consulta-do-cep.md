@@ -1,6 +1,6 @@
 # ADR-0039 — Consulta do CEP no cadastro de endereço
 
-- **Situação:** aceita (04/12/2026).
+- **Situação:** aceita (04/12/2026). Atualizada em 05/12/2026: os três provedores juntos (ver "Atualização de 05/12").
 - **Pedido do proprietário (04/12/2026):** "referente ao cadastro de enderecos inicie com o cep onde ao digitar
   aparece o endereco do cep", com a API do Serpro (Conecta gov.br, `api-cep/v1/consulta/cep/`) e os parâmetros dela.
 - **Provedor** (resposta de 04/12): **"BrasilAPI agora"**.
@@ -35,10 +35,12 @@ existe). Um 404 dela não prova que o CEP não existe.
    - `admin.units.manage` (a unidade: administrador).
    - O aplicador, o caixa, o financeiro e o auditor não consultam (403).
 3. **Provedores** (`CEP_LOOKUP_PROVIDER`):
-   - `brasilapi` (padrão em produção): BrasilAPI `/api/cep/v1/{cep}`, com o **ViaCEP** de reserva (também gratuito e
-     sem chave). Sem endereço da BrasilAPI (404, erro, resposta estranha ou tempo esgotado), consulta o ViaCEP.
-     - Só o "não existe" explícito do ViaCEP (`{"erro": true}`) vira `address.cep_not_found` (422).
-     - Os dois sem resposta útil viram `address.cep_lookup_unavailable` (503).
+   - `brasilapi` (padrão em produção): BrasilAPI `/api/cep/v1/{cep}`, o **ViaCEP** e, desde 05/12, a **AwesomeAPI**
+     (`cep.awesomeapi.com.br/json/{cep}`), todos gratuitos e sem chave, **consultados ao mesmo tempo**: vale o
+     primeiro endereço que chegar.
+     - Só o "não existe" explícito vira `address.cep_not_found` (422): o `{"erro": true}` do ViaCEP ou o 404 com
+       `code: "not_found"` da AwesomeAPI. O 404 da BrasilAPI nunca conta, porque ela o usa também quando falha.
+     - Nenhum com resposta útil: `address.cep_lookup_unavailable` (503).
      - 5 segundos por chamada; nome genérico de cliente (`cep-lookup/1.0`), sem a clínica, a rede nem quem consulta.
      - Só os 8 dígitos do CEP saem do servidor.
    - `simulated` (padrão fora de produção; recusado em produção): sem rede. `00…` não existe, `99…` está fora do ar,
@@ -66,6 +68,22 @@ existe). Um 404 dela não prova que o CEP não existe.
    - O foco vai para o Número.
    - CEP não encontrado, consulta fora do ar e limite: a mensagem do catálogo, e todos os campos continuam editáveis.
 
+## Atualização de 05/12/2026: os três provedores juntos
+
+O proprietário avisou: "Quando coloco o CEP nao está vindo o logradouro, bairro, cidade e estado". Conferido no mesmo
+dia, com os CEPs públicos da Praça da Sé (01001-000) e da Avenida Paulista (01310-100):
+- **A BrasilAPI (v1 e v2)** respondia 404, "Todos os serviços de CEP retornaram erro". Os serviços dela falhavam, e um
+  deles era "Erro ao se conectar com o serviço ViaCEP".
+- **O ViaCEP** respondia de um computador comum, mas não à BrasilAPI. Tudo indica que recusa chamadas de servidores na
+  nuvem, como o do site.
+- **O OpenCEP e o Postmon** estavam fora do ar.
+- **A AwesomeAPI e o ApiCEP** responderam. A AwesomeAPI é mais rápida, responde em JSON simples e diz com clareza
+  quando o CEP não existe.
+
+**Decisão:** a AwesomeAPI entra como o terceiro provedor gratuito (`source: "awesomeapi"`, contratos 0.43.0). Os três
+passam a ser consultados ao mesmo tempo: assim, um provedor fora do ar ou lento (o ViaCEP recusado pode esperar os 5
+segundos) não atrasa a resposta. Continua sem custo e sem chave, e cada provedor recebe só os 8 dígitos do CEP.
+
 ## Consequências
 
 - O cadastro do paciente e o da unidade pedem menos digitação, e o endereço vem escrito como nos Correios.
@@ -75,4 +93,4 @@ existe). Um 404 dela não prova que o CEP não existe.
 - Nenhuma migração: publica-se sem o backup prévio do protocolo de migrações.
 - **Testes sem rede:** os testes da API usam o provedor simulado; o E2E de ponta a ponta no build de produção (CI)
   roda a API com `CEP_LOOKUP_PROVIDER=disabled` (`scripts/e2e-fullstack.sh`), e o teste confere o aviso e o endereço
-  digitado à mão. Nenhum teste chama a BrasilAPI ou o ViaCEP.
+  digitado à mão. Nenhum teste chama a BrasilAPI, o ViaCEP ou a AwesomeAPI.

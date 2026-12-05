@@ -1,12 +1,12 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 04/12/2026 pelo Claude._
+_Atualizado em 05/12/2026 pelo Claude._
 
-## Situação em 02/12/2026
+## Situação em 05/12/2026
 
 Resumo; o detalhe por parte está no `ROADMAP.md`.
 
-- **Homologado:** Fundação, M01 a M04 e a Etapa 4a (até 14/11/2026).
+- **Homologado:** Fundação, M01 a M04 e a Etapa 4a (até 14/11/2026). Nenhum dos 12 roteiros foi homologado depois.
 - **Implementado e publicado, esperando homologação:**
   - a 4b e a revisão do financeiro;
   - o M07a com o calendário;
@@ -15,16 +15,29 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - o M12;
   - o M13 até a exportação contábil;
   - o M14;
-  - o M15 sem a eliminação da rede;
-  - a importação de planilhas e a redefinição de senha.
+  - o M15, com a eliminação da rede encerrada (no ar desde 03/12);
+  - a importação de planilhas e a redefinição de senha;
+  - os acréscimos de 03 e 04/12, descritos abaixo: a lista completa de pacientes, a leitura de documentos e da
+    DANFE, o "Adicionar" no cartão, a conferência do estoque, o login no Firefox e a consulta do CEP.
+- **Carga inicial da rede real (03/12):** a Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes.
 - **Roteiros de homologação:** 12 roteiros em `docs/homologacao/`, de 02/12/2026, com a preparação local, a ordem sugerida e o registro do "homologado". Os roteiros antigos do `README.md` (4b, Etapa 5 e fiscal) ficaram com rótulos desatualizados e são substituídos pelos novos; os das etapas homologadas continuam como referência.
-- **Percentual (17 partes):** implementado cerca de **81%** (13,8 de 17) e homologado cerca de **35%** (6 de 17).
-- **Integração:** `develop` 8154548, contratos 0.36.0, release 3e04847 na `main`. A verificação da T-0061 teve contratos 289, web 2.915, API 1.463 (30 ignorados), E2E com mocks 278 e a fila de ponta a ponta com 30 de 30.
-- **Falhas achadas ao conferir os roteiros com o código (02/12), sem correção ainda:**
-  1. A fila de aplicação não manda a pessoa à API, e a dose vendida em outra unidade não aparece. A dose de pacote em unidade autorizada e a dose avulsa do M10b e do M10c são agendadas, mas não aplicadas pela tela. Roteiro 05, passo 32; roteiro 06, passos 25 e 36 a 44.
-  2. O Aplicador não aplica em menor: o fluxo lê a ficha do paciente para achar o responsável, e o papel não tem `patients.read`. Roteiro 02, Parte E.
-  3. A sessão aberta de uma rede suspensa mostra "Não foi possível carregar esta página", porque o web não trata `auth.tenant_suspended`.
-  4. Textos da tela. A lista está no `ROADMAP.md`, em "Técnico".
+- **Percentual (17 partes):** implementado cerca de **83%** (14,2 de 17; era 81% em 02/12) e homologado cerca de
+  **35%** (6 de 17).
+- **Integração e produção:**
+  - `develop` 6c05a5d, contratos 0.42.0;
+  - `main` 5238484;
+  - `producao` d8586a1, no ar desde 04/12 às 23h29.
+
+  A verificação da junção da DANFE com o CEP teve contratos 345, web 3.110 e API 1.601 (30 ignorados), com a CI do
+  `develop` e da `main` verde.
+- **Falhas achadas ao conferir os roteiros com o código (02/12):** as três que travavam a homologação foram
+  corrigidas (contratos 0.37.0, no ar desde 03/12; o detalhe está em "Correções da aplicação e da suspensão",
+  abaixo):
+  1. a dose vendida em outra unidade, aberta pela agenda;
+  2. o Aplicador em menor;
+  3. a rede suspensa com a tela aberta.
+
+  Falta o ajuste dos textos da tela, que está no `ROADMAP.md`, em "Técnico".
 - **Leitura de documentos (ADR-0037, contratos 0.39.0, 03/12/2026), primeira etapa com as telas:**
   - "Ler documento" em Contas a pagar: o PDF ou a foto abre o lançamento preenchido. A leitura grátis do código e do
     texto vem primeiro; a IA Claude Opus 5.5 só entra quando falta algo, com limite por pessoa e por rede e o custo
@@ -96,10 +109,25 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     dígitos do CEP saem do servidor. O Serpro (Conecta gov.br) fica para quando houver adesão e credenciais.
   - **Sem migração:** cache e limite (120 consultas novas por pessoa por hora) em memória; nada é gravado nem auditado.
   - **Telas:** T-0067 (Codex, aprovada na rodada 1 com dois ajustes do Claude; `.ai/reports/T-0067-review.md`).
+- **A mãe já cadastrada como responsável legal do menor (ADR-0040, contratos 0.43.0, 05/12/2026, T-0068):** pedido
+  do proprietário: "nos cadastros a responsável legal do menor é a mae cadastrada no sistema"; escolha: "Ligar a mãe já
+  cadastrada (Recomendado)". A carga inicial gravou o nome da mãe sem ligar ninguém, e a aplicação no menor exige o
+  responsável.
+  - **Administrador (Importar planilhas):** a prévia só com contagens (`GET /patients/mother-links/preview`) e
+    "Ligar N mães" (`POST /patients/mother-links`, com o número da prévia), como mãe, responsável legal e financeira.
+    Homônimos, mãe sem data de nascimento e cadastro que não serve não são ligados.
+  - **Balcão:** o cadastro do menor sem responsável legal sugere a mãe encontrada (ligar com um clique), pede para
+    completar a data da mãe ou abre "Cadastrar a mãe" com o nome já preenchido.
+  - **Regra única** nos contratos (`motherMatch`): o nome normalizado igual, a candidata ativa, não masculina, adulta e
+    de 12 a 60 anos mais velha que o menor. Sem migração.
+  - **Telas:** T-0068 (Codex, aprovada na rodada 1 com o singular ajustado pelo Claude;
+    `.ai/reports/T-0068-review.md`).
 - **Em aberto, técnico:**
-  - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
-  - em 12/12/2026, o override do cross-spawn;
-  - o `node-forge` 1.4.4, quando passar da idade mínima.
+  - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
+    numa cópia da maior rede e o `lock_timeout` do `sl_app`;
+  - em 12/12/2026, o override do cross-spawn (7.1.1 ou mais novo), que tira os três avisos ignorados;
+  - o `node-forge` 1.4.4, quando passar da idade mínima;
+  - os ajustes de texto da tela (lista no `ROADMAP.md`).
 - **Documentos que divergem do código (para alinhar):**
   - `.ai/architecture/M06-revisao-financeiro.md`:
     - a seção 1 dá a 4b como homologada;

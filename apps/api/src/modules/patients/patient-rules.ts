@@ -119,6 +119,11 @@ export interface LinkFacts {
 export const isLegalEffective = (link: LinkFacts, dependentIsMinor: boolean): boolean =>
   link.isLegal && link.guardianActive && isLegalRelationshipValidFor(link.relationship, dependentIsMinor);
 
+// ---------------------------------------------------------------- a mãe já cadastrada (ADR-0040)
+
+// A regra da mãe provável mora nos contratos: a API e os mocks do web usam a mesma.
+export { isPlausibleMother, type MotherCandidate, type MotherMatchChild, motherMatch } from '@sl/contracts';
+
 // ---------------------------------------------------------------- campos por papel
 
 /** A pessoa como fica depois da operação (criação, ou alteração mesclada com o gravado). */

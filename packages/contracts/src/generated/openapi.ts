@@ -1396,6 +1396,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/patients/mother-links/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Prévia: quantos menores sem responsável legal têm a mãe cadastrada (só contagens)
+     * @description Para cada menor ativo sem responsável legal efetivo, procura a mãe pelo nome entre os cadastrados (ADR-0040). Nada é gravado.
+     */
+    get: operations['previewMotherLinks'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/patients/mother-links': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Liga as mães encontradas como mãe, responsável legal e financeira
+     * @description `expectedLinkable` é o número da prévia que a pessoa viu: se o de agora for outro, 409 e nada é ligado. Liga até 1.000 por chamada, em lotes travados; o que deixou de servir desde a prévia é pulado (`skipped`).
+     */
+    post: operations['applyMotherLinks'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/suppliers': {
     parameters: {
       query?: never;
@@ -6010,6 +6050,7 @@ export interface components {
         | 'patient.possible_duplicate'
         | 'patient.guardian_required'
         | 'patient.guardian_invalid'
+        | 'patient.mother_links_changed'
         | 'patient.last_legal_guardian'
         | 'patient.inactive'
         | 'patient.invalid_duplicate_target'
@@ -7358,6 +7399,7 @@ export interface components {
         | 'patient.guardian_linked'
         | 'patient.guardian_updated'
         | 'patient.guardian_ended'
+        | 'patient.mother_links_applied'
         | 'patient.consent_recorded'
         | 'patient.usage_limit_reached'
         | 'consent_term.drafted'
@@ -8075,6 +8117,7 @@ export interface components {
       dependents: components['schemas']['DependentLink'][];
       endedGuardians: components['schemas']['GuardianLink'][];
       pendingIssues: components['schemas']['PatientPendingIssue'][];
+      motherSuggestion: components['schemas']['MotherSuggestion'] | null;
       version: number;
       /** Format: date-time */
       createdAt: string;
@@ -8161,6 +8204,11 @@ export interface components {
         | 'sex_missing'
         | 'legal_guardian_missing';
       label: string;
+    };
+    MotherSuggestion: {
+      /** @enum {string} */
+      outcome: 'linkable' | 'mother_not_found' | 'ambiguous' | 'mother_missing_birth_date' | 'not_eligible';
+      mother: components['schemas']['PatientRef'] | null;
     };
     PatientUpdateRequest: {
       socialName?: string | null;
@@ -8330,6 +8378,25 @@ export interface components {
       /** @enum {string} */
       purpose: 'vaccination_reminders' | 'promotions' | 'vaccine_history_offers';
       body: string;
+    };
+    MotherLinkPreview: {
+      minorsWithoutLegalGuardian: number;
+      withoutMotherName: number;
+      linkable: number;
+      motherNotFound: number;
+      ambiguous: number;
+      motherMissingBirthDate: number;
+      notEligible: number;
+      /** Format: date-time */
+      checkedAt: string;
+    };
+    MotherLinkApplyRequest: {
+      expectedLinkable: number;
+    };
+    MotherLinkResult: {
+      linked: number;
+      skipped: number;
+      preview: components['schemas']['MotherLinkPreview'];
     };
     SupplierPage: {
       items: components['schemas']['SupplierListItem'][];
@@ -12142,7 +12209,7 @@ export interface components {
         | 'TO'
         | null;
       /** @enum {string} */
-      source: 'brasilapi' | 'viacep' | 'simulated';
+      source: 'brasilapi' | 'viacep' | 'awesomeapi' | 'simulated';
     };
     VaccinePage: {
       items: components['schemas']['Vaccine'][];
@@ -19107,6 +19174,7 @@ export interface operations {
           | 'patient.guardian_linked'
           | 'patient.guardian_updated'
           | 'patient.guardian_ended'
+          | 'patient.mother_links_applied'
           | 'patient.consent_recorded'
           | 'patient.usage_limit_reached'
           | 'consent_term.drafted'
@@ -21867,6 +21935,118 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  previewMotherLinks: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contagens */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MotherLinkPreview'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  applyMotherLinks: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['MotherLinkApplyRequest'];
+      };
+    };
+    responses: {
+      /** @description Resultado e a prévia de depois */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MotherLinkResult'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `patient.mother_links_changed` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

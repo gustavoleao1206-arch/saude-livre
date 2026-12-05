@@ -669,3 +669,89 @@ describe("Regressões da revisão — rodada 2", () => {
     }
   });
 });
+
+describe("As mães já cadastradas como responsáveis (ADR-0040)", () => {
+  const year = new Date().getUTCFullYear();
+  /** Um menor sem responsável (como a carga inicial) e a mãe adulta, gravados direto na massa. */
+  const seed = (motherName: string | null, mothers: Partial<C.NewPersonInput>[] = []) => {
+    const ids = mothers.map((m, i) => {
+      const mother = emptyPerson({
+        fullName: "Ana Lúcia Sintética Mãe",
+        birthDate: `${year - 33}-03-03`,
+        sex: "female",
+        cpf: generatedCpf(700 + i),
+        ...m,
+      } as C.NewPersonInput);
+      db().people.push(mother);
+      return mother.id;
+    });
+    const child = emptyPerson({
+      fullName: "Bruno Sintético Filho",
+      birthDate: `${year - 4}-04-04`,
+      sex: "male",
+      cpfPending: true,
+      ...(motherName ? { motherName } : {}),
+    } as C.NewPersonInput);
+    db().people.push(child);
+    return { child: child.id, mothers: ids };
+  };
+  const previewOf = async () => C.MotherLinkPreviewSchema.parse(await api().motherLinksPreview());
+
+  it("sugere a mãe pelo nome normalizado; homônimas, sem data e não encontrada não ligam", async () => {
+    const found = seed("ANA LUCIA SINTETICA MAE", [{}]);
+    const view = await api().get(found.child);
+    expect(view.motherSuggestion).toMatchObject({ outcome: "linkable", mother: { id: found.mothers[0] } });
+
+    resetPatientsStore();
+    const twins = seed("Ana Lúcia Sintética Mãe", [{}, { birthDate: `${year - 40}-01-01` }]);
+    expect((await api().get(twins.child)).motherSuggestion).toEqual({ outcome: "ambiguous", mother: null });
+
+    resetPatientsStore();
+    const noDate = seed("Ana Lúcia Sintética Mãe", [{ birthDate: undefined }]);
+    expect((await api().get(noDate.child)).motherSuggestion).toMatchObject({
+      outcome: "mother_missing_birth_date",
+      mother: { id: noDate.mothers[0] },
+    });
+
+    resetPatientsStore();
+    const missing = seed("Mãe Não Cadastrada Sintética");
+    expect((await api().get(missing.child)).motherSuggestion).toEqual({ outcome: "mother_not_found", mother: null });
+    const adult = db().people.find(
+      (p) => p.birthDate && !C.isMinorOn(p.birthDate, new Date().toISOString().slice(0, 10)),
+    );
+    expect((await api().get(adult!.id)).motherSuggestion).toBeNull();
+  });
+
+  it("prévia e ligação com o número da prévia; o número errado não liga nada", async () => {
+    const before = await previewOf();
+    const found = seed("Ana Lúcia Sintética Mãe", [{}]);
+    const preview = await previewOf();
+    expect(preview.linkable).toBe(before.linkable + 1);
+    expect(preview.minorsWithoutLegalGuardian).toBe(before.minorsWithoutLegalGuardian + 1);
+
+    await expect(api().applyMotherLinks({ expectedLinkable: preview.linkable + 1 })).rejects.toMatchObject(
+      code("patient.mother_links_changed"),
+    );
+    expect(db().links.filter((l) => l.patientId === found.child)).toHaveLength(0);
+
+    const result = C.MotherLinkResultSchema.parse(await api().applyMotherLinks({ expectedLinkable: preview.linkable }));
+    expect(result).toMatchObject({ linked: preview.linkable, skipped: 0, preview: { linkable: 0 } });
+    expect(db().links.find((l) => l.patientId === found.child)).toMatchObject({
+      guardianId: found.mothers[0],
+      relationship: "mother",
+      isLegal: true,
+      isFinancial: true,
+    });
+    const view = await api().get(found.child);
+    expect(view.motherSuggestion).toBeNull();
+    expect(view.guardians[0]?.legalEffective).toBe(true);
+  });
+
+  it("só o administrador da rede (`admin.data.import`) vê a prévia e liga", async () => {
+    for (const profile of ["recepcao", "gerente"] as const) {
+      const other = createPatientsMock(getMockSession(profile));
+      await expect(other.motherLinksPreview()).rejects.toMatchObject(code("access.forbidden"));
+      await expect(other.applyMotherLinks({ expectedLinkable: 1 })).rejects.toMatchObject(code("access.forbidden"));
+    }
+  });
+});
