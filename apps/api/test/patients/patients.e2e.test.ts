@@ -53,7 +53,9 @@ describe('pacientes: cadastro, busca e leitura (sl_test)', () => {
     expectNoInternalFields([...admin.responses, ...recepcao.responses]);
     for (const { route, res } of [...admin.responses, ...recepcao.responses]) {
       // Só as CHAVES do JSON: um valor aleatório (o segredo do MFA, em base32) pode conter "INDEX" por acaso.
-      expect(JSON.stringify(res.body ?? null), route).not.toMatch(/"[^"]*(?:ciphertext|Index|cpf_index|search_name)[^"]*":/i);
+      expect(JSON.stringify(res.body ?? null), route).not.toMatch(
+        /"[^"]*(?:ciphertext|Index|cpf_index|search_name)[^"]*":/i,
+      );
     }
     await t.close();
   });
