@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -265,9 +266,12 @@ function FlowForm({
                   ))}
                 </select>
                 {!guardians.length && (
-                  <p className="text-sm">
-                    Nenhum responsável com vínculo ativo. Atualize o cadastro da pessoa antes de aplicar.
-                  </p>
+                  <div className="space-y-2 text-sm">
+                    <p>Nenhum responsável com vínculo ativo. Atualize o cadastro da pessoa antes de aplicar.</p>
+                    <Link className="text-link underline" href={`/pacientes/${o.patient.personId}`}>
+                      Abrir o cadastro para vincular o responsável
+                    </Link>
+                  </div>
                 )}
               </Field>
             )}
