@@ -12012,6 +12012,207 @@
         ]
       }
     },
+    "/api/v1/stock/receipts/read-document": {
+      "post": {
+        "description": "A chave de acesso vem de graça do texto do PDF (conferida pelos dígitos verificadores); os itens, os lotes e as validades, da leitura por IA, dentro do limite do mês da rede e de 30 por hora por pessoa. Tudo é conferido pelas regras locais (chave, CNPJ, lote, datas, valores). A IA desligada, no limite ou fora do ar não é erro: o rascunho volta com o que a leitura grátis achou e o aviso. Acima de 5 MB, 413.",
+        "operationId": "readStockReceiptDocument",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/jpeg": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/png": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "image/webp": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Rascunho do recebimento",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockReceiptDocumentDraft"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Problem (application/problem+json): `validation_failed` (arquivo acima de 5 MB)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `document.file_invalid`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lê a DANFE (o corpo é o próprio PDF ou a foto, até 5 MB) e devolve o rascunho do recebimento",
+        "tags": [
+          "suprimentos: estoque"
+        ]
+      }
+    },
+    "/api/v1/stock/receipts/read-document/status": {
+      "get": {
+        "operationId": "getStockReceiptDocumentReadingStatus",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Uso da leitura por IA no mês",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentReadingStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Se a leitura por IA está ligada, o limite do mês da rede, o uso e o custo estimado (no recebimento)",
+        "tags": [
+          "suprimentos: estoque"
+        ]
+      }
+    },
     "/api/v1/stock/summary": {
       "get": {
         "operationId": "getStockSummary",
@@ -55602,6 +55803,304 @@
           "items"
         ]
       },
+      "StockReceiptDocumentDraft": {
+        "type": "object",
+        "properties": {
+          "reading": {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "local",
+                  "ai"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "boleto",
+                  "utility_bill",
+                  "nfe",
+                  "other"
+                ]
+              },
+              "warnings": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "ai_disabled",
+                    "ai_network_limit",
+                    "ai_user_limit",
+                    "ai_unavailable",
+                    "ai_refused",
+                    "code_invalid",
+                    "amount_from_code",
+                    "due_date_from_code",
+                    "supplier_not_registered",
+                    "several_installments",
+                    "nothing_found",
+                    "pdf_unreadable",
+                    "not_an_invoice",
+                    "nfe_key_missing",
+                    "nfe_fields_from_key",
+                    "nfe_items_missing",
+                    "nfe_lots_incomplete"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "source",
+              "kind",
+              "warnings"
+            ],
+            "additionalProperties": false
+          },
+          "nfe": {
+            "$ref": "#/components/schemas/NfeDraft"
+          },
+          "productSuggestions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "itemNumber": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "productId": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": [
+                "itemNumber",
+                "productId"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "reading",
+          "nfe",
+          "productSuggestions"
+        ],
+        "additionalProperties": false
+      },
+      "NfeDraft": {
+        "type": "object",
+        "properties": {
+          "accessKey": {
+            "type": "string"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "series": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "issuedOn": {
+            "type": "string"
+          },
+          "issuerCnpj": {
+            "type": "string"
+          },
+          "issuerName": {
+            "type": "string"
+          },
+          "recipientCnpj": {
+            "type": "string"
+          },
+          "total": {
+            "type": "string"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NfeDraftItem"
+            }
+          },
+          "installments": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "number": {
+                  "type": "string"
+                },
+                "dueOn": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "number",
+                "dueOn",
+                "amount"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "accessKey",
+          "number",
+          "series",
+          "issuedOn",
+          "issuerCnpj",
+          "issuerName",
+          "recipientCnpj",
+          "total",
+          "items",
+          "installments",
+          "warnings"
+        ],
+        "additionalProperties": false
+      },
+      "NfeDraftItem": {
+        "type": "object",
+        "properties": {
+          "itemNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "gtin": {
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "anvisaCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "commercialUnitText": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "string"
+          },
+          "productValue": {
+            "type": "string"
+          },
+          "discount": {
+            "type": "string"
+          },
+          "freight": {
+            "type": "string"
+          },
+          "insurance": {
+            "type": "string"
+          },
+          "other": {
+            "type": "string"
+          },
+          "ipi": {
+            "type": "string"
+          },
+          "icmsSt": {
+            "type": "string"
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lotNumber": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "string"
+                },
+                "manufacturedOn": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "expiresOn": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "lotNumber",
+                "quantity",
+                "manufacturedOn",
+                "expiresOn"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "itemNumber",
+          "gtin",
+          "description",
+          "anvisaCode",
+          "commercialUnitText",
+          "quantity",
+          "unitPrice",
+          "productValue",
+          "discount",
+          "freight",
+          "insurance",
+          "other",
+          "ipi",
+          "icmsSt",
+          "lots"
+        ],
+        "additionalProperties": false
+      },
+      "DocumentReadingStatus": {
+        "type": "object",
+        "properties": {
+          "aiEnabled": {
+            "type": "boolean"
+          },
+          "monthlyLimit": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "usedThisMonth": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "estimatedCostUsd": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d{2}$"
+          }
+        },
+        "required": [
+          "aiEnabled",
+          "monthlyLimit",
+          "usedThisMonth",
+          "estimatedCostUsd"
+        ],
+        "additionalProperties": false
+      },
       "StockSummaryList": {
         "type": "object",
         "properties": {
@@ -60967,7 +61466,12 @@
                     "supplier_not_registered",
                     "several_installments",
                     "nothing_found",
-                    "pdf_unreadable"
+                    "pdf_unreadable",
+                    "not_an_invoice",
+                    "nfe_key_missing",
+                    "nfe_fields_from_key",
+                    "nfe_items_missing",
+                    "nfe_lots_incomplete"
                   ]
                 }
               }
@@ -61120,35 +61624,6 @@
           "categoryId",
           "installments",
           "recurringMatch"
-        ],
-        "additionalProperties": false
-      },
-      "DocumentReadingStatus": {
-        "type": "object",
-        "properties": {
-          "aiEnabled": {
-            "type": "boolean"
-          },
-          "monthlyLimit": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "usedThisMonth": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 9007199254740991
-          },
-          "estimatedCostUsd": {
-            "type": "string",
-            "pattern": "^\\d+\\.\\d{2}$"
-          }
-        },
-        "required": [
-          "aiEnabled",
-          "monthlyLimit",
-          "usedThisMonth",
-          "estimatedCostUsd"
         ],
         "additionalProperties": false
       },

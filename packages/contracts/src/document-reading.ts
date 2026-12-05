@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { UuidSchema } from './common.js';
 import { MoneyValueSchema } from './money.js';
+import { NfeDraftSchema } from './nfe.js';
 import { IsoDateSchema } from './patients.js';
 import { type PaymentCodeErrorReason, parsePaymentCode } from './payment-codes.js';
 
@@ -88,6 +89,12 @@ export const DOCUMENT_READING_WARNINGS = [
   'several_installments',
   'nothing_found',
   'pdf_unreadable',
+  // 0.41.0: a leitura da DANFE no recebimento de estoque.
+  'not_an_invoice',
+  'nfe_key_missing',
+  'nfe_fields_from_key',
+  'nfe_items_missing',
+  'nfe_lots_incomplete',
 ] as const;
 export const DocumentReadingWarningSchema = z.enum(DOCUMENT_READING_WARNINGS);
 export type DocumentReadingWarning = z.infer<typeof DocumentReadingWarningSchema>;
@@ -104,6 +111,11 @@ export const DOCUMENT_READING_WARNING_LABELS: Record<DocumentReadingWarning, str
   several_installments: 'A nota tem mais de uma parcela: o rascunho traz a primeira.',
   nothing_found: 'Não foi possível ler os dados deste documento. Preencha à mão.',
   pdf_unreadable: 'O PDF está protegido ou danificado.',
+  not_an_invoice: 'Este documento não parece uma nota fiscal (DANFE). Confira o arquivo.',
+  nfe_key_missing: 'A chave de acesso não foi lida: digite os 44 números que ficam perto do código de barras.',
+  nfe_fields_from_key: 'O número, a série ou o emitente lidos eram diferentes da chave de acesso: vale o da chave.',
+  nfe_items_missing: 'Os itens da nota não foram lidos: informe os itens, os lotes e as validades.',
+  nfe_lots_incomplete: 'Faltou ler o lote ou a validade de algum item: confira na nota e complete.',
 };
 
 /** Campos do rascunho da conta que vieram do documento (a tela marca "lido do documento"). */
@@ -176,8 +188,35 @@ export const FinanceTitleDocumentDraftSchema = z
 export type FinanceTitleDocumentDraft = z.infer<typeof FinanceTitleDocumentDraftSchema>;
 
 /**
- * `GET /finance/titles/read-document/status` (`finance.write`): se a leitura por IA está ligada neste servidor, o
- * limite do mês da rede e quanto já foi usado (para a tela avisar antes).
+ * (0.41.0, ADR-0037 etapa 2) `POST /stock/receipts/read-document` (`stock.receive` na unidade; corpo = o PDF ou a
+ * foto da DANFE, cru, até 5 MB) → rascunho do RECEBIMENTO, quando não há o XML. Nada é gravado: a tela preenche o
+ * formulário de sempre com `nfe` (o mesmo rascunho da leitura do XML) e a pessoa confere os lotes e salva pela rota
+ * de sempre (`POST /stock/receipts`), que confere tudo de novo.
+ * - A chave de acesso vem do texto do PDF (grátis, conferida pelos dígitos) ou da IA (só se passar nos dígitos); o
+ *   número, a série e o emitente saem da chave.
+ * - Os itens, os lotes, as validades e as duplicatas vêm da IA, conferidos aqui (lote normalizado, datas reais,
+ *   quantidades e valores positivos).
+ * - `productSuggestions`: para cada item, a apresentação do catálogo da rede com o mesmo GTIN, o mesmo registro na
+ *   ANVISA ou o nome na descrição (só quando há uma só); nulo = a pessoa escolhe.
+ */
+export const StockReceiptDocumentDraftSchema = z
+  .object({
+    reading: DocumentReadingInfoSchema,
+    nfe: NfeDraftSchema,
+    productSuggestions: z.array(
+      z.object({
+        itemNumber: z.number().int().min(1),
+        productId: UuidSchema.nullable(),
+      }),
+    ),
+  })
+  .meta({ id: 'StockReceiptDocumentDraft' });
+export type StockReceiptDocumentDraft = z.infer<typeof StockReceiptDocumentDraftSchema>;
+
+/**
+ * `GET /finance/titles/read-document/status` (`finance.write`) e, desde a 0.41.0, `GET
+ * /stock/receipts/read-document/status` (`stock.receive`): se a leitura por IA está ligada neste servidor, o limite do
+ * mês da rede e quanto já foi usado (para a tela avisar antes).
  */
 export const DocumentReadingStatusSchema = z
   .object({

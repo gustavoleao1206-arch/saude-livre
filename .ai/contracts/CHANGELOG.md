@@ -17,6 +17,42 @@ Onde: "os dois" (paciente e unidade).
   - `address.cep_lookup_limit_reached` (429, com `retryAfterSeconds`): "Você atingiu o limite de consultas de CEP
     desta hora. Preencha o endereço à mão."
 
+## 0.41.0 — 2026-12-04 (ADR-0037, etapa 2: a DANFE pela foto ou pelo PDF no recebimento de estoque)
+
+Decisão 7 da ADR-0037, aprovada pelo proprietário em 03/12/2026: receber o estoque pela foto ou pelo PDF da DANFE
+quando não há o XML da nota.
+
+### Acrescentado
+- **`POST /stock/receipts/read-document`** (`stock.receive` na unidade ativa ou na do `X-Unit-Id`). O corpo é o
+  próprio arquivo: PDF, JPEG, PNG ou WEBP, até 5 MB (acima, 413). Devolve `StockReceiptDocumentDraft`:
+  - `reading`: a fonte (`local` ou `ai`), o tipo do documento e os avisos;
+  - `nfe`: o mesmo `NfeDraft` da leitura do XML;
+  - `productSuggestions`: o produto ativo do catálogo sugerido para cada item (pelo GTIN, pelo registro na ANVISA ou
+    pelo nome comercial, quando só um bate), ou nulo.
+
+  Nada é recebido: o recebimento continua por `POST /stock/receipts`, conferido pela pessoa. O arquivo inválido é
+  `document.file_invalid` (422).
+- **`GET /stock/receipts/read-document/status`** (`stock.receive`): o mesmo `DocumentReadingStatus` da conta a
+  pagar. O limite do mês é da rede e vale para as duas telas.
+- **`NfeDraftSchema` e `NfeDraftItemSchema`**: o rascunho da nota, que era só tipo, agora é esquema (o mesmo formato).
+  Os tipos `NfeDraft` e `NfeDraftItem` continuam iguais.
+- **Cinco avisos novos** em `DOCUMENT_READING_WARNINGS`, com o rótulo em `DOCUMENT_READING_WARNING_LABELS`:
+  - `not_an_invoice`: o documento não parece uma DANFE;
+  - `nfe_key_missing`: a chave de acesso não foi lida (a pessoa digita);
+  - `nfe_fields_from_key`: o número, a série ou o emitente lidos diferiam da chave, e vale o da chave;
+  - `nfe_items_missing`: os itens não foram lidos;
+  - `nfe_lots_incomplete`: faltou o lote ou a validade de algum item.
+
+### Regras
+- A chave vem de graça do texto do PDF, conferida pelos dígitos verificadores. A da IA só vale se também passar.
+- Com a chave, o número, a série e o emitente vêm dela. A data de emissão fora do mês da chave volta vazia.
+- O lote é normalizado como no recebimento. A validade só com o mês vira o último dia do mês; a fabricação só com o
+  mês vira o primeiro.
+- O destinatário não lido é o CNPJ da unidade que recebe.
+- `nfe.warnings` traz os avisos de cada campo em português (o item, nunca o valor lido).
+- O custo da IA fica em `document_ai_reads` com `screen: 'stock_receipt'`. A auditoria `document.read` guarda só se a
+  chave foi lida e quantos itens e lotes, além dos campos de sempre.
+
 ## 0.40.0 — 2026-12-03 (ADR-0038: conferência do estoque físico e o frasco multidose aberto)
 
 Pedido do proprietário: "o estoque físico não bater com o do sistema". Escolha: "As duas de uma vez". A parte 1 é a

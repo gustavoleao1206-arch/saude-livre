@@ -4,8 +4,14 @@
 
 const escapePdf = (text: string) => text.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 
-/** PDF de uma página com estas linhas de texto. */
-export function syntheticPdf(lines: readonly string[]): Buffer {
+/** O marcador do documento sintético que a leitura por IA SIMULADA da API lê (`SYNTHETIC_DOCUMENT_MARKER`). */
+const SYNTHETIC_DOCUMENT_MARKER = "SL-DOCUMENTO-SINTETICO";
+
+/**
+ * PDF de uma página com estas linhas de texto. `ai` é o JSON que a leitura por IA simulada da API devolve (num
+ * comentário do PDF, fora do texto da página); sem ele, a simulação não "lê" o arquivo.
+ */
+export function syntheticPdf(lines: readonly string[], ai?: Record<string, unknown>): Buffer {
   const content = ["BT", "/F1 10 Tf", "14 TL", "40 800 Td", ...lines.map((l) => `(${escapePdf(l)}) Tj T*`), "ET"].join(
     "\n",
   );
@@ -17,6 +23,7 @@ export function syntheticPdf(lines: readonly string[]): Buffer {
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>",
   ];
   let pdf = "%PDF-1.4\n";
+  if (ai) pdf += `% ${SYNTHETIC_DOCUMENT_MARKER} ${JSON.stringify(ai)}\n`;
   const offsets: number[] = [];
   objects.forEach((body, i) => {
     offsets.push(Buffer.byteLength(pdf, "latin1"));

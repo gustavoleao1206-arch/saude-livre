@@ -1538,6 +1538,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/receipts/read-document': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Lê a DANFE (o corpo é o próprio PDF ou a foto, até 5 MB) e devolve o rascunho do recebimento
+     * @description A chave de acesso vem de graça do texto do PDF (conferida pelos dígitos verificadores); os itens, os lotes e as validades, da leitura por IA, dentro do limite do mês da rede e de 30 por hora por pessoa. Tudo é conferido pelas regras locais (chave, CNPJ, lote, datas, valores). A IA desligada, no limite ou fora do ar não é erro: o rascunho volta com o que a leitura grátis achou e o aviso. Acima de 5 MB, 413.
+     */
+    post: operations['readStockReceiptDocument'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/receipts/read-document/status': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Se a leitura por IA está ligada, o limite do mês da rede, o uso e o custo estimado (no recebimento) */
+    get: operations['getStockReceiptDocumentReadingStatus'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/summary': {
     parameters: {
       query?: never;
@@ -8547,6 +8584,84 @@ export interface components {
         days?: number | null;
       }[];
     };
+    StockReceiptDocumentDraft: {
+      reading: {
+        /** @enum {string} */
+        source: 'local' | 'ai';
+        /** @enum {string} */
+        kind: 'boleto' | 'utility_bill' | 'nfe' | 'other';
+        warnings: (
+          | 'ai_disabled'
+          | 'ai_network_limit'
+          | 'ai_user_limit'
+          | 'ai_unavailable'
+          | 'ai_refused'
+          | 'code_invalid'
+          | 'amount_from_code'
+          | 'due_date_from_code'
+          | 'supplier_not_registered'
+          | 'several_installments'
+          | 'nothing_found'
+          | 'pdf_unreadable'
+          | 'not_an_invoice'
+          | 'nfe_key_missing'
+          | 'nfe_fields_from_key'
+          | 'nfe_items_missing'
+          | 'nfe_lots_incomplete'
+        )[];
+      };
+      nfe: components['schemas']['NfeDraft'];
+      productSuggestions: {
+        itemNumber: number;
+        /** Format: uuid */
+        productId: string | null;
+      }[];
+    };
+    NfeDraft: {
+      accessKey: string;
+      number: number;
+      series: number;
+      issuedOn: string;
+      issuerCnpj: string;
+      issuerName: string;
+      recipientCnpj: string;
+      total: string;
+      items: components['schemas']['NfeDraftItem'][];
+      installments: {
+        number: string;
+        dueOn: string;
+        amount: string;
+      }[];
+      warnings: string[];
+    };
+    NfeDraftItem: {
+      itemNumber: number;
+      gtin: string | null;
+      description: string;
+      anvisaCode: string | null;
+      commercialUnitText: string;
+      quantity: string;
+      unitPrice: string;
+      productValue: string;
+      discount: string;
+      freight: string;
+      insurance: string;
+      other: string;
+      ipi: string;
+      icmsSt: string;
+      lots: {
+        lotNumber: string;
+        quantity: string;
+        manufacturedOn: string | null;
+        expiresOn: string;
+      }[];
+    };
+    DocumentReadingStatus: {
+      aiEnabled: boolean;
+      monthlyLimit: number;
+      usedThisMonth: number;
+      estimatedCostUsd: string;
+    };
     StockSummaryList: {
       items: components['schemas']['StockVaccineSummary'][];
     };
@@ -9988,6 +10103,11 @@ export interface components {
           | 'several_installments'
           | 'nothing_found'
           | 'pdf_unreadable'
+          | 'not_an_invoice'
+          | 'nfe_key_missing'
+          | 'nfe_fields_from_key'
+          | 'nfe_items_missing'
+          | 'nfe_lots_incomplete'
         )[];
       };
       filled: ('supplier' | 'documentNumber' | 'description' | 'dueOn' | 'amount' | 'paymentCode' | 'categoryId')[];
@@ -10019,12 +10139,6 @@ export interface components {
           version: number;
         } | null;
       } | null;
-    };
-    DocumentReadingStatus: {
-      aiEnabled: boolean;
-      monthlyLimit: number;
-      usedThisMonth: number;
-      estimatedCostUsd: string;
     };
     FinanceTitlePage: {
       items: components['schemas']['FinanceTitleListItem'][];
@@ -22492,6 +22606,129 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  readStockReceiptDocument: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/pdf': string;
+        'image/jpeg': string;
+        'image/png': string;
+        'image/webp': string;
+      };
+    };
+    responses: {
+      /** @description Rascunho do recebimento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockReceiptDocumentDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` (arquivo acima de 5 MB) */
+      413: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `document.file_invalid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockReceiptDocumentReadingStatus: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Uso da leitura por IA no mês */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['DocumentReadingStatus'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
         headers: {
           [name: string]: unknown;

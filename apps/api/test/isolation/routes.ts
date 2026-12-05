@@ -7656,6 +7656,66 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     tenant: na('o limite e a contagem do mês são da rede da sessão (RLS): não recebe id, filtro nem referência'),
     contencao: na(SEM_ALVO),
   },
+  // ---------------------------------------------------------------- 0.41.0 (ADR-0037, etapa 2): a DANFE do recebimento
+  'POST /stock/receipts/read-document': {
+    acesso: EST_RECEBER,
+    // Corpo JSON não é arquivo: recusado antes de qualquer leitura.
+    inocua: () => ({ caminho: '/stock/receipts/read-document', corpo: {}, status: [422] }),
+    tenant: async (_m, v, atk, vic) => {
+      // A DANFE é do fornecedor da vítima e traz o GTIN e o nome do produto dela: o rascunho não usa o cadastro de
+      // outro tenant (nem o nome do fornecedor, nem a sugestão do produto).
+      const cnpj = vic.suprimentos.fornecedorCnpj;
+      if (cnpj === atk.suprimentos.fornecedorCnpj) return;
+      const first43 = `272611${cnpj}55001${String(31).padStart(9, '0')}112345678`;
+      const key = first43 + String(nfeAccessKeyCheckDigit(first43));
+      const pdf = syntheticPdf({
+        lines: ['CHAVE DE ACESSO', key.replace(/(\d{4})(?=\d)/g, '$1 ')],
+        ai: {
+          kind: 'nfe',
+          items: [
+            {
+              description: vic.suprimentos.apresentacaoNome,
+              gtin: vic.suprimentos.gtin,
+              quantity: '1',
+              lots: [{ lotNumber: 'ISO1', expiresOn: '2099-01-31' }],
+            },
+          ],
+        },
+      });
+      const res = await atk.admin.post('/stock/receipts/read-document', pdf, {
+        headers: { 'Content-Type': 'application/pdf', [UNIT_HEADER]: atk.unitId },
+      });
+      if (!v.status('leitura da DANFE de um fornecedor de outro tenant', res, 200)) return;
+      const draft = res.body as {
+        nfe: { accessKey: string; issuerName: string };
+        productSuggestions: { productId: string | null }[];
+        reading: { warnings: string[] };
+      };
+      v.verdade('a chave é lida de graça (a leitura funciona)', draft.nfe.accessKey === key, draft.nfe.accessKey);
+      v.verdade(
+        'o rascunho não traz o nome do fornecedor de outro tenant',
+        draft.nfe.issuerName !== vic.suprimentos.fornecedorNome,
+        draft.nfe.issuerName,
+      );
+      v.verdade(
+        'o fornecedor de outro tenant é "não cadastrado"',
+        draft.reading.warnings.includes('supplier_not_registered'),
+        draft.reading.warnings.join(','),
+      );
+      v.verdade(
+        'o rascunho não sugere o produto de outro tenant',
+        draft.productSuggestions.every((p) => p.productId !== vic.suprimentos.apresentacaoId),
+        JSON.stringify(draft.productSuggestions),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/receipts/read-document/status': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: '/stock/receipts/read-document/status', status: [200] }),
+    tenant: na('o limite e a contagem do mês são da rede da sessão (RLS): não recebe id, filtro nem referência'),
+    contencao: na(SEM_ALVO),
+  },
   // ---------------------------------------------------------------- 0.16.1 (decisões 36 e 37)
   'POST /finance/titles/received': {
     acesso: FIN_ESCREVER,

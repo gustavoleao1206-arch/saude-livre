@@ -35,6 +35,11 @@ interface Apis {
   cold: ColdChainData;
 }
 type Query = Record<string, string>;
+/** O corpo cru das rotas que recebem o próprio arquivo (`RAW_BODY_PATHS` em fake-api.ts). */
+export interface RawBody {
+  readonly bytes: Uint8Array<ArrayBuffer>;
+  readonly type: string;
+}
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
 
 const ID = "([0-9a-fA-F-]{36})";
@@ -84,6 +89,11 @@ const ROUTES = [
   route("GET", "stock/alerts", 200, (a, _i, q) => a.stock.alerts(q)),
   route("GET", "stock/receipts", 200, (a, _i, q) => a.stock.receipts(q)),
   route("POST", "stock/receipts", 201, (a, _i, _q, b) => a.stock.createReceipt(b), true),
+  // (ADR-0037, etapa 2) O corpo é o próprio arquivo: o servidor fictício o entrega como `{ bytes, type }`.
+  route("POST", "stock/receipts/read-document", 200, (a, _i, _q, b: RawBody) =>
+    a.stock.readReceiptDocument(new File([b.bytes], "documento", { type: b.type })),
+  ),
+  route("GET", "stock/receipts/read-document/status", 200, (a) => a.stock.receiptDocumentStatus()),
   route("GET", "stock/receipts/options", 200, (a, _i, q) => a.stock.receiptOptions(q as never)),
   route("GET", "stock/receipts/:id", 200, (a, [id]) => a.stock.receipt(id!)),
   route("POST", "stock/receipts/:id/reversal", 201, (a, [id], _q, b) => a.stock.requestReversal(id!, b), true),

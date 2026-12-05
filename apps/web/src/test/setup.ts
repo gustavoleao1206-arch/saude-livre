@@ -24,7 +24,9 @@ vi.mock("@/features/suppliers/data", async () => ({
 vi.mock("@/features/purchases/data", async () => ({
   createPurchasesData: (await import("@/mocks/supplies/purchases")).createPurchasesMock,
 }));
-vi.mock("@/features/stock/data", async () => ({
+// O estoque também tem funções puras (os arquivos e os avisos da leitura da DANFE): ficam as de verdade.
+vi.mock("@/features/stock/data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/stock/data")>()),
   createStockData: (await import("@/mocks/supplies/stock")).createStockMock,
 }));
 vi.mock("@/features/stock/cold-chain-data", async () => ({

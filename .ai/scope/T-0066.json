@@ -1,0 +1,24 @@
+{
+  "$comment": "T-0066 (recebimento de estoque pela foto ou PDF da DANFE: o botão 'Ler a nota (foto ou PDF)' no formulário do recebimento; contratos 0.41.0, ADR-0037 etapa 2). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/stock/receipt-form.tsx",
+    "apps/web/src/features/stock/receipt-document.tsx",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/tests/stock/receipt-document.test.tsx",
+    "apps/web/tests/stock/receipt-installments.test.tsx",
+    "apps/web/tests/stock/screens.test.tsx",
+    "apps/web/tests/stock/final-review-screens.test.tsx",
+    "apps/web/tests/stock/owner-decisions-screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*.test.ts",
+    "packages/**"
+  ]
+}

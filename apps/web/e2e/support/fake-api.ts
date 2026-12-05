@@ -642,7 +642,11 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         if (req.headers[CSRF_HEADER] !== CSRF_HEADER_VALUE || (origin !== undefined && origin !== appOrigin))
           throw new Fail("auth.csrf_failed");
       }
-      const body = UNSAFE.has(method) ? await readJson(req) : undefined;
+      const body = !UNSAFE.has(method)
+        ? undefined
+        : RAW_BODY_PATHS.has(path)
+          ? await readRaw(req)
+          : await readJson(req);
       await route(req, res, method, path, url.searchParams, body);
     } catch (error) {
       // Regras do mock da administração: o Problem completo (com errors[] por campo).
@@ -677,6 +681,18 @@ function readCookie(req: IncomingMessage, name: string): string | null {
     if (key === name) return value.join("=") || null;
   }
   return null;
+}
+
+/** (ADR-0037, etapa 2) Rotas cujo corpo é o próprio arquivo (como o `express.raw` da API real). */
+const RAW_BODY_PATHS = new Set(["/api/v1/stock/receipts/read-document"]);
+
+async function readRaw(req: IncomingMessage): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string }> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(chunk as Buffer);
+  const all = Buffer.concat(chunks);
+  const bytes = new Uint8Array(new ArrayBuffer(all.length));
+  bytes.set(all);
+  return { bytes, type: (header(req, "content-type") ?? "").split(";", 1)[0]!.trim().toLowerCase() };
 }
 
 async function readJson(req: IncomingMessage): Promise<unknown> {
