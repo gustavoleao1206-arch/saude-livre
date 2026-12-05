@@ -392,7 +392,10 @@
     var(--adult-navy)
   );
   font-family: Arial, Helvetica, sans-serif;
-  color: #3d3d3d;
+  /* Ajuste do Claude na integração da T-0070: os títulos "Frente" e "Verso", a nota e "Outras vacinas" ficam no
+     fundo da página, então seguem a cor do tema (no escuro, o cinza do impresso não tinha contraste). As células
+     são sempre brancas e ficam com o cinza do impresso. */
+  color: var(--foreground);
 }
 .adult-card-sheet {
   margin-top: 1.25rem;
@@ -453,6 +456,9 @@
 .adult-card-column td {
   border: 1px solid var(--adult-border);
   vertical-align: top;
+}
+.adult-card-column td {
+  color: #3d3d3d;
 }
 .adult-card-column th {
   padding: 0.75rem 0.35rem;
@@ -554,6 +560,7 @@
 @media print {
   .applications-booklet .adult-card {
     font-family: Arial, Helvetica, sans-serif;
+    color: #3d3d3d;
   }
   /* A área útil da A4 com 8 mm de margem mede 281 × 194 mm. */
   .applications-booklet .adult-card-sheet {
@@ -599,6 +606,26 @@
   .applications-booklet .adult-card-vaccine {
     font-size: 5.5pt;
     line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Ajuste do Claude na integração da T-0070: a linha do impresso tem altura fixa. Um valor longo (o nome de um
+     posto de saúde, por exemplo) empurrava a "Ass." para fora do espaço. No papel, cada linha fica com uma linha de
+     texto e a "Ass." com duas, com reticências; a tela continua mostrando tudo. */
+  .applications-booklet .adult-card-column td {
+    overflow: hidden;
+  }
+  .applications-booklet .adult-card-lines dd {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    overflow: hidden;
+  }
+  .applications-booklet .adult-card-lines > div:last-child dd {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
   .applications-booklet .adult-card > .vaccine-card-others {
     break-after: auto;
