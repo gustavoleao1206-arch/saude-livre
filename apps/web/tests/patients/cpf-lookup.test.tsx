@@ -191,8 +191,7 @@ it.each(["patient.cpf_lookup_unavailable", "patient.usage_limit_reached"] as con
     ).toBeTruthy();
     await user.type(screen.getByLabelText(/^Nome civil/), "Pessoa Digitada");
     await user.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
-    await user.click(screen.getByRole("button", { name: "Adicionar telefone" }));
-    await user.type(screen.getByLabelText(/^Telefone 1 \*/), "82999998888");
+    await user.type(screen.getByLabelText("Telefone"), "82999998888");
     await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
     await waitFor(() => expect(spies.push).toHaveBeenCalled());
     expect(spies.duplicateCheck).toHaveBeenCalledOnce();

@@ -305,7 +305,7 @@ it("mantém total durante carregamento e descarta sucesso e erro de pedidos anti
   expect(screen.getByRole("heading", { name: "2 pacientes com estes filtros" })).toBeVisible();
 });
 
-it("expõe todos os dados, selos e controles com nomes acessíveis e abas por teclado", async () => {
+it("omite a unidade da tabela, mantém o filtro, os selos e as abas por teclado", async () => {
   const data = await createPatientsMock(getMockSession()).list({});
   data.items = [
     {
@@ -316,11 +316,23 @@ it("expõe todos os dados, selos e controles com nomes acessíveis e abas por te
       cpfHint: null,
       status: "inactive",
       hasPendingIssues: true,
+      registeredUnitName: "Unidade Sintética do Cadastro",
     },
   ];
   routing.list.mockResolvedValue(data);
   mount();
   await settled();
+  const table = within(screen.getByRole("table"));
+  expect(table.getAllByRole("columnheader").map((header) => header.textContent)).toEqual([
+    "Nome",
+    "Nascimento",
+    "CPF",
+    "Situação",
+    "Pendências",
+  ]);
+  expect(table.getAllByRole("cell")).toHaveLength(5);
+  expect(table.queryByText("Unidade do cadastro")).not.toBeInTheDocument();
+  expect(table.queryByText("Unidade Sintética do Cadastro")).not.toBeInTheDocument();
   expect(screen.getByText("12/03/2019 · 7 anos")).toBeVisible();
   for (const label of ["Menor", "Sem CPF", "Inativo"]) expect(screen.getByText(label)).toBeVisible();
   expect(within(screen.getByRole("table")).getByText("Pendências", { selector: '[data-slot="badge"]' })).toBeVisible();

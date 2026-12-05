@@ -40,12 +40,13 @@ for (const width of [375, 768, 1440])
       await page.emulateMedia({ reducedMotion: "reduce" });
       for (const route of [`/pacientes/${patientId(3)}`, "/pacientes/novo"]) {
         await page.goto(route);
-        await expect(
-          page.getByRole("heading", {
-            name: route.endsWith("novo") ? "Consentimentos (opcional)" : "Consentimentos de comunicação",
-            exact: true,
-          }),
-        ).toBeVisible();
+        if (route.endsWith("novo")) {
+          // T-0069: o cadastro novo não registra consentimentos; eles ficam na página do paciente.
+          await expect(page.getByRole("heading", { name: "Novo cadastro", exact: true })).toBeVisible();
+          await expect(page.getByRole("heading", { name: "Consentimentos (opcional)" })).toHaveCount(0);
+        } else {
+          await expect(page.getByRole("heading", { name: "Consentimentos de comunicação", exact: true })).toBeVisible();
+        }
         await expect(page.getByText("Carregando registros…")).toHaveCount(0);
         await expect(page.locator("html")).toHaveClass(new RegExp(theme));
         await expect
