@@ -253,6 +253,12 @@ export const PROBLEM_CODES = [
   },
   /** Inativo, a própria pessoa, dependente dela, parentesco que não pode ser legal ou mais de 4. */
   { code: 'patient.guardian_invalid', status: 422, message: 'Este responsável não pode ser vinculado.' },
+  /** ADR-0040: o número de menores a ligar mudou desde a prévia (`expectedLinkable`). Nada foi ligado. */
+  {
+    code: 'patient.mother_links_changed',
+    status: 409,
+    message: 'Os números mudaram desde a prévia. Confira a prévia nova antes de ligar.',
+  },
   {
     code: 'patient.last_legal_guardian',
     status: 409,

@@ -28,6 +28,8 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - a consulta do CEP no cadastro do paciente e no da unidade (ADR-0039). O proprietário conferiu no ar em 05/12:
     o CEP preenche o endereço;
   - o login sem MFA no Firefox e a marca da Saúde Livre quando a rede não tem logotipo.
+- **Acréscimo de 05/12:** a mãe já cadastrada como responsável legal do menor (ADR-0040): a prévia e o "Ligar N
+  mães" em Importar planilhas e a sugestão no cadastro do menor.
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".
@@ -56,7 +58,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 |---|---|---|---|
 | Fundação | 1 | 1 | ✅ 06/11 |
 | M01 Núcleo administrativo | 1 | 1 | ✅ 12/11. Acréscimos esperando homologação: o mesmo e-mail em várias redes (M15b, roteiro 10), a redefinição de senha por e-mail (ADR-0035, roteiro 12) e o login sem MFA no Firefox (04/12) |
-| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF simulada (ADR-0012, roteiro 02; a real depende do Serpro), a lista completa de pacientes (ADR-0036) e a consulta do CEP (ADR-0039) |
+| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF simulada (ADR-0012, roteiro 02; a real depende do Serpro), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
 | M03 Fornecedores e compras | 1 | 1 | ✅ 13/11. Acréscimos esperando: a planilha de fornecedores (roteiro 11) e a sugestão de compra (roteiro 08) |
 | M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038) e o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) |
 | M05 Vendas e caixa | 1 | 1 | ✅ 14/11 (Etapa 4a) |

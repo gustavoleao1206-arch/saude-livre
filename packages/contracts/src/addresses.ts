@@ -6,8 +6,9 @@ import { CepSchema, CepValueSchema, UfSchema } from './br.js';
  * o logradouro, o bairro, a cidade e a UF; ele completa o número e o complemento. Nada é gravado pela consulta: o
  * endereço continua sendo salvo pela rota de sempre (paciente ou unidade), que valida tudo de novo.
  *
- * Provedor: a BrasilAPI (gratuita, sem chave; escolha do proprietário em 04/12/2026, "BrasilAPI agora"). A API do
- * Serpro (Conecta gov.br) fica para quando houver credenciais. Só os 8 dígitos do CEP saem do servidor: nenhum nome,
+ * Provedor: a BrasilAPI (gratuita, sem chave; escolha do proprietário em 04/12/2026, "BrasilAPI agora"), consultada
+ * junto com o ViaCEP e a AwesomeAPI (contratos 0.43.0, 05/12/2026: a BrasilAPI respondia "não encontrado" para CEPs que
+ * existem). A API do Serpro (Conecta gov.br) fica para quando houver credenciais. Só os 8 dígitos do CEP saem do servidor: nenhum nome,
  * documento ou outro dado de quem mora no endereço.
  */
 
@@ -15,10 +16,11 @@ import { CepSchema, CepValueSchema, UfSchema } from './br.js';
 export const CEP_LOOKUPS_PER_HOUR = 120;
 
 /**
- * De onde veio o endereço: `brasilapi` (produção), `viacep` (a reserva gratuita, quando a BrasilAPI não traz o
- * endereço) ou `simulated` (fora de produção, sem chamada externa).
+ * De onde veio o endereço: `brasilapi`, `viacep` ou `awesomeapi` (produção: os três gratuitos, consultados juntos, e
+ * vale o primeiro que traz o endereço; `awesomeapi` desde a 0.43.0) ou `simulated` (fora de produção, sem chamada
+ * externa).
  */
-export const CEP_LOOKUP_SOURCES = ['brasilapi', 'viacep', 'simulated'] as const;
+export const CEP_LOOKUP_SOURCES = ['brasilapi', 'viacep', 'awesomeapi', 'simulated'] as const;
 export const CepLookupSourceSchema = z.enum(CEP_LOOKUP_SOURCES);
 export type CepLookupSource = z.infer<typeof CepLookupSourceSchema>;
 

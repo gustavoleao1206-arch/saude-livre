@@ -6,6 +6,7 @@
 //   roda em desenvolvimento, com dados fictícios;
 // - a planilha de fornecedores (CSV do Excel, Windows-1252, `;`): a conferência, a prévia com a linha recusada (só o
 //   número da linha e o motivo), a trava do outro cartão, o cadastro e o resultado, conferido pela API.
+// - o cartão das mães como responsáveis legais (ADR-0040): "Conferir" mostra as contagens da API, sem nomes.
 // Em cada situação nova: axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro.
 import { randomInt, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
@@ -15,6 +16,8 @@ import {
   CSRF_HEADER_VALUE,
   DATA_IMPORT_STATUS_LABELS,
   isValidCnpj,
+  type MotherLinkPreview,
+  MotherLinkPreviewSchema,
   problemCodeInfo,
   type SupplierPage,
 } from "@sl/contracts";
@@ -180,4 +183,58 @@ test("pacientes recusados fora da rede real e fornecedores da prévia ao cadastr
   expect(res.status()).toBe(200);
   const found = (await res.json()) as SupplierPage;
   expect(found.items.map((s) => s.corporateName)).toEqual([supplier.corporateName]);
+});
+
+// ADR-0040 (T-0068): o cartão das mães. A massa do `bootstrap --demo` só cria menores pela API, que exige o
+// responsável legal; então a prévia aqui confere que o cartão mostra os números da API (só contagens) e o estado do
+// botão. A regra, o "Ligar" e o 409 estão em `apps/api/test/patients/mother-links.e2e.test.ts` e nos testes de tela.
+test("mães como responsáveis legais: a prévia mostra as contagens da API, sem nomes", async () => {
+  test.setTimeout(120_000);
+  await admin.goto("/importar-planilhas");
+  await settled(admin);
+  const mothers = admin.getByRole("region", { name: "Mães como responsáveis legais" });
+  await expect(mothers.getByRole("heading", { name: "Mães como responsáveis legais" })).toBeVisible();
+  // Nada é procurado ao abrir a página: a procura passa por todos os cadastros.
+  await expect(mothers.locator("dl")).toHaveCount(0);
+
+  const labels: [string, Exclude<keyof MotherLinkPreview, "checkedAt">][] = [
+    ["Menores sem responsável legal", "minorsWithoutLegalGuardian"],
+    ["Mãe cadastrada encontrada", "linkable"],
+    ["Mãe ainda não cadastrada", "motherNotFound"],
+    ["Mais de um cadastro com o nome da mãe", "ambiguous"],
+    ["Cadastro da mãe sem data de nascimento", "motherMissingBirthDate"],
+    ["Cadastro com o nome da mãe que não pode ser responsável", "notEligible"],
+    ["Sem o nome da mãe", "withoutMotherName"],
+  ];
+  const fmt = new Intl.NumberFormat("pt-BR");
+  let preview: MotherLinkPreview | undefined;
+  // Outro projeto de ponta a ponta pode mexer nos cadastros ao mesmo tempo: confere de novo até a tela e a API
+  // baterem.
+  await expect(async () => {
+    await mothers.getByRole("button", { name: "Conferir", exact: true }).click();
+    await expect(mothers.getByText("Conferindo os cadastros…")).toHaveCount(0);
+    const res = await ctx.request.get("/api/v1/patients/mother-links/preview", {
+      headers: { [CSRF_HEADER]: CSRF_HEADER_VALUE, Origin: WEB_ORIGIN },
+    });
+    expect(res.status()).toBe(200);
+    preview = MotherLinkPreviewSchema.parse(await res.json());
+    for (const [label, key] of labels) {
+      await expect(mothers.locator(`dt:text-is("${label}:") + dd`)).toHaveText(fmt.format(preview[key]), {
+        timeout: 2_000,
+      });
+    }
+  }).toPass({ intervals: [500, 1000, 2000], timeout: 30_000 });
+  await expect(mothers.getByText(/^Conferido às \d{2}:\d{2}$/)).toBeVisible();
+  const linkable = preview!.linkable;
+  const link = mothers.getByRole("button", {
+    name: `Ligar ${fmt.format(linkable)} ${linkable === 1 ? "mãe" : "mães"}`,
+    exact: true,
+  });
+  if (linkable === 0) {
+    await expect(link).toBeDisabled();
+    await expect(mothers.getByText("Nenhuma mãe a ligar agora.")).toBeVisible();
+  } else {
+    await expect(link).toBeEnabled();
+  }
+  await visual(admin, "prévia das mães");
 });

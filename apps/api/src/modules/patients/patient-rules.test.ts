@@ -6,8 +6,12 @@ import {
   consentStatuses,
   type ConsentFacts,
   isLegalEffective,
+  isPlausibleMother,
   type LatestConsent,
   mergedChannels,
+  type MotherCandidate,
+  type MotherMatchChild,
+  motherMatch,
   nameColumns,
   pendingIssuesOf,
   type PersonState,
@@ -169,5 +173,64 @@ describe('regras do M02 (funções puras)', () => {
     expect(mergedChannels(c(['sms', 'email']), c(['sms']))).toBeNull();
     expect(mergedChannels(undefined, c(['sms']))).toBeNull();
     expect(mergedChannels(c(['sms']), undefined)).toBeNull();
+  });
+});
+
+describe('a mãe já cadastrada (ADR-0040)', () => {
+  const child: MotherMatchChild = { id: 'c', birthDate: '2015-03-10', guardianIds: [], dependentIds: [] };
+  const mother: MotherCandidate = { id: 'm', status: 'active', sex: 'female', birthDate: '1990-05-01' };
+
+  it('candidata plausível: ativa, outra pessoa, não masculina, adulta e de 12 a 60 anos mais velha', () => {
+    expect(isPlausibleMother(child, mother, TODAY)).toBe(true);
+    expect(isPlausibleMother(child, { ...mother, sex: 'not_informed' }, TODAY)).toBe(true);
+    expect(isPlausibleMother(child, { ...mother, sex: null }, TODAY)).toBe(true);
+    expect(isPlausibleMother(child, { ...mother, birthDate: null }, TODAY)).toBe(true);
+    expect(isPlausibleMother(child, { ...mother, id: 'c' }, TODAY)).toBe(false);
+    expect(isPlausibleMother(child, { ...mother, status: 'inactive' }, TODAY)).toBe(false);
+    expect(isPlausibleMother(child, { ...mother, sex: 'male' }, TODAY)).toBe(false);
+    expect(isPlausibleMother(child, { ...mother, birthDate: '2010-01-01' }, TODAY)).toBe(false);
+    // 12 anos completos no nascimento do menor: vale; um dia antes, não.
+    expect(isPlausibleMother(child, { ...mother, birthDate: '2003-03-10' }, TODAY)).toBe(true);
+    expect(isPlausibleMother(child, { ...mother, birthDate: '2003-03-11' }, TODAY)).toBe(false);
+    // Até 60 anos completos (61 no nascimento do menor já não serve).
+    expect(isPlausibleMother(child, { ...mother, birthDate: '1954-03-11' }, TODAY)).toBe(true);
+    expect(isPlausibleMother(child, { ...mother, birthDate: '1954-03-10' }, TODAY)).toBe(false);
+  });
+
+  it('um só cadastro plausível com data de nascimento: liga', () => {
+    expect(motherMatch(child, [mother], TODAY)).toEqual({ outcome: 'linkable', motherId: 'm' });
+    // O homônimo masculino ou inativo não atrapalha.
+    const others = [mother, { ...mother, id: 'x', sex: 'male' }, { ...mother, id: 'y', status: 'inactive' }];
+    expect(motherMatch(child, others, TODAY)).toEqual({ outcome: 'linkable', motherId: 'm' });
+  });
+
+  it('sem cadastro, homônimas, sem data e nenhum plausível', () => {
+    expect(motherMatch(child, [], TODAY)).toEqual({ outcome: 'mother_not_found', motherId: null });
+    expect(motherMatch(child, [{ ...mother, id: 'c' }], TODAY)).toEqual({
+      outcome: 'mother_not_found',
+      motherId: null,
+    });
+    expect(motherMatch(child, [mother, { ...mother, id: 'm2' }], TODAY)).toEqual({
+      outcome: 'ambiguous',
+      motherId: null,
+    });
+    // A homônima sem data também conta como plausível: duas são ambíguas.
+    expect(motherMatch(child, [mother, { ...mother, id: 'm2', birthDate: null }], TODAY).outcome).toBe('ambiguous');
+    expect(motherMatch(child, [{ ...mother, birthDate: null }], TODAY)).toEqual({
+      outcome: 'mother_missing_birth_date',
+      motherId: 'm',
+    });
+    expect(motherMatch(child, [{ ...mother, sex: 'male' }], TODAY)).toEqual({
+      outcome: 'not_eligible',
+      motherId: null,
+    });
+  });
+
+  it('a única plausível que não pode ser ligada: já responsável, dependente do menor ou 4 responsáveis', () => {
+    const blocked = (c: Partial<MotherMatchChild>) => motherMatch({ ...child, ...c }, [mother], TODAY).outcome;
+    expect(blocked({ guardianIds: ['m'] })).toBe('not_eligible');
+    expect(blocked({ dependentIds: ['m'] })).toBe('not_eligible');
+    expect(blocked({ guardianIds: ['a', 'b', 'd', 'e'] })).toBe('not_eligible');
+    expect(blocked({ guardianIds: ['a', 'b', 'd'] })).toBe('linkable');
   });
 });

@@ -15,9 +15,11 @@ import { ProblemError } from "@/lib/api/problem";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { GuardianFields, TextField, RelationshipFields } from "./fields";
+import { MotherSuggestion, type MotherGuardianInitial } from "./mother-suggestion";
 import { PatientSearch } from "./search";
 import { PatientConsents } from "./consents";
 import {
+  PersonList,
   dateLabel,
   ageLabel,
   unitToday,
@@ -172,7 +174,15 @@ export function InactivateForm({ patient, onDone }: { patient: C.Patient; onDone
     </FormProvider>
   );
 }
-function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () => void }) {
+function LinkGuardianForm({
+  patient,
+  onDone,
+  initial,
+}: {
+  patient: C.Patient;
+  onDone: () => void;
+  initial?: MotherGuardianInitial;
+}) {
   const api = usePatients();
   const form = useForm<C.GuardianLinkRequest, unknown, C.GuardianLinkRequestParsed>({
     resolver: zodResolver(C.GuardianLinkRequestSchema),
@@ -181,6 +191,7 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
       isLegal: patient.isMinor,
       isFinancial: true,
       newGuardian: { fullName: "", isPatient: false, phones: [{ number: "", whatsapp: true }] },
+      ...initial?.values,
     },
   });
   const [error, setError] = useState<unknown>();
@@ -191,6 +202,21 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
   }>();
   const [busy, setBusy] = useState(false);
   const [selectedName, setSelectedName] = useState<string>();
+  const [query, setQuery] = useState(initial?.search ?? "");
+  const [searchResult, setSearchResult] = useState<C.PatientSearchResult>();
+  const [searching, setSearching] = useState(false);
+  async function searchMother() {
+    setSearching(true);
+    setError(undefined);
+    setSearchResult(undefined);
+    try {
+      setSearchResult(await api.search({ query }));
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setSearching(false);
+    }
+  }
   async function save(values: C.GuardianLinkRequest) {
     setBusy(true);
     setError(undefined);
@@ -240,12 +266,58 @@ function LinkGuardianForm({ patient, onDone }: { patient: C.Patient; onDone: () 
           }
         })}
       >
-        <GuardianFields
-          selectedName={selectedName}
-          prefix=""
-          dependentIsMinor={patient.isMinor}
-          excludeId={patient.id}
-        />
+        {initial?.search !== undefined ? (
+          <>
+            <p className="font-medium">Escolher pessoa cadastrada</p>
+            <label className="block space-y-2 text-sm">
+              <span>Nome da mãe</span>
+              <input
+                className="h-11 w-full min-w-0 rounded-lg border bg-background px-3"
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    if (!searching) void searchMother();
+                  }
+                }}
+              />
+            </label>
+            <Button type="button" variant="outline" loading={searching} onClick={() => void searchMother()}>
+              Buscar mãe
+            </Button>
+            {searching && <p role="status">Buscando cadastros…</p>}
+            {searchResult && (
+              <>
+                <p role="status">
+                  {searchResult.items.length ? "Confira os dados e escolha a mãe." : "Nenhum cadastro encontrado."}
+                </p>
+                {searchResult.truncated && <p>Há mais resultados. Refine o nome para encontrar a pessoa.</p>}
+                <PersonList
+                  items={searchResult.items.filter((person) => person.id !== patient.id)}
+                  onSelect={(person) => {
+                    setSelectedName(person.displayName);
+                    form.setValue("guardianId", person.id, { shouldValidate: true });
+                  }}
+                />
+              </>
+            )}
+            <p role="status">Responsável selecionado: {selectedName ?? "Nenhum selecionado"}</p>
+            {form.formState.errors.guardianId && (
+              <p role="alert" className="text-danger">
+                {form.formState.errors.guardianId.message}
+              </p>
+            )}
+            <RelationshipFields dependentIsMinor={patient.isMinor} />
+          </>
+        ) : (
+          <GuardianFields
+            selectedName={selectedName}
+            prefix=""
+            dependentIsMinor={patient.isMinor}
+            excludeId={patient.id}
+          />
+        )}
         <PatientError error={error} />
         <Button type="submit" loading={busy || form.formState.isSubmitting}>
           Vincular responsável
@@ -332,6 +404,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
   const [revealing, setRevealing] = useState(false);
   const [error, setError] = useState<unknown>();
   const [action, setAction] = useState<"inactivate" | "reactivate" | "link" | undefined>();
+  const [guardianInitial, setGuardianInitial] = useState<MotherGuardianInitial>();
   const [linkAction, setLinkAction] = useState<{ link: C.GuardianLink; end: boolean }>();
   function done() {
     setAction(undefined);
@@ -522,9 +595,26 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
           </Section>
           <Section title="Responsáveis">
             {write && p.status === "active" && (
-              <Button variant="outline" onClick={() => setAction("link")} disabled={p.guardians.length >= 4}>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setGuardianInitial(undefined);
+                  setAction("link");
+                }}
+                disabled={p.guardians.length >= 4}
+              >
                 Vincular responsável
               </Button>
+            )}
+            {write && p.motherSuggestion && (
+              <MotherSuggestion
+                patient={p}
+                onDone={done}
+                onLinkForm={(initial) => {
+                  setGuardianInitial(initial);
+                  setAction("link");
+                }}
+              />
             )}
             {!p.guardians.length && <p className="text-sm text-muted-foreground">Nenhum responsável vinculado.</p>}
             <ul className="space-y-3">
@@ -650,7 +740,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
           onClose={() => setAction(undefined)}
         >
           {action === "link" ? (
-            <LinkGuardianForm patient={p} onDone={done} />
+            <LinkGuardianForm patient={p} onDone={done} initial={guardianInitial} />
           ) : action === "inactivate" ? (
             <InactivateForm patient={p} onDone={done} />
           ) : (

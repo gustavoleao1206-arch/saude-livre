@@ -107,6 +107,70 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
   function linkView(l: Link): C.GuardianLink {
     return C.GuardianLinkSchema.parse({ ...l, guardian: ref(person(l.guardianId)), legalEffective: effective(l) });
   }
+  /** (ADR-0040) A procura da mãe pelo nome, pela regra única dos contratos (a mesma da API). */
+  function motherVerdict(
+    p: Person,
+  ): { outcome: C.MotherMatchOutcome; motherId: string | null } | "has_legal" | "no_name" | null {
+    if (p.status !== "active" || !p.birthDate || !minor(p)) return null;
+    if (hasLegal(p)) return "has_legal";
+    if (p.motherUndeclared || !p.motherName) return "no_name";
+    const key = C.normalizePersonName(p.motherName);
+    const candidates = db.people
+      .filter((o) => C.normalizePersonName(o.fullName) === key)
+      .map((o) => ({ id: o.id, status: o.status, sex: o.sex, birthDate: o.birthDate }));
+    return C.motherMatch(
+      {
+        id: p.id,
+        birthDate: p.birthDate,
+        guardianIds: activeLinks(p.id).map((l) => l.guardianId),
+        dependentIds: db.links.filter((l) => l.guardianId === p.id && !l.endedAt).map((l) => l.patientId),
+      },
+      candidates,
+      today(),
+    );
+  }
+  function motherSuggestion(p: Person): C.MotherSuggestion | null {
+    const verdict = motherVerdict(p);
+    if (verdict === null || typeof verdict === "string") return null;
+    return { outcome: verdict.outcome, mother: verdict.motherId ? ref(person(verdict.motherId)) : null };
+  }
+  function motherPreview(): { preview: C.MotherLinkPreview; plan: { childId: string; motherId: string }[] } {
+    const preview: C.MotherLinkPreview = {
+      minorsWithoutLegalGuardian: 0,
+      withoutMotherName: 0,
+      linkable: 0,
+      motherNotFound: 0,
+      ambiguous: 0,
+      motherMissingBirthDate: 0,
+      notEligible: 0,
+      checkedAt: new Date().toISOString(),
+    };
+    const field: Record<C.MotherMatchOutcome, keyof C.MotherLinkPreview> = {
+      linkable: "linkable",
+      mother_not_found: "motherNotFound",
+      ambiguous: "ambiguous",
+      mother_missing_birth_date: "motherMissingBirthDate",
+      not_eligible: "notEligible",
+    };
+    const plan: { childId: string; motherId: string }[] = [];
+    for (const p of [...db.people].sort((a, b) => a.id.localeCompare(b.id))) {
+      const verdict = motherVerdict(p);
+      if (verdict === null || verdict === "has_legal") continue;
+      preview.minorsWithoutLegalGuardian += 1;
+      if (verdict === "no_name") {
+        preview.withoutMotherName += 1;
+        continue;
+      }
+      (preview[field[verdict.outcome]] as number) += 1;
+      if (verdict.outcome === "linkable") plan.push({ childId: p.id, motherId: verdict.motherId! });
+    }
+    return { preview, plan };
+  }
+  /** (ADR-0040) `admin.data.import` de rede e `patients.write` na unidade ativa, como a API. */
+  async function authorizeMotherLinks() {
+    await authorize("patients.write");
+    if (!session.networkPermissions.includes("admin.data.import")) fail("access.forbidden");
+  }
   function view(p: Person): C.Patient {
     return C.PatientSchema.parse({
       ...p,
@@ -125,6 +189,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         .filter((l) => l.guardianId === p.id && !l.endedAt)
         .map((l) => ({ ...l, dependent: ref(person(l.patientId)), legalEffective: effective(l) })),
       pendingIssues: pending(p),
+      motherSuggestion: motherSuggestion(p),
     });
   }
   function usage() {
@@ -844,6 +909,33 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       term.publishedAt = new Date().toISOString();
       term.publishedBy = actor;
       return structuredClone(term);
+    },
+
+    // --- (ADR-0040) As mães já cadastradas como responsáveis ---
+    async motherLinksPreview() {
+      await authorizeMotherLinks();
+      return motherPreview().preview;
+    },
+    async applyMotherLinks(input, key) {
+      await authorizeMotherLinks();
+      const v = parse(C.MotherLinkApplyRequestSchema, input);
+      if (key !== undefined && !/^[!-~]{8,255}$/.test(key))
+        fieldFail("validation_failed", "Idempotency-Key", "Chave inválida");
+      return transaction(() => {
+        const { plan } = motherPreview();
+        if (plan.length !== v.expectedLinkable) fail("patient.mother_links_changed");
+        for (const { childId, motherId } of plan.slice(0, C.MOTHER_LINKS_PER_REQUEST)) {
+          addLink(person(childId), {
+            guardianId: motherId,
+            relationship: "mother",
+            isLegal: true,
+            isFinancial: true,
+          } as C.GuardianInput);
+          touch(person(childId));
+        }
+        const linked = Math.min(plan.length, C.MOTHER_LINKS_PER_REQUEST);
+        return C.MotherLinkResultSchema.parse({ linked, skipped: 0, preview: motherPreview().preview });
+      });
     },
   };
 }

@@ -1,0 +1,25 @@
+{
+  "$comment": "T-0068 (as mães já cadastradas como responsáveis legais dos menores: o cartão do administrador em Importar planilhas, a sugestão no cadastro do menor e o atalho na aplicação; contratos 0.43.0, ADR-0040). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/admin/imports/mother-links-card.tsx",
+    "apps/web/src/features/admin/imports/imports-page.tsx",
+    "apps/web/src/features/patients/mother-suggestion.tsx",
+    "apps/web/src/features/patients/detail.tsx",
+    "apps/web/src/features/applications/flow.tsx",
+    "apps/web/tests/admin/imports/mother-links.test.tsx",
+    "apps/web/tests/admin/imports/screens.test.tsx",
+    "apps/web/tests/patients/mother-suggestion.test.tsx",
+    "apps/web/tests/patients/screens.test.tsx",
+    "apps/web/tests/applications/screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}
