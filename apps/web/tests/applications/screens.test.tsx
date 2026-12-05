@@ -477,6 +477,10 @@ describe("Fila e aplicação M08", () => {
     await start(user, true);
     expect(within(screen.getByLabelText(/Responsável presente/)).getAllByRole("option")).toHaveLength(1);
     expect(screen.getByText(/Nenhum responsável com vínculo ativo/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Abrir o cadastro para vincular o responsável" })).toHaveAttribute(
+      "href",
+      `/pacientes/${db.patients[1]!.personId}`,
+    );
     await next(user);
     expect(await screen.findByText("Selecione o responsável presente.")).toBeVisible();
     expect(calls.patientGet).not.toHaveBeenCalled();
