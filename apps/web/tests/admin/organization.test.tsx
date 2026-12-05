@@ -1,7 +1,7 @@
 import { selectRecordAction } from "../components/record-action-test-utils";
 import { createRequire } from "node:module";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
@@ -11,6 +11,7 @@ import { createAdminData } from "@/mocks/admin/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { OrganizationPage } from "@/features/admin/organization";
 import { describeChanges } from "@/features/admin/audit-changes";
+import { addressesMockControls } from "@/mocks/addresses/data";
 import { installBrowserMocks } from "../browser-mocks";
 
 const override = vi.hoisted(() => ({ validation: false }));
@@ -40,8 +41,27 @@ vi.mock("@/features/admin/data", async () => {
   };
 });
 
+const cepRequests = vi.hoisted(() => vi.fn());
+vi.mock("@/features/addresses/data", async () => {
+  const { createAddressesMock } = await import("@/mocks/addresses/data");
+  return {
+    createAddressesData: (session: C.SessionContext) => {
+      const api = createAddressesMock(session);
+      return {
+        lookupCep: (cep: string) => {
+          cepRequests(cep);
+          return api.lookupCep(cep);
+        },
+      };
+    },
+  };
+});
+afterEach(() => {
+  addressesMockControls.delayMs = 0;
+});
 beforeAll(installBrowserMocks);
 beforeEach(() => {
+  cepRequests.mockClear();
   resetAdminStore();
   override.validation = false;
 });
@@ -222,7 +242,7 @@ it.each(["criação", "edição"])("aponta os erros de campo da API na %s", asyn
   else await editUnit(user);
   await user.click(screen.getByRole("button", { name: "Salvar" }));
   await waitFor(() => expect(input("CEP (opcional)")).toHaveAttribute("aria-invalid", "true"));
-  expect(input("CEP (opcional)")).toHaveAccessibleDescription("Confira o CEP da unidade.");
+  expect(input("CEP (opcional)")).toHaveAccessibleDescription(/Confira o CEP da unidade\./);
   expect(input("Logradouro (opcional)")).toHaveAttribute("aria-invalid", "true");
   expect(input("Logradouro (opcional)")).toHaveAccessibleDescription("Confira o logradouro da unidade.");
 });
@@ -251,6 +271,7 @@ it.each(["criação", "edição"])(
     await user.clear(input("Cidade"));
     await user.selectOptions(input("UF"), "");
     await user.click(screen.getByRole("button", { name: "Usar o endereço do CNPJ" }));
+    expect(cepRequests).not.toHaveBeenCalled();
     expect(input("CEP (opcional)")).toHaveValue("57000-000");
     expect(input("Logradouro (opcional)")).toHaveValue("RUA SIMULADA");
     expect(input("Número (opcional)")).toHaveValue("1");
@@ -330,4 +351,78 @@ describe("acessibilidade estrutural (axe)", () => {
       ).toEqual([]);
     },
   );
+});
+
+it("nova unidade preenche o endereço, troca a UF padrão e salva", async () => {
+  const session = getMockSession();
+  session.units[0]!.uf = "PE";
+  mount(session);
+  const user = userEvent.setup();
+  await newUnit(user);
+  await user.clear(input("Cidade"));
+  expect(input("UF")).toHaveValue("PE");
+  await user.type(input("CEP (opcional)"), "57035-123");
+  const status = await screen.findByText("Endereço do CEP preenchido. Confira e informe o número.");
+  expect(status).toHaveAttribute("role", "status");
+  expect(status).toHaveAttribute("aria-live", "polite");
+  expect(input("CEP (opcional)")).toHaveAccessibleDescription(status.textContent!);
+  expect(input("Logradouro (opcional)")).toHaveValue("Rua Simulada 123");
+  expect(input("Bairro (opcional)")).toHaveValue("Bairro Simulado");
+  expect(input("Cidade")).toHaveValue("Maceió");
+  expect(input("UF")).toHaveValue("AL");
+  expect(input("Número (opcional)")).toHaveFocus();
+  await user.click(screen.getByRole("button", { name: "Salvar" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(db.units.find((u) => u.code === "NOVA-42")).toMatchObject({
+    city: "Maceió",
+    uf: "AL",
+    address: { postalCode: "57035123", street: "Rua Simulada 123", district: "Bairro Simulado" },
+  });
+});
+
+it("edição não consulta CEP salvo e preenche os dados após mudar o CEP", async () => {
+  mount();
+  const user = userEvent.setup();
+  await editUnit(user);
+  expect(input("Logradouro (opcional)")).toHaveValue("Rua de Exemplo");
+  expect(cepRequests).not.toHaveBeenCalled();
+  await user.clear(input("CEP (opcional)"));
+  await user.type(input("CEP (opcional)"), "57035-456");
+  await screen.findByText("Endereço do CEP preenchido. Confira e informe o número.");
+  expect(input("Logradouro (opcional)")).toHaveValue("Rua Simulada 456");
+});
+
+it("copiar o CNPJ durante uma consulta para o mesmo CEP invalida a resposta atrasada", async () => {
+  await api().refreshLegalEntityFromReceita(db.entities[0]!.id);
+  db.entities[0]!.receita!.address.postalCode = "57035123";
+  const user = userEvent.setup();
+  mount();
+  await newUnit(user);
+  addressesMockControls.delayMs = 250;
+  await user.type(input("CEP (opcional)"), "57035-123");
+  expect(screen.getByText("Buscando o endereço…")).toBeVisible();
+  await user.click(screen.getByRole("button", { name: "Usar o endereço do CNPJ" }));
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 280));
+  });
+  expect(input("Logradouro (opcional)")).toHaveValue("RUA SIMULADA");
+  expect(input("Bairro (opcional)")).toHaveValue("CENTRO SIMULADO");
+  expect(screen.queryByText("Endereço do CEP preenchido. Confira e informe o número.")).not.toBeInTheDocument();
+  expect(cepRequests).toHaveBeenCalledTimes(1);
+});
+
+it("copiar o CNPJ encerra a tentativa anterior indisponível, inclusive no blur do CEP copiado", async () => {
+  await api().refreshLegalEntityFromReceita(db.entities[0]!.id);
+  db.entities[0]!.receita!.address.postalCode = "99000123";
+  const user = userEvent.setup();
+  mount();
+  await newUnit(user);
+  await user.type(input("CEP (opcional)"), "99000-123");
+  await screen.findByText(C.problemCodeInfo("address.cep_lookup_unavailable").message);
+  await user.click(screen.getByRole("button", { name: "Usar o endereço do CNPJ" }));
+  const countAfterCopy = cepRequests.mock.calls.length;
+  await user.click(input("CEP (opcional)"));
+  await user.tab();
+  expect(cepRequests).toHaveBeenCalledTimes(countAfterCopy);
+  expect(input("Logradouro (opcional)")).toHaveValue("RUA SIMULADA");
 });

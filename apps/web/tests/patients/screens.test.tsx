@@ -1,5 +1,5 @@
 import { selectRecordAction } from "../components/record-action-test-utils";
-import { beforeAll, beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
@@ -19,6 +19,7 @@ import { PatientForm, PatientFormPage } from "@/features/patients/form";
 import { PatientsPage } from "@/features/patients/search";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { PatientDetailPage } from "@/features/patients/detail";
+import { addressesMockControls } from "@/mocks/addresses/data";
 import { installBrowserMocks } from "../browser-mocks";
 const routing = vi.hoisted(() => ({
   push: vi.fn(),
@@ -66,8 +67,27 @@ vi.mock("@/features/patients/data", async () => {
     },
   };
 });
+const cepRequests = vi.hoisted(() => vi.fn());
+vi.mock("@/features/addresses/data", async () => {
+  const { createAddressesMock } = await import("@/mocks/addresses/data");
+  return {
+    createAddressesData: (session: C.SessionContext) => {
+      const api = createAddressesMock(session);
+      return {
+        lookupCep: (cep: string) => {
+          cepRequests(cep);
+          return api.lookupCep(cep);
+        },
+      };
+    },
+  };
+});
+afterEach(() => {
+  addressesMockControls.delayMs = 0;
+});
 beforeAll(installBrowserMocks);
 beforeEach(() => {
+  cepRequests.mockClear();
   resetPatientsStore();
   patientMockControls.latencyMs = 0;
   routing.push.mockClear();
@@ -593,3 +613,66 @@ it.each(["deceased", "duplicate", "titular_request", "other"] as const)(
     }
   },
 );
+
+it("o CEP preenche o endereço do cadastro novo e salva pela rota habitual", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await fillAdult(user);
+  await user.type(screen.getByLabelText("CEP", { exact: true }), "57035-123");
+  await screen.findByText("Endereço do CEP preenchido. Confira e informe o número.");
+  expect(screen.getByLabelText("Número", { exact: true })).toHaveFocus();
+  await user.type(screen.getByLabelText("Número", { exact: true }), "42");
+  await user.type(screen.getByLabelText("Complemento", { exact: true }), "Sala 2");
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(getPatientStore().people.find((p) => p.fullName === "Pessoa Sintética Nova")?.address).toEqual({
+    postalCode: "57035123",
+    street: "Rua Simulada 123",
+    district: "Bairro Simulado",
+    city: "Maceió",
+    uf: "AL",
+    number: "42",
+    complement: "Sala 2",
+  });
+  expect(cepRequests).toHaveBeenCalledExactlyOnceWith("57035123");
+});
+
+it("abrir edição com CEP mantém logradouro salvo e não consulta", async () => {
+  const patient = await api().get(patientId(1));
+  mount(
+    <PatientForm
+      patient={{
+        ...patient,
+        address: {
+          postalCode: "57035123",
+          street: "Rua do cadastro salvo",
+          district: "Centro",
+          city: "Recife",
+          uf: "PE",
+          number: "42",
+          complement: null,
+        },
+      }}
+    />,
+  );
+  expect(screen.getByLabelText("Logradouro", { exact: true })).toHaveValue("Rua do cadastro salvo");
+  expect(screen.queryByText("Buscando o endereço…")).not.toBeInTheDocument();
+  const user = userEvent.setup();
+  await user.click(screen.getByLabelText("CEP", { exact: true }));
+  await user.tab();
+  expect(cepRequests).not.toHaveBeenCalled();
+});
+
+it("permite salvar endereço manual após falha da consulta", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await fillAdult(user);
+  await user.type(screen.getByLabelText("CEP", { exact: true }), "99000-123");
+  await screen.findByText(C.problemCodeInfo("address.cep_lookup_unavailable").message);
+  await user.type(screen.getByLabelText("Logradouro", { exact: true }), "Rua manual");
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(getPatientStore().people.find((p) => p.fullName === "Pessoa Sintética Nova")?.address?.street).toBe(
+    "Rua manual",
+  );
+});

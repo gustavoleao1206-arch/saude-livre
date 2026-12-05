@@ -3855,6 +3855,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/addresses/cep-lookup': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * O endereço do CEP (logradouro, bairro, cidade e UF) para preencher o cadastro; nada é gravado
+     * @description A BrasilAPI, com o ViaCEP de reserva (gratuitos, sem chave). O CEP geral de uma cidade traz só a cidade e a UF. O mesmo CEP fica guardado na API por 7 dias; até 120 consultas ao provedor por pessoa, por hora.
+     */
+    post: operations['lookupCep'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/vaccines': {
     parameters: {
       query?: never;
@@ -5997,6 +6017,9 @@ export interface components {
         | 'legal_entity.receita_unavailable'
         | 'legal_entity.receita_not_found'
         | 'supplier.cnpj_lookup_limit_reached'
+        | 'address.cep_not_found'
+        | 'address.cep_lookup_unavailable'
+        | 'address.cep_lookup_limit_reached'
         | 'report.export_limit_reached'
         | 'application.entitlement_unavailable'
         | 'application.lot_unavailable'
@@ -12075,6 +12098,51 @@ export interface components {
         dosesPerPack: number;
         suggestedPacks: number;
       }[];
+    };
+    CepLookupRequest: {
+      /**
+       * @description CEP (8 dígitos), com ou sem hífen
+       * @example 57000-000
+       */
+      cep: string;
+    };
+    CepAddress: {
+      postalCode: string;
+      street: string | null;
+      district: string | null;
+      city: string | null;
+      /** @enum {string|null} */
+      uf:
+        | 'AC'
+        | 'AL'
+        | 'AP'
+        | 'AM'
+        | 'BA'
+        | 'CE'
+        | 'DF'
+        | 'ES'
+        | 'GO'
+        | 'MA'
+        | 'MT'
+        | 'MS'
+        | 'MG'
+        | 'PA'
+        | 'PB'
+        | 'PR'
+        | 'PE'
+        | 'PI'
+        | 'RJ'
+        | 'RN'
+        | 'RS'
+        | 'RO'
+        | 'RR'
+        | 'SC'
+        | 'SP'
+        | 'SE'
+        | 'TO'
+        | null;
+      /** @enum {string} */
+      source: 'brasilapi' | 'viacep' | 'simulated';
     };
     VaccinePage: {
       items: components['schemas']['Vaccine'][];
@@ -34017,6 +34085,93 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  lookupCep: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CepLookupRequest'];
+      };
+    };
+    responses: {
+      /** @description O endereço do CEP */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CepAddress'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `address.cep_not_found` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `address.cep_lookup_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `address.cep_lookup_unavailable` */
+      503: {
         headers: {
           [name: string]: unknown;
         };

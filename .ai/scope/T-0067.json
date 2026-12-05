@@ -1,0 +1,23 @@
+{
+  "$comment": "T-0067 (consulta do CEP nos cadastros de endereço do paciente e da unidade: o CEP primeiro, e com os 8 dígitos a tela preenche logradouro, bairro, cidade e UF; contratos 0.42.0, ADR-0039). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/addresses/cep-lookup.tsx",
+    "apps/web/src/features/patients/form.tsx",
+    "apps/web/src/features/patients/fields.tsx",
+    "apps/web/src/features/admin/organization.tsx",
+    "apps/web/src/features/admin/components/organization-address.ts",
+    "apps/web/tests/addresses/cep-lookup.test.tsx",
+    "apps/web/tests/patients/screens.test.tsx",
+    "apps/web/tests/admin/organization.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

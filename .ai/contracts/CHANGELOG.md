@@ -1,5 +1,22 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.42.0 — 2026-12-04 (ADR-0039: consulta do CEP no cadastro de endereço)
+
+Pedido do proprietário: "inicie com o cep onde ao digitar aparece o endereco do cep". Provedor: "BrasilAPI agora".
+Onde: "os dois" (paciente e unidade).
+
+### Acrescentado
+- **`POST /addresses/cep-lookup`** (`lookupCep`; `patients.write` ou `admin.units.manage`): `CepLookupRequest`
+  (`{ cep }`, com ou sem hífen) → `CepAddress` (`postalCode`, `street`, `district`, `city`, `uf`, `source`). O que o
+  provedor não tem vem nulo; o CEP geral de uma cidade traz só a cidade e a UF. Nada é gravado.
+- **`CEP_LOOKUP_SOURCES`** (`brasilapi`, `viacep`, `simulated`) e `CepLookupSourceSchema`.
+- **`CEP_LOOKUPS_PER_HOUR`** = 120: consultas novas ao provedor por pessoa, por hora (o CEP do cache não conta).
+- **Três problemas:**
+  - `address.cep_not_found` (422): "CEP não encontrado. Confira o número ou preencha o endereço à mão.";
+  - `address.cep_lookup_unavailable` (503): "A consulta do CEP não respondeu agora. Preencha o endereço à mão.";
+  - `address.cep_lookup_limit_reached` (429, com `retryAfterSeconds`): "Você atingiu o limite de consultas de CEP
+    desta hora. Preencha o endereço à mão."
+
 ## 0.41.0 — 2026-12-04 (ADR-0037, etapa 2: a DANFE pela foto ou pelo PDF no recebimento de estoque)
 
 Decisão 7 da ADR-0037, aprovada pelo proprietário em 03/12/2026: receber o estoque pela foto ou pelo PDF da DANFE

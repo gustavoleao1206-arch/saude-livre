@@ -5454,6 +5454,16 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'POST /addresses/cep-lookup': {
+    // ADR-0039: quem cadastra endereço — o do paciente (`patients.write`) ou o da unidade (`admin.units.manage`).
+    acesso: permissao(['patients.write', 'admin.units.manage']),
+    inocua: () => ({ caminho: '/addresses/cep-lookup', corpo: {}, status: [400] }),
+    tenant: na(
+      'o corpo só leva o CEP e a resposta é o endereço público do CEP (do provedor ou do cache em memória, igual para ' +
+        'qualquer rede); nada é lido nem gravado no banco (provado em test/addresses/cep-lookup.e2e.test.ts)',
+    ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /patients': {
     acesso: PACIENTES_ESCREVER,
     inocua: () => ({ caminho: '/patients', corpo: {}, status: [400] }),
