@@ -28,6 +28,9 @@ vi.mock("@/features/admin/imports-data", async (original) => ({
   },
   saveIssuesCsv: calls.save,
 }));
+vi.mock("@/features/patients/data", async () => ({
+  createPatientsData: (await import("@/mocks/patients/data")).createPatientsMock,
+}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.resetAllMocks();
@@ -82,6 +85,7 @@ it("mostra esqueleto, vazio e unidade ativa", async () => {
   expect(
     card().getByText(`Os cadastros ficam na unidade ${session.units.find((u) => u.id === session.activeUnitId)!.name}`),
   ).toBeVisible();
+  expect(screen.getByRole("region", { name: "Mães como responsáveis legais" })).toBeVisible();
   capture("empty");
 });
 

@@ -3,7 +3,8 @@ import { z } from 'zod';
 
 /**
  * Consulta do CEP (ADR-0039). Provedores: `simulated` (fora de produção, sem chamada externa), `brasilapi` (a
- * BrasilAPI, gratuita e sem chave, com o ViaCEP como reserva) e `disabled`. Só os 8 dígitos do CEP saem da API.
+ * BrasilAPI, o ViaCEP e a AwesomeAPI, gratuitos e sem chave, consultados juntos) e `disabled`. Só os 8 dígitos do CEP
+ * saem da API.
  */
 export const CEP_LOOKUP_PROVIDER = Symbol('CEP_LOOKUP_PROVIDER');
 
@@ -77,6 +78,7 @@ export class SimulatedCepLookupProvider implements CepLookupProvider {
 
 const BRASILAPI_URL = 'https://brasilapi.com.br/api/cep/v1';
 const VIACEP_URL = 'https://viacep.com.br/ws';
+const AWESOMEAPI_URL = 'https://cep.awesomeapi.com.br/json';
 const TIMEOUT_MS = 5_000;
 /** Nome genérico de cliente: não identifica a clínica, a rede nem quem consulta. */
 export const CEP_USER_AGENT = 'cep-lookup/1.0';
@@ -115,6 +117,7 @@ const ViaCepSchema = z.object({
   logradouro: text,
   erro: z.union([z.boolean(), z.string()]).optional(),
 });
+const AwesomeApiCepSchema = z.object({ cep: cepDigits, state: uf, city: text, district: text, address: text });
 
 /** O endereço tem de ser do CEP pedido; a resposta de outro CEP é tratada como resposta inesperada. */
 function addressOf(
@@ -163,12 +166,64 @@ export function addressFromViaCep(cep: string, payload: unknown): CepAddressData
   });
 }
 
+/**
+ * A resposta da AwesomeAPI (`cep.awesomeapi.com.br`, gratuita e sem chave). O CEP que não existe é o 404 com
+ * `code: "not_found"`, tratado em `BrasilApiCepLookupProvider`.
+ */
+export function addressFromAwesomeApi(cep: string, payload: unknown): CepAddressData {
+  const parsed = AwesomeApiCepSchema.safeParse(payload);
+  if (!parsed.success) throw new CepLookupUnavailableError('resposta fora do formato esperado');
+  const r = parsed.data;
+  return addressOf(cep, 'awesomeapi', {
+    cep: r.cep,
+    uf: r.state,
+    city: r.city,
+    district: r.district,
+    street: r.address,
+  });
+}
+
+/** `not_found` só quando o provedor diz com clareza que o CEP não existe; o resto que não traz endereço é `failed`. */
 type Outcome = { readonly kind: 'found'; readonly address: CepAddressData } | { readonly kind: 'not_found' | 'failed' };
 
+interface CepSource {
+  readonly url: (cep: string) => string;
+  readonly read: (cep: string, body: unknown) => CepAddressData;
+  /** O 404 deste provedor quer dizer "o CEP não existe"? */
+  readonly notFoundOn404: (body: unknown) => boolean;
+}
+
 /**
- * `GET {BRASILAPI_URL}/{cep}`, sem chave. A BrasilAPI responde 404 também quando os serviços que ela consulta falham
- * (conferido em 04/12/2026: "Todos os serviços de CEP retornaram erro" para um CEP que existe), então, sem endereço,
- * o ViaCEP é consultado. Só o "não existe" explícito do ViaCEP vira CEP não encontrado; o resto é indisponível.
+ * Os três provedores gratuitos, sem chave, na ordem de preferência:
+ * - **BrasilAPI:** responde 404 também quando os serviços que ela consulta falham (conferido em 04/12 e em 05/12/2026:
+ *   "Todos os serviços de CEP retornaram erro" para CEPs que existem). O 404 dela nunca é "não existe".
+ * - **ViaCEP:** `{"erro": true}` é o CEP que não existe. Parece recusar chamadas de servidores na nuvem (a própria
+ *   BrasilAPI, em 05/12: "Erro ao se conectar com o serviço ViaCEP").
+ * - **AwesomeAPI** (05/12/2026): o 404 com `code: "not_found"` é o CEP que não existe.
+ */
+const CEP_SOURCES: readonly CepSource[] = [
+  {
+    url: (cep) => `${BRASILAPI_URL}/${cep}`,
+    read: addressFromBrasilApi,
+    notFoundOn404: () => false,
+  },
+  {
+    url: (cep) => `${VIACEP_URL}/${cep}/json/`,
+    read: addressFromViaCep,
+    notFoundOn404: () => false,
+  },
+  {
+    url: (cep) => `${AWESOMEAPI_URL}/${cep}`,
+    read: addressFromAwesomeApi,
+    notFoundOn404: (body) =>
+      typeof body === 'object' && body !== null && (body as { code?: unknown }).code === 'not_found',
+  },
+];
+
+/**
+ * Os três provedores ao mesmo tempo (`CEP_SOURCES`): vale o primeiro endereço que chegar, então um provedor fora do ar
+ * ou lento não atrasa a resposta. Sem endereço de nenhum, o CEP só é "não encontrado" se algum provedor disse com
+ * clareza que ele não existe; senão, a consulta está indisponível. Cada um recebe só os 8 dígitos do CEP.
  */
 export class BrasilApiCepLookupProvider implements CepLookupProvider {
   readonly enabled = true;
@@ -176,27 +231,35 @@ export class BrasilApiCepLookupProvider implements CepLookupProvider {
   constructor(private readonly fetchFn: typeof fetch = (input, init) => globalThis.fetch(input, init)) {}
 
   async lookup(cep: string): Promise<CepAddressData> {
-    const brasil = await this.ask(`${BRASILAPI_URL}/${cep}`, (body) => addressFromBrasilApi(cep, body));
-    if (brasil.kind === 'found') return brasil.address;
-    const via = await this.ask(`${VIACEP_URL}/${cep}/json/`, (body) => addressFromViaCep(cep, body));
-    if (via.kind === 'found') return via.address;
-    if (via.kind === 'not_found') throw new CepNotFoundError();
-    throw new CepLookupUnavailableError('BrasilAPI e ViaCEP sem endereço');
+    const asks = CEP_SOURCES.map((source) => this.ask(cep, source));
+    const first = await new Promise<CepAddressData | null>((resolve) => {
+      let pending = asks.length;
+      for (const ask of asks) {
+        void ask.then((outcome) => {
+          if (outcome.kind === 'found') resolve(outcome.address);
+          else if (--pending === 0) resolve(null);
+        });
+      }
+    });
+    if (first) return first;
+    const outcomes = await Promise.all(asks);
+    if (outcomes.some((o) => o.kind === 'not_found')) throw new CepNotFoundError();
+    throw new CepLookupUnavailableError('nenhum provedor trouxe o endereço');
   }
 
-  private async ask(url: string, read: (body: unknown) => CepAddressData): Promise<Outcome> {
-    let res: Response;
+  /** Nunca rejeita: a falha de um provedor vira `failed`. */
+  private async ask(cep: string, source: CepSource): Promise<Outcome> {
     try {
-      res = await this.fetchFn(url, {
+      const res = await this.fetchFn(source.url(cep), {
         headers: { accept: 'application/json', 'user-agent': CEP_USER_AGENT },
         signal: AbortSignal.timeout(TIMEOUT_MS),
       });
-    } catch {
-      return { kind: 'failed' };
-    }
-    if (!res.ok) return { kind: res.status === 404 ? 'not_found' : 'failed' };
-    try {
-      return { kind: 'found', address: read(await res.json()) };
+      if (res.status === 404) {
+        const body: unknown = await res.json().catch(() => null);
+        return { kind: source.notFoundOn404(body) ? 'not_found' : 'failed' };
+      }
+      if (!res.ok) return { kind: 'failed' };
+      return { kind: 'found', address: source.read(cep, await res.json()) };
     } catch (error) {
       return { kind: error instanceof CepNotFoundError ? 'not_found' : 'failed' };
     }

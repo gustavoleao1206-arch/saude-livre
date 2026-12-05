@@ -79,6 +79,16 @@ export interface PatientsData {
   draftConsentTerm(input: C.ConsentTermDraftRequest): Promise<C.ConsentTerm>;
   /** `POST /consent-terms/:id/publish` (`admin.settings.manage` de rede). */
   publishConsentTerm(id: string): Promise<C.ConsentTerm>;
+
+  // --- As mães já cadastradas como responsáveis (ADR-0040; `admin.data.import` de rede + `patients.write`) ---
+  /** `GET /patients/mother-links/preview`: só contagens (nenhum nome). Nada é gravado. */
+  motherLinksPreview(): Promise<C.MotherLinkPreview>;
+  /**
+   * `POST /patients/mother-links` (`Idempotency-Key`): liga as mães encontradas como mãe, responsável legal e
+   * financeira. `expectedLinkable` é o `linkable` da prévia mostrada; se mudou, `patient.mother_links_changed` (409) e
+   * nada é ligado. Para repetir o MESMO pedido (a rede caiu antes da resposta), passe a mesma chave.
+   */
+  applyMotherLinks(input: C.MotherLinkApplyRequest, key?: string): Promise<C.MotherLinkResult>;
 }
 
 /** Id do caminho: fora do formato UUID não é registro de ninguém (e não vai para a URL). */
@@ -227,6 +237,19 @@ export function createPatientsData(session: C.SessionContext): PatientsData {
       parseData(
         C.ConsentTermSchema,
         await browserApi.POST("/api/v1/consent-terms/{id}/publish", { params: patient(id) }),
+      ),
+    motherLinksPreview: async () =>
+      parseData(
+        C.MotherLinkPreviewSchema,
+        await browserApi.GET("/api/v1/patients/mother-links/preview", { params: { header: unit } }),
+      ),
+    applyMotherLinks: async (input, key = idempotencyKey()) =>
+      parseData(
+        C.MotherLinkResultSchema,
+        await browserApi.POST("/api/v1/patients/mother-links", {
+          params: { header: { ...unit, "Idempotency-Key": key } },
+          body: parseInput(C.MotherLinkApplyRequestSchema, input),
+        }),
       ),
   };
 }

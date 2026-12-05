@@ -109,6 +109,19 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     dígitos do CEP saem do servidor. O Serpro (Conecta gov.br) fica para quando houver adesão e credenciais.
   - **Sem migração:** cache e limite (120 consultas novas por pessoa por hora) em memória; nada é gravado nem auditado.
   - **Telas:** T-0067 (Codex, aprovada na rodada 1 com dois ajustes do Claude; `.ai/reports/T-0067-review.md`).
+- **A mãe já cadastrada como responsável legal do menor (ADR-0040, contratos 0.43.0, 05/12/2026, T-0068):** pedido
+  do proprietário: "nos cadastros a responsável legal do menor é a mae cadastrada no sistema"; escolha: "Ligar a mãe já
+  cadastrada (Recomendado)". A carga inicial gravou o nome da mãe sem ligar ninguém, e a aplicação no menor exige o
+  responsável.
+  - **Administrador (Importar planilhas):** a prévia só com contagens (`GET /patients/mother-links/preview`) e
+    "Ligar N mães" (`POST /patients/mother-links`, com o número da prévia), como mãe, responsável legal e financeira.
+    Homônimos, mãe sem data de nascimento e cadastro que não serve não são ligados.
+  - **Balcão:** o cadastro do menor sem responsável legal sugere a mãe encontrada (ligar com um clique), pede para
+    completar a data da mãe ou abre "Cadastrar a mãe" com o nome já preenchido.
+  - **Regra única** nos contratos (`motherMatch`): o nome normalizado igual, a candidata ativa, não masculina, adulta e
+    de 12 a 60 anos mais velha que o menor. Sem migração.
+  - **Telas:** T-0068 (Codex, aprovada na rodada 1 com o singular ajustado pelo Claude;
+    `.ai/reports/T-0068-review.md`).
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;
