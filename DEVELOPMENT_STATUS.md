@@ -131,6 +131,11 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - a unidade do cadastro não aparece mais na lista, na busca, no cabeçalho do cadastro nem na janela de duplicidade
     (o filtro da lista fica);
   - **Telas:** T-0069 (Codex, duas rodadas aprovadas; `.ai/reports/T-0069-review.md`).
+- **Confirmar por telefone com o WhatsApp desligado (05/12/2026, contratos 0.44.0, melhoria A1):** achado da análise
+  do eAgenda, aprovado pelo proprietário. No ar, o canal está desligado e a confirmação da véspera ficava parada na
+  fila, fora da lista de pendências. Agora os horários de hoje e de amanhã ainda não confirmados aparecem como
+  "Confirmar por telefone"; a recepção liga e registra o contato. Sem migração e sem mudança de tela (o rótulo vem do
+  contrato).
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;

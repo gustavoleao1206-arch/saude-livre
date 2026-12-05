@@ -107,6 +107,27 @@ describe("Mock da agenda: regras e contratos", () => {
     await api.removeException(a.unitId, x.id);
     expect((await api.followUp({ unitId: a.unitId })).items).toHaveLength(0);
   });
+  it("A1: canal desligado, a confirmação fica na fila e a recepção confirma por telefone", async () => {
+    db.messaging = "disabled";
+    const amanha = await api.create(input("11:00", "2026-11-25"));
+    const depois = await api.create({ ...input("11:00", "2026-11-26"), items: [{ vaccineId: db.vaccines[0]!.id }] });
+    let lista = await api.followUp({ unitId: amanha.unitId });
+    expect(lista.messaging).toBe("disabled");
+    expect(lista.items.map((i) => [i.appointment.id, i.reasons])).toEqual([[amanha.id, ["confirm_by_phone"]]]);
+    processAppointmentsQueue(db);
+    expect((await api.get(amanha.id)).messages[0]).toMatchObject({ status: "queued", attempts: 0 });
+    lista = await api.followUp({ unitId: amanha.unitId, reason: "confirm_by_phone" });
+    expect(lista.items.map((i) => i.appointment.id)).toEqual([amanha.id]);
+    expect(C.AppointmentFollowUpListSchema.safeParse(lista).success).toBe(true);
+    await api.registerContact(amanha.id, { channel: "phone_call", outcome: "no_answer" });
+    expect((await api.followUp({ unitId: amanha.unitId })).items[0]).toMatchObject({
+      reasons: ["confirm_by_phone"],
+      lastContact: { outcome: "no_answer" },
+    });
+    await api.registerContact(amanha.id, { channel: "phone_call", outcome: "confirmed" });
+    expect((await api.followUp({ unitId: amanha.unitId })).items).toHaveLength(0);
+    expect(depois.status).toBe("scheduled");
+  });
   it("fila simulada na véspera, contato confirma e oposição persiste", async () => {
     const a = await api.create(input("11:00", "2026-11-25"));
     db.now = () => new Date("2026-11-24T09:00:00Z");

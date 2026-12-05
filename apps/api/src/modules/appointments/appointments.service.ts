@@ -328,6 +328,7 @@ export class AppointmentsService {
           optedOut: facts.contact ? optedOut.has(facts.contact.person.id) : false,
           openWithoutReservation: view.items.filter((i) => i.status === 'open' && !i.reservation).length,
           insideSchedule: times.includes(view.time),
+          messaging: this.messaging.mode,
         });
         if (reasons.length === 0 || (query.reason && !reasons.includes(query.reason))) continue;
         const last = lastContacts.get(row.id);

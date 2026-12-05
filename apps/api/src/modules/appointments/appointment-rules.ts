@@ -4,6 +4,7 @@ import {
   type AppointmentStatus,
   type GuardianRelationship,
   type MessageReply,
+  type MessagingMode,
   type OutboundMessageStatus,
   type Phone,
   type ScheduleExceptionKind,
@@ -230,16 +231,31 @@ export interface FollowUpFacts {
   readonly optedOut: boolean;
   readonly openWithoutReservation: number;
   readonly insideSchedule: boolean;
+  /** O modo do canal (ADR-0019): com `disabled`, a fila não roda e a confirmação não sai. */
+  readonly messaging: MessagingMode;
 }
 
-/** Por que o horário está na lista da recepção (regra 9). Vazio: não está. */
+/** Confirmação ainda não enviada: nenhuma, ou parada na fila. */
+const NOT_SENT: readonly OutboundMessageStatus[] = ['queued', 'sending'];
+
+/**
+ * Por que o horário está na lista da recepção (regra 9). Vazio: não está.
+ *
+ * Melhoria A1 (05/12/2026): com o canal `disabled` (produção até a contratação do WhatsApp), a confirmação da véspera
+ * fica na fila e não sai. O horário de hoje ou de amanhã ainda não confirmado entra como `confirm_by_phone`, para a
+ * recepção ligar; ele substitui o `no_whatsapp`, porque ninguém recebe a mensagem. Uma mensagem que já saiu antes
+ * segue as regras de sempre.
+ */
 export function followUpReasons(f: FollowUpFacts): AppointmentFollowUpReason[] {
   if (f.status !== 'scheduled' && f.status !== 'confirmed') return [];
   const reasons: AppointmentFollowUpReason[] = [];
   if (f.rescheduleRequested) reasons.push('reschedule_requested');
   const eve = daysFrom(f.today, f.date) <= 1;
   const c = f.confirmation;
-  if (f.status === 'scheduled' && c) {
+  const notSent = !c || NOT_SENT.includes(c.status);
+  if (f.status === 'scheduled' && f.messaging === 'disabled' && eve && notSent) {
+    reasons.push('confirm_by_phone');
+  } else if (f.status === 'scheduled' && c) {
     if (c.status === 'failed') reasons.push('message_failed');
     else if (c.status === 'cancelled' && NO_WHATSAPP_CODES.includes(c.errorCode ?? '')) reasons.push('no_whatsapp');
     else if (c.reply === 'other') reasons.push('unrecognized_reply');

@@ -62,7 +62,7 @@ O envio pelo WhatsApp feito aqui é a primeira peça do canal de mensagens. O M1
 | 6 | **Aplicação** | Consome a dose reservada, e o direito passa de `reserved` a `applied` |
 | 7 | **Falta e cancelamento** (AG5) | Liberam a reserva, e o direito volta a pendente. A falta fica registrada, sem multa nem bloqueio |
 | 8 | **Confirmação automática pelo WhatsApp** (AG4) | Na véspera, uma mensagem com botões "Confirmar" e "Preciso remarcar". A resposta muda a situação do agendamento. Usa o emissor simulado até a contratação do WhatsApp oficial |
-| 9 | **Lista de pendências da recepção** | Quem não respondeu, quem pediu para remarcar, as mensagens com falha e quem não tem WhatsApp. A recepção liga e registra o resultado, como no CRM modo A |
+| 9 | **Lista de pendências da recepção** | Quem não respondeu, quem pediu para remarcar, as mensagens com falha e quem não tem WhatsApp. A recepção liga e registra o resultado, como no CRM modo A. **Com o canal desligado** (`disabled`, no ar até a contratação), o horário de hoje ou de amanhã ainda não confirmado entra como "Confirmar por telefone" (`confirm_by_phone`, melhoria A1 de 05/12/2026, contratos 0.44.0): a confirmação da véspera fica na fila e não sai |
 | 10 | **Sugestão de data** | A próxima dose pela situação vacinal e, no pacote, pela previsão do M09 |
 | 11 | **Visões da agenda** | Dia e semana por unidade; a lista do dia para o aplicador |
 | 12 | **Dashboard** | "Agendamentos de hoje" e "Próximos agendamentos" com dados reais |
@@ -354,9 +354,9 @@ Sem nome, sem as vacinas e sem contato; só datas, contagens e códigos:
 | Teste | O que prova |
 |---|---|
 | `packages/contracts/src/m07a.test.ts` | Fuso (dia e hora da unidade ↔ instante), dia da semana, horários da grade e da exceção, períodos inválidos, pedido de agendamento, período de 31 dias, FEFO na data, janela de 7 dias, janela das 8h às 20h e os modelos sem dado de saúde |
-| `apps/api/src/modules/appointments/appointment-rules.test.ts` | Situação da mensagem pelos eventos, resposta pelo WhatsApp, quem atende (o menor pelo responsável legal), grade e antecedência, reserva e os motivos da lista de pendências |
+| `apps/api/src/modules/appointments/appointment-rules.test.ts` | Situação da mensagem pelos eventos, resposta pelo WhatsApp, quem atende (o menor pelo responsável legal), grade e antecedência, reserva e os motivos da lista de pendências (também com o canal desligado) |
 | `apps/api/src/modules/messaging/messaging-provider.test.ts` | Simulado, o adaptador oficial (corpo, falhas passageiras e definitivas) e a assinatura do webhook |
-| `apps/api/test/appointments/appointments.e2e.test.ts` | Grade e permissões; agendar com reserva FEFO, vaga, encaixe, fora da grade, remarcar e cancelar; chegada, venda na chegada e aplicação no lote reservado e em outro; job (reserva a 7 dias, véspera, falta, fim do dia), envio simulado, respostas, oposição, janela; venda cancelada, bloqueio, recolhimento, entrada de estoque e alerta; lista de pendências e contato |
+| `apps/api/test/appointments/appointments.e2e.test.ts` | Grade e permissões; agendar com reserva FEFO, vaga, encaixe, fora da grade, remarcar e cancelar; chegada, venda na chegada e aplicação no lote reservado e em outro; job (reserva a 7 dias, véspera, falta, fim do dia), envio simulado, respostas, oposição, janela; venda cancelada, bloqueio, recolhimento, entrada de estoque e alerta; lista de pendências e contato; o canal desligado com o "Confirmar por telefone" |
 | `apps/api/test/appointments/whatsapp-webhook.e2e.test.ts` | No modo simulado o webhook não existe; no real (servidor local no lugar da Meta), a verificação, o envio, a assinatura errada recusada, a entrega, a leitura e a resposta, uma vez só |
 | `apps/api/test/access/m07a-rollout.test.ts` | Os códigos novos chegam ao Gerente, à Recepção (só agendar) e não ao Aplicador nas redes existentes |
 | `apps/api/test/tenancy/rls-isolation.test.ts` | As dez tabelas: RLS e FORCE, leitura, inclusão, alteração e exclusão cruzadas |
