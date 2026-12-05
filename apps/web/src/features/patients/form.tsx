@@ -11,6 +11,7 @@ import { Button } from "@/components/ui/button";
 import { FormField } from "@/components/ds/form-field";
 import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
+import { CepLookupField, useCepLookup } from "@/features/addresses/cep-lookup";
 import { CpfLookupSection } from "./cpf-lookup";
 import { InitialConsents, type InitialConsentFormValues } from "./initial-consents";
 import {
@@ -70,6 +71,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
     },
     defaultValues: defaults(patient),
   });
+  const cepLookup = useCepLookup(form, "address.");
   const birthDate = useWatch({ control: form.control, name: "birthDate" });
   const notes = useWatch({ control: form.control, name: "notes" });
   const isPatient = useWatch({ control: form.control, name: "isPatient" });
@@ -271,7 +273,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
         <section className="surface space-y-4 p-4 sm:p-6">
           <h2 className="text-lg font-semibold">Endereço (opcional)</h2>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
-            <TextField name="address.postalCode" label="CEP" format={(v) => C.formatCep(C.onlyDigits(v).slice(0, 8))} />
+            <CepLookupField form={form} lookup={cepLookup} />
             <TextField name="address.street" label="Logradouro" />
             <TextField name="address.number" label="Número" />
             <TextField name="address.complement" label="Complemento" />

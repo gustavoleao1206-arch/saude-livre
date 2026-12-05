@@ -170,6 +170,12 @@ const EnvSchema = z
      */
     CNPJ_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated', 'brasilapi']).optional(),
     /**
+     * (ADR-0039) Consulta do CEP no cadastro de endereço. `simulated`: endereços fictícios, sem chamada externa (padrão
+     * fora de produção, recusado em produção); `brasilapi`: a BrasilAPI, gratuita e sem chave (padrão em produção,
+     * escolha do proprietário em 04/12/2026); `disabled`: a consulta responde indisponível e o endereço é digitado.
+     */
+    CEP_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated', 'brasilapi']).optional(),
+    /**
      * (ADR-0037) Leitura de documentos por IA. `simulated`: só documentos sintéticos, sem chamada externa (padrão fora
      * de produção, recusado em produção); `anthropic`: Claude Opus 5.5, exige `ANTHROPIC_API_KEY`; `disabled`: só a
      * leitura grátis (padrão em produção até o proprietário entregar a chave).
@@ -284,6 +290,10 @@ const EnvSchema = z
     message: 'A consulta de CNPJ simulada não vale em produção (use brasilapi ou disabled)',
     path: ['CNPJ_LOOKUP_PROVIDER'],
   })
+  .refine((env) => !(env.NODE_ENV === 'production' && env.CEP_LOOKUP_PROVIDER === 'simulated'), {
+    message: 'A consulta de CEP simulada não vale em produção (use brasilapi ou disabled)',
+    path: ['CEP_LOOKUP_PROVIDER'],
+  })
   .refine((env) => !(env.NODE_ENV === 'production' && env.DOCUMENT_READER === 'simulated'), {
     message: 'A leitura de documentos simulada não vale em produção (use anthropic ou disabled)',
     path: ['DOCUMENT_READER'],
@@ -335,6 +345,7 @@ const EnvSchema = z
       NODE_ENV,
       CPF_LOOKUP_PROVIDER,
       CNPJ_LOOKUP_PROVIDER,
+      CEP_LOOKUP_PROVIDER,
       DOCUMENT_READER,
       FISCAL_PROVIDER,
       RNDS_PROVIDER,
@@ -347,6 +358,8 @@ const EnvSchema = z
         CPF_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       CNPJ_LOOKUP_PROVIDER:
         CNPJ_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('brasilapi' as const) : ('simulated' as const)),
+      CEP_LOOKUP_PROVIDER:
+        CEP_LOOKUP_PROVIDER ?? (NODE_ENV === 'production' ? ('brasilapi' as const) : ('simulated' as const)),
       DOCUMENT_READER: DOCUMENT_READER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       RNDS_PROVIDER: RNDS_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),

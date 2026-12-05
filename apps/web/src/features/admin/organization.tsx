@@ -3,6 +3,9 @@ import { TenantLimitNotice, withLimitMessage } from "./limits/notice";
 import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
+import type { FieldValues, UseFormReturn } from "react-hook-form";
+import { FormField } from "@/components/ds/form-field";
+import { CepLookupField, useCepLookup } from "@/features/addresses/cep-lookup";
 import { DataTable } from "@/components/ds/data-table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,6 +13,8 @@ import { StatusBadge } from "@/components/ds/status-badge";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useSession } from "@/lib/session/session-provider";
 import {
+  type FieldSpec,
+  selectClass,
   AdminPage,
   ConfirmAction,
   ContractForm,
@@ -357,7 +362,8 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
   const fields = [
     { name: "name" as const, label: "Nome da unidade" },
     { name: "code" as const, label: "Código" },
-    { name: "postalCode" as const, label: "CEP (opcional)", format: C.formatCep },
+  ];
+  const details = [
     { name: "street" as const, label: "Logradouro (opcional)" },
     { name: "number" as const, label: "Número (opcional)" },
     { name: "complement" as const, label: "Complemento (opcional)" },
@@ -385,22 +391,31 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
         {(form) => {
           const address = entities.find((e) => e.id === unit.legalEntityId)?.receita?.address;
           return (
-            address && (
-              <CopyEntityAddress
-                onCopy={() => {
-                  for (const key of unitAddressFields) {
-                    form.setValue(key, key === "postalCode" ? C.formatCep(address[key] ?? "") : (address[key] ?? ""), {
-                      shouldDirty: true,
-                      shouldValidate: true,
-                    });
-                  }
-                  if (!form.getValues("city")?.trim() && address.city)
-                    form.setValue("city", address.city, { shouldDirty: true, shouldValidate: true });
-                  if (!form.getValues("uf") && address.uf)
-                    form.setValue("uf", address.uf, { shouldDirty: true, shouldValidate: true });
-                }}
-              />
-            )
+            <UnitDetails form={form} fields={details}>
+              {(cancelLookup) =>
+                address && (
+                  <CopyEntityAddress
+                    onCopy={() => {
+                      cancelLookup();
+                      for (const key of unitAddressFields) {
+                        form.setValue(
+                          key,
+                          key === "postalCode" ? C.formatCep(address[key] ?? "") : (address[key] ?? ""),
+                          {
+                            shouldDirty: true,
+                            shouldValidate: true,
+                          },
+                        );
+                      }
+                      if (!form.getValues("city")?.trim() && address.city)
+                        form.setValue("city", address.city, { shouldDirty: true, shouldValidate: true });
+                      if (!form.getValues("uf") && address.uf)
+                        form.setValue("uf", address.uf, { shouldDirty: true, shouldValidate: true });
+                    }}
+                  />
+                )
+              }
+            </UnitDetails>
           );
         }}
       </ContractForm>
@@ -439,25 +454,70 @@ function UnitForm({ unit, entities, onDone }: { unit?: C.Unit; entities: C.Legal
       {(form) => {
         const address = entities.find((e) => e.id === form.watch("legalEntityId"))?.receita?.address;
         return (
-          address && (
-            <CopyEntityAddress
-              onCopy={() => {
-                for (const key of unitAddressFields) {
-                  form.setValue(key, key === "postalCode" ? C.formatCep(address[key] ?? "") : (address[key] ?? ""), {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  });
-                }
-                if (!form.getValues("city").trim() && address.city)
-                  form.setValue("city", address.city, { shouldDirty: true, shouldValidate: true });
-                if (!form.getValues("uf") && address.uf)
-                  form.setValue("uf", address.uf, { shouldDirty: true, shouldValidate: true });
-              }}
-            />
-          )
+          <UnitDetails form={form} fields={details}>
+            {(cancelLookup) =>
+              address && (
+                <CopyEntityAddress
+                  onCopy={() => {
+                    cancelLookup();
+                    for (const key of unitAddressFields) {
+                      form.setValue(
+                        key,
+                        key === "postalCode" ? C.formatCep(address[key] ?? "") : (address[key] ?? ""),
+                        {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        },
+                      );
+                    }
+                    if (!form.getValues("city").trim() && address.city)
+                      form.setValue("city", address.city, { shouldDirty: true, shouldValidate: true });
+                    if (!form.getValues("uf") && address.uf)
+                      form.setValue("uf", address.uf, { shouldDirty: true, shouldValidate: true });
+                  }}
+                />
+              )
+            }
+          </UnitDetails>
         );
       }}
     </ContractForm>
+  );
+}
+
+function UnitDetails<T extends FieldValues, O extends FieldValues>({
+  form,
+  fields,
+  children,
+}: {
+  form: UseFormReturn<T, unknown, O>;
+  fields: FieldSpec<T>[];
+  children: (cancelLookup: () => void) => React.ReactNode;
+}) {
+  const lookup = useCepLookup(form);
+  return (
+    <div className="min-w-0 space-y-5">
+      <CepLookupField form={form} lookup={lookup} label="CEP (opcional)" />
+      {fields.map((spec) => (
+        <FormField key={spec.name} control={form.control} name={spec.name} label={spec.label}>
+          {(field, a11y) =>
+            spec.options ? (
+              <select {...field} {...a11y} value={String(field.value ?? "")} className={selectClass}>
+                <option value="">Selecione</option>
+                {spec.options.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <Input {...field} {...a11y} value={String(field.value ?? "")} />
+            )
+          }
+        </FormField>
+      ))}
+      {children(lookup.cancel)}
+    </div>
   );
 }
 

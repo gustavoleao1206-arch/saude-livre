@@ -118,7 +118,7 @@ jobs:
           bash scripts/e2e-seed.sh "$CREDENTIALS"
           # TRUST_PROXY=loopback: a API confia só no salto do web; no passo de ponta a ponta o teste
           # faz o papel do proxy de borda (IP do cliente).
-          (cd apps/api && NODE_ENV=production TRUST_PROXY=loopback CNPJ_LOOKUP_PROVIDER=disabled node dist/main.js > ../../api.log 2>&1 &)
+          (cd apps/api && NODE_ENV=production TRUST_PROXY=loopback CNPJ_LOOKUP_PROVIDER=disabled CEP_LOOKUP_PROVIDER=disabled node dist/main.js > ../../api.log 2>&1 &)
           pnpm test:e2e
           curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:3333/api/v1/health > /dev/null
           E2E_FULLSTACK=1 E2E_CREDENTIALS_FILE="$CREDENTIALS" pnpm test:e2e

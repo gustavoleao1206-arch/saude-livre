@@ -48,3 +48,9 @@ vi.mock("@/features/finance/data", async () => ({
 vi.mock("@/features/companies/data", async () => ({
   createCompaniesData: (await import("@/mocks/commerce/companies")).createCompaniesMock,
 }));
+
+// Consulta do CEP (ADR-0039): os cadastros de paciente e de unidade usam a API fictícia `@/mocks/addresses/data` (as
+// regras do provedor simulado da API). `tests/api/addresses-data-layer.test.ts` desfaz a troca e confere a requisição.
+vi.mock("@/features/addresses/data", async () => ({
+  createAddressesData: (await import("@/mocks/addresses/data")).createAddressesMock,
+}));
