@@ -1,5 +1,30 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.45.0 — 2026-12-05 (a carteira de vacinas do adulto, T-0070)
+
+Pedido do proprietário, com o PDF do modelo impresso: "melhore a caderneta dos pacientes coloque exatamente esta". A
+decisão está no ADR-0014 ("Atualização de 05/12/2026"). Só funções e tipos de TypeScript: a API e o OpenAPI não mudam.
+A 0.44.0, logo abaixo, é a da confirmação por telefone (A1).
+
+### Acrescentado (`vaccination-card-adult.ts`)
+- **`VACCINATION_CARD_MODELS`** (`child`, `adult`), `VaccinationCardModel` e `VACCINATION_CARD_MODEL_LABELS`
+  ("Infantil" e "Adulto"). **`defaultVaccinationCardModel(birthDate, today)`:** o adulto a partir de 18 anos
+  (`ADULT_AGE`); o infantil abaixo disso e sem a data de nascimento.
+- **`ADULT_VACCINATION_CARD_SIDES`:** a frente (dTpa/dT 2, Pneumo 3, Meningo B 2, Meningo ACWY 2, Outras 1, Outras 1) e
+  o verso (Hepatite A 2, Hepatite B 3, Tríplice Viral 2, Varicela 2, Febre Amarela 1, Herpes Zóster 3, Dengue 3,
+  Influenza (Gripe) 4, HPV 3), em colunas `AdultCardColumn` (`key`, `title`, `groups`, `ungrouped`, `slots`).
+  - `ADULT_VACCINATION_CARD_ROWS` = 4.
+  - `ADULT_CARD_OTHER_GROUPS`: as linhas sem coluna, que vão para as duas "Outras".
+- **Os espaços:** `adultCardSlots(column)` e `adultCardSlot(key)` (`adult:<coluna>:<n>`), e
+  `adultCardColumnAccepts(column, cardGroup)`.
+- **`placeOnAdultVaccinationCard(entries)`:** o encaixe pela data, qualquer dose, no formato de
+  `placeOnVaccinationCard` (`{ slots, others }`).
+- **`adultCardSlotDose(slot)`:** a dose sugerida pelo espaço vazio.
+- **`VaccinationCardTarget`:** o alvo do "Adicionar" nos dois modelos.
+  - Vem de `vaccinationCardSlotTarget(slot)` no infantil, que dá o mesmo comportamento de hoje, e de
+    `adultCardSlotTarget(slot)` no adulto.
+  - `vaccinationCardTargetAccepts(target, cardGroup)` diz se a vacina pode ser escolhida para o alvo.
+
 ## 0.44.0 — 2026-12-05 (melhoria A1 da análise do eAgenda: confirmar por telefone com o WhatsApp desligado)
 
 Achado da análise do eAgenda de 05/12/2026 (seção 5 do relatório, na branch `feature/claude-analise-eagenda`) e

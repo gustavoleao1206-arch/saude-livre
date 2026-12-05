@@ -376,3 +376,258 @@
   font-size: 0.85em;
   font-weight: 700;
 }
+
+/* Carteira do adulto: as dimensões físicas ficam restritas à impressão. */
+.adult-card {
+  --adult-turquoise: #3dc0c2;
+  --adult-blue: #1890b9;
+  --adult-mid-blue: #12759f;
+  --adult-navy: #095586;
+  --adult-border: #a5a5a5;
+  --adult-gradient: linear-gradient(
+    90deg,
+    var(--adult-turquoise),
+    var(--adult-blue),
+    var(--adult-mid-blue),
+    var(--adult-navy)
+  );
+  font-family: Arial, Helvetica, sans-serif;
+  /* Ajuste do Claude na integração da T-0070: os títulos "Frente" e "Verso", a nota e "Outras vacinas" ficam no
+     fundo da página, então seguem a cor do tema (no escuro, o cinza do impresso não tinha contraste). As células
+     são sempre brancas e ficam com o cinza do impresso. */
+  color: var(--foreground);
+}
+.adult-card-sheet {
+  margin-top: 1.25rem;
+}
+.adult-card-strip,
+.adult-card-side {
+  min-width: 0;
+}
+.adult-card-cover {
+  position: relative;
+  container-type: inline-size;
+  aspect-ratio: 1045 / 975;
+  width: 100%;
+  max-width: 28rem;
+  margin: 0 auto 1.5rem;
+  color: #1e2d5a;
+}
+.adult-card-cover img {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.adult-card-cover dl > div {
+  position: absolute;
+  transform: translateY(-100%);
+  font-size: 3.1cqi;
+  line-height: 1.2;
+  font-weight: 600;
+}
+.adult-card-cover dd {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.adult-card-name {
+  left: 16.6%;
+  width: 74.6%;
+  top: 42.4%;
+}
+.adult-card-birth {
+  left: 37.5%;
+  width: 53.6%;
+  top: 49.7%;
+}
+.adult-card-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  align-items: start;
+}
+.adult-card-column {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  background: white;
+}
+.adult-card-column th,
+.adult-card-column td {
+  border: 1px solid var(--adult-border);
+  vertical-align: top;
+}
+.adult-card-column td {
+  color: #3d3d3d;
+}
+.adult-card-column th {
+  padding: 0.75rem 0.35rem;
+  color: white;
+  font-weight: 700;
+  /* Na tela, a camada escura garante a leitura do branco no turquesa. */
+  background: linear-gradient(#0006, #0006), var(--adult-gradient);
+  vertical-align: middle;
+}
+.adult-card-slot {
+  padding: 0.65rem;
+  font-size: 0.875rem;
+}
+.adult-card-lines > div {
+  display: flex;
+  gap: 0.25em;
+  align-items: baseline;
+  min-height: 1.4em;
+}
+.adult-card-lines dt {
+  flex-shrink: 0;
+}
+.adult-card-lines dd {
+  min-width: 0;
+  white-space: pre-wrap;
+}
+.adult-card-vaccine {
+  font-size: 0.85em;
+  font-weight: 700;
+  margin-bottom: 0.2em;
+}
+@media screen and (max-width: 1199px) {
+  .adult-card-blank {
+    display: none;
+  }
+}
+@media screen and (min-width: 600px) and (max-width: 899px) {
+  .adult-card-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media screen and (min-width: 900px) and (max-width: 1199px) {
+  .adult-card-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+@media screen and (min-width: 1200px), print {
+  .adult-card-front {
+    display: grid;
+    grid-template-columns: minmax(0, 188fr) minmax(0, 92fr);
+    align-items: center;
+  }
+  .adult-card-cover {
+    grid-column: 2;
+    grid-row: 1;
+    max-width: none;
+    margin: 0;
+  }
+  .adult-card-front .adult-card-side {
+    grid-column: 1;
+    grid-row: 1;
+  }
+  .adult-card-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-rows: 4rem repeat(4, minmax(8rem, auto));
+    gap: 0;
+    align-items: stretch;
+    background: var(--adult-gradient);
+  }
+  .adult-card-back .adult-card-grid {
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+  }
+  .adult-card-column {
+    display: grid;
+    grid-row: span 5;
+    grid-template-rows: subgrid;
+    background: transparent;
+  }
+  .adult-card-column thead,
+  .adult-card-column tbody,
+  .adult-card-column tr {
+    display: contents;
+  }
+  .adult-card-column th {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: #0006;
+    font-size: 0.8rem;
+  }
+  .adult-card-column td {
+    background: white;
+  }
+  .adult-card-slot {
+    font-size: 0.75rem;
+    padding: 0.4rem;
+  }
+}
+@media print {
+  .applications-booklet .adult-card {
+    font-family: Arial, Helvetica, sans-serif;
+    color: #3d3d3d;
+  }
+  /* A área útil da A4 com 8 mm de margem mede 281 × 194 mm. */
+  .applications-booklet .adult-card-sheet {
+    width: 281mm;
+    height: 194mm;
+    margin: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    break-after: page;
+    break-inside: avoid;
+  }
+  .applications-booklet .adult-card-sheet:nth-child(2):nth-last-child(2) {
+    break-after: auto;
+  }
+  .applications-booklet .adult-card-strip {
+    width: 280mm;
+    height: 88mm;
+  }
+  .applications-booklet .adult-card-cover {
+    width: 92mm;
+  }
+  .applications-booklet .adult-card-side-title,
+  .applications-booklet .adult-card-note {
+    display: none;
+  }
+  .applications-booklet .adult-card-grid {
+    grid-template-rows: 15mm repeat(4, 18.25mm);
+  }
+  .applications-booklet .adult-card-column th {
+    background: transparent;
+    font-size: 8pt;
+    padding: 1mm;
+  }
+  .applications-booklet .adult-card-slot {
+    padding: 0.8mm;
+    font-size: 6pt;
+    line-height: 1.15;
+  }
+  .applications-booklet .adult-card-lines > div {
+    min-height: 3mm;
+  }
+  .applications-booklet .adult-card-vaccine {
+    font-size: 5.5pt;
+    line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* Ajuste do Claude na integração da T-0070: a linha do impresso tem altura fixa. Um valor longo (o nome de um
+     posto de saúde, por exemplo) empurrava a "Ass." para fora do espaço. No papel, cada linha fica com uma linha de
+     texto e a "Ass." com duas, com reticências; a tela continua mostrando tudo. */
+  .applications-booklet .adult-card-column td {
+    overflow: hidden;
+  }
+  .applications-booklet .adult-card-lines dd {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    overflow: hidden;
+  }
+  .applications-booklet .adult-card-lines > div:last-child dd {
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+  .applications-booklet .adult-card > .vaccine-card-others {
+    break-after: auto;
+  }
+}
