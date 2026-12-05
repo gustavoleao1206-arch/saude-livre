@@ -38,3 +38,8 @@ Os caminhos `allowed` de `.ai/scope/T-0069.json`.
 ## Histórico
 
 - 2026-12-05: criada e em andamento (in-progress).
+- 2026-12-05: rodada 1 entregue pelo Codex (Contatos com Telefone, WhatsApp e E-mail; sem os consentimentos
+  iniciais; "Endereço"). Commit 011a890.
+- 2026-12-05: pedido novo do proprietário, "nao precisa informar qual unidade cadastrou": rodada 2
+  (`T-0069-r2.md`), commit 9476f44.
+- 2026-12-05: aprovada nas duas rodadas e integrada no ef57207. Parecer em `.ai/reports/T-0069-review.md`.

@@ -28,8 +28,13 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - a consulta do CEP no cadastro do paciente e no da unidade (ADR-0039). O proprietário conferiu no ar em 05/12:
     o CEP preenche o endereço;
   - o login sem MFA no Firefox e a marca da Saúde Livre quando a rede não tem logotipo.
-- **Acréscimo de 05/12:** a mãe já cadastrada como responsável legal do menor (ADR-0040): a prévia e o "Ligar N
-  mães" em Importar planilhas e a sugestão no cadastro do menor.
+- **Acréscimos de 05/12:**
+  - a mãe já cadastrada como responsável legal do menor (ADR-0040): a prévia e o "Ligar N mães" em Importar
+    planilhas e a sugestão no cadastro do menor;
+  - a consulta do CEP com a BrasilAPI, o ViaCEP e a AwesomeAPI ao mesmo tempo (ADR-0039), depois que a BrasilAPI
+    passou a responder "não encontrado" para CEPs que existem;
+  - o cadastro mais simples (T-0069): sem os consentimentos no cadastro novo, Contatos com Telefone, WhatsApp e E-mail
+    e sem a unidade do cadastro nas telas.
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".

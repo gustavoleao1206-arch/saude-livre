@@ -122,6 +122,15 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     de 12 a 60 anos mais velha que o menor. Sem migração.
   - **Telas:** T-0068 (Codex, aprovada na rodada 1 com o singular ajustado pelo Claude;
     `.ai/reports/T-0068-review.md`).
+- **O cadastro mais simples (05/12/2026, T-0069), sem mudança de contrato:**
+  - o formulário de cadastro novo não tem mais os consentimentos; eles ficam na página do paciente, e sem registro
+    nada é enviado;
+  - "Endereço" e "E-mail" sem "(opcional)";
+  - Contatos com Telefone, WhatsApp e E-mail, que viram os até 2 telefones do contrato sem perder o que já está
+    gravado;
+  - a unidade do cadastro não aparece mais na lista, na busca, no cabeçalho do cadastro nem na janela de duplicidade
+    (o filtro da lista fica);
+  - **Telas:** T-0069 (Codex, duas rodadas aprovadas; `.ai/reports/T-0069-review.md`).
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;
