@@ -43,3 +43,34 @@ Os 19 testes novos de contatos cobrem as conversões, números internacionais, e
 - Revisar visualmente em 375 px e desktop: cadastro novo, edição, responsáveis e “Cadastrar a mãe”; conferir ausência de cortes/rolagem horizontal, foco e temas. A responsividade foi tratada no código, mas não houve validação visual em navegador.
 
 Alterações deixadas na worktree para revisão e commit pelo Claude.
+
+## Rodada 2 — Unidade do cadastro fora da identificação das pessoas
+
+### O que mudou
+
+- Removidos o cabeçalho e a célula “Unidade do cadastro” de “Todos os pacientes”, incluindo o rótulo da versão estreita. O carregamento agora acompanha as cinco colunas restantes. O filtro “Unidade do cadastro” permanece com o mesmo comportamento.
+- Removida a unidade de `PersonList`, usada na busca e na escolha de responsável, incluindo o texto “Unidade não informada”. Removida também da janela “Provável duplicidade”.
+- O cabeçalho do cadastro mostra somente a idade, sem unidade nem separador.
+- Atualizado o teste da tabela para verificar as cinco colunas, a ausência da unidade e a presença do filtro. Acrescentados quatro casos para busca, escolha de responsável, unidade ausente e cabeçalho. Ampliado o teste de provável duplicidade para verificar que a unidade não aparece.
+- Preservados os conteúdos da rodada 1. Na inspeção inicial desta rodada, `git status --short` estava vazio; os arquivos e o relatório já continham a rodada 1. Nenhum commit foi feito nesta execução.
+- Fachada, mocks, contratos (0.43.0), E2E e dependências não foram alterados. O campo continua disponível na resposta da API. Sem acesso à rede externa.
+
+### Comandos e resultados
+
+| Comando | Resultado |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | Aprovado, saída 0. |
+| `pnpm --filter @sl/web typecheck` | Aprovado, saída 0; geração de rotas e TypeScript. |
+| `pnpm --filter @sl/web test` | Aprovado, saída 0: 179 arquivos e 3.151 testes. |
+| `pnpm exec prettier --check "apps/web/src/**/*.{ts,tsx,css}" "apps/web/tests/**/*.{ts,tsx}"` | Aprovado, saída 0. |
+| `pnpm --filter @sl/web exec vitest run tests/patients/full-list.test.tsx tests/patients/screens.test.tsx` | Aprovado, saída 0: 2 arquivos e 82 testes. |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | Bloqueado antes dos testes: `listen EPERM: operation not permitted 0.0.0.0:3200`; saída 1. |
+| `git diff --check` | Aprovado. |
+
+A suíte completa emitiu os avisos de `HTMLCanvasElement.getContext` no jsdom e de configuração do Vite, sem falhas. A remoção na versão estreita está coberta pela ausência da célula e de seu rótulo no DOM compartilhado; não houve inspeção visual em navegador.
+
+### Solicitações ao Claude
+
+- Executar os E2E fora do sandbox, que impediu a abertura da porta 3200. Não há solicitação de mudança de contrato ou fachada nesta rodada.
+
+Alterações da rodada 2 deixadas na worktree para revisão e commit pelo Claude.

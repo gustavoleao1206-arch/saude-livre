@@ -16,7 +16,8 @@ import {
   resetPatientsStore,
 } from "@/mocks/patients/store";
 import { PatientForm, PatientFormPage } from "@/features/patients/form";
-import { PatientsPage } from "@/features/patients/search";
+import { PatientSearch, PatientsPage } from "@/features/patients/search";
+import { ageLabel, PersonList, unitToday } from "@/features/patients/shared";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { PatientDetailPage } from "@/features/patients/detail";
 import { addressesMockControls } from "@/mocks/addresses/data";
@@ -152,6 +153,40 @@ it("avisa o horário de liberação no limite de busca", async () => {
   await user.click(screen.getByRole("button", { name: "Buscar" }));
   expect(await screen.findByText(/Liberação em/)).toBeVisible();
 });
+it.each([false, true])("busca sem unidade do cadastro (escolha de responsável: %s)", async (selecting) => {
+  const patient = await api().get(patientId(1));
+  expect(patient.registeredUnitName).toBeTruthy();
+  const onSelect = vi.fn();
+  mount(<PatientSearch recent={false} onSelect={selecting ? onSelect : undefined} />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Buscar pessoa"), patient.displayName);
+  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  const result = await screen.findByRole(selecting ? "button" : "link", { name: patient.displayName });
+  expect(result).toBeVisible();
+  expect(screen.queryByText(patient.registeredUnitName!)).not.toBeInTheDocument();
+  if (selecting) {
+    await user.click(result);
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: patient.id }));
+  } else {
+    expect(result).toHaveAttribute("href", `/pacientes/${patient.id}`);
+  }
+});
+it("não mostra aviso de unidade ausente na lista de pessoas", async () => {
+  const patient = await api().get(patientId(1));
+  mount(<PersonList items={[{ ...patient, registeredUnitName: null }]} />);
+  expect(screen.getByRole("link", { name: patient.displayName })).toBeVisible();
+  expect(screen.queryByText("Unidade não informada")).not.toBeInTheDocument();
+});
+it("cabeçalho do cadastro exibe somente a idade, sem unidade nem separador", async () => {
+  const patient = await api().get(patientId(1));
+  expect(patient.registeredUnitName).toBeTruthy();
+  mount(<PatientDetailPage id={patient.id} />);
+  const heading = await screen.findByRole("heading", { name: patient.displayName });
+  expect(heading.nextElementSibling).toHaveTextContent(
+    new RegExp(`^${ageLabel(patient, unitToday(getMockSession()))}$`),
+  );
+  expect(screen.queryByText(patient.registeredUnitName!)).not.toBeInTheDocument();
+});
 it("responsável e ainda sem CPF aparecem sozinhos só para menor; avó não pode ser legal", async () => {
   mount(<PatientFormPage />);
   const user = userEvent.setup();
@@ -208,7 +243,9 @@ it("erro aninhado de duplicidade retorna ao campo e oferece cadastro existente",
   const dialog = await screen.findByRole("dialog", { name: "Identificador já cadastrado" });
   expect(within(dialog).getByRole("link", { name: "Abrir" })).toHaveAttribute("href", `/pacientes/${patientId(1)}`);
 });
-it("dialog de provável duplicidade confirma ids e salva", async () => {
+it("dialog de provável duplicidade omite a unidade, confirma ids e salva", async () => {
+  const patient = await api().get(patientId(1));
+  expect(patient.registeredUnitName).toBeTruthy();
   mount(<PatientFormPage />);
   const user = userEvent.setup();
   await fillAdult(user);
@@ -216,7 +253,10 @@ it("dialog de provável duplicidade confirma ids e salva", async () => {
   await user.type(screen.getByLabelText(/^Nome civil/), "Ana Família Exemplo");
   fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1980-03-12" } });
   await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
-  expect(await screen.findByRole("dialog", { name: "Provável duplicidade" })).toBeVisible();
+  const dialog = await screen.findByRole("dialog", { name: "Provável duplicidade" });
+  expect(dialog).toBeVisible();
+  expect(within(dialog).getByText(patient.displayName)).toBeVisible();
+  expect(within(dialog).queryByText(patient.registeredUnitName!)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }));
   await waitFor(() => expect(routing.push).toHaveBeenCalled());
 });
