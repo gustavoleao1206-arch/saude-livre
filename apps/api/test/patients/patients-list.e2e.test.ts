@@ -29,7 +29,8 @@ describe('pacientes: lista completa da rede (ADR-0036, sl_test)', () => {
     const respostas = navegadores.flatMap((n) => n.responses);
     expectNoInternalFields(respostas);
     for (const { route, res } of respostas) {
-      expect(JSON.stringify(res.body ?? null), route).not.toMatch(/ciphertext|Index|cpf_index|search_name|name_key/i);
+      // Só as CHAVES do JSON: um valor aleatório (o segredo do MFA, em base32) pode conter "INDEX" por acaso.
+      expect(JSON.stringify(res.body ?? null), route).not.toMatch(/"[^"]*(?:ciphertext|Index|cpf_index|search_name|name_key)[^"]*":/i);
     }
     await t.close();
   });
