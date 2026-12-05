@@ -16,6 +16,9 @@ import { idempotencyKey } from "@/lib/api/idempotency";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
 import { number } from "./import-summary";
 
+// Ajuste do Claude na integração da T-0068: o singular com 1 ("Ligar 1 mãe", "1 mãe ligada.").
+const mothers = (n: number) => `${number(n)} ${n === 1 ? "mãe" : "mães"}`;
+
 export function MotherLinksCard({ session }: { session: C.SessionContext }) {
   const api = useMemo(() => createPatientsData(session), [session]);
   const [preview, setPreview] = useState<C.MotherLinkPreview>();
@@ -56,7 +59,7 @@ export function MotherLinksCard({ session }: { session: C.SessionContext }) {
       const result = await api.applyMotherLinks({ expectedLinkable: attempt.expectedLinkable }, attempt.key);
       setPreview(result.preview);
       setNotice(
-        `${number(result.linked)} mães ligadas.${result.skipped > 0 ? ` ${number(result.skipped)} puladas porque o cadastro mudou.` : ""}`,
+        `${mothers(result.linked)} ${result.linked === 1 ? "ligada" : "ligadas"}.${result.skipped > 0 ? ` ${number(result.skipped)} ${result.skipped === 1 ? "pulada" : "puladas"} porque o cadastro mudou.` : ""}`,
       );
       setOpen(false);
       setAttempt(undefined);
@@ -140,7 +143,7 @@ export function MotherLinksCard({ session }: { session: C.SessionContext }) {
                 setOpen(true);
               }}
             >
-              Ligar {number(preview.linkable)} mães
+              Ligar {mothers(preview.linkable)}
             </Button>
           </>
         )}
@@ -161,7 +164,9 @@ export function MotherLinksCard({ session }: { session: C.SessionContext }) {
         >
           <DialogHeader>
             <DialogTitle>
-              Ligar {number(attempt?.expectedLinkable ?? 0)} mães como responsáveis legais e financeiras?
+              Ligar {mothers(attempt?.expectedLinkable ?? 0)} como{" "}
+              {attempt?.expectedLinkable === 1 ? "responsável legal e financeira" : "responsáveis legais e financeiras"}
+              ?
             </DialogTitle>
             <DialogDescription>
               Cada vínculo fica no histórico do cadastro e pode ser encerrado depois.

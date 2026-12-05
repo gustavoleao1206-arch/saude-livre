@@ -87,7 +87,7 @@ it("confirma antes de ligar, atualiza a prévia e anuncia o sucesso", async () =
   const minor = child("Mãe Sintética");
   mount();
   const user = await preview();
-  const trigger = screen.getByRole("button", { name: "Ligar 1 mães" });
+  const trigger = screen.getByRole("button", { name: "Ligar 1 mãe" });
   await user.click(trigger);
   const dialog = screen.getByRole("dialog");
   expect(dialog).toContainElement(document.activeElement as HTMLElement);
@@ -96,7 +96,7 @@ it("confirma antes de ligar, atualiza a prévia e anuncia o sucesso", async () =
   await waitFor(() => expect(trigger).toHaveFocus());
   await user.click(trigger);
   await user.click(screen.getByRole("button", { name: "Ligar" }));
-  expect(await screen.findByText("1 mães ligadas.")).toHaveAttribute("role", "status");
+  expect(await screen.findByText("1 mãe ligada.")).toHaveAttribute("role", "status");
   expect(screen.getByRole("button", { name: "Ligar 0 mães" })).toBeDisabled();
   expect(screen.getByText("Nenhuma mãe a ligar agora.")).toBeVisible();
   expect(getPatientStore().links.find((link) => link.patientId === minor.id)).toMatchObject({
@@ -110,7 +110,7 @@ it("número mudado recusa tudo e recarrega a prévia", async () => {
   child("Mãe Sintética");
   mount();
   const user = await preview();
-  await user.click(screen.getByRole("button", { name: "Ligar 1 mães" }));
+  await user.click(screen.getByRole("button", { name: "Ligar 1 mãe" }));
   child("Mãe Sintética");
   await user.click(screen.getByRole("button", { name: "Ligar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(C.problemCodeInfo("patient.mother_links_changed").message);
@@ -130,11 +130,11 @@ it("erro de rede seguido de Tentar de novo reutiliza a mesma chave e número", a
   calls.apply.mockRejectedValueOnce(new TypeError("Network error"));
   mount();
   const user = await preview();
-  await user.click(screen.getByRole("button", { name: "Ligar 1 mães" }));
+  await user.click(screen.getByRole("button", { name: "Ligar 1 mãe" }));
   await user.click(screen.getByRole("button", { name: "Ligar" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(C.problemCodeInfo("internal_error").message);
   await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
-  await screen.findByText("1 mães ligadas.");
+  await screen.findByText("1 mãe ligada.");
   expect(calls.apply).toHaveBeenCalledTimes(2);
   expect(calls.apply.mock.calls[0]).toEqual(calls.apply.mock.calls[1]);
   expect(calls.apply.mock.calls[0]).toEqual([{ expectedLinkable: 1 }, expect.any(String)]);
@@ -151,7 +151,7 @@ it("bloqueia clique duplo e anuncia andamento; lote seguinte recebe chave nova",
   );
   mount();
   const user = await preview();
-  await user.click(screen.getByRole("button", { name: "Ligar 1 mães" }));
+  await user.click(screen.getByRole("button", { name: "Ligar 1 mãe" }));
   const button = screen.getByRole("button", { name: "Ligar" });
   await user.dblClick(button);
   expect(calls.apply).toHaveBeenCalledTimes(1);
@@ -159,9 +159,9 @@ it("bloqueia clique duplo e anuncia andamento; lote seguinte recebe chave nova",
   expect(screen.getByText("Ligando as mães…")).toHaveAttribute("role", "status");
   await act(async () => resolve({ linked: 1000, skipped: 2, preview: snapshot }));
   expect(screen.getByRole("status")).toHaveTextContent("1.000 mães ligadas. 2 puladas porque o cadastro mudou.");
-  await user.click(screen.getByRole("button", { name: "Ligar 1 mães" }));
+  await user.click(screen.getByRole("button", { name: "Ligar 1 mãe" }));
   await user.click(screen.getByRole("button", { name: "Ligar" }));
-  await screen.findByText("1 mães ligadas.");
+  await screen.findByText("1 mãe ligada.");
   expect(calls.apply.mock.calls[0]![1]).not.toBe(calls.apply.mock.calls[1]![1]);
 });
 it("falha na conferência permite tentar de novo", async () => {
