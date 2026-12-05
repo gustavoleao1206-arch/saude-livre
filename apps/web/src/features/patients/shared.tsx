@@ -224,7 +224,6 @@ export function PersonList({
             <p className="text-sm text-muted-foreground">
               {ageLabel(p, unitToday(session))} · {p.cpfHint ?? "Sem CPF"}
             </p>
-            <p className="text-xs text-muted-foreground">{p.registeredUnitName ?? "Unidade não informada"}</p>
           </div>
           <div className="flex flex-wrap gap-2">
             {p.isMinor && (
@@ -314,7 +313,6 @@ export function DuplicateDialog({
                 {dateLabel(p.birthDate)} · {p.cpfHint ?? "Sem CPF"}
               </p>
             )}
-            <p>{p.registeredUnitName}</p>
             <Link href={`/pacientes/${p.id}`} className="inline-block py-2 text-link underline">
               Abrir
             </Link>
