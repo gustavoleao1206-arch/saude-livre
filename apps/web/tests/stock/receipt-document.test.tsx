@@ -274,7 +274,8 @@ it("usa o mesmo alerta para XML e PDF e o remove após uma leitura válida", asy
   await upload(file("<outro/>", "nota.xml", "text/xml"));
   const alert = await screen.findByRole("alert");
   expect(alert).toHaveTextContent("O XML não é de uma NF-e (falta o grupo infNFe).");
-  expect(screen.getByRole("button", { name: noteLabel })).toHaveFocus();
+  // O foco vem de um efeito depois do alerta: espera por ele (na CI, a conferência imediata falhava).
+  await waitFor(() => expect(screen.getByRole("button", { name: noteLabel })).toHaveFocus());
   await upload();
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("PDF ilegível."));
   expect(screen.getAllByRole("alert")).toHaveLength(1);
@@ -299,7 +300,7 @@ it.each(["document.file_invalid", "validation_failed", "payload_too_large"] as c
     await screen.findByText(/Dados importados/);
     await upload();
     expect(await screen.findByRole("alert")).toHaveTextContent(problem.detail!);
-    expect(screen.getByRole("button", { name: noteLabel })).toHaveFocus();
+    await waitFor(() => expect(screen.getByRole("button", { name: noteLabel })).toHaveFocus());
     expect(screen.getByLabelText("Chave de acesso")).toHaveValue(key());
     expect(screen.getByLabelText("Número do lote 1")).toHaveValue("TESTE-A");
   },
