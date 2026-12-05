@@ -41,3 +41,7 @@ Os caminhos `allowed` de `.ai/scope/T-0068.json`.
 
 - 2026-12-05: criada e em andamento (in-progress). Executada da worktree feature/claude-maes-responsaveis, por isso o
   caminho é relativo a ela.
+- 2026-12-05: entregue pelo Codex (lint, typecheck e 3.129 testes do web verdes; o E2E dele parou no `EPERM` da
+  porta, fora do sandbox).
+- 2026-12-05: aprovada na rodada 1, com o singular "Ligar 1 mãe" e "1 mãe ligada." ajustado pelo Claude. Commit do
+  Codex 097ff3b, integrado no b893030. Parecer em `.ai/reports/T-0068-review.md`.
