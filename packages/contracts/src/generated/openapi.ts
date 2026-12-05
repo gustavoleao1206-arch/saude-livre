@@ -12209,7 +12209,7 @@ export interface components {
         | 'TO'
         | null;
       /** @enum {string} */
-      source: 'brasilapi' | 'viacep' | 'simulated';
+      source: 'brasilapi' | 'viacep' | 'awesomeapi' | 'simulated';
     };
     VaccinePage: {
       items: components['schemas']['Vaccine'][];

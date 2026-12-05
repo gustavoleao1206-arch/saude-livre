@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  addressFromAwesomeApi,
   addressFromBrasilApi,
   addressFromViaCep,
   BrasilApiCepLookupProvider,
@@ -31,8 +32,43 @@ const VIA = {
   ddd: '82',
 };
 
+const AWESOME = {
+  cep: '57035000',
+  address_type: 'Rua',
+  address_name: 'das Flores Fictícias',
+  address: 'Rua das Flores Fictícias',
+  state: 'AL',
+  district: 'Bairro Fictício',
+  lat: '-9.0',
+  lng: '-35.0',
+  city: 'Maceió',
+  city_ibge: '2704302',
+  ddd: '82',
+};
+
 const json = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
+
+type Answer = () => Promise<Response>;
+const BRASIL_URL = 'https://brasilapi.com.br/api/cep/v1/57035000';
+const VIA_URL = 'https://viacep.com.br/ws/57035000/json/';
+const AWESOME_URL = 'https://cep.awesomeapi.com.br/json/57035000';
+const down: Answer = () => Promise.reject(new TypeError('fetch failed'));
+const never: Answer = () => new Promise<Response>(() => undefined);
+const answer =
+  (status: number, body: unknown): Answer =>
+  () =>
+    Promise.resolve(json(status, body));
+/** O `fetch` dos três provedores, respondido pelo começo da URL de cada um. */
+function providers(answers: { brasil: Answer; via: Answer; awesome: Answer }) {
+  return vi.fn<typeof fetch>((input) => {
+    const url = input instanceof Request ? input.url : input.toString();
+    if (url.startsWith('https://brasilapi.com.br/')) return answers.brasil();
+    if (url.startsWith('https://viacep.com.br/')) return answers.via();
+    if (url.startsWith('https://cep.awesomeapi.com.br/')) return answers.awesome();
+    throw new Error(`URL inesperada: ${url}`);
+  });
+}
 
 describe('consulta do CEP (ADR-0039)', () => {
   it('BrasilAPI: só os campos do cadastro, sem o complemento de faixa nem a localização', () => {
@@ -89,61 +125,93 @@ describe('consulta do CEP (ADR-0039)', () => {
     expect(addressFromBrasilApi('57035000', { ...BRASIL, state: 'XX' }).uf).toBeNull();
   });
 
-  it('BrasilAPI responde: uma chamada só, com o CEP na URL do provedor, nome genérico de cliente e prazo', async () => {
-    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(json(200, BRASIL));
-    const address = await new BrasilApiCepLookupProvider(fetchFn).lookup('57035000');
-    expect(address.source).toBe('brasilapi');
-    expect(fetchFn).toHaveBeenCalledTimes(1);
-    const [url, init] = fetchFn.mock.calls[0]!;
-    expect(url).toBe('https://brasilapi.com.br/api/cep/v1/57035000');
-    expect(init?.headers).toEqual({ accept: 'application/json', 'user-agent': CEP_USER_AGENT });
-    expect(init?.signal).toBeInstanceOf(AbortSignal);
+  it('AwesomeAPI: o endereço completo no logradouro, sem coordenadas', () => {
+    expect(addressFromAwesomeApi('57035000', { ...AWESOME, state: 'al' })).toEqual({
+      postalCode: '57035000',
+      street: 'Rua das Flores Fictícias',
+      district: 'Bairro Fictício',
+      city: 'Maceió',
+      uf: 'AL',
+      source: 'awesomeapi',
+    });
+    expect(() => addressFromAwesomeApi('57035000', { ...AWESOME, cep: '57035001' })).toThrow(CepLookupUnavailableError);
   });
 
-  it('BrasilAPI sem o endereço (404, que ela usa até quando falha): o ViaCEP responde', async () => {
-    const fetchFn = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(404, { message: 'Todos os serviços de CEP retornaram erro.' }))
-      .mockResolvedValueOnce(json(200, VIA));
-    const address = await new BrasilApiCepLookupProvider(fetchFn).lookup('57035000');
-    expect(address.source).toBe('viacep');
-    expect(fetchFn.mock.calls[1]![0]).toBe('https://viacep.com.br/ws/57035000/json/');
+  it('os três ao mesmo tempo: só o CEP na URL de cada provedor, nome genérico de cliente e prazo', async () => {
+    const fetchFn = providers({ brasil: answer(200, BRASIL), via: answer(200, VIA), awesome: answer(200, AWESOME) });
+    expect((await new BrasilApiCepLookupProvider(fetchFn).lookup('57035000')).postalCode).toBe('57035000');
+    expect(fetchFn.mock.calls.map(([url]) => url)).toEqual([BRASIL_URL, VIA_URL, AWESOME_URL]);
+    for (const [, init] of fetchFn.mock.calls) {
+      expect(init?.headers).toEqual({ accept: 'application/json', 'user-agent': CEP_USER_AGENT });
+      expect(init?.signal).toBeInstanceOf(AbortSignal);
+    }
   });
 
-  it('BrasilAPI fora do ar ou com resposta estranha: o ViaCEP responde', async () => {
-    for (const first of [
-      () => Promise.reject(new TypeError('fetch failed')),
-      () => Promise.resolve(json(500, {})),
-      () => Promise.resolve(json(200, { cep: '11111111', state: 'SP', city: 'Outra' })),
+  it('vale o primeiro endereço que chegar: o provedor que não responde não segura a consulta', async () => {
+    const viaFirst = providers({ brasil: never, via: answer(200, VIA), awesome: never });
+    expect((await new BrasilApiCepLookupProvider(viaFirst).lookup('57035000')).source).toBe('viacep');
+    const awesomeFirst = providers({ brasil: never, via: never, awesome: answer(200, AWESOME) });
+    expect((await new BrasilApiCepLookupProvider(awesomeFirst).lookup('57035000')).source).toBe('awesomeapi');
+  });
+
+  it('05/12: a BrasilAPI com 404 e o ViaCEP recusado, a AwesomeAPI traz o endereço', async () => {
+    const fetchFn = providers({
+      brasil: answer(404, { message: 'Todos os serviços de CEP retornaram erro.' }),
+      via: down,
+      awesome: answer(200, AWESOME),
+    });
+    expect(await new BrasilApiCepLookupProvider(fetchFn).lookup('57035000')).toEqual({
+      postalCode: '57035000',
+      street: 'Rua das Flores Fictícias',
+      district: 'Bairro Fictício',
+      city: 'Maceió',
+      uf: 'AL',
+      source: 'awesomeapi',
+    });
+  });
+
+  it('resposta estranha, de outro CEP ou erro de um provedor: vale o endereço do outro', async () => {
+    for (const brasil of [
+      down,
+      answer(500, {}),
+      answer(200, { cep: '11111111', state: 'SP', city: 'Outra' }),
       () => Promise.resolve(new Response('<html>', { status: 200 })),
     ]) {
-      const fetchFn = vi.fn<typeof fetch>().mockImplementationOnce(first).mockResolvedValueOnce(json(200, VIA));
+      const fetchFn = providers({ brasil, via: answer(200, VIA), awesome: down });
       expect((await new BrasilApiCepLookupProvider(fetchFn).lookup('57035000')).source).toBe('viacep');
     }
   });
 
-  it('só o "não existe" explícito do ViaCEP vira CEP não encontrado; o resto é indisponível', async () => {
-    const notFound = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(404, {}))
-      .mockResolvedValueOnce(json(200, { erro: true }));
-    await expect(new BrasilApiCepLookupProvider(notFound).lookup('57035999')).rejects.toBeInstanceOf(CepNotFoundError);
+  it('o "não existe" explícito do ViaCEP ou da AwesomeAPI vira CEP não encontrado; o 404 da BrasilAPI, não', async () => {
+    const notFound = { code: 'not_found', message: 'O CEP 57035000 nao foi encontrado' };
+    for (const answers of [
+      { brasil: answer(404, {}), via: answer(200, { erro: true }), awesome: down },
+      { brasil: answer(404, {}), via: down, awesome: answer(404, notFound) },
+      { brasil: answer(404, {}), via: answer(200, { erro: 'true' }), awesome: answer(404, notFound) },
+    ]) {
+      await expect(new BrasilApiCepLookupProvider(providers(answers)).lookup('57035000')).rejects.toBeInstanceOf(
+        CepNotFoundError,
+      );
+    }
+    // Um diz que não existe, outro traz o endereço: vale o endereço.
+    const mixed = providers({
+      brasil: answer(404, {}),
+      via: answer(200, { erro: true }),
+      awesome: answer(200, AWESOME),
+    });
+    expect((await new BrasilApiCepLookupProvider(mixed).lookup('57035000')).source).toBe('awesomeapi');
+  });
 
-    const bothDown = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(404, {}))
-      .mockRejectedValueOnce(new TypeError('fetch failed'));
-    await expect(new BrasilApiCepLookupProvider(bothDown).lookup('57035999')).rejects.toBeInstanceOf(
-      CepLookupUnavailableError,
-    );
-
-    const viaBadRequest = vi
-      .fn<typeof fetch>()
-      .mockResolvedValueOnce(json(503, {}))
-      .mockResolvedValueOnce(json(400, {}));
-    await expect(new BrasilApiCepLookupProvider(viaBadRequest).lookup('57035999')).rejects.toBeInstanceOf(
-      CepLookupUnavailableError,
-    );
+  it('nenhum com resposta útil: indisponível (o 404 da BrasilAPI e o 404 sem `not_found` não são "não existe")', async () => {
+    for (const answers of [
+      { brasil: answer(404, {}), via: down, awesome: down },
+      { brasil: answer(503, {}), via: answer(400, {}), awesome: answer(404, { message: 'outra coisa' }) },
+      { brasil: down, via: down, awesome: () => Promise.resolve(new Response('<html>', { status: 404 })) },
+    ]) {
+      await expect(new BrasilApiCepLookupProvider(providers(answers)).lookup('57035000')).rejects.toBeInstanceOf(
+        CepLookupUnavailableError,
+      );
+    }
   });
 
   it('simulada (fora de produção): Maceió fictícia, CEP geral, não encontrado e queda, sem rede', async () => {

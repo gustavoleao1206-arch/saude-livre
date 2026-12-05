@@ -26,6 +26,12 @@ mãe já cadastrada (Recomendado)".
   `expectedLinkable`, `linked`, `skipped` e `remaining`. O `patient.guardian_linked` de cada vínculo ganha
   `source: 'mother_name'`.
 
+### Alterado (ADR-0039, consulta do CEP)
+- **`CEP_LOOKUP_SOURCES`** ganha `awesomeapi`. O proprietário avisou em 05/12 que o CEP não preenchia o endereço: a
+  BrasilAPI respondia "não encontrado" para CEPs que existem, e o ViaCEP parece recusar chamadas de servidores na
+  nuvem. Em produção, a BrasilAPI, o ViaCEP e a AwesomeAPI (gratuita, sem chave) são consultados juntos, e vale o
+  primeiro que traz o endereço. Só os 8 dígitos do CEP saem do servidor, como antes.
+
 ## 0.42.0 — 2026-12-04 (ADR-0039: consulta do CEP no cadastro de endereço)
 
 Pedido do proprietário: "inicie com o cep onde ao digitar aparece o endereco do cep". Provedor: "BrasilAPI agora".

@@ -69005,6 +69005,7 @@
             "enum": [
               "brasilapi",
               "viacep",
+              "awesomeapi",
               "simulated"
             ]
           }
