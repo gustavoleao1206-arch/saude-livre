@@ -27,6 +27,8 @@ export interface AppointmentsStore {
   vaccines: { id: string; name: string; cardGroup: C.VaccineCardGroup; active: boolean }[];
   entitlements: C.DoseEntitlement[];
   lots: MockLot[];
+  /** O modo do canal devolvido nas pendências: `simulated` por padrão; `disabled` como no ar até a contratação. */
+  messaging: C.MessagingMode;
 }
 export function makeAppointmentsStore(
   session: C.SessionContext,
@@ -41,6 +43,7 @@ export function makeAppointmentsStore(
     tenantId: session.tenant.id,
     now,
     sequence: 100,
+    messaging: "simulated",
     schedules: [
       C.UnitScheduleSchema.parse({
         unitId: unit.id,
@@ -517,7 +520,15 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
         const message = a.messages.filter((m) => m.template === "appointment_confirmation").at(-1) ?? null;
         const reasons: C.AppointmentFollowUpReason[] = [];
         if (a.rescheduleRequestedAt) reasons.push("reschedule_requested");
-        if (a.status === "scheduled") {
+        // A1: com o canal desligado, hoje e amanhã ainda não confirmados vão para a recepção ligar.
+        if (
+          a.status === "scheduled" &&
+          db.messaging === "disabled" &&
+          C.daysFrom(from, a.date) <= 1 &&
+          (!message || message.status === "queued" || message.status === "sending")
+        )
+          reasons.push("confirm_by_phone");
+        else if (a.status === "scheduled") {
           if (message?.status === "failed") reasons.push("message_failed");
           else if (
             message?.status === "cancelled" &&
@@ -548,7 +559,7 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
           });
         }
       }
-      return copy({ items, messaging: "simulated", from, to });
+      return copy({ items, messaging: db.messaging, from, to });
     },
     async registerContact(appointmentId, input) {
       const v = parse(C.AppointmentContactCreateRequestSchema, input),
@@ -606,6 +617,23 @@ export function processAppointmentsQueue(db: AppointmentsStore) {
     )
       continue;
     const contact = patient.contact;
+    // Canal desligado (como no ar até a contratação): a confirmação entra na fila e fica lá.
+    if (db.messaging === "disabled") {
+      a.messages.push(
+        C.AppointmentMessageSchema.parse({
+          id: appointmentMockId(db.sequence++),
+          template: "appointment_confirmation",
+          status: "queued",
+          simulated: false,
+          reply: null,
+          errorCode: null,
+          attempts: 0,
+          createdAt: db.now().toISOString(),
+          updatedAt: db.now().toISOString(),
+        }),
+      );
+      continue;
+    }
     const errorCode = !contact
       ? "no_contact"
       : contact.whatsappOptedOut

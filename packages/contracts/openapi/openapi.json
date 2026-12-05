@@ -42359,6 +42359,7 @@
                 "message_failed",
                 "no_whatsapp",
                 "unrecognized_reply",
+                "confirm_by_phone",
                 "no_stock",
                 "outside_schedule"
               ]
@@ -76784,6 +76785,7 @@
                 "message_failed",
                 "no_whatsapp",
                 "unrecognized_reply",
+                "confirm_by_phone",
                 "no_stock",
                 "outside_schedule"
               ]

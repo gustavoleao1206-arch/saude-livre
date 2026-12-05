@@ -1,5 +1,19 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.44.0 — 2026-12-05 (melhoria A1 da análise do eAgenda: confirmar por telefone com o WhatsApp desligado)
+
+Achado da análise do eAgenda de 05/12/2026 (seção 5 do relatório, na branch `feature/claude-analise-eagenda`) e
+aprovado pelo proprietário ("Sim, corrigir A1"). No ar, o canal de mensagens está `disabled` até a contratação do
+WhatsApp: o job da agenda põe a confirmação da véspera na fila, a fila não roda, e a lista de pendências não mostrava
+esses horários. Ninguém era lembrado de ligar.
+
+### Acrescentado
+- **`APPOINTMENT_FOLLOW_UP_REASONS`** ganha **`confirm_by_phone`** ("Confirmar por telefone"). Com o canal
+  `disabled`, o horário `scheduled` de hoje ou de amanhã cuja confirmação não saiu (nenhuma, `queued` ou `sending`)
+  entra com esse motivo, no lugar do `no_whatsapp`. Confirmado (pelo contato da recepção), sai da lista; com um
+  contato sem confirmação ("não atendeu"), continua, com o `lastContact` à vista. Com o canal simulado ou o oficial,
+  nada muda. Vale também no filtro `GET /appointments/follow-up?reason=confirm_by_phone`.
+
 ## 0.43.0 — 2026-12-05 (ADR-0040: a mãe já cadastrada como responsável legal do menor)
 
 Pedido do proprietário: "nos cadastros a responsável legal do menor é a mae cadastrada no sistema". Escolha: "Ligar a
