@@ -40,7 +40,7 @@ it.each(["with", "without", "key", "number"] as const)(
       : xml();
     const file = new File([content], "nota.xml", { type: "text/xml" });
     Object.defineProperty(file, "text", { value: async () => content });
-    await userEvent.setup().upload(await screen.findByLabelText("Importar XML da NF-e (opcional)"), file);
+    await userEvent.setup().upload(await screen.findByLabelText("Enviar a nota (XML, PDF ou foto)"), file);
     await screen.findByText(/Dados importados/);
     if (variant === "key" || variant === "number") {
       const field = screen.getByLabelText(variant === "key" ? "Chave de acesso" : "Número da nota") as HTMLInputElement;

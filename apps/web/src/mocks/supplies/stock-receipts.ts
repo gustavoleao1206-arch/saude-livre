@@ -174,3 +174,111 @@ export function reversible(db: StockState, s: C.SessionContext, r: C.StockReceip
     if (b.available + owned < doses) fail("stock.receipt_not_reversible");
   }
 }
+
+/** (ADR-0037, etapa 2) Marcadores no conteúdo do arquivo sintético para a leitura fictícia da DANFE. */
+export const MOCK_DANFE_MARKERS = {
+  /** A IA desligada: só a chave do PDF, sem os itens. */
+  noAi: "MOCK-SEM-IA",
+  /** O arquivo não é uma nota. */
+  notInvoice: "MOCK-NAO-E-NOTA",
+} as const;
+
+/**
+ * A leitura fictícia da DANFE: o rascunho de uma nota SINTÉTICA do fornecedor do pedido com saldo a receber na unidade
+ * (senão, do primeiro fornecedor ativo), com o produto do pedido, 2 caixas num lote e a chave válida (número novo a
+ * cada recebimento lançado). Os marcadores de `MOCK_DANFE_MARKERS` no arquivo simulam a IA desligada e o documento que
+ * não é nota.
+ */
+export function mockReceiptDocumentDraft(
+  db: StockState,
+  supplies: SuppliesStore,
+  s: C.SessionContext,
+  unitId: string,
+  content: string,
+  issuedOn: string,
+): C.StockReceiptDocumentDraft {
+  const recipientCnpj = s.units.find((u) => u.id === unitId)?.legalEntityCnpj ?? "";
+  if (content.includes(MOCK_DANFE_MARKERS.notInvoice)) {
+    return C.StockReceiptDocumentDraftSchema.parse({
+      reading: {
+        source: "ai",
+        kind: "other",
+        warnings: ["not_an_invoice", "nfe_key_missing", "nfe_items_missing", "nothing_found"],
+      },
+      nfe: {
+        accessKey: "",
+        number: 0,
+        series: 0,
+        issuedOn: "",
+        issuerCnpj: "",
+        issuerName: "",
+        recipientCnpj,
+        total: "0.00",
+        items: [],
+        installments: [],
+        warnings: ["Data de emissão não encontrada."],
+      },
+      productSuggestions: [],
+    });
+  }
+  const order = supplies.orders.find(
+    (o) =>
+      o.unitId === unitId &&
+      C.RECEIVABLE_PURCHASE_ORDER_STATUSES.includes(o.status) &&
+      o.items.some((i) => i.receivedDoses < i.doses),
+  );
+  const supplier =
+    supplies.suppliers.find((v) => v.id === order?.supplier.id && v.status === "active") ??
+    supplies.suppliers.find((v) => v.status === "active" && /^\d{14}$/.test(v.cnpj))!;
+  const product =
+    supplies.products.find((p) => p.id === order?.items[0]?.productId && p.status === "active") ??
+    supplies.products.find((p) => p.status === "active" && p.gtin) ??
+    supplies.products.find((p) => p.status === "active")!;
+  const number = 7001 + db.receipts.length;
+  const first43 = `27${issuedOn.slice(2, 4)}${issuedOn.slice(5, 7)}${supplier.cnpj}55001${String(number).padStart(9, "0")}112345678`;
+  const accessKey = first43 + String(C.nfeAccessKeyCheckDigit(first43));
+  const base = new Date(`${issuedOn}T00:00:00Z`);
+  const expiresOn = new Date(Date.UTC(base.getUTCFullYear() + 1, base.getUTCMonth() + 2, 0)).toISOString().slice(0, 10);
+  const dueOn = new Date(base.getTime() + 30 * 86_400_000).toISOString().slice(0, 10);
+  const noAi = content.includes(MOCK_DANFE_MARKERS.noAi);
+  const items: C.NfeDraftItem[] = noAi
+    ? []
+    : [
+        {
+          itemNumber: 1,
+          gtin: product.gtin,
+          description: `${product.tradeName} - LOTE DANFE${String(number)}`.toUpperCase(),
+          anvisaCode: product.anvisaRegistration,
+          commercialUnitText: "CX",
+          quantity: "2",
+          unitPrice: "150",
+          productValue: "300.00",
+          discount: "0.00",
+          freight: "0.00",
+          insurance: "0.00",
+          other: "0.00",
+          ipi: "0.00",
+          icmsSt: "0.00",
+          lots: [{ lotNumber: `DANFE${String(number)}`, quantity: "2", manufacturedOn: null, expiresOn }],
+        },
+      ];
+  return C.StockReceiptDocumentDraftSchema.parse({
+    reading: noAi
+      ? { source: "local", kind: "nfe", warnings: ["ai_disabled", "nfe_items_missing"] }
+      : { source: "ai", kind: "nfe", warnings: [] },
+    nfe: {
+      accessKey,
+      number,
+      series: 1,
+      issuedOn: noAi ? "" : issuedOn,
+      issuerCnpj: supplier.cnpj,
+      issuerName: supplier.corporateName,
+      recipientCnpj,
+      total: noAi ? "0.00" : "300.00",
+      items,
+      installments: noAi ? [] : [{ number: "001", dueOn, amount: "300.00" }],
+      warnings: noAi ? ["Data de emissão não encontrada."] : [],
+    },
+    productSuggestions: items.map((i) => ({ itemNumber: i.itemNumber, productId: product.id })),
+  });
+}
