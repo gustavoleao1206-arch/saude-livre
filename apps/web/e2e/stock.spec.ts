@@ -45,7 +45,7 @@ for (const theme of ["light", "dark"])
         await useProfile(context, "aplicador");
         await page.goto("/estoque/recebimentos/novo");
         await page
-          .getByLabel("Importar XML da NF-e (opcional)", { exact: true })
+          .getByLabel("Enviar a nota (XML, PDF ou foto)", { exact: true })
           .setInputFiles({ name: "sintetica.xml", mimeType: "text/xml", buffer: Buffer.from(xml()) });
         await expect(page.getByText(/Dados importados/)).toBeVisible();
         await expect(page.getByLabel("Fornecedor identificado pelo CNPJ", { exact: true })).toHaveValue(/.+/);
@@ -67,6 +67,44 @@ for (const theme of ["light", "dark"])
         expect(await page.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(
           "nfeProc",
         );
+      });
+      test("lê a DANFE (foto ou PDF) e recebe como Aplicador", async ({ page, context }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/recebimentos/novo");
+        await settled(page);
+        // A API fictícia devolve uma nota sintética do fornecedor do pedido, com um lote de 2 caixas.
+        await page
+          .getByLabel("Enviar a nota (XML, PDF ou foto)", { exact: true })
+          .setInputFiles({ name: "danfe.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 sintética") });
+        await expect(page.getByText(/Nota lida\./)).toBeVisible();
+        await expect(page.getByLabel("Fornecedor identificado pelo CNPJ", { exact: true })).toHaveValue(/.+/);
+        const order = page.getByLabel("Item do pedido (opcional)", { exact: true });
+        const value = await order
+          .locator("option")
+          .filter({ hasText: /Pedido 3/ })
+          .getAttribute("value");
+        await order.selectOption(value!);
+        await page.getByLabel("Temperatura de chegada (°C)", { exact: true }).fill("5");
+        await expect(page.getByLabel("Doses do lote 1", { exact: true })).toHaveValue("20");
+        await axe(page);
+        await confirm(page, "Confirmar recebimento", page);
+        await expect(page.getByRole("heading", { name: "Detalhes do recebimento", exact: true })).toBeVisible();
+        await expect(page.getByRole("cell", { name: /^DANFE\d+$/ })).toBeVisible();
+      });
+      test("arquivo que não é XML, PDF nem foto: o erro junto do botão, sem ler", async ({ page, context }) => {
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/recebimentos/novo");
+        await settled(page);
+        const reads: string[] = [];
+        page.on("request", (r) => {
+          if (new URL(r.url()).pathname.endsWith("/read-document")) reads.push(r.url());
+        });
+        await page
+          .getByLabel("Enviar a nota (XML, PDF ou foto)", { exact: true })
+          .setInputFiles({ name: "planilha.xlsx", mimeType: "application/vnd.ms-excel", buffer: Buffer.from("x") });
+        await expect(page.getByRole("alert").filter({ hasText: /XML, o PDF ou a foto/ })).toBeVisible();
+        expect(reads).toEqual([]);
+        await axe(page);
       });
       test("perda acima do limite e aprovação por outra pessoa", async ({ page, context }) => {
         await useProfile(context, "aplicador");

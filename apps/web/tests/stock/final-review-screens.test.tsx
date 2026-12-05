@@ -180,7 +180,7 @@ it("erro de conversão do mock aparece e recebe foco nas doses do primeiro lote"
   mount(<ReceiptFormPage />);
   const file = new File([xml()], "nota-sintetica.xml", { type: "text/xml" });
   Object.defineProperty(file, "text", { value: async () => xml() });
-  await userEvent.setup().upload(await screen.findByLabelText("Importar XML da NF-e (opcional)"), file);
+  await userEvent.setup().upload(await screen.findByLabelText("Enviar a nota (XML, PDF ou foto)"), file);
   await screen.findByText(/Dados importados/);
   await screen.findByRole("option", { name: /Pedido 3 .*100 doses pendentes/ });
   change(

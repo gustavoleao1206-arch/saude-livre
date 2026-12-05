@@ -15,10 +15,16 @@
 // UUID viram `resource.not_found` sem chamar a API. Nos testes de componente, `src/test/setup.ts`
 // troca esta fachada pela API fictícia em memória `@/mocks/supplies/stock`; nos E2E com mocks, a
 // mesma API fictícia responde por HTTP (`e2e/support/fake-supplies-api.ts`).
+//
+// (ADR-0037, etapa 2) Leitura da DANFE pela foto ou pelo PDF no recebimento: `readReceiptDocument` envia os próprios
+// bytes e devolve o RASCUNHO do recebimento (o mesmo `NfeDraft` da leitura do XML; nada é recebido). As funções de
+// apoio ficam no fim deste arquivo. Nenhum dado do documento vai para console, storage ou URL.
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
+import { receiptDocumentFileProblem, receiptDocumentFileType } from "./receipt-files";
 
 export interface StockData {
   // --- Saldo e razão ---
@@ -46,6 +52,17 @@ export interface StockData {
   receiptOptions(query: C.StockReceiptOptionsQuery): Promise<C.StockReceiptOptions>;
   /** `POST /stock/receipts` → 201 (`Idempotency-Key`; uma transação com lotes, entradas e recusas). */
   createReceipt(input: C.StockReceiptCreateRequest): Promise<C.StockReceipt>;
+  /**
+   * `POST /stock/receipts/read-document` (`stock.receive` na unidade ativa; ADR-0037, etapa 2): lê a foto ou o PDF da
+   * DANFE e devolve o RASCUNHO do recebimento, sem receber nada. Preencha o formulário com
+   * `draftFields(draft.nfe, products)` e use `draft.productSuggestions` nos itens sem produto; mostre
+   * `receiptDocumentMessages(draft)`. Na foto, a chave lida pelo código de barras no navegador vale mais
+   * (`withAccessKey`). Erros: `document.file_invalid` (422, também antes da rede, com o motivo em `detail`),
+   * `validation_failed` (a unidade ativa sem `stock.receive`), 413 (grande demais).
+   */
+  readReceiptDocument(file: File): Promise<C.StockReceiptDocumentDraft>;
+  /** `GET /stock/receipts/read-document/status` (`stock.receive`): se a leitura por IA está ligada e o uso no mês. */
+  receiptDocumentStatus(): Promise<C.DocumentReadingStatus>;
 
   // --- Pedidos com controle duplo (2.4.6, 2.4.8, 2.4.14) ---
   /** `POST /stock/receipts/:id/reversal`: pede o estorno de um recebimento lançado por engano. */
@@ -169,6 +186,30 @@ export function createStockData(session: C.SessionContext): StockData {
           params: { header: creationHeaders(session) },
           body: parseInput(C.StockReceiptCreateRequestSchema, input),
         }),
+      ),
+    readReceiptDocument: async (file) => {
+      const problem = receiptDocumentFileProblem(file);
+      if (problem) throw new ProblemError(problemFromCode("document.file_invalid", { detail: problem }));
+      const type = receiptDocumentFileType(file)!;
+      const [draft, key] = await Promise.all([
+        (async () =>
+          parseData(
+            C.StockReceiptDocumentDraftSchema,
+            await browserApi.POST("/api/v1/stock/receipts/read-document", {
+              params: { header: { ...header, "Content-Type": type } as never },
+              // O corpo vai como os próprios bytes do arquivo.
+              body: file as never,
+              bodySerializer: (body: unknown) => body as Blob,
+            }),
+          ))(),
+        type === "application/pdf" ? Promise.resolve(null) : detectAccessKey(file),
+      ]);
+      return key ? withAccessKey(draft, key) : draft;
+    },
+    receiptDocumentStatus: async () =>
+      parseData(
+        C.DocumentReadingStatusSchema,
+        await browserApi.GET("/api/v1/stock/receipts/read-document/status", { params: { header } }),
       ),
 
     requestReversal: async (receiptId, input) =>
@@ -356,4 +397,97 @@ export function createStockData(session: C.SessionContext): StockData {
         }),
       ),
   };
+}
+
+// ---------------------------------------------------------------- leitura da DANFE (ADR-0037, etapa 2)
+
+export {
+  RECEIPT_DOCUMENT_ACCEPT,
+  RECEIPT_NOTE_ACCEPT,
+  receiptDocumentFileProblem,
+  receiptDocumentFileType,
+  receiptNoteFileKind,
+  receiptNoteFileProblem,
+} from "./receipt-files";
+
+/** O aviso de campo quando a emissão lida não cai no mês da chave (o mesmo texto da API). */
+const ISSUED_ON_MISMATCH = "A data de emissão lida não confere com a chave de acesso: digite-a.";
+
+/**
+ * Põe no rascunho a chave lida na tela (o código de barras da foto), já conferida por `readNfeAccessKey`. A chave vale
+ * mais: o número, a série e o emitente vêm dela (com o aviso `nfe_fields_from_key` quando os lidos eram outros), a
+ * emissão fora do mês da chave volta vazia e os avisos de chave ausente saem.
+ */
+export function withAccessKey(draft: C.StockReceiptDocumentDraft, key: C.NfeKeyOk): C.StockReceiptDocumentDraft {
+  const { nfe } = draft;
+  if (nfe.accessKey === key.key) return draft;
+  const number = Number(key.number);
+  const series = Number(key.series);
+  const warnings = new Set<C.DocumentReadingWarning>(
+    draft.reading.warnings.filter((w) => w !== "nfe_key_missing" && w !== "not_an_invoice" && w !== "nothing_found"),
+  );
+  const read = nfe.number !== 0;
+  if (
+    (read && (nfe.number !== number || nfe.series !== series)) ||
+    (nfe.issuerCnpj && nfe.issuerCnpj !== key.issuerCnpj)
+  )
+    warnings.add("nfe_fields_from_key");
+  const notes = nfe.warnings.filter((n) => n !== ISSUED_ON_MISMATCH);
+  let issuedOn = nfe.issuedOn;
+  if (issuedOn && issuedOn.slice(0, 7) !== key.yearMonth) {
+    issuedOn = "";
+    notes.push(ISSUED_ON_MISMATCH);
+  }
+  return {
+    ...draft,
+    reading: { ...draft.reading, kind: "nfe", warnings: C.DOCUMENT_READING_WARNINGS.filter((w) => warnings.has(w)) },
+    nfe: {
+      ...nfe,
+      accessKey: key.key,
+      number,
+      series,
+      issuerCnpj: key.issuerCnpj,
+      issuerName: nfe.issuerCnpj === key.issuerCnpj ? nfe.issuerName : "",
+      issuedOn,
+      warnings: notes,
+    },
+  };
+}
+
+/** Os avisos da leitura para a tela: os gerais (rótulos do contrato) e os de cada campo, em pt-BR. */
+export function receiptDocumentMessages(draft: C.StockReceiptDocumentDraft): string[] {
+  return [...draft.reading.warnings.map((w) => C.DOCUMENT_READING_WARNING_LABELS[w]), ...draft.nfe.warnings];
+}
+
+interface DetectedBarcode {
+  readonly rawValue: string;
+}
+interface BarcodeDetectorLike {
+  detect(image: ImageBitmapSource): Promise<readonly DetectedBarcode[]>;
+}
+type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+
+/**
+ * Procura na foto o código de barras da DANFE (Code 128, com os 44 números da chave) e devolve a chave que passa pelo
+ * dígito verificador, ou nulo (sem leitor no navegador, sem código ou código errado). Nunca lança: a leitura pela API
+ * continua de qualquer forma.
+ */
+export async function detectAccessKey(file: Blob): Promise<C.NfeKeyOk | null> {
+  if (typeof globalThis === "undefined" || !("BarcodeDetector" in globalThis) || !("createImageBitmap" in globalThis))
+    return null;
+  try {
+    const Detector = (globalThis as unknown as { BarcodeDetector: BarcodeDetectorConstructor }).BarcodeDetector;
+    const bitmap = await createImageBitmap(file);
+    try {
+      for (const { rawValue } of await new Detector({ formats: ["code_128"] }).detect(bitmap)) {
+        const key = C.readNfeAccessKey(rawValue);
+        if (key.ok && key.model === "55") return key;
+      }
+      return null;
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return null;
+  }
 }
