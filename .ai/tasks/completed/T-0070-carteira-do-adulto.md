@@ -45,3 +45,8 @@ Os caminhos `allowed` de `.ai/scope/T-0070.json`.
 ## Histórico
 
 - 05/12/2026: criada pelo Claude. O contrato 0.45.0 e a imagem da capa estão na `feature/claude-caderneta-adulto`.
+- 05/12/2026: rodada 1 entregue pelo Codex (commit db77a9a), integrada no 394e851.
+- 05/12/2026: aprovada na rodada 1, com o contraste no tema escuro e o texto longo na impressão ajustados pelo Claude
+  (15d72a5). O parecer está em `.ai/reports/T-0070-review.md`.
+- 05/12/2026: fila de ponta a ponta (`E2E_FULLSTACK=1`, banco `sl_integ_test`) na `develop` com a A1 e a T-0070
+  juntas: 89 passaram e 3 foram pulados (9,4 min). Integrada na `develop`.

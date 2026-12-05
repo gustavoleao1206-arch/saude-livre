@@ -36,7 +36,9 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - o cadastro mais simples (T-0069): sem os consentimentos no cadastro novo, Contatos com Telefone, WhatsApp e E-mail
     e sem a unidade do cadastro nas telas;
   - "Confirmar por telefone" na lista de pendências da agenda enquanto o WhatsApp está desligado (melhoria A1 da
-    análise do eAgenda, contratos 0.44.0).
+    análise do eAgenda, contratos 0.44.0);
+  - a carteira de vacinas do adulto, igual ao modelo impresso da rede (T-0070, contratos 0.45.0). O modelo é
+    "Infantil · Adulto", com a frente, a capa e o verso, e a impressão é em duas folhas.
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".

@@ -136,6 +136,18 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   fila, fora da lista de pendências. Agora os horários de hoje e de amanhã ainda não confirmados aparecem como
   "Confirmar por telefone"; a recepção liga e registra o contato. Sem migração e sem mudança de tela (o rótulo vem do
   contrato).
+- **A carteira de vacinas do adulto (05/12/2026, contratos 0.45.0, T-0070):** pedido do proprietário com o PDF do
+  modelo impresso ("coloque exatamente esta"; o modelo fica em `docs/modelos/`).
+  - **O modelo:** a aba "Cartão de vacinas" tem "Infantil · Adulto". Abre no adulto a partir de 18 anos e pode ser
+    trocado.
+  - **O cartão do adulto:** a frente tem a grade de 6 colunas e a capa da marca, com o nome e a data de nascimento. O
+    verso tem a grade de 9 colunas. Cada espaço tem Data, Lote, Unid. e Ass.
+  - **A impressão:** em duas folhas A4 paisagem (frente e verso), no tamanho do impresso.
+  - **Adicionar:** funciona pelo espaço vazio nos dois modelos.
+  - **Detalhes:** sem migração e sem mudança na API. A distribuição das vacinas nas colunas fica a validar pelo
+    responsável técnico (ADR-0014).
+  - **Telas:** T-0070 (Codex, aprovada na rodada 1 com o contraste e a impressão ajustados pelo Claude;
+    `.ai/reports/T-0070-review.md`).
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;
