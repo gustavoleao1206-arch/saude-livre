@@ -843,6 +843,97 @@ export const DependentLinkSchema = z
   .meta({ id: 'DependentLink' });
 export type DependentLink = z.infer<typeof DependentLinkSchema>;
 
+// ---------------------------------------------------------------- a mãe já cadastrada (ADR-0040)
+
+/**
+ * Resultado da procura da mãe de um menor sem responsável legal, pelo nome da mãe do cadastro (ADR-0040):
+ * - `linkable`: um só cadastro plausível, com data de nascimento, que pode ser ligado;
+ * - `mother_not_found`: nenhum cadastro com esse nome;
+ * - `ambiguous`: dois ou mais cadastros plausíveis (homônimos): nada é ligado por palpite;
+ * - `mother_missing_birth_date`: um só plausível, sem data de nascimento (o responsável legal precisa dela);
+ * - `not_eligible`: há cadastro com o nome, mas nenhum serve (inativo, masculino, menor ou idade fora da faixa) ou o
+ *   único plausível não pode ser ligado (já é responsável sem ser legal, é dependente do menor ou ele já tem 4).
+ */
+export const MOTHER_MATCH_OUTCOMES = [
+  'linkable',
+  'mother_not_found',
+  'ambiguous',
+  'mother_missing_birth_date',
+  'not_eligible',
+] as const;
+export const MotherMatchOutcomeSchema = z.enum(MOTHER_MATCH_OUTCOMES);
+export type MotherMatchOutcome = z.infer<typeof MotherMatchOutcomeSchema>;
+
+export const MOTHER_MATCH_OUTCOME_LABELS: Record<MotherMatchOutcome, string> = {
+  linkable: 'Mãe cadastrada encontrada',
+  mother_not_found: 'Mãe ainda não cadastrada',
+  ambiguous: 'Mais de um cadastro com o nome da mãe',
+  mother_missing_birth_date: 'Cadastro da mãe sem data de nascimento',
+  not_eligible: 'Cadastro com o nome da mãe que não pode ser responsável',
+};
+
+/** A mãe plausível nasceu de 12 a 60 anos antes do menor (com as duas datas informadas). */
+export const MOTHER_AGE_GAP_YEARS = { min: 12, max: 60 } as const;
+
+/**
+ * `Patient.motherSuggestion`: nulo quando a regra não se aplica (adulto, inativo, já com responsável legal efetivo ou
+ * sem o nome da mãe). `mother` vem só em `linkable` e `mother_missing_birth_date`.
+ */
+export const MotherSuggestionSchema = z
+  .object({ outcome: MotherMatchOutcomeSchema, mother: PatientRefSchema.nullable() })
+  .meta({ id: 'MotherSuggestion' });
+export type MotherSuggestion = z.infer<typeof MotherSuggestionSchema>;
+
+/** O menor ativo, sem responsável legal efetivo e com o nome da mãe, e os vínculos ativos dele. */
+export interface MotherMatchChild {
+  readonly id: string;
+  readonly birthDate: string;
+  /** Responsáveis ativos do menor (qualquer vínculo). */
+  readonly guardianIds: readonly string[];
+  /** De quem o menor é responsável ativo (a mãe não pode ser dependente dele). */
+  readonly dependentIds: readonly string[];
+}
+
+/** Cadastro com o nome civil (normalizado) igual ao nome da mãe do menor (normalizado). */
+export interface MotherCandidate {
+  readonly id: string;
+  readonly status: string;
+  readonly sex: string | null;
+  readonly birthDate: string | null;
+}
+
+/**
+ * Candidata plausível (ADR-0040, decisão 1): ativa, outra pessoa, não masculina, não menor e, com a data de nascimento
+ * informada, nascida de 12 a 60 anos antes do menor. Regra única da API e dos mocks do web.
+ */
+export function isPlausibleMother(child: MotherMatchChild, candidate: MotherCandidate, today: string): boolean {
+  if (candidate.id === child.id || candidate.status !== 'active' || candidate.sex === 'male') return false;
+  if (candidate.birthDate === null) return true;
+  if (isMinorOn(candidate.birthDate, today)) return false;
+  const gap = ageOn(candidate.birthDate, child.birthDate);
+  return gap >= MOTHER_AGE_GAP_YEARS.min && gap <= MOTHER_AGE_GAP_YEARS.max;
+}
+
+/** A mãe provável do menor entre os cadastros com o nome dela. `motherId` só em `linkable` e `mother_missing_birth_date`. */
+export function motherMatch(
+  child: MotherMatchChild,
+  candidates: readonly MotherCandidate[],
+  today: string,
+): { outcome: MotherMatchOutcome; motherId: string | null } {
+  const named = candidates.filter((c) => c.id !== child.id);
+  if (named.length === 0) return { outcome: 'mother_not_found', motherId: null };
+  const plausible = named.filter((c) => isPlausibleMother(child, c, today));
+  if (plausible.length === 0) return { outcome: 'not_eligible', motherId: null };
+  if (plausible.length > 1) return { outcome: 'ambiguous', motherId: null };
+  const mother = plausible[0]!;
+  if (mother.birthDate === null) return { outcome: 'mother_missing_birth_date', motherId: mother.id };
+  const blocked =
+    child.guardianIds.includes(mother.id) ||
+    child.dependentIds.includes(mother.id) ||
+    child.guardianIds.length >= PATIENT_GUARDIANS_MAX;
+  return blocked ? { outcome: 'not_eligible', motherId: null } : { outcome: 'linkable', motherId: mother.id };
+}
+
 export const PatientPendingIssueSchema = z
   .object({ code: PatientPendingIssueCodeSchema, label: z.string() })
   .meta({ id: 'PatientPendingIssue' });
@@ -886,6 +977,8 @@ export const PatientSchema = PatientListItemSchema.extend({
   dependents: z.array(DependentLinkSchema),
   endedGuardians: z.array(GuardianLinkSchema),
   pendingIssues: z.array(PatientPendingIssueSchema),
+  /** (0.43.0, ADR-0040) A mãe já cadastrada, para o menor sem responsável legal. */
+  motherSuggestion: MotherSuggestionSchema.nullable(),
   version: z.number().int().min(1),
   createdAt: IsoDateTimeSchema,
   createdBy: ActorRefSchema.nullable(),
@@ -982,3 +1075,47 @@ export const GuardianLinkEndRequestSchema = z
   .object({ reason: cleanText(3, 200) })
   .meta({ id: 'GuardianLinkEndRequest' });
 export type GuardianLinkEndRequest = z.infer<typeof GuardianLinkEndRequestSchema>;
+
+// ---------------------------------------------------------------- ligar as mães já cadastradas (ADR-0040)
+
+/** Menores ligados por chamada de `POST /patients/mother-links` (o resto fica para a próxima). */
+export const MOTHER_LINKS_PER_REQUEST = 1000;
+
+/**
+ * `GET /patients/mother-links/preview` (`admin.data.import` de rede; `patients.write` na unidade ativa) → só
+ * contagens, nenhum nome. `minorsWithoutLegalGuardian` = `withoutMotherName` + a soma dos cinco resultados.
+ */
+export const MotherLinkPreviewSchema = z
+  .object({
+    /** Menores ativos sem responsável legal efetivo. */
+    minorsWithoutLegalGuardian: z.number().int().min(0),
+    /** Desses, os sem o nome da mãe (em branco ou "não declarada"). */
+    withoutMotherName: z.number().int().min(0),
+    linkable: z.number().int().min(0),
+    motherNotFound: z.number().int().min(0),
+    ambiguous: z.number().int().min(0),
+    motherMissingBirthDate: z.number().int().min(0),
+    notEligible: z.number().int().min(0),
+    checkedAt: IsoDateTimeSchema,
+  })
+  .meta({ id: 'MotherLinkPreview' });
+export type MotherLinkPreview = z.infer<typeof MotherLinkPreviewSchema>;
+
+/**
+ * `POST /patients/mother-links` (`Idempotency-Key`). `expectedLinkable` é o `linkable` da prévia que a pessoa viu: se
+ * o de agora for outro, `patient.mother_links_changed` (409) e nada é ligado.
+ */
+export const MotherLinkApplyRequestSchema = z
+  .object({ expectedLinkable: z.number().int().min(1, 'Nada a ligar').max(1_000_000) })
+  .meta({ id: 'MotherLinkApplyRequest' });
+export type MotherLinkApplyRequest = z.infer<typeof MotherLinkApplyRequestSchema>;
+
+/** Vínculos criados (mãe, responsável legal e financeira), os pulados na conferência final e a prévia de depois. */
+export const MotherLinkResultSchema = z
+  .object({
+    linked: z.number().int().min(0),
+    skipped: z.number().int().min(0),
+    preview: MotherLinkPreviewSchema,
+  })
+  .meta({ id: 'MotherLinkResult' });
+export type MotherLinkResult = z.infer<typeof MotherLinkResultSchema>;

@@ -354,7 +354,17 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'moved.consents',
   ],
   'patient.reactivated': ['previousReason'],
-  'patient.guardian_linked': ['patientId', 'guardianId', 'relationship', 'isLegal', 'isFinancial', 'newGuardian'],
+  // `source` (ADR-0040): `mother_name` quando a ligação veio do nome da mãe no cadastro do menor.
+  'patient.guardian_linked': [
+    'patientId',
+    'guardianId',
+    'relationship',
+    'isLegal',
+    'isFinancial',
+    'newGuardian',
+    'source',
+  ],
+  'patient.mother_links_applied': ['expectedLinkable', 'linked', 'skipped', 'remaining'],
   'patient.guardian_updated': [
     'patientId',
     'guardianId',

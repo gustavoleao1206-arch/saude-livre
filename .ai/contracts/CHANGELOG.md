@@ -1,5 +1,31 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.43.0 — 2026-12-05 (ADR-0040: a mãe já cadastrada como responsável legal do menor)
+
+Pedido do proprietário: "nos cadastros a responsável legal do menor é a mae cadastrada no sistema". Escolha: "Ligar a
+mãe já cadastrada (Recomendado)".
+
+### Acrescentado
+- **`GET /patients/mother-links/preview`** (`previewMotherLinks`; `admin.data.import` de rede e `patients.write` na
+  unidade ativa) → `MotherLinkPreview`: só contagens, nenhum nome. Os menores ativos sem responsável legal efetivo
+  (`minorsWithoutLegalGuardian`), os sem o nome da mãe (`withoutMotherName`) e um número por resultado (`linkable`,
+  `motherNotFound`, `ambiguous`, `motherMissingBirthDate`, `notEligible`), mais `checkedAt`. Nada é gravado.
+- **`POST /patients/mother-links`** (`applyMotherLinks`; mesmas permissões; `Idempotency-Key` obrigatório):
+  `MotherLinkApplyRequest` (`{ expectedLinkable }`, o `linkable` da prévia vista, ao menos 1) → `MotherLinkResult`
+  (`linked`, `skipped` e a prévia de depois). Liga como **mãe, responsável legal e financeira**, até
+  `MOTHER_LINKS_PER_REQUEST` (1.000) por chamada.
+- **`Patient.motherSuggestion`** (`MotherSuggestion | null`): para o menor ativo sem responsável legal e com o nome da
+  mãe, o resultado da procura e, em `linkable` e `mother_missing_birth_date`, a mãe (`PatientRef`). Nulo quando a
+  regra não se aplica.
+- **`MOTHER_MATCH_OUTCOMES`** (`linkable`, `mother_not_found`, `ambiguous`, `mother_missing_birth_date`,
+  `not_eligible`), `MotherMatchOutcomeSchema` e `MOTHER_MATCH_OUTCOME_LABELS`.
+- **`MOTHER_AGE_GAP_YEARS`** = `{ min: 12, max: 60 }`: a mãe plausível nasceu de 12 a 60 anos antes do menor.
+- **Problema `patient.mother_links_changed`** (409): "Os números mudaram desde a prévia. Confira a prévia nova antes
+  de ligar." Nada foi ligado.
+- **Auditoria `patient.mother_links_applied`** ("Mães cadastradas ligadas como responsáveis"), com
+  `expectedLinkable`, `linked`, `skipped` e `remaining`. O `patient.guardian_linked` de cada vínculo ganha
+  `source: 'mother_name'`.
+
 ## 0.42.0 — 2026-12-04 (ADR-0039: consulta do CEP no cadastro de endereço)
 
 Pedido do proprietário: "inicie com o cep onde ao digitar aparece o endereco do cep". Provedor: "BrasilAPI agora".

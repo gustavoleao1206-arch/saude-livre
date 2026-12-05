@@ -8,6 +8,7 @@ import {
   maskCns,
   maskCpf,
   maskForeignDocument,
+  type MotherSuggestion,
   type Patient,
   type PatientDuplicateCandidate,
   type PatientListItem,
@@ -34,6 +35,8 @@ import {
   type DuplicateProbe,
   isLegalEffective,
   isoDateOf,
+  type MotherCandidate,
+  motherMatch,
   pendingIssuesOf,
   possibleDuplicateReason,
   todayIn,
@@ -381,6 +384,49 @@ export class PatientStore {
     );
   }
 
+  // ---------------------------------------------------------------- a mãe já cadastrada (ADR-0040)
+
+  /** Cadastros (de qualquer situação) cujo `name_key` é um dos nomes de mãe, agrupados pelo nome. */
+  async motherCandidates(
+    tx: TenantTransactionClient,
+    keys: readonly string[],
+  ): Promise<Map<string, MotherCandidate[]>> {
+    const unique = [...new Set(keys)];
+    const byKey = new Map<string, MotherCandidate[]>();
+    for (let i = 0; i < unique.length; i += 2000) {
+      const rows = await tx.patient.findMany({
+        where: { nameKey: { in: unique.slice(i, i + 2000) } },
+        select: { id: true, nameKey: true, status: true, sex: true, birthDate: true },
+      });
+      for (const r of rows) {
+        const candidate = { id: r.id, status: r.status, sex: r.sex, birthDate: isoDateOf(r.birthDate) };
+        byKey.set(r.nameKey, [...(byKey.get(r.nameKey) ?? []), candidate]);
+      }
+    }
+    return byKey;
+  }
+
+  /**
+   * `Patient.motherSuggestion`: só para o menor ativo, sem responsável legal efetivo e com o nome da mãe. A mãe vem em
+   * `linkable` e `mother_missing_birth_date`.
+   */
+  private async motherSuggestion(
+    tx: TenantTransactionClient,
+    row: PatientRow,
+    facts: { birthDate: string | null; isMinor: boolean; hasEffectiveLegal: boolean },
+    links: { guardianIds: string[]; dependentIds: string[] },
+    today: string,
+  ): Promise<MotherSuggestion | null> {
+    if (row.status !== 'active' || !facts.birthDate || !facts.isMinor || facts.hasEffectiveLegal) return null;
+    if (row.motherUndeclared || !row.motherKey) return null;
+    const candidates = (await this.motherCandidates(tx, [row.motherKey])).get(row.motherKey) ?? [];
+    const match = motherMatch({ id: row.id, birthDate: facts.birthDate, ...links }, candidates, today);
+    const mother = match.motherId
+      ? await tx.patient.findUnique({ where: { id: match.motherId }, select: REF_SELECT })
+      : null;
+    return { outcome: match.outcome, mother: mother ? this.ref(mother, today) : null };
+  }
+
   // ---------------------------------------------------------------- respostas
 
   ref(row: RefRow, today: string): PatientRef {
@@ -472,7 +518,15 @@ export class PatientStore {
     const dependents = links.filter((l) => l.guardianId === id);
     const birthDate = isoDateOf(row.birthDate);
     const facts = ageFacts(birthDate, today);
-    const pendingIssues = this.pendingFor(row, today, this.hasEffectiveLegal(active, birthDate, today));
+    const hasEffectiveLegal = this.hasEffectiveLegal(active, birthDate, today);
+    const pendingIssues = this.pendingFor(row, today, hasEffectiveLegal);
+    const motherSuggestion = await this.motherSuggestion(
+      tx,
+      row,
+      { birthDate, isMinor: facts.isMinor, hasEffectiveLegal },
+      { guardianIds: active.map((l) => l.guardianId), dependentIds: dependents.map((l) => l.patientId) },
+      today,
+    );
     const owner = { tenantId: row.tenantId, patientId: row.id };
     const cns = row.cnsCiphertext ? this.cipher.open(owner, 'cns', row.cnsCiphertext) : null;
     const doc = row.foreignDocCiphertext
@@ -531,6 +585,7 @@ export class PatientStore {
       dependents: dependents.map((l) => this.dependentLink(l, today)),
       endedGuardians: ended.map((l) => this.guardianLink(l, today)),
       pendingIssues,
+      motherSuggestion,
       version: row.version,
       createdAt: row.createdAt.toISOString(),
       createdBy: actor(row.createdByUser),
