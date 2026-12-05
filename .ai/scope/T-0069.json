@@ -1,0 +1,23 @@
+{
+  "$comment": "T-0069 (o formulário de cadastro mais simples: sem os consentimentos iniciais, \"Endereço\" sem \"(opcional)\" e Contatos com Telefone, WhatsApp e E-mail; sem mudança de contrato). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/** e os contratos são do Claude. Rodada 2 (05/12): a unidade do cadastro some da lista, da busca, do cabeçalho do cadastro e da janela de duplicidade.",
+  "allowed": [
+    "apps/web/src/features/patients/fields.tsx",
+    "apps/web/src/features/patients/form.tsx",
+    "apps/web/src/features/patients/contact-fields.tsx",
+    "apps/web/src/features/patients/initial-consents.tsx",
+    "apps/web/src/features/patients/full-list.tsx",
+    "apps/web/src/features/patients/shared.tsx",
+    "apps/web/src/features/patients/detail.tsx",
+    "apps/web/tests/patients/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

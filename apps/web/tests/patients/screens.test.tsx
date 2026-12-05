@@ -16,13 +16,16 @@ import {
   resetPatientsStore,
 } from "@/mocks/patients/store";
 import { PatientForm, PatientFormPage } from "@/features/patients/form";
-import { PatientsPage } from "@/features/patients/search";
+import { PatientSearch, PatientsPage } from "@/features/patients/search";
+import { ageLabel, PersonList, unitToday } from "@/features/patients/shared";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { PatientDetailPage } from "@/features/patients/detail";
 import { addressesMockControls } from "@/mocks/addresses/data";
 import { installBrowserMocks } from "../browser-mocks";
 const routing = vi.hoisted(() => ({
   push: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
   refresh: vi.fn(),
   replace: vi.fn(),
   skipPreflight: false,
@@ -42,6 +45,16 @@ vi.mock("@/features/patients/data", async () => {
   return {
     createPatientsData: (session: C.SessionContext) => {
       const data = createPatientsMock(session);
+      const create = data.create;
+      data.create = (input) => {
+        routing.create(input);
+        return create(input);
+      };
+      const update = data.update;
+      data.update = (id, input) => {
+        routing.update(id, input);
+        return update(id, input);
+      };
       const reactivate = data.reactivate;
       data.reactivate = (id, input) =>
         routing.reactivateForbidden
@@ -91,6 +104,8 @@ beforeEach(() => {
   resetPatientsStore();
   patientMockControls.latencyMs = 0;
   routing.push.mockClear();
+  routing.create.mockClear();
+  routing.update.mockClear();
   routing.duplicateCheck.mockClear();
   routing.inactivate.mockClear();
   routing.skipPreflight = false;
@@ -104,8 +119,7 @@ async function fillAdult(user: ReturnType<typeof userEvent.setup>, cpf = generat
   fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1992-02-02" } });
   await user.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
   await user.type(screen.getByLabelText(/^CPF/), cpf);
-  await user.click(screen.getByRole("button", { name: "Adicionar telefone" }));
-  await user.type(screen.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.type(screen.getByLabelText("Telefone"), "82999998888");
 }
 it("bloqueia cada página e nenhuma busca para aplicador", () => {
   const rendered = mount(<PatientsPage />, "aplicador");
@@ -139,6 +153,40 @@ it("avisa o horário de liberação no limite de busca", async () => {
   await user.click(screen.getByRole("button", { name: "Buscar" }));
   expect(await screen.findByText(/Liberação em/)).toBeVisible();
 });
+it.each([false, true])("busca sem unidade do cadastro (escolha de responsável: %s)", async (selecting) => {
+  const patient = await api().get(patientId(1));
+  expect(patient.registeredUnitName).toBeTruthy();
+  const onSelect = vi.fn();
+  mount(<PatientSearch recent={false} onSelect={selecting ? onSelect : undefined} />);
+  const user = userEvent.setup();
+  await user.type(screen.getByLabelText("Buscar pessoa"), patient.displayName);
+  await user.click(screen.getByRole("button", { name: "Buscar" }));
+  const result = await screen.findByRole(selecting ? "button" : "link", { name: patient.displayName });
+  expect(result).toBeVisible();
+  expect(screen.queryByText(patient.registeredUnitName!)).not.toBeInTheDocument();
+  if (selecting) {
+    await user.click(result);
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: patient.id }));
+  } else {
+    expect(result).toHaveAttribute("href", `/pacientes/${patient.id}`);
+  }
+});
+it("não mostra aviso de unidade ausente na lista de pessoas", async () => {
+  const patient = await api().get(patientId(1));
+  mount(<PersonList items={[{ ...patient, registeredUnitName: null }]} />);
+  expect(screen.getByRole("link", { name: patient.displayName })).toBeVisible();
+  expect(screen.queryByText("Unidade não informada")).not.toBeInTheDocument();
+});
+it("cabeçalho do cadastro exibe somente a idade, sem unidade nem separador", async () => {
+  const patient = await api().get(patientId(1));
+  expect(patient.registeredUnitName).toBeTruthy();
+  mount(<PatientDetailPage id={patient.id} />);
+  const heading = await screen.findByRole("heading", { name: patient.displayName });
+  expect(heading.nextElementSibling).toHaveTextContent(
+    new RegExp(`^${ageLabel(patient, unitToday(getMockSession()))}$`),
+  );
+  expect(screen.queryByText(patient.registeredUnitName!)).not.toBeInTheDocument();
+});
 it("responsável e ainda sem CPF aparecem sozinhos só para menor; avó não pode ser legal", async () => {
   mount(<PatientFormPage />);
   const user = userEvent.setup();
@@ -163,7 +211,7 @@ it("cria criança com mãe na mesma submissão", async () => {
   await user.type(guardian.getByLabelText(/^Nome civil/), "Mãe Teste Nova");
   fireEvent.change(guardian.getByLabelText(/^Data de nascimento/), { target: { value: "1990-01-01" } });
   await user.type(guardian.getByLabelText(/^CPF/), generatedCpf(100));
-  await user.type(guardian.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.type(guardian.getByLabelText("Telefone"), "82999998888");
   await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
   await waitFor(() => expect(routing.push).toHaveBeenCalledWith(expect.stringMatching(/^\/pacientes\/[\da-f-]+$/)));
   expect(getPatientStore().people).toHaveLength(42);
@@ -185,7 +233,7 @@ it("erro aninhado de duplicidade retorna ao campo e oferece cadastro existente",
   await user.type(guardian.getByLabelText(/^Nome civil/), "Mãe Teste Nova");
   fireEvent.change(guardian.getByLabelText(/^Data de nascimento/), { target: { value: "1990-01-01" } });
   await user.type(guardian.getByLabelText(/^CPF/), "123");
-  await user.type(guardian.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.type(guardian.getByLabelText("Telefone"), "82999998888");
   await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
   expect(await guardian.findByText("CPF inválido")).toBeVisible();
   expect(guardian.getByLabelText(/^CPF/)).toHaveAttribute("aria-invalid", "true");
@@ -195,7 +243,9 @@ it("erro aninhado de duplicidade retorna ao campo e oferece cadastro existente",
   const dialog = await screen.findByRole("dialog", { name: "Identificador já cadastrado" });
   expect(within(dialog).getByRole("link", { name: "Abrir" })).toHaveAttribute("href", `/pacientes/${patientId(1)}`);
 });
-it("dialog de provável duplicidade confirma ids e salva", async () => {
+it("dialog de provável duplicidade omite a unidade, confirma ids e salva", async () => {
+  const patient = await api().get(patientId(1));
+  expect(patient.registeredUnitName).toBeTruthy();
   mount(<PatientFormPage />);
   const user = userEvent.setup();
   await fillAdult(user);
@@ -203,7 +253,10 @@ it("dialog de provável duplicidade confirma ids e salva", async () => {
   await user.type(screen.getByLabelText(/^Nome civil/), "Ana Família Exemplo");
   fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1980-03-12" } });
   await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
-  expect(await screen.findByRole("dialog", { name: "Provável duplicidade" })).toBeVisible();
+  const dialog = await screen.findByRole("dialog", { name: "Provável duplicidade" });
+  expect(dialog).toBeVisible();
+  expect(within(dialog).getByText(patient.displayName)).toBeVisible();
+  expect(within(dialog).queryByText(patient.registeredUnitName!)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }));
   await waitFor(() => expect(routing.push).toHaveBeenCalled());
 });
@@ -414,7 +467,7 @@ it("responsável novo no detalhe desativa autocomplete e minimiza duplicateCheck
   await user.type(dialog.getByLabelText(/^Nome civil/), "Responsável Sintético Novo");
   fireEvent.change(dialog.getByLabelText(/^Data de nascimento/), { target: { value: "1990-01-01" } });
   await user.type(dialog.getByLabelText(/^CPF/), generatedCpf(100));
-  await user.type(dialog.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.type(dialog.getByLabelText("Telefone"), "82999998888");
   await user.click(dialog.getByRole("button", { name: "Vincular responsável" }));
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
   expect(Object.keys(routing.duplicateCheck.mock.calls[0]![0]).sort()).toEqual(
@@ -473,7 +526,7 @@ it.each(["exact", "possible", "server"])(
     await user.type(guardian.getByLabelText(/^Nome civil/), "Ana Família Exemplo");
     fireEvent.change(guardian.getByLabelText(/^Data de nascimento/), { target: { value: "1980-03-12" } });
     await user.type(guardian.getByLabelText(/^CPF/), generatedCpf(kind === "possible" ? 100 : 1));
-    await user.type(guardian.getByLabelText(/^Telefone 1 \*/), "82999998888");
+    await user.type(guardian.getByLabelText("Telefone"), "82999998888");
     await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
     await user.click(await screen.findByRole("button", { name: "Usar este cadastro como responsável" }));
     expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Criança Reutilização Exemplo");
@@ -492,7 +545,7 @@ it("responsável novo também paciente exige nascimento e sexo", async () => {
   const dialog = within(screen.getByRole("dialog"));
   await user.type(dialog.getByLabelText(/^Nome civil/), "Responsável Paciente Exemplo");
   await user.type(dialog.getByLabelText(/^CPF/), generatedCpf(100));
-  await user.type(dialog.getByLabelText(/^Telefone 1 \*/), "82999998888");
+  await user.type(dialog.getByLabelText("Telefone"), "82999998888");
   await user.click(dialog.getByLabelText("Também é paciente"));
   await user.click(dialog.getByRole("button", { name: "Vincular responsável" }));
   await waitFor(() => expect(dialog.getByLabelText(/^Data de nascimento/)).toHaveAttribute("aria-invalid", "true"));
@@ -675,4 +728,54 @@ it("permite salvar endereço manual após falha da consulta", async () => {
   expect(getPatientStore().people.find((p) => p.fullName === "Pessoa Sintética Nova")?.address?.street).toBe(
     "Rua manual",
   );
+});
+
+it("cadastro simplificado mostra Endereço e E-mail e envia pedido sem consentimentos iniciais", async () => {
+  mount(<PatientFormPage />);
+  expect(screen.getByRole("heading", { name: "Endereço" })).toBeVisible();
+  expect(screen.getByLabelText("E-mail", { exact: true })).toBeVisible();
+  expect(screen.queryByText(/Consentimentos|Endereço \(opcional\)|E-mail \(opcional\)/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("checkbox", { name: /tem WhatsApp/ })).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Adicionar telefone|Remover telefone/ })).not.toBeInTheDocument();
+  expect(screen.getByRole("group", { name: "Contatos" })).toHaveAccessibleDescription(
+    "Informe ao menos o telefone ou o WhatsApp.",
+  );
+  const user = userEvent.setup();
+  await fillAdult(user);
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(routing.create.mock.lastCall![0]).not.toHaveProperty("initialConsents");
+  expect(routing.create.mock.lastCall![0].phones).toEqual([{ number: "+5582999998888", whatsapp: false }]);
+});
+
+it("maior sem Telefone ou WhatsApp recebe a mensagem existente da API no resumo", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  await fillAdult(user);
+  await user.clear(screen.getByLabelText("Telefone"));
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(screen.getAllByText("Informe ao menos um telefone com DDD").length).toBeGreaterThan(0));
+  expect(
+    screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("Informe ao menos um telefone com DDD")),
+  ).toBe(true);
+  expect(routing.create.mock.lastCall![0].phones).toEqual([]);
+  expect(routing.push).not.toHaveBeenCalled();
+});
+
+it("salvar edição sem mexer nos dois WhatsApps não envia phones no PATCH", async () => {
+  const phones = [
+    { number: "+558233334444", whatsapp: true },
+    { number: "+5582999998888", whatsapp: true },
+  ];
+  getPatientStore().people[0]!.phones = phones;
+  mount(<PatientForm patient={await api().get(patientId(1))} />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  expect(await screen.findByText("Nenhuma alteração para salvar.")).toBeVisible();
+  expect(routing.update).not.toHaveBeenCalled();
+  await user.type(screen.getByLabelText("Observações administrativas"), "Nota sintética");
+  await user.click(screen.getByRole("button", { name: "Salvar alterações" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(routing.update.mock.lastCall![1]).not.toHaveProperty("phones");
+  expect(getPatientStore().people[0]!.phones).toEqual(phones);
 });
