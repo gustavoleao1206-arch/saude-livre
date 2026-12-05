@@ -14,6 +14,9 @@ export function cpfValido(base?: string): string {
     };
     const d1 = dv(nums);
     const cpf = `${digits}${d1}${dv([...nums, d1])}`;
+    // O CPF sorteado não começa com `999` nem `000`: na consulta de CPF simulada (ADR-0012) eles são "fora do ar" e
+    // "situação suspensa", e um sorteio desses (1 em 1.000) derrubava a matriz de isolamento ao acaso.
+    if (!base && /^(999|000)/.test(cpf)) continue;
     if (isValidCpf(cpf)) return cpf;
     if (base) throw new Error(`base de CPF inválida: ${base}`);
   }

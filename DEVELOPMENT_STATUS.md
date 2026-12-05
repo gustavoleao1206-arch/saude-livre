@@ -89,6 +89,13 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     375, 768 e 1440 px, nos dois temas;
   - de ponta a ponta (`supplies-real.spec.ts`): com a API em produção, a IA fica desligada como no ar hoje. O PDF
     sintético traz a chave e os dados dela, e o teste digita a emissão, o total e o item até o recebimento.
+- **A consulta do CEP no cadastro de endereço (ADR-0039, contratos 0.42.0, 04/12/2026, T-0067):** no cadastro do
+  paciente e no da unidade, a pessoa digita o CEP e a tela preenche o logradouro, o bairro, a cidade e a UF; o foco vai
+  para o Número. O que a pessoa digitou não é apagado.
+  - **Provedor:** a BrasilAPI ("BrasilAPI agora"), com o ViaCEP de reserva, ambos gratuitos e sem chave. Só os 8
+    dígitos do CEP saem do servidor. O Serpro (Conecta gov.br) fica para quando houver adesão e credenciais.
+  - **Sem migração:** cache e limite (120 consultas novas por pessoa por hora) em memória; nada é gravado nem auditado.
+  - **Telas:** T-0067 (Codex, aprovada na rodada 1 com dois ajustes do Claude; `.ai/reports/T-0067-review.md`).
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;
