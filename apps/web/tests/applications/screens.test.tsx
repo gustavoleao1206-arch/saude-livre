@@ -544,6 +544,7 @@ describe("Cartão e registro profissional", () => {
     session.user = { ...session.user, id: applicationId(300), name: "Outra Pessoa Exemplo" };
     const user = userEvent.setup();
     mount(<PatientApplications patient={await cardPatient(a)} />, session);
+    await user.click(await screen.findByRole("button", { name: "Infantil" }));
     const slot = await screen.findByRole("group", { name: "Hepatite B · 1ª dose" });
     expect(within(slot).getByText("LOTE-TESTE-1")).toBeVisible();
     await selectRecordAction("Excluir");

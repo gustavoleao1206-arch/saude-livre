@@ -6,6 +6,7 @@ import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { VaccinationCard, PrintVaccinationCard } from "./vaccination-card";
+import { AdultVaccinationCard } from "./adult-vaccination-card";
 import { ApplicationRecord } from "./record";
 import { dateTime, ErrorNotice, Field, Modal, useApplications } from "./shared";
 import { ExternalDoseForm, ExternalDoses, VoidExternalDose } from "./external-doses";
@@ -27,12 +28,16 @@ function History({ patient }: { patient: C.Patient }) {
   const [record, setRecord] = useState<C.VaccinationRecord>();
   const items = record?.applications;
   const [registering, setRegistering] = useState(false);
-  const [addingSlot, setAddingSlot] = useState<C.VaccinationCardSlot>();
+  const [addingTarget, setAddingTarget] = useState<C.VaccinationCardTarget>();
   const [voiding, setVoiding] = useState<C.ExternalDose>();
   const canWrite = session.permissions.includes("applications.write");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const [reversing, setReversing] = useState<C.VaccineApplication>();
+  const [model, setModel] = useState(() =>
+    C.defaultVaccinationCardModel(patient.birthDate, C.localDateTimeOf(new Date(), timezone).date),
+  );
+  const Card = model === "adult" ? AdultVaccinationCard : VaccinationCard;
   const [printing, setPrinting] = useState(false);
   const latch = useRef(false);
   const live = useRef(true);
@@ -90,15 +95,31 @@ function History({ patient }: { patient: C.Patient }) {
       {record && items && (
         <>
           <VaccinationStatus status={record.status} />
-          <VaccinationCard
+          <fieldset className="min-w-0 space-y-2">
+            <legend className="text-sm font-semibold">Modelo do cartão</legend>
+            <div className="flex flex-wrap gap-2">
+              {C.VACCINATION_CARD_MODELS.map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  variant={model === value ? "default" : "outline"}
+                  aria-pressed={model === value}
+                  onClick={() => setModel(value)}
+                >
+                  {C.VACCINATION_CARD_MODEL_LABELS[value]}
+                </Button>
+              ))}
+            </div>
+          </fieldset>
+          <Card
             patient={patient}
             items={items}
             externalDoses={record.externalDoses}
             timezone={timezone}
             onAdd={
               canWrite
-                ? (slot) => {
-                    setAddingSlot(slot);
+                ? (target) => {
+                    setAddingTarget(target);
                     setRegistering(true);
                   }
                 : undefined
@@ -153,14 +174,14 @@ function History({ patient }: { patient: C.Patient }) {
         <ExternalDoseForm
           patientId={patient.id}
           birthDate={patient.birthDate}
-          slot={addingSlot}
+          target={addingTarget}
           onClose={() => {
             setRegistering(false);
-            setAddingSlot(undefined);
+            setAddingTarget(undefined);
           }}
           onDone={() => {
             setRegistering(false);
-            setAddingSlot(undefined);
+            setAddingTarget(undefined);
             void open();
           }}
         />
@@ -177,6 +198,7 @@ function History({ patient }: { patient: C.Patient }) {
       )}
       {printing && record && items && (
         <PrintVaccinationCard
+          model={model}
           patient={patient}
           items={items}
           externalDoses={record.externalDoses}
