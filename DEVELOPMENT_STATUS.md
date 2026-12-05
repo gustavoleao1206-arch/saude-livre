@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 03/12/2026 pelo Claude._
+_Atualizado em 04/12/2026 pelo Claude._
 
 ## Situação em 02/12/2026
 
@@ -69,6 +69,26 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   das telas do login não pré-carrega o painel. No navegador, o Zod roda sem compilar validadores (`jitless`), porque o
   teste de `eval` dele esbarrava na CSP e o Firefox registrava erro no console. Os E2E com mocks ganharam o projeto
   `firefox` (login, sessão, credenciais e smoke), também na CI.
+- **Recebimento do estoque pela nota (ADR-0037 etapa 2, contratos 0.41.0, 04/12/2026):**
+  - no recebimento, um botão só, **"Enviar a nota (XML, PDF ou foto)"**, no lugar do campo de arquivo cru (pedido do
+    Luis: "crie um botao de envio da nota");
+  - o XML continua lido no navegador. O PDF e a foto da DANFE vão a `POST /stock/receipts/read-document`, que devolve
+    o mesmo rascunho do XML, mais a sugestão do produto de cada item. Nada é recebido sem o "Confirmar recebimento";
+  - a chave vem de graça do texto do PDF (conferida pelos dígitos) ou do código de barras da foto, lido no navegador.
+    Com a chave, o número, a série e o emitente vêm dela;
+  - os itens, os lotes e as validades vêm pela IA, com os mesmos limites da leitura de contas (por pessoa e por rede,
+    o mês compartilhado) e o custo em `document_ai_reads` (`stock_receipt`). Tudo é conferido no servidor: o lote
+    normalizado, a validade, o CNPJ, a chave e o GTIN. O que não confere volta vazio, com o aviso;
+  - sem a IA (a produção ainda não tem a chave da Anthropic), a foto ou o PDF trazem só a chave e os dados dela, e a
+    tela diz que os itens ficam para digitar;
+  - sem migração.
+
+  Tela do Codex em duas rodadas (`.ai/reports/T-0066-review.md`). A r2 foi o botão único. Verificação: contratos 345,
+  web 3.083, API 1.576 (30 ignorados), com a matriz de isolamento das duas rotas novas. E2E da DANFE:
+  - com a API fictícia (`stock.spec.ts`): a nota lida com os itens, o XML pelo mesmo botão e o arquivo recusado, em
+    375, 768 e 1440 px, nos dois temas;
+  - de ponta a ponta (`supplies-real.spec.ts`): com a API em produção, a IA fica desligada como no ar hoje. O PDF
+    sintético traz a chave e os dados dela, e o teste digita a emissão, o total e o item até o recebimento.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034), na branch, com os 19 achados da 3ª revisão;
   - em 12/12/2026, o override do cross-spawn;

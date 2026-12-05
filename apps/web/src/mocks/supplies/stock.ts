@@ -1,6 +1,7 @@
 import * as C from "@sl/contracts";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import type { StockData } from "@/features/stock/data";
+import { receiptDocumentFileProblem } from "@/features/stock/receipt-files";
 import { authorize, fail, getSuppliesStore, now, paginate, parse, today, version } from "./store";
 import {
   atomic,
@@ -20,7 +21,7 @@ import {
   stockId,
   unit,
 } from "./stock-state";
-import { receive, reversible } from "./stock-receipts";
+import { mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts";
 import { createColdChainMock } from "./cold-chain";
 
 export function createStockMock(session: C.SessionContext): StockData {
@@ -389,6 +390,23 @@ export function createStockMock(session: C.SessionContext): StockData {
     async createReceipt(input) {
       await write("stock.receive");
       return tx(() => receive(db, supplies, session, input));
+    },
+    async readReceiptDocument(file) {
+      await write("stock.receive");
+      if (!hasAt(session, session.activeUnitId, "stock.receive")) fail("validation_failed", "unitId");
+      const problem = receiptDocumentFileProblem(file);
+      if (problem) throw new ProblemError(problemFromCode("document.file_invalid", { detail: problem }));
+      const content = new TextDecoder("latin1").decode(await file.arrayBuffer());
+      return mockReceiptDocumentDraft(db, supplies, session, session.activeUnitId, content, today(session));
+    },
+    async receiptDocumentStatus() {
+      await write("stock.receive");
+      return C.DocumentReadingStatusSchema.parse({
+        aiEnabled: true,
+        monthlyLimit: 300,
+        usedThisMonth: 0,
+        estimatedCostUsd: "0.00",
+      });
     },
     async requestReversal(id, input) {
       await write("stock.receive");

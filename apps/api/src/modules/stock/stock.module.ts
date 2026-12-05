@@ -2,6 +2,8 @@ import { Module } from '@nestjs/common';
 import { MaintenanceModule } from '../../core/maintenance/maintenance.module.js';
 import { ColdChainService } from './cold-chain.service.js';
 import { InventoriesService } from './inventories.service.js';
+import { ReceiptDocumentReadingController } from './receipt-document-reading.controller.js';
+import { ReceiptDocumentReadingService } from './receipt-document-reading.service.js';
 import { ReceiptsService } from './receipts.service.js';
 import { StockController } from './stock.controller.js';
 import { ColdEquipmentsController, StockInventoriesController } from './stock-more.controller.js';
@@ -14,14 +16,22 @@ import { StockTransfersService } from './stock-transfers.service.js';
 
 /**
  * M04 — estoque de vacinas (ADR-0010: a `stock_post` é o único escritor do saldo e do razão), com a
- * conferência diária do razão (C-11).
+ * conferência diária do razão (C-11) e a leitura da DANFE pela foto ou pelo PDF (ADR-0037, etapa 2).
  */
 @Module({
   imports: [MaintenanceModule],
-  controllers: [StockController, StockInventoriesController, ColdEquipmentsController, StockTransfersController],
+  // A leitura da DANFE antes do StockController: `receipts/read-document` não pode cair em `receipts/:id`.
+  controllers: [
+    ReceiptDocumentReadingController,
+    StockController,
+    StockInventoriesController,
+    ColdEquipmentsController,
+    StockTransfersController,
+  ],
   providers: [
     StockReadsService,
     ReceiptsService,
+    ReceiptDocumentReadingService,
     StockOpsService,
     InventoriesService,
     ColdChainService,
