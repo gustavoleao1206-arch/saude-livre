@@ -247,6 +247,43 @@ test("registra a chegada e o link Aplicar abre a aplicação no lote reservado",
   expect(options.lots[0]?.reserved).toBe(true);
 });
 
+// A5 (0.46.0, ADR-0041): as três leituras novas com a API real. A falta em si (que entra nas pendências no dia
+// seguinte) é coberta pelos testes da API, com o relógio controlado, e pelos da tela, com o mock.
+test("A5: o painel mostra a ocupação da grade, a tela de agendar lê as faltas e as pendências abrem", async () => {
+  test.setTimeout(120_000);
+  // O painel: o terceiro cartão, com a grade aberta o dia inteiro pelo primeiro teste.
+  const occupancy = page.waitForResponse((r) => r.url().includes("/api/v1/appointments/occupancy?"));
+  await page.goto("/dashboard");
+  expect((await occupancy).status()).toBe(200);
+  const card = page.locator('[data-slot="card"]', {
+    has: page.getByRole("heading", { name: "Ocupação da grade · próximos 7 dias" }),
+  });
+  await expect(card.getByRole("status")).toContainText(/\d+(,\d)?%/);
+  await expect(card.getByText(/^\d+ de [\d.]+ vagas$/)).toBeVisible();
+  await expect(card.getByText(/^Confirmados: (\d+(,\d)?%|—)$/)).toBeVisible();
+
+  // A tela de agendar: a leitura das faltas responde (auditada) e, sem falta, nenhuma nota aparece.
+  const attendance = page.waitForResponse((r) => r.url().includes("/api/v1/appointments/attendance?"));
+  await page.goto("/agendamentos/novo");
+  await page.getByLabel("Buscar pessoa por nome").fill(PERSON);
+  await page.getByRole("button", { name: new RegExp(`^${PERSON}`) }).click();
+  const read = await attendance;
+  expect(read.status()).toBe(200);
+  expect(await read.json()).toMatchObject({ noShows: 0 });
+  await expect(page.getByRole("heading", { name: "2. Doses" })).toBeVisible();
+  await expect(page.getByRole("note").filter({ hasText: /Faltou/ })).toHaveCount(0);
+
+  // As pendências da recepção abrem com a lista nova (faltas dos últimos 7 dias + horários de hoje a 7 dias).
+  const followUp = page.waitForResponse((r) => r.url().includes("/api/v1/appointments/follow-up?"));
+  await page.goto("/agendamentos/pendencias");
+  expect((await followUp).status()).toBe(200);
+  await expect(page.getByRole("heading", { level: 1, name: "Pendências da recepção" })).toBeVisible();
+  // O filtro traz o motivo novo, com a contagem (a lista veio sem erro).
+  const filter = page.getByLabel("Motivo da pendência");
+  await expect(filter).toBeVisible();
+  await expect(filter.locator("option", { hasText: /^Faltou: remarcar \(\d+\)$/ })).toHaveCount(1);
+});
+
 test("nenhum nome nem CPF da pessoa em URL", () => {
   const leaks = urls.filter(
     (u) =>
