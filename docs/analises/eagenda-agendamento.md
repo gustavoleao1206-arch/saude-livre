@@ -1,6 +1,10 @@
 # O eAgenda e o nosso agendamento: o que dá para aproveitar
 
-> **Situação:** análise de 05/12/2026, só de leitura. Nada foi implementado e nenhum módulo novo começou.
+> **Situação:** análise de 05/12/2026, só de leitura. Nenhum módulo novo começou.
+>
+> **Atualização (06/12/2026):** a **A1** foi feita e está no ar desde 05/12/2026, às 22:21 (contratos 0.44.0,
+> `producao` 9e8f4e5). Com o WhatsApp desligado, a lista de pendências da agenda mostra "Confirmar por telefone" nos
+> horários de hoje e de amanhã ainda não confirmados. As outras melhorias continuam só como proposta.
 >
 > **Pedido do proprietário (05/12/2026):** "REFERENTE AO TOPICO DE AGENDAMENTO, ANALISE ESSE SISTEMA:
 > https://eagenda.com.br/painel/ E VERIFIQUE O QUE PODE EXTRAIR PARA MELHORAR".
