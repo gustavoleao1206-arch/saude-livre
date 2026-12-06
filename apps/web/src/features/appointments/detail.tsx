@@ -135,7 +135,7 @@ function Detail({ id }: { id: string }) {
                   {c.contacted.relation === "guardian" ? "Responsável legal" : "Própria pessoa"}
                 </p>
                 <p>
-                  {C.CONSENT_CHANNEL_LABELS[c.channel]} · {C.APPOINTMENT_CONTACT_OUTCOME_LABELS[c.outcome]}
+                  {C.CONSENT_CHANNEL_LABELS[c.channel]} · {C.contactOutcomeLabel(c.outcome, a.status)}
                 </p>
                 <p>
                   Registrado por {c.created.name} · {dateTime(c.created.at, unit.timezone)}

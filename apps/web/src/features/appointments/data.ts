@@ -55,8 +55,21 @@ export interface AppointmentsData {
    * sem o cartão de vacinas (que pede `applications.read`).
    */
   nextDoses(query: C.AppointmentNextDosesQuery): Promise<C.AppointmentNextDoses>;
-  /** `GET /appointments/follow-up?unitId[&reason]`: a lista de pendências da recepção (hoje a 7 dias). */
+  /**
+   * `GET /appointments/follow-up?unitId[&reason]`: a lista de pendências da recepção (hoje a 7 dias) e, desde a 0.46.0,
+   * as faltas dos últimos 7 dias ainda sem outro horário (`no_show`, "Faltou: remarcar"), com as faltas de cada pessoa.
+   */
   followUp(query: C.AppointmentFollowUpQuery): Promise<C.AppointmentFollowUpList>;
+  /**
+   * (0.46.0, A5) `GET /appointments/attendance?unitId&patientId` (`appointments.manage`, leitura auditada): as faltas
+   * da pessoa nos últimos 12 meses, em toda a rede, para a tela de agendar (`C.attendanceNote`). Não bloqueia nada.
+   */
+  attendance(query: C.AppointmentAttendanceQuery): Promise<C.AppointmentPatientAttendance>;
+  /**
+   * (0.46.0, A5) `GET /appointments/occupancy?unitId&from&to` (`appointments.read`, até 31 dias): a ocupação da grade e
+   * a taxa de confirmação, dia a dia. Só contagens.
+   */
+  occupancy(query: C.AppointmentOccupancyQuery): Promise<C.AppointmentOccupancy>;
   /** `POST /appointments/:id/contacts` → 201: o resultado do contato (sem texto livre). */
   registerContact(id: string, input: C.AppointmentContactCreateRequest): Promise<C.AppointmentContact>;
 }
@@ -174,6 +187,20 @@ export function createAppointmentsData(session: C.SessionContext): AppointmentsD
         C.AppointmentFollowUpListSchema,
         await browserApi.GET("/api/v1/appointments/follow-up", {
           params: { query: queryOf(C.AppointmentFollowUpQuerySchema, query), header },
+        }),
+      ),
+    attendance: async (query) =>
+      parseData(
+        C.AppointmentPatientAttendanceSchema,
+        await browserApi.GET("/api/v1/appointments/attendance", {
+          params: { query: queryOf(C.AppointmentAttendanceQuerySchema, query), header },
+        }),
+      ),
+    occupancy: async (query) =>
+      parseData(
+        C.AppointmentOccupancySchema,
+        await browserApi.GET("/api/v1/appointments/occupancy", {
+          params: { query: queryOf(C.AppointmentOccupancyQuerySchema, query), header },
         }),
       ),
     registerContact: async (id, input) =>

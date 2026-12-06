@@ -29,7 +29,60 @@ function AppointmentCards() {
       ].map((p) => (
         <AppointmentCard key={p.label} {...p} api={api} unitId={unit.id} />
       ))}
+      <OccupancyCard
+        api={api}
+        unitId={unit.id}
+        from={today}
+        to={C.addDays(today, 6)}
+        canConfigure={session.permissions.includes("appointments.settings")}
+      />
     </>
+  );
+}
+
+function OccupancyCard({
+  api,
+  unitId,
+  from,
+  to,
+  canConfigure,
+}: {
+  api: ReturnType<typeof createAppointmentsData>;
+  unitId: string;
+  from: string;
+  to: string;
+  canConfigure: boolean;
+}) {
+  const state = useLoad(useCallback(() => api.occupancy({ unitId, from, to }), [api, unitId, from, to]));
+  const number = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 });
+  const rate = (value: number | null) => (value === null ? "—" : `${number.format(value)}%`);
+  return (
+    <Card className="min-w-0 break-words shadow-sm">
+      <CardContent className="space-y-3">
+        <h2 className="text-sm font-medium">Ocupação da grade · próximos 7 dias</h2>
+        <Loading loading={state.loading} error={state.error} reload={state.reload} />
+        {state.data &&
+          !state.loading &&
+          (state.data.configured ? (
+            <div role="status" className="space-y-2">
+              <p className="text-2xl font-semibold">{rate(state.data.occupancyRate)}</p>
+              <p className="text-sm text-muted-foreground">
+                {number.format(state.data.occupied)} de {number.format(state.data.capacity)} vagas
+              </p>
+              <p className="text-sm">Confirmados: {rate(state.data.confirmationRate)}</p>
+            </div>
+          ) : (
+            <>
+              <p>A unidade ainda não tem grade de agendamento</p>
+              {canConfigure && (
+                <Link href="/agendamentos/grade" className={linkClass}>
+                  Grade da unidade
+                </Link>
+              )}
+            </>
+          ))}
+      </CardContent>
+    </Card>
   );
 }
 function AppointmentCard({

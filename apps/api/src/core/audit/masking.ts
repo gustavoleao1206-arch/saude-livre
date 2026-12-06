@@ -217,6 +217,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'appointment.reservations_released': ['released', 'reReserved', 'withoutStock'],
   'appointment.service_messages_opted_out': ['origin', 'channel'],
   'appointment.next_doses_viewed': ['results'],
+  'appointment.attendance_viewed': [],
   'calendar_feed.created': ['unitId', 'expiresAt'],
   'calendar_feed.renewed': ['unitId', 'expiresAt', 'previousFeedId'],
   'calendar_feed.revoked': ['unitId', 'reason'],

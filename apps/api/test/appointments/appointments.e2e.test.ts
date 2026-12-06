@@ -6,6 +6,8 @@ import {
   AppointmentFollowUpListSchema,
   AppointmentListSchema,
   AppointmentNextDosesSchema,
+  AppointmentOccupancySchema,
+  AppointmentPatientAttendanceSchema,
   ApplicationOptionsSchema,
   ScheduleExceptionListSchema,
   ScheduleExceptionSchema,
@@ -936,6 +938,184 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     lista = await pendencias();
     expect(lista.items.map((i) => [i.appointment.id, i.reasons])).toEqual([[fixo.id, ['confirm_by_phone']]]);
     expect(lista.items.some((i) => i.appointment.id === depois.id)).toBe(false);
+  });
+
+  it('A5: faltas e ocupação à vista; a falta entra na lista no dia seguinte e sai com outro horário ou com o contato', async () => {
+    await configurarGrade();
+    const hoje = ag.hoje();
+    const faltou = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(0, '10:00'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    const veio = await agendar(recepcao, {
+      patientId: familia.maeId,
+      startsAt: ag.horario(0, '10:30'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    // A Ana confirmou pelo telefone: conta na taxa de confirmação.
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'phone_call', outcome: 'confirmed' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    const ocupacao = async (from: string, to: string) => {
+      const res = await recepcao.get(
+        `/appointments/occupancy?unitId=${unidade}&from=${from}&to=${to}`,
+        soUnidade(unidade),
+      );
+      expectStatus(res, 200);
+      return AppointmentOccupancySchema.parse(res.body);
+    };
+    // GRADE: 20 horários × 2 vagas por dia.
+    expect(await ocupacao(hoje, addDays(hoje, 1))).toEqual({
+      unitId: unidade,
+      timezone: ag.tz,
+      from: hoje,
+      to: addDays(hoje, 1),
+      configured: true,
+      capacity: 80,
+      occupied: 2,
+      confirmed: 1,
+      occupancyRate: 2.5,
+      confirmationRate: 50,
+      days: [
+        { date: hoje, capacity: 40, occupied: 2, confirmed: 1 },
+        { date: addDays(hoje, 1), capacity: 40, occupied: 0, confirmed: 0 },
+      ],
+    });
+    expectProblem(
+      await recepcao.get(
+        `/appointments/occupancy?unitId=${unidade}&from=${hoje}&to=${addDays(hoje, 31)}`,
+        soUnidade(unidade),
+      ),
+      400,
+      'validation_failed',
+    );
+
+    // 11h: a mãe chegou; a Ana faltou. A falta e a presença continuam ocupando a vaga do dia.
+    t.clock.advance(2 * HOUR);
+    await voltarRecepcao();
+    expectStatus(
+      await recepcao.post(`/appointments/${veio.id}/check-in`, { version: veio.version }, naUnidade(unidade)),
+      200,
+    );
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/no-show`,
+        { version: (await ver(faltou.id)).version },
+        naUnidade(unidade),
+      ),
+      200,
+    );
+    expect(await ocupacao(hoje, hoje)).toMatchObject({ occupied: 2, confirmed: 1, confirmationRate: 50 });
+    // A falta de hoje só entra na lista amanhã.
+    expect((await pendencias()).items.some((i) => i.appointment.id === faltou.id)).toBe(false);
+
+    // Ao agendar: as faltas da pessoa em 12 meses. A leitura vai para a auditoria, sem a contagem.
+    const presenca = async (patientId: string) => {
+      const res = await recepcao.get(
+        `/appointments/attendance?unitId=${unidade}&patientId=${patientId}`,
+        soUnidade(unidade),
+      );
+      expectStatus(res, 200);
+      return AppointmentPatientAttendanceSchema.parse(res.body);
+    };
+    expect(await presenca(ana.id)).toEqual({
+      patientId: ana.id,
+      since: addDays(hoje, -365),
+      noShows: 1,
+      attended: 0,
+      lastNoShowOn: hoje,
+    });
+    expect(await presenca(familia.maeId)).toMatchObject({ noShows: 0, attended: 1, lastNoShowOn: null });
+    expectProblem(
+      await recepcao.get(
+        `/appointments/attendance?unitId=${unidade}&patientId=00000000-0000-4000-8000-000000000000`,
+        soUnidade(unidade),
+      ),
+      404,
+      'resource.not_found',
+    );
+    const leituras = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({
+        where: { action: 'appointment.attendance_viewed' },
+        orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      }),
+    );
+    expect(leituras.map((e) => [e.entityId, e.changes, e.entityLabel])).toEqual([
+      [ana.id, {}, null],
+      [familia.maeId, {}, null],
+    ]);
+
+    // Amanhã: "Faltou: remarcar", com as faltas da pessoa à vista.
+    t.clock.advance(DIA);
+    await voltarRecepcao();
+    const naLista = async () => (await pendencias()).items.find((i) => i.appointment.id === faltou.id);
+    let lista = await pendencias();
+    expect(lista.noShowFrom).toBe(addDays(hoje, -6));
+    expect(lista.items.find((i) => i.appointment.id === faltou.id)).toMatchObject({
+      reasons: ['no_show'],
+      appointment: { status: 'no_show', date: hoje },
+      attendance: { noShows: 1, attended: 0, lastNoShowOn: hoje },
+    });
+    const filtro = await recepcao.get(`/appointments/follow-up?unitId=${unidade}&reason=no_show`, soUnidade(unidade));
+    expectStatus(filtro, 200);
+    expect(AppointmentFollowUpListSchema.parse(filtro.body).items.map((i) => i.appointment.id)).toEqual([faltou.id]);
+
+    // Sobre a falta não há o que confirmar. "Não atendeu" a mantém na lista, com o último contato.
+    expectProblem(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'phone_call', outcome: 'confirmed' },
+        naUnidade(unidade),
+      ),
+      409,
+      'appointment.invalid_transition',
+    );
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'phone_call', outcome: 'no_answer' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    expect(await naLista()).toMatchObject({ reasons: ['no_show'], lastContact: { outcome: 'no_answer' } });
+
+    // Agendou de novo: sai da lista. Cancelado o horário novo, a falta volta.
+    const novo = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(2, '09:00'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    expect(await naLista()).toBeUndefined();
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${novo.id}/cancel`,
+        { version: novo.version, reason: 'patient_request' },
+        naUnidade(unidade),
+      ),
+      200,
+    );
+    expect(await naLista()).toBeDefined();
+
+    // "Não quer remarcar" (o código `cancelled`) tira da lista sem mudar o horário que faltou.
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'whatsapp', outcome: 'cancelled' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    expect(await ver(faltou.id)).toMatchObject({ status: 'no_show', cancelled: null });
+    lista = await pendencias();
+    expect(lista.items.some((i) => i.appointment.id === faltou.id)).toBe(false);
+    expect(JSON.stringify(lista)).not.toMatch(/cpf/i);
   });
 
   it('próximas doses (0.13.2): a Recepção vê a próxima dose de cada esquema, sem o histórico, com leitura auditada', async () => {

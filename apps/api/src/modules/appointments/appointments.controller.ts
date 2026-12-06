@@ -1,6 +1,14 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  type AppointmentAttendanceQuery,
+  AppointmentAttendanceQuerySchema,
+  type AppointmentOccupancy,
+  type AppointmentOccupancyQuery,
+  AppointmentOccupancyQuerySchema,
+  AppointmentOccupancySchema,
+  type AppointmentPatientAttendance,
+  AppointmentPatientAttendanceSchema,
   type AppointmentAvailability,
   type AppointmentAvailabilityQuery,
   AppointmentAvailabilityQuerySchema,
@@ -128,7 +136,7 @@ export class AppointmentsController {
   @ApiOperation({
     operationId: 'getAppointmentFollowUp',
     summary:
-      'Lista de pendências da recepção (hoje a 7 dias): pediu para remarcar, sem resposta, falha, sem WhatsApp, sem estoque e fora da grade',
+      'Lista de pendências da recepção (hoje a 7 dias, e as faltas dos últimos 7 dias): faltou, pediu para remarcar, sem resposta, falha, sem WhatsApp, confirmar por telefone, sem estoque e fora da grade',
   })
   @ResponseSchema(AppointmentFollowUpListSchema, { description: 'Horários com algo a resolver' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
@@ -137,6 +145,38 @@ export class AppointmentsController {
     @CurrentAuth() auth: RequestAuth,
   ): Promise<AppointmentFollowUpList> {
     return this.appointments.followUp(auth, query);
+  }
+
+  @Get('attendance')
+  @RequirePermission('appointments.manage')
+  @ApiOperation({
+    operationId: 'getAppointmentAttendance',
+    summary:
+      'Faltas e presenças da pessoa nos últimos 12 meses, em toda a rede, para agendar (só contagens; leitura auditada)',
+  })
+  @ResponseSchema(AppointmentPatientAttendanceSchema, { description: 'Faltas e presenças da pessoa' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  attendance(
+    @Query({ schema: AppointmentAttendanceQuerySchema }) query: AppointmentAttendanceQuery,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentPatientAttendance> {
+    return this.appointments.attendance(auth, meta.client, query);
+  }
+
+  @Get('occupancy')
+  @RequirePermission('appointments.read')
+  @ApiOperation({
+    operationId: 'getAppointmentOccupancy',
+    summary: 'Ocupação da grade e taxa de confirmação por dia (até 31 dias; só contagens)',
+  })
+  @ResponseSchema(AppointmentOccupancySchema, { description: 'Ocupação da grade' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  occupancy(
+    @Query({ schema: AppointmentOccupancyQuerySchema }) query: AppointmentOccupancyQuery,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<AppointmentOccupancy> {
+    return this.appointments.occupancy(auth, query);
   }
 
   @Get(':id')

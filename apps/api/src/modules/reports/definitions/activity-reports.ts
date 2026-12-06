@@ -1,7 +1,9 @@
-import { REPORT_MAX_ROWS, type ReportGroup } from '@sl/contracts';
+import { addDays, dayCapacity, daysFrom, REPORT_MAX_ROWS, type ReportGroup, weekdayOf } from '@sl/contracts';
+import type { TenantTransactionClient } from '../../../core/tenancy/tenant-transaction.js';
 import { sql } from '../../../core/tenancy/sql.js';
 import { unitsWith } from '../../purchases/purchase-rules.js';
-import { scopeSql } from '../report-scope.js';
+import { exceptionsBetween, loadSchedule } from '../../appointments/schedule.service.js';
+import { type ScopeUnit, scopeSql } from '../report-scope.js';
 import { type MeasureValue, percentOf, type RawRow } from '../report-table.js';
 import {
   dimsOf,
@@ -72,13 +74,53 @@ const APPOINTMENT_GROUPS: Partial<Record<ReportGroup, GroupSql>> = {
   ...timeGroups(sql`a.starts_at`),
 };
 
+/** A chave e o rótulo do grupo de um dia da unidade (o mesmo formato das chaves de `timeGroups` e `UNIT_GROUP`). */
+function dayGroupKey(group: ReportGroup, unit: ScopeUnit, date: string): { key: string; dims: (string | null)[] } {
+  if (group === 'unit') return { key: unit.id, dims: [unit.name] };
+  const key = group === 'week' ? addDays(date, 1 - weekdayOf(date)) : group === 'month' ? date.slice(0, 7) : date;
+  return { key, dims: [key] };
+}
+
+/**
+ * (0.46.0, A5) As vagas que a grade oferece em cada grupo do período: a grade e as exceções de HOJE de cada unidade,
+ * dia a dia (se a grade mudou, os dias passados usam a nova). Unidade sem grade não oferece vaga.
+ */
+async function capacityByGroup(
+  tx: TenantTransactionClient,
+  units: readonly ScopeUnit[],
+  period: { readonly from: string; readonly to: string } | null,
+  group: ReportGroup,
+): Promise<Map<string, { capacity: number; dims: (string | null)[] }>> {
+  const out = new Map<string, { capacity: number; dims: (string | null)[] }>();
+  if (!period) return out;
+  for (const unit of units) {
+    const schedule = await loadSchedule(tx, unit.id);
+    if (!schedule) continue;
+    const exceptions = await exceptionsBetween(tx, unit.id, period.from, period.to);
+    for (let i = 0; i <= daysFrom(period.from, period.to); i += 1) {
+      const date = addDays(period.from, i);
+      const capacity = dayCapacity(schedule, date, exceptions.get(date) ?? null);
+      if (capacity === 0) continue;
+      const { key, dims } = dayGroupKey(group, unit, date);
+      const current = out.get(key) ?? { capacity: 0, dims };
+      current.capacity += capacity;
+      out.set(key, current);
+    }
+  }
+  return out;
+}
+
 /**
  * REL-05: agendamentos com início no período. "Agendados" sem os remarcados (o novo agendamento conta); atendidos =
  * chegou ou atendido; em aberto = agendado ou confirmado; taxa de falta = faltas ÷ (atendidos + faltas).
+ *
+ * (0.46.0, A5) Vagas usadas = os horários que ocupam vaga (todos menos cancelado e remarcado); confirmados = desses, os
+ * que foram confirmados; taxa de confirmação = confirmados ÷ vagas usadas; ocupação = vagas usadas ÷ vagas oferecidas
+ * (`capacityByGroup`). O grupo sem nenhum horário mas com vagas oferecidas também aparece, com a ocupação zero.
  */
 export const appointmentsReport: ReportRunner = {
   code: 'appointments',
-  async run({ tx, units, query }) {
+  async run({ tx, units, query, period }) {
     const group = APPOINTMENT_GROUPS[query.groupBy];
     if (!group) throw unsupportedGroup('appointments', query.groupBy);
     const rows = await tx.$queryRaw<
@@ -89,6 +131,8 @@ export const appointmentsReport: ReportRunner = {
         cancelled: number;
         rescheduled: number;
         open: number;
+        occupied: number;
+        confirmed: number;
       })[]
     >`
       WITH s AS (${scopeSql(units)})
@@ -98,31 +142,67 @@ export const appointmentsReport: ReportRunner = {
              count(*) FILTER (WHERE a.status = 'no_show')::int AS no_show,
              count(*) FILTER (WHERE a.status = 'cancelled')::int AS cancelled,
              count(*) FILTER (WHERE a.status = 'rescheduled')::int AS rescheduled,
-             count(*) FILTER (WHERE a.status IN ('scheduled', 'confirmed'))::int AS open
+             count(*) FILTER (WHERE a.status IN ('scheduled', 'confirmed'))::int AS open,
+             count(*) FILTER (WHERE a.status NOT IN ('cancelled', 'rescheduled'))::int AS occupied,
+             count(*) FILTER (
+               WHERE a.status NOT IN ('cancelled', 'rescheduled') AND a.confirmed_at IS NOT NULL)::int AS confirmed
         FROM appointments a
         JOIN s ON s.unit_id = a.unit_id AND a.starts_at >= s.start_at AND a.starts_at < s.end_at
        ${GROUP_BY}
        LIMIT ${REPORT_MAX_ROWS + 1}`;
+    const capacity = await capacityByGroup(tx, units, period, query.groupBy);
+    const measures = (
+      row: Omit<(typeof rows)[number], keyof GroupedRow>,
+      offered: number,
+    ): Record<string, MeasureValue> => ({
+      scheduled: row.scheduled,
+      attended: row.attended,
+      noShow: row.no_show,
+      cancelled: row.cancelled,
+      rescheduled: row.rescheduled,
+      open: row.open,
+      noShowRate: percentOf(row.no_show, row.attended + row.no_show),
+      confirmed: row.confirmed,
+      confirmationRate: percentOf(row.confirmed, row.occupied),
+      capacity: offered,
+      occupied: row.occupied,
+      occupancyRate: percentOf(row.occupied, offered),
+    });
+    const seen = new Set(rows.map((row) => row.k));
+    const empty = {
+      scheduled: 0,
+      attended: 0,
+      no_show: 0,
+      cancelled: 0,
+      rescheduled: 0,
+      open: 0,
+      occupied: 0,
+      confirmed: 0,
+    };
     return {
-      rows: rows.map((row) => ({
-        key: row.k,
-        dims: dimsOfRow(query.groupBy, row),
-        measures: {
-          scheduled: row.scheduled,
-          attended: row.attended,
-          noShow: row.no_show,
-          cancelled: row.cancelled,
-          rescheduled: row.rescheduled,
-          open: row.open,
-          noShowRate: percentOf(row.no_show, row.attended + row.no_show),
-        },
-      })),
+      rows: [
+        ...rows.map((row) => ({
+          key: row.k,
+          dims: dimsOfRow(query.groupBy, row),
+          measures: measures(row, capacity.get(row.k)?.capacity ?? 0),
+        })),
+        ...[...capacity.entries()]
+          .filter(([key]) => !seen.has(key))
+          .map(([key, offered]) => ({
+            key,
+            dims: dimsOf(query.groupBy, offered.dims),
+            measures: measures(empty, offered.capacity),
+          })),
+      ],
     };
   },
-  percentTotal: (key, sums) =>
-    key === 'noShowRate'
-      ? percentOf(Number(sums.noShow ?? 0), Number(sums.attended ?? 0) + Number(sums.noShow ?? 0))
-      : null,
+  percentTotal: (key, sums) => {
+    const n = (k: string) => Number(sums[k] ?? 0);
+    if (key === 'noShowRate') return percentOf(n('noShow'), n('attended') + n('noShow'));
+    if (key === 'confirmationRate') return percentOf(n('confirmed'), n('occupied'));
+    if (key === 'occupancyRate') return percentOf(n('occupied'), n('capacity'));
+    return null;
+  },
 };
 
 // ---------------------------------------------------------------- REL-06 sessões de caixa

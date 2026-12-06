@@ -213,6 +213,20 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     const agenda = await tabela(admin, `appointments?unitIds=${mcz}&groupBy=unit&from=${hoje}&to=${addDays(hoje, 5)}`);
     expect(agenda.rows).toHaveLength(1);
     expect(agenda.rows[0]!.values).toMatchObject({ scheduled: 1, open: 1, noShow: 0, attended: 0, noShowRate: null });
+    // A5 (0.46.0): a grade oferece 20 horários × 5 vagas por dia; o único horário ocupa uma das 600 vagas dos 6 dias.
+    expect(agenda.rows[0]!.values).toMatchObject({
+      confirmed: 0,
+      confirmationRate: 0,
+      capacity: 600,
+      occupied: 1,
+      occupancyRate: 0.2,
+    });
+    expect(agenda.totals).toMatchObject({ capacity: 600, occupied: 1, occupancyRate: 0.2, confirmationRate: 0 });
+    // Por dia: os dias sem horário também aparecem, com as vagas oferecidas e a ocupação zero.
+    const porDia = await tabela(admin, `appointments?unitIds=${mcz}&groupBy=day&from=${hoje}&to=${addDays(hoje, 5)}`);
+    expect(porDia.rows.map((row) => row.key)).toEqual(Array.from({ length: 6 }, (_, i) => addDays(hoje, i)));
+    expect(linha(porDia, 'date', hoje)).toMatchObject({ scheduled: 0, capacity: 100, occupied: 0, occupancyRate: 0 });
+    expect(linha(porDia, 'date', addDays(hoje, 3))).toMatchObject({ capacity: 100, occupied: 1, occupancyRate: 1 });
   });
 
   it('sessões de caixa: em uso só o fundo; contada, o esperado e a diferença só para quem confere (S1)', async () => {

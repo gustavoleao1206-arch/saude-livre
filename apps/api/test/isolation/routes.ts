@@ -5253,6 +5253,41 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // (0.46.0, A5) As faltas da pessoa: como as próximas doses, a pessoa da outra rede responde como inexistente.
+  'GET /appointments/attendance': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/attendance?unitId=${rnd()}&patientId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /appointments/attendance',
+        atk.admin,
+        'get',
+        (id) => `/appointments/attendance?unitId=${atk.unitId}&patientId=${id}`,
+        vic.familia.filhoId,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /appointments/attendance com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/appointments/attendance?unitId=${unitId}&patientId=${vic.familia.filhoId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // (0.46.0, A5) A ocupação da grade: só contagens da unidade.
+  'GET /appointments/occupancy': {
+    acesso: AG_LER,
+    inocua: () => ({
+      caminho: `/appointments/occupancy?unitId=${rnd()}&from=2026-01-01&to=2026-01-07`,
+      status: [400],
+    }),
+    tenant: listaDaUnidade(
+      'GET /appointments/occupancy',
+      (u) => `/appointments/occupancy?unitId=${u}&from=2099-01-05&to=2099-01-11`,
+    ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /appointments/{id}': {
     acesso: AG_LER,
     inocua: () => ({ caminho: `/appointments/${rnd()}`, status: [404] }),

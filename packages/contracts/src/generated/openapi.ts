@@ -5125,8 +5125,42 @@ export interface paths {
       path?: never;
       cookie?: never;
     };
-    /** Lista de pendências da recepção (hoje a 7 dias): pediu para remarcar, sem resposta, falha, sem WhatsApp, sem estoque e fora da grade */
+    /** Lista de pendências da recepção (hoje a 7 dias, e as faltas dos últimos 7 dias): faltou, pediu para remarcar, sem resposta, falha, sem WhatsApp, confirmar por telefone, sem estoque e fora da grade */
     get: operations['getAppointmentFollowUp'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/attendance': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Faltas e presenças da pessoa nos últimos 12 meses, em toda a rede, para agendar (só contagens; leitura auditada) */
+    get: operations['getAppointmentAttendance'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/occupancy': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ocupação da grade e taxa de confirmação por dia (até 31 dias; só contagens) */
+    get: operations['getAppointmentOccupancy'];
     put?: never;
     post?: never;
     delete?: never;
@@ -7596,6 +7630,7 @@ export interface components {
         | 'appointment.reservations_released'
         | 'appointment.service_messages_opted_out'
         | 'appointment.next_doses_viewed'
+        | 'appointment.attendance_viewed'
         | 'calendar_feed.created'
         | 'calendar_feed.renewed'
         | 'calendar_feed.revoked'
@@ -14407,10 +14442,13 @@ export interface components {
       from: string;
       /** Format: date */
       to: string;
+      /** Format: date */
+      noShowFrom: string;
     };
     AppointmentFollowUpItem: {
       appointment: components['schemas']['Appointment'];
       reasons: (
+        | 'no_show'
         | 'reschedule_requested'
         | 'no_reply'
         | 'message_failed'
@@ -14430,6 +14468,7 @@ export interface components {
         /** @enum {string} */
         channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
       } | null;
+      attendance: components['schemas']['AppointmentAttendance'];
     };
     AppointmentContactPerson: {
       /** Format: uuid */
@@ -14456,6 +14495,47 @@ export interface components {
       createdAt: string;
       /** Format: date-time */
       updatedAt: string;
+    };
+    AppointmentAttendance: {
+      /** Format: date */
+      since: string;
+      noShows: number;
+      attended: number;
+      /** Format: date */
+      lastNoShowOn: string | null;
+    };
+    AppointmentPatientAttendance: {
+      /** Format: date */
+      since: string;
+      noShows: number;
+      attended: number;
+      /** Format: date */
+      lastNoShowOn: string | null;
+      /** Format: uuid */
+      patientId: string;
+    };
+    AppointmentOccupancy: {
+      /** Format: uuid */
+      unitId: string;
+      timezone: string;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      configured: boolean;
+      capacity: number;
+      occupied: number;
+      confirmed: number;
+      occupancyRate: number | null;
+      confirmationRate: number | null;
+      days: components['schemas']['AppointmentOccupancyDay'][];
+    };
+    AppointmentOccupancyDay: {
+      /** Format: date */
+      date: string;
+      capacity: number;
+      occupied: number;
+      confirmed: number;
     };
     AppointmentDetail: {
       /** Format: uuid */
@@ -19372,6 +19452,7 @@ export interface operations {
           | 'appointment.reservations_released'
           | 'appointment.service_messages_opted_out'
           | 'appointment.next_doses_viewed'
+          | 'appointment.attendance_viewed'
           | 'calendar_feed.created'
           | 'calendar_feed.renewed'
           | 'calendar_feed.revoked'
@@ -40334,6 +40415,7 @@ export interface operations {
       query: {
         unitId: string;
         reason?:
+          | 'no_show'
           | 'reschedule_requested'
           | 'no_reply'
           | 'message_failed'
@@ -40359,6 +40441,129 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['AppointmentFollowUpList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getAppointmentAttendance: {
+    parameters: {
+      query: {
+        unitId: string;
+        patientId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Faltas e presenças da pessoa */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentPatientAttendance'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getAppointmentOccupancy: {
+    parameters: {
+      query: {
+        unitId: string;
+        from: string;
+        to: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ocupação da grade */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentOccupancy'];
         };
       };
       /** @description Problem (application/problem+json): `validation_failed` */

@@ -768,9 +768,145 @@ export const AppointmentDetailSchema = AppointmentSchema.extend({
 }).meta({ id: 'AppointmentDetail' });
 export type AppointmentDetail = z.infer<typeof AppointmentDetailSchema>;
 
+// ---------------------------------------------------------------- faltas e ocupação (0.46.0, melhoria A5)
+
+/*
+ * Melhoria A5 da análise do eAgenda (`docs/analises/eagenda-agendamento.md`), aprovada pelo proprietário em
+ * 06/12/2026 (ADR-0041):
+ * - ao agendar, a tela mostra quantas vezes a pessoa faltou nos últimos 12 meses;
+ * - a falta entra na lista de pendências como "Faltou: remarcar" no dia seguinte, por até 7 dias;
+ * - a ocupação da grade (vagas usadas sobre vagas oferecidas) e a taxa de confirmação aparecem no painel e no REL-05.
+ * Sem bloqueio nem multa (AG5). A contagem não vai para mensagem nem para o calendário.
+ */
+
+/** A contagem de faltas olha os últimos 12 meses: de 365 dias atrás até hoje (dia da unidade). */
+export const APPOINTMENT_ATTENDANCE_DAYS = 365;
+/** A falta fica na lista de pendências do dia seguinte até 7 dias depois do horário. */
+export const APPOINTMENT_NO_SHOW_FOLLOW_UP_DAYS = 7;
+/** Situações que ocupam a vaga do dia, para a ocupação da grade: todas menos cancelado e remarcado. */
+export const APPOINTMENT_OCCUPYING_STATUSES: readonly AppointmentStatus[] = [
+  'scheduled',
+  'confirmed',
+  'arrived',
+  'completed',
+  'no_show',
+];
+
+/** O primeiro dia da janela da contagem de faltas. */
+export const attendanceSince = (today: string): string => addDays(today, -APPOINTMENT_ATTENDANCE_DAYS);
+
+/** Parte sobre o todo, em %, com uma casa; `null` sem o todo (o mesmo arredondamento dos relatórios). */
+export const ratePercent = (part: number, whole: number): number | null =>
+  whole === 0 ? null : Math.round((part / whole) * 1000) / 10;
+
+/**
+ * O histórico de presença da pessoa nos últimos 12 meses, em toda a rede (o cadastro é da rede). Só números: nenhum
+ * horário, unidade ou vacina.
+ */
+export const AppointmentAttendanceSchema = z
+  .object({
+    /** O primeiro dia da janela (`attendanceSince`). */
+    since: z.iso.date(),
+    /** Horários que viraram falta. */
+    noShows: z.number().int().min(0),
+    /** Horários em que a pessoa veio (chegou ou foi atendida). */
+    attended: z.number().int().min(0),
+    /** O dia da falta mais recente. */
+    lastNoShowOn: z.iso.date().nullable(),
+  })
+  .meta({ id: 'AppointmentAttendance' });
+export type AppointmentAttendance = z.infer<typeof AppointmentAttendanceSchema>;
+
+/**
+ * `GET /appointments/attendance?unitId&patientId` (`appointments.manage` na unidade, leitura auditada): as faltas da
+ * pessoa, para a tela de agendar.
+ */
+export const AppointmentAttendanceQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  patientId: z.uuid({ error: 'Selecione a pessoa' }),
+});
+export type AppointmentAttendanceQuery = z.input<typeof AppointmentAttendanceQuerySchema>;
+
+/** A resposta do `GET /appointments/attendance`: a pessoa e as contagens. */
+export const AppointmentPatientAttendanceSchema = AppointmentAttendanceSchema.extend({ patientId: UuidSchema }).meta({
+  id: 'AppointmentPatientAttendance',
+});
+export type AppointmentPatientAttendance = z.infer<typeof AppointmentPatientAttendanceSchema>;
+
+/** O texto das faltas para a tela; `null` sem nenhuma falta. É só informação: não bloqueia nem muda o agendamento. */
+export function attendanceNote(attendance: Pick<AppointmentAttendance, 'noShows'>): string | null {
+  if (attendance.noShows === 0) return null;
+  return attendance.noShows === 1
+    ? 'Faltou 1 vez nos últimos 12 meses'
+    : `Faltou ${String(attendance.noShows)} vezes nos últimos 12 meses`;
+}
+
+/** As vagas que a grade oferece num dia: os horários do dia (com a exceção da data) vezes as vagas por horário. */
+export function dayCapacity(
+  schedule: { slotMinutes: number; capacityPerSlot: number; hours: readonly UnitOpeningHours[] },
+  date: string,
+  exception: { kind: ScheduleExceptionKind; start: string | null; end: string | null } | null,
+): number {
+  return slotTimesOf(schedule, date, exception).length * schedule.capacityPerSlot;
+}
+
+/** `GET /appointments/occupancy?unitId&from&to` (`appointments.read` na unidade): até 31 dias. */
+export const AppointmentOccupancyQuerySchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    from: z.iso.date({ error: 'Informe o início' }),
+    to: z.iso.date({ error: 'Informe o fim' }),
+  })
+  .refine((q) => q.from <= q.to && daysFrom(q.from, q.to) < APPOINTMENT_LIST_MAX_DAYS, {
+    path: ['to'],
+    message: `Período de no máximo ${String(APPOINTMENT_LIST_MAX_DAYS)} dias, com o fim depois do início`,
+  });
+export type AppointmentOccupancyQuery = z.input<typeof AppointmentOccupancyQuerySchema>;
+
+export const AppointmentOccupancyDaySchema = z
+  .object({
+    /** O dia da unidade. */
+    date: z.iso.date(),
+    /** Vagas que a grade de hoje oferece no dia (0 com a unidade fechada). */
+    capacity: z.number().int().min(0),
+    /** Horários que ocupam vaga (`APPOINTMENT_OCCUPYING_STATUSES`). Com encaixe, pode passar da capacidade. */
+    occupied: z.number().int().min(0),
+    /** Dos que ocupam vaga, os confirmados (por mensagem, telefone ou no balcão). */
+    confirmed: z.number().int().min(0),
+  })
+  .meta({ id: 'AppointmentOccupancyDay' });
+export type AppointmentOccupancyDay = z.infer<typeof AppointmentOccupancyDaySchema>;
+
+/**
+ * A ocupação da grade e a taxa de confirmação no período. A capacidade é a da grade e das exceções de hoje: se a
+ * grade mudou, os dias passados usam a nova.
+ */
+export const AppointmentOccupancySchema = z
+  .object({
+    unitId: UuidSchema,
+    timezone: z.string(),
+    from: z.iso.date(),
+    to: z.iso.date(),
+    /** Sem grade, a capacidade é 0 e a ocupação fica nula. */
+    configured: z.boolean(),
+    capacity: z.number().int().min(0),
+    occupied: z.number().int().min(0),
+    confirmed: z.number().int().min(0),
+    /** `occupied` ÷ `capacity`, em %. */
+    occupancyRate: z.number().min(0).nullable(),
+    /** `confirmed` ÷ `occupied`, em %. */
+    confirmationRate: z.number().min(0).max(100).nullable(),
+    /** Todos os dias do período, em ordem. */
+    days: z.array(AppointmentOccupancyDaySchema),
+  })
+  .meta({ id: 'AppointmentOccupancy' });
+export type AppointmentOccupancy = z.infer<typeof AppointmentOccupancySchema>;
+
 // ---------------------------------------------------------------- lista de pendências da recepção
 
 export const APPOINTMENT_FOLLOW_UP_REASONS = [
+  /** (0.46.0, A5) A pessoa faltou ontem ou há até 7 dias e ainda não tem outro horário. */
+  'no_show',
   'reschedule_requested',
   'no_reply',
   'message_failed',
@@ -784,6 +920,7 @@ export const APPOINTMENT_FOLLOW_UP_REASONS = [
 export const AppointmentFollowUpReasonSchema = z.enum(APPOINTMENT_FOLLOW_UP_REASONS);
 export type AppointmentFollowUpReason = z.infer<typeof AppointmentFollowUpReasonSchema>;
 export const APPOINTMENT_FOLLOW_UP_REASON_LABELS: Record<AppointmentFollowUpReason, string> = {
+  no_show: 'Faltou: remarcar',
   reschedule_requested: 'Pediu para remarcar',
   no_reply: 'Não respondeu à confirmação',
   message_failed: 'Mensagem com falha',
@@ -794,7 +931,10 @@ export const APPOINTMENT_FOLLOW_UP_REASON_LABELS: Record<AppointmentFollowUpReas
   outside_schedule: 'Fora do horário da unidade',
 };
 
-/** `GET /appointments/follow-up` (`appointments.read` na unidade): de hoje até 7 dias à frente. */
+/**
+ * `GET /appointments/follow-up` (`appointments.read` na unidade): os horários de hoje até 7 dias à frente e, desde a
+ * 0.46.0, as faltas dos últimos 7 dias que ainda não têm outro horário (`no_show`).
+ */
 export const AppointmentFollowUpQuerySchema = z.object({
   unitId: z.uuid({ error: 'Selecione a unidade' }),
   reason: AppointmentFollowUpReasonSchema.optional(),
@@ -823,17 +963,51 @@ export const AppointmentFollowUpItemSchema = z
     lastContact: z
       .object({ at: IsoDateTimeSchema, outcome: AppointmentContactOutcomeSchema, channel: ConsentChannelSchema })
       .nullable(),
+    /** (0.46.0, A5) As faltas da pessoa nos últimos 12 meses, em toda a rede. */
+    attendance: AppointmentAttendanceSchema,
   })
   .meta({ id: 'AppointmentFollowUpItem' });
 export type AppointmentFollowUpItem = z.infer<typeof AppointmentFollowUpItemSchema>;
 
 export const AppointmentFollowUpListSchema = listOf(AppointmentFollowUpItemSchema)
-  .extend({ messaging: MessagingModeSchema, from: z.iso.date(), to: z.iso.date() })
+  .extend({
+    messaging: MessagingModeSchema,
+    from: z.iso.date(),
+    to: z.iso.date(),
+    /** (0.46.0, A5) Desde quando a lista traz as faltas (`no_show`): 7 dias atrás. */
+    noShowFrom: z.iso.date(),
+  })
   .meta({ id: 'AppointmentFollowUpList' });
 export type AppointmentFollowUpList = z.infer<typeof AppointmentFollowUpListSchema>;
 
 /** Canais em que a recepção registra o contato. */
 export const APPOINTMENT_CONTACT_CHANNELS: readonly ConsentChannel[] = ['phone_call', 'whatsapp', 'sms', 'email'];
+
+/**
+ * (0.46.0, A5) O contato sobre uma falta: não há horário para confirmar, e "Cancelou" quer dizer "não quer remarcar"
+ * (o código é o mesmo, sem migração; ADR-0041). Com "Confirmou", a API responde `appointment.invalid_transition`.
+ */
+export const NO_SHOW_CONTACT_OUTCOMES = ['no_answer', 'cancelled', 'wrong_number', 'opted_out'] as const;
+export type NoShowContactOutcome = (typeof NO_SHOW_CONTACT_OUTCOMES)[number];
+export const NO_SHOW_CONTACT_OUTCOME_LABELS: Record<NoShowContactOutcome, string> = {
+  no_answer: 'Não atendeu',
+  cancelled: 'Não quer remarcar',
+  wrong_number: 'Contato errado',
+  opted_out: 'Não quer mais mensagens',
+};
+/** Os resultados que tiram a falta da lista. "Não atendeu" a mantém, para tentar de novo. */
+export const NO_SHOW_RESOLVING_OUTCOMES: readonly AppointmentContactOutcome[] = [
+  'cancelled',
+  'wrong_number',
+  'opted_out',
+];
+
+/** O rótulo do resultado do contato, conforme o horário: na falta, "Cancelou" aparece como "Não quer remarcar". */
+export function contactOutcomeLabel(outcome: AppointmentContactOutcome, status: AppointmentStatus): string {
+  return status === 'no_show' && (NO_SHOW_CONTACT_OUTCOMES as readonly string[]).includes(outcome)
+    ? NO_SHOW_CONTACT_OUTCOME_LABELS[outcome as NoShowContactOutcome]
+    : APPOINTMENT_CONTACT_OUTCOME_LABELS[outcome];
+}
 
 // ---------------------------------------------------------------- próximas doses para agendar (0.13.2)
 
