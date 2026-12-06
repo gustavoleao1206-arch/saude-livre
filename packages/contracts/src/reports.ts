@@ -295,7 +295,8 @@ export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
     slug: 'agenda',
     category: 'operational',
     title: 'Agenda',
-    description: 'Agendados, atendidos, faltas, cancelados e remarcados, com a taxa de falta.',
+    description:
+      'Agendados, atendidos, faltas, cancelados e remarcados, com a taxa de falta, a confirmação e a ocupação da grade (pela grade de hoje).',
     period: 'range',
     units: 'multi',
     groups: ['day', 'week', 'month', 'unit'],
@@ -309,6 +310,12 @@ export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
       m('rescheduled', 'Remarcados'),
       m('open', 'Em aberto'),
       m('noShowRate', 'Taxa de falta (%)', 'percent'),
+      // (0.46.0, A5) Confirmados e ocupados: os horários que ocupam vaga (todos menos cancelado e remarcado).
+      m('confirmed', 'Confirmados', 'integer', { comparable: true }),
+      m('confirmationRate', 'Taxa de confirmação (%)', 'percent'),
+      m('capacity', 'Vagas oferecidas'),
+      m('occupied', 'Vagas usadas', 'integer', { comparable: true }),
+      m('occupancyRate', 'Ocupação da grade (%)', 'percent'),
     ],
   },
   'cash-sessions': {

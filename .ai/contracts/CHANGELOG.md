@@ -1,5 +1,40 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.46.0 — 2026-12-06 (melhoria A5 da análise do eAgenda: faltas e ocupação à vista)
+
+O proprietário aprovou a A5 em 06/12/2026 (pergunta E2, "A5 e A2"). A decisão está no ADR-0041. Sem migração.
+
+### Acrescentado (`appointments.ts`)
+- **As faltas da pessoa:**
+  - `GET /appointments/attendance?unitId&patientId` (`appointments.manage`, leitura auditada) →
+    `AppointmentPatientAttendance` (`patientId`, `since`, `noShows`, `attended`, `lastNoShowOn`), em toda a rede, nos
+    últimos 12 meses;
+  - `AppointmentAttendanceSchema`, `AppointmentAttendanceQuerySchema`, `APPOINTMENT_ATTENDANCE_DAYS` (365),
+    `attendanceSince(today)`;
+  - `attendanceNote(attendance)`: "Faltou N vezes nos últimos 12 meses", ou `null` sem falta.
+- **A ocupação da grade:**
+  - `GET /appointments/occupancy?unitId&from&to` (`appointments.read`, até 31 dias) → `AppointmentOccupancy`, com os
+    totais (`capacity`, `occupied`, `confirmed`), as taxas (`occupancyRate`, `confirmationRate`) e os `days`;
+  - `APPOINTMENT_OCCUPYING_STATUSES` (todos menos cancelado e remarcado), `dayCapacity(schedule, date, exception)` e
+    `ratePercent(part, whole)`.
+- **A falta na lista de pendências:**
+  - o motivo **`no_show`** ("Faltou: remarcar"), do dia seguinte à falta até `APPOINTMENT_NO_SHOW_FOLLOW_UP_DAYS` (7)
+    dias depois;
+  - `AppointmentFollowUpItem.attendance` (obrigatório) e `AppointmentFollowUpList.noShowFrom`.
+- **O contato sobre a falta:**
+  - `NO_SHOW_CONTACT_OUTCOMES`, `NO_SHOW_CONTACT_OUTCOME_LABELS` ("cancelled" = "Não quer remarcar") e
+    `NO_SHOW_RESOLVING_OUTCOMES`;
+  - `contactOutcomeLabel(outcome, status)`.
+
+### Acrescentado em outros arquivos
+- **`audit.ts`:** a ação `appointment.attendance_viewed`.
+- **`reports.ts`:** o REL-05 (`appointments`) ganha `confirmed`, `confirmationRate`, `capacity`, `occupied` e
+  `occupancyRate`.
+
+### Mudou
+- `POST /appointments/:id/contacts` aceita o horário que faltou, só com `NO_SHOW_CONTACT_OUTCOMES`. Ali "Cancelou" não
+  muda o horário; "Confirmou" responde `appointment.invalid_transition`.
+
 ## 0.45.0 — 2026-12-05 (a carteira de vacinas do adulto, T-0070)
 
 Pedido do proprietário, com o PDF do modelo impresso: "melhore a caderneta dos pacientes coloque exatamente esta". A

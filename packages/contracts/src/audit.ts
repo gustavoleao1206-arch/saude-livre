@@ -278,6 +278,8 @@ export const AUDIT_ACTIONS = [
   'appointment.reservations_released',
   'appointment.service_messages_opted_out',
   'appointment.next_doses_viewed',
+  // (0.46.0, A5) As faltas da pessoa consultadas para agendar: só o registro da leitura, sem a contagem.
+  'appointment.attendance_viewed',
   'calendar_feed.created',
   'calendar_feed.renewed',
   'calendar_feed.revoked',
@@ -632,6 +634,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'appointment.reservations_released': 'Reservas de dose liberadas por bloqueio ou recolhimento',
   'appointment.service_messages_opted_out': 'Pessoa pediu para não receber mensagens do serviço',
   'appointment.next_doses_viewed': 'Próximas doses da pessoa consultadas para agendar',
+  'appointment.attendance_viewed': 'Faltas da pessoa consultadas para agendar',
   'calendar_feed.created': 'Link de assinatura da agenda gerado',
   'calendar_feed.renewed': 'Link de assinatura da agenda renovado',
   'calendar_feed.revoked': 'Link de assinatura da agenda revogado',

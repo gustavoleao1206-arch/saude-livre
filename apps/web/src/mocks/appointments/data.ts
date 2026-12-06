@@ -346,7 +346,74 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
     db.appointments.push(a);
     return a;
   }
+  /** (A5) As faltas e as presenças da pessoa nos últimos 12 meses, em todas as unidades do mock. */
+  function attendanceOf(patientId: string, today: string): C.AppointmentAttendance {
+    const since = C.attendanceSince(today);
+    const mine = db.appointments.filter((a) => a.patient.id === patientId && a.date >= since && a.date <= today);
+    const missed = mine.filter((a) => a.status === "no_show").map((a) => a.date);
+    return {
+      since,
+      noShows: missed.length,
+      attended: mine.filter((a) => a.status === "arrived" || a.status === "completed").length,
+      lastNoShowOn: missed.sort().at(-1) ?? null,
+    };
+  }
+  /** (A5) A falta já resolvida: outro horário depois dela, ou um contato depois da falta que encerra. */
+  const noShowResolved = (a: C.AppointmentDetail) =>
+    db.appointments.some(
+      (b) =>
+        b.id !== a.id &&
+        b.patient.id === a.patient.id &&
+        b.startsAt > a.startsAt &&
+        b.status !== "cancelled" &&
+        b.status !== "rescheduled",
+    ) ||
+    a.contacts.some(
+      (c) => !!a.noShow && c.created.at > a.noShow.at && C.NO_SHOW_RESOLVING_OUTCOMES.includes(c.outcome),
+    );
   const api: AppointmentsData = {
+    async attendance(query) {
+      const q = parse(C.AppointmentAttendanceQuerySchema, query);
+      can("appointments.manage", q.unitId);
+      if (!db.patients.some((p) => p.id === q.patientId)) return fail("resource.not_found");
+      const unit = session.units.find((u) => u.id === q.unitId)!;
+      return C.AppointmentPatientAttendanceSchema.parse({
+        patientId: q.patientId,
+        ...attendanceOf(q.patientId, C.localDateTimeOf(db.now(), unit.timezone).date),
+      });
+    },
+    async occupancy(query) {
+      const q = parse(C.AppointmentOccupancyQuerySchema, query);
+      const s = schedule(q.unitId);
+      const days: C.AppointmentOccupancyDay[] = [];
+      for (let i = 0; i <= C.daysFrom(q.from, q.to); i += 1) {
+        const date = C.addDays(q.from, i);
+        const exception = db.exceptions.find((e) => e.unitId === q.unitId && e.date === date) ?? null;
+        const taken = db.appointments.filter(
+          (a) => a.unitId === q.unitId && a.date === date && C.APPOINTMENT_OCCUPYING_STATUSES.includes(a.status),
+        );
+        days.push({
+          date,
+          capacity: s.configured ? C.dayCapacity(s, date, exception) : 0,
+          occupied: taken.length,
+          confirmed: taken.filter((a) => a.confirmation).length,
+        });
+      }
+      const sum = (k: "capacity" | "occupied" | "confirmed") => days.reduce((n, d) => n + d[k], 0);
+      return C.AppointmentOccupancySchema.parse({
+        unitId: q.unitId,
+        timezone: s.timezone,
+        from: q.from,
+        to: q.to,
+        configured: s.configured,
+        capacity: sum("capacity"),
+        occupied: sum("occupied"),
+        confirmed: sum("confirmed"),
+        occupancyRate: C.ratePercent(sum("occupied"), sum("capacity")),
+        confirmationRate: C.ratePercent(sum("confirmed"), sum("occupied")),
+        days,
+      });
+    },
     async nextDoses(query) {
       const q = parse(C.AppointmentNextDosesQuerySchema, query);
       can("appointments.manage", q.unitId);
@@ -511,8 +578,31 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
       const q = parse(C.AppointmentFollowUpQuerySchema, query);
       can("appointments.read", q.unitId);
       const from = C.localDateTimeOf(db.now(), schedule(q.unitId).timezone).date,
-        to = C.addDays(from, 7);
+        to = C.addDays(from, 7),
+        noShowFrom = C.addDays(from, -C.APPOINTMENT_NO_SHOW_FOLLOW_UP_DAYS);
       const items: C.AppointmentFollowUpItem[] = [];
+      // A5: as faltas dos últimos 7 dias ainda sem outro horário ("Faltou: remarcar"); a de hoje só amanhã.
+      if (!q.reason || q.reason === "no_show")
+        for (const a of db.appointments
+          .filter(
+            (a) =>
+              a.unitId === q.unitId &&
+              a.status === "no_show" &&
+              a.date >= noShowFrom &&
+              a.date < from &&
+              !noShowResolved(a),
+          )
+          .sort((x, y) => (x.startsAt < y.startsAt ? -1 : 1))) {
+          const last = a.contacts.at(-1);
+          items.push({
+            appointment: a,
+            reasons: ["no_show"],
+            contact: db.patients.find((p) => p.id === a.patient.id)?.contact ?? null,
+            lastMessage: a.messages.at(-1) ?? null,
+            lastContact: last ? { at: last.created.at, outcome: last.outcome, channel: last.channel } : null,
+            attendance: attendanceOf(a.patient.id, from),
+          });
+        }
       for (const a of db.appointments.filter(
         (a) => a.unitId === q.unitId && changeable(a) && a.date >= from && a.date <= to,
       )) {
@@ -556,16 +646,21 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
             contact,
             lastMessage: message,
             lastContact: last ? { at: last.created.at, outcome: last.outcome, channel: last.channel } : null,
+            attendance: attendanceOf(a.patient.id, from),
           });
         }
       }
-      return copy({ items, messaging: db.messaging, from, to });
+      return copy({ items, messaging: db.messaging, from, to, noShowFrom });
     },
     async registerContact(appointmentId, input) {
       const v = parse(C.AppointmentContactCreateRequestSchema, input),
         a = get(appointmentId);
       can("appointments.manage", a.unitId);
-      if (!changeable(a)) fail("appointment.invalid_transition");
+      // A5: também sobre a falta, sem "Confirmou"; ali "Cancelou" quer dizer "não quer remarcar" e não muda o horário.
+      const missed = a.status === "no_show";
+      if (!changeable(a) && !missed) fail("appointment.invalid_transition");
+      if (missed && !(C.NO_SHOW_CONTACT_OUTCOMES as readonly string[]).includes(v.outcome))
+        fail("appointment.invalid_transition");
       const person = db.patients.find((p) => p.id === a.patient.id)?.contact;
       if (!person)
         return fail("appointment.invalid_transition", "Confira o contato ou o responsável legal no cadastro.");
@@ -582,7 +677,7 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
         a.rescheduleRequestedAt = null;
         a.messages.filter((m) => m.status === "queued").forEach((m) => (m.status = "cancelled"));
       }
-      if (v.outcome === "cancelled") {
+      if (v.outcome === "cancelled" && !missed) {
         release(a, "cancelled");
         a.status = "cancelled";
         a.cancelled = { ...stamp(), reason: "patient_request" };
