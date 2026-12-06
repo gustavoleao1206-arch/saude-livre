@@ -8,6 +8,7 @@ import { createSalesData } from "@/features/sales/data";
 import { createPatientsData } from "@/features/patients/data";
 import { AppointmentActions } from "./actions";
 import { AppointmentSummary } from "./list";
+import { AppointmentSeries } from "./series";
 import {
   AppointmentPage,
   useAppointments,
@@ -53,7 +54,7 @@ export function Message({ message: m }: { message: C.AppointmentMessage }) {
 export function AppointmentDetailPage({ id }: { id: string }) {
   return (
     <AppointmentPage title="Detalhe do agendamento">
-      <Detail id={id} />
+      <Detail key={id} id={id} />
     </AppointmentPage>
   );
 }
@@ -61,6 +62,7 @@ function Detail({ id }: { id: string }) {
   const { api, unit, can } = useAppointments();
   const state = useLoad(useCallback(() => api.get(id), [api, id]));
   const [sell, setSell] = useState(false);
+  const [showSeries, setShowSeries] = useState(false);
   const a = state.data;
   if (a && a.unitId !== unit.id)
     return (
@@ -118,6 +120,15 @@ function Detail({ id }: { id: string }) {
               <Button onClick={() => setSell(true)}>Vender as doses</Button>
             )}
           </section>
+          {can("appointments.manage") &&
+            C.APPOINTMENT_ACTIVE_STATUSES.some((status) => status === a.status) &&
+            (showSeries ? (
+              <AppointmentSeries appointment={a} onCreated={state.reload} />
+            ) : (
+              <Button variant="outline" onClick={() => setShowSeries(true)}>
+                Ver as próximas doses do esquema
+              </Button>
+            ))}
           <section className="surface space-y-4 p-4">
             <h2 className="font-semibold">Mensagens</h2>
             {!a.messages.length && <p>Nenhuma mensagem registrada.</p>}
