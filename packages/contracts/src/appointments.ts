@@ -1049,6 +1049,165 @@ export const AppointmentNextDosesSchema = z
   .meta({ id: 'AppointmentNextDoses' });
 export type AppointmentNextDoses = z.infer<typeof AppointmentNextDosesSchema>;
 
+// ---------------------------------------------------------------- o esquema inteiro (0.47.0, melhoria A2)
+
+/*
+ * Melhoria A2 da análise do eAgenda (ADR-0042): depois de marcar uma dose, o sistema propõe as datas das seguintes do
+ * esquema pelos intervalos da situação vacinal, cada uma no próximo dia aberto da grade com vaga, e a recepção marca
+ * todas juntas. A reserva continua a 7 dias de cada data (AG3), e a dose a vender é vendida na chegada (AG2).
+ */
+
+/** Quantas doses seguintes a proposta traz por vacina do agendamento. */
+export const APPOINTMENT_SERIES_MAX_DOSES = 4;
+/** Quantos agendamentos `POST /appointments/:id/series` cria de uma vez. */
+export const APPOINTMENT_SERIES_MAX_APPOINTMENTS = 8;
+
+/**
+ * De onde vem a data mínima da dose:
+ * - `schedule`: a situação vacinal (o calendário, pela idade e pelas doses tomadas e agendadas);
+ * - `package`: o intervalo sugerido do pacote, quando a situação vacinal não se calcula (sem a data de nascimento ou
+ *   vacina sem linha do cartão).
+ */
+export const APPOINTMENT_SERIES_BASES = ['schedule', 'package'] as const;
+export const AppointmentSeriesBasisSchema = z.enum(APPOINTMENT_SERIES_BASES);
+export type AppointmentSeriesBasis = z.infer<typeof AppointmentSeriesBasisSchema>;
+
+/**
+ * A proposta de cada dose:
+ * - `proposed`: o dia e a hora com vaga, a partir da data mínima;
+ * - `beyond_horizon`: a data mínima passa do limite da agenda (`maxAdvanceDays`); agenda-se mais perto da data;
+ * - `no_slot`: nenhum dia com vaga entre a data mínima e o limite da agenda.
+ */
+export const APPOINTMENT_SERIES_STATES = ['proposed', 'beyond_horizon', 'no_slot'] as const;
+export const AppointmentSeriesStateSchema = z.enum(APPOINTMENT_SERIES_STATES);
+export type AppointmentSeriesState = z.infer<typeof AppointmentSeriesStateSchema>;
+export const APPOINTMENT_SERIES_STATE_LABELS: Record<AppointmentSeriesState, string> = {
+  proposed: 'Data proposta',
+  beyond_horizon: 'Fora do prazo da agenda',
+  no_slot: 'Sem vaga até o limite da agenda',
+};
+
+export const AppointmentSeriesDoseSchema = z
+  .object({
+    /** A dose do agendamento de origem que puxa o esquema. */
+    sourceItemId: UuidSchema,
+    vaccine: z.object({ id: UuidSchema, name: z.string() }),
+    /** A linha do cartão; nula na vacina sem linha (só pelo pacote). */
+    group: VaccineCardGroupSchema.nullable(),
+    /** A dose pelo calendário; nula quando a base é o pacote. */
+    dose: ApplicationDoseSchema.nullable(),
+    basis: AppointmentSeriesBasisSchema,
+    /** A partir de quando a dose pode ser tomada. */
+    dueFrom: z.iso.date(),
+    state: AppointmentSeriesStateSchema,
+    /** O horário proposto (só em `proposed`), no fuso da unidade. */
+    startsAt: IsoDateTimeSchema.nullable(),
+    date: z.iso.date().nullable(),
+    time: z.string().nullable(),
+    /** Vagas livres no horário proposto. */
+    available: z.number().int().min(0).nullable(),
+    /**
+     * A dose já vendida que paga esta (a seguinte do mesmo pacote ou outra pendente da mesma vacina, que vale na
+     * unidade e na data); nula = a vender na chegada.
+     */
+    entitlementId: UuidSchema.nullable(),
+    package: z.object({ packageId: UuidSchema, packageName: z.string() }).nullable(),
+  })
+  .meta({ id: 'AppointmentSeriesDose' });
+export type AppointmentSeriesDose = z.infer<typeof AppointmentSeriesDoseSchema>;
+
+/**
+ * `GET /appointments/:id/series` (`appointments.manage`, leitura auditada): as doses seguintes do esquema de cada vacina
+ * do agendamento (marcado, confirmado ou com a chegada registrada), em ordem de data. Conta as doses tomadas e as já
+ * agendadas da pessoa: a dose que já tem horário não volta na proposta.
+ */
+export const AppointmentSeriesPlanSchema = z
+  .object({
+    appointmentId: UuidSchema,
+    unitId: UuidSchema,
+    timezone: z.string(),
+    /** O dia da unidade em que a proposta foi calculada. */
+    evaluatedOn: z.iso.date(),
+    /** O último dia que a agenda já aceita (hoje + `maxAdvanceDays`). */
+    horizon: z.iso.date(),
+    /** `no_birth_date`: sem a data de nascimento, só as doses de pacote entram (pelo intervalo do pacote). */
+    unavailable: z.enum(['no_birth_date']).nullable(),
+    items: z.array(AppointmentSeriesDoseSchema),
+  })
+  .meta({ id: 'AppointmentSeriesPlan' });
+export type AppointmentSeriesPlan = z.infer<typeof AppointmentSeriesPlanSchema>;
+
+/** Um agendamento do esquema: o horário e as doses (as que caem no mesmo horário vão juntas). */
+export const AppointmentSeriesEntrySchema = z.object({
+  startsAt: StartsAtSchema,
+  items: itemsSchema,
+  overbookReason: AppointmentOverbookReasonSchema.optional(),
+});
+export type AppointmentSeriesEntry = z.input<typeof AppointmentSeriesEntrySchema>;
+
+/**
+ * `POST /appointments/:id/series` (`appointments.manage`, `Idempotency-Key`) → `AppointmentSeriesCreated` (201): cria
+ * todos os agendamentos de uma vez, para a mesma pessoa e a mesma unidade do agendamento de origem, cada um depois
+ * dele. Cada um passa pelas mesmas regras do agendamento avulso (grade, vaga ou encaixe, doses). Se um falha, nenhum é
+ * criado; o erro aponta `appointments.N.…`.
+ */
+export const AppointmentSeriesCreateRequestSchema = z
+  .object({
+    appointments: z
+      .array(AppointmentSeriesEntrySchema)
+      .min(1, 'Escolha ao menos uma dose')
+      .max(
+        APPOINTMENT_SERIES_MAX_APPOINTMENTS,
+        `No máximo ${String(APPOINTMENT_SERIES_MAX_APPOINTMENTS)} agendamentos de uma vez`,
+      )
+      .refine((list) => hasNoDuplicates(list.map((a) => Date.parse(a.startsAt))), 'Horário repetido: junte as doses')
+      .refine(
+        (list) =>
+          hasNoDuplicates(list.flatMap((a) => a.items.filter((i) => i.entitlementId).map((i) => i.entitlementId))),
+        'Dose repetida',
+      ),
+  })
+  .meta({ id: 'AppointmentSeriesCreateRequest' });
+export type AppointmentSeriesCreateRequest = z.input<typeof AppointmentSeriesCreateRequestSchema>;
+
+export const AppointmentSeriesCreatedSchema = z
+  .object({ items: z.array(AppointmentDetailSchema) })
+  .meta({ id: 'AppointmentSeriesCreated' });
+export type AppointmentSeriesCreated = z.infer<typeof AppointmentSeriesCreatedSchema>;
+
+/**
+ * Junta as doses escolhidas da proposta em agendamentos: as que têm o mesmo horário vão no mesmo agendamento (até
+ * `APPOINTMENT_MAX_ITEMS`), em ordem de horário. A dose sem horário (`startsAt` nulo) fica de fora. O motivo do encaixe
+ * (o horário mudado pela recepção para um horário lotado) vai no agendamento do horário: o da primeira dose que o tem.
+ */
+export function seriesEntries(
+  doses: readonly {
+    readonly startsAt: string | null;
+    readonly entitlementId: string | null;
+    readonly vaccine: { readonly id: string };
+    readonly overbookReason?: AppointmentOverbookReason | undefined;
+  }[],
+): AppointmentSeriesEntry[] {
+  const byTime = new Map<string, { items: AppointmentItemInput[]; overbookReason?: AppointmentOverbookReason }>();
+  for (const d of doses) {
+    if (!d.startsAt) continue;
+    const key = new Date(d.startsAt).toISOString();
+    const entry = byTime.get(key) ?? { items: [] };
+    if (entry.items.length < APPOINTMENT_MAX_ITEMS) {
+      entry.items.push(d.entitlementId ? { entitlementId: d.entitlementId } : { vaccineId: d.vaccine.id });
+      if (d.overbookReason && !entry.overbookReason) entry.overbookReason = d.overbookReason;
+    }
+    byTime.set(key, entry);
+  }
+  return [...byTime.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([startsAt, e]) => ({
+      startsAt,
+      items: e.items,
+      ...(e.overbookReason ? { overbookReason: e.overbookReason } : {}),
+    }));
+}
+
 // ---------------------------------------------------------------- reserva (FEFO, F14)
 
 /** Um lote candidato à reserva ou à aplicação. */

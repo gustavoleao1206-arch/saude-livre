@@ -12,6 +12,7 @@ import { useDebounced } from "@/features/purchases/shared";
 import { SlotPicker, type SlotChoice } from "./slot-picker";
 import { AppointmentDoses } from "./list";
 import { AppointmentWarnings } from "./detail";
+import { AppointmentSeries } from "./series";
 import {
   AppointmentPage,
   useAppointments,
@@ -192,6 +193,7 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
         </p>
         <AppointmentWarnings appointment={created} />
         <AppointmentDoses items={created.items} />
+        <AppointmentSeries appointment={created} />
         <Link className={linkClass} href={`/agendamentos/${created.id}`}>
           Ver agendamento
         </Link>

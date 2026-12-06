@@ -1,5 +1,32 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.47.0 — 2026-12-06 (melhoria A2 da análise do eAgenda: agendar o esquema inteiro)
+
+O proprietário aprovou a A2 em 06/12/2026 (pergunta E2, "A5 e A2"). A decisão está no ADR-0042. Sem migração.
+
+### Acrescentado (`appointments.ts`)
+- **A proposta do esquema:**
+  - `GET /appointments/:id/series` (`appointments.manage`, leitura auditada) → `AppointmentSeriesPlan`
+    (`appointmentId`, `unitId`, `timezone`, `evaluatedOn`, `horizon`, `unavailable`, `items`);
+  - `AppointmentSeriesDose`: a dose de origem (`sourceItemId`), a vacina, a linha do cartão, a dose, a base
+    (`schedule` ou `package`), `dueFrom`, o estado (`proposed`, `beyond_horizon`, `no_slot`), o horário proposto
+    (`startsAt`, `date`, `time`, `available`) e quem paga (`entitlementId`, `package`);
+  - `APPOINTMENT_SERIES_BASES`, `APPOINTMENT_SERIES_STATES`, `APPOINTMENT_SERIES_STATE_LABELS` e
+    `APPOINTMENT_SERIES_MAX_DOSES` (4 por vacina).
+- **A marcação em lote:**
+  - `POST /appointments/:id/series` (`appointments.manage`, `Idempotency-Key`, 201) com
+    `AppointmentSeriesCreateRequest` (`appointments`: de 1 a `APPOINTMENT_SERIES_MAX_APPOINTMENTS` (8)
+    `AppointmentSeriesEntry` `{ startsAt, items, overbookReason? }`, sem horário nem dose repetidos) →
+    `AppointmentSeriesCreated` (`items`: os agendamentos criados);
+  - os erros apontam o agendamento do lote: `appointments.N.…`;
+  - `seriesEntries(doses)`: o corpo a partir da proposta (junta as doses do mesmo horário, até 10, em ordem, deixa de
+    fora as sem horário e leva o motivo do encaixe que a recepção escolheu numa das doses do horário).
+
+### Acrescentado em outros arquivos
+- **`vaccination-schedule.ts`:** `seriesNextDose({ birthDate, group, doses })`, a dose seguinte do esquema a partir da
+  última dose da linha (tomada ou agendada), sem a repetição (`every`).
+- **`audit.ts`:** a ação `appointment.series_plan_viewed`; o `appointment.created` do lote leva `seriesOf`.
+
 ## 0.46.0 — 2026-12-06 (melhoria A5 da análise do eAgenda: faltas e ocupação à vista)
 
 O proprietário aprovou a A5 em 06/12/2026 (pergunta E2, "A5 e A2"). A decisão está no ADR-0041. Sem migração.

@@ -85,6 +85,8 @@ export function makeAppointmentsStore(
     vaccines: [
       { id: vaccineId, name: "Vacina de demonstração", cardGroup: "hepatitis_b", active: true },
       { id: appointmentMockId(7), name: "Vacina anual de demonstração", cardGroup: "influenza", active: true },
+      // (A2) Uma vacina de esquema com doses seguintes (HPV: 3 doses no adulto), para a proposta do esquema inteiro.
+      { id: appointmentMockId(9), name: "Vacina de esquema de demonstração", cardGroup: "hpv", active: true },
     ],
     entitlements: [
       C.DoseEntitlementSchema.parse({
@@ -346,6 +348,127 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
     db.appointments.push(a);
     return a;
   }
+  /**
+   * (A2) As doses seguintes do esquema, como a API: a dose vem de `seriesNextDose` (as doses agendadas da pessoa contam
+   * na data do horário; o mock não tem histórico de aplicações) e cai no primeiro dia aberto com vaga, preferindo o
+   * horário em que outra dose da proposta já caiu e depois o mais perto do horário de origem. Sem a base do pacote.
+   */
+  function seriesPlanOf(source: C.AppointmentDetail): C.AppointmentSeriesPlan {
+    can("appointments.manage", source.unitId);
+    if (!active(source)) fail("appointment.invalid_transition");
+    const s = schedule(source.unitId);
+    if (!s.configured) fail("appointment.schedule_not_configured");
+    const birth = db.patients.find((p) => p.id === source.patient.id)?.birthDate ?? null;
+    const today = C.localDateTimeOf(db.now(), s.timezone).date;
+    const horizon = C.addDays(today, s.maxAdvanceDays);
+    const groupOf = (vaccineId: string) => db.vaccines.find((v) => v.id === vaccineId)?.cardGroup ?? null;
+    const doses: C.ScheduleDose[] = db.appointments
+      .filter((a) => a.patient.id === source.patient.id && active(a))
+      .flatMap((a) =>
+        a.items
+          .filter((i) => i.status === "open")
+          .flatMap((i): C.ScheduleDose[] => {
+            const group = groupOf(i.vaccine.id);
+            return group ? [{ groups: [group], dose: "D1", on: a.date }] : [];
+          }),
+      );
+    const taken = new Map<string, number>();
+    const distance = (time: string) => Math.abs(C.minutesOf(time) - C.minutesOf(source.time));
+    const find = (from: string) => {
+      if (from > horizon) return "beyond_horizon" as const;
+      for (let date = from; date <= horizon; date = C.addDays(date, 1)) {
+        const slots = availability({ unitId: source.unitId, date }).slots.filter((x) => x.bookable);
+        const joined = slots.filter(
+          (x) => (taken.get(x.startsAt) ?? C.APPOINTMENT_MAX_ITEMS) < C.APPOINTMENT_MAX_ITEMS,
+        );
+        const near = [...slots].sort(
+          (a, b) => distance(a.time) - distance(b.time) || C.minutesOf(a.time) - C.minutesOf(b.time),
+        );
+        const slot = [...joined, ...near].find((x) => taken.has(x.startsAt) || x.available > 0);
+        if (slot) {
+          taken.set(slot.startsAt, (taken.get(slot.startsAt) ?? 0) + 1);
+          return { date, time: slot.time, startsAt: slot.startsAt, available: slot.available };
+        }
+      }
+      return "no_slot" as const;
+    };
+    const used = new Set<string>();
+    const items: C.AppointmentSeriesDose[] = [];
+    for (const item of source.items.filter((i) => i.status === "open")) {
+      const group = groupOf(item.vaccine.id);
+      if (!birth || !group) continue;
+      const own = db.entitlements.find((e) => e.id === item.entitlementId);
+      const pool = db.entitlements
+        .filter(
+          (e) =>
+            e.status === "pending" &&
+            e.id !== item.entitlementId &&
+            e.vaccineId === item.vaccine.id &&
+            e.soldUnitId === source.unitId &&
+            e.beneficiary?.personId === source.patient.id,
+        )
+        .sort(
+          (a, b) =>
+            Number(b.saleItemId === own?.saleItemId) - Number(a.saleItemId === own?.saleItemId) ||
+            a.doseIndex - b.doseIndex,
+        );
+      let last = source.date;
+      for (let k = 0; k < C.APPOINTMENT_SERIES_MAX_DOSES; k += 1) {
+        const next = C.seriesNextDose({ birthDate: birth, group, doses });
+        if (!next) break;
+        if (next.after > last) last = next.after;
+        const from = next.dueFrom > C.addDays(last, 1) ? next.dueFrom : C.addDays(last, 1);
+        const slot = find(from);
+        const on = typeof slot === "object" ? slot.date : from;
+        const payer = pool.find((e) => !used.has(e.id));
+        if (payer) used.add(payer.id);
+        const coverage = payer
+          ? getCommerceStore(session).entitlements.find((dose) => dose.id === payer.id)?.package
+          : null;
+        items.push({
+          sourceItemId: item.id,
+          vaccine: { id: item.vaccine.id, name: item.vaccine.name },
+          group,
+          dose: next.dose,
+          basis: "schedule",
+          dueFrom: next.dueFrom,
+          state: typeof slot === "object" ? "proposed" : slot,
+          startsAt: typeof slot === "object" ? slot.startsAt : null,
+          date: typeof slot === "object" ? slot.date : null,
+          time: typeof slot === "object" ? slot.time : null,
+          available: typeof slot === "object" ? slot.available : null,
+          entitlementId: payer?.id ?? null,
+          package: coverage ? { packageId: coverage.packageId, packageName: coverage.packageName } : null,
+        });
+        doses.push({ groups: [group], dose: next.dose, on });
+        last = on;
+      }
+    }
+    const key = (d: C.AppointmentSeriesDose) => `${d.date ?? d.dueFrom} ${d.time ?? ""}`;
+    items.sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
+    return C.AppointmentSeriesPlanSchema.parse({
+      appointmentId: source.id,
+      unitId: source.unitId,
+      timezone: s.timezone,
+      evaluatedOn: today,
+      horizon,
+      unavailable: birth ? null : "no_birth_date",
+      items,
+    });
+  }
+  /** (A2) O erro de um agendamento do lote, com o caminho `appointments.N.…` como a API. */
+  function withinEntry(e: ProblemError, prefix: string): ProblemError {
+    const info = C.problemCodeInfo(e.code);
+    const errors = e.problem.errors?.length
+      ? e.problem.errors
+      : [{ path: "field" in info ? String(info.field) : "startsAt", message: info.message }];
+    return new ProblemError(
+      problemFromCode(e.code, {
+        ...(e.problem.detail ? { detail: e.problem.detail } : {}),
+        errors: errors.map((x) => ({ path: `${prefix}.${x.path}`, message: x.message })),
+      }),
+    );
+  }
   /** (A5) As faltas e as presenças da pessoa nos últimos 12 meses, em todas as unidades do mock. */
   function attendanceOf(patientId: string, today: string): C.AppointmentAttendance {
     const since = C.attendanceSince(today);
@@ -510,6 +633,39 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
     },
     async create(input) {
       return copy(create(input));
+    },
+    async seriesPlan(appointmentId) {
+      return copy(seriesPlanOf(get(appointmentId)));
+    },
+    async createSeries(appointmentId, input) {
+      const source = get(appointmentId);
+      can("appointments.manage", source.unitId);
+      if (!active(source)) fail("appointment.invalid_transition");
+      const v = parse(C.AppointmentSeriesCreateRequestSchema, input);
+      const created: C.AppointmentDetail[] = [];
+      try {
+        for (const [i, entry] of v.appointments.entries()) {
+          try {
+            if (Date.parse(entry.startsAt) <= Date.parse(source.startsAt))
+              throw new ProblemError(
+                problemFromCode("validation_failed", {
+                  errors: [{ path: "startsAt", message: "Escolha um horário depois do agendamento de origem" }],
+                }),
+              );
+            created.push(create({ ...entry, unitId: source.unitId, patientId: source.patient.id }));
+          } catch (e) {
+            throw e instanceof ProblemError ? withinEntry(e, `appointments.${String(i)}`) : e;
+          }
+        }
+      } catch (e) {
+        // Tudo ou nada, como a transação da API: desfaz os horários já criados do lote.
+        for (const a of created) {
+          release(a, "cancelled");
+          db.appointments.splice(db.appointments.indexOf(a), 1);
+        }
+        throw e;
+      }
+      return copy({ items: created });
     },
     async reschedule(appointmentId, input) {
       const v = parse(C.AppointmentRescheduleRequestSchema, input),

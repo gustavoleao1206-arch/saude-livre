@@ -42,7 +42,8 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 - **Acréscimos de 06/12** (análise do eAgenda, pergunta E2: "A5 e A2"):
   - faltas e ocupação à vista (melhoria A5, ADR-0041, contratos 0.46.0, T-0071): a nota das faltas ao agendar,
     "Faltou: remarcar" nas pendências e a ocupação da grade no painel e no REL-05;
-  - a seguir, a A2: agendar o esquema inteiro de uma vez.
+  - agendar o esquema inteiro (melhoria A2, ADR-0042, contratos 0.47.0, T-0072): a proposta das doses seguintes, pelo
+    calendário ou pelo pacote, e a marcação de todas de uma vez.
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".

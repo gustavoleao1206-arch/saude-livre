@@ -33,6 +33,10 @@ import {
   type AppointmentNextDosesQuery,
   type AppointmentOverbookReason,
   type AppointmentRescheduleRequestSchema,
+  type AppointmentSeriesCreated,
+  type AppointmentSeriesCreateRequestSchema,
+  type AppointmentSeriesPlan,
+  problemCodeInfo,
   type AppointmentVersionRequestSchema,
   type AppointmentWarning,
   addDays,
@@ -76,6 +80,7 @@ import {
   contactViews,
 } from './appointment-views.js';
 import { patientVaccinationStatus } from './next-doses.js';
+import { seriesPlan } from './series.js';
 import { cancelQueuedMessages, enqueueMessage } from './outbound.js';
 import { contactView, hasWhatsapp, optedOutOf, peopleFacts } from './people.js';
 import { releaseOpenItems, reserveOpenItems, setEntitlement, validDosesOn } from './reservations.js';
@@ -86,6 +91,7 @@ export type AppointmentRescheduleInput = z.output<typeof AppointmentRescheduleRe
 export type AppointmentCancelInput = z.output<typeof AppointmentCancelRequestSchema>;
 export type AppointmentVersionInput = z.output<typeof AppointmentVersionRequestSchema>;
 export type AppointmentContactInput = z.output<typeof AppointmentContactCreateRequestSchema>;
+export type AppointmentSeriesCreateInput = z.output<typeof AppointmentSeriesCreateRequestSchema>;
 
 /** Dose de pacote agendada depois do prazo de uso (Q2). */
 const expiredOn = (path: string, until: string) =>
@@ -95,6 +101,18 @@ const expiredOn = (path: string, until: string) =>
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
+
+/** (A2) O erro de um agendamento do esquema aponta o item da lista: `appointments.N.…`. */
+function withinEntry(e: ProblemException, prefix: string): ProblemException {
+  const info = problemCodeInfo(e.code);
+  const errors = e.errors?.length
+    ? e.errors
+    : [{ path: 'field' in info ? info.field : 'startsAt', message: info.message }];
+  return new ProblemException(e.code, {
+    ...(e.detail === undefined ? {} : { detail: e.detail }),
+    errors: errors.map((x) => ({ path: `${prefix}.${x.path}`, message: x.message })),
+  });
+}
 
 type AppointmentLock = {
   id: string;
@@ -478,63 +496,167 @@ export class AppointmentsService {
   async create(auth: RequestAuth, client: ClientInfo, input: AppointmentCreateInput): Promise<AppointmentDetail> {
     const unit = requireUnit(auth, input.unitId, 'appointments.manage', 'agendar');
     const now = this.clock.now();
-    const tenantId = auth.session.tenantId;
     return this.db.run(async (tx) => {
-      const patient = await tx.patient.findUnique({
-        where: { id: input.patientId },
-        select: { id: true, status: true, birthDate: true },
+      const patient = await this.bookablePatient(tx, input.patientId);
+      return this.book(tx, auth, client, unit, patient, input, now, {});
+    });
+  }
+
+  /**
+   * (0.47.0, A2) As doses seguintes do esquema de cada vacina do agendamento, com o dia e a hora propostos pela grade.
+   * Leitura auditada: usa a situação vacinal da pessoa (como as próximas doses), sem a contagem no registro.
+   */
+  async seriesPlan(auth: RequestAuth, client: ClientInfo, id: string): Promise<AppointmentSeriesPlan> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const a = await tx.appointment.findUnique({
+        where: { id },
+        select: { id: true, unitId: true, patientId: true, startsAt: true, status: true },
       });
-      if (!patient) throw new ProblemException('resource.not_found');
-      if (patient.status !== 'active') throw new ProblemException('appointment.patient_unavailable');
-      const startsAt = new Date(input.startsAt);
-      const slot = await this.checkSlot(tx, unit, startsAt, now, input.overbookReason ?? null);
-      const items = await this.prepareItems(tx, unit.id, patient.id, input.items, slot.date);
-      const appointment = await tx.appointment.create({
-        data: {
-          tenantId,
-          unitId: unit.id,
-          patientId: patient.id,
-          startsAt,
-          overbookReason: slot.overbookReason,
-          createdBy: auth.user.id,
-          createdAt: now,
-          updatedAt: now,
-        },
-      });
-      await this.writeItems(tx, tenantId, appointment.id, items);
-      const reservedNow = withinReservationWindow(slot.date, slot.today);
-      const without = reservedNow
-        ? await reserveOpenItems(tx, {
-            tenantId,
-            appointmentId: appointment.id,
-            unitId: unit.id,
-            date: slot.date,
-            recordedBy: auth.user.id,
-          })
-        : 0;
-      const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, slot.overbookReason);
+      const unit = a ? unitOf(auth, a.unitId) : undefined;
+      if (!a || !unit || !hasAt(auth.grants, a.unitId, 'appointments.read')) {
+        throw new ProblemException('resource.not_found');
+      }
+      if (!hasAt(auth.grants, a.unitId, 'appointments.manage')) throw new ProblemException('access.forbidden');
+      if (!(ACTIVE as readonly string[]).includes(a.status))
+        throw new ProblemException('appointment.invalid_transition');
+      const schedule = await loadSchedule(tx, unit.id);
+      if (!schedule) throw new ProblemException('appointment.schedule_not_configured');
+      const today = todayOf(unit.timezone, now);
+      const patient = await tx.patient.findUnique({ where: { id: a.patientId }, select: { birthDate: true } });
+      const birthDate = patient?.birthDate ?? null;
+      const plan = await seriesPlan(tx, { unit, source: a, birthDate, schedule, today, now });
       await this.audit.record(
         {
           ...actorOf(auth, client),
           unitId: unit.id,
           unitName: unit.name,
-          action: 'appointment.created',
+          action: 'appointment.series_plan_viewed',
           entityType: 'appointment',
-          entityId: appointment.id,
-          changes: {
-            date: slot.date,
-            time: slot.time,
-            items: items.length,
-            toSell: items.filter((i) => !i.entitlementId).length,
-            overbookReason: slot.overbookReason,
-            reserved: reservedNow ? items.length - without : 0,
-            beforeDueDate: warnings.filter((w) => w.kind === 'before_due_date').length,
-          },
+          entityId: a.id,
+          entityLabel: null,
+          changes: {},
         },
         tx,
       );
-      return appointmentDetail(tx, appointment.id, await this.ctx(tx, now), warnings);
+      return {
+        appointmentId: a.id,
+        unitId: unit.id,
+        timezone: unit.timezone,
+        evaluatedOn: today,
+        horizon: plan.horizon,
+        unavailable: birthDate ? null : 'no_birth_date',
+        items: plan.items,
+      };
     });
+  }
+
+  /**
+   * (0.47.0, A2) Agenda as doses seguintes do esquema de uma vez: a mesma pessoa e a mesma unidade do agendamento de
+   * origem (aberto), cada horário depois dele e pelas regras do agendamento avulso. Tudo numa transação: se um falha,
+   * nenhum fica, e o erro aponta `appointments.N.…`.
+   */
+  async createSeries(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentSeriesCreateInput,
+  ): Promise<AppointmentSeriesCreated> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const source = await this.lockForChange(tx, auth, id, null, ACTIVE);
+      const unit = requireUnit(auth, source.unitId, 'appointments.manage', 'agendar');
+      const patient = await this.bookablePatient(tx, source.patientId);
+      const items: AppointmentDetail[] = [];
+      for (const [i, entry] of input.appointments.entries()) {
+        try {
+          if (new Date(entry.startsAt).getTime() <= source.startsAt.getTime()) {
+            throw fieldError('startsAt', 'Escolha um horário depois do agendamento de origem');
+          }
+          items.push(await this.book(tx, auth, client, unit, patient, entry, now, { seriesOf: source.id }));
+        } catch (e) {
+          throw e instanceof ProblemException ? withinEntry(e, `appointments.${String(i)}`) : e;
+        }
+      }
+      return { items };
+    });
+  }
+
+  /** A pessoa a agendar: existe e está ativa. */
+  private async bookablePatient(
+    tx: TenantTransactionClient,
+    patientId: string,
+  ): Promise<{ id: string; birthDate: Date | null }> {
+    const patient = await tx.patient.findUnique({
+      where: { id: patientId },
+      select: { id: true, status: true, birthDate: true },
+    });
+    if (!patient) throw new ProblemException('resource.not_found');
+    if (patient.status !== 'active') throw new ProblemException('appointment.patient_unavailable');
+    return { id: patient.id, birthDate: patient.birthDate };
+  }
+
+  /** Um agendamento: o horário (grade e vaga), as doses, a reserva a 7 dias, os avisos e a auditoria. */
+  private async book(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    unit: AccessibleUnit,
+    patient: { id: string; birthDate: Date | null },
+    input: Pick<AppointmentCreateInput, 'startsAt' | 'items' | 'overbookReason'>,
+    now: Date,
+    extra: { seriesOf?: string },
+  ): Promise<AppointmentDetail> {
+    const tenantId = auth.session.tenantId;
+    const startsAt = new Date(input.startsAt);
+    const slot = await this.checkSlot(tx, unit, startsAt, now, input.overbookReason ?? null);
+    const items = await this.prepareItems(tx, unit.id, patient.id, input.items, slot.date);
+    const appointment = await tx.appointment.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        patientId: patient.id,
+        startsAt,
+        overbookReason: slot.overbookReason,
+        createdBy: auth.user.id,
+        createdAt: now,
+        updatedAt: now,
+      },
+    });
+    await this.writeItems(tx, tenantId, appointment.id, items);
+    const reservedNow = withinReservationWindow(slot.date, slot.today);
+    const without = reservedNow
+      ? await reserveOpenItems(tx, {
+          tenantId,
+          appointmentId: appointment.id,
+          unitId: unit.id,
+          date: slot.date,
+          recordedBy: auth.user.id,
+        })
+      : 0;
+    const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, slot.overbookReason);
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: unit.id,
+        unitName: unit.name,
+        action: 'appointment.created',
+        entityType: 'appointment',
+        entityId: appointment.id,
+        changes: {
+          date: slot.date,
+          time: slot.time,
+          items: items.length,
+          toSell: items.filter((i) => !i.entitlementId).length,
+          overbookReason: slot.overbookReason,
+          reserved: reservedNow ? items.length - without : 0,
+          beforeDueDate: warnings.filter((w) => w.kind === 'before_due_date').length,
+          ...(extra.seriesOf ? { seriesOf: extra.seriesOf } : {}),
+        },
+      },
+      tx,
+    );
+    return appointmentDetail(tx, appointment.id, await this.ctx(tx, now), warnings);
   }
 
   /** Remarcar (regra 3 da Fase A): o horário vira "remarcado" e outro nasce ligado a ele, com as mesmas doses. */

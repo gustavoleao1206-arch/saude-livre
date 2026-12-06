@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { getMockSession } from "@/mocks/session";
 import { SessionProvider } from "@/lib/session/session-provider";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import {
   makeAppointmentsStore,
   createAppointmentsMock,
@@ -16,6 +17,7 @@ import {
 import { AgendaPage } from "@/features/appointments/list";
 import { NewAppointmentPage } from "@/features/appointments/new";
 import { AppointmentDetailPage } from "@/features/appointments/detail";
+import { AppointmentSeries } from "@/features/appointments/series";
 import { AppointmentFollowUpPage } from "@/features/appointments/follow-up";
 import { AppointmentSchedulePage } from "@/features/appointments/schedule";
 import { installBrowserMocks } from "../browser-mocks";
@@ -29,6 +31,8 @@ const state = vi.hoisted(() => ({
   getVaccine: vi.fn(),
   nextDoses: vi.fn<(q: C.AppointmentNextDosesQuery) => Promise<C.AppointmentNextDoses>>(),
   attendance: vi.fn<(q: C.AppointmentAttendanceQuery) => Promise<C.AppointmentPatientAttendance>>(),
+  seriesPlan: vi.fn<(id: string) => Promise<C.AppointmentSeriesPlan>>(),
+  createSeries: vi.fn<(id: string, input: C.AppointmentSeriesCreateRequest) => Promise<C.AppointmentSeriesCreated>>(),
   sale: vi.fn(),
   entitlements: vi.fn(),
   push: vi.fn(),
@@ -47,6 +51,9 @@ vi.mock("@/features/appointments/data", async () => {
         ...api,
         nextDoses: (q: C.AppointmentNextDosesQuery) => state.nextDoses(q) ?? api.nextDoses(q),
         attendance: (q: C.AppointmentAttendanceQuery) => state.attendance(q) ?? api.attendance(q),
+        seriesPlan: (id: string) => state.seriesPlan(id) ?? api.seriesPlan(id),
+        createSeries: (id: string, input: C.AppointmentSeriesCreateRequest) =>
+          state.createSeries(id, input) ?? api.createSeries(id, input),
         list: (q: C.AppointmentListQuery) => {
           state.list(q);
           return api.list(q);
@@ -157,6 +164,8 @@ beforeEach(() => {
   state.query = "";
   state.nextDoses.mockReset();
   state.attendance.mockReset();
+  state.seriesPlan.mockReset();
+  state.createSeries.mockReset();
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
@@ -784,5 +793,352 @@ describe("A5 · faltas à vista", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
     expect(await screen.findByRole("heading", { name: "Agendamento criado" })).toBeVisible();
+  });
+});
+
+describe("Próximas doses do esquema (A2)", () => {
+  const vaccineName = "Vacina de esquema de demonstração";
+  const secondDose = `${vaccineName} · 2ª dose`;
+  const section = () => within(screen.getByRole("region", { name: "Próximas doses do esquema" }));
+  async function createSource() {
+    return api().create({
+      unitId: session.activeUnitId!,
+      patientId: db.patients[0]!.id,
+      startsAt: "2026-11-24T14:00:00.000Z",
+      items: [{ vaccineId: db.vaccines.find((v) => v.cardGroup === "hpv")!.id }],
+    });
+  }
+  async function createFromScreen(user: ReturnType<typeof userEvent.setup>) {
+    state.query = `patientId=${db.patients[0]!.id}`;
+    mount(<NewAppointmentPage />);
+    await user.click(await screen.findByRole("button", { name: `Adicionar ${vaccineName} · R$ 150,00 · A vender` }));
+    await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+    await screen.findByRole("heading", { name: "Agendamento criado" });
+  }
+  it("propõe a 2ª dose marcada, deixa a 3ª fora do prazo e cria/recarrega sem vender", async () => {
+    const user = userEvent.setup();
+    await createFromScreen(user);
+    const checkbox = await section().findByRole("checkbox", { name: `${secondDose} · 24/12/2026 às 11:00` });
+    expect(checkbox).toBeChecked();
+    expect(section().getAllByRole("checkbox")).toHaveLength(1);
+    expect(section().getByText("Fora do prazo da agenda (até 22/02/2027). Marque mais perto da data.")).toBeVisible();
+    expect(section().getAllByText("A vender na chegada")).toHaveLength(2);
+    expect(section().getByText("3 vagas livres")).toBeVisible();
+    await user.click(section().getByRole("button", { name: "Agendar 1 dose" }));
+    const heading = await section().findByRole("heading", { name: "1 agendamento criado" });
+    expect(heading.parentElement).toHaveAttribute("role", "status");
+    expect(heading).toHaveFocus();
+    expect(db.appointments).toHaveLength(2);
+    const created = db.appointments[1]!;
+    expect(created).toMatchObject({
+      date: "2026-12-24",
+      time: "11:00",
+      items: [expect.objectContaining({ toSell: true })],
+    });
+    expect(section().getByRole("link", { name: "Ver agendamento de 24/12/2026 às 11:00" })).toHaveAttribute(
+      "href",
+      `/agendamentos/${created.id}`,
+    );
+    await waitFor(() => expect(state.seriesPlan).toHaveBeenCalledTimes(2));
+    expect(section().queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(section().queryByRole("heading", { name: secondDose })).not.toBeInTheDocument();
+    expect(section().getByRole("heading", { name: `${vaccineName} · 3ª dose` })).toBeVisible();
+    expect(state.sale).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
+  });
+  it("muda o dia e a hora, começa no dia proposto e permite desmarcar", async () => {
+    const user = userEvent.setup();
+    await createFromScreen(user);
+    const checkbox = await section().findByRole("checkbox");
+    await user.click(checkbox);
+    expect(section().getByRole("button", { name: "Agendar as 0 doses" })).toBeDisabled();
+    await user.click(section().getByRole("button", { name: `Mudar dia e hora de ${secondDose}` }));
+    const dialog = within(screen.getByRole("dialog"));
+    const day = await dialog.findByLabelText("Dia");
+    expect(day).toHaveValue("2026-12-24");
+    fireEvent.change(day, { target: { value: "2026-12-28" } });
+    await user.click(await dialog.findByRole("button", { name: "14:00 · 3 de 3 livres" }));
+    expect(section().getByRole("checkbox", { name: `${secondDose} · 28/12/2026 às 14:00` })).toBeChecked();
+    expect(section().getByRole("button", { name: `Mudar dia e hora de ${secondDose}` })).toHaveFocus();
+    await user.click(section().getByRole("button", { name: "Agendar 1 dose" }));
+    await section().findByRole("heading", { name: "1 agendamento criado" });
+    expect(state.createSeries).toHaveBeenCalledWith(db.appointments[0]!.id, {
+      appointments: [
+        {
+          startsAt: "2026-12-28T17:00:00.000Z",
+          items: [{ vaccineId: db.vaccines.find((v) => v.cardGroup === "hpv")!.id }],
+        },
+      ],
+    });
+    expect(db.appointments[1]).toMatchObject({ date: "2026-12-28", time: "14:00" });
+  });
+  it("mostra na dose o erro de dia fechado e não cria nada do lote", async () => {
+    const user = userEvent.setup();
+    await createFromScreen(user);
+    const checkbox = await section().findByRole("checkbox");
+    await api().createException(session.activeUnitId!, {
+      date: "2026-12-24",
+      kind: "closed",
+      reason: "Fechamento de demonstração",
+    });
+    const before = structuredClone(db.appointments);
+    await user.click(section().getByRole("button", { name: "Agendar 1 dose" }));
+    const row = within(checkbox.closest("li")!);
+    expect(await row.findByRole("alert")).toHaveTextContent(C.problemCodeInfo("appointment.slot_unavailable").message);
+    expect(checkbox).toHaveAttribute("aria-invalid", "true");
+    expect(db.appointments).toEqual(before);
+    expect(section().queryByRole("heading", { name: "1 agendamento criado" })).not.toBeInTheDocument();
+  });
+  it("informa a falta de nascimento e a ausência de próximas doses", async () => {
+    db.patients[0]!.birthDate = null;
+    await createFromScreen(userEvent.setup());
+    expect(await section().findByRole("note")).toHaveTextContent(
+      "Sem a data de nascimento no cadastro, só as doses de pacote têm proposta.",
+    );
+    expect(
+      section().getByText(
+        "Nenhuma dose seguinte a agendar: o esquema destas vacinas termina aqui ou as próximas já têm horário.",
+      ),
+    ).toBeVisible();
+    expect(section().queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+  it("omite toda a seção se a leitura for recusada com 403", async () => {
+    const reader = createAppointmentsMock({ ...session, permissions: ["appointments.read"] }, db);
+    state.seriesPlan.mockImplementation((id) => reader.seriesPlan(id));
+    await createFromScreen(userEvent.setup());
+    await waitFor(() => expect(state.seriesPlan).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(screen.queryByRole("region", { name: "Próximas doses do esquema" })).not.toBeInTheDocument(),
+    );
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+  it("consulta o esquema no detalhe só depois do clique e recarrega após criar", async () => {
+    const source = await createSource();
+    const user = userEvent.setup();
+    mount(<AppointmentDetailPage id={source.id} />);
+    const open = await screen.findByRole("button", { name: "Ver as próximas doses do esquema" });
+    expect(state.seriesPlan).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Próximas doses do esquema" })).not.toBeInTheDocument();
+    await user.click(open);
+    await section().findByRole("checkbox");
+    expect(state.seriesPlan).toHaveBeenCalledExactlyOnceWith(source.id);
+    await user.click(section().getByRole("button", { name: "Agendar 1 dose" }));
+    await section().findByRole("heading", { name: "1 agendamento criado" });
+    await waitFor(() => expect(state.seriesPlan).toHaveBeenCalledTimes(2));
+    expect(db.appointments).toHaveLength(2);
+  });
+  it.each(["sem permissão", "cancelado"])("não oferece o esquema no detalhe %s", async (scenario) => {
+    const source = await createSource();
+    if (scenario === "cancelado") await api().cancel(source.id, { version: source.version, reason: "patient_request" });
+    mount(
+      <AppointmentDetailPage id={source.id} />,
+      scenario === "sem permissão" ? { ...session, permissions: ["appointments.read"] } : session,
+    );
+    await screen.findByRole("button", { name: "Atualizar agendamento" });
+    expect(screen.queryByRole("button", { name: "Ver as próximas doses do esquema" })).not.toBeInTheDocument();
+    expect(state.seriesPlan).not.toHaveBeenCalled();
+  });
+  it("informa quando a origem foi encerrada antes da leitura", async () => {
+    const source = await createSource();
+    await api().cancel(source.id, { version: source.version, reason: "patient_request" });
+    mount(<AppointmentSeries appointment={source} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Este agendamento não está mais aberto.");
+  });
+  it("oferece recarregar a proposta após falha de leitura", async () => {
+    const source = await createSource();
+    state.seriesPlan.mockRejectedValueOnce(new ProblemError(problemFromCode("appointment.schedule_not_configured")));
+    const user = userEvent.setup();
+    mount(<AppointmentSeries appointment={source} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      C.problemCodeInfo("appointment.schedule_not_configured").message,
+    );
+    await user.click(screen.getByRole("button", { name: "Recarregar" }));
+    expect(await section().findByRole("checkbox")).toBeChecked();
+  });
+  it("trava o duplo clique enquanto o lote está pendente", async () => {
+    const source = await createSource();
+    let finish!: (result: C.AppointmentSeriesCreated) => void;
+    state.createSeries.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    const user = userEvent.setup();
+    mount(<AppointmentSeries appointment={source} />);
+    const submit = await section().findByRole("button", { name: "Agendar 1 dose" });
+    await user.dblClick(submit);
+    expect(state.createSeries).toHaveBeenCalledTimes(1);
+    expect(submit).toBeDisabled();
+    expect(section().getByRole("checkbox")).toBeDisabled();
+    finish(await api().createSeries(source.id, state.createSeries.mock.calls[0]![1]));
+    await section().findByRole("heading", { name: "1 agendamento criado" });
+  });
+  it("sem vaga, permite escolher encaixe com motivo e mostra o aviso do resultado", async () => {
+    const source = await createSource();
+    db.schedules[0]!.maxAdvanceDays = 30;
+    db.schedules[0]!.capacityPerSlot = 1;
+    db.schedules[0]!.hours = [{ weekday: 4, start: "11:00", end: "11:30" }];
+    const other = { ...db.patients[0]!, id: appointmentMockId(80), name: "Bia Exemplo" };
+    db.patients.push(other);
+    await api().create({
+      unitId: source.unitId,
+      patientId: other.id,
+      startsAt: "2026-12-24T14:00:00.000Z",
+      items: [{ vaccineId: source.items[0]!.vaccine.id }],
+    });
+    const user = userEvent.setup();
+    mount(<AppointmentSeries appointment={source} />);
+    expect(await section().findByText("Sem vaga até 24/12/2026")).toBeVisible();
+    expect(section().queryByRole("checkbox")).not.toBeInTheDocument();
+    await user.click(section().getByRole("button", { name: `Escolher dia e hora de ${secondDose}` }));
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(await dialog.findByLabelText("Dia"), { target: { value: "2026-12-24" } });
+    const slot = await dialog.findByRole("button", { name: "11:00 · 0 de 1 livres · sem vaga" });
+    expect(slot).toBeDisabled();
+    await user.click(dialog.getByRole("checkbox", { name: "Encaixe" }));
+    expect(slot).toBeDisabled();
+    await user.selectOptions(dialog.getByLabelText("Motivo do encaixe"), "travel");
+    await user.click(slot);
+    expect(section().getByRole("checkbox", { name: `${secondDose} · 24/12/2026 às 11:00` })).toBeChecked();
+    expect(section().getByText("Lotado: só com encaixe")).toBeVisible();
+    await user.click(section().getByRole("button", { name: "Agendar 1 dose" }));
+    expect(await section().findByText("Encaixe acima das vagas")).toBeVisible();
+    expect(state.createSeries).toHaveBeenCalledWith(source.id, {
+      appointments: [
+        {
+          startsAt: "2026-12-24T14:00:00.000Z",
+          items: [{ vaccineId: source.items[0]!.vaccine.id }],
+          overbookReason: "travel",
+        },
+      ],
+    });
+  });
+  it("agrupa vacinas no mesmo horário e associa o erro a todas as doses daquele horário", async () => {
+    db.vaccines[0]!.cardGroup = "mmr";
+    const source = await api().create({
+      unitId: session.activeUnitId!,
+      patientId: db.patients[0]!.id,
+      startsAt: "2026-11-24T14:00:00.000Z",
+      items: [{ vaccineId: db.vaccines[0]!.id }, { vaccineId: db.vaccines.find((v) => v.cardGroup === "hpv")!.id }],
+    });
+    const user = userEvent.setup();
+    mount(<AppointmentSeries appointment={source} />);
+    await section().findByRole("button", { name: "Agendar as 2 doses" });
+    await api().createException(source.unitId, {
+      date: "2026-12-24",
+      kind: "closed",
+      reason: "Fechamento de demonstração",
+    });
+    await user.click(section().getByRole("button", { name: "Agendar as 2 doses" }));
+    await waitFor(() =>
+      expect(
+        section()
+          .getAllByRole("checkbox")
+          .every((checkbox) => checkbox.getAttribute("aria-invalid") === "true"),
+      ).toBe(true),
+    );
+    for (const checkbox of section().getAllByRole("checkbox")) {
+      expect(within(checkbox.closest("li")!).getByRole("alert")).toHaveTextContent(
+        C.problemCodeInfo("appointment.slot_unavailable").message,
+      );
+    }
+    expect(state.createSeries.mock.calls[0]![1].appointments).toHaveLength(1);
+    expect(state.createSeries.mock.calls[0]![1].appointments[0]!.items).toHaveLength(2);
+    expect(db.appointments).toHaveLength(1);
+    db.exceptions = [];
+    await user.click(section().getByRole("button", { name: "Agendar as 2 doses" }));
+    await section().findByRole("heading", { name: "1 agendamento criado" });
+    expect(db.appointments[1]!.items).toHaveLength(2);
+  });
+  it("mapeia appointments.N pela ordem enviada, mesmo após reordenar horários na tela", async () => {
+    db.vaccines[0]!.cardGroup = "mmr";
+    const source = await api().create({
+      unitId: session.activeUnitId!,
+      patientId: db.patients[0]!.id,
+      startsAt: "2026-11-24T14:00:00.000Z",
+      items: [{ vaccineId: db.vaccines[0]!.id }, { vaccineId: db.vaccines.find((v) => v.cardGroup === "hpv")!.id }],
+    });
+    const user = userEvent.setup();
+    mount(<AppointmentSeries appointment={source} />);
+    const changes = await section().findAllByRole("button", { name: /Mudar dia e hora/ });
+    await user.click(changes[0]!);
+    const dialog = within(screen.getByRole("dialog"));
+    fireEvent.change(await dialog.findByLabelText("Dia"), { target: { value: "2026-12-28" } });
+    await user.click(await dialog.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+    await api().createException(source.unitId, {
+      date: "2026-12-28",
+      kind: "closed",
+      reason: "Fechamento de demonstração",
+    });
+    await user.click(section().getByRole("button", { name: "Agendar as 2 doses" }));
+    const rows = section()
+      .getAllByRole("checkbox")
+      .map((checkbox) => within(checkbox.closest("li")!));
+    expect(await rows[0]!.findByRole("alert")).toHaveTextContent(
+      C.problemCodeInfo("appointment.slot_unavailable").message,
+    );
+    expect(rows[1]!.queryByRole("alert")).not.toBeInTheDocument();
+    expect(state.createSeries.mock.calls[0]![1].appointments.map((entry) => entry.startsAt)).toEqual([
+      "2026-12-24T14:00:00.000Z",
+      "2026-12-28T14:00:00.000Z",
+    ]);
+    expect(db.appointments).toHaveLength(1);
+  });
+  it("limita horários distintos a oito e conta as doses selecionadas", async () => {
+    const source = await createSource();
+    const plan = await api().seriesPlan(source.id);
+    const dose = plan.items[0]!;
+    state.seriesPlan.mockResolvedValueOnce(
+      C.AppointmentSeriesPlanSchema.parse({
+        ...plan,
+        items: Array.from({ length: 9 }, (_, index) => ({
+          ...dose,
+          time: `${String(index + 8).padStart(2, "0")}:00`,
+          startsAt: C.instantOf(dose.date!, `${String(index + 8).padStart(2, "0")}:00`, plan.timezone).toISOString(),
+        })),
+      }),
+    );
+    const user = userEvent.setup();
+    mount(<AppointmentSeries appointment={source} />);
+    expect(await section().findByRole("button", { name: "Agendar as 9 doses" })).toBeDisabled();
+    const changeNames = section()
+      .getAllByRole("button", { name: /Mudar dia e hora/ })
+      .map((button) => button.getAttribute("aria-label"));
+    expect(new Set(changeNames).size).toBe(9);
+    expect(section().getByRole("alert")).toHaveTextContent("Marque no máximo 8 horários de uma vez");
+    await user.click(section().getAllByRole("checkbox")[0]!);
+    expect(section().getByRole("button", { name: "Agendar as 8 doses" })).toBeEnabled();
+    expect(section().queryByRole("alert")).not.toBeInTheDocument();
+    expect(state.createSeries).not.toHaveBeenCalled();
+  });
+  it("exibe a cobertura de pacote recebida no contrato sem calcular nem vender", async () => {
+    const source = await createSource();
+    const plan = await api().seriesPlan(source.id);
+    // O mock da agenda não calcula propostas pela base package; exercitamos a resposta tipada da API.
+    state.seriesPlan.mockResolvedValueOnce(
+      C.AppointmentSeriesPlanSchema.parse({
+        ...plan,
+        unavailable: "no_birth_date",
+        items: [
+          {
+            ...plan.items[0],
+            dose: null,
+            basis: "package",
+            entitlementId: db.entitlements[0]!.id,
+            package: { packageId: appointmentMockId(90), packageName: "Pacote de demonstração" },
+          },
+        ],
+      }),
+    );
+    mount(<AppointmentSeries appointment={source} />);
+    expect(
+      await section().findByRole("checkbox", { name: `${vaccineName} · próxima dose do pacote · 24/12/2026 às 11:00` }),
+    ).toBeChecked();
+    expect(section().getByText("Dose já vendida · Pacote de demonstração")).toBeVisible();
+    expect(section().getByText(/Pelo intervalo do pacote/)).toBeVisible();
+    expect(section().getByRole("note")).toBeVisible();
+    expect(state.sale).not.toHaveBeenCalled();
   });
 });

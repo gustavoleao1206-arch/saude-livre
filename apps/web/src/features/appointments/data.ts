@@ -70,6 +70,17 @@ export interface AppointmentsData {
    * a taxa de confirmação, dia a dia. Só contagens.
    */
   occupancy(query: C.AppointmentOccupancyQuery): Promise<C.AppointmentOccupancy>;
+  /**
+   * (0.47.0, A2) `GET /appointments/:id/series` (`appointments.manage`, leitura auditada): as doses seguintes do esquema
+   * de cada vacina do agendamento (aberto), com o dia e a hora propostos pela grade e a dose vendida que paga cada uma.
+   * A dose fora do prazo da agenda (`beyond_horizon`) ou sem vaga (`no_slot`) vem sem horário.
+   */
+  seriesPlan(id: string): Promise<C.AppointmentSeriesPlan>;
+  /**
+   * (0.47.0, A2) `POST /appointments/:id/series` → 201: agenda as doses escolhidas de uma vez (`C.seriesEntries` junta as
+   * do mesmo horário). Tudo ou nada: o erro aponta `appointments.N.…`.
+   */
+  createSeries(id: string, input: C.AppointmentSeriesCreateRequest): Promise<C.AppointmentSeriesCreated>;
   /** `POST /appointments/:id/contacts` → 201: o resultado do contato (sem texto livre). */
   registerContact(id: string, input: C.AppointmentContactCreateRequest): Promise<C.AppointmentContact>;
 }
@@ -201,6 +212,19 @@ export function createAppointmentsData(session: C.SessionContext): AppointmentsD
         C.AppointmentOccupancySchema,
         await browserApi.GET("/api/v1/appointments/occupancy", {
           params: { query: queryOf(C.AppointmentOccupancyQuerySchema, query), header },
+        }),
+      ),
+    seriesPlan: async (id) =>
+      parseData(
+        C.AppointmentSeriesPlanSchema,
+        await browserApi.GET("/api/v1/appointments/{id}/series", { params: { path: { id: pathId(id) }, header } }),
+      ),
+    createSeries: async (id, input) =>
+      parseData(
+        C.AppointmentSeriesCreatedSchema,
+        await browserApi.POST("/api/v1/appointments/{id}/series", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.AppointmentSeriesCreateRequestSchema, input),
         }),
       ),
     registerContact: async (id, input) =>
