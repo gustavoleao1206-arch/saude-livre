@@ -187,7 +187,7 @@ test("cadastra uma criança com a mãe no mesmo envio e vê o dependente do lado
   await mother.getByLabel(/^Nome civil/).fill(family.mother);
   await mother.getByLabel(/^Data de nascimento/).fill("1992-03-08");
   await mother.getByLabel(/^CPF/).fill(family.motherCpf);
-  await mother.getByLabel(/^Telefone 1 \*/).fill("82988887777");
+  await mother.getByLabel("Telefone", { exact: true }).fill("82988887777");
   const created = apiResponse(admin, "POST", /^\/api\/v1\/patients$/);
   await admin.getByRole("button", { name: "Cadastrar pessoa" }).click();
   const response = await created;
@@ -258,8 +258,7 @@ test("CPF repetido é recusado com o link para o cadastro existente", async () =
   await admin.getByLabel(/^Data de nascimento/).fill("1985-11-20");
   await admin.getByLabel(/^Sexo/).selectOption("male");
   await admin.getByLabel(/^CPF/).fill(family.motherCpf);
-  await admin.getByRole("button", { name: "Adicionar telefone" }).click();
-  await admin.getByLabel(/^Telefone 1 \*/).fill("82977776666");
+  await admin.getByLabel("Telefone", { exact: true }).fill("82977776666");
   await admin.getByRole("button", { name: "Cadastrar pessoa" }).click();
   await expect(admin.locator(`a[href="/pacientes/${motherId}"]`).first()).toBeVisible();
   await expect(admin).toHaveURL(/\/pacientes\/novo$/);
@@ -271,8 +270,7 @@ test("provável duplicidade: o diálogo aparece e cadastrar mesmo assim funciona
   await admin.getByLabel(/^Data de nascimento/).fill("1992-03-08");
   await admin.getByLabel(/^Sexo/).selectOption("female");
   await admin.getByLabel(/^CPF/).fill(fictitiousCpf());
-  await admin.getByRole("button", { name: "Adicionar telefone" }).click();
-  await admin.getByLabel(/^Telefone 1 \*/).fill("82966665555");
+  await admin.getByLabel("Telefone", { exact: true }).fill("82966665555");
   await admin.getByRole("button", { name: "Cadastrar pessoa" }).click();
   const dialog = admin.getByRole("dialog", { name: "Provável duplicidade" });
   await expect(dialog).toBeVisible();
@@ -312,8 +310,7 @@ test("CEP (ADR-0039): o CEP vai só no corpo; a API preenche o endereço (ou avi
   await admin.getByLabel(/^Data de nascimento/).fill("1990-02-14");
   await admin.getByLabel(/^Sexo/).selectOption("female");
   await admin.getByLabel(/^CPF/).fill(fictitiousCpf());
-  await admin.getByRole("button", { name: "Adicionar telefone" }).click();
-  await admin.getByLabel(/^Telefone 1 \*/).fill("82955554444");
+  await admin.getByLabel("Telefone", { exact: true }).fill("82955554444");
   const lookup = apiResponse(admin, "POST", /^\/api\/v1\/addresses\/cep-lookup$/);
   await admin.getByLabel("CEP", { exact: true }).fill("57035-123");
   const answered = await lookup;

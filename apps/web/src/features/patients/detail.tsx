@@ -422,9 +422,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
       <div className="surface flex min-w-0 flex-wrap items-center justify-between gap-4 p-4 sm:p-6">
         <div className="min-w-0">
           <h2 className="break-words text-xl font-semibold">{p.displayName}</h2>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {ageLabel(p, unitToday(session))} · {p.registeredUnitName}
-          </p>
+          <p className="mt-1 text-sm text-muted-foreground">{ageLabel(p, unitToday(session))}</p>
           <div className="mt-3 flex gap-2">
             {p.isMinor && (
               <span className="inline-flex items-center rounded-full bg-info-soft px-2 py-1 text-xs font-medium text-info">

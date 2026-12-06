@@ -95,7 +95,7 @@ test("cadastra criança com mãe e mostra dependentes", async ({ page }) => {
   await mother.getByLabel(/^Nome civil/).fill("Mãe Sintética Atendimento");
   await mother.getByLabel(/^Data de nascimento/).fill("1990-01-01");
   await mother.getByLabel(/^CPF/).fill(generatedCpf(100));
-  await mother.getByLabel(/^Telefone 1 \*/).fill("82999998888");
+  await mother.getByLabel("Telefone", { exact: true }).fill("82999998888");
   await page.getByRole("button", { name: "Cadastrar pessoa" }).click();
   await expect(page.getByRole("heading", { name: "Criança Sintética Atendimento", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "Mãe Sintética Atendimento", exact: true }).click();
@@ -107,8 +107,7 @@ test("provável duplicidade e cadastrar mesmo assim", async ({ page }) => {
   await page.getByLabel(/^Data de nascimento/).fill("1980-03-12");
   await page.getByLabel(/^Sexo/).selectOption("female");
   await page.getByLabel(/^CPF/).fill(generatedCpf(101));
-  await page.getByRole("button", { name: "Adicionar telefone" }).click();
-  await page.getByLabel(/^Telefone 1 \*/).fill("82999998888");
+  await page.getByLabel("Telefone", { exact: true }).fill("82999998888");
   await page.getByRole("button", { name: "Cadastrar pessoa" }).click();
   await expect(page.getByRole("dialog", { name: "Provável duplicidade" })).toBeVisible();
   await page.getByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }).click();
@@ -186,7 +185,7 @@ test("reutiliza mãe já cadastrada e abre auditoria pelo UUID da criança", asy
   await mother.getByLabel(/^Nome civil/).fill("Ana Família Exemplo");
   await mother.getByLabel(/^Data de nascimento/).fill("1980-03-12");
   await mother.getByLabel(/^CPF/).fill(generatedCpf(1));
-  await mother.getByLabel(/^Telefone 1 \*/).fill("82999998888");
+  await mother.getByLabel("Telefone", { exact: true }).fill("82999998888");
   await page.getByRole("button", { name: "Cadastrar pessoa" }).click();
   await page.getByRole("button", { name: "Usar este cadastro como responsável" }).click();
   await expect(page.getByLabel(/^Nome civil/)).toHaveValue("Criança Sintética Reutilização");

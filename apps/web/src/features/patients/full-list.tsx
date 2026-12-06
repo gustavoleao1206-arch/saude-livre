@@ -213,8 +213,8 @@ export function PatientFullList({
             </p>
             <div aria-hidden="true" className="surface divide-y divide-border p-4">
               {Array.from({ length: 5 }, (_, index) => (
-                <div key={index} className="grid gap-3 py-4 md:grid-cols-6">
-                  {Array.from({ length: 6 }, (_, cell) => (
+                <div key={index} className="grid gap-3 py-4 md:grid-cols-5">
+                  {Array.from({ length: 5 }, (_, cell) => (
                     <Skeleton key={cell} className="h-5 w-full motion-reduce:animate-none" />
                   ))}
                 </div>
@@ -263,7 +263,7 @@ function PatientTable({ items, today }: { items: C.PatientListItem[]; today: str
       <caption className="sr-only">Pacientes da página atual</caption>
       <thead role="rowgroup" className="sr-only md:not-sr-only md:table-header-group">
         <tr role="row" className="border-b border-border text-left text-xs text-muted-foreground">
-          {["Nome", "Nascimento", "CPF", "Unidade do cadastro", "Situação", "Pendências"].map((label) => (
+          {["Nome", "Nascimento", "CPF", "Situação", "Pendências"].map((label) => (
             <th role="columnheader" scope="col" key={label} className="px-3 py-3 font-medium">
               {label}
             </th>
@@ -296,7 +296,6 @@ function PatientTable({ items, today }: { items: C.PatientListItem[]; today: str
               </div>
             </Cell>
             <Cell label="CPF">{patient.cpfHint ?? "Sem CPF"}</Cell>
-            <Cell label="Unidade do cadastro">{patient.registeredUnitName ?? "—"}</Cell>
             <Cell label="Situação">
               {patient.status === "active" ? (
                 <StatusBadge status="Ativo" />

@@ -13,7 +13,6 @@ import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
 import { CepLookupField, useCepLookup } from "@/features/addresses/cep-lookup";
 import { CpfLookupSection } from "./cpf-lookup";
-import { InitialConsents, type InitialConsentFormValues } from "./initial-consents";
 import {
   DuplicateDialog,
   type DuplicateChoice,
@@ -29,7 +28,7 @@ import {
   usePatients,
 } from "./shared";
 
-type Values = InitialConsentFormValues & { version?: number };
+type Values = Omit<C.PatientCreateRequest, "initialConsents"> & { version?: number };
 const guardianDefault = (minor: boolean): C.GuardianInput => ({
   relationship: minor ? "mother" : "other",
   isLegal: minor,
@@ -177,10 +176,15 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             }),
           );
         saved = await api.update(patient.id, validated.data);
-      } else
-        saved = await api.create(
-          C.PatientCreateRequestSchema.parse({ ...values, acknowledgedDuplicateIds: acknowledged }),
-        );
+      } else {
+        const input: C.PatientCreateRequest = C.PatientCreateRequestSchema.parse({
+          ...values,
+          acknowledgedDuplicateIds: acknowledged,
+        });
+        // O schema preenche [] por padrão; o cadastro não registra consentimentos iniciais.
+        delete input.initialConsents;
+        saved = await api.create(input);
+      }
       setPending(undefined);
       form.reset();
       router.push(`/pacientes/${saved.id}`);
@@ -271,7 +275,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
           <PersonFields editing={patient} legal={role === "guardian"} cpfFirst={!patient} />
         </section>
         <section className="surface space-y-4 p-4 sm:p-6">
-          <h2 className="text-lg font-semibold">Endereço (opcional)</h2>
+          <h2 className="text-lg font-semibold">Endereço</h2>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             <CepLookupField form={form} lookup={cepLookup} />
             <TextField name="address.street" label="Logradouro" />
@@ -312,26 +316,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
                   excludeId={patient?.id}
                   onSelect={(p) => setGuardianNames((names) => ({ ...names, [p.id]: p.displayName }))}
                 />
-                <Button
-                  type="button"
-                  variant="outline"
-                  onClick={() => {
-                    const consents = form.getValues("initialConsents") ?? [];
-                    form.setValue(
-                      "initialConsents",
-                      consents.map((c) => ({
-                        ...c,
-                        givenByGuardianIndex:
-                          c.givenByGuardianIndex === i
-                            ? undefined
-                            : c.givenByGuardianIndex !== undefined && c.givenByGuardianIndex > i
-                              ? c.givenByGuardianIndex - 1
-                              : c.givenByGuardianIndex,
-                      })),
-                    );
-                    remove(i);
-                  }}
-                >
+                <Button type="button" variant="outline" onClick={() => remove(i)}>
                   Remover responsável {i + 1}
                 </Button>
               </fieldset>
@@ -343,7 +328,6 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
             Adicionar responsável
           </Button>
         )}
-        {!patient && <InitialConsents minor={minor} guardianNames={guardianNames} />}
         <section className="surface space-y-4 p-4 sm:p-6">
           <FormField
             control={form.control}

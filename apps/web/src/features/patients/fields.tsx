@@ -8,6 +8,7 @@ import { FormField } from "@/components/ds/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { PatientSearch } from "./search";
+import { ContactFields } from "./contact-fields";
 import { selectClass, unitToday } from "./shared";
 
 export function TextField({
@@ -129,15 +130,8 @@ export function PersonFields({
   const isPatient = !!useWatch({ control: form.control, name: key("isPatient") });
   const pending = !!useWatch({ control: form.control, name: key("cpfPending") });
   const undeclared = !!useWatch({ control: form.control, name: key("motherUndeclared") });
-  const phones = (useWatch({ control: form.control, name: key("phones") }) ?? []) as C.PhoneInput[];
   const foreign = !!useWatch({ control: form.control, name: key("foreignDocument") });
   const isMinor = !!birth && /^\d{4}-\d{2}-\d{2}$/.test(birth) && C.isMinorOn(birth, unitToday(session));
-  const phoneMask = (v: string) =>
-    v.startsWith("+")
-      ? v
-      : C.onlyDigits(v)
-          .slice(0, 11)
-          .replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3");
   return (
     <div className="space-y-5">
       <div className="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -234,49 +228,7 @@ export function PersonFields({
           />
         </div>
       </div>
-      <fieldset className="space-y-3">
-        <legend className="mb-3 font-semibold">
-          Contatos
-          {!isMinor ? " · ao menos um telefone obrigatório" : " · o menor utiliza os telefones dos responsáveis"}
-        </legend>
-        {phones.map((_, i) => (
-          <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_auto]" key={i}>
-            <TextField
-              name={key(`phones.${i}.number`)}
-              label={`Telefone ${i + 1}`}
-              format={phoneMask}
-              help="Com DDD, ou internacional com +"
-              required={!isMinor && i === 0}
-            />
-            <CheckField name={key(`phones.${i}.whatsapp`)} label={`Telefone ${i + 1} tem WhatsApp`} />
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() =>
-                form.setValue(
-                  key("phones"),
-                  phones.filter((_, n) => n !== i),
-                  { shouldDirty: true },
-                )
-              }
-            >
-              Remover telefone {i + 1}
-            </Button>
-          </div>
-        ))}
-        {phones.length < 2 && (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() =>
-              form.setValue(key("phones"), [...phones, { number: "", whatsapp: false }], { shouldDirty: true })
-            }
-          >
-            Adicionar telefone
-          </Button>
-        )}
-        <TextField name={key("email")} label="E-mail (opcional)" type="email" />
-      </fieldset>
+      <ContactFields prefix={prefix} isMinor={isMinor} />
     </div>
   );
 }

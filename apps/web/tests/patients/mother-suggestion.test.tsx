@@ -1,4 +1,4 @@
-import { render, screen, within, waitFor } from "@testing-library/react";
+import { render, screen, within, waitFor, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import * as C from "@sl/contracts";
@@ -129,7 +129,20 @@ it("Cadastrar a mãe abre pessoa nova com nome, parentesco e vínculos preenchid
   expect(dialog.getByLabelText("Parentesco")).toHaveValue("mother");
   expect(dialog.getByLabelText("Responsável legal")).toBeChecked();
   expect(dialog.getByLabelText("Responsável financeiro")).toBeChecked();
+  expect(dialog.getByLabelText("Telefone")).toHaveValue("");
+  expect(dialog.getByLabelText("WhatsApp")).toHaveValue("");
+  expect(dialog.getByLabelText("E-mail")).toBeVisible();
   expect(calls.link).not.toHaveBeenCalled();
+  fireEvent.change(dialog.getByLabelText(/Data de nascimento/), { target: { value: `${year - 35}-01-01` } });
+  await user.type(dialog.getByLabelText(/^CPF/), generatedCpf(710));
+  await user.click(dialog.getByRole("button", { name: "Vincular responsável" }));
+  await waitFor(() => expect(calls.link).toHaveBeenCalled());
+  expect(calls.link.mock.lastCall![1].newGuardian.phones).toEqual([]);
+  expect(calls.link.mock.lastCall![1].newGuardian.fullName).toBe("Mãe Sintética Exemplo");
+  await user.type(dialog.getByLabelText("WhatsApp"), "82999998888");
+  await user.click(dialog.getByRole("button", { name: "Vincular responsável" }));
+  await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+  expect(calls.link.mock.lastCall![1].newGuardian.phones).toEqual([{ number: "+5582999998888", whatsapp: true }]);
 });
 it("homônimas: abre busca preenchida e só vincula o cadastro escolhido ao salvar", async () => {
   const { minor, mothers } = seed("ambiguous");
