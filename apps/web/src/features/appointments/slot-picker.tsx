@@ -11,16 +11,18 @@ export function SlotPicker({
   value,
   onChange,
   error,
+  initialDate,
 }: {
   schedule: C.UnitSchedule;
   vaccineId?: string;
   value: SlotChoice;
-  onChange: (v: SlotChoice) => void;
+  onChange: (v: SlotChoice, available?: number) => void;
   error?: string;
+  initialDate?: string;
 }) {
   const { api, unitId } = useAppointments();
   const today = C.localDateTimeOf(new Date(), schedule.timezone).date;
-  const [day, setDay] = useState(today);
+  const [day, setDay] = useState(initialDate ?? today);
   const [overbook, setOverbook] = useState(false);
   const [reason, setReason] = useState<C.AppointmentOverbookReason | "">("");
   const availability = useLoad(
@@ -31,7 +33,10 @@ export function SlotPicker({
   );
   if (!schedule.configured) return <NoSchedule />;
   return (
-    <section className="space-y-4" aria-label="Dia e hora">
+    <section
+      className="min-w-0 space-y-4 break-words [&_button]:h-auto [&_button]:min-h-10 [&_button]:whitespace-normal"
+      aria-label="Dia e hora"
+    >
       <Button
         type="button"
         variant="outline"
@@ -116,7 +121,10 @@ export function SlotPicker({
                 aria-pressed={value.startsAt === s.startsAt}
                 disabled={!s.bookable || (!s.available && (!overbook || !reason))}
                 onClick={() =>
-                  onChange({ startsAt: s.startsAt, ...(!s.available && reason ? { overbookReason: reason } : {}) })
+                  onChange(
+                    { startsAt: s.startsAt, ...(!s.available && reason ? { overbookReason: reason } : {}) },
+                    s.available,
+                  )
                 }
               >
                 {s.time} · {s.available} de {s.capacity} livres

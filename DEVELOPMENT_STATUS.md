@@ -1,6 +1,6 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 05/12/2026 pelo Claude._
+_Atualizado em 06/12/2026 pelo Claude._
 
 ## Situação em 05/12/2026
 
@@ -148,6 +148,27 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     responsável técnico (ADR-0014).
   - **Telas:** T-0070 (Codex, aprovada na rodada 1 com o contraste e a impressão ajustados pelo Claude;
     `.ai/reports/T-0070-review.md`).
+- **Faltas e ocupação à vista (06/12/2026, contratos 0.46.0, melhoria A5, ADR-0041):** escolha do proprietário na
+  pergunta E2 da análise do eAgenda ("A5 e A2"). Sem migração.
+  - **Ao agendar:** a nota "Faltou N vezes nos últimos 12 meses" (em toda a rede), em tom neutro. Não bloqueia nada
+    (AG5), e a leitura fica na auditoria sem a contagem.
+  - **"Faltou: remarcar" nas pendências:** do dia seguinte à falta até 7 dias depois, com "Agendar de novo" e o
+    contato da recepção ("Não atendeu" mantém; "Não quer remarcar", "Contato errado" e "Não quer mais mensagens"
+    tiram). A falta sai sozinha quando a pessoa ganha outro horário depois dela. Todo item mostra as faltas da pessoa.
+  - **A ocupação da grade:** o cartão "Ocupação da grade · próximos 7 dias" no painel (vagas usadas ÷ oferecidas e a
+    taxa de confirmação) e cinco colunas novas no REL-05. A capacidade usa a grade de hoje, também nos dias passados.
+  - **Telas:** T-0071 (Codex, aprovada na rodada 1; `.ai/reports/T-0071-review.md`), com E2E de ponta a ponta no
+    `appointments-real.spec.ts`.
+- **Agendar o esquema inteiro (06/12/2026, contratos 0.47.0, melhoria A2, ADR-0042):** a segunda melhoria da escolha
+  "A5 e A2". Sem migração.
+  - **A proposta:** ao marcar uma dose, as seguintes do esquema (até 4 por vacina), pela situação vacinal (as doses
+    tomadas e as já agendadas, sem a dose anual nem o reforço de 10 anos) ou, sem ela, pelo intervalo do pacote. Cada
+    uma cai no próximo dia aberto com vaga, perto do horário de origem; a que passa do limite da agenda fica sem
+    horário. Quem paga: a dose já vendida da mesma vacina, ou a vender na chegada (AG2).
+  - **A marcação em lote:** a recepção confere, muda o dia e a hora e marca todas de uma vez, numa transação, pelas
+    regras do agendamento comum. A leitura da proposta fica na auditoria sem as datas.
+  - **Telas:** T-0072 (Codex, aprovada na rodada 1; `.ai/reports/T-0072-review.md`): no resultado do novo agendamento e,
+    sob demanda, no detalhe. E2E de ponta a ponta no `appointments-real.spec.ts`.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;

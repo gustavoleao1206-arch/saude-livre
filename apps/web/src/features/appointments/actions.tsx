@@ -38,6 +38,8 @@ export function AppointmentActions({
   const [result, setResult] = useState<C.AppointmentDetail>();
   const action = useMutation(reload);
   const open = a.status === "scheduled" || a.status === "confirmed";
+  const missed = a.status === "no_show";
+  const label = `${date(a.date)} às ${a.time} · ${a.patient.name}`;
   const blocked = !can("appointments.manage")
     ? "Sem permissão para gerir agendamentos."
     : !open
@@ -46,33 +48,45 @@ export function AppointmentActions({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        <RecordControls
-          label={`${date(a.date)} às ${a.time} · ${a.patient.name}`}
-          variant={variant}
-          edit={{ onSelect: () => setDialog("reschedule"), disabledReason: blocked }}
-          remove={{
-            effect: "cancel",
-            recordName: "este agendamento",
-            disabledReason: blocked,
-            reason: {
-              kind: "options",
-              label: "Motivo",
-              options: (["patient_request", "unit_request", "other"] as const).map((value) => ({
-                value,
-                label: C.APPOINTMENT_CANCEL_REASON_LABELS[value],
-              })),
-            },
-            onConfirm: async (reason) => {
-              await api.cancel(a.id, C.AppointmentCancelRequestSchema.parse({ version: a.version, reason }));
-              reload();
-            },
-          }}
-        />
+        {!missed && (
+          <RecordControls
+            label={label}
+            variant={variant}
+            edit={{ onSelect: () => setDialog("reschedule"), disabledReason: blocked }}
+            remove={{
+              effect: "cancel",
+              recordName: "este agendamento",
+              disabledReason: blocked,
+              reason: {
+                kind: "options",
+                label: "Motivo",
+                options: (["patient_request", "unit_request", "other"] as const).map((value) => ({
+                  value,
+                  label: C.APPOINTMENT_CANCEL_REASON_LABELS[value],
+                })),
+              },
+              onConfirm: async (reason) => {
+                await api.cancel(a.id, C.AppointmentCancelRequestSchema.parse({ version: a.version, reason }));
+                reload();
+              },
+            }}
+          />
+        )}
+        {missed && can("appointments.manage") && (
+          <Link
+            className={`${linkClass} max-w-full`}
+            href={`/agendamentos/novo?patientId=${a.patient.id}`}
+            aria-label={`Agendar de novo · ${label}`}
+          >
+            Agendar de novo
+          </Link>
+        )}
         {open && can("appointments.manage") && (
           <>
             {a.date === C.localDateTimeOf(now, timezone).date && (
               <Button
                 variant="outline"
+                aria-label={variant === "list" ? `Registrar chegada · ${label}` : undefined}
                 disabled={action.busy}
                 onClick={() => void action.run(() => api.checkIn(a.id, { version: a.version }), reload)}
               >
@@ -82,14 +96,22 @@ export function AppointmentActions({
             {Date.parse(a.startsAt) < now.getTime() && (
               <Button
                 variant="outline"
+                aria-label={variant === "list" ? `Registrar falta · ${label}` : undefined}
                 disabled={action.busy}
                 onClick={() => void action.run(() => api.noShow(a.id, { version: a.version }), reload)}
               >
                 Registrar falta
               </Button>
             )}
-            {contact && <Button onClick={() => setDialog("contact")}>Registrar contato</Button>}
           </>
+        )}
+        {(open || missed) && can("appointments.manage") && contact && (
+          <Button
+            aria-label={variant === "list" ? `Registrar contato · ${label}` : undefined}
+            onClick={() => setDialog("contact")}
+          >
+            Registrar contato
+          </Button>
         )}
       </div>
       <SupplyError error={action.error} reload={reload} />
@@ -234,7 +256,10 @@ function ActionDialog({
                 onChange={(e) => setOutcome(e.target.value as typeof outcome)}
               >
                 <option value="">Selecione o resultado</option>
-                {Object.entries(C.APPOINTMENT_CONTACT_OUTCOME_LABELS).map(([v, l]) => (
+                {(a.status === "no_show"
+                  ? C.NO_SHOW_CONTACT_OUTCOMES.map((value) => [value, C.NO_SHOW_CONTACT_OUTCOME_LABELS[value]])
+                  : Object.entries(C.APPOINTMENT_CONTACT_OUTCOME_LABELS)
+                ).map(([v, l]) => (
                   <option key={v} value={v}>
                     {l}
                   </option>

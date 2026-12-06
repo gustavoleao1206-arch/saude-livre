@@ -316,7 +316,7 @@ export const VaccinationStatusSchema = z
   .meta({ id: 'VaccinationStatus' });
 export type VaccinationStatus = z.infer<typeof VaccinationStatusSchema>;
 
-function evaluate(rule: ScheduleRule, birth: string, today: string, doses: readonly ScheduleDose[]) {
+function evaluate(rule: ScheduleRule, birth: string, today: string, doses: readonly ScheduleDose[], repeat = true) {
   const at = (o: DateOffset) => addToDate(birth, o);
   if (today < at(rule.from) || (rule.to && today >= at(rule.to))) return null;
   const all = doses
@@ -342,7 +342,7 @@ function evaluate(rule: ScheduleRule, birth: string, today: string, doses: reado
     }
     if (rule.finishBy && dueFrom >= at(rule.finishBy)) return null;
     dose = all.length === 0 && step.doseIfNeverVaccinated ? step.doseIfNeverVaccinated : step.dose;
-  } else if (rule.every && previous) {
+  } else if (repeat && rule.every && previous) {
     dose = rule.every.dose;
     dueFrom = addToDate(previous.on, rule.every.after);
   } else {
@@ -373,6 +373,29 @@ export function vaccinationStatus(input: {
     .filter((item): item is VaccinationStatusItem => item !== null)
     .sort((a, b) => (a.status === b.status ? (a.dueFrom < b.dueFrom ? -1 : 1) : a.status === 'due' ? -1 : 1));
   return { ...base, unavailable: null, items };
+}
+
+/**
+ * (0.47.0, A2) A dose seguinte do esquema de uma linha do cartão, depois da última dose dela (tomada ou já agendada):
+ * a regra da idade nessa data e só as etapas do esquema (sem a repetição anual ou de 10 em 10 anos). Nulo quando o
+ * esquema termina, a pessoa está fora da faixa da regra ou não há regra para a linha. Serve à proposta de "agendar o
+ * esquema inteiro" (ADR-0042): o responsável técnico confere os intervalos.
+ */
+export function seriesNextDose(input: {
+  readonly birthDate: string;
+  readonly group: VaccineCardGroup;
+  readonly doses: readonly ScheduleDose[];
+}): { readonly dose: ApplicationDose; readonly dueFrom: string; readonly after: string } | null {
+  const last = input.doses
+    .filter((d) => d.groups.includes(input.group) && d.on >= input.birthDate)
+    .reduce<string | null>((max, d) => (max === null || d.on > max ? d.on : max), null);
+  if (last === null) return null;
+  for (const rule of VACCINATION_SCHEDULE_RULES) {
+    if (rule.group !== input.group) continue;
+    const item = evaluate(rule, input.birthDate, last, input.doses, false);
+    if (item) return { dose: item.dose, dueFrom: item.dueFrom, after: last };
+  }
+  return null;
 }
 
 /**

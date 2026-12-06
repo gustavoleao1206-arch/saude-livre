@@ -6,6 +6,7 @@ import {
   followUpReasons,
   type MessageEventFacts,
   messageStateOf,
+  noShowNeedsFollowUp,
   replyOf,
   reservationStateOf,
   STALE_ATTEMPT_MS,
@@ -187,5 +188,16 @@ describe('M07a: lista de pendências da recepção (regra 9)', () => {
       followUpReasons({ ...base, status: 'confirmed', confirmation: state('sent'), openWithoutReservation: 2 }),
     ).toEqual(['no_stock']);
     expect(followUpReasons({ ...base, status: 'arrived', rescheduleRequested: true })).toEqual([]);
+  });
+});
+
+describe('A5 (0.46.0): a falta na lista de pendências', () => {
+  it('entra do dia seguinte até 7 dias depois, enquanto não for resolvida', () => {
+    const falta = (today: string, resolved = false) => noShowNeedsFollowUp({ date: '2026-12-01', today, resolved });
+    expect(falta('2026-12-01')).toBe(false); // a falta de hoje só aparece amanhã
+    expect(falta('2026-12-02')).toBe(true);
+    expect(falta('2026-12-08')).toBe(true);
+    expect(falta('2026-12-09')).toBe(false); // passou dos 7 dias
+    expect(falta('2026-12-03', true)).toBe(false); // outro horário ou contato que encerra
   });
 });

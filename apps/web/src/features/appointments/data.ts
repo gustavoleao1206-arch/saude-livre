@@ -55,8 +55,32 @@ export interface AppointmentsData {
    * sem o cartão de vacinas (que pede `applications.read`).
    */
   nextDoses(query: C.AppointmentNextDosesQuery): Promise<C.AppointmentNextDoses>;
-  /** `GET /appointments/follow-up?unitId[&reason]`: a lista de pendências da recepção (hoje a 7 dias). */
+  /**
+   * `GET /appointments/follow-up?unitId[&reason]`: a lista de pendências da recepção (hoje a 7 dias) e, desde a 0.46.0,
+   * as faltas dos últimos 7 dias ainda sem outro horário (`no_show`, "Faltou: remarcar"), com as faltas de cada pessoa.
+   */
   followUp(query: C.AppointmentFollowUpQuery): Promise<C.AppointmentFollowUpList>;
+  /**
+   * (0.46.0, A5) `GET /appointments/attendance?unitId&patientId` (`appointments.manage`, leitura auditada): as faltas
+   * da pessoa nos últimos 12 meses, em toda a rede, para a tela de agendar (`C.attendanceNote`). Não bloqueia nada.
+   */
+  attendance(query: C.AppointmentAttendanceQuery): Promise<C.AppointmentPatientAttendance>;
+  /**
+   * (0.46.0, A5) `GET /appointments/occupancy?unitId&from&to` (`appointments.read`, até 31 dias): a ocupação da grade e
+   * a taxa de confirmação, dia a dia. Só contagens.
+   */
+  occupancy(query: C.AppointmentOccupancyQuery): Promise<C.AppointmentOccupancy>;
+  /**
+   * (0.47.0, A2) `GET /appointments/:id/series` (`appointments.manage`, leitura auditada): as doses seguintes do esquema
+   * de cada vacina do agendamento (aberto), com o dia e a hora propostos pela grade e a dose vendida que paga cada uma.
+   * A dose fora do prazo da agenda (`beyond_horizon`) ou sem vaga (`no_slot`) vem sem horário.
+   */
+  seriesPlan(id: string): Promise<C.AppointmentSeriesPlan>;
+  /**
+   * (0.47.0, A2) `POST /appointments/:id/series` → 201: agenda as doses escolhidas de uma vez (`C.seriesEntries` junta as
+   * do mesmo horário). Tudo ou nada: o erro aponta `appointments.N.…`.
+   */
+  createSeries(id: string, input: C.AppointmentSeriesCreateRequest): Promise<C.AppointmentSeriesCreated>;
   /** `POST /appointments/:id/contacts` → 201: o resultado do contato (sem texto livre). */
   registerContact(id: string, input: C.AppointmentContactCreateRequest): Promise<C.AppointmentContact>;
 }
@@ -174,6 +198,33 @@ export function createAppointmentsData(session: C.SessionContext): AppointmentsD
         C.AppointmentFollowUpListSchema,
         await browserApi.GET("/api/v1/appointments/follow-up", {
           params: { query: queryOf(C.AppointmentFollowUpQuerySchema, query), header },
+        }),
+      ),
+    attendance: async (query) =>
+      parseData(
+        C.AppointmentPatientAttendanceSchema,
+        await browserApi.GET("/api/v1/appointments/attendance", {
+          params: { query: queryOf(C.AppointmentAttendanceQuerySchema, query), header },
+        }),
+      ),
+    occupancy: async (query) =>
+      parseData(
+        C.AppointmentOccupancySchema,
+        await browserApi.GET("/api/v1/appointments/occupancy", {
+          params: { query: queryOf(C.AppointmentOccupancyQuerySchema, query), header },
+        }),
+      ),
+    seriesPlan: async (id) =>
+      parseData(
+        C.AppointmentSeriesPlanSchema,
+        await browserApi.GET("/api/v1/appointments/{id}/series", { params: { path: { id: pathId(id) }, header } }),
+      ),
+    createSeries: async (id, input) =>
+      parseData(
+        C.AppointmentSeriesCreatedSchema,
+        await browserApi.POST("/api/v1/appointments/{id}/series", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.AppointmentSeriesCreateRequestSchema, input),
         }),
       ),
     registerContact: async (id, input) =>

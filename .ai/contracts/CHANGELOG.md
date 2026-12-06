@@ -1,5 +1,67 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.47.0 — 2026-12-06 (melhoria A2 da análise do eAgenda: agendar o esquema inteiro)
+
+O proprietário aprovou a A2 em 06/12/2026 (pergunta E2, "A5 e A2"). A decisão está no ADR-0042. Sem migração.
+
+### Acrescentado (`appointments.ts`)
+- **A proposta do esquema:**
+  - `GET /appointments/:id/series` (`appointments.manage`, leitura auditada) → `AppointmentSeriesPlan`
+    (`appointmentId`, `unitId`, `timezone`, `evaluatedOn`, `horizon`, `unavailable`, `items`);
+  - `AppointmentSeriesDose`: a dose de origem (`sourceItemId`), a vacina, a linha do cartão, a dose, a base
+    (`schedule` ou `package`), `dueFrom`, o estado (`proposed`, `beyond_horizon`, `no_slot`), o horário proposto
+    (`startsAt`, `date`, `time`, `available`) e quem paga (`entitlementId`, `package`);
+  - `APPOINTMENT_SERIES_BASES`, `APPOINTMENT_SERIES_STATES`, `APPOINTMENT_SERIES_STATE_LABELS` e
+    `APPOINTMENT_SERIES_MAX_DOSES` (4 por vacina).
+- **A marcação em lote:**
+  - `POST /appointments/:id/series` (`appointments.manage`, `Idempotency-Key`, 201) com
+    `AppointmentSeriesCreateRequest` (`appointments`: de 1 a `APPOINTMENT_SERIES_MAX_APPOINTMENTS` (8)
+    `AppointmentSeriesEntry` `{ startsAt, items, overbookReason? }`, sem horário nem dose repetidos) →
+    `AppointmentSeriesCreated` (`items`: os agendamentos criados);
+  - os erros apontam o agendamento do lote: `appointments.N.…`;
+  - `seriesEntries(doses)`: o corpo a partir da proposta (junta as doses do mesmo horário, até 10, em ordem, deixa de
+    fora as sem horário e leva o motivo do encaixe que a recepção escolheu numa das doses do horário).
+
+### Acrescentado em outros arquivos
+- **`vaccination-schedule.ts`:** `seriesNextDose({ birthDate, group, doses })`, a dose seguinte do esquema a partir da
+  última dose da linha (tomada ou agendada), sem a repetição (`every`).
+- **`audit.ts`:** a ação `appointment.series_plan_viewed`; o `appointment.created` do lote leva `seriesOf`.
+
+## 0.46.0 — 2026-12-06 (melhoria A5 da análise do eAgenda: faltas e ocupação à vista)
+
+O proprietário aprovou a A5 em 06/12/2026 (pergunta E2, "A5 e A2"). A decisão está no ADR-0041. Sem migração.
+
+### Acrescentado (`appointments.ts`)
+- **As faltas da pessoa:**
+  - `GET /appointments/attendance?unitId&patientId` (`appointments.manage`, leitura auditada) →
+    `AppointmentPatientAttendance` (`patientId`, `since`, `noShows`, `attended`, `lastNoShowOn`), em toda a rede, nos
+    últimos 12 meses;
+  - `AppointmentAttendanceSchema`, `AppointmentAttendanceQuerySchema`, `APPOINTMENT_ATTENDANCE_DAYS` (365),
+    `attendanceSince(today)`;
+  - `attendanceNote(attendance)`: "Faltou N vezes nos últimos 12 meses", ou `null` sem falta.
+- **A ocupação da grade:**
+  - `GET /appointments/occupancy?unitId&from&to` (`appointments.read`, até 31 dias) → `AppointmentOccupancy`, com os
+    totais (`capacity`, `occupied`, `confirmed`), as taxas (`occupancyRate`, `confirmationRate`) e os `days`;
+  - `APPOINTMENT_OCCUPYING_STATUSES` (todos menos cancelado e remarcado), `dayCapacity(schedule, date, exception)` e
+    `ratePercent(part, whole)`.
+- **A falta na lista de pendências:**
+  - o motivo **`no_show`** ("Faltou: remarcar"), do dia seguinte à falta até `APPOINTMENT_NO_SHOW_FOLLOW_UP_DAYS` (7)
+    dias depois;
+  - `AppointmentFollowUpItem.attendance` (obrigatório) e `AppointmentFollowUpList.noShowFrom`.
+- **O contato sobre a falta:**
+  - `NO_SHOW_CONTACT_OUTCOMES`, `NO_SHOW_CONTACT_OUTCOME_LABELS` ("cancelled" = "Não quer remarcar") e
+    `NO_SHOW_RESOLVING_OUTCOMES`;
+  - `contactOutcomeLabel(outcome, status)`.
+
+### Acrescentado em outros arquivos
+- **`audit.ts`:** a ação `appointment.attendance_viewed`.
+- **`reports.ts`:** o REL-05 (`appointments`) ganha `confirmed`, `confirmationRate`, `capacity`, `occupied` e
+  `occupancyRate`.
+
+### Mudou
+- `POST /appointments/:id/contacts` aceita o horário que faltou, só com `NO_SHOW_CONTACT_OUTCOMES`. Ali "Cancelou" não
+  muda o horário; "Confirmou" responde `appointment.invalid_transition`.
+
 ## 0.45.0 — 2026-12-05 (a carteira de vacinas do adulto, T-0070)
 
 Pedido do proprietário, com o PDF do modelo impresso: "melhore a caderneta dos pacientes coloque exatamente esta". A
