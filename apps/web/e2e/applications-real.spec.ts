@@ -14,6 +14,10 @@
 //    testes de componente e da API.
 //    ADR-0014: uma dose de febre amarela de outro local (lançada pela API) aparece no espaço dela com o selo
 //    "Outro local", e a situação vacinal mostra a gripe nas próximas doses.
+//    T-0070: a pessoa tem 35 anos, então a aba abre na carteira do adulto (o modelo impresso de 05/12/2026): a
+//    capa com o nome e o nascimento (sem CPF), a gripe no 1º espaço da Influenza com o lote, a unidade e quem
+//    aplicou, e a febre amarela de outro local. Em "Infantil", o cartão de sempre. A impressão do adulto sai em
+//    duas folhas.
 // 4. Nenhum nome nem CPF da pessoa em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
@@ -69,6 +73,7 @@ let vac: Page;
 let vaccinatorEmail = "";
 let vaccinatorTemporary = "";
 let unitId = "";
+let unitName = "";
 let patientId = "";
 let vaccineName = "";
 let lotNumber = "";
@@ -151,6 +156,7 @@ test("o administrador prepara a venda com a vacina para aplicar agora", async ()
 
   const me = await api().get<SessionContext>("/me");
   unitId = me.activeUnitId!;
+  unitName = me.units.find((u) => u.id === unitId)!.name;
   const a = api();
   const summary = await a.get<{ items: { vaccineId: string; vaccineName: string; available: number }[] }>(
     `/stock/summary?unitId=${unitId}`,
@@ -272,6 +278,49 @@ test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê
   );
   await page.getByRole("tab", { name: "Cartão de vacinas" }).click();
   expect((await history).status()).toBe(200);
+
+  // T-0070: maior de idade, a aba abre na carteira do adulto.
+  await expect(page.getByRole("button", { name: "Adulto", exact: true })).toHaveAttribute("aria-pressed", "true");
+  const adultCover = page.getByRole("region", { name: "Capa do cartão" });
+  await expect(adultCover).toContainText(PERSON);
+  await expect(adultCover).not.toContainText(maskCpf(CPF));
+  await expect(adultCover).not.toContainText(formatCpf(CPF));
+  const adultGripe = page.getByRole("group", { name: "Influenza (Gripe) · espaço 1" });
+  await expect(adultGripe).toContainText(lotNumber);
+  await expect(adultGripe).toContainText(unitName);
+  await expect(adultGripe).toContainText(`Aplicadora ${tag}`);
+  await expect(adultGripe).toContainText("COREN 123456/AL");
+  const adultFebre = page.getByRole("group", { name: "Febre Amarela · espaço 1" });
+  await expect(adultFebre).toContainText("10/05/2020");
+  await expect(adultFebre).toContainText("Outro local · UBS Centro");
+  await expect(page.getByRole("table", { name: "dTpa/dT" })).toBeVisible();
+  await expect(page.getByRole("table", { name: "HPV" })).toBeVisible();
+  for (const width of [375, 768, 1440]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    const axe = await new AxeBuilder({ page })
+      .include("main")
+      .withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"])
+      .analyze();
+    expect(axe.violations.map((v) => v.id)).toEqual([]);
+    await page.screenshot({ path: test.info().outputPath(`carteira-adulto-${width}.png`), fullPage: true });
+  }
+  await page.setViewportSize({ width: 1280, height: 720 });
+  // A impressão do adulto: a frente e o verso, duas folhas A4 (sem "Outras vacinas").
+  await page.getByRole("button", { name: "Imprimir cartão" }).click();
+  const printDialog = page.getByRole("dialog", { name: "Imprimir cartão" });
+  await expect(printDialog).toContainText("duas folhas (frente e verso)");
+  await page.emulateMedia({ media: "print" });
+  const pdf = await page.pdf({ preferCSSPageSize: true, printBackground: true });
+  await page.emulateMedia({ media: "screen" });
+  await test.info().attach("carteira-adulto.pdf", { body: pdf, contentType: "application/pdf" });
+  expect(pdf.toString("latin1").match(/\/Type\s*\/Page[^s]/g)).toHaveLength(2);
+  await printDialog.getByRole("button", { name: "Fechar" }).click();
+  await expect(printDialog).toHaveCount(0);
+
+  // O cartão infantil continua igual.
+  await page.getByRole("button", { name: "Infantil", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Infantil", exact: true })).toHaveAttribute("aria-pressed", "true");
   const gripe = page.getByRole("group", { name: "Influenza (gripe)" }).first();
   await expect(gripe).toContainText(lotNumber);
   await expect(gripe).toContainText(`Aplicadora ${tag}`);
@@ -309,6 +358,8 @@ test("a Aplicadora não abre a ficha; no cartão de vacinas, o administrador vê
 // traz a linha, a dose e o local; a dose aparece no espaço e não vai para o DataSUS (L9).
 test("no cartão, o administrador clica em Adicionar no espaço vazio e registra a dose digitando só a data", async () => {
   await page.setViewportSize({ width: 375, height: 900 });
+  // O modelo infantil, escolhido no teste anterior, continua na tela.
+  await expect(page.getByRole("button", { name: "Infantil", exact: true })).toHaveAttribute("aria-pressed", "true");
   const slot = page.getByRole("group", { name: "Febre Amarela · 2ª dose" });
   await expect(slot).not.toContainText("Outro local");
   await expect(page.getByRole("group", { name: "Febre Amarela · 1ª dose" }).getByRole("button")).toHaveCount(0);

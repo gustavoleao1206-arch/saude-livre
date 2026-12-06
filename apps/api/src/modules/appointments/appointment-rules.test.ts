@@ -124,9 +124,48 @@ describe('M07a: lista de pendências da recepção (regra 9)', () => {
     optedOut: false,
     openWithoutReservation: 0,
     insideSchedule: true,
+    messaging: 'simulated' as const,
   };
   const state = (status: string, extra: Record<string, unknown> = {}) =>
     ({ status, attempts: 1, errorCode: null, reply: null, simulated: true, updatedAt: T0, ...extra }) as never;
+  it('A1: com o canal desligado, hoje e amanhã ainda não confirmados viram "confirmar por telefone"', () => {
+    const off = { ...base, messaging: 'disabled' as const };
+    // Amanhã e hoje, sem mensagem ou com ela parada na fila.
+    expect(followUpReasons(off)).toEqual(['confirm_by_phone']);
+    expect(followUpReasons({ ...off, date: '2026-11-24' })).toEqual(['confirm_by_phone']);
+    expect(followUpReasons({ ...off, confirmation: state('queued') })).toEqual(['confirm_by_phone']);
+    expect(followUpReasons({ ...off, confirmation: state('sending') })).toEqual(['confirm_by_phone']);
+    // Sem WhatsApp ou com oposição: também por telefone, no lugar do "sem WhatsApp".
+    expect(followUpReasons({ ...off, contactHasWhatsapp: false })).toEqual(['confirm_by_phone']);
+    expect(followUpReasons({ ...off, optedOut: true, confirmation: state('queued') })).toEqual(['confirm_by_phone']);
+    // Depois de amanhã: ainda não.
+    expect(followUpReasons({ ...off, date: '2026-11-26' })).toEqual([]);
+    expect(followUpReasons({ ...off, date: '2026-11-26', contactHasWhatsapp: false })).toEqual([]);
+    // Confirmado (pelo telefone ou antes): sai; os outros motivos continuam.
+    expect(followUpReasons({ ...off, status: 'confirmed' })).toEqual([]);
+    expect(followUpReasons({ ...off, status: 'confirmed', openWithoutReservation: 1 })).toEqual(['no_stock']);
+    // Junto com os outros motivos, na ordem do contrato.
+    expect(followUpReasons({ ...off, rescheduleRequested: true, insideSchedule: false })).toEqual([
+      'reschedule_requested',
+      'confirm_by_phone',
+      'outside_schedule',
+    ]);
+    // Uma mensagem que já saiu antes de o canal ser desligado segue as regras de sempre.
+    expect(followUpReasons({ ...off, confirmation: state('sent') })).toEqual(['no_reply']);
+    expect(followUpReasons({ ...off, confirmation: state('failed') })).toEqual(['message_failed']);
+    expect(followUpReasons({ ...off, confirmation: state('cancelled', { errorCode: 'no_whatsapp' }) })).toEqual([
+      'no_whatsapp',
+    ]);
+  });
+  it('A1: com o canal simulado ou oficial, nada muda', () => {
+    for (const messaging of ['simulated', 'meta'] as const) {
+      const on = { ...base, messaging };
+      expect(followUpReasons(on)).toEqual([]);
+      expect(followUpReasons({ ...on, confirmation: state('queued') })).toEqual([]);
+      expect(followUpReasons({ ...on, contactHasWhatsapp: false })).toEqual(['no_whatsapp']);
+      expect(followUpReasons({ ...on, confirmation: state('sent') })).toEqual(['no_reply']);
+    }
+  });
   it('cada motivo', () => {
     expect(followUpReasons(base)).toEqual([]);
     expect(followUpReasons({ ...base, rescheduleRequested: true })).toEqual(['reschedule_requested']);

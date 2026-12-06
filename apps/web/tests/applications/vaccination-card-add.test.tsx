@@ -55,6 +55,7 @@ const mount = (node: ReactNode, session = getMockSession()) =>
 async function openSlot(name = "Hepatite B · 2ª dose", p?: C.Patient) {
   mount(<PatientApplications patient={p ?? (await patient())} />);
   const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Infantil" }));
   await user.click((await screen.findAllByRole("button", { name: `Adicionar dose: ${name}` }))[0]!);
   await screen.findByRole("dialog", { name: "Adicionar dose ao cartão" });
   await waitFor(() => expect(screen.getByLabelText("Vacina", { exact: true })).toBeEnabled());
@@ -72,6 +73,7 @@ it("oferece Adicionar com nome acessível em cada espaço vazio das duas página
   });
   mount(<PatientApplications patient={p} />);
   await screen.findByRole("heading", { name: "Histórico de aplicações" });
+  await userEvent.setup().click(screen.getByRole("button", { name: "Infantil" }));
   for (const [index, page] of C.VACCINATION_CARD_PAGES.entries()) {
     const groups = within(screen.getByRole("region", { name: `Grade ${index + 1} do cartão` })).getAllByRole("group");
     const keys = page.flat();
