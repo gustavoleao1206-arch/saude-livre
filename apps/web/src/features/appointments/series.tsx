@@ -189,7 +189,11 @@ function SeriesSelection({
                           </span>
                         </label>
                         <p className="text-sm">
-                          {dose.available === 0 ? "Lotado: só com encaixe" : `${dose.available} vagas livres`}
+                          {dose.available === 0
+                            ? "Lotado: só com encaixe"
+                            : dose.available === 1
+                              ? "1 vaga livre"
+                              : `${dose.available} vagas livres`}
                         </p>
                         {dose.overbookReason && (
                           <p className="text-sm">
