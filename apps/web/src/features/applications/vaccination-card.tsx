@@ -7,9 +7,10 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session/session-provider";
 import { date, Modal } from "./shared";
+import { AdultVaccinationCard } from "./adult-vaccination-card";
 import "./print.css";
 
-type CardProps = {
+export type CardProps = {
   patient: C.Patient;
   items: C.VaccineApplication[];
   externalDoses?: C.ExternalDose[];
@@ -64,8 +65,8 @@ function CardCover({ patient: p }: { patient: C.Patient }) {
   );
 }
 
-type CardEntry = C.VaccineApplication | C.ExternalDoseCardEntry;
-function ApplicationLines({ application, timezone }: { application?: CardEntry; timezone: string }) {
+export type CardEntry = C.VaccineApplication | C.ExternalDoseCardEntry;
+export function ApplicationLines({ application, timezone }: { application?: CardEntry; timezone: string }) {
   const external = application && "source" in application ? application.source : undefined;
   const a = application && "unit" in application ? application : undefined;
   const session = useSession();
@@ -123,7 +124,7 @@ export function VaccinationCard({
   externalDoses = [],
   timezone,
   onAdd,
-}: CardProps & { onAdd?: (slot: C.VaccinationCardSlot) => void }) {
+}: CardProps & { onAdd?: (target: C.VaccinationCardTarget) => void }) {
   const { slots, others } = C.placeOnVaccinationCard<CardEntry>(
     [...items, ...externalDoses.map(C.externalDoseCardEntry)],
     patient.birthDate,
@@ -183,7 +184,7 @@ export function VaccinationCard({
                                 size="sm"
                                 className="vaccine-card-add mt-2 h-auto min-h-8 max-w-full whitespace-normal"
                                 aria-label={`Adicionar dose: ${C.VACCINE_CARD_GROUP_LABELS[slot.group]}${slot.label ? ` · ${slot.label}` : ""}`}
-                                onClick={() => onAdd(slot)}
+                                onClick={() => onAdd(C.vaccinationCardSlotTarget(slot))}
                               >
                                 Adicionar
                               </Button>
@@ -217,7 +218,11 @@ export function VaccinationCard({
   );
 }
 
-export function PrintVaccinationCard({ onClose, ...props }: CardProps & { onClose: () => void }) {
+export function PrintVaccinationCard({
+  onClose,
+  model = "child",
+  ...props
+}: CardProps & { model?: C.VaccinationCardModel; onClose: () => void }) {
   const printRoot = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -242,7 +247,11 @@ export function PrintVaccinationCard({ onClose, ...props }: CardProps & { onClos
     <>
       <Modal
         title="Imprimir cartão"
-        description="O cartão inclui os dados da pessoa, as duas grades e outras vacinas quando houver. Aplicações estornadas e doses anuladas ficam apenas no histórico. A situação vacinal não entra na impressão."
+        description={
+          model === "adult"
+            ? "A carteira sai em duas folhas (frente e verso), no tamanho do modelo impresso, no centro da folha A4. Imprima frente e verso e recorte."
+            : "O cartão inclui os dados da pessoa, as duas grades e outras vacinas quando houver. Aplicações estornadas e doses anuladas ficam apenas no histórico. A situação vacinal não entra na impressão."
+        }
         onClose={onClose}
       >
         <p>Impressão em A4 paisagem, com cores.</p>
@@ -253,7 +262,7 @@ export function PrintVaccinationCard({ onClose, ...props }: CardProps & { onClos
       </Modal>
       {createPortal(
         <div ref={printRoot} className="applications-booklet">
-          <VaccinationCard {...props} />
+          {model === "adult" ? <AdultVaccinationCard {...props} /> : <VaccinationCard {...props} />}
         </div>,
         document.body,
       )}

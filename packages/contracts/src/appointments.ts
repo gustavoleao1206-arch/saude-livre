@@ -776,6 +776,8 @@ export const APPOINTMENT_FOLLOW_UP_REASONS = [
   'message_failed',
   'no_whatsapp',
   'unrecognized_reply',
+  /** Canal `disabled`: o horário de hoje ou de amanhã ainda não confirmado, para a recepção ligar (melhoria A1). */
+  'confirm_by_phone',
   'no_stock',
   'outside_schedule',
 ] as const;
@@ -787,6 +789,7 @@ export const APPOINTMENT_FOLLOW_UP_REASON_LABELS: Record<AppointmentFollowUpReas
   message_failed: 'Mensagem com falha',
   no_whatsapp: 'Sem WhatsApp para a confirmação',
   unrecognized_reply: 'Respondeu outra coisa',
+  confirm_by_phone: 'Confirmar por telefone',
   no_stock: 'Dose sem estoque para reservar',
   outside_schedule: 'Fora do horário da unidade',
 };

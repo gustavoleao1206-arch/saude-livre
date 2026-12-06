@@ -19,6 +19,7 @@ import { MessageQueueService } from '../../src/modules/messaging/message-queue.s
 import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { InboundMessagesService } from '../../src/modules/messaging/inbound-messages.service.js';
 import { AppointmentsJobService } from '../../src/modules/appointments/appointments-job.service.js';
+import { DisabledMessagingProvider, MESSAGING_PROVIDER } from '../../src/modules/messaging/messaging-provider.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import {
   createTestApp,
@@ -848,6 +849,95 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
       ),
     ).rejects.toThrow(/somente inserção/);
   });
+  it('A1: com o canal desligado, a confirmação fica na fila e a recepção vê quem ligar hoje e amanhã', async () => {
+    await configurarGrade();
+    const semZap = await admin.post(
+      '/patients',
+      adulto(t.clock.now(), { phones: [{ number: '82 3333-4444', whatsapp: false }] }),
+      naUnidade(unidade),
+    );
+    expectStatus(semZap, 201);
+    // Como no ar até a contratação do WhatsApp: o canal `disabled` (a fila não roda). A grade e o cadastro ficam no
+    // banco; só a Recepção entra de novo na aplicação nova.
+    const clock = t.clock;
+    await t.close();
+    t = await createTestApp({
+      clock,
+      overrides: [{ provide: MESSAGING_PROVIDER, useValue: new DisabledMessagingProvider() }],
+    });
+    await voltarRecepcao();
+    const amanha = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(1, '11:00'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    const fixo = await agendar(recepcao, {
+      patientId: (semZap.body as { id: string }).id,
+      startsAt: ag.horario(1, '11:30'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    const depois = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(2, '09:00'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+
+    // Antes do job: os dois de amanhã já aparecem para ligar (o sem WhatsApp também); depois de amanhã, ainda não.
+    let lista = await pendencias();
+    expect(lista.messaging).toBe('disabled');
+    expect(Object.fromEntries(lista.items.map((i) => [i.appointment.id, i.reasons]))).toEqual({
+      [amanha.id]: ['confirm_by_phone'],
+      [fixo.id]: ['confirm_by_phone'],
+    });
+
+    // O job põe a confirmação na fila, que não roda: a mensagem fica parada e a pendência continua.
+    expect(await job()).toMatchObject({ confirmations: 2 });
+    expect(await fila()).toMatchObject({ tenants: 0, sent: 0, cancelled: 0 });
+    expect(mensagemDe(await ver(amanha.id), 'appointment_confirmation')).toMatchObject({
+      status: 'queued',
+      attempts: 0,
+    });
+    const filtro = await recepcao.get(
+      `/appointments/follow-up?unitId=${unidade}&reason=confirm_by_phone`,
+      soUnidade(unidade),
+    );
+    expectStatus(filtro, 200);
+    expect(
+      AppointmentFollowUpListSchema.parse(filtro.body)
+        .items.map((i) => i.appointment.id)
+        .sort(),
+    ).toEqual([amanha.id, fixo.id].sort());
+
+    // Ligou e ninguém atendeu: continua na lista, com o último contato à vista.
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${amanha.id}/contacts`,
+        { channel: 'phone_call', outcome: 'no_answer' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    lista = await pendencias();
+    expect(lista.items.find((i) => i.appointment.id === amanha.id)).toMatchObject({
+      reasons: ['confirm_by_phone'],
+      lastContact: { outcome: 'no_answer', channel: 'phone_call' },
+    });
+
+    // Confirmou pelo telefone: sai da lista.
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${amanha.id}/contacts`,
+        { channel: 'phone_call', outcome: 'confirmed' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    expect(await ver(amanha.id)).toMatchObject({ status: 'confirmed', confirmation: { via: 'phone_call' } });
+    lista = await pendencias();
+    expect(lista.items.map((i) => [i.appointment.id, i.reasons])).toEqual([[fixo.id, ['confirm_by_phone']]]);
+    expect(lista.items.some((i) => i.appointment.id === depois.id)).toBe(false);
+  });
+
   it('próximas doses (0.13.2): a Recepção vê a próxima dose de cada esquema, sem o histórico, com leitura auditada', async () => {
     // A vacina do teste entra na linha da gripe do cartão (pelo catálogo, como o administrador faz).
     const vacina = await admin.get(`/vaccines/${sup.vacinaId}`);

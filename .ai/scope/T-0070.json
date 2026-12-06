@@ -1,0 +1,22 @@
+{
+  "$comment": "T-0070 (a carteira de vacinas do adulto, no modelo impresso que o proprietário mandou em 05/12/2026; contratos 0.45.0). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/applications/vaccination-card.tsx",
+    "apps/web/src/features/applications/adult-vaccination-card.tsx",
+    "apps/web/src/features/applications/print.css",
+    "apps/web/src/features/applications/history.tsx",
+    "apps/web/src/features/applications/external-doses.tsx",
+    "apps/web/tests/applications/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

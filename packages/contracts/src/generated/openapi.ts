@@ -14416,6 +14416,7 @@ export interface components {
         | 'message_failed'
         | 'no_whatsapp'
         | 'unrecognized_reply'
+        | 'confirm_by_phone'
         | 'no_stock'
         | 'outside_schedule'
       )[];
@@ -40338,6 +40339,7 @@ export interface operations {
           | 'message_failed'
           | 'no_whatsapp'
           | 'unrecognized_reply'
+          | 'confirm_by_phone'
           | 'no_stock'
           | 'outside_schedule';
       };

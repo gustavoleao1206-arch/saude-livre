@@ -16,13 +16,13 @@ import { date, dateTime, ErrorNotice, Field, LoadState, Modal, selectClass, useA
 export function ExternalDoseForm({
   patientId,
   birthDate,
-  slot,
+  target,
   onClose,
   onDone,
 }: {
   patientId: string;
   birthDate?: C.Patient["birthDate"];
-  slot?: C.VaccinationCardSlot;
+  target?: C.VaccinationCardTarget;
   onClose: () => void;
   onDone: () => void;
 }) {
@@ -33,11 +33,14 @@ export function ExternalDoseForm({
   );
   const [search, setSearch] = useState("");
   const choices = useMemo(
-    () => (vaccines.data ?? []).filter((v) => !slot || (v.status === "active" && v.cardGroup === slot.group)),
-    [vaccines.data, slot],
+    () =>
+      (vaccines.data ?? []).filter(
+        (v) => !target || (v.status === "active" && C.vaccinationCardTargetAccepts(target, v.cardGroup)),
+      ),
+    [vaccines.data, target],
   );
   const [outsideChoice, setOutside] = useState<boolean>();
-  const outside = outsideChoice ?? (!!slot && !!vaccines.data && choices.length === 0);
+  const outside = outsideChoice ?? (!!target && !!vaccines.data && choices.length === 0);
   const initialized = useRef(false);
   const [error, setError] = useState<unknown>();
   const latch = useRef(false);
@@ -45,10 +48,10 @@ export function ExternalDoseForm({
     resolver: zodResolver(C.ExternalDoseCreateRequestSchema),
     defaultValues: {
       vaccineId: null,
-      vaccineName: slot ? C.VACCINE_CARD_GROUP_LABELS[slot.group] : "",
-      cardGroup: slot?.group ?? null,
-      dose: slot ? C.vaccinationCardSlotDose(slot) : "D1",
-      appliedOn: slot?.atBirth ? (birthDate ?? "") : "",
+      vaccineName: target?.vaccineName ?? "",
+      cardGroup: target?.cardGroup ?? null,
+      dose: target?.dose ?? "D1",
+      appliedOn: target?.atBirth ? (birthDate ?? "") : "",
       place: "public_network",
       placeName: "",
       lotNumber: "",
@@ -58,14 +61,14 @@ export function ExternalDoseForm({
   });
   const { setValue } = form;
   useEffect(() => {
-    if (!slot || !vaccines.data || initialized.current) return;
+    if (!target || !vaccines.data || initialized.current) return;
     initialized.current = true;
     if (choices.length) {
       setValue("vaccineId", choices.length === 1 ? choices[0]!.id : null);
       setValue("vaccineName", "");
       setValue("cardGroup", null);
     }
-  }, [slot, vaccines.data, choices, setValue]);
+  }, [target, vaccines.data, choices, setValue]);
   const busy = form.formState.isSubmitting;
   const selected = useWatch({ control: form.control, name: "vaccineId" });
   const cardGroup = useWatch({ control: form.control, name: "cardGroup" });
@@ -86,7 +89,7 @@ export function ExternalDoseForm({
           {...form.register(name)}
           {...a11y(name)}
           type={name === "appliedOn" ? "date" : "text"}
-          autoFocus={!!slot && name === "appliedOn"}
+          autoFocus={!!target && name === "appliedOn"}
           max={name === "appliedOn" ? unitToday(session) : undefined}
           maxLength={maxLength}
         />
@@ -108,12 +111,8 @@ export function ExternalDoseForm({
   }
   return (
     <Modal
-      title={slot ? "Adicionar dose ao cartão" : "Registrar dose de outro local"}
-      description={
-        slot
-          ? `${C.VACCINE_CARD_GROUP_LABELS[slot.group]}${slot.label ? ` · ${slot.label}` : ""}`
-          : "Registre a dose do cartão antigo, do SUS ou da declaração da pessoa."
-      }
+      title={target ? "Adicionar dose ao cartão" : "Registrar dose de outro local"}
+      description={target ? target.title : "Registre a dose do cartão antigo, do SUS ou da declaração da pessoa."}
       onClose={() => {
         if (!busy) onClose();
       }}
@@ -125,7 +124,7 @@ export function ExternalDoseForm({
         className="space-y-4"
         onSubmit={(event) => {
           void form.handleSubmit(async (input) => {
-            if (latch.current || (slot && (vaccines.loading || vaccines.error))) return;
+            if (latch.current || (target && (vaccines.loading || vaccines.error))) return;
             latch.current = true;
             setError(undefined);
             try {
@@ -155,7 +154,7 @@ export function ExternalDoseForm({
           >
             <select
               id="external-vaccineId"
-              disabled={!!slot && (vaccines.loading || !!vaccines.error)}
+              disabled={!!target && (vaccines.loading || !!vaccines.error)}
               className={selectClass}
               value={outside ? "outside" : (selected ?? "")}
               aria-invalid={!!fieldError("vaccineId") || (!outside && !!fieldError("vaccineName"))}
@@ -169,8 +168,8 @@ export function ExternalDoseForm({
                 const isOutside = e.target.value === "outside";
                 setOutside(isOutside);
                 form.setValue("vaccineId", isOutside ? null : e.target.value || null);
-                form.setValue("vaccineName", isOutside && slot ? C.VACCINE_CARD_GROUP_LABELS[slot.group] : "");
-                form.setValue("cardGroup", isOutside && slot ? slot.group : null);
+                form.setValue("vaccineName", isOutside && target ? target.vaccineName : "");
+                form.setValue("cardGroup", isOutside && target ? target.cardGroup : null);
                 form.clearErrors(["vaccineId", "vaccineName"]);
               }}
             >
@@ -194,21 +193,28 @@ export function ExternalDoseForm({
           {outside && (
             <>
               {textField("vaccineName", "Nome da vacina", 120)}
-              <Field id="external-cardGroup" label="Linha no cartão" error={fieldError("cardGroup")}>
-                <select
-                  {...a11y("cardGroup")}
-                  className={selectClass}
-                  value={cardGroup ?? ""}
-                  onChange={(e) => form.setValue("cardGroup", (e.target.value || null) as C.VaccineCardGroup | null)}
-                >
-                  <option value="">Outras vacinas</option>
-                  {Object.entries(C.VACCINE_CARD_GROUP_LABELS).map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-                </select>
-              </Field>
+              {(!target || target.cardGroup !== null) && (
+                <Field id="external-cardGroup" label="Linha no cartão" error={fieldError("cardGroup")}>
+                  <select
+                    {...a11y("cardGroup")}
+                    className={selectClass}
+                    value={cardGroup ?? ""}
+                    onChange={(e) => form.setValue("cardGroup", (e.target.value || null) as C.VaccineCardGroup | null)}
+                  >
+                    {(!target || target.groups.length === 1) && <option value="">Outras vacinas</option>}
+                    {Object.entries(C.VACCINE_CARD_GROUP_LABELS)
+                      .filter(
+                        ([value]) =>
+                          !target || target.groups.length === 1 || target.groups.includes(value as C.VaccineCardGroup),
+                      )
+                      .map(([value, label]) => (
+                        <option key={value} value={value}>
+                          {label}
+                        </option>
+                      ))}
+                  </select>
+                </Field>
+              )}
             </>
           )}
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
@@ -225,7 +231,7 @@ export function ExternalDoseForm({
           <Button type="button" variant="outline" disabled={busy} onClick={onClose}>
             Cancelar
           </Button>
-          <Button type="submit" loading={busy} disabled={!!slot && (vaccines.loading || !!vaccines.error)}>
+          <Button type="submit" loading={busy} disabled={!!target && (vaccines.loading || !!vaccines.error)}>
             Registrar dose
           </Button>
         </div>
