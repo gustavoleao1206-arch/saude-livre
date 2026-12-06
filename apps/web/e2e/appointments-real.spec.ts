@@ -51,6 +51,7 @@ let page: Page;
 let unitId = "";
 let unitTimezone = "America/Maceio";
 let vaccineName = "";
+let vaccineId = "";
 const urls: string[] = [];
 
 /** Minutos desde a meia-noite, agora, no fuso da unidade. */
@@ -164,6 +165,7 @@ test("o administrador abre a grade e vende uma dose para agendar", async () => {
   const vaccine = summary.items.find((v) => v.available > 0);
   expect(vaccine, "uma vacina com saldo na unidade (estoque do supplies-real)").toBeDefined();
   vaccineName = vaccine!.vaccineName;
+  vaccineId = vaccine!.vaccineId;
   // A vacina entra na linha da gripe do cartão: a pessoa adulta sem dose dela "já pode tomar" (0.13.2).
   const catalogVaccine = await a.get<{ version: number; cardGroup: string | null }>(`/vaccines/${vaccine!.vaccineId}`);
   if (catalogVaccine.cardGroup !== "influenza") {
@@ -282,6 +284,52 @@ test("A5: o painel mostra a ocupação da grade, a tela de agendar lê as faltas
   const filter = page.getByLabel("Motivo da pendência");
   await expect(filter).toBeVisible();
   await expect(filter.locator("option", { hasText: /^Faltou: remarcar \(\d+\)$/ })).toHaveCount(1);
+});
+
+// A2 (0.47.0, ADR-0042): no detalhe do horário que chegou (aberto), a proposta das doses seguintes do esquema e a
+// marcação em lote, com a API real. A vacina do teste passa, só aqui, à linha do HPV (três doses a partir dos 20 anos:
+// 0, 1 e 6 meses) e volta à da gripe no fim. A pessoa tem 40 anos: a 2ª dose cai um mês depois, dentro do limite da
+// agenda (60 dias), e a 3ª fica fora dele.
+test("A2: no detalhe, propõe a próxima dose do esquema e agenda de uma vez", async () => {
+  test.setTimeout(120_000);
+  skipLateNight();
+  const a = api();
+  const before = await a.get<{ version: number }>(`/vaccines/${vaccineId}`);
+  await a.patch(`/vaccines/${vaccineId}`, { version: before.version, cardGroup: "hpv" });
+  try {
+    await page.goto("/agendamentos");
+    await page.getByRole("link", { name: new RegExp(`· ${PERSON}$`) }).click();
+    await expect(page.getByRole("heading", { level: 1, name: "Detalhe do agendamento" })).toBeVisible();
+    // A proposta só é lida (e auditada) depois do clique.
+    const read = page.waitForResponse(
+      (r) => /\/api\/v1\/appointments\/[0-9a-f-]{36}\/series$/.test(r.url()) && r.request().method() === "GET",
+    );
+    await page.getByRole("button", { name: "Ver as próximas doses do esquema" }).click();
+    expect((await read).status()).toBe(200);
+    const section = page.getByRole("region", { name: "Próximas doses do esquema" });
+    const second = section.getByRole("checkbox", { name: `${vaccineName} · 2ª dose · ` });
+    await expect(second).toBeChecked();
+    await expect(section.getByText("A vender na chegada").first()).toBeVisible();
+    await expect(section.getByRole("heading", { name: `${vaccineName} · 3ª dose` })).toBeVisible();
+    await expect(section.getByText(/^Fora do prazo da agenda \(até \d{2}\/\d{2}\/\d{4}\)/)).toBeVisible();
+
+    const created = page.waitForResponse(
+      (r) => /\/api\/v1\/appointments\/[0-9a-f-]{36}\/series$/.test(r.url()) && r.request().method() === "POST",
+    );
+    await section.getByRole("button", { name: "Agendar 1 dose" }).click();
+    expect((await created).status()).toBe(201);
+    await expect(section.getByRole("heading", { name: "1 agendamento criado" })).toBeVisible();
+    await expect(
+      section.getByRole("link", { name: /^Ver agendamento de \d{2}\/\d{2}\/\d{4} às \d{2}:\d{2}$/ }),
+    ).toBeVisible();
+    // A proposta recarregada: a 2ª já tem horário e não volta; só a 3ª (fora do prazo) fica, sem caixa.
+    await expect(section.getByRole("heading", { name: `${vaccineName} · 3ª dose` })).toBeVisible();
+    await expect(section.getByRole("heading", { name: `${vaccineName} · 2ª dose` })).toHaveCount(0);
+    await expect(section.getByRole("checkbox")).toHaveCount(0);
+  } finally {
+    const now = await a.get<{ version: number }>(`/vaccines/${vaccineId}`);
+    await a.patch(`/vaccines/${vaccineId}`, { version: now.version, cardGroup: "influenza" });
+  }
 });
 
 test("nenhum nome nem CPF da pessoa em URL", () => {

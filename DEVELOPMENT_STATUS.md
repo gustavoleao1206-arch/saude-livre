@@ -159,6 +159,16 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     taxa de confirmação) e cinco colunas novas no REL-05. A capacidade usa a grade de hoje, também nos dias passados.
   - **Telas:** T-0071 (Codex, aprovada na rodada 1; `.ai/reports/T-0071-review.md`), com E2E de ponta a ponta no
     `appointments-real.spec.ts`.
+- **Agendar o esquema inteiro (06/12/2026, contratos 0.47.0, melhoria A2, ADR-0042):** a segunda melhoria da escolha
+  "A5 e A2". Sem migração.
+  - **A proposta:** ao marcar uma dose, as seguintes do esquema (até 4 por vacina), pela situação vacinal (as doses
+    tomadas e as já agendadas, sem a dose anual nem o reforço de 10 anos) ou, sem ela, pelo intervalo do pacote. Cada
+    uma cai no próximo dia aberto com vaga, perto do horário de origem; a que passa do limite da agenda fica sem
+    horário. Quem paga: a dose já vendida da mesma vacina, ou a vender na chegada (AG2).
+  - **A marcação em lote:** a recepção confere, muda o dia e a hora e marca todas de uma vez, numa transação, pelas
+    regras do agendamento comum. A leitura da proposta fica na auditoria sem as datas.
+  - **Telas:** T-0072 (Codex, aprovada na rodada 1; `.ai/reports/T-0072-review.md`): no resultado do novo agendamento e,
+    sob demanda, no detalhe. E2E de ponta a ponta no `appointments-real.spec.ts`.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;
