@@ -5373,6 +5373,30 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // (0.47.0, A2) A proposta do esquema e o agendamento de todas as doses: pelo agendamento, como as outras ações.
+  'GET /appointments/{id}/series': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/series`, status: [404] }),
+    tenant: porId(
+      'GET /appointments/:id/series',
+      'get',
+      (id) => `/appointments/${id}/series`,
+      (vic) => vic.agenda.agendamentoId,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/series': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/series`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/series',
+      'post',
+      (id) => `/appointments/${id}/series`,
+      (vic) => vic.agenda.agendamentoId,
+      (atk) => ({ appointments: [{ startsAt: atk.agenda.horario, items: [{ vaccineId: atk.suprimentos.vacinaId }] }] }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /appointments/{id}/reschedule': {
     acesso: AG_GERIR,
     inocua: () => ({ caminho: `/appointments/${rnd()}/reschedule`, corpo: {}, status: [400], idempotente: true }),

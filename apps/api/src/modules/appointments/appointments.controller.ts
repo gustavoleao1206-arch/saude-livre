@@ -37,6 +37,11 @@ import {
   AppointmentNextDosesQuerySchema,
   AppointmentNextDosesSchema,
   AppointmentRescheduleRequestSchema,
+  type AppointmentSeriesCreated,
+  AppointmentSeriesCreatedSchema,
+  AppointmentSeriesCreateRequestSchema,
+  type AppointmentSeriesPlan,
+  AppointmentSeriesPlanSchema,
   AppointmentVersionRequestSchema,
   UuidSchema,
 } from '@sl/contracts';
@@ -52,6 +57,7 @@ import {
   type AppointmentContactInput,
   type AppointmentCreateInput,
   type AppointmentRescheduleInput,
+  type AppointmentSeriesCreateInput,
   AppointmentsService,
   type AppointmentVersionInput,
 } from './appointments.service.js';
@@ -186,6 +192,70 @@ export class AppointmentsController {
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found')
   get(@Param('id', { schema: UuidSchema }) id: string, @CurrentAuth() auth: RequestAuth): Promise<AppointmentDetail> {
     return this.appointments.get(auth, id);
+  }
+
+  @Get(':id/series')
+  @RequirePermission('appointments.manage')
+  @ApiOperation({
+    operationId: 'getAppointmentSeriesPlan',
+    summary:
+      'As doses seguintes do esquema de cada vacina do agendamento, com o dia e a hora propostos pela grade (leitura auditada)',
+  })
+  @ResponseSchema(AppointmentSeriesPlanSchema, { description: 'Proposta do esquema' })
+  @ApiProblems(
+    ...ADMIN_READ_PROBLEMS,
+    'resource.not_found',
+    'appointment.invalid_transition',
+    'appointment.schedule_not_configured',
+  )
+  seriesPlan(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentSeriesPlan> {
+    return this.appointments.seriesPlan(auth, meta.client, id);
+  }
+
+  @Post(':id/series')
+  @RequirePermission('appointments.manage')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createAppointmentSeries',
+    summary:
+      'Agenda as doses seguintes do esquema de uma vez (mesma pessoa e unidade, depois do agendamento de origem); se um falha, nenhum é criado',
+  })
+  @ResponseSchema(AppointmentSeriesCreatedSchema, { status: HttpStatus.CREATED, description: 'Agendamentos criados' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'conflict.idempotency',
+    'resource.not_found',
+    'appointment.invalid_transition',
+    'appointment.patient_unavailable',
+    'appointment.entitlement_unavailable',
+    'package.unit_not_allowed',
+    'dose.other_entity',
+    'package.expired',
+    ...SLOT_PROBLEMS,
+  )
+  createSeries(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: AppointmentSeriesCreateRequestSchema }) body: AppointmentSeriesCreateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentSeriesCreated> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: true,
+        required: true,
+      },
+      () => this.appointments.createSeries(auth, meta.client, id, body),
+    );
   }
 
   @Post()
