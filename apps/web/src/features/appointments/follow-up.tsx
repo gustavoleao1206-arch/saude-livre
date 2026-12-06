@@ -6,6 +6,7 @@ import { Message } from "./detail";
 import {
   AppointmentPage,
   useAppointments,
+  useAppointmentClock,
   useLoad,
   Loading,
   Tag,
@@ -25,6 +26,8 @@ export function AppointmentFollowUpPage() {
 }
 function FollowUp() {
   const { api, unitId, unit } = useAppointments();
+  const now = useAppointmentClock();
+  const yesterday = C.addDays(C.localDateTimeOf(now, unit.timezone).date, -1);
   const [reason, setReason] = useState<C.AppointmentFollowUpReason | "">("");
   // Keep the complete response for stable counts while filtering the displayed rows.
   const state = useLoad(useCallback(() => api.followUp({ unitId }), [api, unitId]));
@@ -54,14 +57,19 @@ function FollowUp() {
           </label>
           {!rows.length && (
             <p className="surface p-6">
-              {reason ? "Nenhuma pendência com este motivo." : "Nada a resolver de hoje a 7 dias"}
+              {reason
+                ? "Nenhuma pendência com este motivo."
+                : "Nada a resolver: nenhuma falta dos últimos 7 dias e nenhum horário de hoje a 7 dias com pendência"}
             </p>
           )}
           <ul className="space-y-4">
             {rows.map((i) => (
               <li key={i.appointment.id} className="surface min-w-0 space-y-4 p-4">
-                <Link className={linkClass} href={`/agendamentos/${i.appointment.id}`}>
-                  {date(i.appointment.date)} às {i.appointment.time} · {i.appointment.patient.name}
+                <Link className={`${linkClass} max-w-full`} href={`/agendamentos/${i.appointment.id}`}>
+                  {i.appointment.status === "no_show"
+                    ? `Faltou ${i.appointment.date === yesterday ? "ontem" : `em ${date(i.appointment.date)}`}, às ${i.appointment.time}`
+                    : `${date(i.appointment.date)} às ${i.appointment.time}`}{" "}
+                  · {i.appointment.patient.name}
                 </Link>
                 <div className="flex flex-wrap gap-2">
                   {i.reasons.map((r) => (
@@ -85,6 +93,11 @@ function FollowUp() {
                 ) : (
                   <p>Sem contato disponível. Confira o cadastro e o responsável legal.</p>
                 )}
+                {C.attendanceNote(i.attendance) && (
+                  <p role="note" className="text-sm text-muted-foreground">
+                    {C.attendanceNote(i.attendance)}
+                  </p>
+                )}
                 {i.lastMessage && (
                   <div>
                     <h3 className="font-medium">Última mensagem</h3>
@@ -93,7 +106,7 @@ function FollowUp() {
                 )}
                 {i.lastContact && (
                   <p className="text-sm">
-                    Último contato: {C.APPOINTMENT_CONTACT_OUTCOME_LABELS[i.lastContact.outcome]} ·{" "}
+                    Último contato: {C.contactOutcomeLabel(i.lastContact.outcome, i.appointment.status)} ·{" "}
                     {C.CONSENT_CHANNEL_LABELS[i.lastContact.channel]} · {dateTime(i.lastContact.at, unit.timezone)}
                   </p>
                 )}
