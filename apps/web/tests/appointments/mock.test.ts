@@ -297,3 +297,62 @@ it.each(["package", "single", "toSell"] as const)(
     expect(commerce).toEqual(before);
   },
 );
+describe("Mock da agenda: o esquema inteiro (A2)", () => {
+  const hpv = () => db.vaccines.find((v) => v.cardGroup === "hpv")!;
+  const at = (date: string, time: string) => C.instantOf(date, time, "America/Maceio").toISOString();
+  it("propõe as doses seguintes pela idade, agenda em lote e não repete a dose já agendada", async () => {
+    const source = await api.create({ ...input(), items: [{ vaccineId: hpv().id }] });
+    const plan = C.AppointmentSeriesPlanSchema.parse(await api.seriesPlan(source.id));
+    expect(plan.unavailable).toBeNull();
+    expect(plan.horizon).toBe("2027-02-22");
+    // 30 anos: a 2ª um mês depois (no mesmo horário de origem) e a 3ª fora do prazo da agenda.
+    expect(plan.items.map((d) => [d.dose, d.state, d.date, d.time])).toEqual([
+      ["D2", "proposed", "2026-12-24", "11:00"],
+      ["D3", "beyond_horizon", null, null],
+    ]);
+    expect(plan.items[0]!.entitlementId).toBeNull();
+    const entries = C.seriesEntries(plan.items);
+    expect(entries).toEqual([{ startsAt: at("2026-12-24", "11:00"), items: [{ vaccineId: hpv().id }] }]);
+    const created = await api.createSeries(source.id, { appointments: entries });
+    expect(C.AppointmentSeriesCreatedSchema.parse(created).items.map((a) => [a.date, a.time])).toEqual([
+      ["2026-12-24", "11:00"],
+    ]);
+    const again = await api.seriesPlan(source.id);
+    expect(again.items.map((d) => [d.dose, d.state])).toEqual([["D3", "beyond_horizon"]]);
+  });
+  it("tudo ou nada: o erro aponta o agendamento do lote e nada fica criado", async () => {
+    const source = await api.create({ ...input(), items: [{ vaccineId: hpv().id }] });
+    const before = db.appointments.length;
+    const lots = structuredClone(db.lots);
+    await expect(
+      api.createSeries(source.id, {
+        appointments: [{ startsAt: at("2026-11-24", "10:30"), items: [{ vaccineId: hpv().id }] }],
+      }),
+    ).rejects.toMatchObject({ code: "validation_failed", problem: { errors: [{ path: "appointments.0.startsAt" }] } });
+    await expect(
+      api.createSeries(source.id, {
+        appointments: [
+          { startsAt: at("2026-12-24", "11:00"), items: [{ entitlementId: db.entitlements[0]!.id }] },
+          // 26/12/2026 é sábado: a grade do mock só abre de segunda a sexta.
+          { startsAt: at("2026-12-26", "11:00"), items: [{ vaccineId: hpv().id }] },
+        ],
+      }),
+    ).rejects.toMatchObject({
+      code: "appointment.slot_unavailable",
+      problem: { errors: [{ path: "appointments.1.startsAt" }] },
+    });
+    expect(db.appointments).toHaveLength(before);
+    expect(db.entitlements[0]!.status).toBe("pending");
+    expect(db.lots).toEqual(lots);
+  });
+  it("sem a data de nascimento não há proposta, e o horário encerrado recusa", async () => {
+    const source = await api.create({ ...input(), items: [{ vaccineId: hpv().id }] });
+    db.patients[0]!.birthDate = null;
+    const plan = await api.seriesPlan(source.id);
+    expect(plan.unavailable).toBe("no_birth_date");
+    expect(plan.items).toEqual([]);
+    db.patients[0]!.birthDate = "1996-01-01";
+    await api.cancel(source.id, { version: source.version, reason: "patient_request" });
+    await expect(api.seriesPlan(source.id)).rejects.toMatchObject({ code: "appointment.invalid_transition" });
+  });
+});

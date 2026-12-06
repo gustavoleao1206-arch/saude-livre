@@ -1,0 +1,21 @@
+{
+  "$comment": "T-0072 (melhoria A2 da análise do eAgenda: agendar o esquema inteiro; contratos 0.47.0, ADR-0042). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/appointments/series.tsx",
+    "apps/web/src/features/appointments/new.tsx",
+    "apps/web/src/features/appointments/detail.tsx",
+    "apps/web/src/features/appointments/slot-picker.tsx",
+    "apps/web/tests/appointments/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "packages/**"
+  ]
+}

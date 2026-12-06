@@ -6,7 +6,23 @@ import { getMockSession, type MockProfile } from "@/mocks/session";
 import { Dashboard, UPCOMING_BLOCKS } from "./dashboard";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }) }));
 vi.mock("@/features/appointments/data", () => ({
-  createAppointmentsData: () => ({ list: async () => ({ items: [], timezone: "America/Maceio" }) }),
+  createAppointmentsData: () => ({
+    list: async () => ({ items: [], timezone: "America/Maceio" }),
+    // (A5) O cartão da ocupação da grade: aqui, a unidade sem grade.
+    occupancy: async ({ unitId, from, to }: { unitId: string; from: string; to: string }) => ({
+      unitId,
+      timezone: "America/Maceio",
+      from,
+      to,
+      configured: false,
+      capacity: 0,
+      occupied: 0,
+      confirmed: 0,
+      occupancyRate: null,
+      confirmationRate: null,
+      days: [],
+    }),
+  }),
 }));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 const mount = (session: SessionContext) =>

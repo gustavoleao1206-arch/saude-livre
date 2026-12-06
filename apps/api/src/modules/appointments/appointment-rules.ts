@@ -1,4 +1,5 @@
 import {
+  APPOINTMENT_NO_SHOW_FOLLOW_UP_DAYS,
   type AppointmentFollowUpReason,
   type AppointmentReservationState,
   type AppointmentStatus,
@@ -266,4 +267,18 @@ export function followUpReasons(f: FollowUpFacts): AppointmentFollowUpReason[] {
   if (f.openWithoutReservation > 0 && withinReservationWindow(f.date, f.today)) reasons.push('no_stock');
   if (!f.insideSchedule) reasons.push('outside_schedule');
   return reasons;
+}
+
+/**
+ * (0.46.0, A5) A falta entra na lista de pendências como "Faltou: remarcar" do dia seguinte até 7 dias depois do
+ * horário, enquanto não for resolvida (outro horário da pessoa depois do que faltou, ou um contato que encerra; veja
+ * `resolvedNoShows`). A falta de hoje só aparece amanhã.
+ */
+export function noShowNeedsFollowUp(f: {
+  readonly date: string;
+  readonly today: string;
+  readonly resolved: boolean;
+}): boolean {
+  const age = daysFrom(f.date, f.today);
+  return !f.resolved && age >= 1 && age <= APPOINTMENT_NO_SHOW_FOLLOW_UP_DAYS;
 }

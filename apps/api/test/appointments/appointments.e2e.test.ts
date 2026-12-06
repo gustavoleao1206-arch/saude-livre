@@ -6,12 +6,19 @@ import {
   AppointmentFollowUpListSchema,
   AppointmentListSchema,
   AppointmentNextDosesSchema,
+  AppointmentOccupancySchema,
+  AppointmentPatientAttendanceSchema,
+  AppointmentSeriesCreatedSchema,
+  AppointmentSeriesPlanSchema,
   ApplicationOptionsSchema,
   ScheduleExceptionListSchema,
   ScheduleExceptionSchema,
   StockAlertListSchema,
   UnitScheduleSchema,
   addDays,
+  addToDate,
+  instantOf,
+  seriesEntries,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { JobTenantsService } from '../../src/core/maintenance/job-tenants.service.js';
@@ -34,6 +41,7 @@ import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRole
 import { createOwnerClient } from '../support/db.js';
 import { adulto, chave, type Familia, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
+import { semearPacotes } from '../support/packages.js';
 import {
   type Agenda,
   agendaDe,
@@ -936,6 +944,423 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     lista = await pendencias();
     expect(lista.items.map((i) => [i.appointment.id, i.reasons])).toEqual([[fixo.id, ['confirm_by_phone']]]);
     expect(lista.items.some((i) => i.appointment.id === depois.id)).toBe(false);
+  });
+
+  it('A5: faltas e ocupação à vista; a falta entra na lista no dia seguinte e sai com outro horário ou com o contato', async () => {
+    await configurarGrade();
+    const hoje = ag.hoje();
+    const faltou = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(0, '10:00'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    const veio = await agendar(recepcao, {
+      patientId: familia.maeId,
+      startsAt: ag.horario(0, '10:30'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    // A Ana confirmou pelo telefone: conta na taxa de confirmação.
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'phone_call', outcome: 'confirmed' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    const ocupacao = async (from: string, to: string) => {
+      const res = await recepcao.get(
+        `/appointments/occupancy?unitId=${unidade}&from=${from}&to=${to}`,
+        soUnidade(unidade),
+      );
+      expectStatus(res, 200);
+      return AppointmentOccupancySchema.parse(res.body);
+    };
+    // GRADE: 20 horários × 2 vagas por dia.
+    expect(await ocupacao(hoje, addDays(hoje, 1))).toEqual({
+      unitId: unidade,
+      timezone: ag.tz,
+      from: hoje,
+      to: addDays(hoje, 1),
+      configured: true,
+      capacity: 80,
+      occupied: 2,
+      confirmed: 1,
+      occupancyRate: 2.5,
+      confirmationRate: 50,
+      days: [
+        { date: hoje, capacity: 40, occupied: 2, confirmed: 1 },
+        { date: addDays(hoje, 1), capacity: 40, occupied: 0, confirmed: 0 },
+      ],
+    });
+    expectProblem(
+      await recepcao.get(
+        `/appointments/occupancy?unitId=${unidade}&from=${hoje}&to=${addDays(hoje, 31)}`,
+        soUnidade(unidade),
+      ),
+      400,
+      'validation_failed',
+    );
+
+    // 11h: a mãe chegou; a Ana faltou. A falta e a presença continuam ocupando a vaga do dia.
+    t.clock.advance(2 * HOUR);
+    await voltarRecepcao();
+    expectStatus(
+      await recepcao.post(`/appointments/${veio.id}/check-in`, { version: veio.version }, naUnidade(unidade)),
+      200,
+    );
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/no-show`,
+        { version: (await ver(faltou.id)).version },
+        naUnidade(unidade),
+      ),
+      200,
+    );
+    expect(await ocupacao(hoje, hoje)).toMatchObject({ occupied: 2, confirmed: 1, confirmationRate: 50 });
+    // A falta de hoje só entra na lista amanhã.
+    expect((await pendencias()).items.some((i) => i.appointment.id === faltou.id)).toBe(false);
+
+    // Ao agendar: as faltas da pessoa em 12 meses. A leitura vai para a auditoria, sem a contagem.
+    const presenca = async (patientId: string) => {
+      const res = await recepcao.get(
+        `/appointments/attendance?unitId=${unidade}&patientId=${patientId}`,
+        soUnidade(unidade),
+      );
+      expectStatus(res, 200);
+      return AppointmentPatientAttendanceSchema.parse(res.body);
+    };
+    expect(await presenca(ana.id)).toEqual({
+      patientId: ana.id,
+      since: addDays(hoje, -365),
+      noShows: 1,
+      attended: 0,
+      lastNoShowOn: hoje,
+    });
+    expect(await presenca(familia.maeId)).toMatchObject({ noShows: 0, attended: 1, lastNoShowOn: null });
+    expectProblem(
+      await recepcao.get(
+        `/appointments/attendance?unitId=${unidade}&patientId=00000000-0000-4000-8000-000000000000`,
+        soUnidade(unidade),
+      ),
+      404,
+      'resource.not_found',
+    );
+    const leituras = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({
+        where: { action: 'appointment.attendance_viewed' },
+        orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
+      }),
+    );
+    expect(leituras.map((e) => [e.entityId, e.changes, e.entityLabel])).toEqual([
+      [ana.id, {}, null],
+      [familia.maeId, {}, null],
+    ]);
+
+    // Amanhã: "Faltou: remarcar", com as faltas da pessoa à vista.
+    t.clock.advance(DIA);
+    await voltarRecepcao();
+    const naLista = async () => (await pendencias()).items.find((i) => i.appointment.id === faltou.id);
+    let lista = await pendencias();
+    expect(lista.noShowFrom).toBe(addDays(hoje, -6));
+    expect(lista.items.find((i) => i.appointment.id === faltou.id)).toMatchObject({
+      reasons: ['no_show'],
+      appointment: { status: 'no_show', date: hoje },
+      attendance: { noShows: 1, attended: 0, lastNoShowOn: hoje },
+    });
+    const filtro = await recepcao.get(`/appointments/follow-up?unitId=${unidade}&reason=no_show`, soUnidade(unidade));
+    expectStatus(filtro, 200);
+    expect(AppointmentFollowUpListSchema.parse(filtro.body).items.map((i) => i.appointment.id)).toEqual([faltou.id]);
+
+    // Sobre a falta não há o que confirmar. "Não atendeu" a mantém na lista, com o último contato.
+    expectProblem(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'phone_call', outcome: 'confirmed' },
+        naUnidade(unidade),
+      ),
+      409,
+      'appointment.invalid_transition',
+    );
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'phone_call', outcome: 'no_answer' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    expect(await naLista()).toMatchObject({ reasons: ['no_show'], lastContact: { outcome: 'no_answer' } });
+
+    // Agendou de novo: sai da lista. Cancelado o horário novo, a falta volta.
+    const novo = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(2, '09:00'),
+      items: [{ vaccineId: sup.vacinaId }],
+    });
+    expect(await naLista()).toBeUndefined();
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${novo.id}/cancel`,
+        { version: novo.version, reason: 'patient_request' },
+        naUnidade(unidade),
+      ),
+      200,
+    );
+    expect(await naLista()).toBeDefined();
+
+    // "Não quer remarcar" (o código `cancelled`) tira da lista sem mudar o horário que faltou.
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${faltou.id}/contacts`,
+        { channel: 'whatsapp', outcome: 'cancelled' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    expect(await ver(faltou.id)).toMatchObject({ status: 'no_show', cancelled: null });
+    lista = await pendencias();
+    expect(lista.items.some((i) => i.appointment.id === faltou.id)).toBe(false);
+    expect(JSON.stringify(lista)).not.toMatch(/cpf/i);
+  });
+
+  it('A2: propõe as doses seguintes do esquema na grade e agenda todas de uma vez, numa transação', async () => {
+    await configurarGrade();
+    // A vacina do teste entra na linha do HPV: a pessoa adulta (35 anos) toma 3 doses (0, 1 e 6 meses).
+    const vacina = await admin.get(`/vaccines/${sup.vacinaId}`);
+    expectStatus(vacina, 200);
+    expectStatus(
+      await admin.patch(
+        `/vaccines/${sup.vacinaId}`,
+        { version: (vacina.body as { version: number }).version, cardGroup: 'hpv' },
+        chave(),
+      ),
+      200,
+    );
+    const venda = await venderDoses(admin, unidade, {
+      vacinaId: sup.vacinaId,
+      beneficiarioId: ana.id,
+      pagadorId: ana.id,
+      quantidade: 3,
+    });
+    const [d1, d2, d3] = venda.direitos as [string, string, string];
+    const origem = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(1, '09:00'),
+      items: [{ entitlementId: d1 }],
+    });
+    const proposta = async (id = origem.id) => {
+      const res = await recepcao.get(`/appointments/${id}/series`, soUnidade(unidade));
+      expectStatus(res, 200);
+      return AppointmentSeriesPlanSchema.parse(res.body);
+    };
+    const criar = (corpo: object, id = origem.id) =>
+      recepcao.post(`/appointments/${id}/series`, corpo, naUnidade(unidade));
+
+    // A proposta: a 2ª dose um mês depois, no mesmo horário; a 3ª passa do limite da agenda (60 dias).
+    const dia2 = addToDate(origem.date, { m: 1 });
+    let plano = await proposta();
+    expect(plano).toMatchObject({
+      appointmentId: origem.id,
+      unitId: unidade,
+      evaluatedOn: ag.hoje(),
+      horizon: addDays(ag.hoje(), 60),
+      unavailable: null,
+    });
+    expect(plano.items).toHaveLength(2);
+    expect(plano.items[0]).toMatchObject({
+      sourceItemId: origem.items[0]!.id,
+      vaccine: { id: sup.vacinaId },
+      group: 'hpv',
+      dose: 'D2',
+      basis: 'schedule',
+      dueFrom: dia2,
+      state: 'proposed',
+      date: dia2,
+      time: '09:00',
+      available: 2,
+      entitlementId: d2,
+      package: null,
+    });
+    expect(plano.items[1]).toMatchObject({
+      dose: 'D3',
+      dueFrom: addToDate(dia2, { m: 5 }),
+      state: 'beyond_horizon',
+      startsAt: null,
+      entitlementId: d3,
+    });
+    // Leitura auditada, sem nada da pessoa no registro.
+    const leituras = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({ where: { action: 'appointment.series_plan_viewed' } }),
+    );
+    expect(leituras).toHaveLength(1);
+    expect(leituras[0]).toMatchObject({ entityType: 'appointment', entityId: origem.id, changes: {} });
+
+    // O dia fechado empurra a dose para o próximo dia aberto; com o horário cheio, vai para o mais perto.
+    expectStatus(
+      await gerente.post(
+        `/appointment-schedules/${unidade}/exceptions`,
+        { date: dia2, kind: 'closed', reason: 'Feriado municipal' },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    const dia3 = addDays(dia2, 1);
+    for (const pessoa of [familia.maeId, familia.filhoId]) {
+      await agendar(recepcao, {
+        patientId: pessoa,
+        startsAt: instantOf(dia3, '09:00', ag.tz).toISOString(),
+        items: [{ vaccineId: sup.vacinaId }],
+      });
+    }
+    plano = await proposta();
+    expect(plano.items[0]).toMatchObject({ dueFrom: dia2, date: dia3, time: '08:30', available: 2 });
+    expect(plano.items[1]).toMatchObject({ dueFrom: addToDate(dia3, { m: 5 }), state: 'beyond_horizon' });
+
+    // O horário antes do agendamento de origem é recusado, apontando o item da lista.
+    const antes = expectProblem(
+      await criar({ appointments: [{ startsAt: ag.horario(1, '08:00'), items: [{ entitlementId: d2 }] }] }),
+      400,
+      'validation_failed',
+    );
+    expect(antes.errors?.[0]?.path).toBe('appointments.0.startsAt');
+
+    // Agenda o que foi proposto (a 3ª, sem horário, fica de fora).
+    const entradas = seriesEntries(plano.items);
+    expect(entradas).toHaveLength(1);
+    const criado = await criar({ appointments: entradas });
+    expectStatus(criado, 201);
+    const [segunda] = AppointmentSeriesCreatedSchema.parse(criado.body).items;
+    expect(segunda).toMatchObject({ date: dia3, time: '08:30', status: 'scheduled', patient: { id: ana.id } });
+    expect(segunda!.items[0]).toMatchObject({ entitlementId: d2, reservationState: 'waiting' });
+    expect(await direito(d2)).toMatchObject({ status: 'scheduled' });
+    const criados = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({ where: { action: 'appointment.created', entityId: segunda!.id } }),
+    );
+    expect(criados[0]?.changes).toMatchObject({ date: dia3, time: '08:30', items: 1, seriesOf: origem.id });
+
+    // A dose que já tem horário não volta: a proposta segue para a 3ª, depois da 2ª agendada.
+    plano = await proposta();
+    expect(plano.items).toHaveLength(1);
+    expect(plano.items[0]).toMatchObject({ dose: 'D3', dueFrom: addToDate(dia3, { m: 5 }), entitlementId: d3 });
+
+    // Tudo ou nada: a 2ª entrada usa a dose já agendada, e a 1ª (válida) também não fica.
+    const total = () => inTenant(owner, net.tenantId, (tx) => tx.appointment.count({ where: { patientId: ana.id } }));
+    const antesDoErro = await total();
+    const erro = expectProblem(
+      await criar({
+        appointments: [
+          { startsAt: ag.horario(10, '10:00'), items: [{ vaccineId: sup.vacinaId }] },
+          { startsAt: ag.horario(12, '10:00'), items: [{ entitlementId: d2 }] },
+        ],
+      }),
+      409,
+      'appointment.entitlement_unavailable',
+    );
+    expect(erro.errors?.[0]?.path).toBe('appointments.1.items.0.entitlementId');
+    expect(await total()).toBe(antesDoErro);
+
+    // O agendamento cancelado não tem proposta; cancelado o da 2ª, a 2ª volta à proposta da origem.
+    expectStatus(
+      await recepcao.post(
+        `/appointments/${segunda!.id}/cancel`,
+        { version: segunda!.version, reason: 'patient_request' },
+        naUnidade(unidade),
+      ),
+      200,
+    );
+    expectProblem(
+      await recepcao.get(`/appointments/${segunda!.id}/series`, soUnidade(unidade)),
+      409,
+      'appointment.invalid_transition',
+    );
+    plano = await proposta();
+    expect(plano.items.map((i) => [i.dose, i.entitlementId])).toEqual([
+      ['D2', d2],
+      ['D3', d3],
+    ]);
+
+    // Sem a data de nascimento, a situação vacinal não se calcula, e a dose avulsa não tem proposta.
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.patient.update({ where: { id: ana.id }, data: { birthDate: null, version: { increment: 1 } } }),
+    );
+    plano = await proposta();
+    expect(plano).toMatchObject({ unavailable: 'no_birth_date', items: [] });
+    // Agendamento inexistente: 404.
+    expectProblem(
+      await recepcao.get('/appointments/00000000-0000-4000-8000-000000000000/series', soUnidade(unidade)),
+      404,
+      'resource.not_found',
+    );
+  });
+
+  it('A2: a dose de pacote segue pelo intervalo do pacote quando a situação vacinal não se calcula', async () => {
+    await configurarGrade();
+    const pacotes = await semearPacotes(admin, 'A');
+    for (const [itemKind, itemId, price] of [
+      ['vaccine', pacotes.vacinaId, '120.00'],
+      ['package', pacotes.pacoteId, '200.00'],
+    ] as const) {
+      expectStatus(await admin.post('/sale-prices', { itemKind, itemId, unitId: null, price }, chave()), 201);
+    }
+    const rascunho = await admin.post(
+      '/sales',
+      {
+        unitId: unidade,
+        payerPersonId: ana.id,
+        items: [{ itemKind: 'package', itemId: pacotes.pacoteId, beneficiaryPersonId: ana.id, quantity: 1 }],
+      },
+      naUnidade(unidade),
+    );
+    expectStatus(rascunho, 201);
+    const { id: vendaId, version } = rascunho.body as { id: string; version: number };
+    expectStatus(await admin.post(`/sales/${vendaId}/confirm`, { version }, naUnidade(unidade)), 200);
+    const lista = await admin.get(`/dose-entitlements?unitId=${unidade}&saleId=${vendaId}`, soUnidade(unidade));
+    expectStatus(lista, 200);
+    const [p1, p2] = (lista.body as { items: { id: string; doseIndex: number }[] }).items
+      .sort((a, b) => a.doseIndex - b.doseIndex)
+      .map((d) => d.id) as [string, string];
+    const origem = await agendar(recepcao, {
+      patientId: ana.id,
+      startsAt: ag.horario(1, '10:00'),
+      items: [{ entitlementId: p1 }],
+    });
+    const proposta = async () => {
+      const res = await recepcao.get(`/appointments/${origem.id}/series`, soUnidade(unidade));
+      expectStatus(res, 200);
+      return AppointmentSeriesPlanSchema.parse(res.body);
+    };
+    // Com a data de nascimento, vale o calendário: a gripe do adulto é anual, e a dose anual não entra no esquema.
+    expect((await proposta()).items).toEqual([]);
+    // Sem ela, a 2ª dose do pacote segue pelo intervalo sugerido (30 dias), paga pelo pacote.
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.patient.update({ where: { id: ana.id }, data: { birthDate: null, version: { increment: 1 } } }),
+    );
+    const plano = await proposta();
+    expect(plano.unavailable).toBe('no_birth_date');
+    expect(plano.items).toHaveLength(1);
+    expect(plano.items[0]).toMatchObject({
+      group: 'influenza',
+      dose: null,
+      basis: 'package',
+      dueFrom: addDays(origem.date, 30),
+      state: 'proposed',
+      date: addDays(origem.date, 30),
+      time: '10:00',
+      entitlementId: p2,
+      package: { packageId: pacotes.pacoteId, packageName: pacotes.pacoteNome },
+    });
+    const criado = await recepcao.post(
+      `/appointments/${origem.id}/series`,
+      { appointments: seriesEntries(plano.items) },
+      naUnidade(unidade),
+    );
+    expectStatus(criado, 201);
+    const [segunda] = AppointmentSeriesCreatedSchema.parse(criado.body).items;
+    expect(segunda!.items[0]).toMatchObject({
+      entitlementId: p2,
+      package: { packageId: pacotes.pacoteId, packageName: pacotes.pacoteNome },
+    });
   });
 
   it('próximas doses (0.13.2): a Recepção vê a próxima dose de cada esquema, sem o histórico, com leitura auditada', async () => {

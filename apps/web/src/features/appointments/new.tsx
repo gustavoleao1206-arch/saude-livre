@@ -12,6 +12,7 @@ import { useDebounced } from "@/features/purchases/shared";
 import { SlotPicker, type SlotChoice } from "./slot-picker";
 import { AppointmentDoses } from "./list";
 import { AppointmentWarnings } from "./detail";
+import { AppointmentSeries } from "./series";
 import {
   AppointmentPage,
   useAppointments,
@@ -153,6 +154,10 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
   const nextDoses = useLoad(
     useCallback(() => api.nextDoses({ unitId, patientId: patient.id }), [api, unitId, patient.id]),
   );
+  const attendance = useLoad(
+    useCallback(() => api.attendance({ unitId, patientId: patient.id }).catch(() => null), [api, unitId, patient.id]),
+  );
+  const attendanceNote = attendance.data ? C.attendanceNote(attendance.data) : null;
   const [selection, setItems] = useState<SelectedDose[] | null>(null);
   const linked = entitlements.data?.find((d) => d.id === linkedDose && !d.package?.expired);
   const items =
@@ -188,6 +193,7 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
         </p>
         <AppointmentWarnings appointment={created} />
         <AppointmentDoses items={created.items} />
+        <AppointmentSeries appointment={created} />
         <Link className={linkClass} href={`/agendamentos/${created.id}`}>
           Ver agendamento
         </Link>
@@ -208,6 +214,11 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
         );
       }}
     >
+      {attendanceNote && (
+        <p role="note" className="px-4 text-sm text-muted-foreground">
+          {attendanceNote}
+        </p>
+      )}
       <section className="surface space-y-4 p-4">
         <h2 className="font-semibold">2. Doses</h2>
         <p>Escolha até 10 doses ({items.length}/10).</p>
