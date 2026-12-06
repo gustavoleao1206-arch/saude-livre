@@ -51,6 +51,9 @@ const ROUTES = [
   route("POST", "appointments/:id/check-in", 200, (a, [id], _q, b) => a.checkIn(id!, b), IDEM),
   route("POST", "appointments/:id/no-show", 200, (a, [id], _q, b) => a.noShow(id!, b), IDEM),
   route("POST", "appointments/:id/contacts", 201, (a, [id], _q, b) => a.registerContact(id!, b), IDEM),
+  // A2 (0.47.0): a proposta das doses seguintes do esquema e a marcação em lote.
+  route("GET", "appointments/:id/series", 200, (a, [id]) => a.seriesPlan(id!)),
+  route("POST", "appointments/:id/series", 201, (a, [id], _q, b) => a.createSeries(id!, b), IDEM),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */
