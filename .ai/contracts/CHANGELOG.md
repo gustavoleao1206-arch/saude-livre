@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.48.0 — 2026-12-06 (o cadastro autoriza a comunicação)
+
+O proprietário decidiu em 06/12/2026 que o paciente, ao se cadastrar, já autoriza a comunicação. A decisão está no
+ADR-0043. Sem mudança de esquema nem de rota, e sem migração: muda a regra.
+
+### Mudado (`consents.ts`, `crm.ts`)
+- **Sem registro, autorizado:** a pessoa sem registro da finalidade está autorizada em todos os canais (antes, opt-in).
+  `PatientConsents.current` passa a trazer `authorized: true` nesses casos.
+- **O registro vazio é o pedido para não receber**, sempre respeitado. O "não quer mais receber" do CRM funciona também
+  sem registro anterior (gravado em nome do próprio titular).
+- **O registro com canais** ainda limita enquanto quem o fez vale; depois, volta a valer o cadastro.
+  `giver_no_longer_valid` não é mais devolvido (fica no enum).
+- **CRM:** a lista de oportunidades (`vaccine_history_offers`) não depende mais do termo publicado; as listas partem das
+  pessoas ativas. O menor sem registro é contatado pelo responsável legal efetivo com contato (a mãe primeiro).
+
 ## 0.47.0 — 2026-12-06 (melhoria A2 da análise do eAgenda: agendar o esquema inteiro)
 
 O proprietário aprovou a A2 em 06/12/2026 (pergunta E2, "A5 e A2"). A decisão está no ADR-0042. Sem migração.

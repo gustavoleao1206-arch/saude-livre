@@ -51,11 +51,11 @@ it("WhatsApp exige marcação; menor usa contatos próprios ou dos responsáveis
     (await api().consents(patientId(3))).current.find((s) => s.channel === "whatsapp" && s.authorized)?.canContact,
   ).toBe(true);
 });
-it("autorização do responsável perde efeito aos 18 anos", async () => {
+it("aos 18 anos o registro do responsável perde efeito e volta a valer o cadastro (ADR-0043)", async () => {
   getPatientStore().people[2]!.birthDate = "2000-01-01";
-  expect(
-    (await api().consents(patientId(3))).current.find((s) => s.channel === "whatsapp" && s.authorized)?.blockedBy,
-  ).toBe("giver_no_longer_valid");
+  const current = (await api().consents(patientId(3))).current;
+  expect(current.some((s) => s.blockedBy === "giver_no_longer_valid")).toBe(false);
+  expect(current.filter((s) => s.purpose === input.purpose).every((s) => s.authorized)).toBe(true);
 });
 it("publica snapshot dos CNPJs ativos, repetição é idempotente e tenants são isolados", async () => {
   const db = getPatientStore(),
@@ -144,9 +144,10 @@ it("revogação parcial exige termo e autor originais; troca de autor é nova au
     givenByGuardian: { id: patientId(1) },
     term: { id: patientId(200) },
   });
-  expect(result.current.find((s) => s.authorized)?.blockedBy).toBe("giver_no_longer_valid");
+  // Sem responsável legal efetivo, o registro da mãe não vale: volta a valer o cadastro (ADR-0043).
+  expect(result.current.filter((s) => s.purpose === input.purpose).every((s) => s.authorized)).toBe(true);
   getPatientStore().people[2]!.birthDate = "2000-01-01";
-  expect((await a.consents(patientId(3))).current.every((s) => !s.canContact)).toBe(true);
+  expect((await a.consents(patientId(3))).current.some((s) => s.blockedBy === "giver_no_longer_valid")).toBe(false);
 });
 it("novo titular com menos canais é autorização: exige ativo e termo publicado", async () => {
   const a = api();
@@ -189,7 +190,7 @@ it("trocar para outro responsável efetivo com menos canais exige termo publicad
     term: { id: draft.id },
   });
 });
-it("blockedBy prioriza inativo sobre não autorizado, autor sem efeito e contato ausente", async () => {
+it("blockedBy prioriza inativo sobre não autorizado e contato ausente", async () => {
   const db = getPatientStore();
   db.people[2]!.birthDate = "2000-01-01";
   db.people[2]!.status = "inactive";
@@ -197,7 +198,9 @@ it("blockedBy prioriza inativo sobre não autorizado, autor sem efeito e contato
   db.people[2]!.status = "active";
   const current = (await api().consents(patientId(3))).current;
   expect(current.filter((s) => !s.authorized).every((s) => s.blockedBy === "not_authorized")).toBe(true);
-  expect(current.find((s) => s.authorized)?.blockedBy).toBe("giver_no_longer_valid");
+  expect(current.filter((s) => s.authorized).every((s) => s.blockedBy === null || s.blockedBy === "no_contact")).toBe(
+    true,
+  );
 });
 it("publicar de novo recalcula desatualização sem mudar snapshot, autor ou data", async () => {
   const a = api(),

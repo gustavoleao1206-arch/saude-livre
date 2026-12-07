@@ -5,7 +5,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Filter, SupplyError, useLoad } from "@/features/purchases/shared";
+import { Filter } from "@/features/purchases/shared";
 import { formatMoney } from "@/features/purchases/money";
 import { formatDate, maskPhone } from "@/lib/format";
 import { CrmPage, PageState, useCrm, useCrmPages } from "./shared";
@@ -46,31 +46,9 @@ function ContactLists() {
   );
 }
 function OffersNotice() {
-  const { patients, session } = useCrm();
-  const terms = useLoad(useCallback(() => patients.consentTerms(), [patients]));
-  const published = terms.data?.items.some(
-    (term) => term.purpose === "vaccine_history_offers" && term.status === "published",
-  );
   return (
-    <aside aria-label="Autorização para oportunidades" className="space-y-3 rounded-xl border bg-muted p-4 text-sm">
-      <p role="status" aria-live="polite">
-        {terms.loading
-          ? "Conferindo o termo de Ofertas pelo histórico vacinal…"
-          : terms.error
-            ? "Não foi possível conferir a publicação do termo de Ofertas pelo histórico vacinal."
-            : published
-              ? "Ofertas só para quem autorizou, pelo canal autorizado. Não insista com quem pediu para não receber."
-              : "A lista de oportunidades depende do termo 'Ofertas pelo histórico vacinal'. O texto está com o jurídico. Enquanto ele não for aprovado e publicado em Configurações, ninguém pode autorizar, e a lista fica vazia."}
-      </p>
-      <SupplyError error={terms.error} reload={terms.reload} />
-      {!published && !terms.loading && session.networkPermissions.includes("admin.settings.manage") && (
-        <Link
-          href="/configuracoes"
-          className="underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-ring"
-        >
-          Termos de consentimento em Configurações
-        </Link>
-      )}
+    <aside aria-label="Aviso das oportunidades" className="space-y-3 rounded-xl border bg-muted p-4 text-sm">
+      <p>Ofertas pelo contato do cadastro. Não insista com quem pediu para não receber.</p>
     </aside>
   );
 }

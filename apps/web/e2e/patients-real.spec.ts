@@ -8,8 +8,8 @@
 // 2. busca por nome e abre um cadastro: o termo vai no CORPO de um POST, "mostrar completo" responde
 //    `no-store`, e nenhum termo ou CPF aparece em URL ou storage;
 // 3. cadastra uma criança com a mãe no mesmo envio (Idempotency-Key) e vê o dependente do lado da mãe;
-// 3b. consentimento: a mãe autoriza pela criança (lembretes) e depois só o SMS é retirado, com a
-//    mesma autora e o mesmo termo (revogação parcial, contratos 0.3.2);
+// 3b. (ADR-0043) o cadastro autoriza a comunicação: a ficha não tem a seção de consentimentos, e a
+//    criança cadastrada já pode ser contatada pelo telefone da mãe, sem nenhum registro;
 // 4. CPF repetido: recusado com o link para o cadastro existente;
 // 5. provável duplicidade: o diálogo aparece e "cadastrar mesmo assim" funciona;
 // 6. edição simultânea em duas abas: a segunda recebe o conflito de versão;
@@ -201,55 +201,20 @@ test("cadastra uma criança com a mãe no mesmo envio e vê o dependente do lado
   expect(motherId).toMatch(UUID);
 });
 
-test("consentimento: a mãe autoriza pela criança e depois só o SMS é retirado, mantendo a autoria", async () => {
+test("o cadastro autoriza (ADR-0043): sem a seção de consentimentos e a criança já pode ser contatada", async () => {
   await admin.goto(`/pacientes/${childId}`);
-  const section = admin.getByRole("region", { name: "Consentimentos de comunicação", exact: true });
-  await section.getByRole("button", { name: /^Ações: .*lembretes de vacinação/i }).click();
-  await admin.getByRole("menuitem", { name: "Alterar" }).click();
-  let dialog = admin.getByRole("dialog", { name: "Autorizar", exact: true });
-  await dialog.getByLabel("WhatsApp", { exact: true }).check();
-  await dialog.getByLabel("SMS", { exact: true }).check();
-  await dialog.getByLabel("Forma *").selectOption("signed_form");
-  let recorded = apiResponse(admin, "POST", /^\/api\/v1\/patients\/[0-9a-f-]{36}\/consents$/);
-  await dialog.getByRole("button", { name: "Salvar registro" }).click();
-  let response = await recorded;
-  expect(response.status()).toBe(201);
-  expect(response.request().headers()["idempotency-key"]).toMatch(UUID);
-  const authorization = response.request().postDataJSON() as {
-    givenBy: string;
-    givenByGuardianId: string;
-    termId: string;
-  };
-  expect(authorization).toMatchObject({
-    givenBy: "guardian",
-    givenByGuardianId: motherId,
-    channels: ["whatsapp", "sms"],
-  });
-  await expect(dialog).toHaveCount(0);
-
-  await section.getByRole("button", { name: /^Ações: .*lembretes de vacinação/i }).click();
-  await admin.getByRole("menuitem", { name: "Excluir" }).click();
-  dialog = admin.getByRole("dialog", { name: "Retirar canais" });
-  await dialog.getByLabel("SMS", { exact: true }).uncheck();
-  await dialog.getByLabel("Forma *").selectOption("verbal_in_person");
-  recorded = apiResponse(admin, "POST", /^\/api\/v1\/patients\/[0-9a-f-]{36}\/consents$/);
-  await dialog.getByRole("button", { name: "Salvar registro" }).click();
-  response = await recorded;
-  expect(response.status()).toBe(201);
-  // Revogação parcial (contratos 0.3.2): mesma autora e mesmo termo do registro anterior.
-  expect(response.request().postDataJSON()).toMatchObject({
-    channels: ["whatsapp"],
-    givenBy: "guardian",
-    givenByGuardianId: motherId,
-    termId: authorization.termId,
-  });
+  await expect(admin.getByRole("heading", { name: "Situação", exact: true })).toBeVisible();
+  await expect(admin.getByRole("heading", { name: /Consentimentos/ })).toHaveCount(0);
+  await expect(admin.getByRole("button", { name: /^Ações: .*lembretes de vacinação/i })).toHaveCount(0);
   const state = (await (await api("get", `/patients/${childId}/consents`)).json()) as {
-    current: { purpose: string; channel: string; authorized: boolean }[];
+    current: { purpose: string; channel: string; authorized: boolean; canContact: boolean }[];
     history: unknown[];
   };
-  const reminders = state.current.filter((c) => c.purpose === "vaccination_reminders");
-  expect(reminders.filter((c) => c.authorized).map((c) => c.channel)).toEqual(["whatsapp"]);
-  expect(state.history).toHaveLength(2);
+  expect(state.history).toHaveLength(0);
+  expect(state.current.every((c) => c.authorized)).toBe(true);
+  // O telefone da mãe (responsável legal efetiva) vale para a criança: ligação e SMS.
+  const reminders = state.current.filter((c) => c.purpose === "vaccination_reminders" && c.canContact);
+  expect(reminders.map((c) => c.channel)).toEqual(expect.arrayContaining(["sms", "phone_call"]));
 });
 
 test("CPF repetido é recusado com o link para o cadastro existente", async () => {

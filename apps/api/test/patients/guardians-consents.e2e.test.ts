@@ -268,7 +268,7 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     expect((await auditoria('patient.reactivated'))[0]!.changes).toEqual({ previousReason: 'deceased' });
   });
 
-  it('aos 18 anos o vínculo da mãe deixa de ser legal e o consentimento dado por ela perde efeito', async () => {
+  it('aos 18 anos o vínculo da mãe deixa de ser legal, o registro dela perde efeito e volta a valer o cadastro (ADR-0043)', async () => {
     // Faz 18 anos em 10 dias.
     const nascimento = new Date(hoje.getTime() - 18 * 365.25 * DAY + 10 * DAY).toISOString().slice(0, 10);
     const filho = await criar({
@@ -297,16 +297,17 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     expect(adulto18.guardians[0]).toMatchObject({ relationship: 'mother', isLegal: true, legalEffective: false });
     expect(adulto18.pendingIssues.map((p) => p.code)).toEqual(expect.arrayContaining(['cpf_missing', 'phone_missing']));
     const depois = PatientConsentsSchema.parse((await recepcao.get(`/patients/${filho.id}/consents`)).body);
-    expect(depois.current.find((c) => c.purpose === 'vaccination_reminders' && c.channel === 'whatsapp')).toMatchObject(
-      {
+    // Autorizado pelo cadastro em todos os canais, mas sem contato próprio (o da mãe não conta mais).
+    for (const channel of ['whatsapp', 'email'] as const) {
+      expect(depois.current.find((c) => c.purpose === 'vaccination_reminders' && c.channel === channel)).toMatchObject({
         authorized: true,
         canContact: false,
-        blockedBy: 'giver_no_longer_valid',
-      },
-    );
+        blockedBy: 'no_contact',
+      });
+    }
   });
 
-  it('revogação parcial mantém quem autorizou e o termo: uma autorização vencida não renasce em nome de outra pessoa', async () => {
+  it('revogação parcial mantém quem autorizou e o termo; o registro vencido dá lugar ao cadastro (ADR-0043)', async () => {
     const nascimento = new Date(hoje.getTime() - 18 * 365.25 * DAY + 10 * DAY).toISOString().slice(0, 10);
     const filho = await criar({
       ...criancaComMae(hoje, 17),
@@ -348,7 +349,8 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
         (c) => c.purpose === 'vaccination_reminders',
       );
 
-    // Tirar só o SMS em nome da mãe (quem autorizou): aceito, e o resto continua sem efeito.
+    // Tirar só o SMS em nome da mãe (quem autorizou): aceito. O registro dela não vale mais (ele fez 18), e
+    // vale o cadastro: todos os canais com contato.
     const parcial = await registrar({
       channels: ['whatsapp', 'email'],
       givenBy: 'guardian',
@@ -357,8 +359,12 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     });
     expectStatus(parcial, 201);
     expect(parcial.body).toMatchObject({ term: { id: termos.vaccination_reminders.id }, givenBy: 'guardian' });
-    expect((await estado()).every((c) => !c.canContact)).toBe(true);
-    expect((await estado()).find((c) => c.channel === 'whatsapp')?.blockedBy).toBe('giver_no_longer_valid');
+    expect((await estado()).filter((c) => c.canContact).map((c) => c.channel)).toEqual([
+      'whatsapp',
+      'sms',
+      'email',
+      'phone_call',
+    ]);
 
     // Outro termo numa revogação parcial: recusado (a prova é a do termo aceito antes).
     expectProblem(
@@ -372,7 +378,8 @@ describe('pacientes: responsáveis, inativação, consentimentos e termos (sl_te
     expectProblem(semTermo, 400, 'validation_failed');
     const propria = await registrar({ channels: ['whatsapp'], givenBy: 'self', termId: outroTermo.id });
     expectStatus(propria, 201);
-    expect((await estado()).find((c) => c.channel === 'whatsapp')).toMatchObject({ canContact: true, blockedBy: null });
+    // O registro do próprio titular vale e limita os canais.
+    expect((await estado()).filter((c) => c.canContact).map((c) => c.channel)).toEqual(['whatsapp']);
   });
 
   it('menor sem responsável legal efetivo: retirar canais só em nome de quem autorizou; "o próprio menor" é recusado', async () => {
