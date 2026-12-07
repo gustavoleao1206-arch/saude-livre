@@ -273,9 +273,29 @@ export function giverStillValid(latest: LatestConsent, facts: ConsentFacts): boo
 }
 
 /**
+ * O registro da finalidade decide os canais (ADR-0043): a pessoa pediu para não receber (registro vazio,
+ * sempre respeitado), ou um registro com canais feito por quem ainda vale. Sem isso, vale o cadastro.
+ */
+export function recordApplies(latest: LatestConsent | undefined, facts: ConsentFacts): latest is LatestConsent {
+  if (!latest) return false;
+  return latest.channels.length === 0 || giverStillValid(latest, facts);
+}
+
+/**
+ * Canais autorizados de uma finalidade (ADR-0043, 06/12/2026: o cadastro autoriza a comunicação):
+ * - sem registro: todos os canais (o paciente, ao se cadastrar, já autoriza);
+ * - último registro vazio: nenhum (pediu para não receber, no CRM ou no atendimento);
+ * - último registro com canais, de quem ainda vale: os canais dele;
+ * - último registro com canais de quem não vale mais (o responsável, depois dos 18): volta ao cadastro.
+ */
+export function authorizedChannels(latest: LatestConsent | undefined, facts: ConsentFacts): readonly ConsentChannel[] {
+  return recordApplies(latest, facts) ? latest.channels : CONSENT_CHANNELS;
+}
+
+/**
  * Estado atual por finalidade × canal com o "pode contatar?" único do backend (usado pelo M07 e
- * pelo M11). Sim só se: canal autorizado no último registro da finalidade, quem autorizou ainda é
- * válido, pessoa ativa e contato presente.
+ * pelo M11). Sim só se: canal autorizado (pelo cadastro ou pelo último registro, `authorizedChannels`),
+ * pessoa ativa e contato presente. `giver_no_longer_valid` não acontece mais (ADR-0043).
  */
 export function consentStatuses(
   latestByPurpose: ReadonlyMap<ConsentPurpose, LatestConsent>,
@@ -283,12 +303,12 @@ export function consentStatuses(
 ): ConsentStatus[] {
   return CONSENT_PURPOSES.flatMap((purpose) => {
     const latest = latestByPurpose.get(purpose);
+    const allowed = authorizedChannels(latest, facts);
     return CONSENT_CHANNELS.map((channel): ConsentStatus => {
-      const authorized = latest?.channels.includes(channel) ?? false;
+      const authorized = allowed.includes(channel);
       let blockedBy: ContactBlockReason | null = null;
       if (!facts.active) blockedBy = 'inactive';
       else if (!authorized) blockedBy = 'not_authorized';
-      else if (!giverStillValid(latest!, facts)) blockedBy = 'giver_no_longer_valid';
       else if (!hasContactFor(channel, facts.contact)) blockedBy = 'no_contact';
       return {
         purpose,
@@ -325,15 +345,17 @@ export const isRevocation = (next: readonly ConsentChannel[], current: readonly 
   next.every((c) => current.includes(c));
 
 /**
- * Unificação de duplicados (2.4.7): com registro nos DOIS cadastros, o correto fica com os canais
- * comuns (nunca amplia, e uma revogação nunca se perde). Devolve o conjunto a gravar no correto, ou
- * `null` se nada muda (só um tem registro, ou a interseção é igual ao que o correto já tem).
+ * Unificação de duplicados (2.4.7, ADR-0043): o correto fica com os canais comuns aos dois cadastros, e
+ * cadastro sem registro vale por todos os canais. Nunca amplia, e um "não quero receber" nunca se perde.
+ * Devolve o conjunto a gravar no correto, ou `null` se nada muda (o duplicado sem registro, ou a interseção
+ * igual ao que o correto já tem).
  */
 export function mergedChannels(
   duplicate: LatestConsent | undefined,
   target: LatestConsent | undefined,
 ): ConsentChannel[] | null {
-  if (!duplicate || !target) return null;
-  const common = orderedChannels(target.channels.filter((c) => duplicate.channels.includes(c)));
-  return common.length === target.channels.length ? null : common;
+  if (!duplicate) return null;
+  const current = target?.channels ?? CONSENT_CHANNELS;
+  const common = orderedChannels(current.filter((c) => duplicate.channels.includes(c)));
+  return common.length === current.length ? null : common;
 }

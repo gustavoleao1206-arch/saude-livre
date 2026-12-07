@@ -427,10 +427,9 @@ describe("Consentimentos e termos", () => {
     );
     expect(db().people).toHaveLength(count);
   });
-  it("calcula cada bloqueio, perde autorização aos 18 e aceita revogação do inativo", async () => {
-    expect((await api().consents(patientId(1))).current.find((c) => c.purpose === "promotions")?.blockedBy).toBe(
-      "not_authorized",
-    );
+  it("calcula cada bloqueio, volta ao cadastro aos 18 e aceita revogação do inativo", async () => {
+    // Sem registro, o cadastro autoriza (ADR-0043).
+    expect((await api().consents(patientId(1))).current.find((c) => c.purpose === "promotions")?.authorized).toBe(true);
     await api().recordConsent(patientId(1), consent);
     db().people[0]!.phones = [];
     expect(
@@ -446,12 +445,16 @@ describe("Consentimentos e termos", () => {
       code("patient.inactive"),
     );
     await api().recordConsent(patientId(1), { ...consent, channels: [] });
+    // O "não quero receber" vale também para o inativo.
+    expect(
+      (await api().consents(patientId(1))).current.filter((c) => c.purpose === "promotions").some((c) => c.authorized),
+    ).toBe(false);
     db().people[2]!.birthDate = "2000-01-01";
     expect(
       (await api().consents(patientId(3))).current.find(
         (c) => c.channel === "whatsapp" && c.purpose === "vaccination_reminders",
-      )?.blockedBy,
-    ).toBe("giver_no_longer_valid");
+      ),
+    ).toMatchObject({ authorized: true });
   });
   it("oculta rascunhos de perfis de unidade e mantém publicação idempotente", async () => {
     const draft = await api().draftConsentTerm({

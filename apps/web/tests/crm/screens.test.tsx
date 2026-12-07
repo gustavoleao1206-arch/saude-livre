@@ -57,34 +57,37 @@ it("mostra unidade, doses, contatos próprios e responsável, sem documentos ou 
   for (const link of screen.getAllByRole("link", { name: "Histórico" }))
     expect(link.getAttribute("href")).toMatch(/^\/crm\/historico(?:\?personId=[a-f0-9-]+)?$/);
 });
-it("alterna abas por teclado, mostra preços e aviso com termo publicado", async () => {
+it("alterna abas por teclado, mostra preços e aviso das oportunidades", async () => {
   mount();
   await screen.findByRole("article", { name: "Ana Exemplo CRM" });
   screen.getByRole("tab", { name: "Doses compradas" }).focus();
   await userEvent.keyboard("{ArrowRight}");
-  await screen.findByText(/Ofertas só para quem autorizou/);
+  await screen.findByRole("article", { name: "Ana Exemplo CRM" });
+  expect(screen.getByRole("complementary", { name: "Aviso das oportunidades" })).toHaveTextContent(
+    "Ofertas pelo contato do cadastro. Não insista com quem pediu para não receber.",
+  );
   expect(screen.getAllByText(/Vacina Dengue Exemplo ·/)[0]).toHaveTextContent("R$ 1.234,56");
   expect(screen.getByRole("tab", { name: "Oportunidades" })).toHaveAttribute("aria-selected", "true");
 });
-it("mostra aviso jurídico, vazio esperado e link de configurações para administrador", async () => {
-  unpublish();
-  mount(<CrmContactListPage />, getMockSession("admin"));
+it.each([
+  ["admin", true],
+  ["admin", false],
+  ["recepcao", true],
+  ["recepcao", false],
+] as const)("%s vê aviso fixo sem link de configurações (termo publicado: %s)", async (profile, published) => {
+  if (!published) unpublish();
+  const session = getMockSession(profile);
+  const api = patients.createPatientsData(session);
+  const terms = vi.spyOn(api, "consentTerms");
+  vi.spyOn(patients, "createPatientsData").mockReturnValue(api);
+  mount(<CrmContactListPage />, session);
   await userEvent.click(screen.getByRole("tab", { name: "Oportunidades" }));
-  expect(await screen.findByText(/O texto está com o jurídico/)).toHaveTextContent(
-    "ninguém pode autorizar, e a lista fica vazia",
-  );
-  expect(await screen.findByText("Ninguém para contatar nesta lista hoje.")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Termos de consentimento em Configurações" })).toHaveAttribute(
-    "href",
-    "/configuracoes",
-  );
-});
-it("recepção vê aviso sem acesso à gestão dos termos", async () => {
-  unpublish();
-  mount();
-  await userEvent.click(screen.getByRole("tab", { name: "Oportunidades" }));
-  await screen.findByText(/O texto está com o jurídico/);
+  expect(await screen.findByRole("article", { name: "Ana Exemplo CRM" })).toBeVisible();
+  const notice = screen.getByRole("complementary", { name: "Aviso das oportunidades" });
+  expect(notice).toHaveTextContent("Ofertas pelo contato do cadastro. Não insista com quem pediu para não receber.");
+  expect(within(notice).queryByRole("link")).not.toBeInTheDocument();
   expect(screen.queryByRole("link", { name: "Termos de consentimento em Configurações" })).not.toBeInTheDocument();
+  expect(terms).not.toHaveBeenCalled();
 });
 it("pagina, filtra linha e limpa os resultados anteriores", async () => {
   vi.spyOn(data, "createCrmData").mockImplementation((session) => {
@@ -160,10 +163,15 @@ it.each(C.CRM_LISTS)("confirma retirada de autorização da finalidade de %s", a
   const region = screen.getByRole("region", { name: "Confirmar retirada da autorização" });
   expect(within(region).getByText(C.CONSENT_PURPOSE_LABELS[C.CRM_LIST_PURPOSE[list]])).toBeVisible();
   expect(within(region).getByText("Isso retira, agora, a autorização desta lista em todos os canais.")).toBeVisible();
+  expect(within(region).getByText("Ela não volta para as listas desta finalidade.")).toBeVisible();
   expect(screen.getByRole("button", { name: "Salvar contato" })).toBeDisabled();
   await userEvent.click(within(region).getByRole("checkbox"));
   await userEvent.click(screen.getByRole("button", { name: "Salvar contato" }));
-  await screen.findByText(/Autorização retirada:/);
+  expect(
+    await screen.findByText(
+      `Autorização retirada: ${C.CONSENT_PURPOSE_LABELS[C.CRM_LIST_PURPOSE[list]]}. A pessoa não volta para as listas desta finalidade.`,
+    ),
+  ).toBeVisible();
   await waitFor(() => expect(screen.queryByRole("article", { name: "Ana Exemplo CRM" })).not.toBeInTheDocument());
 });
 it("crm.not_in_list recarrega e mostra a mensagem", async () => {
@@ -249,15 +257,6 @@ it("filtro de histórico inválido não busca todos os contatos", () => {
   mount(<CrmHistoryPage personId="nome inválido" />);
   expect(screen.getByRole("alert")).toHaveTextContent("identificador da pessoa é inválido");
   expect(factory).not.toHaveBeenCalled();
-});
-it("erro nos termos não se confunde com ausência de publicação", async () => {
-  const api = patients.createPatientsData(reception());
-  vi.spyOn(api, "consentTerms").mockRejectedValue(new Error("indisponível"));
-  vi.spyOn(patients, "createPatientsData").mockReturnValue(api);
-  mount();
-  await userEvent.click(screen.getByRole("tab", { name: "Oportunidades" }));
-  await screen.findByText("Não foi possível conferir a publicação do termo de Ofertas pelo histórico vacinal.");
-  expect(screen.queryByText(/O texto está com o jurídico/)).not.toBeInTheDocument();
 });
 it("descarta página atrasada depois de trocar filtro", async () => {
   const { api, input } = await firstContact();

@@ -1,6 +1,5 @@
 import * as C from "@sl/contracts";
 import type { CrmData } from "@/features/crm/data";
-import { getPatientStore } from "@/mocks/patients/store";
 import { authorize, clone, day, fail, id, now, page, parse, stamp, unit } from "@/mocks/commerce/store";
 
 const fixtureId = (n: number) => `c0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -65,13 +64,6 @@ export function createCrmMock(session: C.SessionContext): CrmData {
   const store = () => db(session);
   const eligible = (unitId: string, list: C.CrmList) => {
     if (unitId !== store().unitId) return [];
-    if (
-      list === "offers" &&
-      !getPatientStore(session.tenant.id).terms.some(
-        (term) => term.purpose === "vaccine_history_offers" && term.status === "published",
-      )
-    )
-      return [];
     return store()
       .lists[list].filter(
         (item) =>

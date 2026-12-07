@@ -150,7 +150,9 @@ Papéis do sistema (a regra de cada papel decide os códigos novos):
 5. **Consentimentos** (LGPD arts. 7º, 8º e 14):
    - **Finalidades no M02:** **lembretes de vacinação** (próximas doses e campanhas) e **ofertas e promoções**.
    - **Canais:** WhatsApp, SMS, e-mail e ligação.
-   - **Sem registro = não autorizado** (opt-in).
+   - ~~**Sem registro = não autorizado** (opt-in).~~ **Mudou em 06/12/2026 (ADR-0043):** o cadastro autoriza a
+     comunicação. Sem registro, a pessoa está autorizada em todos os canais; o registro vazio é o pedido para não
+     receber.
    - **Cada registro traz o conjunto completo** de canais autorizados para a finalidade **depois dele**:
      - revogar só o SMS = novo registro com os canais que continuam (ex.: só WhatsApp);
      - revogar tudo = conjunto vazio.

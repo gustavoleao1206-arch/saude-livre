@@ -591,8 +591,12 @@ test("fechamento cego com R$ 5,00 a menos: o Caixa envia a contagem e o Gerente 
 });
 
 test("nenhum dado pessoal nem chave PIX em URL", () => {
+  // Os identificadores (UUID) saem antes da busca: um id sorteado pode conter "e2e" (ex.: …4fec20e2e384).
+  const UUIDS = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi;
   const leaks = urls.filter((u) =>
-    /cpf|pixKey|E2E|Pagadora|Beneficiário/i.test(new URL(u).search + new URL(u).pathname),
+    /cpf|pixKey|E2E|Pagadora|Beneficiário/i.test(
+      decodeURIComponent(new URL(u).search + new URL(u).pathname).replace(UUIDS, ""),
+    ),
   );
   expect(leaks).toEqual([]);
 });

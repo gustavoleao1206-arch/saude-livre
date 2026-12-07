@@ -169,6 +169,13 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     regras do agendamento comum. A leitura da proposta fica na auditoria sem as datas.
   - **Telas:** T-0072 (Codex, aprovada na rodada 1; `.ai/reports/T-0072-review.md`): no resultado do novo agendamento e,
     sob demanda, no detalhe. E2E de ponta a ponta no `appointments-real.spec.ts`.
+- **O cadastro autoriza a comunicação (06/12/2026, contratos 0.48.0, ADR-0043):** decisão do proprietário ("Não
+  precisa de consentimento o paciente ao cadastrar já autoriza"). Sem migração.
+  - **A regra:** sem registro, a pessoa está autorizada em todos os canais e finalidades; o registro vazio (pediu para
+    não receber) é sempre respeitado; o registro antigo com canais limita enquanto quem o fez vale.
+  - **CRM:** as listas partem das pessoas ativas; as oportunidades não dependem mais do termo; o menor é contatado pela
+    mãe (responsável legal com contato).
+  - **Telas:** T-0073 (Codex): sai a seção de consentimentos da ficha e os termos de Configurações.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;
