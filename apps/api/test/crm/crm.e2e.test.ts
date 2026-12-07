@@ -95,8 +95,7 @@ describe('CRM: lista de contatos da recepção (sl_test)', () => {
     return { id: (res.body as { id: string }).id, nome: corpo.fullName };
   };
 
-  it('oportunidades: só com o consentimento novo, na unidade da pessoa, com o preço, sem o que ela já tomou', async () => {
-    // Sem termo publicado da finalidade nova, a lista existe e vem vazia.
+  it('oportunidades: pelo cadastro (ADR-0043), na unidade da pessoa, com o preço, sem o que ela já tomou', async () => {
     expect((await lista(admin, 'offers')).items).toEqual([]);
     const termo = await termoDeOfertas();
     expectStatus(
@@ -108,13 +107,19 @@ describe('CRM: lista de contatos da recepção (sl_test)', () => {
       201,
     );
     const ana = await adultoComOfertas(termo);
-    const semConsentimento = await admin.post('/patients', adulto(t.clock.now()), na(unidade));
-    expectStatus(semConsentimento, 201);
+    // Sem registro de consentimento: o cadastro autoriza todos os canais com contato (ADR-0043).
+    const semRegistro = await admin.post('/patients', adulto(t.clock.now()), na(unidade));
+    expectStatus(semRegistro, 201);
+    const semRegistroId = (semRegistro.body as { id: string }).id;
     const recife = await adultoComOfertas(termo, outra);
 
     let page = await lista(admin, 'offers');
     expect(page.scheduleVersion).toMatch(/SBIm/);
-    expect(page.items.map((i) => i.person.id)).toEqual([ana.id]);
+    expect(page.items.map((i) => i.person.id).sort()).toEqual([ana.id, semRegistroId].sort());
+    expect(de(page, semRegistroId)).toMatchObject({
+      contact: { personId: semRegistroId, relation: 'self', email: null },
+      channels: ['whatsapp', 'sms', 'phone_call'],
+    });
     const item = de(page, ana.id)!;
     expect(item).toMatchObject({
       person: { name: ana.nome, age: 35 },
@@ -353,5 +358,47 @@ describe('CRM: lista de contatos da recepção (sl_test)', () => {
     });
     expectStatus(res, 201);
     expect(CrmContactSchema.parse(res.body).contacted).toMatchObject({ personId: familia.maeId, relation: 'guardian' });
+  });
+  it('pelo cadastro (ADR-0043): o menor sem registro é contatado pela mãe; "não quer mais receber" grava o pedido', async () => {
+    const antes = PatientConsentsSchema.parse((await admin.get(`/patients/${familia.filhoId}/consents`)).body);
+    expect(antes.history.some((h) => h.purpose === 'vaccine_history_offers')).toBe(false);
+    // C9: sem aplicação nem venda, vale a unidade do cadastro (a da sessão que cadastrou a família).
+    let onde = unidade;
+    let filho: CrmContactListItem | undefined;
+    for (const u of net.units) {
+      filho = de(await lista(admin, 'offers', u.id), familia.filhoId);
+      if (filho) {
+        onde = u.id;
+        break;
+      }
+    }
+    expect(filho).toMatchObject({ contact: { personId: familia.maeId, relation: 'guardian' } });
+    if (!filho) return;
+    expect(filho.channels).toContain('whatsapp');
+
+    const saiu = await contato(
+      admin,
+      { personId: familia.filhoId, channel: 'whatsapp', groups: [filho.lines[0]!.group], outcome: 'opted_out' },
+      onde,
+    );
+    expectStatus(saiu, 201);
+    expect(CrmContactSchema.parse(saiu.body)).toMatchObject({
+      consentRevoked: true,
+      contacted: { personId: familia.maeId, relation: 'guardian' },
+    });
+    const depois = PatientConsentsSchema.parse((await admin.get(`/patients/${familia.filhoId}/consents`)).body);
+    expect(depois.history[0]).toMatchObject({
+      purpose: 'vaccine_history_offers',
+      channels: [],
+      givenBy: 'self',
+      origin: 'crm_contact',
+    });
+    expect(depois.current.filter((c) => c.purpose === 'vaccine_history_offers').every((c) => !c.authorized)).toBe(true);
+    expect(de(await lista(admin, 'offers', onde), familia.filhoId)).toBeUndefined();
+    expectProblem(
+      await contato(admin, { personId: familia.filhoId, channel: 'whatsapp', outcome: 'no_answer' }, onde),
+      409,
+      'crm.not_in_list',
+    );
   });
 });

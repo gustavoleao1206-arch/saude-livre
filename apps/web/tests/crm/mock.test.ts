@@ -19,12 +19,12 @@ it("valida contratos, pagina sem dados pessoais no cursor e filtra as linhas", a
   expect(filtered.items[0]!.lines.map((line) => line.group)).toEqual(["influenza"]);
   expect(first.evaluatedOn).toBe("2026-11-27");
 });
-it("oportunidades esperam o termo de pacientes publicado", async () => {
+it("oportunidades valem pelo cadastro, com ou sem termo publicado (ADR-0043)", async () => {
   const { api, input } = await firstContact("offers");
   expect((await api.contactList(input)).items).toHaveLength(3);
   unpublish();
-  expect((await api.contactList(input)).items).toEqual([]);
-  await expect(api.registerContact(input)).rejects.toMatchObject({ code: "crm.not_in_list" });
+  expect((await api.contactList(input)).items).toHaveLength(3);
+  await expect(api.registerContact(input)).resolves.toMatchObject({ outcome: input.outcome });
 });
 it("rejeita canal não autorizado, linhas alheias, seleção vazia e pessoa fora da lista", async () => {
   const { api, input } = await firstContact();
