@@ -6,17 +6,20 @@ import { cleanMultilineText, hasNoDuplicates, IsoDateTimeSchema, UuidSchema } fr
  * M02 — consentimentos de comunicação (LGPD arts. 7º, 8º e 14) e termos (contratos 0.3.0).
  * Documento de referência: `.ai/architecture/M02-pacientes-clientes.md`, seções 2.4.5 e 2.4.6.
  *
- * - Sem registro = não autorizado (opt-in).
+ * - (0.48.0, ADR-0043) O cadastro autoriza a comunicação: sem registro, a pessoa está autorizada em todos
+ *   os canais (o paciente, ao se cadastrar, já autoriza). Não se pede mais consentimento no cadastro.
+ * - O registro vazio é o pedido para não receber (no contato do CRM ou na unificação), sempre respeitado.
  * - Cada registro traz o conjunto COMPLETO de canais autorizados para a finalidade depois dele:
  *   revogar só o SMS é um registro com os canais que continuam; revogar tudo, o conjunto vazio.
  * - Registros imutáveis (livro-razão). Revogar é sempre aceito, também para pessoa inativa.
- * - Menor de 18 anos: só o responsável legal autoriza. Aos 18, o que ele autorizou perde efeito.
+ * - Menor de 18 anos: o registro com canais é do responsável legal. Aos 18 (ou sem o responsável legal
+ *   efetivo), esse registro perde efeito e volta a valer o cadastro.
  */
 
 /**
  * Finalidades. `vaccine_history_offers` (0.12.0, M11 decisão C4): lembretes e ofertas pelo histórico de
- * vacinas, com termo próprio (o atual "Ofertas e promoções" não diz que o histórico é usado). Sem termo
- * publicado dessa finalidade, ninguém a autoriza e a lista de oportunidades do CRM fica vazia.
+ * vacinas, com termo próprio (o atual "Ofertas e promoções" não diz que o histórico é usado). (0.48.0,
+ * ADR-0043) O termo não é mais exigido: a lista de oportunidades do CRM vale pelo cadastro.
  */
 export const CONSENT_PURPOSES = ['vaccination_reminders', 'promotions', 'vaccine_history_offers'] as const;
 export const ConsentPurposeSchema = z.enum(CONSENT_PURPOSES, { error: 'Selecione a finalidade' });
@@ -158,9 +161,10 @@ export type ConsentEvent = z.infer<typeof ConsentEventSchema>;
 
 /**
  * Por que "pode contatar?" responde não:
- * - `not_authorized`: canal fora do último registro da finalidade (ou nenhum registro);
- * - `giver_no_longer_valid`: autorizado pelo responsável e a pessoa fez 18 anos, ou o vínculo legal
- *   acabou;
+ * - `not_authorized`: a pessoa pediu para não receber, ou o canal está fora do último registro da finalidade
+ *   (0.48.0: sem registro, todos os canais estão autorizados pelo cadastro);
+ * - `giver_no_longer_valid`: não é mais devolvido (0.48.0, ADR-0043: o registro do responsável que perdeu
+ *   efeito dá lugar ao cadastro); fica no enum por compatibilidade;
  * - `inactive`: pessoa inativa (nenhum inativo recebe comunicação);
  * - `no_contact`: sem telefone (WhatsApp/SMS/ligação) ou e-mail no cadastro (ou, no menor, nos
  *   responsáveis legais).

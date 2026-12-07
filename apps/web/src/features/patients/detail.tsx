@@ -17,7 +17,6 @@ import { StatusBadge } from "@/components/ds/status-badge";
 import { GuardianFields, TextField, RelationshipFields } from "./fields";
 import { MotherSuggestion, type MotherGuardianInitial } from "./mother-suggestion";
 import { PatientSearch } from "./search";
-import { PatientConsents } from "./consents";
 import {
   PersonList,
   dateLabel,
@@ -137,8 +136,7 @@ export function InactivateForm({ patient, onDone }: { patient: C.Patient; onDone
         {reason === "duplicate" && (
           <>
             <p className="text-sm">
-              Escolha o cadastro correto. Os identificadores ausentes, vínculos e consentimentos compatíveis serão
-              unificados.
+              Escolha o cadastro correto. Os identificadores ausentes e os vínculos serão unificados.
             </p>
             <PatientSearch
               recent={false}
@@ -703,7 +701,6 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
               </Link>
             )}
           </Section>
-          <PatientConsents key={`${p.id}:${p.version}`} patient={p} />
         </TabsContent>
         {canReadPackages && (
           <TabsContent value="packages">
@@ -757,9 +754,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
             >
               <p className="text-sm">O cadastro voltará a aparecer nas buscas.</p>
               {p.inactivation?.reason === "duplicate" && (
-                <p className="text-sm">
-                  Os consentimentos deste cadastro serão revogados; os vigentes estão no cadastro correto
-                </p>
+                <p className="text-sm">Este cadastro não vai receber mensagens; elas seguem pelo cadastro correto.</p>
               )}
             </ActionForm>
           )}

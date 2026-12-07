@@ -44,6 +44,8 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
     "Faltou: remarcar" nas pendências e a ocupação da grade no painel e no REL-05;
   - agendar o esquema inteiro (melhoria A2, ADR-0042, contratos 0.47.0, T-0072): a proposta das doses seguintes, pelo
     calendário ou pelo pacote, e a marcação de todas de uma vez.
+- **O cadastro autoriza a comunicação (06/12, ADR-0043, contratos 0.48.0, T-0073):** sem consentimento na ficha nem
+  termos em Configurações; as listas do CRM valem pelo cadastro, e só sai quem pediu para não receber.
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".

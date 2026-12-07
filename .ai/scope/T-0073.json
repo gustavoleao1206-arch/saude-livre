@@ -1,0 +1,30 @@
+{
+  "$comment": "T-0073 (o cadastro autoriza a comunicação; contratos 0.48.0, ADR-0043). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, os testes dos mocks (tests/*/mock.test.ts, tests/patients/consents-data.test.ts, tests/patients/data.test.ts), src/lib/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/patients/detail.tsx",
+    "apps/web/src/features/patients/consents.tsx",
+    "apps/web/src/features/patients/consent-fields.tsx",
+    "apps/web/src/features/admin/settings.tsx",
+    "apps/web/src/features/admin/settings/terms.tsx",
+    "apps/web/src/features/crm/contact-list.tsx",
+    "apps/web/src/features/crm/register-contact.tsx",
+    "apps/web/src/features/crm/history.tsx",
+    "apps/web/tests/patients/*.test.tsx",
+    "apps/web/tests/admin/*.test.tsx",
+    "apps/web/tests/crm/*.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/crm/mock.test.ts",
+    "apps/web/tests/patients/consents-data.test.ts",
+    "apps/web/tests/patients/data.test.ts",
+    "packages/**"
+  ]
+}

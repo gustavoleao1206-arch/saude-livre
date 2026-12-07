@@ -76,7 +76,8 @@ type RecordInput = Pick<ConsentRecordRequestParsed, 'purpose' | 'channels' | 'te
 /**
  * Consentimentos de comunicação (M02 2.4.5) e termos (2.4.6):
  * - livro-razão imutável (o banco só aceita INSERT); o estado atual é o último registro de cada
- *   finalidade, com o conjunto COMPLETO de canais;
+ *   finalidade, com o conjunto COMPLETO de canais; sem registro, vale o cadastro (ADR-0043: o paciente,
+ *   ao se cadastrar, autoriza todos os canais), e o registro vazio é o pedido para não receber;
  * - "pode contatar?" único do backend (`canContact`), para o M07 e o M11;
  * - termos com versão: rascunho → publicado, gravando os CNPJs controladores (decisão 9).
  */
@@ -390,19 +391,24 @@ export class ConsentsService {
     const fromTarget = await this.latestByPurpose(tx, targetId);
     let recorded = 0;
     for (const purpose of CONSENT_PURPOSES) {
-      const target = fromTarget.get(purpose);
-      const channels = mergedChannels(fromDuplicate.get(purpose), target);
-      if (channels === null || !target) continue;
+      const duplicate = fromDuplicate.get(purpose);
+      const channels = mergedChannels(duplicate, fromTarget.get(purpose));
+      if (channels === null || !duplicate) continue;
+      // O correto sem registro (vale pelo cadastro, ADR-0043) recebe a autoria e o termo do registro do
+      // duplicado; o "não quero receber" vai sem termo e em nome do próprio titular.
+      const template = fromTarget.get(purpose) ?? (channels.length > 0 ? duplicate : SELF_TEMPLATE);
+      const guardianId = template.givenBy === 'guardian' ? template.givenByGuardianId : null;
+      const giver = guardianId === targetId ? SELF_TEMPLATE : template;
       await tx.consentEvent.create({
         data: {
           tenantId: auth.session.tenantId,
           patientId: targetId,
           purpose,
           channels,
-          termId: channels.length > 0 ? (target.termId ?? null) : null,
-          givenBy: target.givenBy,
-          givenByGuardianId: target.givenByGuardianId,
-          method: target.method ?? 'verbal_in_person',
+          termId: channels.length > 0 ? (template.termId ?? null) : null,
+          givenBy: giver.givenBy,
+          givenByGuardianId: giver.givenBy === 'guardian' ? giver.givenByGuardianId : null,
+          method: template.method ?? 'verbal_in_person',
           origin: 'duplicate_merge',
           recordedBy: auth.user.id,
           unitId: auth.requestUnitId ?? auth.activeUnitId,
@@ -416,7 +422,7 @@ export class ConsentsService {
           entityType: 'patient',
           entityId: targetId,
           entityLabel: null,
-          changes: { purpose, channels, givenBy: target.givenBy, method: target.method, origin: 'duplicate_merge' },
+          changes: { purpose, channels, givenBy: giver.givenBy, method: template.method, origin: 'duplicate_merge' },
         },
         tx,
       );
@@ -445,8 +451,8 @@ export class ConsentsService {
 
   /**
    * CRM (M11 modo A, ADR-0017): a pessoa disse no contato que não quer mais receber. Revoga a finalidade
-   * inteira (todos os canais), com a autoria do último registro e a origem `crm_contact`. A pessoa já está
-   * travada pelo chamador. Devolve o registro gravado.
+   * inteira (todos os canais), com a autoria do último registro (sem registro, ADR-0043: o próprio titular)
+   * e a origem `crm_contact`. A pessoa já está travada pelo chamador. Devolve o registro gravado.
    */
   async revokeFromCrm(
     tx: TenantTransactionClient,
@@ -455,8 +461,8 @@ export class ConsentsService {
     patientId: string,
     purpose: ConsentPurpose,
   ): Promise<string> {
-    const latest = (await this.latestByPurpose(tx, patientId)).get(purpose);
-    if (!latest || latest.channels.length === 0) throw new ProblemException('crm.not_in_list');
+    const latest = (await this.latestByPurpose(tx, patientId)).get(purpose) ?? SELF_TEMPLATE;
+    if (latest !== SELF_TEMPLATE && latest.channels.length === 0) throw new ProblemException('crm.not_in_list');
     const event = await tx.consentEvent.create({
       data: {
         tenantId: auth.session.tenantId,
@@ -488,15 +494,20 @@ export class ConsentsService {
     return event.id;
   }
 
-  /** Reativação de um duplicado (S6): revoga tudo o que ele ainda tinha (os vigentes estão no correto). */
+  /**
+   * Reativação de um duplicado (S6): revoga todas as finalidades que ainda valiam, também as autorizadas só
+   * pelo cadastro (ADR-0043); as autorizações vigentes estão no correto.
+   */
   async revokeAll(
     tx: TenantTransactionClient,
     auth: RequestAuth,
     client: ClientInfo,
     patientId: string,
   ): Promise<void> {
-    for (const [purpose, latest] of await this.latestByPurpose(tx, patientId)) {
-      if (latest.channels.length === 0) continue;
+    const latestOf = await this.latestByPurpose(tx, patientId);
+    for (const purpose of CONSENT_PURPOSES) {
+      const latest = latestOf.get(purpose) ?? SELF_TEMPLATE;
+      if (latest !== SELF_TEMPLATE && latest.channels.length === 0) continue;
       await this.systemEvent(tx, auth, client, patientId, purpose, [], latest, latest.givenByGuardianId);
     }
   }
@@ -697,6 +708,19 @@ type LatestRow = {
   recordedAt: Date;
   termId: string | null;
   method: string;
+};
+
+/**
+ * Autoria dos registros gravados pelo sistema quando a finalidade ainda não tem registro (vale pelo
+ * cadastro, ADR-0043): o próprio titular, presencial e sem termo (só revogações usam este molde).
+ */
+const SELF_TEMPLATE: LatestConsent = {
+  channels: [],
+  givenBy: 'self',
+  givenByGuardianId: null,
+  recordedAt: new Date(0),
+  termId: null,
+  method: 'verbal_in_person',
 };
 
 const toLatest = (row: LatestRow): LatestConsent => ({

@@ -1,7 +1,8 @@
-import type { ConsentPurpose } from '@sl/contracts';
+import { CONSENT_CHANNELS, type ConsentPurpose } from '@sl/contracts';
 import { describe, expect, it } from 'vitest';
 import {
   ageFacts,
+  authorizedChannels,
   canContact,
   consentStatuses,
   type ConsentFacts,
@@ -115,13 +116,14 @@ describe('regras do M02 (funções puras)', () => {
     expect(isLegalEffective({ relationship: 'mother', isLegal: false, guardianActive: true }, true)).toBe(false);
   });
 
-  it('"pode contatar?": autorizado, quem autorizou ainda vale, pessoa ativa e contato presente', () => {
+  it('"pode contatar?" (ADR-0043): o cadastro autoriza; o registro com canais limita e o vazio tira', () => {
     const at = new Date('2026-11-01T10:00:00Z');
     const latest = new Map<ConsentPurpose, LatestConsent>([
       [
         'vaccination_reminders',
         { channels: ['whatsapp', 'email'], givenBy: 'guardian', givenByGuardianId: 'g1', recordedAt: at },
       ],
+      ['promotions', { channels: [], givenBy: 'self', givenByGuardianId: null, recordedAt: at }],
     ]);
     const facts: ConsentFacts = {
       active: true,
@@ -134,33 +136,40 @@ describe('regras do M02 (funções puras)', () => {
     expect(status).toHaveLength(12);
     const of = (s: typeof status, purpose: string, channel: string) =>
       s.find((x) => x.purpose === purpose && x.channel === channel)!;
+    // O registro com canais, de quem ainda vale, limita os canais.
     expect(of(status, 'vaccination_reminders', 'whatsapp')).toMatchObject({ canContact: true, blockedBy: null });
     expect(of(status, 'vaccination_reminders', 'email')).toMatchObject({ canContact: false, blockedBy: 'no_contact' });
     expect(of(status, 'vaccination_reminders', 'sms')).toMatchObject({
       authorized: false,
       blockedBy: 'not_authorized',
     });
-    expect(of(status, 'promotions', 'whatsapp')).toMatchObject({ since: null, blockedBy: 'not_authorized' });
-    // Fez 18 anos: a mãe deixa de ser responsável legal efetiva e a autorização dela perde efeito.
-    expect(
-      canContact(
-        latest,
-        { ...facts, isMinor: false, effectiveLegalGuardianIds: new Set() },
-        'vaccination_reminders',
-        'whatsapp',
-      ),
-    ).toBe(false);
-    // Curador de adulto curatelado continua valendo.
-    expect(canContact(latest, { ...facts, isMinor: false }, 'vaccination_reminders', 'whatsapp')).toBe(true);
-    expect(
-      canContact(latest, { ...facts, effectiveLegalGuardianIds: new Set() }, 'vaccination_reminders', 'whatsapp'),
-    ).toBe(false);
+    // Pediu para não receber: nenhum canal.
+    expect(of(status, 'promotions', 'whatsapp')).toMatchObject({ authorized: false, blockedBy: 'not_authorized' });
+    // Sem registro: autorizado pelo cadastro em todos os canais com contato.
+    expect(of(status, 'vaccine_history_offers', 'sms')).toMatchObject({
+      since: null,
+      authorized: true,
+      canContact: true,
+    });
+    expect(of(status, 'vaccine_history_offers', 'email')).toMatchObject({ authorized: true, blockedBy: 'no_contact' });
+    expect(canContact(new Map(), facts, 'vaccination_reminders', 'phone_call')).toBe(true);
+    // Fez 18 anos: o registro da mãe perde efeito e volta a valer o cadastro (todos os canais).
+    const grown = { ...facts, isMinor: false, effectiveLegalGuardianIds: new Set<string>() };
+    expect(canContact(latest, grown, 'vaccination_reminders', 'sms')).toBe(true);
+    expect(authorizedChannels(latest.get('vaccination_reminders'), grown)).toEqual(CONSENT_CHANNELS);
+    // O pedido para não receber vale sempre, também depois dos 18.
+    expect(canContact(latest, grown, 'promotions', 'whatsapp')).toBe(false);
+    // Curador de adulto curatelado continua valendo: o registro dele limita.
+    expect(canContact(latest, { ...facts, isMinor: false }, 'vaccination_reminders', 'sms')).toBe(false);
     expect(
       of(consentStatuses(latest, { ...facts, active: false }), 'vaccination_reminders', 'whatsapp').blockedBy,
     ).toBe('inactive');
+    expect(
+      of(consentStatuses(new Map(), { ...facts, active: false }), 'vaccination_reminders', 'whatsapp').blockedBy,
+    ).toBe('inactive');
   });
 
-  it('unificação: canais comuns aos dois, só quando os dois têm registro e algo muda', () => {
+  it('unificação (ADR-0043): canais comuns, e o cadastro sem registro vale por todos', () => {
     const at = new Date();
     const c = (channels: LatestConsent['channels']): LatestConsent => ({
       channels,
@@ -171,8 +180,12 @@ describe('regras do M02 (funções puras)', () => {
     expect(mergedChannels(c(['whatsapp', 'sms']), c(['sms', 'email']))).toEqual(['sms']);
     expect(mergedChannels(c([]), c(['sms']))).toEqual([]);
     expect(mergedChannels(c(['sms', 'email']), c(['sms']))).toBeNull();
+    // O duplicado sem registro vale pelo cadastro: nada muda no correto.
     expect(mergedChannels(undefined, c(['sms']))).toBeNull();
-    expect(mergedChannels(c(['sms']), undefined)).toBeNull();
+    // O correto sem registro (todos) recebe o limite ou o "não quero receber" do duplicado.
+    expect(mergedChannels(c(['sms']), undefined)).toEqual(['sms']);
+    expect(mergedChannels(c([]), undefined)).toEqual([]);
+    expect(mergedChannels(c([...CONSENT_CHANNELS]), undefined)).toBeNull();
   });
 });
 

@@ -401,6 +401,22 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       t.status === "published" && db.controllers.some((c) => !t.controllers.some((saved) => saved.cnpj === c.cnpj)),
   });
   const latest = (id: string, purpose: C.ConsentPurpose) => history(id).find((e) => e.purpose === purpose);
+  /** Molde do titular para as revogações gravadas pelo sistema numa finalidade sem registro (ADR-0043). */
+  function selfEvent(purpose: C.ConsentPurpose): C.ConsentEvent {
+    return {
+      id: "",
+      purpose,
+      channels: [],
+      term: null,
+      givenBy: "self",
+      givenByGuardian: null,
+      method: "verbal_in_person",
+      origin: "duplicate_merge",
+      recordedBy: null,
+      unitName: null,
+      recordedAt: new Date().toISOString(),
+    };
+  }
   function consent(p: Person, input: C.ConsentRecordRequest, base = ""): C.ConsentEvent {
     const c = parse(C.ConsentRecordRequestSchema, input);
     const previous = latest(p.id, c.purpose);
@@ -745,25 +761,34 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
               l.guardianId = guardianId;
             }
           }
+          // ADR-0043: o cadastro sem registro vale por todos os canais; o correto fica com os comuns.
           for (const purpose of C.CONSENT_PURPOSES) {
             const a = latest(id, purpose),
               b = latest(target.id, purpose);
-            if (a && b) {
-              const channels = b.channels.filter((ch) => a.channels.includes(ch));
-              if (channels.length !== b.channels.length)
-                db.events.push({
-                  patientId: target.id,
-                  event: {
-                    ...structuredClone(b),
-                    id: crypto.randomUUID(),
-                    channels,
-                    origin: "duplicate_merge",
-                    recordedBy: actor,
-                    unitName: unit.name,
-                    recordedAt: new Date().toISOString(),
-                  },
-                });
-            }
+            if (!a) continue;
+            const current = b?.channels ?? [...C.CONSENT_CHANNELS];
+            const channels = current.filter((ch) => a.channels.includes(ch));
+            if (channels.length === current.length) continue;
+            const template = b ?? (channels.length > 0 ? a : selfEvent(purpose));
+            const giver =
+              template.givenByGuardian?.id === target.id
+                ? { givenBy: "self" as const, givenByGuardian: null }
+                : { givenBy: template.givenBy, givenByGuardian: template.givenByGuardian };
+            db.events.push({
+              patientId: target.id,
+              event: {
+                ...structuredClone(template),
+                ...giver,
+                id: crypto.randomUUID(),
+                purpose,
+                channels,
+                term: channels.length > 0 ? template.term : null,
+                origin: "duplicate_merge",
+                recordedBy: actor,
+                unitName: unit.name,
+                recordedAt: new Date().toISOString(),
+              },
+            });
           }
           touch(target);
         }
@@ -794,13 +819,15 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       )
         fail("access.forbidden");
       if (p.inactivation?.reason === "duplicate") {
+        // ADR-0043: revoga também as finalidades que valiam só pelo cadastro.
         for (const purpose of C.CONSENT_PURPOSES) {
-          const previous = latest(p.id, purpose);
-          if (!previous?.channels.length) continue;
+          const previous = latest(p.id, purpose) ?? selfEvent(purpose);
+          if (previous.id && !previous.channels.length) continue;
           db.events.push({
             patientId: p.id,
             event: {
               ...structuredClone(previous),
+              origin: "duplicate_merge",
               id: crypto.randomUUID(),
               channels: [],
               term: null,
@@ -828,8 +855,9 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         history: structuredClone(history(id)),
         current: C.CONSENT_PURPOSES.flatMap((purpose) =>
           C.CONSENT_CHANNELS.map((channel) => {
-            const event = latest(id, purpose),
-              authorized = event?.channels.includes(channel) ?? false;
+            // ADR-0043: o cadastro autoriza todos os canais; o registro vazio (pediu para não receber) tira
+            // tudo, e o registro com canais de quem ainda vale limita. Sem ele, vale o cadastro.
+            const event = latest(id, purpose);
             const contacts = minor(p)
               ? [
                   p,
@@ -845,16 +873,10 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
               !event || event.givenBy === "self"
                 ? !minor(p)
                 : activeLinks(id).some((l) => l.guardianId === event.givenByGuardian?.id && effective(l));
+            const applies = !!event && (event.channels.length === 0 || giverValid);
+            const authorized = applies ? event.channels.includes(channel) : true;
             const blockedBy: C.ContactBlockReason | null =
-              p.status === "inactive"
-                ? "inactive"
-                : !authorized
-                  ? "not_authorized"
-                  : !giverValid
-                    ? "giver_no_longer_valid"
-                    : !contact
-                      ? "no_contact"
-                      : null;
+              p.status === "inactive" ? "inactive" : !authorized ? "not_authorized" : !contact ? "no_contact" : null;
             return {
               purpose,
               channel,

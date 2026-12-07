@@ -41,6 +41,7 @@ import {
   isLegalEffective,
   isoDateOf,
   type LatestConsent,
+  recordApplies,
   todayIn,
 } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
@@ -59,6 +60,9 @@ const OPEN_ENTITLEMENT = ['pending', 'scheduled', 'reserved'];
  * da lista; nas oportunidades, qualquer dose a aplicar da linha continua tirando a linha.
  */
 const TO_CONTACT = 'pending';
+
+const NO_CONTACT = { phone: false, whatsapp: false, email: false } as const;
+const hasAnyContact = (c: ContactData) => c.phone1 !== null || c.phone2 !== null || c.email !== null;
 
 type ConsentRow = {
   patientId: string;
@@ -285,7 +289,7 @@ export class CrmService {
 
   /**
    * A lista de uma unidade (ou só uma pessoa, no registro do contato), já em ordem. Sob demanda (ADR-0017):
-   * consentimento vigente → pessoa ativa → unidade da pessoa (C9) → doses (rede inteira, sem estornadas nem
+   * pessoa ativa que não pediu para não receber (o cadastro autoriza, ADR-0043) → unidade da pessoa (C9) → doses (rede inteira, sem estornadas nem
    * anuladas, juntando os cadastros marcados como duplicados dela) → `vaccinationStatus` → linhas que ela já
    * pode tomar → doses compradas ou oportunidades → janela de 30 dias.
    */
@@ -298,21 +302,39 @@ export class CrmService {
     onlyPersonId: string | null,
   ): Promise<Entry[]> {
     const purpose = CRM_LIST_PURPOSE[list];
+    // ADR-0043: o cadastro autoriza a comunicação. Entram as pessoas ativas; só sai quem pediu para não
+    // receber (último registro da finalidade sem canais). Nas doses compradas, só quem tem dose a contatar
+    // vendida nesta unidade (ela ou um cadastro duplicado dela).
+    let scope: string[] | null = onlyPersonId ? [onlyPersonId] : null;
+    if (!onlyPersonId && list === 'purchased') {
+      const buyers = await tx.doseEntitlement.findMany({
+        where: { soldUnitId: unitId, status: TO_CONTACT, beneficiaryPersonId: { not: null } },
+        select: { beneficiaryPersonId: true },
+        distinct: ['beneficiaryPersonId'],
+      });
+      if (buyers.length === 0) return [];
+      const found = await tx.patient.findMany({
+        where: { id: { in: buyers.map((b) => b.beneficiaryPersonId!) } },
+        select: { id: true, duplicateOfId: true },
+      });
+      scope = [...new Set(found.map((f) => f.duplicateOfId ?? f.id))];
+    }
+    // Só quem é paciente: o responsável cadastrado só como responsável é contatado pela criança, não entra na lista.
+    const active = (await tx.patient.findMany({
+      where: { status: 'active', isPatient: true, ...(scope ? { id: { in: scope } } : {}) },
+      select: PERSON_SELECT,
+    })) as PersonRow[];
+    if (active.length === 0) return [];
     const consentRows = await tx.$queryRaw<ConsentRow[]>`
       SELECT DISTINCT ON (patient_id)
              patient_id AS "patientId", channels, given_by AS "givenBy",
              given_by_guardian_id AS "givenByGuardianId", recorded_at AS "recordedAt"
         FROM consent_events
        WHERE purpose = ${purpose}
-         AND (${onlyPersonId}::uuid IS NULL OR patient_id = ${onlyPersonId}::uuid)
+         AND patient_id = ANY(${active.map((p) => p.id)}::uuid[])
        ORDER BY patient_id, recorded_at DESC, id DESC`;
-    const consented = new Map(consentRows.filter((r) => r.channels.length > 0).map((r) => [r.patientId, r]));
-    if (consented.size === 0) return [];
-
-    const people = (await tx.patient.findMany({
-      where: { id: { in: [...consented.keys()] }, status: 'active' },
-      select: PERSON_SELECT,
-    })) as PersonRow[];
+    const recordOf = new Map(consentRows.map((r) => [r.patientId, r]));
+    const people = active.filter((p) => (recordOf.get(p.id)?.channels.length ?? 1) > 0);
     if (people.length === 0) return [];
     const ids = people.map((p) => p.id);
 
@@ -325,16 +347,8 @@ export class CrmService {
     for (const d of duplicates) mainOf.set(d.id, d.duplicateOfId!);
     const allIds = [...mainOf.keys()];
 
-    // Quem deu o consentimento (responsáveis) e os vínculos legais vigentes do menor.
-    const guardianIds = [...new Set(consentRows.map((r) => r.givenByGuardianId).filter((g): g is string => !!g))];
-    const guardians = new Map(
-      (
-        (await tx.patient.findMany({
-          where: { id: { in: guardianIds } },
-          select: PERSON_SELECT,
-        })) as PersonRow[]
-      ).map((g) => [g.id, g]),
-    );
+    // Os vínculos vigentes (responsável legal efetivo do menor) e quem pode atender: quem registrou a
+    // autorização ou, pelo cadastro, o responsável legal do menor.
     const links = await tx.patientGuardian.findMany({
       where: { patientId: { in: ids }, endedAt: null },
       select: {
@@ -345,6 +359,20 @@ export class CrmService {
         guardian: { select: { status: true } },
       },
     });
+    const guardianIds = [
+      ...new Set([
+        ...consentRows.map((r) => r.givenByGuardianId).filter((g): g is string => !!g),
+        ...links.map((l) => l.guardianId),
+      ]),
+    ];
+    const guardians = new Map(
+      (
+        (await tx.patient.findMany({
+          where: { id: { in: guardianIds } },
+          select: PERSON_SELECT,
+        })) as PersonRow[]
+      ).map((g) => [g.id, g]),
+    );
 
     // Unidade de cada pessoa (C9): última aplicação; senão, última venda em que é beneficiária; senão, o cadastro.
     const unitOf = new Map<string, string>();
@@ -489,37 +517,43 @@ export class CrmService {
     for (const person of people) {
       if (cooling.has(person.id)) continue;
       if (list === 'offers' && unitOf.get(person.id) !== unitId) continue;
-      const consent = consented.get(person.id)!;
+      const record = recordOf.get(person.id);
       const { age, isMinor } = ageFacts(isoDateOf(person.birthDate), today);
-      const latest: LatestConsent = {
-        channels: consent.channels as ConsentChannel[],
-        givenBy: consent.givenBy as 'self' | 'guardian',
-        givenByGuardianId: consent.givenByGuardianId,
-        recordedAt: consent.recordedAt,
+      const latest: LatestConsent | undefined = record && {
+        channels: record.channels as ConsentChannel[],
+        givenBy: record.givenBy as 'self' | 'guardian',
+        givenByGuardianId: record.givenByGuardianId,
+        recordedAt: record.recordedAt,
       };
-      const contactPerson = latest.givenBy === 'guardian' ? guardians.get(latest.givenByGuardianId!) : person;
+      // Responsáveis legais efetivos, a mãe primeiro (ADR-0040).
+      const legal = links
+        .filter(
+          (l) =>
+            l.patientId === person.id &&
+            isLegalEffective(
+              {
+                relationship: l.relationship as GuardianRelationship,
+                isLegal: l.isLegal,
+                guardianActive: l.guardian.status === 'active',
+              },
+              isMinor,
+            ),
+        )
+        .sort((a, b) => Number(b.relationship === 'mother') - Number(a.relationship === 'mother'));
+      const effective = new Set(legal.map((l) => l.guardianId));
+      const facts = { active: true, isMinor, effectiveLegalGuardianIds: effective };
+      // Quem atende: quem registrou a autorização que ainda vale; pelo cadastro (ADR-0043), o menor é
+      // contatado pelo responsável legal com algum contato e, sem ele, pelo contato do próprio cadastro.
+      const contactPerson =
+        latest && recordApplies(latest, { ...facts, contact: NO_CONTACT }) && latest.givenBy === 'guardian'
+          ? guardians.get(latest.givenByGuardianId!)
+          : isMinor
+            ? (legal.map((l) => guardians.get(l.guardianId)).find((g) => g && hasAnyContact(g)) ?? person)
+            : person;
       if (!contactPerson) continue;
-      const effective = new Set(
-        links
-          .filter(
-            (l) =>
-              l.patientId === person.id &&
-              isLegalEffective(
-                {
-                  relationship: l.relationship as GuardianRelationship,
-                  isLegal: l.isLegal,
-                  guardianActive: l.guardian.status === 'active',
-                },
-                isMinor,
-              ),
-          )
-          .map((l) => l.guardianId),
-      );
       // O "pode contatar?" do M02, com o contato de quem vai atender.
-      const channels = consentStatuses(new Map([[purpose, latest]]), {
-        active: true,
-        isMinor,
-        effectiveLegalGuardianIds: effective,
+      const channels = consentStatuses(new Map(latest ? [[purpose, latest]] : []), {
+        ...facts,
         contact: contactFacts(contactPerson),
       })
         .filter((s) => s.purpose === purpose && s.canContact)

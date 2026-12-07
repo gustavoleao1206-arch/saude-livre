@@ -328,6 +328,9 @@ it("marca como duplicado escolhendo o cadastro correto pela busca", async () => 
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Excluir" }));
   await user.selectOptions(screen.getByLabelText("Motivo", { exact: true }), "duplicate");
+  expect(
+    screen.getByText("Escolha o cadastro correto. Os identificadores ausentes e os vínculos serão unificados."),
+  ).toBeVisible();
   await user.type(screen.getByLabelText("Buscar pessoa"), "Ana Família");
   await user.click(screen.getByRole("button", { name: "Buscar" }));
   await user.click(await screen.findByRole("button", { name: "Ana Família Exemplo" }));
@@ -398,6 +401,9 @@ it("Enter nos filtros da busca no diálogo nunca confirma a inativação", async
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Excluir" }));
   await user.selectOptions(screen.getByLabelText("Motivo", { exact: true }), "duplicate");
+  expect(
+    screen.getByText("Escolha o cadastro correto. Os identificadores ausentes e os vínculos serão unificados."),
+  ).toBeVisible();
   await user.type(screen.getByLabelText("Buscar pessoa", { selector: "input" }), "Ana Família");
   await user.click(screen.getByRole("button", { name: "Buscar" }));
   await user.click(await screen.findByRole("button", { name: "Ana Família Exemplo" }));
@@ -569,7 +575,7 @@ it("link de auditoria depende da permissão e contém apenas tipo e UUID", async
   await screen.findByRole("heading", { name: "Ana Família Exemplo" });
   expect(screen.queryByRole("link", { name: "Quem abriu este cadastro" })).not.toBeInTheDocument();
 });
-it("duplicado só oferece reativação com patients.write de rede e avisa revogação", async () => {
+it("duplicado só oferece reativação com patients.write de rede e avisa que não receberá mensagens", async () => {
   const p = await api().get(patientId(20));
   await api().inactivate(p.id, { version: p.version, reason: "duplicate", duplicateOfId: patientId(1) });
   const mounted = mount(<PatientDetailPage id={p.id} />, "recepcao");
@@ -579,9 +585,7 @@ it("duplicado só oferece reativação com patients.write de rede e avisa revoga
   mount(<PatientDetailPage id={p.id} />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Reativar" }));
-  expect(
-    screen.getByText("Os consentimentos deste cadastro serão revogados; os vigentes estão no cadastro correto"),
-  ).toBeVisible();
+  expect(screen.getByText("Este cadastro não vai receber mensagens; elas seguem pelo cadastro correto.")).toBeVisible();
 });
 it("edição mostra pendências no topo e recusa apagar nascimento com legal ativo no campo", async () => {
   const p = await api().get(patientId(4));
@@ -778,4 +782,13 @@ it("salvar edição sem mexer nos dois WhatsApps não envia phones no PATCH", as
   await waitFor(() => expect(routing.push).toHaveBeenCalled());
   expect(routing.update.mock.lastCall![1]).not.toHaveProperty("phones");
   expect(getPatientStore().people[0]!.phones).toEqual(phones);
+});
+
+it("ficha do paciente mostra cadastro sem seção ou ações de consentimentos", async () => {
+  mount(<PatientDetailPage id={patientId(1)} />);
+  expect(await screen.findByRole("tab", { name: "Cadastro" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.getByText("Cadastro ativo")).toBeVisible();
+  expect(screen.queryByText(/Consentimentos/i)).not.toBeInTheDocument();
+  expect(screen.queryByText(/Autorizar —/)).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: /Consentimentos/i })).not.toBeInTheDocument();
 });
