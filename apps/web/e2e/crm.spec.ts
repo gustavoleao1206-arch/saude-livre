@@ -1,6 +1,6 @@
 // M11 modo A (T-0026): E2E com mocks das telas do CRM, pela API fictícia (e2e/support/fake-commerce-api.ts), com o mock
 // da T-0026 por trás do HTTP (`src/mocks/crm`). O mundo nasce com três pessoas sintéticas nas doses compradas; a lista
-// de oportunidades depende do termo de "Ofertas pelo histórico vacinal" (o jurídico ainda vai aprovar), e a tela avisa.
+// de oportunidades vale pelo cadastro (ADR-0043), sem depender de termo, e a tela lembra de respeitar quem não quer receber.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { useProfile } from "./support/env";
@@ -25,9 +25,8 @@ async function axe(page: Page) {
 async function fits(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
-// No mock de pacientes, o termo de "Ofertas pelo histórico vacinal" nasce publicado (dados fictícios): a tela mostra o
-// lembrete de uso. O aviso sem termo (o caso real até o jurídico aprovar) está nos testes de componente da T-0026.
-const OFFERS_NOTICE = /Ofertas só para quem autorizou, pelo canal autorizado/;
+// O aviso fixo das oportunidades (T-0073, ADR-0043): o cadastro autoriza, e quem pediu para não receber sai.
+const OFFERS_NOTICE = /Ofertas pelo contato do cadastro\. Não insista com quem pediu para não receber\./;
 
 for (const theme of ["light", "dark"] as const)
   for (const width of [375, 768, 1440])
