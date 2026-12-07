@@ -111,6 +111,8 @@ describe('CRM: lista de contatos da recepção (sl_test)', () => {
     const semRegistro = await admin.post('/patients', adulto(t.clock.now()), na(unidade));
     expectStatus(semRegistro, 201);
     const semRegistroId = (semRegistro.body as { id: string }).id;
+    // Cadastrada só como responsável (não é paciente): não entra na lista.
+    expectStatus(await admin.post('/patients', adulto(t.clock.now(), { isPatient: false }), na(unidade)), 201);
     const recife = await adultoComOfertas(termo, outra);
 
     let page = await lista(admin, 'offers');

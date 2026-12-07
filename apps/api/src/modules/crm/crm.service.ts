@@ -319,8 +319,9 @@ export class CrmService {
       });
       scope = [...new Set(found.map((f) => f.duplicateOfId ?? f.id))];
     }
+    // Só quem é paciente: o responsável cadastrado só como responsável é contatado pela criança, não entra na lista.
     const active = (await tx.patient.findMany({
-      where: { status: 'active', ...(scope ? { id: { in: scope } } : {}) },
+      where: { status: 'active', isPatient: true, ...(scope ? { id: { in: scope } } : {}) },
       select: PERSON_SELECT,
     })) as PersonRow[];
     if (active.length === 0) return [];

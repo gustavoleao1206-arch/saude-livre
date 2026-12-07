@@ -22,7 +22,8 @@
 3. **O registro antigo com canais continua limitando**, enquanto quem o registrou ainda vale (o próprio adulto, ou o
    responsável legal efetivo do menor). Quando deixa de valer (a pessoa fez 18, ou o vínculo legal acabou), volta a
    valer o cadastro. `giver_no_longer_valid` não é mais devolvido; fica no enum por compatibilidade.
-4. **CRM (M11 modo A):** a lista parte das pessoas ativas, e não mais dos consentimentos. Nas doses compradas, só quem
+4. **CRM (M11 modo A):** a lista parte dos pacientes ativos, e não mais dos consentimentos. Quem foi cadastrado só como
+   responsável (sem ser paciente) não entra nas listas; continua sendo o contato da criança. Nas doses compradas, só quem
    tem dose a contatar vendida na unidade (ela ou um cadastro duplicado dela). O menor é contatado pelo responsável
    legal efetivo que tem contato, a mãe primeiro (ADR-0040); sem ele, pelo contato do próprio cadastro. Quem registrou
    uma autorização que ainda vale continua sendo o contato.
