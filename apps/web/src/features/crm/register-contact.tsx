@@ -67,7 +67,7 @@ export function RegisterContact({
       if (!live.current) return;
       onDone(
         contact.consentRevoked
-          ? `Autorização retirada: ${C.CONSENT_PURPOSE_LABELS[C.CRM_LIST_PURPOSE[list]]}. A pessoa só volta com uma nova autorização, registrada no cadastro.`
+          ? `Autorização retirada: ${C.CONSENT_PURPOSE_LABELS[C.CRM_LIST_PURPOSE[list]]}. A pessoa não volta para as listas desta finalidade.`
           : C.CRM_REACHED_OUTCOMES.includes(contact.outcome)
             ? `Contato registrado. Sai das listas por ${C.CRM_CONTACT_COOLDOWN_DAYS} dias.`
             : "Contato registrado. A pessoa continua na lista, com o último contato atualizado.",
@@ -193,7 +193,7 @@ export function RegisterContact({
               <p>
                 Finalidade: <strong>{C.CONSENT_PURPOSE_LABELS[C.CRM_LIST_PURPOSE[list]]}</strong>.
               </p>
-              <p>A pessoa só volta com uma nova autorização, registrada no cadastro.</p>
+              <p>Ela não volta para as listas desta finalidade.</p>
               <label className="flex min-h-11 cursor-pointer items-center gap-3">
                 <Checkbox checked={confirmed} onCheckedChange={(checked) => setConfirmed(checked === true)} />
                 Confirmo a retirada da autorização
