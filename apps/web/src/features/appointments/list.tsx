@@ -2,7 +2,8 @@
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { AppointmentPackageCoverage } from "./package-coverage";
-import { useAppointments, Tag, date, linkClass, confirmationLabels } from "./shared";
+import { ApplyLinks } from "./apply-links";
+import { Tag, date, confirmationLabels } from "./shared";
 export { AgendaPage } from "./agenda/page";
 export function AppointmentDoses({ items }: { items: C.AppointmentItem[] }) {
   return (
@@ -41,7 +42,6 @@ export function AppointmentDoses({ items }: { items: C.AppointmentItem[] }) {
   );
 }
 export function AppointmentSummary({ appointment: a }: { appointment: C.Appointment }) {
-  const { can } = useAppointments();
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap items-center gap-2">
@@ -60,19 +60,7 @@ export function AppointmentSummary({ appointment: a }: { appointment: C.Appointm
       </div>
       <AppointmentDoses items={a.items} />
       {a.confirmation && <p className="text-sm">Confirmado por {confirmationLabels[a.confirmation.via]}</p>}
-      {a.status === "arrived" &&
-        can("applications.write") &&
-        a.items
-          .filter((i) => i.status === "open" && i.entitlementId)
-          .map((i) => (
-            <Link
-              key={i.id}
-              className={linkClass}
-              href={`/aplicacoes?entitlementId=${encodeURIComponent(i.entitlementId!)}`}
-            >
-              Aplicar · {i.vaccine.name}
-            </Link>
-          ))}
+      <ApplyLinks appointment={a} />
     </div>
   );
 }

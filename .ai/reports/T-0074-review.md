@@ -48,3 +48,26 @@ Os E2E ficam com o Claude (dono de `e2e/`), atualizados na sequência.
 - Diálogos pelo `Modal` do projeto (foco preso e Esc).
 - Encaixe com `fieldset`/`legend` e `RadioGroup` rotulado.
 - A confirmação de cada ação volta o foco ao resultado.
+
+## 6. Rodadas 2 e 3 (08/12/2026) — aprovadas
+
+Achados do Claude ao escrever os E2E da tela nova:
+
+- **r2 (`T-0074-r2.md`):**
+  - "Aplicar · vacina" sumia depois de "Iniciar atendimento" e não aparecia no painel da agenda. Agora o componente `ApplyLinks` aparece no detalhe e no painel, com `arrived` ou `in_service` e `applications.write`, só na unidade ativa.
+  - Contraste do minicalendário: `opacity-60` trocado por `text-muted-foreground` (o axe acusava em 768 e 1440 px no tema claro).
+- **r3 (`T-0074-r3.md`):** o `ActionPanel` usava `key` com a versão e era recriado a cada mudança. Isso deixava botões com versão antiga clicáveis por ~0,3 s (409 ao "Concluir" logo depois de "Iniciar") e apagava a mensagem de conflito. Agora:
+  - `key` só com o `id`;
+  - o detalhe recarrega quando a versão muda, sem desmontar;
+  - as ações ficam desligadas (`fieldset disabled`) enquanto o detalhe carrega;
+  - a mensagem de conflito continua na tela.
+
+Verificação na worktree, com a saída conferida:
+
+| Comando | Resultado |
+|---|---|
+| scope guard | 9 arquivos, todos no escopo |
+| lint | 0 |
+| typecheck | 0 |
+| testes | 180 arquivos, **3.216 testes** |
+| prettier | 0 |

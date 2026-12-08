@@ -42,7 +42,7 @@ export function AgendaSidebar({
                 aria-label={`${date(d)}${label ? ` · ${label}` : ""}`}
                 aria-pressed={d === day}
                 aria-current={d === today ? "date" : undefined}
-                className={`min-h-10 rounded text-xs focus-visible:outline-2 focus-visible:outline-ring ${d === day ? "bg-primary text-primary-foreground" : d === today ? "ring-2 ring-primary" : "hover:bg-muted"} ${row ? "underline decoration-dotted" : ""} ${d.slice(0, 7) !== day.slice(0, 7) ? "opacity-60" : ""}`}
+                className={`min-h-10 rounded text-xs focus-visible:outline-2 focus-visible:outline-ring ${d === day ? "bg-primary text-primary-foreground" : d === today ? "ring-2 ring-primary" : "hover:bg-muted"} ${row ? "underline decoration-dotted" : ""} ${d.slice(0, 7) !== day.slice(0, 7) ? "text-muted-foreground" : ""}`}
                 onClick={() => onDay(d)}
               >
                 {Number(d.slice(8))}
