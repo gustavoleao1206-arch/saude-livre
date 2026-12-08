@@ -15,6 +15,7 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { ReceiptFormPage } from "@/features/stock/receipt-form";
 import { ReceiptsPage, ReceiptPage } from "@/features/stock/receipts";
 import { OverviewPage } from "@/features/stock/overview";
+import { StockLotsPage } from "@/features/stock/center/lots";
 import { ApprovalsPage, BlocksPage, RecallsPage, OpeningPage, MinimumsPage } from "@/features/stock/operations";
 import { InventoriesPage, InventoryPage } from "@/features/stock/inventories";
 import { ColdChainPage, ReadingsPage } from "@/features/stock/cold-chain";
@@ -224,7 +225,8 @@ it("perda acima do limite mostra pedido pendente e aprovação exige outra pesso
   expect(requests.items.find((r) => r.requested.userId === admin().user.id)?.canDecide).toBe(false);
 });
 it("auditor lê estoque mas não vê escrita nem saldo inicial no menu", async () => {
-  mount(<OverviewPage />, getMockSession("auditor"));
+  // ADR-0045 (T-0075): os cartões de lote ficam em "Lotes e vencimentos".
+  mount(<StockLotsPage />, getMockSession("auditor"));
   await screen.findByText(/· DEMO-1$/, { selector: "h3" });
   expect(screen.queryByRole("button", { name: /^Registrar perda/ })).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: "Bloquear" })).not.toBeInTheDocument();
@@ -496,12 +498,19 @@ it("falha ao carregar lotes de Movimentos aparece e lote desconhecido não vira 
     return { items: [], nextCursor: null };
   });
   vi.spyOn(stockData, "createStockData").mockReturnValue(api);
-  mount(<OverviewPage lotId="ausente" />);
-  const section = (await screen.findByText("Livro-razão")).closest("section")!;
-  // A falha da lista e a recusa do lote desconhecido podem aparecer juntas (dois avisos).
-  expect((await within(section).findAllByRole("alert"))[0]).toBeVisible();
-  expect(within(section).getByLabelText("Lote")).toHaveValue("ausente");
-  expect(within(section).getByRole("option", { name: "Lote não encontrado" })).toBeInTheDocument();
+  // ADR-0045 (T-0075): o livro-razão fica em "Lotes e vencimentos" e o lote vem do `?lote=` (só UUID).
+  const unknown = "01900000-0000-7000-8000-0000000000aa";
+  window.history.replaceState(null, "", `/estoque/lotes?lote=${unknown}`);
+  try {
+    mount(<StockLotsPage />);
+    const section = (await screen.findByText("Livro-razão")).closest("section")!;
+    // A falha da lista e a recusa do lote desconhecido podem aparecer juntas (dois avisos).
+    expect((await within(section).findAllByRole("alert"))[0]).toBeVisible();
+    expect(within(section).getByLabelText("Lote")).toHaveValue(unknown);
+    expect(within(section).getByRole("option", { name: "Lote não encontrado" })).toBeInTheDocument();
+  } finally {
+    window.history.replaceState(null, "", "/");
+  }
 });
 it("erro da lista de fornecedores é visível na devolução", async () => {
   const api = supplierData.createSuppliersData(admin());

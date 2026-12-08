@@ -1801,6 +1801,47 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // ADR-0045 (0.50.0): a central do estoque e os lotes com vencimento, risco e origem.
+  'GET /stock/center': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/center?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/center (todas as unidades)', await atk.admin.get('/stock/center'), vic);
+      semIdsDe(
+        v,
+        'GET /stock/center (própria unidade)',
+        await atk.admin.get(`/stock/center?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/center com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/center?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/center/lots': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/center/lots?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/center/lots (todas as unidades)', await atk.admin.get('/stock/center/lots'), vic);
+      await unidadeAlheia(
+        v,
+        'GET /stock/center/lots com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/center/lots?unitId=${unitId}`),
+        vic,
+      );
+      semIdsDe(
+        v,
+        'GET /stock/center/lots com a vacina de outro tenant',
+        await atk.admin.get(`/stock/center/lots?unitId=${atk.unitId}&vaccineId=${vic.suprimentos.vacinaId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /stock/balances': {
     acesso: EST_LER,
     inocua: () => ({ caminho: `/stock/balances?unitId=${rnd()}`, status: [400] }),

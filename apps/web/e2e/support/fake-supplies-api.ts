@@ -87,6 +87,9 @@ const ROUTES = [
   route("GET", "stock/balances/network", 200, (a) => a.stock.networkSummary()),
   route("GET", "stock/movements", 200, (a, _i, q) => a.stock.movements(q as never)),
   route("GET", "stock/alerts", 200, (a, _i, q) => a.stock.alerts(q)),
+  // ADR-0045 (0.50.0): a central do estoque.
+  route("GET", "stock/center", 200, (a, _i, q) => a.stock.center(q)),
+  route("GET", "stock/center/lots", 200, (a, _i, q) => a.stock.centerLots(q)),
   route("GET", "stock/receipts", 200, (a, _i, q) => a.stock.receipts(q)),
   route("POST", "stock/receipts", 201, (a, _i, _q, b) => a.stock.createReceipt(b), true),
   // (ADR-0037, etapa 2) O corpo é o próprio arquivo: o servidor fictício o entrega como `{ bytes, type }`.

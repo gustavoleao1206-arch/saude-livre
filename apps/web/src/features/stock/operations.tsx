@@ -542,7 +542,7 @@ function OpeningLines({ products }: { products: C.VaccineProduct[] }) {
 }
 export function MinimumsPage() {
   return (
-    <StockPage title="Estoque mínimo">
+    <StockPage title="Mínimo, ideal e máximo">
       <Minimums />
     </StockPage>
   );
@@ -552,16 +552,49 @@ function Minimums() {
     [result, setResult] = useState("");
   const data = useLoad(useCallback(() => stock.minimums({ unitId }), [stock, unitId]));
   const schema = z
-    .object({ values: z.array(z.object({ vaccineId: z.string(), minDoses: z.number().int().min(0).nullable() })) })
-    .transform((v) => ({
-      unitId,
-      minimums: v.values
-        .filter((m) => m.minDoses !== null)
-        .map((m) => ({ vaccineId: m.vaccineId, minDoses: m.minDoses! })),
-    }))
+    .object({
+      minimums: z.array(
+        z.object({
+          vaccineId: z.string(),
+          minDoses: z.number().nullable(),
+          idealDoses: z.number().nullable(),
+          maxDoses: z.number().nullable(),
+        }),
+      ),
+    })
+    .transform((value, ctx): C.StockMinimumsUpdateRequest => {
+      // Valida cada linha no índice original: linhas vazias não deslocam mensagens dos campos.
+      value.minimums.forEach((item, index) => {
+        if (item.minDoses === null) {
+          if (item.idealDoses !== null || item.maxDoses !== null)
+            ctx.addIssue({
+              code: "custom",
+              path: ["minimums", index, "minDoses"],
+              message: "Informe o mínimo para definir ideal ou máximo",
+            });
+          return;
+        }
+        const parsed = C.StockMinimumsUpdateRequestSchema.safeParse({ unitId, minimums: [item] });
+        if (!parsed.success)
+          for (const issue of parsed.error.issues)
+            ctx.addIssue({ code: "custom", path: ["minimums", index, ...issue.path.slice(2)], message: issue.message });
+      });
+      return {
+        unitId,
+        minimums: value.minimums
+          .filter((item) => item.minDoses !== null)
+          .map((item) => ({ ...item, minDoses: item.minDoses! })),
+      };
+    })
     .pipe(C.StockMinimumsUpdateRequestSchema);
   return (
-    <Section title="Mínimo por vacina da unidade">
+    <Section title="Parâmetros por vacina da unidade">
+      <p className="text-sm text-muted-foreground">
+        Crítico abaixo de metade do mínimo ou com cobertura menor que {C.STOCK_CENTER_RULES.criticalCoverageDays} dias;
+        baixo abaixo do mínimo; excesso acima do máximo. Sem mínimo, baixo com cobertura menor que{" "}
+        {C.STOCK_CENTER_RULES.lowCoverageDays} dias; sem máximo, excesso acima de{" "}
+        {C.STOCK_CENTER_RULES.excessCoverageDays} dias.
+      </p>
       <LoadState state={data} />
       <Result>{result}</Result>
       {data.data &&
@@ -569,7 +602,7 @@ function Minimums() {
           <StockForm
             key={JSON.stringify(data.data.items)}
             schema={schema}
-            defaults={{ values: data.data.items }}
+            defaults={{ minimums: data.data.items }}
             onSave={async (v) => {
               await stock.updateMinimums(v);
               setResult("Tabela de mínimos salva");
@@ -581,16 +614,24 @@ function Minimums() {
             </p>
             {data.data.items.map((m, i) => (
               <div key={m.vaccineId} id={m.vaccineId}>
-                <Field name={`values.${i}.minDoses`} label={`${m.vaccineName} — mínimo em doses`} type="number" />
+                <h3 className="mb-3 font-medium">{m.vaccineName}</h3>
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <Field name={`minimums.${i}.minDoses`} label={`${m.vaccineName} — mínimo em doses`} type="number" />
+                  <Field name={`minimums.${i}.idealDoses`} label={`${m.vaccineName} — ideal em doses`} type="number" />
+                  <Field name={`minimums.${i}.maxDoses`} label={`${m.vaccineName} — máximo em doses`} type="number" />
+                </div>
                 <RecordControls
                   label={m.vaccineName}
                   edit={{ onSelect: () => document.getElementById(m.vaccineId)?.querySelector("input")?.focus() }}
                   remove={{
                     effect: "cancel",
                     recordName: "este mínimo",
-                    description: "O mínimo desta vacina será zerado. O histórico de estoque permanece preservado.",
+                    description:
+                      "O mínimo desta vacina será zerado e seu ideal e máximo removidos. As outras vacinas e o histórico permanecem preservados.",
                     disabledReason:
-                      m.minDoses === 0 || m.minDoses === null ? "Não há mínimo positivo para zerar." : null,
+                      (m.minDoses === 0 || m.minDoses === null) && m.idealDoses === null && m.maxDoses === null
+                        ? "Não há parâmetros para zerar."
+                        : null,
                     onConfirm: async () => {
                       const current = await stock.minimums({ unitId });
                       await stock.updateMinimums({
@@ -600,6 +641,8 @@ function Minimums() {
                           .map((v) => ({
                             vaccineId: v.vaccineId,
                             minDoses: v.vaccineId === m.vaccineId ? 0 : v.minDoses!,
+                            idealDoses: v.vaccineId === m.vaccineId ? null : v.idealDoses,
+                            maxDoses: v.vaccineId === m.vaccineId ? null : v.maxDoses,
                           })),
                       });
                       setResult("Tabela de mínimos salva");
@@ -611,11 +654,13 @@ function Minimums() {
             ))}
           </StockForm>
         ) : (
-          <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo", "Ações"]}>
+          <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo", "Ideal", "Máximo", "Ações"]}>
             {data.data.items.map((m) => (
               <tr key={m.vaccineId}>
                 <td>{m.vaccineName}</td>
-                <td>{m.minDoses === null ? "Sem mínimo" : doseLabel(m.minDoses)}</td>
+                <td>{m.minDoses === null ? "—" : doseLabel(m.minDoses)}</td>
+                <td>{m.idealDoses === null ? "—" : doseLabel(m.idealDoses)}</td>
+                <td>{m.maxDoses === null ? "—" : doseLabel(m.maxDoses)}</td>
                 <td>
                   <RecordControls
                     label={m.vaccineName}

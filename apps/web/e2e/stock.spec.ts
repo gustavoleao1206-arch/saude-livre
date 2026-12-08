@@ -108,7 +108,8 @@ for (const theme of ["light", "dark"])
       });
       test("perda acima do limite e aprovação por outra pessoa", async ({ page, context }) => {
         await useProfile(context, "aplicador");
-        await page.goto("/estoque");
+        // ADR-0045 (T-0075): os cartões de lote ficam em "Lotes e vencimentos".
+        await page.goto("/estoque/lotes");
         await settled(page);
         const lot = page.locator("article").filter({ has: page.getByRole("heading", { name: /· DEMO-1$/ }) });
         await lot.getByRole("button", { name: /^Ações: Lote DEMO-1/ }).click();
@@ -127,7 +128,8 @@ for (const theme of ["light", "dark"])
       });
       test("bloqueia e libera doses manualmente", async ({ page, context }) => {
         await useProfile(context, "aplicador");
-        await page.goto("/estoque");
+        // ADR-0045 (T-0075): os cartões de lote ficam em "Lotes e vencimentos".
+        await page.goto("/estoque/lotes");
         await settled(page);
         const lot = page.locator("article").filter({ has: page.getByRole("heading", { name: /· DEMO-1$/ }) });
         await lot.getByRole("button", { name: "Bloquear", exact: true }).click();
@@ -207,7 +209,7 @@ for (const theme of ["light", "dark"])
         await expect(page.getByRole("alert").filter({ hasText: /^Falta contar \d+ lotes? do dia\.$/ })).toBeVisible();
         await axe(page);
 
-        await page.goto("/estoque#frascos-abertos");
+        await page.goto("/estoque/lotes#frascos-abertos");
         await settled(page);
         const vial = page.locator("#frascos-abertos article").filter({ hasText: "Lote DEMO-2" });
         await expect(vial.getByText("3 de 10 doses usadas", { exact: true })).toBeVisible();
@@ -274,19 +276,67 @@ for (const theme of ["light", "dark"])
         await expect(confirmed).toBeVisible();
         await expect(page.getByRole("link", { name: "Leitura corrigida — ver correção", exact: true })).toBeVisible();
       });
+      test("central do estoque: painel, estoque atual com o painel lateral e lotes (ADR-0045)", async ({
+        page,
+        context,
+      }) => {
+        await useProfile(context, "admin");
+        // O nome da vacina dos lotes DEMO, pelo título do cartão do lote ("<vacina> · DEMO-1").
+        await page.goto("/estoque/lotes");
+        await settled(page);
+        const demo = page.getByRole("heading", { name: /· DEMO-1$/ }).first();
+        await expect(demo).toBeVisible();
+        const vaccine = (await demo.innerText()).replace(/ · DEMO-1$/, "");
+        await page.screenshot({ path: test.info().outputPath("central-lotes.png"), fullPage: true });
+        await axe(page);
+
+        await page.goto("/estoque");
+        await settled(page);
+        await expect(page.getByRole("heading", { name: "Quantidades" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Valores" })).toBeVisible();
+        await expect(page.getByText(/^Atualizado às \d{2}:\d{2}$/)).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("central-painel.png"), fullPage: true });
+        await axe(page);
+        // O cartão leva à lista filtrada.
+        await page.getByRole("link", { name: /^Doses físicas/ }).click();
+        await expect(page).toHaveURL(/\/estoque\/atual\?/);
+        await settled(page);
+        await page
+          .getByRole("button", { name: new RegExp(`^${vaccine.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`) })
+          .filter({ visible: true })
+          .first()
+          .click();
+        const sheet = page.getByRole("dialog");
+        await expect(sheet.getByRole("heading", { name: vaccine, exact: true })).toBeVisible();
+        await expect(sheet.getByText(/DEMO-1/).first()).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("central-estoque-atual.png"), fullPage: true });
+        await axe(page);
+        await page.keyboard.press("Escape");
+        await expect(sheet).toHaveCount(0);
+
+        // O aplicador não vê dinheiro.
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque");
+        await settled(page);
+        await expect(page.getByRole("heading", { name: "Quantidades" })).toBeVisible();
+        await expect(page.getByRole("heading", { name: "Valores" })).toHaveCount(0);
+        await expect(page.locator("main")).not.toContainText("R$");
+      });
       test("subnavegação, estados e formulários", async ({ page, context }) => {
         await useProfile(context, "admin");
         await page.goto("/estoque");
         await settled(page);
         await axe(page);
         for (const label of [
+          "Estoque atual",
+          "Lotes e vencimentos",
           "Recebimentos",
           "Aprovações",
           "Bloqueios",
           "Recolhimentos",
           "Inventários",
           "Saldo inicial",
-          "Mínimos",
+          "Mínimo, ideal e máximo",
           "Cadeia de frio",
         ]) {
           await nav(page, label);
