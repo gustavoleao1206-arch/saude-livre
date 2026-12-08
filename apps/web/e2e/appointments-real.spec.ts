@@ -12,7 +12,8 @@
 //    espontânea entra na fila e sai sem atendimento.
 // 4. Com a unidade fechada hoje (domingo ou feriado da cidade, ADR-0044): a agenda mostra o motivo, o encaixe fica
 //    desligado e o próximo horário cai no próximo dia aberto.
-// 5. Nenhum nome nem CPF das pessoas em URL.
+// 5. (0.52.0) Uma vacina sem preço na unidade aparece na busca de "Qual vacina?" e se agenda.
+// 6. Nenhum nome nem CPF das pessoas em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import {
@@ -60,6 +61,9 @@ const CPF = fictitiousCpf();
 /** (M07c) A pessoa do encaixe por demanda espontânea. */
 const WALK_IN = `Pessoa Encaixe ${tag}`;
 const WALK_IN_CPF = fictitiousCpf();
+/** (0.52.0) A pessoa que agenda uma vacina sem preço na unidade. */
+const NO_PRICE_PERSON = `Pessoa Sem Preço ${tag}`;
+const NO_PRICE_CPF = fictitiousCpf();
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 let account: FullstackAdminState;
@@ -444,11 +448,67 @@ test("A2: no detalhe, propõe a próxima dose do esquema e agenda de uma vez", a
   }
 });
 
+// 0.52.0: o proprietário pediu a escolha da vacina ao agendar. A lista é o catálogo inteiro
+// (`GET /appointments/vaccine-options`), e uma vacina sem preço na unidade também se agenda; o preço só é preciso na
+// venda, na chegada. No fim, o horário é cancelado e a vacina, desativada, para não pesar nos testes seguintes.
+test("0.52.0: uma vacina sem preço na unidade aparece na busca e se agenda", async () => {
+  test.setTimeout(120_000);
+  skipLateNight();
+  const a = api();
+  const name = `Vacina Sem Preço ${tag}`;
+  const vaccine = await a.create<{ id: string; version: number }>("/vaccines", { name, route: "intramuscular" });
+  const born = new Date();
+  born.setFullYear(born.getFullYear() - 30);
+  await a.create("/patients", {
+    fullName: NO_PRICE_PERSON,
+    birthDate: born.toISOString().slice(0, 10),
+    sex: "female",
+    cpf: NO_PRICE_CPF,
+    phones: [{ number: "82 98877-3366", whatsapp: true }],
+  });
+  let appointment: { id: string; version: number } | null = null;
+  try {
+    await page.goto("/agendamentos");
+    await expect(page.getByText(/Carregando/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Próximo horário disponível" }).click();
+    await page
+      .getByRole("dialog", { name: "Próximo horário disponível" })
+      .getByRole("link", { name: /^Agendar neste horário/ })
+      .first()
+      .click();
+    await expect(page.getByRole("heading", { level: 1, name: "Novo agendamento" })).toBeVisible();
+    await page.getByLabel("Buscar pessoa por nome").fill(NO_PRICE_PERSON);
+    await page.getByRole("button", { name: new RegExp(`^${escape(NO_PRICE_PERSON)}`) }).click();
+    await expect(page.getByRole("heading", { name: "2. Qual vacina?" })).toBeVisible();
+    // A busca ignora maiúsculas e acentos.
+    await page.getByLabel("Buscar vacina").fill(`sem preco ${tag.toLowerCase()}`);
+    await page.getByRole("button", { name: `Adicionar ${name} · sem preço na unidade · A vender` }).click();
+    await expect(page.getByText(`${name} · A vender · sem preço na unidade`)).toBeVisible();
+    await expect(page.getByText(/^Sem preço nesta unidade: cadastre o preço antes da chegada/)).toBeVisible();
+    await page.getByRole("group", { name: "Horários disponíveis" }).locator("button:not([disabled])").first().click();
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/appointments") && r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Confirmar agendamento" }).click();
+    const response = await created;
+    expect(response.status()).toBe(201);
+    appointment = (await response.json()) as { id: string; version: number };
+    expect(JSON.parse(response.request().postData() ?? "{}").items).toEqual([{ vaccineId: vaccine.id }]);
+    await expect(page.getByRole("heading", { name: "Agendamento criado" })).toBeVisible();
+  } finally {
+    if (appointment) {
+      await a.act(`/appointments/${appointment.id}/cancel`, { version: appointment.version, reason: "other" });
+    }
+    const now = await a.get<{ version: number }>(`/vaccines/${vaccine.id}`);
+    await a.act(`/vaccines/${vaccine.id}/deactivate`, { version: now.version });
+  }
+});
+
 test("nenhum nome nem CPF das pessoas em URL", () => {
   const leaks = urls.filter(
     (u) =>
-      [PERSON, WALK_IN].some((n) => u.includes(n) || u.includes(n.replaceAll(" ", "+"))) ||
-      [CPF, WALK_IN_CPF].some((c) => u.includes(c) || u.includes(formatCpf(c))),
+      [PERSON, WALK_IN, NO_PRICE_PERSON].some((n) => u.includes(n) || u.includes(n.replaceAll(" ", "+"))) ||
+      [CPF, WALK_IN_CPF, NO_PRICE_CPF].some((c) => u.includes(c) || u.includes(formatCpf(c))),
   );
   expect(leaks).toEqual([]);
 });
