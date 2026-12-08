@@ -12,7 +12,8 @@ etapas (ADR-0045). A etapa 2 cobre:
 **Onde está:**
 - **No `develop` e na `main`**, pela `feature/claude-estoque-inteligente`, com a API, os contratos 0.51.0, a migração
   `20261208160000` e as telas da T-0076 (Codex, revisada pelo Claude).
-- **No ar?** Não. A produção espera o OK do proprietário e o backup do dono da VPS antes da migração.
+- **No ar?** Não. A produção espera o OK do proprietário e o backup do dono da VPS antes da migração. A etapa 1
+  entrou no ar em 08/12, às 16:54, junto com a agenda M07c; a etapa 2 não foi junto.
 
 ## 1. Funcionalidades que já existiam
 
@@ -280,7 +281,8 @@ serviço pago ou pacote novo.
 - **Decisões do proprietário** (ADR-0045):
   - a consulta automática na SEFAZ (certificado A1);
   - o custo do repasse entre CNPJs (decisão 7).
-- **Publicação:** as três migrações do estoque (etapas 1 e 2) e as telas, com o OK do proprietário e o backup.
+- **Publicação da etapa 2:** a migração `20261208160000` e as telas, com o OK do proprietário e um backup novo. A
+  etapa 1 e a agenda M07c estão no ar desde 08/12, 16:54 (`producao` cf39d19b).
 
 ## 17. Como usar
 

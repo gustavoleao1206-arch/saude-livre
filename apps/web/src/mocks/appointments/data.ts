@@ -25,6 +25,8 @@ export interface AppointmentsStore {
   appointments: C.AppointmentDetail[];
   patients: MockPatient[];
   vaccines: { id: string; name: string; cardGroup: C.VaccineCardGroup; active: boolean }[];
+  /** (0.52.0) O preço vigente de cada vacina na unidade ativa do mock (`"123.45"`); a vacina sem entrada não tem preço. */
+  vaccinePrices?: Record<string, string>;
   entitlements: C.DoseEntitlement[];
   lots: MockLot[];
   /** O modo do canal devolvido nas pendências: `simulated` por padrão; `disabled` como no ar até a contratação. */
@@ -93,6 +95,8 @@ export function makeAppointmentsStore(
       // (A2) Uma vacina de esquema com doses seguintes (HPV: 3 doses no adulto), para a proposta do esquema inteiro.
       { id: appointmentMockId(9), name: "Vacina de esquema de demonstração", cardGroup: "hpv", active: true },
     ],
+    // (0.52.0) A de esquema fica sem preço, para a tela mostrar o aviso de cadastrar o preço antes da chegada.
+    vaccinePrices: { [vaccineId]: "120.00", [appointmentMockId(7)]: "95.00" },
     entitlements: [
       C.DoseEntitlementSchema.parse({
         id: appointmentMockId(3),
@@ -757,6 +761,17 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
               vaccineIds: db.vaccines.filter((v) => v.active && v.cardGroup === dose.group).map((v) => v.id),
             }))
           : [],
+      });
+    },
+    async vaccineOptions(query) {
+      const q = parse(C.AppointmentVaccineOptionsQuerySchema, query);
+      can("appointments.manage", q.unitId);
+      return C.AppointmentVaccineOptionsSchema.parse({
+        unitId: q.unitId,
+        items: db.vaccines
+          .filter((v) => v.active)
+          .sort((a, b) => a.name.localeCompare(b.name, "pt-BR") || a.id.localeCompare(b.id))
+          .map((v) => ({ vaccineId: v.id, name: v.name, price: db.vaccinePrices?.[v.id] ?? null })),
       });
     },
     async schedule(unitId) {
