@@ -128,7 +128,8 @@ export function CodeReader({ onRead }: { onRead: (value: CodeRead) => void }) {
           <>
             <p>
               Última leitura: GTIN {last.reading.gtin ?? "não informado"} · Lote{" "}
-              {readLotNumber(last) || "não informado"} · Validade {dateLabel(last.reading.expiresOn)}
+              {readLotNumber(last) || "não informado"} · Validade{" "}
+              {last.reading.expiresOn ? dateLabel(last.reading.expiresOn) : "não informada"}
             </p>
             {last.reading.problems.map((p, i) => (
               <p key={i} className="text-warning">
@@ -151,7 +152,8 @@ export function CodeReader({ onRead }: { onRead: (value: CodeRead) => void }) {
                 onClick={() => read(code)}
               >
                 Código {i + 1}: GTIN {reading.gtin ?? "não informado"} · Lote{" "}
-                {readLotNumber({ raw: code, reading }) || "não informado"} · {dateLabel(reading.expiresOn)}
+                {readLotNumber({ raw: code, reading }) || "não informado"} · Validade{" "}
+                {reading.expiresOn ? dateLabel(reading.expiresOn) : "não informada"}
               </Button>
             );
           })}

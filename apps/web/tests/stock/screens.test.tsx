@@ -290,7 +290,7 @@ it("registra excursão, oferece bloqueio e mostra a leitura corrigida sem apagar
   await user.click(screen.getByRole("button", { name: "Bloquear lotes da unidade por excursão" }));
   await user.click(await screen.findByLabelText(/^DEMO-1 ·/));
   await confirm();
-  expect(await screen.findByText("1 lotes bloqueados por excursão")).toBeVisible();
+  expect(await screen.findByText("1 lote bloqueado por excursão")).toBeVisible();
   expect(
     getStockState(admin()).blocks.some((b) => b.origin === "temperature_excursion" && b.lot.lotNumber === "DEMO-1"),
   ).toBe(true);

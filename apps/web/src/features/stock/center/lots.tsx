@@ -11,7 +11,7 @@ import {
   EmptySelection,
   focusClass,
   money,
-  number,
+  count,
   useCenter,
   useAutoRefresh,
 } from "./common";
@@ -114,8 +114,8 @@ function StockLots() {
               className={`min-w-0 rounded-xl border p-4 text-left ${focusClass} ${bands.includes(b.band) ? "border-primary bg-secondary text-secondary-foreground ring-1 ring-primary" : "bg-card hover:bg-muted"}`}
             >
               <span className="block text-xs font-medium">{C.STOCK_EXPIRY_BAND_LABELS[b.band]}</span>
-              <span className="mt-2 block text-xl font-semibold tabular-nums">{number(b.doses)} doses</span>
-              <span className="block text-xs">{number(b.lots)} lotes</span>
+              <span className="mt-2 block text-xl font-semibold tabular-nums">{count(b.doses, "dose", "doses")}</span>
+              <span className="block text-xs">{count(b.lots, "lote", "lotes")}</span>
               {data.data?.scope.financial && <span className="mt-1 block text-xs">{money(b.costValue)}</span>}
             </button>
           ))}

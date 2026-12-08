@@ -33,6 +33,7 @@ import {
   Table,
   Filter,
 } from "./shared";
+import { count } from "./center/common";
 export function InventoriesPage() {
   return (
     <StockPage title="Inventários">
@@ -321,7 +322,8 @@ function Inventory({ id }: { id: string }) {
           {r.status === "open" ? (
             <>
               <Notice>
-                Contagem cega: informe apenas o que foi contado. {r.uncountedLots} lotes ainda sem contagem.
+                Contagem cega: informe apenas o que foi contado.{" "}
+                {count(r.uncountedLots, "lote ainda sem contagem", "lotes ainda sem contagem")}.
               </Notice>
               <LoadState state={lots} />
               {incomplete && (
@@ -533,7 +535,13 @@ function Inventory({ id }: { id: string }) {
                 : "Confira se deseja continuar."}
             </p>
             {action === "submit" && !daily && r.uncountedLots > 0 && (
-              <Notice>{r.uncountedLots} lotes sem contagem não serão ajustados</Notice>
+              <Notice>
+                {count(
+                  r.uncountedLots,
+                  "lote sem contagem não será ajustado",
+                  "lotes sem contagem não serão ajustados",
+                )}
+              </Notice>
             )}
             {action === "cancel" && <Field name="reason" label="Motivo do cancelamento" type="textarea" />}
           </StockForm>

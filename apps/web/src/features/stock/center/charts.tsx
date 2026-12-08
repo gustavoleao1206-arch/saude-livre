@@ -6,7 +6,7 @@ import * as C from "@sl/contracts";
 import { ChartCard } from "@/components/ds/chart-card";
 import { ChartContainer } from "@/components/ui/chart";
 import { Table } from "../shared";
-import { money, number, type CenterContext } from "./common";
+import { count, money, number, type CenterContext } from "./common";
 
 export function CenterCharts({ data, href }: { data: C.StockCenter; href: CenterContext["href"] }) {
   const router = useRouter();
@@ -29,7 +29,7 @@ export function CenterCharts({ data, href }: { data: C.StockCenter; href: Center
                 return active && band ? (
                   <div className="rounded-lg border bg-popover p-3 text-popover-foreground shadow-md">
                     <p>{band.name}</p>
-                    <p>{number(band.doses)} doses</p>
+                    <p>{count(band.doses, "dose", "doses")}</p>
                     {financial && <p>Custo: {money(band.costValue)}</p>}
                   </div>
                 ) : null;
@@ -86,7 +86,7 @@ export function CenterCharts({ data, href }: { data: C.StockCenter; href: Center
                     <CartesianGrid horizontal={false} />
                     <XAxis type="number" tickFormatter={number} />
                     <YAxis type="category" dataKey="vaccineName" width={110} />
-                    <Tooltip formatter={(v) => `${number(Number(v))} doses`} />
+                    <Tooltip formatter={(v) => count(Number(v), "dose", "doses")} />
                     <Bar
                       dataKey="doses"
                       name="Doses"
@@ -133,7 +133,7 @@ export function CenterCharts({ data, href }: { data: C.StockCenter; href: Center
                 <CartesianGrid vertical={false} />
                 <XAxis dataKey="unitName" />
                 <YAxis tickFormatter={number} />
-                <Tooltip formatter={(v) => `${number(Number(v))} doses`} />
+                <Tooltip formatter={(v) => count(Number(v), "dose", "doses")} />
                 <Legend />
                 <Bar dataKey="physical" name="Físico" fill="var(--primary)" isAnimationActive={false} />
                 <Bar dataKey="available" name="Disponível" fill="var(--success)" isAnimationActive={false} />

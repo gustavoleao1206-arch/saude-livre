@@ -65,9 +65,20 @@ export function StockPage({
   const session = useSession();
   const pathname = useStockLocation().pathname;
   const can = (code: C.PermissionCode) => session.permissions.includes(code);
+  // No celular a navegação rola para o lado: a aba da página atual fica à vista.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const box = nav.current,
+      link = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !link) return;
+    const b = box.getBoundingClientRect(),
+      l = link.getBoundingClientRect();
+    if (l.left < b.left || l.right > b.right) box.scrollLeft += l.left - b.left - (b.width - l.width) / 2;
+  }, [pathname]);
   return (
     <SupplyPage title={title} permission={permission} network={network}>
       <nav
+        ref={nav}
         aria-label="Estoque"
         className="flex max-w-full gap-4 overflow-x-auto rounded-xl border bg-card p-3 lg:flex-wrap"
       >

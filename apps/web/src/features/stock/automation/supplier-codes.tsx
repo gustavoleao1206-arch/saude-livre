@@ -74,57 +74,59 @@ function SupplierCodes() {
           {list.data.items.length >= C.STOCK_SUPPLIER_CODE_LIST_LIMIT && (
             <Notice>Mostrando até {C.STOCK_SUPPLIER_CODE_LIST_LIMIT} vínculos; filtre por fornecedor.</Notice>
           )}
-          <Table
-            caption="Códigos do fornecedor"
-            labels={[
-              "Fornecedor",
-              "Código",
-              "Apresentação",
-              "Unidade comercial",
-              "Quem vinculou e quando",
-              "Última nota",
-              "Último uso",
-              "Ações",
-            ]}
-          >
-            {list.data.items.map((r) => (
-              <tr key={r.id}>
-                <td>{r.supplier.name}</td>
-                <td className="break-all">{r.code}</td>
-                <td>
-                  {r.product.tradeName}
-                  <br />
-                  {r.product.manufacturer}
-                </td>
-                <td>{C.COMMERCIAL_UNIT_LABELS[r.commercialUnit]}</td>
-                <td>
-                  {r.confirmed.name} · {dateTime(r.confirmed.at, timezone)}
-                </td>
-                <td>
-                  {r.lastReceiptId ? (
-                    <Link className="underline" href={`/estoque/recebimentos/${r.lastReceiptId}`}>
-                      Ver última nota
-                    </Link>
-                  ) : (
-                    "—"
-                  )}
-                </td>
-                <td>{dateTime(r.lastUsedAt, timezone)}</td>
-                <td>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => {
-                      setSelected(r);
-                      setError(undefined);
-                    }}
-                  >
-                    Desfazer vínculo
-                  </Button>
-                </td>
-              </tr>
-            ))}
-          </Table>
+          {list.data.items.length > 0 && (
+            <Table
+              caption="Códigos do fornecedor"
+              labels={[
+                "Fornecedor",
+                "Código",
+                "Apresentação",
+                "Unidade comercial",
+                "Quem vinculou e quando",
+                "Última nota",
+                "Último uso",
+                "Ações",
+              ]}
+            >
+              {list.data.items.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.supplier.name}</td>
+                  <td className="break-all">{r.code}</td>
+                  <td>
+                    {r.product.tradeName}
+                    <br />
+                    {r.product.manufacturer}
+                  </td>
+                  <td>{C.COMMERCIAL_UNIT_LABELS[r.commercialUnit]}</td>
+                  <td>
+                    {r.confirmed.name} · {dateTime(r.confirmed.at, timezone)}
+                  </td>
+                  <td>
+                    {r.lastReceiptId ? (
+                      <Link className="underline" href={`/estoque/recebimentos/${r.lastReceiptId}`}>
+                        Ver última nota
+                      </Link>
+                    ) : (
+                      "—"
+                    )}
+                  </td>
+                  <td>{dateTime(r.lastUsedAt, timezone)}</td>
+                  <td>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => {
+                        setSelected(r);
+                        setError(undefined);
+                      }}
+                    >
+                      Desfazer vínculo
+                    </Button>
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          )}
         </Section>
       )}
       {selected && (

@@ -36,7 +36,7 @@ it("reservas mostra resumo, filtro de aviso, link para agenda e divergência sem
   const api = mount(<ReservationsPage />),
     read = vi.spyOn(api, "reservations");
   expect(await screen.findByRole("heading", { name: "Reservado sem dono" })).toBeVisible();
-  expect(screen.getByText(/o saldo tem 1 doses reservadas e a agenda tem 0 reservas ativas/)).toBeVisible();
+  expect(screen.getByText(/o saldo tem 1 dose reservada e a agenda tem 0 reservas ativas/)).toBeVisible();
   expect(screen.getAllByRole("link", { name: "Abrir na agenda" })).toHaveLength(3);
   expect(within(screen.getByRole("region", { name: "Resumo das reservas" })).getByText("3")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: /Horário já passou 1/ }));
@@ -105,6 +105,11 @@ it("lista códigos e desfaz somente após confirmação", async () => {
   fireEvent.click(screen.getByRole("button", { name: "Confirmar desfazer vínculo" }));
   expect(await screen.findByText("Vínculo desfeito.")).toBeVisible();
   await waitFor(() => expect(screen.queryByText("VAC-101")).not.toBeInTheDocument());
+});
+it("códigos sem vínculo mostram só o aviso, sem a tabela vazia", async () => {
+  mount(<SupplierCodesPage />);
+  expect(await screen.findByText("Nenhum código do fornecedor nesta seleção.")).toBeVisible();
+  expect(screen.queryByRole("table")).not.toBeInTheDocument();
 });
 it("nega códigos sem permissão de rede e oculta o link", async () => {
   const session = {

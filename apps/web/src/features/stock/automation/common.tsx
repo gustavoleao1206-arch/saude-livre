@@ -4,10 +4,7 @@ import { ErrorState } from "@/components/ds/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Filter, useLoad, useStock } from "../shared";
 import { useStockLocation, validId } from "../center/url";
-export { number, money, focusClass } from "../center/common";
-import { number as formatNumber } from "../center/common";
-/** "1 dose", "2 doses": a quantidade com a palavra no singular ou no plural. */
-export const count = (n: number, one: string, many: string) => `${formatNumber(n)} ${n === 1 ? one : many}`;
+export { number, money, focusClass, count } from "../center/common";
 export function AutomationState({ state }: { state: { loading: boolean; error?: unknown; reload: () => void } }) {
   if (state.error) return <ErrorState onRetry={state.reload} />;
   if (state.loading)

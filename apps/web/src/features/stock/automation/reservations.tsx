@@ -73,8 +73,9 @@ function Reservations() {
                 <p>Há uma divergência para o suporte conferir. A reserva não é uma saída física.</p>
                 {r.mismatches.map((m) => (
                   <p key={`${m.unitId}:${m.lot.id}`} className="mt-3">
-                    Lote {m.lot.lotNumber} em {m.unitName}: o saldo tem {number(m.balanceReserved)} doses reservadas e a
-                    agenda tem {number(m.activeReservations)} reservas ativas.{" "}
+                    Lote {m.lot.lotNumber} em {m.unitName}: o saldo tem{" "}
+                    {count(m.balanceReserved, "dose reservada", "doses reservadas")} e a agenda tem{" "}
+                    {count(m.activeReservations, "reserva ativa", "reservas ativas")}.{" "}
                     <Link className="underline" href={`/estoque/lotes?lote=${m.lot.id}`}>
                       Ver o lote
                     </Link>
