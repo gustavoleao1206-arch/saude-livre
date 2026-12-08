@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import * as C from "@sl/contracts";
 import { StockPage, Filter, allPages, useLoad } from "../shared";
+import { CodeLookup } from "../scan/lookup";
 import { LotActions } from "../lot-actions";
 import { OpenVials } from "../open-vials";
 import {
@@ -79,6 +80,7 @@ function StockLots() {
   }, [lots.data]);
   return (
     <>
+      <CodeLookup key={activeUnitId} />
       <CenterFilters center={center} onRefresh={refresh}>
         <div className="grid items-end gap-4 sm:grid-cols-2">
           <Filter

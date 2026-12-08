@@ -8,17 +8,24 @@ export function DailyCheck({
   lots,
   dayLots,
   openVials,
+  scannedLot,
 }: {
   lots: C.StockLotRef[];
   dayLots: string[];
   openVials: C.StockOpenVial[];
+  scannedLot?: string;
 }) {
   const [expanded, setExpanded] = useState(false);
+  const [previousScan, setPreviousScan] = useState(scannedLot);
+  if (previousScan !== scannedLot) {
+    setPreviousScan(scannedLot);
+    if (scannedLot && !dayLots.includes(scannedLot)) setExpanded(true);
+  }
   const card = (lot: C.StockLotRef, index: number, daily: boolean) => (
     <div
       key={lot.id}
       data-count-lot={lot.id}
-      className="min-w-0 space-y-3 rounded-lg border p-4 [overflow-wrap:anywhere]"
+      className={`min-w-0 space-y-3 rounded-lg border p-4 [overflow-wrap:anywhere] ${scannedLot === lot.id ? "ring-2 ring-primary bg-secondary" : ""}`}
     >
       <p>
         {lot.product.vaccineName} · {dateLabel(lot.expiresOn)}
