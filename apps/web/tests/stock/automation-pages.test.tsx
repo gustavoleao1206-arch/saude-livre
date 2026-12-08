@@ -63,6 +63,8 @@ it("saídas usa totais da API, carrega cursor, filtra tipo e valida período", a
   await waitFor(() => expect(screen.getByText(/Estornos de aplicação:/)).toBeVisible());
   await waitFor(() => expect(screen.getByLabelText("De")).toHaveValue("2026-10-14"));
   expect(screen.getByLabelText("Até")).toHaveValue("2026-11-13");
+  // Gravar o período padrão na URL repete a consulta, mas os totais não somem da tela nesse intervalo.
+  expect(screen.queryByRole("status", { name: "Carregando dados do estoque" })).not.toBeInTheDocument();
   expect(screen.getAllByText(/R\$/).length).toBeGreaterThan(0);
   fireEvent.click(await screen.findByRole("button", { name: "Carregar mais" }));
   await waitFor(() => expect(read.mock.calls.some(([q]) => !!q.cursor)).toBe(true));
@@ -81,7 +83,7 @@ it("saídas não renderiza dinheiro quando financial é falso", async () => {
   const session = { ...admin(), permissions: admin().permissions.filter((p) => p !== "stock.costs.read") };
   mount(<OutflowsPage />, session);
   await screen.findByText(/Estornos de aplicação:/);
-  expect(screen.queryByText(/R\$|Custo por dose|doses sem custo de entrada/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/R\$|Custo por dose|doses? sem custo de entrada/)).not.toBeInTheDocument();
 });
 it("lista códigos e desfaz somente após confirmação", async () => {
   const api = createStockMock(admin()),

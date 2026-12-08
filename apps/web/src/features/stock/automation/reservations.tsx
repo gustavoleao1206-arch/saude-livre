@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback } from "react";
 import * as C from "@sl/contracts";
 import { StockPage, Section, Notice, Filter, SupplyBadge, useLoad, dateTime, dateLabel } from "../shared";
-import { AutomationFilters, AutomationState, useAutomationFilters, number, focusClass } from "./common";
+import { AutomationFilters, AutomationState, useAutomationFilters, number, count, focusClass } from "./common";
 export function ReservationsPage() {
   return (
     <StockPage title="Reservas">
@@ -107,7 +107,7 @@ function Reservations() {
                     {C.APPOINTMENT_STATUS_LABELS[row.appointmentStatus as C.AppointmentStatus] ?? row.appointmentStatus}
                   </p>
                   {row.fromPackage && <SupplyBadge>Pacote</SupplyBadge>}
-                  <p>reservada há {number(row.ageDays)} dias</p>
+                  <p>{row.ageDays === 0 ? "reservada hoje" : `reservada há ${count(row.ageDays, "dia", "dias")}`}</p>
                   <div className="flex flex-wrap gap-2">
                     {row.alerts.map((a) => (
                       <SupplyBadge key={a} warning>

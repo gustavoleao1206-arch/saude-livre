@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { StockPage, Section, Filter, Notice, useLoad, dateTime } from "../shared";
-import { AutomationFilters, AutomationState, useAutomationFilters, number, money } from "./common";
+import { AutomationFilters, AutomationState, useAutomationFilters, count, money } from "./common";
 export function OutflowsPage() {
   return (
     <StockPage title="Saídas">
@@ -41,7 +41,17 @@ function Outflows() {
   useEffect(() => {
     if (state.data && (!from || !to)) url.update({ de: state.data.from, ate: state.data.to }, true);
   }, [state.data, from, to, url]);
-  const r = state.data;
+  // Ao gravar o período padrão na URL, a consulta se repete com as mesmas datas: o resultado anterior continua na
+  // tela (os mesmos filtros e o mesmo período), sem piscar os totais.
+  const filterKey = `${unitId ?? ""}|${vaccineId ?? ""}|${type ?? ""}`;
+  const [last, setLast] = useState<{ key: string; data: C.StockOutflowPage }>();
+  if (state.data && (last?.data !== state.data || last.key !== filterKey))
+    setLast({ key: filterKey, data: state.data });
+  const kept =
+    !state.data && !state.error && !invalid && last?.key === filterKey && last.data.from === from && last.data.to === to
+      ? last.data
+      : undefined;
+  const r = state.data ?? kept;
   const appended = extra?.loader === loader ? extra : undefined;
   const items = [...(r?.items ?? []), ...(appended?.items ?? [])];
   const cursor = appended ? appended.cursor : r?.nextCursor;
@@ -90,7 +100,7 @@ function Outflows() {
           />
         </div>
       </Section>
-      <AutomationState state={state} />
+      <AutomationState state={kept ? { ...state, loading: false } : state} />
       {r && !invalid && (
         <>
           <section aria-label="Totais por tipo" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -98,13 +108,18 @@ function Outflows() {
               <article key={t.class} className="surface min-w-0 space-y-2 p-4">
                 <h2 className="font-semibold">{C.STOCK_OUTFLOW_CLASS_LABELS[t.class]}</h2>
                 <p>
-                  {number(t.doses)} doses · {number(t.movements)} lançamentos
+                  {count(t.doses, "dose", "doses")} · {count(t.movements, "lançamento", "lançamentos")}
                 </p>
                 {r.financial && (
                   <>
                     <p>{money(t.cost)}</p>
                     <p className="text-sm">
-                      {number(t.dosesWithoutCost)} doses sem custo de entrada não entram no valor
+                      {count(
+                        t.dosesWithoutCost,
+                        "dose sem custo de entrada não entra",
+                        "doses sem custo de entrada não entram",
+                      )}{" "}
+                      no valor
                     </p>
                   </>
                 )}
@@ -112,7 +127,8 @@ function Outflows() {
             ))}
           </section>
           <Notice>
-            Estornos de aplicação: {number(r.applicationReversals.doses)} doses (o uso líquido é aplicações − estornos)
+            Estornos de aplicação: {count(r.applicationReversals.doses, "dose", "doses")} (o uso líquido é aplicações −
+            estornos)
           </Notice>
           <Section title="Lançamentos de saída">
             {!items.length && <p>Nenhuma saída nesta seleção.</p>}
@@ -134,7 +150,7 @@ function Outflows() {
                     {item.lot.product.vaccineName} · Lote {item.lot.lotNumber}
                   </p>
                   <p>
-                    {number(item.doses)} doses · {item.recordedBy?.name ?? "Não informado"}
+                    {count(item.doses, "dose", "doses")} · {item.recordedBy?.name ?? "Não informado"}
                   </p>
                   <Source source={item.source} />
                   {r.financial && (
