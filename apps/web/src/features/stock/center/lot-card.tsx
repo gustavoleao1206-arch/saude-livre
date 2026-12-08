@@ -123,25 +123,27 @@ export function LotCard({
         </div>
       )}
       {financial && item.money && (
-        <dl className="grid gap-3 border-t pt-3 text-sm sm:grid-cols-3">
-          {(
-            [
-              ["Custo unitário", money(item.money.unitCost, true)],
-              ["Valor em estoque", money(item.money.costValue)],
-              ["Valor de venda", money(item.money.saleValue)],
-            ] as const
-          ).map(([label, value]) => (
-            <div key={label}>
-              <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
+        <div className="border-t pt-3 text-sm">
+          <dl className="grid gap-3 sm:grid-cols-3">
+            {(
+              [
+                ["Custo unitário", money(item.money.unitCost, true)],
+                ["Valor em estoque", money(item.money.costValue)],
+                ["Valor de venda", money(item.money.saleValue)],
+              ] as const
+            ).map(([label, value]) => (
+              <div key={label}>
+                <dt className="text-xs text-muted-foreground">{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
           {item.money.unitCost === null && (
-            <p className="sm:col-span-3 text-muted-foreground">
+            <p className="mt-3 text-muted-foreground">
               Sem custo de entrada registrado; estas doses não entram no valor.
             </p>
           )}
-        </dl>
+        </div>
       )}
       {children}
     </article>

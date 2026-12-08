@@ -6,7 +6,7 @@ import { resetSuppliesStore, suppliesMockControls } from "@/mocks/supplies/store
 import { getStockState } from "@/mocks/supplies/stock-state";
 import { createStockMock } from "@/mocks/supplies/stock";
 import * as stockData from "@/features/stock/data";
-import { OverviewPage } from "@/features/stock/overview";
+import { StockLotsPage } from "@/features/stock/center/lots";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, unitId } from "./fixtures";
 
@@ -22,7 +22,7 @@ beforeEach(() => {
 function mount(session = admin()) {
   return render(
     <SessionProvider session={session}>
-      <OverviewPage />
+      <StockLotsPage />
     </SessionProvider>,
   );
 }
@@ -46,22 +46,19 @@ it("mostra apresentação, lote DEMO-2, doses, hora da unidade e quem abriu", as
     content.getByRole("heading", { name: "Frascos abertos" }),
   );
 });
-it("vencido oferece perda preenchida com openVialId e, ao registrar, recarrega frascos e avisos", async () => {
+// ADR-0045 (T-0075): os frascos abertos ficam em "Lotes e vencimentos"; os avisos, no painel (alertHref nos testes de
+// avisos). A perda recarrega os frascos, os lotes e a central.
+it("vencido oferece perda preenchida com openVialId e, ao registrar, recarrega frascos, lotes e a central", async () => {
   const vial = expireVial();
   const api = createStockMock(admin());
   const loss = vi.spyOn(api, "recordLoss");
-  const alerts = vi.spyOn(api, "alerts");
+  const lots = vi.spyOn(api, "centerLots");
   vi.spyOn(stockData, "createStockData").mockReturnValue(api);
   mount();
   const content = section();
   expect(await content.findByText("Venceu às 17:00")).toHaveClass("text-warning");
-  await waitFor(() => expect(alerts).toHaveBeenCalledTimes(1));
+  await waitFor(() => expect(lots).toHaveBeenCalledTimes(1));
   expect(loss).not.toHaveBeenCalled();
-  const alert = (await api.alerts({ unitId })).items.find((item) => item.kind === "open_vial_expired")!;
-  expect(await screen.findByRole("link", { name: (name) => name.startsWith(alert.message) })).toHaveAttribute(
-    "href",
-    "/estoque#frascos-abertos",
-  );
   await userEvent.click(content.getByRole("button", { name: "Registrar perda" }));
   const dialog = within(screen.getByRole("dialog", { name: "Registrar perda" }));
   expect(dialog.getByText(/Lote DEMO-2/)).toBeVisible();
@@ -81,10 +78,7 @@ it("vencido oferece perda preenchida com openVialId e, ao registrar, recarrega f
   expect(await content.findByText("Nenhum frasco multidose aberto")).toBeVisible();
   expect(content.getByText("Perda registrada")).toBeVisible();
   expect(content.queryByText("Restam 7 doses")).not.toBeInTheDocument();
-  await waitFor(() =>
-    expect(screen.queryByRole("link", { name: (name) => name.startsWith(alert.message) })).not.toBeInTheDocument(),
-  );
-  expect(alerts.mock.calls.length).toBeGreaterThanOrEqual(3);
+  await waitFor(() => expect(lots.mock.calls.length).toBeGreaterThanOrEqual(2));
 });
 it("sem stock.loss mostra o vencimento, sem botão de perda", async () => {
   expireVial();

@@ -350,7 +350,7 @@ test("recebimento pelo XML da NF-e: fornecedor e item do pedido pelas opções, 
 
 test("perda acima do limite do dia: as doses ficam bloqueadas até o Gerente aprovar", async () => {
   test.setTimeout(120_000);
-  await admin.goto("/estoque");
+  await admin.goto("/estoque/lotes");
   await settled(admin);
   const lot = admin
     .locator("article")
