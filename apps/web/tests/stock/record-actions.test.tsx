@@ -92,7 +92,11 @@ it("mínimo: zera só a vacina escolhida e preserva as outras", async () => {
       unitId,
       minimums: original.items
         .filter((m) => m.minDoses !== null)
-        .map((m) => ({ vaccineId: m.vaccineId, minDoses: m.vaccineId === positive.vaccineId ? 0 : m.minDoses })),
+        .map((m) =>
+          m.vaccineId === positive.vaccineId
+            ? { vaccineId: m.vaccineId, minDoses: 0, idealDoses: null, maxDoses: null }
+            : { vaccineId: m.vaccineId, minDoses: m.minDoses, idealDoses: m.idealDoses, maxDoses: m.maxDoses },
+        ),
     }),
   );
 });

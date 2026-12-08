@@ -185,12 +185,12 @@ it("troca de unidade descarta a resposta atrasada da unidade anterior", async ()
 });
 
 it.each([
-  [{}, `/estoque#${refId}`],
+  [{}, `/estoque/lotes#${refId}`],
   [{ entityType: "stock_transfer", kind: "transfer_to_receive" }, `/estoque/transferencias/${refId}`],
   [{ entityType: "stock_inventory", kind: "inventory_awaiting_approval" }, `/estoque/inventarios/${refId}`],
   [{ entityType: "unit", kind: "daily_check_pending" }, "/estoque/inventarios"],
   [{ entityType: "unit", kind: "inventory_overdue" }, "/estoque/inventarios"],
-  [{ entityType: "stock_open_vial", kind: "open_vial_expired" }, "/estoque#frascos-abertos"],
+  [{ entityType: "stock_open_vial", kind: "open_vial_expired" }, "/estoque/lotes#frascos-abertos"],
   [{ source: "finance", kind: "title_overdue", entityType: null }, "/financeiro"],
   [{ source: "sales", kind: "cash_session_day_over", entityType: null }, "/vendas/caixa"],
   [{ source: "sales", kind: "sale_request_pending", entityType: null }, "/vendas/aprovacoes"],

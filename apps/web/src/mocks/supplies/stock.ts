@@ -23,6 +23,7 @@ import {
 } from "./stock-state";
 import { mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts";
 import { createColdChainMock } from "./cold-chain";
+import { createStockCenterMock } from "./stock-center";
 
 export function createStockMock(session: C.SessionContext): StockData {
   const supplies = getSuppliesStore(session),
@@ -237,6 +238,8 @@ export function createStockMock(session: C.SessionContext): StockData {
     });
   }
   return {
+    // ADR-0045 (0.50.0): a central do estoque, calculada do mesmo estado.
+    ...createStockCenterMock(session, db, supplies),
     async summary(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
@@ -1146,6 +1149,8 @@ export function createStockMock(session: C.SessionContext): StockData {
           vaccineId: v.id,
           vaccineName: v.name,
           minDoses: db.minimums[q.unitId]?.find((m) => m.vaccineId === v.id)?.minDoses ?? null,
+          idealDoses: db.minimums[q.unitId]?.find((m) => m.vaccineId === v.id)?.idealDoses ?? null,
+          maxDoses: db.minimums[q.unitId]?.find((m) => m.vaccineId === v.id)?.maxDoses ?? null,
         })),
       });
     },

@@ -997,6 +997,9 @@ export const StockMinimumSchema = z
     vaccineId: UuidSchema,
     vaccineName: z.string(),
     minDoses: z.number().int().min(0).nullable(),
+    /** (0.50.0, ADR-0045) Estoque ideal e máximo da unidade; nulos = não definidos. */
+    idealDoses: z.number().int().min(0).nullable(),
+    maxDoses: z.number().int().min(0).nullable(),
   })
   .meta({ id: 'StockMinimum' });
 export type StockMinimum = z.infer<typeof StockMinimumSchema>;
@@ -1008,7 +1011,24 @@ export const StockMinimumsUpdateRequestSchema = z
   .object({
     unitId: z.uuid({ error: 'Selecione a unidade' }),
     minimums: z
-      .array(z.object({ vaccineId: z.uuid(), minDoses: z.number().int().min(0).max(1_000_000) }))
+      .array(
+        z
+          .object({
+            vaccineId: z.uuid(),
+            minDoses: z.number().int().min(0).max(1_000_000),
+            // (0.50.0, ADR-0045) Ideal e máximo, opcionais: mínimo <= ideal <= máximo.
+            idealDoses: z.number().int().min(0).max(1_000_000).nullable().default(null),
+            maxDoses: z.number().int().min(0).max(1_000_000).nullable().default(null),
+          })
+          .refine((i) => i.idealDoses === null || i.idealDoses >= i.minDoses, {
+            message: 'O ideal não pode ficar abaixo do mínimo',
+            path: ['idealDoses'],
+          })
+          .refine((i) => i.maxDoses === null || i.maxDoses >= Math.max(i.minDoses, i.idealDoses ?? 0), {
+            message: 'O máximo não pode ficar abaixo do mínimo nem do ideal',
+            path: ['maxDoses'],
+          }),
+      )
       .max(500)
       .refine((items) => hasNoDuplicates(items.map((i) => i.vaccineId)), 'Cada vacina aparece uma vez'),
   })

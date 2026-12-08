@@ -18,6 +18,8 @@ const READS_BY_UNIT = [
   'reports.read',
   'sales.read',
   'stock.read',
+  // ADR-0045 (0.50.0): custos, preços e margens do estoque.
+  'stock.costs.read',
   'suppliers.read',
 ];
 
@@ -98,6 +100,7 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'reports.read',
         'reports.export',
         'stock.read',
+        'stock.costs.read',
         'purchases.read',
         'purchases.approve',
         'suppliers.read',

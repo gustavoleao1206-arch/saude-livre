@@ -2371,6 +2371,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/center': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Painel do estoque: indicadores, situação por unidade × vacina, faixas de validade e comparativo */
+    get: operations['getStockCenter'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/center/lots': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lotes com dose física em ordem de validade: situação das doses, origem, razão e risco de perda */
+    get: operations['listStockCenterLots'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/accounts': {
     parameters: {
       query?: never;
@@ -6401,6 +6435,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -6465,6 +6500,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -6567,6 +6603,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7108,6 +7145,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7183,6 +7221,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7251,6 +7290,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7321,6 +7361,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -9667,6 +9708,8 @@ export interface components {
       vaccineId: string;
       vaccineName: string;
       minDoses: number | null;
+      idealDoses: number | null;
+      maxDoses: number | null;
     };
     StockMinimumsUpdateRequest: {
       /** Format: uuid */
@@ -9675,6 +9718,10 @@ export interface components {
         /** Format: uuid */
         vaccineId: string;
         minDoses: number;
+        /** @default null */
+        idealDoses: number | null;
+        /** @default null */
+        maxDoses: number | null;
       }[];
     };
     ColdEquipmentList: {
@@ -9954,6 +10001,213 @@ export interface components {
         /** @enum {string} */
         resolution: 'lost' | 'found' | 'returned';
       }[];
+    };
+    StockCenter: {
+      scope: {
+        units: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        }[];
+        consolidated: boolean;
+        periodDays: number;
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+        financial: boolean;
+        /** Format: date-time */
+        generatedAt: string;
+      };
+      kpis: {
+        quantity: {
+          vaccines: number;
+          physical: number;
+          available: number;
+          reserved: number;
+          quarantine: number;
+          inTransit: number;
+          expired: number;
+          expiringSoon: number;
+          out: number;
+          critical: number;
+          low: number;
+          excess: number;
+        };
+        money: {
+          costValue: string;
+          saleValue: string;
+          immobilizedValue: string;
+          grossProfit: string;
+          weightedMarginPct: number | null;
+          contributionMarginPct: number | null;
+          reservedValue: string;
+          expiringValue: string;
+          quarantineValue: string;
+          expiredValue: string;
+          lossValue: string;
+          unknownCostDoses: number;
+          unpricedDoses: number;
+        } | null;
+        management: {
+          turnover: number | null;
+          coverageDays: number | null;
+          ruptureSoon: number;
+          topOutflow: {
+            /** Format: uuid */
+            vaccineId: string;
+            vaccineName: string;
+            doses: number;
+          }[];
+          bottomOutflow: {
+            /** Format: uuid */
+            vaccineId: string;
+            vaccineName: string;
+            doses: number;
+          }[];
+          noMovement: number;
+          pendingPurchaseOrders: number;
+          pendingPurchaseDoses: number;
+          pendingTransfers: number;
+          lossDoses: number;
+          lossIndexPct: number | null;
+        };
+      };
+      rows: components['schemas']['StockCenterRow'][];
+      vaccines: components['schemas']['StockCenterRow'][];
+      expiryBands: {
+        /** @enum {string} */
+        band: 'expired' | 'd0_7' | 'd8_15' | 'd16_30' | 'd31_60' | 'd61_90' | 'd91_180' | 'd181_plus';
+        doses: number;
+        lots: number;
+        costValue: string | null;
+        saleValue: string | null;
+      }[];
+      units: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        physical: number;
+        available: number;
+        reserved: number;
+        quarantine: number;
+        expired: number;
+        outflowDoses: number;
+        lossDoses: number;
+        turnover: number | null;
+        needsRestock: number;
+        costValue: string | null;
+        saleValue: string | null;
+      }[];
+    };
+    StockCenterRow: {
+      /** Format: uuid */
+      unitId: string | null;
+      unitName: string;
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      manufacturers: string[];
+      suppliers: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      physical: number;
+      available: number;
+      reserved: number;
+      quarantine: number;
+      expired: number;
+      inTransit: number;
+      transferRequested: number;
+      onOrder: number;
+      minimum: number | null;
+      ideal: number | null;
+      maximum: number | null;
+      outflowDoses: number;
+      monthlyOutflow: number;
+      coverageDays: number | null;
+      /** Format: date */
+      ruptureOn: string | null;
+      nextExpiry: {
+        /** Format: uuid */
+        lotId: string;
+        lotNumber: string;
+        /** Format: date */
+        expiresOn: string;
+        daysToExpiry: number;
+        doses: number;
+      } | null;
+      /** Format: date-time */
+      lastOutflowAt: string | null;
+      /** Format: date-time */
+      lastEntryAt: string | null;
+      /** @enum {string} */
+      level: 'out' | 'critical' | 'low' | 'healthy' | 'excess';
+      flags: ('expiring' | 'expired' | 'quarantine' | 'no_movement')[];
+      money: {
+        averageCost: string | null;
+        lastCost: string | null;
+        salePrice: string | null;
+        grossMarginPct: number | null;
+        costValue: string;
+        saleValue: string | null;
+        unknownCostDoses: number;
+      } | null;
+    };
+    StockCenterLotList: {
+      items: components['schemas']['StockCenterLot'][];
+      financial: boolean;
+    };
+    StockCenterLot: {
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      lot: components['schemas']['StockLotRef'];
+      /** @enum {string} */
+      band: 'expired' | 'd0_7' | 'd8_15' | 'd16_30' | 'd31_60' | 'd61_90' | 'd91_180' | 'd181_plus';
+      daysToExpiry: number;
+      physical: number;
+      available: number;
+      reserved: number;
+      quarantine: number;
+      expired: number;
+      blockOrigins: (
+        'manual' | 'arrival_temperature' | 'quarantine' | 'temperature_excursion' | 'recall' | 'pending_loss'
+      )[];
+      origin: {
+        /** @enum {string} */
+        kind: 'receipt' | 'opening' | 'transfer' | 'unknown';
+        /** Format: uuid */
+        receiptId: string | null;
+        /** Format: uuid */
+        supplierId: string | null;
+        supplierName: string | null;
+        invoiceNumber: string | null;
+        accessKey: string | null;
+        /** Format: date */
+        issuedOn: string | null;
+        /** Format: date-time */
+        receivedAt: string | null;
+        receivedBy: string | null;
+      };
+      ledger: {
+        received: number;
+        applied: number;
+        transferredOut: number;
+        transferredIn: number;
+        lost: number;
+        adjusted: number;
+        returned: number;
+      };
+      monthlyOutflow: number;
+      riskDoses: number;
+      money: {
+        unitCost: string | null;
+        costValue: string | null;
+        saleValue: string | null;
+        riskValue: string | null;
+      } | null;
     };
     FinanceAccountList: {
       items: components['schemas']['FinanceAccount'][];
@@ -26797,6 +27051,120 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `stock.transfer_resolution_invalid` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockCenter: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        periodDays?: '30' | '90' | '180' | '365';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Central do estoque */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockCenter'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockCenterLots: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        vaccineId?: string;
+        band?: 'expired' | 'd0_7' | 'd8_15' | 'd16_30' | 'd31_60' | 'd61_90' | 'd91_180' | 'd181_plus';
+        periodDays?: '30' | '90' | '180' | '365';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lotes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockCenterLotList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

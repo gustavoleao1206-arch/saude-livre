@@ -44,7 +44,7 @@ const sessionOf = (profile: MockProfile, user: Partial<SessionContext["user"]> =
 };
 
 describe("Dashboard (sessão real, sem números inventados)", () => {
-  it("blocos dos módulos futuros com estado honesto, sem valores fictícios", () => {
+  it("blocos dos módulos futuros com estado honesto, sem valores fictícios", async () => {
     const session = sessionOf("admin");
     // Prazo da sessão noutro dia: o "06/11/2026" fixo do antigo painel não pode aparecer.
     const { container } = mount({ ...session, session: { ...session.session, expiresAt: "2026-11-12T03:00:00Z" } });
@@ -56,7 +56,7 @@ describe("Dashboard (sessão real, sem números inventados)", () => {
     expect(screen.getByText(/Vendas e caixa \(M05\)/)).toBeVisible();
     expect(screen.getByText(/Registro de aplicações \(M08\)/)).toBeVisible();
     expect(screen.getByRole("heading", { name: "Agendamentos de hoje" })).toBeVisible();
-    expect(screen.getByText(/Estoque de vacinas \(M04\)/)).toBeVisible();
+    expect(await screen.findByText(/lotes · Ver vencimentos/)).toBeVisible();
     // Nada dos antigos dados de demonstração: valores em reais, data fixa, pacientes e lotes fictícios.
     expect(container.textContent).not.toMatch(/R\$|06\/11\/2026|\(demo\)|DEMO-0|\*{3}\.\d{3}/);
     expect(screen.queryByRole("table")).not.toBeInTheDocument();
@@ -109,4 +109,10 @@ describe("Dashboard (sessão real, sem números inventados)", () => {
       "/meu-perfil",
     ]);
   });
+});
+
+it("sem stock.read oculta o cartão de vencimentos", () => {
+  const session = sessionOf("admin");
+  mount({ ...session, permissions: session.permissions.filter((p) => p !== "stock.read") });
+  expect(screen.queryByRole("heading", { name: "Lotes vencendo em 30 dias" })).not.toBeInTheDocument();
 });

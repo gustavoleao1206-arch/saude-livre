@@ -1,13 +1,19 @@
-import { DashboardBreakdownSchema, DashboardManagementSchema } from '@sl/contracts';
+import {
+  DashboardBreakdownSchema,
+  DashboardManagementSchema,
+  StockAlertListSchema,
+  StockSummaryListSchema,
+} from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
-import { semearComercial } from '../support/commerce.js';
+import { agendaDe, GRADE, naUnidade, soUnidade } from '../appointments/support.js';
+import { type Comercial, semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { type Familia, semearFamilia } from '../support/patients.js';
-import { semearSuprimentos } from '../support/supplies.js';
+import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
 
 const dia = (d: Date, delta: number) => new Date(d.getTime() + delta * 86_400_000).toISOString().slice(0, 10);
 const centavos = (v: string | null) => Math.round(Number(v ?? '0') * 100);
@@ -23,6 +29,8 @@ describe('painel gerencial (sl_test)', () => {
   let admin: TestBrowser;
   let unidade: string;
   let familia: Familia;
+  let sup: Suprimentos;
+  let com: Comercial;
 
   beforeAll(() => {
     owner = createOwnerClient();
@@ -36,8 +44,8 @@ describe('painel gerencial (sl_test)', () => {
       await inTenant(owner, net.tenantId, (tx) => tx.unit.findUniqueOrThrow({ where: { id: unidade } }))
     ).legalEntityId;
     familia = await semearFamilia(admin, 'A', t.clock.now());
-    const sup = await semearSuprimentos(admin, 'A', unidade, t.clock.now());
-    await semearComercial(admin, 'A', unidade, legalEntityId, sup.vacinaId, familia);
+    sup = await semearSuprimentos(admin, 'A', unidade, t.clock.now());
+    com = await semearComercial(admin, 'A', unidade, legalEntityId, sup.vacinaId, familia);
   });
   afterEach(async () => {
     expectNoInternalFields(admin.responses);
@@ -174,5 +182,55 @@ describe('painel gerencial (sl_test)', () => {
       await createUser(t, admin, { memberships: [{ roleId: roles.auditor, unitId: null }] }, { login: true })
     ).browser!;
     expectProblem(await auditor.get(`/dashboard/management?${periodo}`), 403, 'access.forbidden');
+  });
+
+  it('(ADR-0045, erro 5) "abaixo do mínimo" é a regra dos alertas e do resumo: a dose reservada não conta', async () => {
+    // Uma dose do lote reservada pela agenda.
+    expectStatus(await admin.put(`/appointment-schedules/${unidade}`, GRADE, soUnidade(unidade)), 200);
+    const unit = await inTenant(owner, net.tenantId, (tx) => tx.unit.findUniqueOrThrow({ where: { id: unidade } }));
+    const ag = agendaDe(t.clock, unit.timezone);
+    expectStatus(
+      await admin.post(
+        '/appointments',
+        {
+          unitId: unidade,
+          patientId: familia.filhoId,
+          startsAt: ag.horario(3, '10:00'),
+          items: [{ entitlementId: com.direitoId }],
+        },
+        naUnidade(unidade),
+      ),
+      201,
+    );
+    const resumo = async () =>
+      StockSummaryListSchema.parse(
+        (await admin.get(`/stock/summary?unitId=${unidade}`, soUnidade(unidade))).body,
+      ).items.find((i) => i.vaccineId === sup.vacinaId)!;
+    const antes = await resumo();
+    expect(antes.reserved).toBe(1);
+    const hoje = t.clock.now();
+    const periodo = `from=${dia(hoje, -30)}&to=${dia(hoje, 0)}&groupBy=month&compare=last_year`;
+    // Mínimo igual ao físico sem o bloqueado: o painel antigo contava a dose reservada e não via a falta.
+    for (const [minimo, abaixo] of [
+      [antes.available + antes.reserved, 1],
+      [antes.available, 0],
+    ] as const) {
+      expectStatus(
+        await admin.put('/stock/minimums', {
+          unitId: unidade,
+          minimums: [{ vaccineId: sup.vacinaId, minDoses: minimo }],
+        }),
+        200,
+      );
+      const painel = DashboardManagementSchema.parse(
+        (await admin.get(`/dashboard/management?unitId=${unidade}&${periodo}`)).body,
+      );
+      const alertas = StockAlertListSchema.parse(
+        (await admin.get(`/stock/alerts?unitId=${unidade}`, soUnidade(unidade))).body,
+      );
+      expect(painel.stock.belowMinimum).toBe(abaixo);
+      expect(alertas.items.filter((a) => a.kind === 'below_minimum')).toHaveLength(abaixo);
+      expect((await resumo()).belowMinimum).toBe(abaixo === 1);
+    }
   });
 });
