@@ -475,9 +475,13 @@ test("a dose vendida na MCZ é agendada na REC e o Aplicador da REC a aplica pel
   });
 
   const p = page.aplRec!;
-  await p.goto("/agendamentos");
+  // M07c (T-0074-r2): o "Aplicar" fica no painel do atendimento, aberto pela lista da agenda.
+  await p.goto(`/agendamentos?visao=lista&data=${today}`);
   await settled(p);
-  const apply = p.getByRole("link", { name: `Aplicar · ${data.vaccine}` });
+  await p.getByRole("button", { name: new RegExp(`^Abrir ações · ${data.payer} · `) }).click();
+  const panel = p.getByRole("dialog");
+  await expect(panel.getByRole("heading", { name: data.payer })).toBeVisible();
+  const apply = panel.getByRole("link", { name: `Aplicar · ${data.vaccine}` });
   await expect(apply).toBeVisible();
   await apply.click();
   await expect(p).toHaveURL(new RegExp(`/aplicacoes\\?entitlementId=${dose.id}$`));

@@ -96,7 +96,7 @@ function Series({ appointment, onCreated }: SeriesProps) {
   );
 }
 
-type SelectedDose = C.AppointmentSeriesDose & { checked: boolean; overbookReason?: C.AppointmentOverbookReason };
+type SelectedDose = C.AppointmentSeriesDose & { checked: boolean };
 const doseLabel = (dose: C.AppointmentSeriesDose) =>
   `${dose.vaccine.name} · ${dose.dose ? C.APPLICATION_DOSE_LABELS[dose.dose] : "próxima dose do pacote"}`;
 
@@ -114,7 +114,7 @@ function SeriesSelection({
   const [editing, setEditing] = useState<number>();
   const action = useMutation();
   const prefix = useId();
-  const selected = doses.filter((dose) => dose.checked && dose.startsAt);
+  const selected = doses.filter((dose) => dose.checked && dose.startsAt && dose.available !== 0);
   const entries = C.seriesEntries(selected);
   const tooMany = entries.length > C.APPOINTMENT_SERIES_MAX_APPOINTMENTS;
   // Preserve the submitted order for the API's appointments.N field paths.
@@ -151,7 +151,7 @@ function SeriesSelection({
                 const actionLabel =
                   doses.filter((item) => doseLabel(item) === label).length > 1 ? `${label} · item ${index + 1}` : label;
                 const entryIndex =
-                  dose.checked && dose.startsAt
+                  dose.checked && dose.startsAt && dose.available !== 0
                     ? submitted.findIndex((entry) => Date.parse(entry.startsAt) === Date.parse(dose.startsAt!))
                     : -1;
                 const errors = Object.entries(action.fields).filter(
@@ -180,6 +180,7 @@ function SeriesSelection({
                             type="checkbox"
                             className="size-4 shrink-0 accent-primary focus-visible:outline-2 focus-visible:outline-ring"
                             checked={dose.checked}
+                            disabled={dose.available === 0}
                             aria-describedby={errors.length ? errorId : undefined}
                             aria-invalid={errors.length ? true : undefined}
                             onChange={(event) => update(index, { checked: event.target.checked })}
@@ -190,16 +191,11 @@ function SeriesSelection({
                         </label>
                         <p className="text-sm">
                           {dose.available === 0
-                            ? "Lotado: só com encaixe"
+                            ? "Sem vaga: escolha outro dia"
                             : dose.available === 1
                               ? "1 vaga livre"
                               : `${dose.available} vagas livres`}
                         </p>
-                        {dose.overbookReason && (
-                          <p className="text-sm">
-                            Encaixe: {C.APPOINTMENT_OVERBOOK_REASON_LABELS[dose.overbookReason]}
-                          </p>
-                        )}
                         <Button
                           type="button"
                           variant="outline"
@@ -214,7 +210,8 @@ function SeriesSelection({
                       <p>Fora do prazo da agenda (até {date(plan.horizon)}). Marque mais perto da data.</p>
                     ) : (
                       <>
-                        <p>Sem vaga até {date(plan.horizon)}</p>
+                        <p>Sem vaga: escolha outro dia</p>
+                        <p className="text-sm text-muted-foreground">Busca até {date(plan.horizon)}</p>
                         <Button
                           type="button"
                           variant="outline"
@@ -292,7 +289,6 @@ function ChooseSeriesSlot({
   const schedule = useLoad(useCallback(() => api.schedule(unitId), [api, unitId]));
   const [choice, setChoice] = useState<SlotChoice>({
     startsAt: dose.startsAt ?? "",
-    overbookReason: dose.overbookReason,
   });
   return (
     <Modal
@@ -309,8 +305,7 @@ function ChooseSeriesSlot({
           value={choice}
           onChange={(choice, available) => {
             setChoice(choice);
-            if (choice.startsAt && available !== undefined)
-              onChoose({ ...choice, overbookReason: choice.overbookReason }, available, schedule.data!.timezone);
+            if (choice.startsAt && available !== undefined) onChoose(choice, available, schedule.data!.timezone);
           }}
         />
       )}

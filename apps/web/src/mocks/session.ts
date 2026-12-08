@@ -23,6 +23,8 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "finance.settings.manage",
     "dashboard.view",
     "stock.read",
+    // ADR-0045 (0.50.0): custos, preços e margens do estoque.
+    "stock.costs.read",
     "purchases.read",
     "purchases.approve",
     "suppliers.read",
@@ -33,6 +35,9 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "crm.contact",
     "appointments.manage",
     "appointments.settings",
+    // (0.49.0, ADR-0044) A fila de atendimento e o encaixe extraordinário, como o papel Gerente do sistema.
+    "appointments.attend",
+    "appointments.fit_in_extra",
     "sales.write",
     "sales.cash.operate",
     "sales.approve",
@@ -65,11 +70,13 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "patients.write",
     "patients.identifiers.reveal",
     "appointments.read",
+    "appointments.attend",
     "sales.read",
   ],
   aplicador: [
     "dashboard.view",
     "appointments.read",
+    "appointments.attend",
     "applications.read",
     "stock.read",
     "stock.receive",

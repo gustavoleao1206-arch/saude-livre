@@ -19,7 +19,7 @@ import { packageDoses } from '../sales/sale-packages.js';
 import { packageItemAmounts } from './package-amounts.js';
 
 const OPEN = ['pending', 'scheduled', 'reserved'];
-const ACTIVE_APPOINTMENT = ['scheduled', 'confirmed', 'arrived'];
+const ACTIVE_APPOINTMENT = ['scheduled', 'confirmed', 'arrived', 'in_service'];
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 const fieldError = (path: string, message: string) =>

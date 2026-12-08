@@ -1,6 +1,17 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  type Agenda,
+  AgendaQuerySchema,
+  AgendaSchema,
+  AppointmentFitInRequestSchema,
+  type AppointmentNextAvailable,
+  AppointmentNextAvailableQuerySchema,
+  AppointmentNextAvailableSchema,
+  type AppointmentQueue,
+  type AppointmentQueueQuery,
+  AppointmentQueueQuerySchema,
+  AppointmentQueueSchema,
   type AppointmentAttendanceQuery,
   AppointmentAttendanceQuerySchema,
   type AppointmentOccupancy,
@@ -52,10 +63,12 @@ import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
+import { type AgendaInput, AgendaService, type NextAvailableInput } from './agenda.service.js';
 import {
   type AppointmentCancelInput,
   type AppointmentContactInput,
   type AppointmentCreateInput,
+  type AppointmentFitInInput,
   type AppointmentRescheduleInput,
   type AppointmentSeriesCreateInput,
   AppointmentsService,
@@ -64,9 +77,16 @@ import {
 
 const ACT = { statusCode: 200, storeResponse: true, required: true } as const;
 const SLOT_PROBLEMS = [
-  'appointment.schedule_not_configured',
   'appointment.slot_unavailable',
   'appointment.slot_full',
+  'appointment.patient_conflict',
+] as const;
+const QUEUE_PROBLEMS = [
+  ...ADMIN_WRITE_PROBLEMS,
+  'conflict.idempotency',
+  'resource.not_found',
+  'resource.version_conflict',
+  'appointment.invalid_transition',
 ] as const;
 
 /** M07a — agenda na unidade (ADR-0018). Dado de saúde (as vacinas da pessoa): `appointments.read` na unidade. */
@@ -76,8 +96,96 @@ const SLOT_PROBLEMS = [
 export class AppointmentsController {
   constructor(
     private readonly appointments: AppointmentsService,
+    private readonly agendaReads: AgendaService,
     private readonly idempotency: IdempotencyService,
   ) {}
+
+  @Get('agenda')
+  @RequirePermission('appointments.read')
+  @ApiOperation({
+    operationId: 'getAgenda',
+    summary:
+      'Agenda automática do período (até 42 dias): os dias de cada unidade pela grade (própria ou o padrão da rede), com domingo e feriados fechados, as vagas e os atendimentos; sem unitId, todas as unidades da pessoa',
+  })
+  @ResponseSchema(AgendaSchema, { description: 'Dias, horários e atendimentos do período' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  agenda(@Query({ schema: AgendaQuerySchema }) query: AgendaInput, @CurrentAuth() auth: RequestAuth): Promise<Agenda> {
+    return this.agendaReads.agenda(auth, query);
+  }
+
+  @Get('queue')
+  @RequirePermission('appointments.read')
+  @ApiOperation({
+    operationId: 'getAppointmentQueue',
+    summary:
+      'Fila de atendimento de hoje da unidade: quem ainda vem, quem aguarda (na ordem), em atendimento e concluídos; espera e previsão são estimativas',
+  })
+  @ResponseSchema(AppointmentQueueSchema, { description: 'Fila de hoje' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  queue(
+    @Query({ schema: AppointmentQueueQuerySchema }) query: AppointmentQueueQuery,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<AppointmentQueue> {
+    return this.agendaReads.queue(auth, query);
+  }
+
+  @Get('next-available')
+  @RequirePermission('appointments.read')
+  @ApiOperation({
+    operationId: 'getAppointmentNextAvailable',
+    summary:
+      'Próximo horário disponível (até 60 dias): o primeiro, outros do mesmo dia, o do dia seguinte, o de cada outra unidade e se dá para encaixar agora',
+  })
+  @ResponseSchema(AppointmentNextAvailableSchema, { description: 'Sugestões de horário' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  nextAvailable(
+    @Query({ schema: AppointmentNextAvailableQuerySchema }) query: NextAvailableInput,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<AppointmentNextAvailable> {
+    return this.agendaReads.nextAvailable(auth, query);
+  }
+
+  @Post('fit-in')
+  @RequirePermission('appointments.manage')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'fitInAppointment',
+    summary:
+      'Encaixe (no horário livre mais próximo de agora ou extraordinário, fora da grade, com quem autoriza) ou demanda espontânea: a pessoa está na unidade e entra na fila',
+  })
+  @ResponseSchema(AppointmentDetailSchema, { status: HttpStatus.CREATED, description: 'Atendimento na fila' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'conflict.idempotency',
+    'resource.not_found',
+    'appointment.patient_unavailable',
+    'appointment.entitlement_unavailable',
+    'package.unit_not_allowed',
+    'dose.other_entity',
+    'package.expired',
+    'appointment.unit_closed',
+    'appointment.no_free_slot_today',
+    'appointment.patient_conflict',
+  )
+  fitIn(
+    @Body({ schema: AppointmentFitInRequestSchema }) body: AppointmentFitInInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentDetail> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body,
+        statusCode: 201,
+        storeResponse: true,
+        required: true,
+      },
+      () => this.appointments.fitIn(auth, meta.client, body),
+    );
+  }
 
   @Get()
   @RequirePermission('appointments.read')
@@ -202,12 +310,7 @@ export class AppointmentsController {
       'As doses seguintes do esquema de cada vacina do agendamento, com o dia e a hora propostos pela grade (leitura auditada)',
   })
   @ResponseSchema(AppointmentSeriesPlanSchema, { description: 'Proposta do esquema' })
-  @ApiProblems(
-    ...ADMIN_READ_PROBLEMS,
-    'resource.not_found',
-    'appointment.invalid_transition',
-    'appointment.schedule_not_configured',
-  )
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found', 'appointment.invalid_transition')
   seriesPlan(
     @Param('id', { schema: UuidSchema }) id: string,
     @CurrentAuth() auth: RequestAuth,
@@ -410,6 +513,69 @@ export class AppointmentsController {
   ): Promise<AppointmentDetail> {
     return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
       this.appointments.noShow(auth, meta.client, id, body),
+    );
+  }
+
+  @Post(':id/start')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('appointments.attend')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'startAppointmentService',
+    summary: 'Inicia o atendimento de quem aguarda na fila; quem inicia fica como o profissional',
+  })
+  @ResponseSchema(AppointmentDetailSchema, { description: 'Em atendimento' })
+  @ApiProblems(...QUEUE_PROBLEMS)
+  start(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: AppointmentVersionRequestSchema }) body: AppointmentVersionInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentDetail> {
+    return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
+      this.appointments.startService(auth, meta.client, id, body),
+    );
+  }
+
+  @Post(':id/complete')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('appointments.attend')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'completeAppointment',
+    summary: 'Conclui o atendimento; a dose ainda em aberto (não aplicada) volta a pendente',
+  })
+  @ResponseSchema(AppointmentDetailSchema, { description: 'Atendimento concluído' })
+  @ApiProblems(...QUEUE_PROBLEMS)
+  complete(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: AppointmentVersionRequestSchema }) body: AppointmentVersionInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentDetail> {
+    return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
+      this.appointments.complete(auth, meta.client, id, body),
+    );
+  }
+
+  @Post(':id/leave')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('appointments.attend')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'leaveAppointmentQueue',
+    summary: 'Registra que a pessoa foi embora antes do atendimento (desistência); a dose em aberto volta a pendente',
+  })
+  @ResponseSchema(AppointmentDetailSchema, { description: 'Saída registrada' })
+  @ApiProblems(...QUEUE_PROBLEMS)
+  leave(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: AppointmentVersionRequestSchema }) body: AppointmentVersionInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<AppointmentDetail> {
+    return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
+      this.appointments.leave(auth, meta.client, id, body),
     );
   }
 

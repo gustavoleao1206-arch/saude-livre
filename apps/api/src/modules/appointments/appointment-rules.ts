@@ -9,9 +9,11 @@ import {
   type OutboundMessageStatus,
   type Phone,
   type ScheduleExceptionKind,
+  type AgendaDayPlan,
+  type HolidayPlace,
   type UnitOpeningHours,
+  agendaDayOf,
   daysFrom,
-  slotTimesOf,
   withinReservationWindow,
 } from '@sl/contracts';
 import { isLegalEffective } from '../patients/patient-rules.js';
@@ -20,26 +22,24 @@ import { isLegalEffective } from '../patients/patient-rules.js';
  * Regras puras do M07a (ADR-0018 e ADR-0019). A API e os testes usam as mesmas.
  */
 
-/** Situações em que o horário ainda vale (ocupa a vaga e segura as doses). */
-export const ACTIVE: readonly AppointmentStatus[] = ['scheduled', 'confirmed', 'arrived'];
+/** Situações em que o horário ainda vale (ocupa a vaga e segura as doses); `in_service` desde o M07c. */
+export const ACTIVE: readonly AppointmentStatus[] = ['scheduled', 'confirmed', 'arrived', 'in_service'];
+/** Quem está na fila de hoje (M07c): chegou (aguardando) ou em atendimento. */
+export const IN_QUEUE: readonly AppointmentStatus[] = ['arrived', 'in_service'];
 /** Situações em que ainda se remarca, cancela, registra a chegada ou a falta. */
 export const OPEN_FOR_CHANGE: readonly AppointmentStatus[] = ['scheduled', 'confirmed'];
 
-/** A grade de um dia: os horários e, quando fechado, o porquê. */
-export interface DaySchedule {
-  readonly times: string[];
-  readonly closedReason: 'not_configured' | 'closed_weekday' | 'exception' | null;
-}
-
+/**
+ * O dia da unidade (ADR-0044): os horários pela grade (própria ou o padrão da rede) e pela exceção da data; domingo e
+ * feriado (pela UF e pela cidade da unidade) fecham sempre.
+ */
 export function daySchedule(
-  settings: { slotMinutes: number; hours: readonly UnitOpeningHours[] } | null,
+  settings: { slotMinutes: number; hours: readonly UnitOpeningHours[] },
   date: string,
   exception: { kind: ScheduleExceptionKind; start: string | null; end: string | null } | null,
-): DaySchedule {
-  if (!settings) return { times: [], closedReason: 'not_configured' };
-  const times = slotTimesOf(settings, date, exception);
-  if (times.length > 0) return { times, closedReason: null };
-  return { times, closedReason: exception ? 'exception' : 'closed_weekday' };
+  place: HolidayPlace,
+): AgendaDayPlan {
+  return agendaDayOf(settings, date, exception, place);
 }
 
 /**

@@ -1,6 +1,25 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 06/12/2026 pelo Claude._
+_Atualizado em 08/12/2026 pelo Claude._
+
+## Em desenvolvimento em 08/12/2026 (não publicado)
+
+- **M07c — agenda automática, encaixe e fila, fase 1** (ADR-0044, contratos 0.49.0), pronta na `develop`, **não publicada**:
+  - API, migração `20261208100000_m07c_agenda_automatica`, fachada, mocks e API fictícia dos E2E;
+  - a tela nova (T-0074, Codex, com as rodadas 2 e 3): cinco visões (dia, semana, mês, lista e fila), indicadores,
+    painel de ações, encaixe em três modos, "Próximo horário disponível", várias unidades e atualização a cada 20 s;
+  - testes, já com a etapa 1 do estoque:
+    - API 1.635 (30 pulados), contratos 392 e telas 3.242;
+    - E2E de ponta a ponta: 92, com 4 pulados (o dia fechado, porque a unidade do teste abre hoje, e a redefinição de
+      senha, que não roda com `CI=1`);
+    - E2E com mocks da agenda, do design system e do estoque: 104, com axe em 375, 768 e 1440 px, claro e escuro;
+  - desempenho: o formatador de fuso passou a ser reaproveitado (12 mil horários em 0,07 s em vez de 0,8 s). Antes, a
+    leitura da agenda levava de 1,6 a 2,8 s com a grade de 5 em 5 minutos dos E2E;
+  - a publicação espera o OK do proprietário e o backup antes da migração;
+  - fases 2 a 5 do ADR-0044 (profissional, transferência, bloqueios, lista de espera, integrações no painel, lembretes
+    pelo WhatsApp oficial e relatórios) ainda não começaram.
+- **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela: também na `develop` e fora
+  do ar, com o detalhe mais abaixo.
 
 ## Situação em 05/12/2026
 
@@ -176,6 +195,32 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **CRM:** as listas partem das pessoas ativas; as oportunidades não dependem mais do termo; o menor é contatado pela
     mãe (responsável legal com contato).
   - **Telas:** T-0073 (Codex): sai a seção de consentimentos da ficha e os termos de Configurações.
+- **Central do estoque, etapa 1 (08/12/2026, contratos 0.50.0, ADR-0045, T-0075), no `develop`, fora do ar:**
+  pedido do proprietário para o estoque de vacinas ("central inteligente de gestão de imunobiológicos"), em cinco
+  etapas.
+  - **A análise** (no ADR-0045) achou 8 erros no estoque. Os erros 1 a 5 e o 8 estão corrigidos, com testes que
+    falhavam antes. O erro 6 (recusar a perda de um lote vencido) fica para a etapa 2, e o 7 (sugestão de compra) para
+    a etapa 3.
+  - **API:** `GET /stock/center` e `GET /stock/center/lots`, que dão o físico, o reservado, o bloqueado e o
+    disponível por unidade e da rede, os valores (só com permissão financeira), o giro, a cobertura, o risco de
+    ruptura e os lotes em ordem FEFO. O mínimo ganhou o ideal e o máximo. O custo por dose do lote ficou numa regra
+    só (`stock/lot-cost.ts`) para a central, os relatórios e o painel gerencial.
+  - **Migrações:**
+    - `20261208120000_estoque_central_etapa1`: só colunas novas que aceitam vazio;
+    - `20261208130000_estoque_aplicacao_com_direito_agendado`: a guarda da aplicação aceita a dose agendada sem
+      reserva, que antes dava erro 500.
+
+    As duas precisam do backup do dono da VPS antes da produção.
+  - **Telas (T-0075, Codex, uma rodada; `.ai/reports/T-0075-review.md`):**
+    - o painel do estoque, com cada indicador levando à lista que o explica;
+    - o estoque atual (por unidade e da rede);
+    - os lotes e vencimentos;
+    - o mínimo, ideal e máximo;
+    - a navegação em grupos;
+    - o cartão "Vencem em até 30 dias" na página inicial.
+  - **Decisão pendente do proprietário:** o custo do repasse entre CNPJs (ADR-0045, decisão 7).
+  - **Relatório da etapa** (20 itens, com a conciliação dos saldos antes e depois das migrações):
+    `.ai/reports/estoque-etapa1-relatorio.md`.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;

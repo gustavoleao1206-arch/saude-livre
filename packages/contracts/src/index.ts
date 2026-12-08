@@ -23,6 +23,8 @@ export * from './suppliers.js';
 export * from './purchases.js';
 export * from './stock.js';
 export * from './stock-transfers.js';
+// (0.50.0, ADR-0045) Central do estoque: painel, situação por unidade × vacina, validade e lotes.
+export * from './stock-center.js';
 export * from './finance.js';
 export * from './sales.js';
 export * from './cash.js';
@@ -43,6 +45,7 @@ export * from './fiscal.js';
 export * from './fiscal-export.js';
 export * from './crm.js';
 export * from './appointments.js';
+export * from './holidays.js';
 export * from './packages.js';
 export * from './reports.js';
 export * from './notifications.js';

@@ -1,5 +1,75 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.50.0 — 2026-12-08 (central do estoque, etapa 1)
+
+O proprietário pediu em 08/12/2026 a central inteligente do estoque de vacinas. A decisão está no ADR-0045. A 0.49.0
+fica com a agenda (sessão paralela). Migração `20261208120000_estoque_central_etapa1`: só colunas novas que aceitam vazio.
+
+### Acrescentado (`stock-center.ts`)
+- **`GET /stock/center`** (`stock.read`) → `StockCenter`: `scope` (unidades, consolidado, período, `financial`),
+  `kpis` (`quantity`, `money` ou `null`, `management`), `rows` (unidade × vacina), `vaccines` (consolidado por vacina,
+  com mais de uma unidade), `expiryBands` e `units` (comparação). Consulta `StockCenterQuery` (`unitId` opcional;
+  `periodDays` 30, 90, 180 ou 365, padrão 90).
+- **`GET /stock/center/lots`** (`stock.read`) → `StockCenterLotList`: lote a lote, com faixa de validade, situação de cada
+  dose, origens dos bloqueios, origem (`receipt`, `opening`, `transfer`, `unknown`, com nota e fornecedor), razão do
+  lote, saída mensal, doses em risco de vencer e valores. Consulta `StockCenterLotsQuery` (`unitId`, `vaccineId`, `band`
+  e `periodDays`, todos opcionais).
+- Regras puras usadas pela API e pela tela: `coverageDaysOf`, `stockLevelOf`, `expiryBandOf`, `splitDoses`,
+  `expiryRiskOf`; constantes `STOCK_CENTER_RULES`, `STOCK_CENTER_PERIODS`, `STOCK_LEVELS`, `STOCK_FLAGS`,
+  `STOCK_EXPIRY_BANDS` e `STOCK_LOT_ORIGINS`, com os rótulos.
+- Permissão **`stock.costs.read`** ("Ver custos, preços e margens do estoque"): sem ela em todas as unidades da consulta,
+  `money` vem `null` (nas linhas, nos lotes, nas faixas e nas unidades) e as quantidades continuam.
+
+### Mudado (`stock.ts`)
+- `StockMinimum` ganha `idealDoses` e `maxDoses` (`null` = não definido).
+- `StockMinimumsUpdateRequest`: `idealDoses` e `maxDoses` opcionais (padrão `null`), com mínimo ≤ ideal ≤ máximo
+  (erros em `minimums.N.idealDoses` e `minimums.N.maxDoses`).
+
+## 0.49.0 — 2026-12-08 (M07c: agenda automática, encaixe e fila de atendimento)
+
+Pedido do proprietário de 08/12/2026: a agenda funciona desde o primeiro acesso, sem cadastro. A decisão está no
+ADR-0044. Migração `20261208100000_m07c_agenda_automatica` (colunas novas, situações novas e as guardas revistas; nada
+é apagado).
+
+### Acrescentado
+- **Feriados (`holidays.ts`, novo):** `HOLIDAY_RULES` (nacionais, de Alagoas e de Maceió, com a lei de origem),
+  `holidaysOf(ano, lugar)`, `holidayOn(data, lugar)`, `hasMunicipalHolidays`, `cityKey`, `easterOf`, `HolidaySchema` e
+  `HOLIDAYS_REVIEWED_ON`. Funciona sem rede e vale para qualquer ano.
+- **Horário padrão da rede:** `NETWORK_DEFAULT_SCHEDULE` (seg–sex 08–18, sábado 08–12, 30 min, 1 vaga), `SUNDAY`,
+  `agendaDayOf(grade, data, exceção, lugar)` → `AgendaDayPlan` (os horários, o motivo do fechamento e o feriado).
+- **Tipo de atendimento:** `APPOINTMENT_KINDS` (`scheduled`, `fit_in`, `walk_in`) e os rótulos. `Appointment` ganha
+  `kind`, `slotted`, `authorizedBy`, `serviceStarted` e `left`.
+- **Situações:** `in_service` e `left`; `APPOINTMENT_IN_QUEUE_STATUSES` e `APPOINTMENT_QUEUE_STATUS_LABELS`.
+- **Agenda:** `GET /appointments/agenda` → `Agenda` (`AgendaUnit`, `AgendaDay`, `AgendaEntry`), até 42 dias
+  (`AGENDA_MAX_DAYS`), horários só até 7 (`AGENDA_SLOT_DETAIL_MAX_DAYS`); `agendaSummaryOf` → `AgendaSummary` (os
+  indicadores do dia); `AGENDA_REFRESH_SECONDS` (20).
+- **Fila:** `GET /appointments/queue` → `AppointmentQueue` (`QueueEntry`, `QueueSummary`); `queueKeyOf` e `buildQueue`
+  (puras: a API e os mocks usam as mesmas); `QUEUE_DEFAULT_SERVICE_MINUTES` (15).
+- **Próximo horário:** `GET /appointments/next-available` → `AppointmentNextAvailable` (`SuggestedSlot`);
+  `NEXT_AVAILABLE_SEARCH_DAYS` (60) e `NEXT_AVAILABLE_SAME_DAY` (4).
+- **Encaixe:** `POST /appointments/fit-in` (`AppointmentFitInRequest`: `mode` `slot`, `extra` ou `walk_in`; o motivo no
+  extraordinário) → `AppointmentDetail` (201).
+- **Andamento da fila:** `POST /appointments/:id/start`, `/complete` e `/leave` (`AppointmentVersionRequest`).
+- **Voltar ao padrão:** `POST /appointment-schedules/:unitId/reset` (`AppointmentVersionRequest`) → `UnitSchedule`.
+- **Permissões:** `appointments.attend` (Recepção, Aplicador, Gerente) e `appointments.fit_in_extra` (Gerente).
+- **Erros:** `appointment.unit_closed` (422), `appointment.no_free_slot_today` (409), `appointment.patient_conflict`
+  (409).
+- **Auditoria:** `appointment.service_started`, `appointment.completed`, `appointment.left`,
+  `appointment.schedule_reset`.
+
+### Mudado
+- `UnitSchedule.configured: false` agora quer dizer "vale o padrão da rede" (os valores vêm preenchidos, versão 0).
+- `AppointmentAvailability.holiday` (novo) e os motivos `sunday` e `holiday`; `not_configured` não sai mais.
+- `dayCapacity` recebe o lugar da unidade (domingo e feriado não oferecem vaga).
+- **O agendamento e a remarcação não passam mais da vaga** (`appointment.slot_full`); `overbookReason` deles é
+  ignorado. O encaixe fora da grade é o extraordinário. A mesma pessoa não tem dois horários no mesmo instante.
+- `APPOINTMENT_ACTIVE_STATUSES` e `APPOINTMENT_OCCUPYING_STATUSES` incluem `in_service` (e `left` ocupa).
+- O rótulo de `outside_schedule` vira "Unidade fechada ou fora do horário: remarcar".
+- A ocupação conta só quem ocupa horário (`slotted`).
+- `instantOf` e `localDateTimeOf` reaproveitam um `Intl.DateTimeFormat` por fuso, com o mesmo resultado. A agenda
+  calcula milhares de horários por leitura, e criar o formatador a cada chamada levava cerca de 1,6 s por leitura
+  com a grade de 5 em 5 minutos.
+
 ## 0.48.0 — 2026-12-06 (o cadastro autoriza a comunicação)
 
 O proprietário decidiu em 06/12/2026 que o paciente, ao se cadastrar, já autoriza a comunicação. A decisão está no

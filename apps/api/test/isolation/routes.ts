@@ -327,6 +327,7 @@ const PACOTES_GERIR = permissao('packages.manage', 'network');
 const AG_LER = permissao('appointments.read');
 const AG_GERIR = permissao('appointments.manage');
 const AG_CONFIG = permissao('appointments.settings');
+const AG_ATENDER = permissao('appointments.attend');
 const VENDAS_APROVAR = permissao('sales.approve');
 const CAIXA_OPERAR = permissao('sales.cash.operate');
 const CAIXA_OPCOES = permissao(['sales.write', 'sales.cash.operate']);
@@ -1796,6 +1797,47 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         v,
         'GET /stock/summary com a unidade de outro tenant',
         (unitId) => atk.admin.get(`/stock/summary?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0045 (0.50.0): a central do estoque e os lotes com vencimento, risco e origem.
+  'GET /stock/center': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/center?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/center (todas as unidades)', await atk.admin.get('/stock/center'), vic);
+      semIdsDe(
+        v,
+        'GET /stock/center (própria unidade)',
+        await atk.admin.get(`/stock/center?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/center com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/center?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/center/lots': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/center/lots?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/center/lots (todas as unidades)', await atk.admin.get('/stock/center/lots'), vic);
+      await unidadeAlheia(
+        v,
+        'GET /stock/center/lots com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/center/lots?unitId=${unitId}`),
+        vic,
+      );
+      semIdsDe(
+        v,
+        'GET /stock/center/lots com a vacina de outro tenant',
+        await atk.admin.get(`/stock/center/lots?unitId=${atk.unitId}&vaccineId=${vic.suprimentos.vacinaId}`),
         vic,
       );
     },
@@ -5054,6 +5096,19 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // M07c (ADR-0044): voltar ao padrão da rede.
+  'POST /appointment-schedules/{unitId}/reset': {
+    acesso: AG_CONFIG,
+    inocua: () => ({ caminho: `/appointment-schedules/${rnd()}/reset`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'voltar ao padrão a grade da unidade de outro tenant',
+        (u) => atk.admin.post(`/appointment-schedules/${u}/reset`, { version: 1 }),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /appointment-schedules/{unitId}/exceptions': {
     acesso: AG_LER,
     inocua: () => ({
@@ -5223,6 +5278,82 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     tenant: na(
       'pública: a rede vem do hash do token (função SECURITY DEFINER), nunca da requisição; link de outra rede, revogado ou vencido responde como inexistente',
     ),
+    contencao: na(SEM_ALVO),
+  },
+  // M07c (ADR-0044): a agenda automática, a fila e o próximo horário; sem unidade, só as unidades da própria rede.
+  'GET /appointments/agenda': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointments/agenda?unitId=${rnd()}&from=2026-01-05&to=2026-01-11`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await listaDaUnidade(
+        'GET /appointments/agenda',
+        (u) => `/appointments/agenda?unitId=${u}&from=2099-01-05&to=2099-01-11`,
+      )(m, v, atk, vic);
+      semIdsDe(
+        v,
+        'GET /appointments/agenda (todas as unidades)',
+        await atk.admin.get('/appointments/agenda?from=2099-01-05&to=2099-01-11'),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointments/queue': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointments/queue?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /appointments/queue', (u) => `/appointments/queue?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /appointments/next-available': {
+    acesso: AG_LER,
+    inocua: () => ({ caminho: `/appointments/next-available?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /appointments/next-available', (u) => `/appointments/next-available?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/fit-in': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: '/appointments/fit-in', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      // A pessoa e a vacina de outro tenant valem o mesmo que um id inexistente; a unidade, recusada.
+      await comoInexistente(
+        v,
+        'encaixar a pessoa de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/appointments/fit-in',
+            { unitId: atk.unitId, patientId: id, mode: 'walk_in', items: [{ vaccineId: atk.suprimentos.vacinaId }] },
+            chave(),
+          ),
+        vic.familia.filhoId,
+      );
+      await comoInexistente(
+        v,
+        'encaixar com a vacina de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/appointments/fit-in',
+            { unitId: atk.unitId, patientId: atk.familia.filhoId, mode: 'walk_in', items: [{ vaccineId: id }] },
+            chave(),
+          ),
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'encaixar na unidade de outro tenant',
+        (unitId) =>
+          atk.admin.post(
+            '/appointments/fit-in',
+            {
+              unitId,
+              patientId: atk.familia.filhoId,
+              mode: 'walk_in',
+              items: [{ vaccineId: atk.suprimentos.vacinaId }],
+            },
+            chave(),
+          ),
+        vic,
+      );
+    },
     contencao: na(SEM_ALVO),
   },
   'GET /appointments/follow-up': {
@@ -5428,6 +5559,42 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       'POST /appointments/:id/check-in',
       'post',
       (id) => `/appointments/${id}/check-in`,
+      (vic) => vic.agenda.agendamentoId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/start': {
+    acesso: AG_ATENDER,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/start`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/start',
+      'post',
+      (id) => `/appointments/${id}/start`,
+      (vic) => vic.agenda.agendamentoId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/complete': {
+    acesso: AG_ATENDER,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/complete`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/complete',
+      'post',
+      (id) => `/appointments/${id}/complete`,
+      (vic) => vic.agenda.agendamentoId,
+      () => ({ version: 1 }),
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /appointments/{id}/leave': {
+    acesso: AG_ATENDER,
+    inocua: () => ({ caminho: `/appointments/${rnd()}/leave`, corpo: {}, status: [400], idempotente: true }),
+    tenant: porId(
+      'POST /appointments/:id/leave',
+      'post',
+      (id) => `/appointments/${id}/leave`,
       (vic) => vic.agenda.agendamentoId,
       () => ({ version: 1 }),
     ),

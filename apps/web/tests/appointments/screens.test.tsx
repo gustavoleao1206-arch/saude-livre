@@ -17,6 +17,8 @@ import {
 import { AgendaPage } from "@/features/appointments/list";
 import { NewAppointmentPage } from "@/features/appointments/new";
 import { AppointmentDetailPage } from "@/features/appointments/detail";
+import { ActionPanel } from "@/features/appointments/agenda/action-panel";
+import { ApplyLinks } from "@/features/appointments/apply-links";
 import { AppointmentSeries } from "@/features/appointments/series";
 import { AppointmentFollowUpPage } from "@/features/appointments/follow-up";
 import { AppointmentSchedulePage } from "@/features/appointments/schedule";
@@ -26,6 +28,7 @@ const state = vi.hoisted(() => ({
   query: "",
   list: vi.fn(),
   create: vi.fn(),
+  fitIn: vi.fn(),
   cancel: vi.fn(),
   record: vi.fn(),
   getVaccine: vi.fn(),
@@ -61,6 +64,11 @@ vi.mock("@/features/appointments/data", async () => {
         cancel: (id: string, v: C.AppointmentCancelRequest) => {
           state.cancel(id, v);
           return api.cancel(id, v);
+        },
+        fitIn: (v: C.AppointmentFitInRequest) => {
+          state.fitIn(v);
+          if (state.error) return Promise.reject(state.error);
+          return api.fitIn(v);
         },
         create: (v: C.AppointmentCreateRequest) => {
           state.create(v);
@@ -162,6 +170,7 @@ beforeEach(() => {
   state.db = db;
   state.error = undefined;
   state.query = "";
+  localStorage.clear();
   state.nextDoses.mockReset();
   state.attendance.mockReset();
   state.seriesPlan.mockReset();
@@ -169,6 +178,96 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
+
+describe("Aplicar doses no detalhe e no painel da agenda", () => {
+  function applicatorSession(): C.SessionContext {
+    const s = getMockSession("aplicador");
+    // O mock compartilhado ainda não inclui applications.write no Aplicador.
+    return { ...s, permissions: [...s.permissions, "applications.write"] };
+  }
+
+  it.each(["arrived", "in_service", "completed"] as const)("detalhe com situação %s", async (status) => {
+    let a = await seed();
+    a = await api().checkIn(a.id, { version: a.version });
+    if (status !== "arrived") a = await api().startService(a.id, { version: a.version });
+    if (status === "completed") a = await api().complete(a.id, { version: a.version });
+    mount(<AppointmentDetailPage id={a.id} />, applicatorSession());
+    await screen.findByRole("heading", { name: "Mensagens" });
+    const link = screen.queryByRole("link", { name: `Aplicar · ${a.items[0]!.vaccine.name}` });
+    if (status === "completed") expect(link).not.toBeInTheDocument();
+    else {
+      expect(link).toBeVisible();
+      expect(link).toHaveAttribute(
+        "href",
+        `/aplicacoes?entitlementId=${encodeURIComponent(a.items[0]!.entitlementId!)}`,
+      );
+    }
+  });
+
+  it.each([
+    { profile: "aplicador", status: "arrived", otherUnit: false, visible: true },
+    { profile: "aplicador", status: "in_service", otherUnit: false, visible: true },
+    { profile: "recepcao", status: "arrived", otherUnit: false, visible: false },
+    { profile: "recepcao", status: "in_service", otherUnit: false, visible: false },
+    { profile: "aplicador", status: "arrived", otherUnit: true, visible: false },
+    { profile: "aplicador", status: "in_service", otherUnit: true, visible: false },
+  ] as const)(
+    "painel: $profile, $status, outra unidade=$otherUnit",
+    async ({ profile, status, otherUnit, visible }) => {
+      let a = await seed();
+      const agenda = await api().agenda({ unitId: a.unitId, from: a.date, to: a.date });
+      const entry = agenda.entries.find((e) => e.id === a.id)!;
+      a = await api().checkIn(a.id, { version: a.version });
+      if (status === "in_service") a = await api().startService(a.id, { version: a.version });
+      // O cartão ainda está agendado; os links devem usar o detalhe atualizado.
+      mount(
+        <ActionPanel
+          entry={otherUnit ? { ...entry, unitId: appointmentMockId(999) } : entry}
+          timezone="America/Maceio"
+          onClose={vi.fn()}
+          reload={vi.fn()}
+        />,
+        profile === "aplicador" ? applicatorSession() : getMockSession(profile),
+      );
+      if (otherUnit) await screen.findByText("Para alterar, troque a unidade ativa.");
+      else await screen.findByText(C.APPOINTMENT_QUEUE_STATUS_LABELS[status] ?? C.APPOINTMENT_STATUS_LABELS[status]);
+      const link = screen.queryByRole("link", { name: `Aplicar · ${a.items[0]!.vaccine.name}` });
+      if (visible) {
+        expect(link).toBeVisible();
+        expect(link).toHaveAttribute(
+          "href",
+          `/aplicacoes?entitlementId=${encodeURIComponent(a.items[0]!.entitlementId!)}`,
+        );
+      } else expect(link).not.toBeInTheDocument();
+    },
+  );
+
+  it("mostra apenas doses abertas com direito e codifica o identificador", async () => {
+    const a = await seed();
+    const item = a.items[0]!;
+    mount(
+      <ApplyLinks
+        appointment={{
+          ...a,
+          status: "in_service",
+          items: [
+            { ...item, entitlementId: "dose/teste?&" },
+            { ...item, id: appointmentMockId(901), status: "applied" },
+            { ...item, id: appointmentMockId(902), status: "released" },
+            { ...item, id: appointmentMockId(903), entitlementId: null },
+            { ...item, id: appointmentMockId(904), entitlementId: appointmentMockId(905) },
+          ],
+        }}
+      />,
+      applicatorSession(),
+    );
+    const links = screen.getAllByRole("link", { name: `Aplicar · ${item.vaccine.name}` });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/aplicacoes?entitlementId=dose%2Fteste%3F%26");
+    expect(links[1]).toHaveAttribute("href", `/aplicacoes?entitlementId=${appointmentMockId(905)}`);
+  });
+});
+
 async function choosePatient(user: ReturnType<typeof userEvent.setup>) {
   await user.type(await screen.findByLabelText("Buscar pessoa por nome"), "Ana");
   await user.click(await screen.findByRole("button", { name: "Ana Exemplo · 30 anos" }));
@@ -183,32 +282,23 @@ describe("Telas da agenda", () => {
     expect(breadcrumb.getAllByText("Agenda")).toHaveLength(1);
     expect(breadcrumb.getByRole("link", { name: "Agenda" })).toHaveAttribute("aria-current", "page");
   });
-  it("dia e semana no fuso da unidade; Aplicador sem ações e chegada em destaque", async () => {
+  it("mostra chegada em texto e esconde ações sem permissão", async () => {
     const a = await seed();
     await api().checkIn(a.id, { version: 1 });
-    mount(<AgendaPage />, {
-      ...session,
-      permissions: ["appointments.read", "applications.write"],
-      networkPermissions: [],
-    });
-    expect(await screen.findByText("Chegou")).toBeVisible();
-    expect(screen.getByRole("link", { name: /Aplicar ·/ })).toHaveAttribute(
-      "href",
-      `/aplicacoes?entitlementId=${a.items[0]!.entitlementId}`,
-    );
-    await userEvent.click((await screen.findAllByRole("button", { name: /^Ações:/ }))[0]!);
-    expect(screen.getByRole("menuitem", { name: "Alterar" })).toHaveAttribute("aria-disabled", "true");
-    await userEvent.keyboard("{Escape}");
-    expect(screen.queryByRole("link", { name: "Novo agendamento" })).not.toBeInTheDocument();
-    // T-0058: a semana virou uma visão da Agenda (`?visao=semana`, de domingo a sábado), coberta em
-    // tests/appointments/calendar.
-    expect(screen.getByRole("link", { name: "Semana" })).toHaveAttribute("href", "/agendamentos?visao=semana");
+    mount(<AgendaPage />, { ...session, permissions: ["appointments.read"], networkPermissions: [] });
+    expect(await screen.findByRole("button", { name: "Ana Exemplo · 11:00 · Aguardando atendimento" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: /Novo agendamento/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Semana" })).toHaveAttribute("aria-selected", "true");
   });
-  it("sem grade tem estado vazio e acesso à configuração só para gerente", async () => {
-    db.schedules[0]!.configured = false;
+  it("sem grade própria usa o padrão da rede", async () => {
+    db.schedules = [];
     mount(<AgendaPage />);
-    expect(await screen.findByRole("heading", { name: "A unidade ainda não tem grade de agendamento" })).toBeVisible();
-    expect(screen.getAllByRole("link", { name: "Grade da unidade" })).toHaveLength(2);
+    expect(await screen.findByText(/Horário padrão da rede/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Configurações da agenda" })).toHaveAttribute(
+      "href",
+      "/agendamentos/grade",
+    );
+    expect(screen.queryByText(/ainda não tem grade/)).not.toBeInTheDocument();
   });
   it("agenda dose comprada, usa startsAt da disponibilidade, mostra sugestão e reserva", async () => {
     const user = userEvent.setup();
@@ -229,7 +319,7 @@ describe("Telas da agenda", () => {
     expect(state.record).not.toHaveBeenCalled();
     expect(state.getVaccine).not.toHaveBeenCalled();
   });
-  it("Recepção agenda vacina a vender com sugestão, encaixe, dia fechado e avisos", async () => {
+  it("Recepção vê sugestão e fechamento, não escolhe lotado e recebe próximo horário no slot_full", async () => {
     db.schedules[0]!.capacityPerSlot = 1;
     await seed();
     db.patients[0]!.due[db.vaccines[0]!.id] = "2026-11-26";
@@ -248,19 +338,16 @@ describe("Telas da agenda", () => {
     fireEvent.change(screen.getByLabelText("Dia"), { target: { value: "2026-11-25" } });
     expect(await screen.findByText(/A unidade está fechada nesta data: Feriado exemplo/)).toBeVisible();
     fireEvent.change(screen.getByLabelText("Dia"), { target: { value: "2026-11-24" } });
-    const slot = await screen.findByRole("button", { name: "11:00 · 0 de 1 livres · sem vaga" });
+    const slot = await screen.findByRole("button", { name: "11:00 · 0 de 1 livres · Lotado" });
     expect(slot).toBeDisabled();
-    await user.click(screen.getByLabelText("Encaixe"));
-    await user.selectOptions(screen.getByLabelText("Motivo do encaixe"), "travel");
-    await user.click(slot);
+    expect(screen.queryByRole("checkbox", { name: "Encaixe" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "11:30 · 1 de 1 livres" }));
+    state.error = new ProblemError(problemFromCode("appointment.slot_full"));
     await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
-    expect(await screen.findByText("Encaixe acima das vagas")).toBeVisible();
-    expect(screen.getByText(/Quem decide é o profissional na triagem/)).toBeVisible();
-    expect(state.record).not.toHaveBeenCalled();
-    expect(state.getVaccine).not.toHaveBeenCalled();
-    expect(state.create).toHaveBeenCalledWith(
-      expect.objectContaining({ overbookReason: "travel", items: [{ vaccineId: db.vaccines[0]!.id }] }),
-    );
+    expect(await screen.findByText("Este horário acabou de ser ocupado")).toBeVisible();
+    expect((await screen.findAllByRole("link", { name: /Agendar neste horário/ })).length).toBeGreaterThan(0);
+    expect(state.create).toHaveBeenCalledWith(expect.objectContaining({ items: [{ vaccineId: db.vaccines[0]!.id }] }));
+    expect(state.create.mock.calls[0]![0]).not.toHaveProperty("overbookReason");
   });
   it("Recepção vê sugestões due/upcoming nas doses e todas as linhas sem permissões clínicas ou de estoque", async () => {
     const reception = getMockSession("recepcao");
@@ -462,6 +549,7 @@ describe("Telas da agenda", () => {
     await seed();
     const user = userEvent.setup();
     mount(<AppointmentSchedulePage />);
+    await user.click(await screen.findByRole("button", { name: "Editar horário próprio" }));
     const end = await screen.findByLabelText("Fim · Segunda-feira · Período 1");
     fireEvent.change(end, { target: { value: "07:00" } });
     await user.click(screen.getByRole("button", { name: "Salvar grade" }));
@@ -469,6 +557,7 @@ describe("Telas da agenda", () => {
     fireEvent.change(end, { target: { value: "09:00" } });
     await user.click(screen.getByRole("button", { name: "Salvar grade" }));
     expect(await screen.findByText("Grade salva.")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Editar horário próprio" }));
     expect(screen.getByText("08:00 · 08:30")).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Nova exceção" }));
     await user.type(screen.getByLabelText("Motivo"), "Feriado exemplo");
@@ -488,9 +577,10 @@ describe("Telas da agenda", () => {
     const view = mount(<AppointmentDetailPage id={a.id} />, reception);
     await user.click(await screen.findByRole("button", { name: "Registrar chegada" }));
     expect(await screen.findByText("Chegou")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Alterar" })).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Alterar" })).not.toBeInTheDocument();
     view.unmount();
     mount(<AppointmentSchedulePage />);
+    await user.click(await screen.findByRole("button", { name: "Editar horário próprio" }));
     await screen.findByRole("button", { name: "Salvar grade" });
     db.schedules[0]!.version++;
     db.schedules[0]!.capacityPerSlot = 7;
@@ -587,8 +677,7 @@ it.each([
   const reader =
     profile === "admin" ? session : { ...session, permissions: ["appointments.read" as const], networkPermissions: [] };
   const view = mount(<AgendaPage />, reader);
-  await screen.findByRole("link", { name: "11:00 · Ana Exemplo" });
-  expect(screen.queryByText(`Coberto pelo pacote · ${coverage.packageName}`) !== null).toBe(covered);
+  await screen.findByRole("button", { name: "Ana Exemplo · 11:00 · Agendado" });
   expect(state.entitlements).not.toHaveBeenCalled();
   view.unmount();
   mount(<AppointmentDetailPage id={appointment.id} />, reader);
@@ -662,7 +751,7 @@ describe("A5 · faltas à vista", () => {
     expect(row.getByRole("note")).toHaveTextContent("Faltou 1 vez nos últimos 12 meses");
     expect(row.getByRole("link", { name: /^Agendar de novo ·.*Ana Exemplo/ })).toHaveAttribute(
       "href",
-      `/agendamentos/novo?patientId=${appointment.patient.id}`,
+      `/agendamentos/novo?fromAppointmentId=${appointment.id}`,
     );
     expect(row.getAllByRole("button")).toHaveLength(1);
     expect(row.getByRole("button", { name: /^Registrar contato ·.*Ana Exemplo/ })).toBeEnabled();
@@ -683,7 +772,7 @@ describe("A5 · faltas à vista", () => {
   it("filtra só as faltas, mantém as contagens e mostra a nota também no horário futuro", async () => {
     await missedAppointment("2026-11-23");
     const other = otherPatient();
-    await missedAppointment("2026-11-20", other.id);
+    await missedAppointment("2026-11-19", other.id);
     db.messaging = "disabled";
     await api().create({
       unitId: session.activeUnitId!,
@@ -758,7 +847,7 @@ describe("A5 · faltas à vista", () => {
     expect(screen.queryByText(/Somente agendamentos marcados/)).not.toBeInTheDocument();
   });
   it("mostra a contagem no novo agendamento, permite agendar e a remove ao trocar a pessoa", async () => {
-    await missedAppointment("2026-11-20");
+    await missedAppointment("2026-11-19");
     await missedAppointment("2026-11-23");
     const other = otherPatient();
     const user = userEvent.setup();
@@ -975,7 +1064,7 @@ describe("Próximas doses do esquema (A2)", () => {
     finish(await api().createSeries(source.id, state.createSeries.mock.calls[0]![1]));
     await section().findByRole("heading", { name: "1 agendamento criado" });
   });
-  it("sem vaga, permite escolher encaixe com motivo e mostra o aviso do resultado", async () => {
+  it("sem vaga no esquema, o horário lotado não pode ser escolhido", async () => {
     const source = await createSource();
     db.schedules[0]!.maxAdvanceDays = 30;
     db.schedules[0]!.capacityPerSlot = 1;
@@ -990,30 +1079,15 @@ describe("Próximas doses do esquema (A2)", () => {
     });
     const user = userEvent.setup();
     mount(<AppointmentSeries appointment={source} />);
-    expect(await section().findByText("Sem vaga até 24/12/2026")).toBeVisible();
+    expect(await section().findByText("Sem vaga: escolha outro dia")).toBeVisible();
     expect(section().queryByRole("checkbox")).not.toBeInTheDocument();
     await user.click(section().getByRole("button", { name: `Escolher dia e hora de ${secondDose}` }));
     const dialog = within(screen.getByRole("dialog"));
     fireEvent.change(await dialog.findByLabelText("Dia"), { target: { value: "2026-12-24" } });
-    const slot = await dialog.findByRole("button", { name: "11:00 · 0 de 1 livres · sem vaga" });
+    const slot = await dialog.findByRole("button", { name: "11:00 · 0 de 1 livres · Lotado" });
     expect(slot).toBeDisabled();
-    await user.click(dialog.getByRole("checkbox", { name: "Encaixe" }));
-    expect(slot).toBeDisabled();
-    await user.selectOptions(dialog.getByLabelText("Motivo do encaixe"), "travel");
-    await user.click(slot);
-    expect(section().getByRole("checkbox", { name: `${secondDose} · 24/12/2026 às 11:00` })).toBeChecked();
-    expect(section().getByText("Lotado: só com encaixe")).toBeVisible();
-    await user.click(section().getByRole("button", { name: "Agendar 1 dose" }));
-    expect(await section().findByText("Encaixe acima das vagas")).toBeVisible();
-    expect(state.createSeries).toHaveBeenCalledWith(source.id, {
-      appointments: [
-        {
-          startsAt: "2026-12-24T14:00:00.000Z",
-          items: [{ vaccineId: source.items[0]!.vaccine.id }],
-          overbookReason: "travel",
-        },
-      ],
-    });
+    expect(dialog.queryByRole("checkbox", { name: "Encaixe" })).not.toBeInTheDocument();
+    expect(state.createSeries).not.toHaveBeenCalled();
   });
   it("agrupa vacinas no mesmo horário e associa o erro a todas as doses daquele horário", async () => {
     db.vaccines[0]!.cardGroup = "mmr";
@@ -1140,5 +1214,103 @@ describe("Próximas doses do esquema (A2)", () => {
     expect(section().getByText(/Pelo intervalo do pacote/)).toBeVisible();
     expect(section().getByRole("note")).toBeVisible();
     expect(state.sale).not.toHaveBeenCalled();
+  });
+});
+
+describe("M07c · encaixe e horário padrão", () => {
+  async function openFitIn(user: ReturnType<typeof userEvent.setup>, profile = "gerente" as "gerente" | "recepcao") {
+    mount(<AgendaPage />, getMockSession(profile));
+    const button = await screen.findByRole("button", { name: "+ Encaixe" });
+    await waitFor(() => expect(button).toBeEnabled());
+    await user.click(button);
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina de demonstração.*A vender/ }));
+  }
+  it.each(["slot", "extra", "walk_in"] as const)("registra %s com pessoa e doses compartilhadas", async (mode) => {
+    const user = userEvent.setup();
+    await openFitIn(user);
+    await user.click(screen.getByRole("radio", { name: C.APPOINTMENT_FIT_IN_MODE_LABELS[mode] }));
+    if (mode === "extra") await user.selectOptions(screen.getByLabelText("Motivo do encaixe extraordinário"), "travel");
+    await user.click(screen.getByRole("button", { name: "Entrar na fila" }));
+    expect(await screen.findByText("Ana Exemplo entrou na fila")).toBeVisible();
+    expect(state.fitIn).toHaveBeenCalledWith(
+      expect.objectContaining({ mode, patientId: db.patients[0]!.id, items: [{ vaccineId: db.vaccines[0]!.id }] }),
+    );
+    const queue = await api().queue({ unitId: session.activeUnitId! });
+    expect(queue.waiting).toHaveLength(1);
+    expect(queue.waiting[0]!.slotted).toBe(mode === "slot");
+    expect(queue.waiting[0]!.kind).toBe(mode === "walk_in" ? "walk_in" : "fit_in");
+  });
+  it("recepção não pode selecionar extraordinário", async () => {
+    const user = userEvent.setup();
+    await openFitIn(user, "recepcao");
+    expect(screen.getByRole("radio", { name: "Encaixe extraordinário" })).toBeDisabled();
+    expect(screen.getByText(/Precisa do Gerente/)).toBeVisible();
+  });
+  it.each(["appointment.unit_closed", "appointment.no_free_slot_today", "appointment.patient_conflict"] as const)(
+    "mostra detail de %s e alternativas quando faltam horários",
+    async (code) => {
+      const user = userEvent.setup();
+      await openFitIn(user);
+      state.error = new ProblemError(problemFromCode(code, { detail: "Explicação específica da unidade" }));
+      await user.click(screen.getByRole("button", { name: "Entrar na fila" }));
+      expect((await screen.findAllByText("Explicação específica da unidade"))[0]).toBeVisible();
+      if (code === "appointment.no_free_slot_today") {
+        await user.click(screen.getByRole("button", { name: "Trocar para extraordinário" }));
+        expect(screen.getByRole("radio", { name: "Encaixe extraordinário" })).toBeChecked();
+        await user.click(screen.getByRole("button", { name: "Trocar para demanda espontânea" }));
+        expect(screen.getByRole("radio", { name: C.APPOINTMENT_FIT_IN_MODE_LABELS.walk_in })).toBeChecked();
+      }
+      expect(db.appointments).toHaveLength(0);
+    },
+  );
+  it("desabilita encaixe no feriado e explica o fechamento", async () => {
+    vi.setSystemTime(new Date("2026-12-08T13:00:00Z"));
+    mount(<AgendaPage />);
+    await screen.findByText(/Encaixe: Feriado: Nossa Senhora da Conceição/);
+    expect(screen.getByRole("button", { name: "+ Encaixe" })).toBeDisabled();
+  });
+  it("novo agendamento usa o startsAt válido mesmo sem grade própria", async () => {
+    db.schedules = [];
+    state.query = "startsAt=2026-11-25T14%3A30%3A00.000Z";
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina de demonstração.*A vender/ }));
+    expect(screen.getByLabelText("Dia")).toHaveValue("2026-11-25");
+    expect(await screen.findByRole("button", { name: "11:30 · 1 de 1 livres" })).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+    await screen.findByRole("heading", { name: "Agendamento criado" });
+    expect(state.create).toHaveBeenCalledWith(expect.objectContaining({ startsAt: "2026-11-25T14:30:00.000Z" }));
+  });
+  it("startsAt inválido não seleciona horário", async () => {
+    state.query = "startsAt=nao-e-uma-data";
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    await choosePatient(user);
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina de demonstração.*A vender/ }));
+    expect(screen.getByRole("button", { name: "Confirmar agendamento" })).toBeDisabled();
+    expect(screen.getByLabelText("Dia")).toHaveValue("2026-11-24");
+  });
+  it("configurações mostram feriados e lei, confirmam reset e abrem editor do padrão", async () => {
+    const user = userEvent.setup();
+    mount(<AppointmentSchedulePage />);
+    expect(await screen.findByRole("heading", { name: "Horário próprio da unidade" })).toBeVisible();
+    const holidays = within(screen.getByRole("region", { name: "Feriados do ano" }));
+    expect(holidays.getByText(/08\/12\/2026 · Nossa Senhora da Conceição/)).toBeVisible();
+    expect(holidays.getAllByText(/1.391\/1967/).length).toBeGreaterThan(0);
+    expect(holidays.getByText(/Ponto facultativo não fecha/)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Voltar ao padrão da rede" }));
+    expect(db.schedules).toHaveLength(1);
+    await user.click(screen.getByRole("button", { name: "Confirmar padrão da rede" }));
+    expect(await screen.findByRole("heading", { name: "Horário padrão da rede" })).toBeVisible();
+    expect(db.schedules).toHaveLength(0);
+    await user.click(screen.getByRole("button", { name: "Usar horário próprio" }));
+    expect(await screen.findByLabelText("Vagas por horário")).toHaveValue(1);
+    fireEvent.change(holidays.getByLabelText("Ano"), { target: { value: "2027" } });
+    expect(holidays.getByText(/08\/12\/2027 · Nossa Senhora da Conceição/)).toBeVisible();
   });
 });

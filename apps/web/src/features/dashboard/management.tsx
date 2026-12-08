@@ -12,6 +12,12 @@ import { ManagementFilters } from "./management-filters";
 import { ManagementDetail, type DetailSelection } from "./management-detail";
 import { canReadManagement, dateLabel, filterSearch, formatValue, readFilters, type Preset } from "./management-shared";
 import { ResourceStatus, useManagementResource } from "./management-resource";
+const AREAS = [
+  ["overview", "Visão geral"],
+  ["sales", "Vendas"],
+  ["finance", "Financeiro"],
+  ["stock", "Vacinas e estoque"],
+] as const;
 
 export function ManagementPanel() {
   const session = useSession();
@@ -95,15 +101,10 @@ function ManagementContent({ session }: { session: C.SessionContext }) {
           aria-label="Áreas do painel gerencial"
           className="grid w-full grid-cols-2 gap-1 group-data-horizontal/tabs:h-auto md:grid-cols-4"
         >
-          {[
-            ["overview", "Visão geral"],
-            ["sales", "Vendas"],
-            ["finance", "Financeiro"],
-            ["stock", "Vacinas e estoque"],
-          ].map(([value, label]) => (
+          {AREAS.map(([value, label]) => (
             <TabsTrigger
               key={value}
-              value={value!}
+              value={value}
               className="min-h-11 whitespace-normal px-3 py-2 motion-reduce:transition-none"
             >
               {label}
@@ -116,16 +117,20 @@ function ManagementContent({ session }: { session: C.SessionContext }) {
               <ResourceStatus {...state} />
             </div>
           )}
-          {!data && (
-            <div aria-hidden="true" className="space-y-5">
-              <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
-                {Array.from({ length: 5 }, (_, index) => (
-                  <div key={index} className="min-h-60 rounded-xl border bg-muted/20" />
-                ))}
-              </div>
-              <div className="h-[28rem] rounded-xl border bg-muted/20" />
-            </div>
-          )}
+          {/* Enquanto carrega, a aba ativa já tem o seu painel: o aria-controls dela aponta para um elemento que existe. */}
+          {!data &&
+            AREAS.map(([value]) => (
+              <TabsContent key={value} value={value} className="min-w-0">
+                <div aria-hidden="true" className="space-y-5">
+                  <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-5">
+                    {Array.from({ length: 5 }, (_, index) => (
+                      <div key={index} className="min-h-60 rounded-xl border bg-muted/20" />
+                    ))}
+                  </div>
+                  <div className="h-[28rem] rounded-xl border bg-muted/20" />
+                </div>
+              </TabsContent>
+            ))}
           {data && (
             <div aria-hidden={updating || undefined} inert={updating} className={updating ? "invisible" : undefined}>
               <p className="mb-4 text-xs text-muted-foreground">

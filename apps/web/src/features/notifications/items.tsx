@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import * as C from "@sl/contracts";
-import { alertHref } from "@/features/stock/overview";
+import { alertHref } from "@/features/stock/center/alert-href";
 import { Button } from "@/components/ui/button";
 
 export function notificationHref(item: C.Notification): string {

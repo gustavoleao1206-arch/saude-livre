@@ -1,10 +1,11 @@
 "use client";
 // O resumo da agenda vem da API da unidade ativa.
 import Link from "next/link";
+import { StockExpiring } from "./stock-expiring";
 import { ManagementPanel } from "./management";
 import { DashboardMonthCalendar } from "./month-calendar";
 import { DashboardAppointments } from "./appointments";
-import { ArrowRight, Boxes, ShoppingBag, Syringe, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowRight, ShoppingBag, Syringe, UserRound, type LucideIcon } from "lucide-react";
 import { ADMIN_GROUP_LABEL, visibleNavigation } from "@/config/navigation";
 import { formatDateTimeIn } from "@/lib/format";
 import { useActiveUnit, useSession } from "@/lib/session/session-provider";
@@ -15,7 +16,6 @@ import { PageHeader } from "@/components/ds/page-header";
 export const UPCOMING_BLOCKS: readonly { id: string; label: string; module: string; icon: LucideIcon }[] = [
   { id: "sales", label: "Vendas do dia", module: "Vendas e caixa (M05)", icon: ShoppingBag },
   { id: "applications", label: "Aplicações do dia", module: "Registro de aplicações (M08)", icon: Syringe },
-  { id: "stock", label: "Lotes vencendo em 30 dias", module: "Estoque de vacinas (M04)", icon: Boxes },
 ];
 
 function UpcomingBlock({ label, module, icon: Icon }: (typeof UPCOMING_BLOCKS)[number]) {
@@ -70,6 +70,7 @@ export function Dashboard() {
 
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <DashboardAppointments />
+        {permissions.includes("stock.read") && <StockExpiring />}
         {UPCOMING_BLOCKS.map((block) => (
           <UpcomingBlock key={block.id} {...block} />
         ))}

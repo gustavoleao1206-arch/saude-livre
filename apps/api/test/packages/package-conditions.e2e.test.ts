@@ -20,6 +20,7 @@ import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestB
 import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInWith } from '../support/admin.js';
 import { semearComercial } from '../support/commerce.js';
+import { diaAberto } from '../support/appointments.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
@@ -62,7 +63,11 @@ describe('Pacotes: condições, prazo de uso e uso entre unidades (sl_test)', ()
 
   const na = (unidade = mcz) => ({ headers: { ...chave().headers, 'X-Unit-Id': unidade } });
   const unidadesDoAdmin = async () =>
-    ((await admin.get('/me')).body as { units: { id: string; timezone: string; legalEntityCnpj: string }[] }).units;
+    (
+      (await admin.get('/me')).body as {
+        units: { id: string; timezone: string; legalEntityCnpj: string; uf: string; city: string }[];
+      }
+    ).units;
   const hojeEm = async (unidade: string) =>
     localDateTimeOf(t.clock.now(), (await unidadesDoAdmin()).find((u) => u.id === unidade)!.timezone).date;
   const ITENS = () => [
@@ -150,8 +155,10 @@ describe('Pacotes: condições, prazo de uso e uso entre unidades (sl_test)', ()
       200,
     );
   const horario = async (unidade: string, dias: number) => {
-    const tz = (await unidadesDoAdmin()).find((u) => u.id === unidade)!.timezone;
-    return instantOf(addDays(localDateTimeOf(t.clock.now(), tz).date, dias), '09:00', tz).toISOString();
+    const unit = (await unidadesDoAdmin()).find((u) => u.id === unidade)!;
+    // (M07c) Domingo e feriado fecham a agenda: o dia aberto a partir de `dias` dias (o relógio é o real).
+    const dia = diaAberto(addDays(localDateTimeOf(t.clock.now(), unit.timezone).date, dias), unit);
+    return instantOf(dia, '09:00', unit.timezone).toISOString();
   };
   const agendar = async (unidade: string, entitlementId: string, dias: number) =>
     admin.post(

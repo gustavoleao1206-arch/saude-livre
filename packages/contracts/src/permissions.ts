@@ -71,7 +71,22 @@ export const PERMISSION_CATALOG = [
     module: 'appointments',
     sensitive: false,
     networkOnly: false,
-    description: 'Configurar a grade de agendamento da unidade (horários, vagas e exceções)',
+    description: 'Configurar as exceções da agenda da unidade (horário próprio, vagas e fechamentos)',
+  },
+  // M07c (0.49.0, ADR-0044): a fila de atendimento e o encaixe extraordinário.
+  {
+    code: 'appointments.attend',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Iniciar e concluir o atendimento na fila e registrar a saída antes do atendimento',
+  },
+  {
+    code: 'appointments.fit_in_extra',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Autorizar encaixe extraordinário (fora dos horários livres)',
   },
   {
     code: 'applications.read',
@@ -208,6 +223,15 @@ export const PERMISSION_CATALOG = [
     sensitive: false,
     networkOnly: false,
     description: 'Consultar estoque de vacinas',
+  },
+  // 0.50.0 (ADR-0045): custos, preços e margens do estoque ficam fora da leitura comum (seção 46 do pedido de 08/12/2026:
+  // o funcionário operacional não precisa vê-los). Sem ela, a central do estoque mostra só as quantidades.
+  {
+    code: 'stock.costs.read',
+    module: 'stock',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Ver custos, preços e margens do estoque',
   },
   // M03/M04 (0.4.0). Escrever ou aprovar num módulo exige a leitura dele (regra 0.3.3).
   {

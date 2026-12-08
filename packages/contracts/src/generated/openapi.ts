@@ -2371,6 +2371,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/center': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Painel do estoque: indicadores, situação por unidade × vacina, faixas de validade e comparativo */
+    get: operations['getStockCenter'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/center/lots': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lotes com dose física em ordem de validade: situação das doses, origem, razão e risco de perda */
+    get: operations['listStockCenterLots'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/accounts': {
     parameters: {
       query?: never;
@@ -5014,6 +5048,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/appointment-schedules/{unitId}/reset': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Volta a unidade ao horário padrão da rede (ADR-0044): apaga a grade própria; os agendamentos ficam */
+    post: operations['resetUnitSchedule'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/appointment-schedules/{unitId}/exceptions': {
     parameters: {
       query?: never;
@@ -5044,6 +5095,74 @@ export interface paths {
     post?: never;
     /** Remove a exceção da data (a grade normal volta) */
     delete: operations['deleteScheduleException'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/agenda': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Agenda automática do período (até 42 dias): os dias de cada unidade pela grade (própria ou o padrão da rede), com domingo e feriados fechados, as vagas e os atendimentos; sem unitId, todas as unidades da pessoa */
+    get: operations['getAgenda'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/queue': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Fila de atendimento de hoje da unidade: quem ainda vem, quem aguarda (na ordem), em atendimento e concluídos; espera e previsão são estimativas */
+    get: operations['getAppointmentQueue'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/next-available': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Próximo horário disponível (até 60 dias): o primeiro, outros do mesmo dia, o do dia seguinte, o de cada outra unidade e se dá para encaixar agora */
+    get: operations['getAppointmentNextAvailable'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/fit-in': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Encaixe (no horário livre mais próximo de agora ou extraordinário, fora da grade, com quem autoriza) ou demanda espontânea: a pessoa está na unidade e entra na fila */
+    post: operations['fitInAppointment'];
+    delete?: never;
     options?: never;
     head?: never;
     patch?: never;
@@ -5266,6 +5385,57 @@ export interface paths {
     put?: never;
     /** Registra a falta (depois do horário): a reserva é liberada e as doses voltam a pendentes */
     post: operations['markAppointmentNoShow'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/{id}/start': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Inicia o atendimento de quem aguarda na fila; quem inicia fica como o profissional */
+    post: operations['startAppointmentService'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/{id}/complete': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Conclui o atendimento; a dose ainda em aberto (não aplicada) volta a pendente */
+    post: operations['completeAppointment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/appointments/{id}/leave': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Registra que a pessoa foi embora antes do atendimento (desistência); a dose em aberto volta a pendente */
+    post: operations['leaveAppointmentQueue'];
     delete?: never;
     options?: never;
     head?: never;
@@ -6156,6 +6326,9 @@ export interface components {
         | 'appointment.entitlement_unavailable'
         | 'appointment.patient_unavailable'
         | 'appointment.invalid_transition'
+        | 'appointment.unit_closed'
+        | 'appointment.no_free_slot_today'
+        | 'appointment.patient_conflict'
         | 'patient.cpf_lookup_unavailable'
         | 'consent.guardian_required'
         | 'consent.term_invalid'
@@ -6383,6 +6556,8 @@ export interface components {
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
+        | 'appointments.attend'
+        | 'appointments.fit_in_extra'
         | 'applications.read'
         | 'applications.write'
         | 'applications.reverse'
@@ -6401,6 +6576,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -6447,6 +6623,8 @@ export interface components {
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
+        | 'appointments.attend'
+        | 'appointments.fit_in_extra'
         | 'applications.read'
         | 'applications.write'
         | 'applications.reverse'
@@ -6465,6 +6643,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -6549,6 +6728,8 @@ export interface components {
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
+        | 'appointments.attend'
+        | 'appointments.fit_in_extra'
         | 'applications.read'
         | 'applications.write'
         | 'applications.reverse'
@@ -6567,6 +6748,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7090,6 +7272,8 @@ export interface components {
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
+        | 'appointments.attend'
+        | 'appointments.fit_in_extra'
         | 'applications.read'
         | 'applications.write'
         | 'applications.reverse'
@@ -7108,6 +7292,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7165,6 +7350,8 @@ export interface components {
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
+        | 'appointments.attend'
+        | 'appointments.fit_in_extra'
         | 'applications.read'
         | 'applications.write'
         | 'applications.reverse'
@@ -7183,6 +7370,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7233,6 +7421,8 @@ export interface components {
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
+        | 'appointments.attend'
+        | 'appointments.fit_in_extra'
         | 'applications.read'
         | 'applications.write'
         | 'applications.reverse'
@@ -7251,6 +7441,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7303,6 +7494,8 @@ export interface components {
         | 'appointments.read'
         | 'appointments.manage'
         | 'appointments.settings'
+        | 'appointments.attend'
+        | 'appointments.fit_in_extra'
         | 'applications.read'
         | 'applications.write'
         | 'applications.reverse'
@@ -7321,6 +7514,7 @@ export interface components {
         | 'crm.contact'
         | 'crm.void'
         | 'stock.read'
+        | 'stock.costs.read'
         | 'stock.receive'
         | 'stock.loss'
         | 'stock.block'
@@ -7635,6 +7829,10 @@ export interface components {
         | 'application.official_record_retried'
         | 'application.official_records_listed'
         | 'appointment.schedule_updated'
+        | 'appointment.schedule_reset'
+        | 'appointment.service_started'
+        | 'appointment.completed'
+        | 'appointment.left'
         | 'appointment.schedule_exception_created'
         | 'appointment.schedule_exception_removed'
         | 'appointment.created'
@@ -9667,6 +9865,8 @@ export interface components {
       vaccineId: string;
       vaccineName: string;
       minDoses: number | null;
+      idealDoses: number | null;
+      maxDoses: number | null;
     };
     StockMinimumsUpdateRequest: {
       /** Format: uuid */
@@ -9675,6 +9875,10 @@ export interface components {
         /** Format: uuid */
         vaccineId: string;
         minDoses: number;
+        /** @default null */
+        idealDoses: number | null;
+        /** @default null */
+        maxDoses: number | null;
       }[];
     };
     ColdEquipmentList: {
@@ -9954,6 +10158,213 @@ export interface components {
         /** @enum {string} */
         resolution: 'lost' | 'found' | 'returned';
       }[];
+    };
+    StockCenter: {
+      scope: {
+        units: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        }[];
+        consolidated: boolean;
+        periodDays: number;
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+        financial: boolean;
+        /** Format: date-time */
+        generatedAt: string;
+      };
+      kpis: {
+        quantity: {
+          vaccines: number;
+          physical: number;
+          available: number;
+          reserved: number;
+          quarantine: number;
+          inTransit: number;
+          expired: number;
+          expiringSoon: number;
+          out: number;
+          critical: number;
+          low: number;
+          excess: number;
+        };
+        money: {
+          costValue: string;
+          saleValue: string;
+          immobilizedValue: string;
+          grossProfit: string;
+          weightedMarginPct: number | null;
+          contributionMarginPct: number | null;
+          reservedValue: string;
+          expiringValue: string;
+          quarantineValue: string;
+          expiredValue: string;
+          lossValue: string;
+          unknownCostDoses: number;
+          unpricedDoses: number;
+        } | null;
+        management: {
+          turnover: number | null;
+          coverageDays: number | null;
+          ruptureSoon: number;
+          topOutflow: {
+            /** Format: uuid */
+            vaccineId: string;
+            vaccineName: string;
+            doses: number;
+          }[];
+          bottomOutflow: {
+            /** Format: uuid */
+            vaccineId: string;
+            vaccineName: string;
+            doses: number;
+          }[];
+          noMovement: number;
+          pendingPurchaseOrders: number;
+          pendingPurchaseDoses: number;
+          pendingTransfers: number;
+          lossDoses: number;
+          lossIndexPct: number | null;
+        };
+      };
+      rows: components['schemas']['StockCenterRow'][];
+      vaccines: components['schemas']['StockCenterRow'][];
+      expiryBands: {
+        /** @enum {string} */
+        band: 'expired' | 'd0_7' | 'd8_15' | 'd16_30' | 'd31_60' | 'd61_90' | 'd91_180' | 'd181_plus';
+        doses: number;
+        lots: number;
+        costValue: string | null;
+        saleValue: string | null;
+      }[];
+      units: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        physical: number;
+        available: number;
+        reserved: number;
+        quarantine: number;
+        expired: number;
+        outflowDoses: number;
+        lossDoses: number;
+        turnover: number | null;
+        needsRestock: number;
+        costValue: string | null;
+        saleValue: string | null;
+      }[];
+    };
+    StockCenterRow: {
+      /** Format: uuid */
+      unitId: string | null;
+      unitName: string;
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      manufacturers: string[];
+      suppliers: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      physical: number;
+      available: number;
+      reserved: number;
+      quarantine: number;
+      expired: number;
+      inTransit: number;
+      transferRequested: number;
+      onOrder: number;
+      minimum: number | null;
+      ideal: number | null;
+      maximum: number | null;
+      outflowDoses: number;
+      monthlyOutflow: number;
+      coverageDays: number | null;
+      /** Format: date */
+      ruptureOn: string | null;
+      nextExpiry: {
+        /** Format: uuid */
+        lotId: string;
+        lotNumber: string;
+        /** Format: date */
+        expiresOn: string;
+        daysToExpiry: number;
+        doses: number;
+      } | null;
+      /** Format: date-time */
+      lastOutflowAt: string | null;
+      /** Format: date-time */
+      lastEntryAt: string | null;
+      /** @enum {string} */
+      level: 'out' | 'critical' | 'low' | 'healthy' | 'excess';
+      flags: ('expiring' | 'expired' | 'quarantine' | 'no_movement')[];
+      money: {
+        averageCost: string | null;
+        lastCost: string | null;
+        salePrice: string | null;
+        grossMarginPct: number | null;
+        costValue: string;
+        saleValue: string | null;
+        unknownCostDoses: number;
+      } | null;
+    };
+    StockCenterLotList: {
+      items: components['schemas']['StockCenterLot'][];
+      financial: boolean;
+    };
+    StockCenterLot: {
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      lot: components['schemas']['StockLotRef'];
+      /** @enum {string} */
+      band: 'expired' | 'd0_7' | 'd8_15' | 'd16_30' | 'd31_60' | 'd61_90' | 'd91_180' | 'd181_plus';
+      daysToExpiry: number;
+      physical: number;
+      available: number;
+      reserved: number;
+      quarantine: number;
+      expired: number;
+      blockOrigins: (
+        'manual' | 'arrival_temperature' | 'quarantine' | 'temperature_excursion' | 'recall' | 'pending_loss'
+      )[];
+      origin: {
+        /** @enum {string} */
+        kind: 'receipt' | 'opening' | 'transfer' | 'unknown';
+        /** Format: uuid */
+        receiptId: string | null;
+        /** Format: uuid */
+        supplierId: string | null;
+        supplierName: string | null;
+        invoiceNumber: string | null;
+        accessKey: string | null;
+        /** Format: date */
+        issuedOn: string | null;
+        /** Format: date-time */
+        receivedAt: string | null;
+        receivedBy: string | null;
+      };
+      ledger: {
+        received: number;
+        applied: number;
+        transferredOut: number;
+        transferredIn: number;
+        lost: number;
+        adjusted: number;
+        returned: number;
+      };
+      monthlyOutflow: number;
+      riskDoses: number;
+      money: {
+        unitCost: string | null;
+        costValue: string | null;
+        saleValue: string | null;
+        riskValue: string | null;
+      } | null;
     };
     FinanceAccountList: {
       items: components['schemas']['FinanceAccount'][];
@@ -14231,6 +14642,9 @@ export interface components {
       maxAdvanceDays: number;
       hours: components['schemas']['UnitOpeningHours'][];
     };
+    AppointmentVersionRequest: {
+      version: number;
+    };
     ScheduleExceptionList: {
       items: components['schemas']['ScheduleException'][];
     };
@@ -14266,6 +14680,411 @@ export interface components {
       end: string | null;
       reason: string;
     };
+    Agenda: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      /** Format: date-time */
+      generatedAt: string;
+      units: components['schemas']['AgendaUnit'][];
+      days: components['schemas']['AgendaDay'][];
+      entries: components['schemas']['AgendaEntry'][];
+    };
+    AgendaUnit: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      code: string;
+      city: string;
+      uf: string;
+      timezone: string;
+      /** @enum {string} */
+      scheduleSource: 'network' | 'unit';
+      slotMinutes: number;
+      capacityPerSlot: number;
+      municipalHolidays: boolean;
+    };
+    AgendaDay: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: date */
+      date: string;
+      /** @enum {string|null} */
+      closedReason: 'not_configured' | 'closed_weekday' | 'exception' | 'sunday' | 'holiday' | null;
+      holiday: components['schemas']['Holiday'] | null;
+      exceptionReason: string | null;
+      capacity: number;
+      occupied: number;
+      available: number;
+      slots: components['schemas']['AppointmentSlot'][] | null;
+    };
+    Holiday: {
+      /** Format: date */
+      date: string;
+      name: string;
+      /** @enum {string} */
+      scope: 'national' | 'state' | 'municipal';
+      source: string;
+    };
+    AppointmentSlot: {
+      /** Format: date-time */
+      startsAt: string;
+      time: string;
+      capacity: number;
+      booked: number;
+      available: number;
+      bookable: boolean;
+    };
+    AgendaEntry: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date */
+      date: string;
+      time: string;
+      /** @enum {string} */
+      kind: 'scheduled' | 'fit_in' | 'walk_in';
+      slotted: boolean;
+      /** @enum {string} */
+      status:
+        | 'scheduled'
+        | 'confirmed'
+        | 'arrived'
+        | 'completed'
+        | 'no_show'
+        | 'cancelled'
+        | 'rescheduled'
+        | 'in_service'
+        | 'left';
+      patient: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        age: number | null;
+        isMinor: boolean;
+      };
+      vaccines: string[];
+      /** Format: date-time */
+      arrivedAt: string | null;
+      /** Format: date-time */
+      serviceStartedAt: string | null;
+      professional: {
+        /** Format: uuid */
+        userId: string;
+        name: string;
+      } | null;
+      /** Format: date-time */
+      finishedAt: string | null;
+      /** @enum {string|null} */
+      overbookReason: 'dose_deadline' | 'travel' | 'family_group' | 'other' | null;
+      version: number;
+    };
+    AppointmentQueue: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: date */
+      date: string;
+      timezone: string;
+      /** Format: date-time */
+      generatedAt: string;
+      expected: components['schemas']['QueueEntry'][];
+      waiting: components['schemas']['QueueEntry'][];
+      inService: components['schemas']['QueueEntry'][];
+      done: components['schemas']['QueueEntry'][];
+      summary: components['schemas']['QueueSummary'];
+    };
+    QueueEntry: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date */
+      date: string;
+      time: string;
+      /** @enum {string} */
+      kind: 'scheduled' | 'fit_in' | 'walk_in';
+      slotted: boolean;
+      /** @enum {string} */
+      status:
+        | 'scheduled'
+        | 'confirmed'
+        | 'arrived'
+        | 'completed'
+        | 'no_show'
+        | 'cancelled'
+        | 'rescheduled'
+        | 'in_service'
+        | 'left';
+      patient: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        age: number | null;
+        isMinor: boolean;
+      };
+      vaccines: string[];
+      /** Format: date-time */
+      arrivedAt: string | null;
+      /** Format: date-time */
+      serviceStartedAt: string | null;
+      professional: {
+        /** Format: uuid */
+        userId: string;
+        name: string;
+      } | null;
+      /** Format: date-time */
+      finishedAt: string | null;
+      /** @enum {string|null} */
+      overbookReason: 'dose_deadline' | 'travel' | 'family_group' | 'other' | null;
+      version: number;
+      position: number | null;
+      waitMinutes: number | null;
+      serviceMinutes: number | null;
+      /** Format: date-time */
+      estimatedStartAt: string | null;
+      lateMinutes: number | null;
+    };
+    QueueSummary: {
+      expected: number;
+      waiting: number;
+      inService: number;
+      completed: number;
+      left: number;
+      fitInsWaiting: number;
+      avgWaitMinutes: number | null;
+      maxWaitMinutes: number | null;
+      avgServiceMinutes: number;
+      delayMinutes: number;
+    };
+    AppointmentNextAvailable: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: date */
+      searchedUntil: string;
+      first: components['schemas']['SuggestedSlot'] | null;
+      sameDay: components['schemas']['SuggestedSlot'][];
+      nextDay: components['schemas']['SuggestedSlot'] | null;
+      otherUnits: components['schemas']['SuggestedSlot'][];
+      openNow: boolean;
+    };
+    SuggestedSlot: {
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** Format: date */
+      date: string;
+      time: string;
+      /** Format: date-time */
+      startsAt: string;
+      available: number;
+    };
+    AppointmentFitInRequest: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: uuid */
+      patientId: string;
+      /** @enum {string} */
+      mode: 'slot' | 'extra' | 'walk_in';
+      items: {
+        /** Format: uuid */
+        entitlementId?: string;
+        /** Format: uuid */
+        vaccineId?: string;
+      }[];
+      /** @enum {string} */
+      reason?: 'dose_deadline' | 'travel' | 'family_group' | 'other';
+    };
+    AppointmentDetail: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      patient: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        age: number | null;
+        isMinor: boolean;
+      };
+      /** @enum {string} */
+      location: 'unit';
+      /** Format: date-time */
+      startsAt: string;
+      /** Format: date */
+      date: string;
+      time: string;
+      /** @enum {string} */
+      status:
+        | 'scheduled'
+        | 'confirmed'
+        | 'arrived'
+        | 'completed'
+        | 'no_show'
+        | 'cancelled'
+        | 'rescheduled'
+        | 'in_service'
+        | 'left';
+      /** @enum {string} */
+      kind: 'scheduled' | 'fit_in' | 'walk_in';
+      slotted: boolean;
+      /** @enum {string|null} */
+      overbookReason: 'dose_deadline' | 'travel' | 'family_group' | 'other' | null;
+      authorizedBy: {
+        /** Format: uuid */
+        userId: string;
+        name: string;
+      } | null;
+      /** Format: uuid */
+      rescheduledFromId: string | null;
+      /** Format: uuid */
+      rescheduledToId: string | null;
+      items: components['schemas']['AppointmentItem'][];
+      confirmation: {
+        /** Format: date-time */
+        at: string;
+        /** @enum {string} */
+        via: 'whatsapp' | 'phone_call' | 'sms' | 'email' | 'in_person';
+      } | null;
+      /** Format: date-time */
+      rescheduleRequestedAt: string | null;
+      arrived: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      serviceStarted: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      left: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      /** Format: date-time */
+      completedAt: string | null;
+      noShow: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      cancelled: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        /** @enum {string} */
+        reason: 'patient_request' | 'unit_request' | 'other' | 'sale_cancelled';
+      } | null;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      version: number;
+      messages: components['schemas']['AppointmentMessage'][];
+      contacts: components['schemas']['AppointmentContact'][];
+      warnings: components['schemas']['AppointmentWarning'][];
+    };
+    AppointmentItem: {
+      /** Format: uuid */
+      id: string;
+      position: number;
+      vaccine: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** Format: uuid */
+      entitlementId: string | null;
+      toSell: boolean;
+      /** @enum {string} */
+      status: 'open' | 'applied' | 'released';
+      /** @enum {string|null} */
+      releasedReason: 'cancelled' | 'rescheduled' | 'no_show' | 'not_applied' | 'sale_cancelled' | null;
+      /** @enum {string|null} */
+      reservationState: 'reserved' | 'waiting' | 'no_stock' | null;
+      reservation: {
+        /** Format: uuid */
+        lotId: string;
+        lotNumber: string;
+        /** Format: date */
+        expiresOn: string;
+      } | null;
+      package: {
+        /** Format: uuid */
+        packageId: string;
+        packageName: string;
+      } | null;
+    };
+    AppointmentMessage: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      template: 'appointment_confirmation' | 'appointment_rescheduled' | 'appointment_cancelled';
+      /** @enum {string} */
+      status: 'queued' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'cancelled';
+      simulated: boolean;
+      /** @enum {string|null} */
+      reply: 'confirm' | 'reschedule' | 'opt_out' | 'other' | null;
+      errorCode: string | null;
+      attempts: number;
+      /** Format: date-time */
+      createdAt: string;
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    AppointmentContact: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      appointmentId: string;
+      contacted: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+        /** @enum {string} */
+        relation: 'self' | 'guardian';
+      };
+      /** @enum {string} */
+      channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
+      /** @enum {string} */
+      outcome: 'confirmed' | 'cancelled' | 'no_answer' | 'wrong_number' | 'opted_out';
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    AppointmentWarning: {
+      /** @enum {string} */
+      kind: 'before_due_date' | 'overbooked';
+      /** Format: uuid */
+      vaccineId: string | null;
+      /** Format: date */
+      dueFrom: string | null;
+    };
     AppointmentList: {
       items: components['schemas']['Appointment'][];
       timezone: string;
@@ -14291,9 +15110,26 @@ export interface components {
       date: string;
       time: string;
       /** @enum {string} */
-      status: 'scheduled' | 'confirmed' | 'arrived' | 'completed' | 'no_show' | 'cancelled' | 'rescheduled';
+      status:
+        | 'scheduled'
+        | 'confirmed'
+        | 'arrived'
+        | 'completed'
+        | 'no_show'
+        | 'cancelled'
+        | 'rescheduled'
+        | 'in_service'
+        | 'left';
+      /** @enum {string} */
+      kind: 'scheduled' | 'fit_in' | 'walk_in';
+      slotted: boolean;
       /** @enum {string|null} */
       overbookReason: 'dose_deadline' | 'travel' | 'family_group' | 'other' | null;
+      authorizedBy: {
+        /** Format: uuid */
+        userId: string;
+        name: string;
+      } | null;
       /** Format: uuid */
       rescheduledFromId: string | null;
       /** Format: uuid */
@@ -14308,6 +15144,20 @@ export interface components {
       /** Format: date-time */
       rescheduleRequestedAt: string | null;
       arrived: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      serviceStarted: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      left: {
         /** Format: date-time */
         at: string;
         /** Format: uuid */
@@ -14341,37 +15191,6 @@ export interface components {
       };
       version: number;
     };
-    AppointmentItem: {
-      /** Format: uuid */
-      id: string;
-      position: number;
-      vaccine: {
-        /** Format: uuid */
-        id: string;
-        name: string;
-      };
-      /** Format: uuid */
-      entitlementId: string | null;
-      toSell: boolean;
-      /** @enum {string} */
-      status: 'open' | 'applied' | 'released';
-      /** @enum {string|null} */
-      releasedReason: 'cancelled' | 'rescheduled' | 'no_show' | 'not_applied' | 'sale_cancelled' | null;
-      /** @enum {string|null} */
-      reservationState: 'reserved' | 'waiting' | 'no_stock' | null;
-      reservation: {
-        /** Format: uuid */
-        lotId: string;
-        lotNumber: string;
-        /** Format: date */
-        expiresOn: string;
-      } | null;
-      package: {
-        /** Format: uuid */
-        packageId: string;
-        packageName: string;
-      } | null;
-    };
     AppointmentAvailability: {
       /** Format: uuid */
       unitId: string;
@@ -14379,23 +15198,15 @@ export interface components {
       date: string;
       timezone: string;
       /** @enum {string|null} */
-      closedReason: 'not_configured' | 'closed_weekday' | 'exception' | null;
+      closedReason: 'not_configured' | 'closed_weekday' | 'exception' | 'sunday' | 'holiday' | null;
       exceptionReason: string | null;
+      holiday: components['schemas']['Holiday'] | null;
       slots: components['schemas']['AppointmentSlot'][];
       stock: {
         /** Format: uuid */
         vaccineId: string;
         validDoses: number;
       } | null;
-    };
-    AppointmentSlot: {
-      /** Format: date-time */
-      startsAt: string;
-      time: string;
-      capacity: number;
-      booked: number;
-      available: number;
-      bookable: boolean;
     };
     AppointmentNextDoses: {
       /** Format: uuid */
@@ -14498,23 +15309,6 @@ export interface components {
       phones: components['schemas']['Phone'][];
       whatsappOptedOut: boolean;
     };
-    AppointmentMessage: {
-      /** Format: uuid */
-      id: string;
-      /** @enum {string} */
-      template: 'appointment_confirmation' | 'appointment_rescheduled' | 'appointment_cancelled';
-      /** @enum {string} */
-      status: 'queued' | 'sending' | 'sent' | 'delivered' | 'read' | 'failed' | 'cancelled';
-      simulated: boolean;
-      /** @enum {string|null} */
-      reply: 'confirm' | 'reschedule' | 'opt_out' | 'other' | null;
-      errorCode: string | null;
-      attempts: number;
-      /** Format: date-time */
-      createdAt: string;
-      /** Format: date-time */
-      updatedAt: string;
-    };
     AppointmentAttendance: {
       /** Format: date */
       since: string;
@@ -14555,112 +15349,6 @@ export interface components {
       capacity: number;
       occupied: number;
       confirmed: number;
-    };
-    AppointmentDetail: {
-      /** Format: uuid */
-      id: string;
-      /** Format: uuid */
-      unitId: string;
-      unitName: string;
-      patient: {
-        /** Format: uuid */
-        id: string;
-        name: string;
-        age: number | null;
-        isMinor: boolean;
-      };
-      /** @enum {string} */
-      location: 'unit';
-      /** Format: date-time */
-      startsAt: string;
-      /** Format: date */
-      date: string;
-      time: string;
-      /** @enum {string} */
-      status: 'scheduled' | 'confirmed' | 'arrived' | 'completed' | 'no_show' | 'cancelled' | 'rescheduled';
-      /** @enum {string|null} */
-      overbookReason: 'dose_deadline' | 'travel' | 'family_group' | 'other' | null;
-      /** Format: uuid */
-      rescheduledFromId: string | null;
-      /** Format: uuid */
-      rescheduledToId: string | null;
-      items: components['schemas']['AppointmentItem'][];
-      confirmation: {
-        /** Format: date-time */
-        at: string;
-        /** @enum {string} */
-        via: 'whatsapp' | 'phone_call' | 'sms' | 'email' | 'in_person';
-      } | null;
-      /** Format: date-time */
-      rescheduleRequestedAt: string | null;
-      arrived: {
-        /** Format: date-time */
-        at: string;
-        /** Format: uuid */
-        userId: string | null;
-        name: string;
-      } | null;
-      /** Format: date-time */
-      completedAt: string | null;
-      noShow: {
-        /** Format: date-time */
-        at: string;
-        /** Format: uuid */
-        userId: string | null;
-        name: string;
-      } | null;
-      cancelled: {
-        /** Format: date-time */
-        at: string;
-        /** Format: uuid */
-        userId: string | null;
-        name: string;
-        /** @enum {string} */
-        reason: 'patient_request' | 'unit_request' | 'other' | 'sale_cancelled';
-      } | null;
-      created: {
-        /** Format: date-time */
-        at: string;
-        /** Format: uuid */
-        userId: string | null;
-        name: string;
-      };
-      version: number;
-      messages: components['schemas']['AppointmentMessage'][];
-      contacts: components['schemas']['AppointmentContact'][];
-      warnings: components['schemas']['AppointmentWarning'][];
-    };
-    AppointmentContact: {
-      /** Format: uuid */
-      id: string;
-      /** Format: uuid */
-      appointmentId: string;
-      contacted: {
-        /** Format: uuid */
-        personId: string;
-        name: string;
-        /** @enum {string} */
-        relation: 'self' | 'guardian';
-      };
-      /** @enum {string} */
-      channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
-      /** @enum {string} */
-      outcome: 'confirmed' | 'cancelled' | 'no_answer' | 'wrong_number' | 'opted_out';
-      created: {
-        /** Format: date-time */
-        at: string;
-        /** Format: uuid */
-        userId: string | null;
-        name: string;
-      };
-    };
-    AppointmentWarning: {
-      /** @enum {string} */
-      kind: 'before_due_date' | 'overbooked';
-      /** Format: uuid */
-      vaccineId: string | null;
-      /** Format: date */
-      dueFrom: string | null;
     };
     AppointmentSeriesPlan: {
       /** Format: uuid */
@@ -14774,9 +15462,6 @@ export interface components {
       version: number;
       /** @enum {string} */
       reason: 'patient_request' | 'unit_request' | 'other';
-    };
-    AppointmentVersionRequest: {
-      version: number;
     };
     AppointmentContactCreateRequest: {
       /** @enum {string} */
@@ -19543,6 +20228,10 @@ export interface operations {
           | 'application.official_record_retried'
           | 'application.official_records_listed'
           | 'appointment.schedule_updated'
+          | 'appointment.schedule_reset'
+          | 'appointment.service_started'
+          | 'appointment.completed'
+          | 'appointment.left'
           | 'appointment.schedule_exception_created'
           | 'appointment.schedule_exception_removed'
           | 'appointment.created'
@@ -26797,6 +27486,120 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `stock.transfer_resolution_invalid` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockCenter: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        periodDays?: '30' | '90' | '180' | '365';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Central do estoque */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockCenter'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockCenterLots: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        vaccineId?: string;
+        band?: 'expired' | 'd0_7' | 'd8_15' | 'd16_30' | 'd31_60' | 'd61_90' | 'd91_180' | 'd181_plus';
+        periodDays?: '30' | '90' | '180' | '365';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lotes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockCenterLotList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };
@@ -39892,7 +40695,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Grade (configured: false sem grade) */
+      /** @description A grade que vale: a própria (configured: true) ou o horário padrão da rede (configured: false) */
       200: {
         headers: {
           [name: string]: unknown;
@@ -39952,6 +40755,75 @@ export interface operations {
     };
     responses: {
       /** @description Grade gravada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['UnitSchedule'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  resetUnitSchedule: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        unitId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppointmentVersionRequest'];
+      };
+    };
+    responses: {
+      /** @description A grade que vale agora (o padrão da rede) */
       200: {
         headers: {
           [name: string]: unknown;
@@ -40188,13 +41060,279 @@ export interface operations {
       };
     };
   };
+  getAgenda: {
+    parameters: {
+      query: {
+        unitId?: string;
+        from: string;
+        to: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Dias, horários e atendimentos do período */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Agenda'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getAppointmentQueue: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Fila de hoje */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentQueue'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getAppointmentNextAvailable: {
+    parameters: {
+      query: {
+        unitId: string;
+        after?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sugestões de horário */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentNextAvailable'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  fitInAppointment: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppointmentFitInRequest'];
+      };
+    };
+    responses: {
+      /** @description Atendimento na fila */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `appointment.entitlement_unavailable`, `dose.other_entity`, `appointment.no_free_slot_today`, `appointment.patient_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `appointment.patient_unavailable`, `package.unit_not_allowed`, `package.expired`, `appointment.unit_closed` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listAppointments: {
     parameters: {
       query: {
         unitId: string;
         from: string;
         to: string;
-        status?: 'scheduled' | 'confirmed' | 'arrived' | 'completed' | 'no_show' | 'cancelled' | 'rescheduled';
+        status?:
+          | 'scheduled'
+          | 'confirmed'
+          | 'arrived'
+          | 'completed'
+          | 'no_show'
+          | 'cancelled'
+          | 'rescheduled'
+          | 'in_service'
+          | 'left';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -40313,7 +41451,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `appointment.entitlement_unavailable`, `dose.other_entity`, `appointment.slot_unavailable`, `appointment.slot_full` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `appointment.entitlement_unavailable`, `dose.other_entity`, `appointment.slot_unavailable`, `appointment.slot_full`, `appointment.patient_conflict` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -40323,7 +41461,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `appointment.patient_unavailable`, `package.unit_not_allowed`, `package.expired`, `appointment.schedule_not_configured` */
+      /** @description Problem (application/problem+json): `appointment.patient_unavailable`, `package.unit_not_allowed`, `package.expired` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -40821,16 +41959,6 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `appointment.schedule_not_configured` */
-      422: {
-        headers: {
-          [name: string]: unknown;
-        };
-        content: {
-          'application/problem+json': components['schemas']['Problem'];
-          'application/json': components['schemas']['Problem'];
-        };
-      };
     };
   };
   createAppointmentSeries: {
@@ -40902,7 +42030,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `appointment.invalid_transition`, `appointment.entitlement_unavailable`, `dose.other_entity`, `appointment.slot_unavailable`, `appointment.slot_full` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `appointment.invalid_transition`, `appointment.entitlement_unavailable`, `dose.other_entity`, `appointment.slot_unavailable`, `appointment.slot_full`, `appointment.patient_conflict` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -40912,7 +42040,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `appointment.patient_unavailable`, `package.unit_not_allowed`, `package.expired`, `appointment.schedule_not_configured` */
+      /** @description Problem (application/problem+json): `appointment.patient_unavailable`, `package.unit_not_allowed`, `package.expired` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -40993,7 +42121,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `appointment.invalid_transition`, `appointment.slot_unavailable`, `appointment.slot_full` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `appointment.invalid_transition`, `appointment.slot_unavailable`, `appointment.slot_full`, `appointment.patient_conflict` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -41003,7 +42131,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `package.expired`, `appointment.schedule_not_configured` */
+      /** @description Problem (application/problem+json): `package.expired` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -41198,6 +42326,249 @@ export interface operations {
     };
     responses: {
       /** @description Falta registrada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `appointment.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  startAppointmentService: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppointmentVersionRequest'];
+      };
+    };
+    responses: {
+      /** @description Em atendimento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `appointment.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  completeAppointment: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppointmentVersionRequest'];
+      };
+    };
+    responses: {
+      /** @description Atendimento concluído */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `appointment.invalid_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  leaveAppointmentQueue: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['AppointmentVersionRequest'];
+      };
+    };
+    responses: {
+      /** @description Saída registrada */
       200: {
         headers: {
           [name: string]: unknown;

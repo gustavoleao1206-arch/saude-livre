@@ -18,6 +18,8 @@ const READS_BY_UNIT = [
   'reports.read',
   'sales.read',
   'stock.read',
+  // ADR-0045 (0.50.0): custos, preços e margens do estoque.
+  'stock.costs.read',
   'suppliers.read',
 ];
 
@@ -80,6 +82,9 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         // M07a (0.13.0, AG6): agendar e cuidar da grade da unidade.
         'appointments.manage',
         'appointments.settings',
+        // M07c (0.49.0, ADR-0044): conduzir a fila e autorizar o encaixe extraordinário.
+        'appointments.attend',
+        'appointments.fit_in_extra',
         // M12 (0.20.0, RL3): exportar os relatórios das próprias unidades.
         'reports.export',
       ]),
@@ -98,6 +103,7 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'reports.read',
         'reports.export',
         'stock.read',
+        'stock.costs.read',
         'purchases.read',
         'purchases.approve',
         'suppliers.read',
@@ -126,6 +132,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'crm.contact',
         // M07a (0.13.0, AG6): agenda, remarca, cancela, chegada, falta e contato; a grade, não.
         'appointments.manage',
+        // M07c (0.49.0, ADR-0044): conduz a fila; o encaixe extraordinário, não.
+        'appointments.attend',
         // M09 (0.14.0, ADR-0016): consulta os pacotes para vender; gerir o catálogo é do Administrador.
         'packages.read',
       ]),
@@ -138,6 +146,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'applications.read',
         'applications.write',
         'appointments.read',
+        // M07c (0.49.0, ADR-0044): chama, inicia e conclui o atendimento da fila.
+        'appointments.attend',
         'dashboard.view',
         'stock.read',
         ...STOCK_DAILY,
