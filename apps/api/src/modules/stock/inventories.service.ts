@@ -430,11 +430,21 @@ export class InventoriesService {
       });
       const rows = await tx.stockMinimum.findMany({
         where: { unitId: unit.id },
-        select: { vaccineId: true, minDoses: true },
+        select: { vaccineId: true, minDoses: true, idealDoses: true, maxDoses: true },
       });
-      const minOf = new Map(rows.map((r) => [r.vaccineId, r.minDoses]));
+      const rowOf = new Map(rows.map((r) => [r.vaccineId, r]));
       return {
-        items: vaccines.map((v) => ({ vaccineId: v.id, vaccineName: v.name, minDoses: minOf.get(v.id) ?? null })),
+        items: vaccines.map((v) => {
+          const r = rowOf.get(v.id);
+          return {
+            vaccineId: v.id,
+            vaccineName: v.name,
+            minDoses: r?.minDoses ?? null,
+            // ADR-0045 (0.50.0): ideal e máximo da unidade.
+            idealDoses: r?.idealDoses ?? null,
+            maxDoses: r?.maxDoses ?? null,
+          };
+        }),
       };
     });
   }
@@ -469,6 +479,8 @@ export class InventoriesService {
             unitId: unit.id,
             vaccineId: m.vaccineId,
             minDoses: m.minDoses,
+            idealDoses: m.idealDoses ?? null,
+            maxDoses: m.maxDoses ?? null,
             updatedBy: auth.user.id,
           })),
         });

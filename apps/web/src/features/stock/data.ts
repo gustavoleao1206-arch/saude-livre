@@ -39,6 +39,22 @@ export interface StockData {
   /** `GET /stock/alerts`: validade, mínimo, recolhimento, temperatura, pendências. */
   alerts(query: C.StockAlertListQuery): Promise<C.StockAlertList>;
 
+  // --- Central do estoque (ADR-0045, etapa 1; 0.50.0) ---
+  /**
+   * `GET /stock/center` (`stock.read` em cada unidade): indicadores, linhas unidade × vacina, consolidado por vacina
+   * (com mais de uma unidade), faixas de validade e comparação de unidades. Sem `unitId`, todas as unidades em que o
+   * usuário lê o estoque. `money` (e os valores das faixas e unidades) vem `null` sem `stock.costs.read` em todas elas:
+   * esconda as colunas de dinheiro, nunca mostre zero. Erros: `validation_failed` (`unitId` sem leitura ou
+   * `periodDays` fora de 30/90/180/365).
+   */
+  center(query: C.StockCenterQuery): Promise<C.StockCenter>;
+  /**
+   * `GET /stock/center/lots` (`stock.read`): lote a lote, na ordem FEFO, com faixa, situação das doses, origens dos
+   * bloqueios, origem pela nota, razão do lote e doses em risco de vencer. Filtros opcionais: `unitId`, `vaccineId`,
+   * `band`, `periodDays`. `financial: false` = sem valores.
+   */
+  centerLots(query: C.StockCenterLotsQuery): Promise<C.StockCenterLotList>;
+
   // --- Recebimento (2.4.5) ---
   /** `GET /stock/receipts` (cursor). */
   receipts(query: C.StockReceiptListQuery): Promise<C.StockReceiptPage>;
@@ -117,10 +133,13 @@ export interface StockData {
    */
   openVials(query: C.StockOpenVialListQuery): Promise<C.StockOpenVialPage>;
 
-  // --- Estoque mínimo (decisão 12) ---
-  /** `GET /stock/minimums?unitId=`. */
+  // --- Estoque mínimo (decisão 12), ideal e máximo (ADR-0045, 0.50.0) ---
+  /** `GET /stock/minimums?unitId=` (com `idealDoses` e `maxDoses`, `null` = não definido). */
   minimums(query: C.StockSummaryQuery): Promise<C.StockMinimumList>;
-  /** `PUT /stock/minimums` (`stock.settings.manage`): substitui os mínimos da unidade. */
+  /**
+   * `PUT /stock/minimums` (`stock.settings.manage`): substitui os mínimos da unidade. Ideal e máximo opcionais, com
+   * mínimo ≤ ideal ≤ máximo (`validation_failed` em `minimums.N.idealDoses` ou `minimums.N.maxDoses`).
+   */
   updateMinimums(input: C.StockMinimumsUpdateRequest): Promise<C.StockMinimumList>;
 }
 
@@ -160,6 +179,20 @@ export function createStockData(session: C.SessionContext): StockData {
         C.StockAlertListSchema,
         await browserApi.GET("/api/v1/stock/alerts", {
           params: { query: queryOf(C.StockAlertListQuerySchema, query), header },
+        }),
+      ),
+    center: async (query) =>
+      parseData(
+        C.StockCenterSchema,
+        await browserApi.GET("/api/v1/stock/center", {
+          params: { query: queryOf(C.StockCenterQuerySchema, query), header },
+        }),
+      ),
+    centerLots: async (query) =>
+      parseData(
+        C.StockCenterLotListSchema,
+        await browserApi.GET("/api/v1/stock/center/lots", {
+          params: { query: queryOf(C.StockCenterLotsQuerySchema, query), header },
         }),
       ),
 

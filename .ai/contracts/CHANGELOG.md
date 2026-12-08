@@ -1,5 +1,30 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.50.0 — 2026-12-08 (central do estoque, etapa 1)
+
+O proprietário pediu em 08/12/2026 a central inteligente do estoque de vacinas. A decisão está no ADR-0045. A 0.49.0
+fica com a agenda (sessão paralela). Migração `20261208120000_estoque_central_etapa1`: só colunas novas que aceitam vazio.
+
+### Acrescentado (`stock-center.ts`)
+- **`GET /stock/center`** (`stock.read`) → `StockCenter`: `scope` (unidades, consolidado, período, `financial`),
+  `kpis` (`quantity`, `money` ou `null`, `management`), `rows` (unidade × vacina), `vaccines` (consolidado por vacina,
+  com mais de uma unidade), `expiryBands` e `units` (comparação). Consulta `StockCenterQuery` (`unitId` opcional;
+  `periodDays` 30, 90, 180 ou 365, padrão 90).
+- **`GET /stock/center/lots`** (`stock.read`) → `StockCenterLotList`: lote a lote, com faixa de validade, situação de cada
+  dose, origens dos bloqueios, origem (`receipt`, `opening`, `transfer`, `unknown`, com nota e fornecedor), razão do
+  lote, saída mensal, doses em risco de vencer e valores. Consulta `StockCenterLotsQuery` (`unitId`, `vaccineId`, `band`
+  e `periodDays`, todos opcionais).
+- Regras puras usadas pela API e pela tela: `coverageDaysOf`, `stockLevelOf`, `expiryBandOf`, `splitDoses`,
+  `expiryRiskOf`; constantes `STOCK_CENTER_RULES`, `STOCK_CENTER_PERIODS`, `STOCK_LEVELS`, `STOCK_FLAGS`,
+  `STOCK_EXPIRY_BANDS` e `STOCK_LOT_ORIGINS`, com os rótulos.
+- Permissão **`stock.costs.read`** ("Ver custos, preços e margens do estoque"): sem ela em todas as unidades da consulta,
+  `money` vem `null` (nas linhas, nos lotes, nas faixas e nas unidades) e as quantidades continuam.
+
+### Mudado (`stock.ts`)
+- `StockMinimum` ganha `idealDoses` e `maxDoses` (`null` = não definido).
+- `StockMinimumsUpdateRequest`: `idealDoses` e `maxDoses` opcionais (padrão `null`), com mínimo ≤ ideal ≤ máximo
+  (erros em `minimums.N.idealDoses` e `minimums.N.maxDoses`).
+
 ## 0.49.0 — 2026-12-08 (M07c: agenda automática, encaixe e fila de atendimento)
 
 Pedido do proprietário de 08/12/2026: a agenda funciona desde o primeiro acesso, sem cadastro. A decisão está no

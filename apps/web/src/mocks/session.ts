@@ -23,6 +23,8 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "finance.settings.manage",
     "dashboard.view",
     "stock.read",
+    // ADR-0045 (0.50.0): custos, preços e margens do estoque.
+    "stock.costs.read",
     "purchases.read",
     "purchases.approve",
     "suppliers.read",

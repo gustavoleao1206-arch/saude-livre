@@ -1,0 +1,35 @@
+{
+  "$comment": "T-0075 (central do estoque, etapa 1; contratos 0.50.0, ADR-0045). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, os testes de mock e de fachada (tests/stock/*-mock.test.ts, tests/supplies/data.test.ts, src/mocks/**), src/lib/**, components/ui/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/page.tsx",
+    "apps/web/src/app/(app)/estoque/atual/page.tsx",
+    "apps/web/src/app/(app)/estoque/lotes/page.tsx",
+    "apps/web/src/app/(app)/estoque/minimos/page.tsx",
+    "apps/web/src/features/stock/overview.tsx",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/stock/operations.tsx",
+    "apps/web/src/features/stock/open-vials.tsx",
+    "apps/web/src/features/stock/center/**",
+    "apps/web/src/features/notifications/items.tsx",
+    "apps/web/src/features/dashboard/dashboard.tsx",
+    "apps/web/src/features/dashboard/stock-expiring.tsx",
+    "apps/web/src/features/dashboard/dashboard.test.tsx",
+    "apps/web/tests/stock/center-*.test.tsx",
+    "apps/web/tests/stock/minimums.test.tsx",
+    "apps/web/tests/supplies/*screens.test.tsx",
+    "apps/web/tests/dashboard/screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/stock/lot-actions.tsx",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/supplies/data.test.ts",
+    "packages/**"
+  ]
+}

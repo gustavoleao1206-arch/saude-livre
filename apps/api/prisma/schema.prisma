@@ -1343,12 +1343,15 @@ model StockInventoryCount {
 
 /// Estoque mínimo por unidade × vacina (decisão 12).
 model StockMinimum {
-  tenantId  String   @map("tenant_id") @db.Uuid
-  unitId    String   @map("unit_id") @db.Uuid
-  vaccineId String   @map("vaccine_id") @db.Uuid
-  minDoses  Int      @map("min_doses")
-  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy String?  @map("updated_by") @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  unitId     String   @map("unit_id") @db.Uuid
+  vaccineId  String   @map("vaccine_id") @db.Uuid
+  minDoses   Int      @map("min_doses")
+  /// ADR-0045 (0.50.0): estoque ideal e máximo da unidade; nulos = não definidos (CHECK: mínimo <= ideal <= máximo).
+  idealDoses Int?     @map("ideal_doses")
+  maxDoses   Int?     @map("max_doses")
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?  @map("updated_by") @db.Uuid
 
   vaccine Vaccine @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 

@@ -304,6 +304,22 @@ const CASES: readonly Case[] = [
     path: "stock/alerts",
     query: { unitId },
   },
+  // --- central do estoque (0.50.0, ADR-0045)
+  {
+    name: "stock.center",
+    call: (a) => a.stock.center({ unitId, periodDays: "30" }),
+    method: "GET",
+    path: "stock/center",
+    query: { unitId, periodDays: "30" },
+  },
+  {
+    name: "stock.centerLots",
+    call: (a) => a.stock.centerLots({ unitId, vaccineId: ID, band: "d0_7" }),
+    method: "GET",
+    path: "stock/center/lots",
+    // O período padrão do contrato (90 dias) vai junto.
+    query: { unitId, vaccineId: ID, band: "d0_7", periodDays: "90" },
+  },
   // --- recebimento
   {
     name: "stock.receipts",

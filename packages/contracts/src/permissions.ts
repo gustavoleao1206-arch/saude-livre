@@ -224,6 +224,15 @@ export const PERMISSION_CATALOG = [
     networkOnly: false,
     description: 'Consultar estoque de vacinas',
   },
+  // 0.50.0 (ADR-0045): custos, preços e margens do estoque ficam fora da leitura comum (seção 46 do pedido de 08/12/2026:
+  // o funcionário operacional não precisa vê-los). Sem ela, a central do estoque mostra só as quantidades.
+  {
+    code: 'stock.costs.read',
+    module: 'stock',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Ver custos, preços e margens do estoque',
+  },
   // M03/M04 (0.4.0). Escrever ou aprovar num módulo exige a leitura dele (regra 0.3.3).
   {
     code: 'stock.receive',

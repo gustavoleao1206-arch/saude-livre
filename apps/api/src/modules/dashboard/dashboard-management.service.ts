@@ -18,6 +18,7 @@ import { type Sql, sql } from '../../core/tenancy/sql.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
+import { LOT_COST_SQL } from '../stock/lot-cost.js';
 
 const CODE = 'dashboard.management.read';
 type Num = { toString(): string } | number | bigint | null;
@@ -32,12 +33,11 @@ const FACT_COLUMNS = sql`d, unit_id, vaccine_id, category_id, method, v, zero_co
 /** Junta as consultas de fatos (o `sql` do núcleo não tem `join`). */
 const unionAll = (parts: Sql[]): Sql => parts.reduce((acc, part) => sql`${acc} UNION ALL ${part}`);
 
-/** Custo médio por dose de cada lote, ponderado pelos recebimentos (lote sem custo fica nulo). */
-const LOT_COST = sql`(
-  SELECT il.lot_id, sum(ri.unit_cost_per_dose * il.doses) / nullif(sum(il.doses), 0) AS cost
-    FROM stock_receipt_item_lots il
-    JOIN stock_receipt_items ri ON ri.tenant_id = il.tenant_id AND ri.id = il.receipt_item_id
-   GROUP BY il.lot_id)`;
+/**
+ * Custo por dose de cada lote (lote sem custo fica nulo): a regra única do ADR-0045 (recebimentos não estornados; sem
+ * recebimento, o saldo inicial), a mesma dos relatórios e da central do estoque.
+ */
+const LOT_COST = sql`(SELECT lc.lot_id, lc.per_dose AS cost FROM (${LOT_COST_SQL}) lc)`;
 
 /** A data local da unidade e o recorte grosso pelo índice (um dia de folga de cada lado). */
 const localDay = (col: Sql) => sql`(${col} AT TIME ZONE u.timezone)::date`;
@@ -306,25 +306,31 @@ export class DashboardManagementService {
           FROM sales s
          WHERE s.unit_id = ANY(${units}::uuid[]) AND s.customer_kind = 'person' AND s.status = 'confirmed'
            AND s.confirmed_at < ${now}::timestamptz - interval '30 days'`;
-      // O estoque de hoje: vacinas abaixo do mínimo (lotes válidos e não bloqueados) e os lotes vencendo.
+      // O estoque de hoje: vacinas abaixo do mínimo e os lotes vencendo. ADR-0045 (erro 5): "abaixo do mínimo" é a
+      // regra dos alertas e do resumo do estoque (o disponível de lotes não vencidos, sem o reservado nem o bloqueado,
+      // abaixo do mínimo); o "hoje" é o dia da unidade, não o do banco.
       const [stock] = await tx.$queryRaw<{ below: Num; d30: Num; c30: Num; d60: Num; c60: Num }[]>`
         WITH avail AS (
-          SELECT b.unit_id, p.vaccine_id, b.lot_id, l.expires_on, (b.on_hand - b.blocked) AS doses
+          SELECT b.unit_id, p.vaccine_id, b.lot_id, l.expires_on, (b.on_hand - b.blocked) AS doses,
+                 greatest(b.on_hand - b.reserved - b.blocked, 0) AS available,
+                 (${now}::timestamptz AT TIME ZONE u.timezone)::date AS today
             FROM stock_balances b
+            JOIN units u ON u.tenant_id = b.tenant_id AND u.id = b.unit_id
             JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
             JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
            WHERE b.unit_id = ANY(${units}::uuid[]) AND b.on_hand > 0)
         SELECT
           (SELECT count(*) FROM stock_minimums m
-            WHERE m.unit_id = ANY(${units}::uuid[]) AND m.min_doses > 0
-              AND coalesce((SELECT sum(a.doses) FROM avail a WHERE a.unit_id = m.unit_id AND a.vaccine_id = m.vaccine_id
-                              AND a.expires_on >= current_date), 0) < m.min_doses) AS below,
-          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN current_date AND current_date + 30) AS d30,
+            WHERE m.unit_id = ANY(${units}::uuid[])
+              AND coalesce((SELECT sum(a.available) FROM avail a
+                             WHERE a.unit_id = m.unit_id AND a.vaccine_id = m.vaccine_id AND a.expires_on >= a.today),
+                           0) < m.min_doses) AS below,
+          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 30) AS d30,
           (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
-            WHERE a.expires_on BETWEEN current_date AND current_date + 30) AS c30,
-          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN current_date AND current_date + 60) AS d60,
+            WHERE a.expires_on BETWEEN a.today AND a.today + 30) AS c30,
+          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 60) AS d60,
           (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
-            WHERE a.expires_on BETWEEN current_date AND current_date + 60) AS c60`;
+            WHERE a.expires_on BETWEEN a.today AND a.today + 60) AS c60`;
 
       return {
         unitId: q.unitId ?? null,

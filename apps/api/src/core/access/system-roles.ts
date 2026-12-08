@@ -42,6 +42,8 @@ const FINANCE_SUPPLY_CODES = new Set([
   'purchases.approve',
   'suppliers.read',
   'suppliers.manage',
+  // ADR-0045 (0.50.0): custos, preços e margens do estoque.
+  'stock.costs.read',
 ]);
 /** M03/M04 2.3: o Aplicador recebe, registra perdas, bloqueia, conta e registra temperatura. */
 const VACCINATOR_STOCK_CODES = new Set([

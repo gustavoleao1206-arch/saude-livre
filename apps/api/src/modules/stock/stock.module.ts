@@ -8,6 +8,8 @@ import { ReceiptsService } from './receipts.service.js';
 import { StockController } from './stock.controller.js';
 import { ColdEquipmentsController, StockInventoriesController } from './stock-more.controller.js';
 import { StockAlertsService } from './stock-alerts.service.js';
+import { StockCenterController } from './stock-center.controller.js';
+import { StockCenterService } from './stock-center.service.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { StockReadsService } from './stock-reads.service.js';
 import { StockReconciliationService } from './stock-reconciliation.service.js';
@@ -27,6 +29,8 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockInventoriesController,
     ColdEquipmentsController,
     StockTransfersController,
+    // ADR-0045 (etapa 1): central do estoque.
+    StockCenterController,
   ],
   providers: [
     StockReadsService,
@@ -38,6 +42,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockAlertsService,
     StockReconciliationService,
     StockTransfersService,
+    StockCenterService,
   ],
   // M14a (ADR-0025): a central de avisos lê os alertas do estoque.
   exports: [StockAlertsService],
