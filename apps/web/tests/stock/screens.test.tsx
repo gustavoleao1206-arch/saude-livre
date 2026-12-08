@@ -83,6 +83,7 @@ async function confirm(label = "Confirmar") {
 async function importedForm() {
   await importXml();
   await screen.findByText(/Dados importados/);
+  await screen.findByText(/Pela GTIN da nota/);
   await screen.findByRole("option", { name: /Pedido 3 .*100 doses pendentes/ });
   change(
     "Item do pedido (opcional)",
@@ -103,7 +104,11 @@ it("Aplicador importa XML, escolhe pedido e recebe dois lotes sem fornecedores/c
   expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(10);
   expect(screen.getByLabelText("Doses do lote 2")).toHaveValue(10);
   await confirm("Confirmar recebimento");
-  await waitFor(() => expect(routing.push).toHaveBeenCalledWith(expect.stringMatching(/^\/estoque\/recebimentos\//)));
+  expect(await screen.findByText("Lançada")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Ver recebimento" })).toHaveAttribute(
+    "href",
+    expect.stringMatching(/^\/estoque\/recebimentos\//),
+  );
   expect(receive).toHaveBeenCalledOnce();
   expect(receive.mock.calls[0]![0].items[0]!.orderItemId).toBeTruthy();
   expect(options).toHaveBeenCalledWith({ unitId, issuerCnpj: "11222333000181" });
@@ -138,17 +143,11 @@ it("avisa custo acima de 5% usando a opção do pedido e limpa vínculo ao troca
 it("XML inválido aparece no campo e avisos da leitura aparecem na tela", async () => {
   mount(<ReceiptFormPage />);
   await importXml("<outro/>");
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Enviar a nota (XML, PDF ou foto)" })).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    ),
-  );
+  expect(await screen.findByText(/Não lida: O XML não é de uma NF-e/)).toBeVisible();
   await importXml(xml().replace(/<rastro>.*?<\/rastro>/g, ""));
   expect(await screen.findByText(/a nota não traz o lote/)).toBeVisible();
 });
 it.each([
-  ["stock.receipt_duplicate", "invoice.accessKey", "Chave de acesso"],
   ["stock.receipt_issuer_mismatch", "invoice.issuerCnpj", "CNPJ do emitente"],
   ["stock.receipt_recipient_mismatch", "invoice.recipientCnpj", "CNPJ do destinatário"],
   ["stock.invoice_total_mismatch", "invoice.total", "Total da nota"],
@@ -345,7 +344,8 @@ it("reimportar o mesmo XML preserva fornecedor e permite enviar", async () => {
     getSuppliesStore(admin()).orders.find((o) => o.status === "approved")!.items[0]!.id,
   );
   await confirm("Confirmar recebimento");
-  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(await screen.findByText("Lançada")).toBeVisible();
+  expect(screen.getByText("Repetida na fila")).toBeVisible();
   expect(receive).toHaveBeenCalledWith(expect.objectContaining({ supplierId }));
 });
 it("CNPJ incompleto ou inválido não consulta nem alerta; válido espera digitação", async () => {

@@ -19,8 +19,10 @@ export function ReceiptDocument({
   stock,
   onStart,
   onRead,
+  onXmlFiles,
 }: {
   stock: StockData;
+  onXmlFiles?: (files: File[], isCurrent: () => boolean) => Promise<void>;
   onStart: () => void;
   onRead: (
     draft: C.NfeDraft,
@@ -60,13 +62,28 @@ export function ReceiptDocument({
   }, [error]);
 
   async function read(event: ChangeEvent<HTMLInputElement>) {
-    const file = event.target.files?.[0];
+    const files = Array.from(event.target.files ?? []);
+    const file = files[0];
     event.target.value = "";
     if (!file) return;
     const generation = ++importGeneration.current;
     setError(null);
     setReading(null);
     setFileName("");
+    if (files.length > 1 && files.some((f) => receiptNoteFileKind(f) !== "xml")) {
+      setError("Envie vários XML ou apenas um PDF ou foto de cada vez.");
+      return;
+    }
+    if (onXmlFiles && files.every((f) => receiptNoteFileKind(f) === "xml")) {
+      setReading("xml");
+      try {
+        await onXmlFiles(files, () => generation === importGeneration.current);
+        if (generation === importGeneration.current) setFileName(files.map((f) => f.name).join(", "));
+      } finally {
+        if (generation === importGeneration.current) setReading(null);
+      }
+      return;
+    }
     onStart();
     const message = receiptNoteFileProblem(file);
     if (message) {
@@ -122,7 +139,7 @@ export function ReceiptDocument({
         variant="outline"
         className="h-auto min-h-10 max-w-full whitespace-normal break-words py-2 [&_svg]:motion-reduce:animate-none"
         loading={reading === "document"}
-        disabled={reading === "document"}
+        disabled={reading !== null}
         aria-invalid={!!error}
         aria-describedby={`receipt-document-help${error ? " receipt-document-error" : ""}`}
         onClick={() => input.current?.click()}
@@ -135,8 +152,9 @@ export function ReceiptDocument({
         className="hidden"
         hidden
         accept={RECEIPT_NOTE_ACCEPT}
+        multiple
         aria-label={label}
-        disabled={reading === "document"}
+        disabled={reading !== null}
         onChange={(event) => void read(event)}
       />
       {fileName && <p className="break-words text-sm text-muted-foreground">Arquivo: {fileName}</p>}

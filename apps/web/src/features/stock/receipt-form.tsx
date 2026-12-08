@@ -6,7 +6,9 @@ import { z } from "zod";
 import * as C from "@sl/contracts";
 import { createCatalogData } from "@/features/catalog/data";
 import { Button } from "@/components/ui/button";
-import { ReceiptDocument } from "./receipt-document";
+import { ReceiptQueue, type ReceiptQueueOutcome } from "./automation/receipt-queue";
+import { CodeReader, readLotNumber } from "./scan/code-reader";
+import { ProblemError } from "@/lib/api/problem";
 import {
   StockPage,
   useStock,
@@ -25,6 +27,8 @@ import {
   formatMoney,
   doseLabel,
   Result,
+  dateLabel,
+  SupplyBadge,
 } from "./shared";
 const costLabels = {
   product: "Produto",
@@ -67,6 +71,10 @@ export const receiptFormSchema = z
     items: z.array(
       z.object({
         productId: z.string(),
+        supplierCode: z.string().nullable().default(null),
+        gtin: z.string().nullable().default(null),
+        ncm: z.string().nullable().default(null),
+        cfop: z.string().nullable().default(null),
         orderItemId: z
           .string()
           .nullable()
@@ -77,12 +85,27 @@ export const receiptFormSchema = z
         costs: costsSchema,
         confirmShortExpiry: z.boolean(),
         lots: z.array(
-          z.object({
-            lotNumber: z.string(),
-            expiresOn: expiry,
-            manufacturedOn: z.string().nullable(),
-            doses: z.number(),
-          }),
+          z
+            .object({
+              lotNumber: z.string(),
+              expiresOn: expiry,
+              manufacturedOn: z.string().nullable(),
+              doses: z.number(),
+              held: z.boolean().optional(),
+              holdReason: z.string().nullable().optional(),
+            })
+            .superRefine((lot, ctx) => {
+              if (
+                lot.held &&
+                (!lot.holdReason || lot.holdReason.trim().length < 3 || lot.holdReason.trim().length > 300)
+              )
+                ctx.addIssue({
+                  code: "custom",
+                  path: ["holdReason"],
+                  message: "Informe o motivo da retenção com 3 a 300 caracteres",
+                });
+            })
+            .transform(({ held, holdReason, ...lot }) => ({ ...lot, holdReason: held ? holdReason!.trim() : null })),
         ),
       }),
     ),
@@ -91,9 +114,13 @@ export const receiptFormSchema = z
   })
   .transform((v): C.StockReceiptCreateRequest => v)
   .pipe(C.StockReceiptCreateRequestSchema);
-const blankLot = { lotNumber: "", expiresOn: "", manufacturedOn: "", doses: 1 };
+const blankLot = { lotNumber: "", expiresOn: "", manufacturedOn: "", doses: 1, held: false, holdReason: "" };
 const blankItem = {
   productId: "",
+  supplierCode: null,
+  gtin: null,
+  ncm: null,
+  cfop: null,
   orderItemId: null,
   commercialUnit: "dose",
   quantity: 1,
@@ -113,8 +140,10 @@ const blankItem = {
 export function draftFields(
   draft: C.NfeDraft,
   products: C.VaccineProduct[],
-  suggestions: readonly { itemNumber: number; productId: string | null }[] = [],
+  _suggestions: readonly { itemNumber: number; productId: string | null }[] = [],
 ) {
+  // Sugestões pelo nome não autorizam a seleção de uma apresentação.
+  void _suggestions;
   return {
     installments: draft.installments ?? [],
     invoice: {
@@ -127,9 +156,9 @@ export function draftFields(
       total: moneyInput(draft.total),
     },
     items: draft.items.map((i) => {
-      const p =
-        products.find((p) => i.gtin !== null && p.gtin === i.gtin) ??
-        products.find((p) => p.id === suggestions.find((s) => s.itemNumber === i.itemNumber)?.productId);
+      const p = products.find(
+        (p) => i.gtin !== null && C.gtin14(p.gtin) !== null && C.gtin14(p.gtin) === C.gtin14(i.gtin),
+      );
       const commercialUnit: C.CommercialUnit | "" = /^(CX|CAIXA|EMB|PACK)$/i.test(i.commercialUnitText)
         ? "pack"
         : /^(FR|FRASCO|VIAL)$/i.test(i.commercialUnitText)
@@ -140,6 +169,11 @@ export function draftFields(
       const factor = p && commercialUnit ? C.dosesPerCommercialUnit(commercialUnit, p) : 1;
       return {
         ...blankItem,
+        supplierCode: i.supplierCode ?? null,
+        gtin: i.gtin,
+        ncm: i.ncm ?? null,
+        cfop: i.cfop ?? null,
+        _sourceNumber: i.itemNumber,
         productId: p?.id ?? "",
         commercialUnit,
         quantity: Number(i.quantity),
@@ -151,6 +185,7 @@ export function draftFields(
         ),
         lots: i.lots.length
           ? i.lots.map((l) => ({
+              ...blankLot,
               lotNumber: l.lotNumber,
               expiresOn: l.expiresOn,
               manufacturedOn: l.manufacturedOn ?? "",
@@ -171,6 +206,9 @@ export function ReceiptFormPage() {
 function ReceiptForm() {
   const { session, unitId, cold, stock } = useStock(),
     router = useRouter();
+  const [queued, setQueued] = useState(false);
+  const [matching, setMatching] = useState(false);
+  const [outcome, setOutcome] = useState<ReceiptQueueOutcome>();
   const catalog = useMemo(() => createCatalogData(session), [session]);
   const data = useLoad(
     useCallback(
@@ -185,9 +223,13 @@ function ReceiptForm() {
   return (
     <Section title="Conferência da nota e das vacinas">
       <LoadState state={data} />
+      <p role="status" className="text-sm text-muted-foreground">
+        {matching ? "Identificando apresentações da nota…" : ""}
+      </p>
       {data.data && (
         <StockForm
           schema={receiptFormSchema}
+          disabled={matching}
           defaults={{
             unitId,
             supplierId: "",
@@ -209,11 +251,24 @@ function ReceiptForm() {
           }}
           label="Confirmar recebimento"
           onSave={async (v) => {
-            const r = await stock.createReceipt(v);
-            router.push(`/estoque/recebimentos/${r.id}`);
+            try {
+              const r = await stock.createReceipt(v);
+              if (queued)
+                setOutcome((old) => ({ key: v.invoice.accessKey, id: r.id, attempt: (old?.attempt ?? 0) + 1 }));
+              else router.push(`/estoque/recebimentos/${r.id}`);
+            } catch (error) {
+              if (queued && error instanceof ProblemError && error.code === "stock.receipt_duplicate") {
+                setOutcome((old) => ({ key: v.invoice.accessKey, duplicate: true, attempt: (old?.attempt ?? 0) + 1 }));
+                return;
+              }
+              throw error;
+            }
           }}
         >
           <ReceiptFields
+            onMatching={setMatching}
+            outcome={outcome}
+            onQueued={setQueued}
             products={data.data.products}
             equipment={data.data.equipment}
             recipient={unit.legalEntityCnpj}
@@ -224,6 +279,9 @@ function ReceiptForm() {
   );
 }
 function ReceiptFields({
+  onMatching,
+  outcome,
+  onQueued,
   products,
   equipment,
   recipient,
@@ -231,8 +289,12 @@ function ReceiptFields({
   products: C.VaccineProduct[];
   equipment: C.ColdEquipment[];
   recipient: string;
+  outcome?: ReceiptQueueOutcome;
+  onQueued: (value: boolean) => void;
+  onMatching: (value: boolean) => void;
 }) {
   const { control, setValue, getValues } = useFormContext();
+  const [sourceDraft, setSourceDraft] = useState<C.NfeDraft>();
   const { unitId, stock } = useStock();
   const [warnings, setWarnings] = useState<string[]>([]),
     [imported, setImported] = useState("");
@@ -258,9 +320,92 @@ function ReceiptFields({
     ),
   );
   const supplier = orders.data?.supplier;
+  const supplierId = useWatch({ control, name: "supplierId" });
   useEffect(() => {
-    setValue("supplierId", supplier?.status === "active" ? supplier.id : "");
-  }, [supplier, setValue]);
+    if (!supplierId || !sourceDraft?.items.length) return;
+    let live = true;
+    onMatching(true);
+    const existing = getValues("items") as Array<{
+      productId: string;
+      _sourceNumber?: number;
+      _matchSupplierId?: string;
+      _match?: C.StockReceiptMatch["items"][number];
+    }>;
+    existing.forEach((item, index) => {
+      if (item._matchSupplierId && item._matchSupplierId !== supplierId) {
+        if (item.productId === item._match?.productId) {
+          const source = sourceDraft.items.find((line) => line.itemNumber === item._sourceNumber);
+          const product = products.find(
+            (p) => source?.gtin && C.gtin14(p.gtin) && C.gtin14(p.gtin) === C.gtin14(source.gtin),
+          );
+          setValue(`items.${index}.productId`, product?.id ?? "");
+        }
+        setValue(`items.${index}._match`, undefined);
+      }
+    });
+    const before = structuredClone(getValues("items")) as Array<{
+      productId: string;
+      commercialUnit: C.CommercialUnit;
+      lots: (typeof blankLot)[];
+      _sourceNumber?: number;
+    }>;
+    void stock
+      .matchReceiptItems({
+        unitId,
+        supplierId,
+        items: sourceDraft.items.map((i) => ({
+          supplierCode: i.supplierCode ?? null,
+          gtin: i.gtin,
+          anvisaCode: i.anvisaCode,
+          description: i.description,
+        })),
+      })
+      .then(
+        (result) => {
+          if (!live) return;
+          onMatching(false);
+          setValue("confirmation", false);
+          result.items.forEach((match, index) => {
+            const source = sourceDraft.items[index]!;
+            const current = getValues("items") as Array<{ productId: string; _sourceNumber?: number }>;
+            const i = current.findIndex((item) => item._sourceNumber === source.itemNumber);
+            if (i < 0) return;
+            setValue(`items.${i}._match`, match);
+            setValue(`items.${i}._matchSupplierId`, supplierId);
+            const previous = before.find((item) => item._sourceNumber === source.itemNumber);
+            if (current[i]?.productId !== previous?.productId) return;
+            setValue(`items.${i}.productId`, match.conflict ? "" : (match.productId ?? ""));
+            if (!match.conflict && match.productId) {
+              if (match.commercialUnit) setValue(`items.${i}.commercialUnit`, match.commercialUnit);
+              const product = products.find((p) => p.id === match.productId);
+              const commercialUnit = match.commercialUnit ?? getValues(`items.${i}.commercialUnit`);
+              if (product && C.CommercialUnitSchema.safeParse(commercialUnit).success) {
+                const factor = C.dosesPerCommercialUnit(commercialUnit, product);
+                source.lots.forEach((lot, j) => {
+                  if (getValues(`items.${i}.lots.${j}.doses`) === previous?.lots[j]?.doses)
+                    setValue(`items.${i}.lots.${j}.doses`, Number(lot.quantity) * factor);
+                });
+              }
+            }
+          });
+        },
+        () => {
+          if (live) onMatching(false);
+          /* A identificação local por GTIN continua disponível. */
+        },
+      );
+    return () => {
+      live = false;
+      onMatching(false);
+    };
+  }, [stock, unitId, supplierId, sourceDraft, getValues, setValue, products, onMatching]);
+  useEffect(() => {
+    setValue("supplierId", supplier?.status === "active" && supplier.cnpj === issuerCnpj ? supplier.id : "");
+  }, [supplier, issuerCnpj, sourceDraft, setValue]);
+  const reloadOrders = orders.reload;
+  useEffect(() => {
+    if (outcome) reloadOrders();
+  }, [outcome, reloadOrders]);
   const { fields, append, remove } = useFieldArray({ control, name: "items" });
   const outOfRange =
     typeof temperature === "number" &&
@@ -275,12 +420,20 @@ function ReceiptFields({
   return (
     <div className="space-y-6">
       <div className="space-y-2">
-        <ReceiptDocument
+        <ReceiptQueue
+          outcome={outcome}
+          onQueued={onQueued}
           stock={stock}
-          onStart={() => setImported("")}
+          onStart={() => {
+            setImported("");
+            setSourceDraft(undefined);
+            setWarnings([]);
+          }}
           onRead={(draft, suggestions, messages, success) => {
+            setSourceDraft(draft);
             const values = draftFields(draft, products, suggestions);
             importedInvoice.current = { accessKey: values.invoice.accessKey, number: values.invoice.number };
+            setValue("confirmation", false);
             setValue("installments", values.installments);
             if (C.normalizeCnpj(getValues("invoice.issuerCnpj") ?? "") !== C.normalizeCnpj(values.invoice.issuerCnpj))
               setValue("supplierId", "");
@@ -359,6 +512,20 @@ function ReceiptFields({
           Adicionar item
         </Button>
       </fieldset>
+      {items.some((item) => item.lots.some((lot) => lot.held)) && (
+        <Notice>
+          <p className="font-semibold">Lotes retidos na conferência</p>
+          {items.flatMap((item, i) =>
+            item.lots
+              .filter((lot) => lot.held)
+              .map((lot, j) => (
+                <p key={`${i}:${j}`}>
+                  Lote {lot.lotNumber || "não informado"}: {lot.holdReason || "Informe o motivo"}
+                </p>
+              )),
+          )}
+        </Notice>
+      )}
       <Refusals products={products} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
@@ -402,6 +569,7 @@ function ItemFields({
 }) {
   const { control } = useFormContext(),
     item = useWatch({ control, name: `items.${i}` }) as z.input<typeof receiptFormSchema>["items"][number];
+  const match = useWatch({ control, name: `items.${i}._match` }) as C.StockReceiptMatch["items"][number] | undefined;
   const p = products.find((p) => p.id === item.productId),
     doses = p && item.commercialUnit ? item.quantity * C.dosesPerCommercialUnit(item.commercialUnit, p) : 0;
   const orderItems = orders.filter((v) => v.productId === item.productId);
@@ -425,6 +593,43 @@ function ItemFields({
   return (
     <>
       <Field name={`items.${i}.productId`} label="Apresentação" options={optionsFor(products)} />
+      {match?.matchedBy && match.productId === item.productId && !match.conflict && (
+        <SupplyBadge>Pela {C.STOCK_MATCH_METHOD_LABELS[match.matchedBy]}</SupplyBadge>
+      )}
+      {match?.conflict && (
+        <Notice>
+          O código {item.supplierCode} deste fornecedor já foi usado para{" "}
+          {match.suggestions[0]?.tradeName ?? "outra apresentação"}, mas o GTIN/registro da nota aponta para{" "}
+          {match.suggestions
+            .slice(1)
+            .map((p) => p.tradeName)
+            .join(" ou ") || "outra apresentação"}
+          . Escolha a apresentação certa.
+        </Notice>
+      )}
+      {!!match?.suggestions.length && (!match.productId || match.conflict) && (
+        <div className="space-y-2">
+          {!match.conflict && <p className="text-sm font-medium">Sugestões pelo nome</p>}
+          <div className="flex flex-wrap gap-2">
+            {match.suggestions.map((suggestion) => (
+              <Button
+                key={suggestion.id}
+                type="button"
+                variant="outline"
+                className="h-auto max-w-full whitespace-normal py-2"
+                onClick={() => setValue(`items.${i}.productId`, suggestion.id, { shouldDirty: true })}
+              >
+                {suggestion.tradeName} · {suggestion.manufacturer}
+              </Button>
+            ))}
+          </div>
+        </div>
+      )}
+      {item.supplierCode && p && (!match?.productId || match.productId !== item.productId) && (
+        <Notice>
+          Ao lançar, o código {item.supplierCode} do fornecedor fica vinculado a {p.tradeName} nas próximas notas.
+        </Notice>
+      )}
       <Check name={`items.${i}.isBonus`} label="Bonificação ou doação (custo zero, sem pedido)" />
       <Field
         name={`items.${i}.orderItemId`}
@@ -460,17 +665,66 @@ function ItemFields({
       {variance !== null && variance > 5 && (
         <Notice>Preço acima do pedido em mais de 5%. Confira antes de receber.</Notice>
       )}
-      <ReceiptLots index={i} />
+      <ReceiptLots index={i} product={p} />
       <Check name={`items.${i}.confirmShortExpiry`} label="Confirmar validade curta (menos de 30 dias)" />
     </>
   );
 }
-function ReceiptLots({ index }: { index: number }) {
-  const { control } = useFormContext(),
+function ReceiptLots({ index, product }: { index: number; product?: C.VaccineProduct }) {
+  const { control, setValue, getValues } = useFormContext(),
     { fields, append, remove } = useFieldArray({ control, name: `items.${index}.lots` });
+  const lots = useWatch({ control, name: `items.${index}.lots` }) as Array<
+    typeof blankLot & { checkedSignature?: string }
+  >;
+  const [reader, setReader] = useState(false),
+    [message, setMessage] = useState("");
   return (
     <fieldset className="space-y-4">
       <legend className="font-semibold">Lotes do item {index + 1}</legend>
+      <Button type="button" variant="outline" aria-expanded={reader} onClick={() => setReader((v) => !v)}>
+        Conferir com o leitor
+      </Button>
+      {reader && (
+        <CodeReader
+          onRead={(value) => {
+            setMessage("");
+            if (value.reading.gtin && product?.gtin && value.reading.gtin !== C.gtin14(product.gtin)) {
+              setMessage("O código é de outra apresentação");
+              return;
+            }
+            const number = readLotNumber(value);
+            if (!number) {
+              setMessage("Leia um código com lote ou digite o número do lote.");
+              return;
+            }
+            const rows = getValues(`items.${index}.lots`) as typeof lots;
+            const j = rows.findIndex((l) => C.normalizeLotNumber(l.lotNumber) === C.normalizeLotNumber(number));
+            if (j >= 0) {
+              const lot = rows[j]!;
+              const expiry = C.expiryFromMonthYear(lot.expiresOn) ?? lot.expiresOn;
+              setValue(`items.${index}.lots.${j}.checkedSignature`, `${lot.lotNumber}:${lot.expiresOn}`);
+              setMessage(
+                value.reading.expiresOn && value.reading.expiresOn !== expiry
+                  ? `A validade do código (${dateLabel(value.reading.expiresOn)}) é diferente da nota (${dateLabel(expiry)})`
+                  : `Lote ${number}: Conferido pelo leitor`,
+              );
+            } else if (!rows.some((l) => l.lotNumber)) {
+              const next = {
+                ...blankLot,
+                lotNumber: C.normalizeLotNumber(number),
+                expiresOn: value.reading.expiresOn ?? "",
+                doses: null,
+              };
+              if (rows.length) setValue(`items.${index}.lots.0`, next, { shouldDirty: true });
+              else append(next);
+              setMessage("Lote lido. Informe as doses e confira a validade.");
+            } else setMessage(`O lote ${number} não está na nota deste item`);
+          }}
+        />
+      )}
+      <p role="status" className="text-sm text-warning">
+        {message}
+      </p>
       {fields.map((f, j) => (
         <div key={f.id} className="rounded-lg border p-3 space-y-3">
           <Field
@@ -485,6 +739,22 @@ function ReceiptLots({ index }: { index: number }) {
           />
           <Field name={`items.${index}.lots.${j}.manufacturedOn`} label={`Fabricação do lote ${j + 1}`} type="date" />
           <Field name={`items.${index}.lots.${j}.doses`} label={`Doses do lote ${j + 1}`} type="number" />
+          {lots[j]?.checkedSignature === `${lots[j]?.lotNumber}:${lots[j]?.expiresOn}` && (
+            <SupplyBadge>Conferido pelo leitor</SupplyBadge>
+          )}
+          <Check name={`items.${index}.lots.${j}.held`} label="Reter este lote na conferência" />
+          <p className="text-sm text-muted-foreground">
+            As doses entram bloqueadas e só ficam disponíveis quando alguém com permissão de bloqueio liberar.
+          </p>
+          {lots[j]?.held && (
+            <Field
+              name={`items.${index}.lots.${j}.holdReason`}
+              label="Motivo da retenção"
+              type="textarea"
+              required
+              help="De 3 a 300 caracteres."
+            />
+          )}
           {fields.length > 1 && (
             <Button type="button" variant="ghost" onClick={() => remove(j)}>
               Remover lote {j + 1}
