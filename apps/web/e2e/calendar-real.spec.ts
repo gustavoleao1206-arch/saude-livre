@@ -1,7 +1,7 @@
 // E2E de ponta a ponta da AGENDA NO CALENDÁRIO (M07, decisões CE1 a CE5, T-0058) contra a API REAL (só com
 // E2E_FULLSTACK=1). Projeto `fullstack-calendar`: roda depois do fluxo-real.spec.ts e continua com a conta do
 // administrador do `bootstrap --demo`. Cobre:
-// - a "Visão" em Agendamentos (Lista, Semana e Mês na URL) e o cartão "Agenda do mês" no Dashboard;
+// - a "Visão" em Agendamentos (abas; o mês pela URL do painel) e o cartão "Agenda do mês" no Dashboard;
 // - Meu perfil > Calendários: o aviso de LGPD antes de gerar, o endereço uma vez só, o .ics buscado de verdade (sem
 //   nome de paciente), o painel fechado sem o endereço na tela e a revogação, depois da qual o .ics não responde;
 // - "Calendários assinados" do administrador;
@@ -108,18 +108,19 @@ test("a visão de mês e de semana, o mês no Dashboard e a grade só com contag
   const card = admin.getByText("Agenda do mês", { exact: true }).first();
   await expect(card).toBeVisible();
   await admin.getByRole("link", { name: "Abrir a agenda" }).click();
-  await expect(admin).toHaveURL(/\/agendamentos/);
-
-  const views = admin.getByRole("navigation", { name: "Visão" });
-  await views.getByRole("link", { name: "Mês", exact: true }).click();
-  await expect(admin).toHaveURL(/[?&]visao=mes/);
+  await expect(admin).toHaveURL(/\/agendamentos\?visao=mes$/);
   await settled(admin);
-  await expect(views.getByRole("link", { name: "Mês", exact: true })).toHaveAttribute("aria-current", "page");
+
+  // M07c (ADR-0044, T-0074): a visão é uma aba (Dia, Semana, Mês, Lista e Fila); o link do painel abre direto no mês.
+  const tabs = admin.getByRole("tablist", { name: "Visão da agenda" });
+  await expect(tabs.getByRole("tab", { name: "Mês", exact: true })).toHaveAttribute("aria-selected", "true");
+  await expect(admin.getByRole("region", { name: "Calendário do mês" })).toBeVisible();
   await visual(admin, "agenda · mês");
 
-  await views.getByRole("link", { name: "Semana", exact: true }).click();
-  await expect(admin).toHaveURL(/[?&]visao=semana/);
+  await tabs.getByRole("tab", { name: "Semana", exact: true }).click();
+  await expect(tabs.getByRole("tab", { name: "Semana", exact: true })).toHaveAttribute("aria-selected", "true");
   await settled(admin);
+  await expect(admin.getByRole("region", { name: "Grade da semana" })).toBeVisible();
   await visual(admin, "agenda · semana");
 
   // A URL da visão não leva nada além da visão e da data.

@@ -155,17 +155,20 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     const antes = UnitScheduleSchema.parse(
       (await aplicador.get(`/appointment-schedules/${unidade}`, soUnidade(unidade))).body,
     );
-    expect(antes).toMatchObject({ configured: false, version: 0 });
-    // Sem grade, não se agenda.
-    expectProblem(
-      await recepcao.post(
-        '/appointments',
-        { unitId: unidade, patientId: ana.id, startsAt: ag.horario(1, '09:00'), items: [{ vaccineId: sup.vacinaId }] },
-        naUnidade(unidade),
-      ),
-      422,
-      'appointment.schedule_not_configured',
+    expect(antes).toMatchObject({ configured: false, version: 0, slotMinutes: 30, capacityPerSlot: 1 });
+    // M07c (ADR-0044): sem grade própria vale o horário padrão da rede (seg a sex, 8h às 18h: 20 horários).
+    const padrao = AppointmentAvailabilitySchema.parse(
+      (
+        await aplicador.get(
+          `/appointments/availability?unitId=${unidade}&date=${addDays(ag.hoje(), 1)}`,
+          soUnidade(unidade),
+        )
+      ).body,
     );
+    expect(padrao).toMatchObject({ closedReason: null, holiday: null });
+    expect(padrao.slots).toHaveLength(20);
+    expect(padrao.slots[0]).toMatchObject({ time: '08:00', capacity: 1, available: 1, bookable: true });
+    expect(padrao.slots.at(-1)?.time).toBe('17:30');
     const grade = await configurarGrade();
     expect(grade).toMatchObject({ configured: true, version: 1, slotMinutes: 30, capacityPerSlot: 2 });
     expect(grade.hours).toHaveLength(7);
@@ -323,7 +326,8 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
       'appointment.entitlement_unavailable',
     );
 
-    // Vaga: 2 por horário. A segunda entra; a terceira só com o motivo do encaixe.
+    // Vaga: 2 por horário. A segunda entra; a terceira, não: desde o M07c (ADR-0044) não se agenda acima das vagas,
+    // nem com o motivo do encaixe (o encaixe extraordinário é pela fila, fora da grade).
     await agendar(gerente, {
       patientId: ana.id,
       startsAt: ag.horario(3, '09:00'),
@@ -338,15 +342,30 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
       409,
       'appointment.slot_full',
     );
-    const encaixe = await agendar(recepcao, {
+    expectProblem(
+      await recepcao.post(
+        '/appointments',
+        {
+          unitId: unidade,
+          patientId: familia.maeId,
+          startsAt: ag.horario(3, '09:00'),
+          items: [{ vaccineId: sup.vacinaId }],
+          overbookReason: 'travel',
+        },
+        naUnidade(unidade),
+      ),
+      409,
+      'appointment.slot_full',
+    );
+    // A mesma pessoa não tem dois horários no mesmo instante; no horário seguinte, sim.
+    const seguinte = await agendar(recepcao, {
       patientId: ana.id,
-      startsAt: ag.horario(3, '09:00'),
+      startsAt: ag.horario(3, '09:30'),
       items: [{ vaccineId: sup.vacinaId }],
-      overbookReason: 'travel',
     });
-    expect(encaixe.overbookReason).toBe('travel');
-    expect(encaixe.warnings.map((w) => w.kind)).toContain('overbooked');
-    expect(encaixe.items[0]).toMatchObject({ toSell: true, reservationState: 'reserved' });
+    expect(seguinte).toMatchObject({ kind: 'scheduled', slotted: true, overbookReason: null, authorizedBy: null });
+    expect(seguinte.warnings.map((w) => w.kind)).not.toContain('overbooked');
+    expect(seguinte.items[0]).toMatchObject({ toSell: true, reservationState: 'reserved' });
     expect((await saldo()).reserved).toBe(3);
     // Fora da grade e no passado.
     for (const startsAt of [ag.horario(3, '07:30'), ag.horario(3, '09:10'), ag.horario(0, '08:00')]) {
@@ -361,15 +380,15 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
       );
     }
 
-    // Remarcar para daqui a 20 dias: a reserva cai (a 7 dias ela volta pelo job) e o aviso vai para a fila.
+    // Remarcar para daqui a 21 dias (segunda): a reserva cai (a 7 dias ela volta pelo job) e o aviso vai para a fila.
     const remarcado = await recepcao.post(
       `/appointments/${a.id}/reschedule`,
-      { version: a.version, startsAt: ag.horario(20, '10:00') },
+      { version: a.version, startsAt: ag.horario(21, '10:00') },
       naUnidade(unidade),
     );
     expectStatus(remarcado, 201);
     const novo = AppointmentDetailSchema.parse(remarcado.body);
-    expect(novo).toMatchObject({ rescheduledFromId: a.id, status: 'scheduled', date: addDays(ag.hoje(), 20) });
+    expect(novo).toMatchObject({ rescheduledFromId: a.id, status: 'scheduled', date: addDays(ag.hoje(), 21) });
     expect(novo.items[0]).toMatchObject({ entitlementId: e1, reservationState: 'waiting', reservation: null });
     expect(mensagemDe(novo, 'appointment_rescheduled')).toMatchObject({ status: 'queued', simulated: false });
     const velho = await ver(a.id);
@@ -413,7 +432,7 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     expect(criados).toHaveLength(3);
     for (const ev of criados) {
       expect(Object.keys(ev.changes as object).sort()).toEqual(
-        ['beforeDueDate', 'date', 'items', 'overbookReason', 'reserved', 'time', 'toSell'].sort(),
+        ['beforeDueDate', 'date', 'items', 'kind', 'reserved', 'time', 'toSell'].sort(),
       );
       expect(ev.entityLabel).toBeNull();
     }
@@ -638,7 +657,8 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     const bAgora = await ver(b.id);
     const remarcado = await recepcao.post(
       `/appointments/${b.id}/reschedule`,
-      { version: bAgora.version, startsAt: ag.horario(2, '09:00') },
+      // Sexta, 21h: a segunda-feira (domingo fecha, M07c).
+      { version: bAgora.version, startsAt: ag.horario(3, '09:00') },
       naUnidade(unidade),
     );
     expectStatus(remarcado, 201);

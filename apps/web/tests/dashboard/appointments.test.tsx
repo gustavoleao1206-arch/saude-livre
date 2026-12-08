@@ -99,7 +99,8 @@ it("mostra ocupação e confirmação do mock de hoje até +6 no fuso da unidade
     to: "2026-11-30",
   });
 });
-it("formata ocupação fracionada e não limita a taxa a 100% com encaixe", async () => {
+it("formata ocupação fracionada e não limita a taxa a 100% quando a grade diminui depois dos agendamentos", async () => {
+  // (0.49.0) Ninguém agenda acima da vaga; a ocupação passa de 100% quando a grade encolhe com os horários já marcados.
   const api = createAppointmentsMock(session, state.db);
   await api.create({
     unitId: session.activeUnitId!,
@@ -110,18 +111,17 @@ it("formata ocupação fracionada e não limita a taxa a 100% com encaixe", asyn
   const view = mount();
   expect(await occupancyCard().findByText("0,3%")).toBeVisible();
   view.unmount();
+  await api.create({
+    unitId: session.activeUnitId!,
+    patientId: state.db!.patients[0]!.id,
+    startsAt: "2026-11-25T14:30:00Z",
+    items: [{ vaccineId: state.db!.vaccines[0]!.id }],
+  });
   const schedule = await api.schedule(session.activeUnitId!);
   await api.updateSchedule(session.activeUnitId!, {
     ...schedule,
     capacityPerSlot: 1,
     hours: [{ weekday: 3, start: "11:00", end: "11:30" }],
-  });
-  await api.create({
-    unitId: session.activeUnitId!,
-    patientId: state.db!.patients[0]!.id,
-    startsAt: "2026-11-25T14:00:00Z",
-    items: [{ vaccineId: state.db!.vaccines[0]!.id }],
-    overbookReason: "travel",
   });
   mount();
   expect(await occupancyCard().findByText("200%")).toBeVisible();
@@ -134,17 +134,12 @@ it("mostra travessão sem confirmação possível", async () => {
   expect(occupancyCard().getByText("0%")).toBeVisible();
   expect(occupancyCard().getByText("0 de 300 vagas")).toBeVisible();
 });
-it.each([true, false])("sem grade, configuração depende de appointments.settings (%s)", async (settings) => {
-  state.db!.schedules[0]!.configured = false;
-  mount({ ...session, permissions: settings ? ["appointments.read", "appointments.settings"] : ["appointments.read"] });
-  expect(await occupancyCard().findByText("A unidade ainda não tem grade de agendamento")).toBeVisible();
-  if (settings)
-    expect(occupancyCard().getByRole("link", { name: "Grade da unidade" })).toHaveAttribute(
-      "href",
-      "/agendamentos/grade",
-    );
-  else expect(occupancyCard().queryByRole("link")).not.toBeInTheDocument();
-  expect(occupancyCard().queryByText(/Confirmados:/)).not.toBeInTheDocument();
+it("sem grade própria mostra a ocupação do padrão da rede", async () => {
+  state.db!.schedules = [];
+  mount();
+  expect(await occupancyCard().findByText("0 de 108 vagas")).toBeVisible();
+  expect(occupancyCard().queryByText(/ainda não tem grade/)).not.toBeInTheDocument();
+  expect(occupancyCard().getByText("Confirmados: —")).toBeVisible();
 });
 it("carrega e permite tentar novamente após erro da ocupação", async () => {
   const { default: userEvent } = await import("@testing-library/user-event");

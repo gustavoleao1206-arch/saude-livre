@@ -71,7 +71,22 @@ export const PERMISSION_CATALOG = [
     module: 'appointments',
     sensitive: false,
     networkOnly: false,
-    description: 'Configurar a grade de agendamento da unidade (horários, vagas e exceções)',
+    description: 'Configurar as exceções da agenda da unidade (horário próprio, vagas e fechamentos)',
+  },
+  // M07c (0.49.0, ADR-0044): a fila de atendimento e o encaixe extraordinário.
+  {
+    code: 'appointments.attend',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Iniciar e concluir o atendimento na fila e registrar a saída antes do atendimento',
+  },
+  {
+    code: 'appointments.fit_in_extra',
+    module: 'appointments',
+    sensitive: false,
+    networkOnly: false,
+    description: 'Autorizar encaixe extraordinário (fora dos horários livres)',
   },
   {
     code: 'applications.read',

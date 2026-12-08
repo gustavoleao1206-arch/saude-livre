@@ -66,7 +66,7 @@ export class PurchaseSuggestionsService {
           SELECT i.vaccine_id, count(*)::int AS n
             FROM appointment_items i
             JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
-           WHERE a.unit_id = ${unit.id}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived') AND i.status = 'open'
+           WHERE a.unit_id = ${unit.id}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived', 'in_service') AND i.status = 'open'
              AND a.starts_at < ${until}
            GROUP BY 1),
         pend AS (

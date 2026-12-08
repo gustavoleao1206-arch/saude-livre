@@ -256,7 +256,7 @@ export class StockAlertsService {
             FROM appointment_items i
             JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
             JOIN vaccines v ON v.tenant_id = i.tenant_id AND v.id = i.vaccine_id
-           WHERE a.unit_id = ${uid}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived') AND i.status = 'open'
+           WHERE a.unit_id = ${uid}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived', 'in_service') AND i.status = 'open'
              AND a.starts_at >= ${instantOf(today, '00:00', unit.timezone)} AND a.starts_at < ${horizon7}
              AND NOT EXISTS (SELECT 1 FROM appointment_reservations r
                               WHERE r.tenant_id = i.tenant_id AND r.item_id = i.id AND r.ended_at IS NULL)

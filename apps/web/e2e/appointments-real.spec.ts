@@ -4,15 +4,28 @@
 //
 // 1. Pela API, o administrador abre a grade da unidade o dia inteiro, acha uma vacina com saldo (estoque do
 //    supplies-real), cria uma pessoa adulta e vende uma dose para agendar (direito pendente).
-// 2. Pela tela "Novo agendamento", agenda essa dose no próximo horário livre de hoje: a sugestão do cartão vem da
-//    leitura da agenda (`GET /appointments/next-doses`, 0.13.2) e a dose fica reservada no estoque (faltam menos de
-//    7 dias). A agenda do dia mostra a pessoa.
-// 3. No detalhe, registra a chegada; na agenda, o link "Aplicar" abre a aplicação daquela dose
-//    (`/aplicacoes?entitlementId=…`), com o lote reservado primeiro.
-// 4. Nenhum nome nem CPF da pessoa em URL.
+// 2. Pelo "Próximo horário disponível" da agenda (M07c), abre "Novo agendamento" no horário sugerido e agenda essa
+//    dose: a sugestão do cartão vem da leitura da agenda (`GET /appointments/next-doses`, 0.13.2) e a dose fica
+//    reservada no estoque (faltam menos de 7 dias). A lista do dia mostra a pessoa.
+// 3. Com a unidade aberta hoje: no painel da agenda, registra a chegada, inicia o atendimento e o link "Aplicar" abre a
+//    aplicação daquela dose (`/aplicacoes?entitlementId=…`), com o lote reservado primeiro; e um encaixe por demanda
+//    espontânea entra na fila e sai sem atendimento.
+// 4. Com a unidade fechada hoje (domingo ou feriado da cidade, ADR-0044): a agenda mostra o motivo, o encaixe fica
+//    desligado e o próximo horário cai no próximo dia aberto.
+// 5. Nenhum nome nem CPF das pessoas em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { CSRF_HEADER, CSRF_HEADER_VALUE, formatCpf, type SessionContext } from "@sl/contracts";
+import {
+  CSRF_HEADER,
+  CSRF_HEADER_VALUE,
+  HOLIDAY_SCOPE_LABELS,
+  SUNDAY,
+  formatCpf,
+  holidayOn,
+  localDateTimeOf,
+  weekdayOf,
+  type SessionContext,
+} from "@sl/contracts";
 import { WEB_ORIGIN } from "./support/env";
 import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
@@ -44,12 +57,19 @@ function fictitiousCpf(): string {
   }
 }
 const CPF = fictitiousCpf();
+/** (M07c) A pessoa do encaixe por demanda espontânea. */
+const WALK_IN = `Pessoa Encaixe ${tag}`;
+const WALK_IN_CPF = fictitiousCpf();
+const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 let account: FullstackAdminState;
 let ctx: BrowserContext;
 let page: Page;
 let unitId = "";
 let unitTimezone = "America/Maceio";
+let unitPlace = { uf: "AL", city: "Maceió" };
+/** O dia do horário agendado pela tela (hoje, com a unidade aberta; senão, o próximo dia aberto). */
+let bookedDay = "";
 let vaccineName = "";
 let vaccineId = "";
 const urls: string[] = [];
@@ -75,6 +95,28 @@ let lateNight = false;
 function skipLateNight(): void {
   if (!lateNight && minutesNow(unitTimezone) >= 23 * 60 + 30) lateNight = true;
   test.skip(lateNight, "Depois das 23h30 da unidade não sobra horário de hoje para agendar e registrar a chegada.");
+}
+
+const todayOf = () => localDateTimeOf(new Date(), unitTimezone).date;
+/** ADR-0044: domingo e feriado (nacional, estadual ou municipal da cidade da unidade) fecham a agenda. */
+function closedToday(): string | null {
+  const today = todayOf();
+  if (weekdayOf(today) === SUNDAY) return "Domingo: unidade fechada";
+  const holiday = holidayOn(today, unitPlace);
+  return holiday ? `Feriado: ${holiday.name} (${HOLIDAY_SCOPE_LABELS[holiday.scope]})` : null;
+}
+function skipClosedToday(): void {
+  const closed = closedToday();
+  test.skip(closed !== null, `Hoje a unidade está fechada (${closed}): sem chegada nem encaixe hoje (ADR-0044).`);
+}
+/** Abre o painel de ações do horário da pessoa, na lista do dia (M07c: o detalhe sai do painel). */
+async function openPanel(day: string, name = PERSON) {
+  await page.goto(`/agendamentos?visao=lista&data=${day}`);
+  await expect(page.getByText(/Carregando/)).toHaveCount(0);
+  await page.getByRole("button", { name: new RegExp(`^Abrir ações · ${escape(name)} · `) }).click();
+  const panel = page.getByRole("dialog");
+  await expect(panel.getByRole("heading", { name })).toBeVisible();
+  return panel;
 }
 
 test.beforeAll(async ({ browser }) => {
@@ -146,6 +188,8 @@ test("o administrador abre a grade e vende uma dose para agendar", async () => {
   const me = await api().get<SessionContext>("/me");
   unitId = me.activeUnitId!;
   unitTimezone = me.units.find((u) => u.id === unitId)?.timezone ?? unitTimezone;
+  const unit = me.units.find((u) => u.id === unitId)!;
+  unitPlace = { uf: unit.uf, city: unit.city };
   const a = api();
   // A grade da unidade: todos os dias, das 0h às 23h55, em horários de 5 minutos, para o teste não depender da hora
   // em que roda (o último horário começa às 23h50; depois das 23h30 os testes seguintes se pulam).
@@ -205,14 +249,40 @@ test("o administrador abre a grade e vende uma dose para agendar", async () => {
   await a.act(`/sales/${sale.id}/confirm`, { version: sale.version });
 });
 
-test("agenda a dose vendida no próximo horário de hoje e a dose fica reservada", async () => {
+test("M07c: com a unidade fechada hoje, a agenda mostra o motivo e o próximo horário cai no próximo dia aberto", async () => {
+  test.setTimeout(120_000);
+  const closed = closedToday();
+  test.skip(closed === null, "Hoje a unidade está aberta: o fechamento é coberto pelos testes da API e da tela.");
+  await page.goto("/agendamentos?visao=lista");
+  await expect(page.getByText(/Carregando/)).toHaveCount(0);
+  await expect(page.getByText(`Encaixe: ${closed}`)).toBeVisible();
+  await expect(page.getByRole("button", { name: "+ Encaixe" })).toBeDisabled();
+  await page.getByRole("button", { name: "Próximo horário disponível" }).click();
+  const dialog = page.getByRole("dialog", { name: "Próximo horário disponível" });
+  await expect(dialog.getByRole("heading", { name: "Primeiro horário livre" })).toBeVisible();
+  const [y, m, d] = todayOf().split("-");
+  await expect(dialog.getByRole("listitem").first()).not.toContainText(`${d}/${m}/${y}`);
+  await page.keyboard.press("Escape");
+});
+
+test("agenda a dose vendida no próximo horário disponível e a dose fica reservada", async () => {
   test.setTimeout(120_000);
   skipLateNight();
-  await page.goto("/agendamentos/novo");
+  await page.goto("/agendamentos");
+  await expect(page.getByText(/Carregando/)).toHaveCount(0);
+  await page.getByRole("button", { name: "Próximo horário disponível" }).click();
+  const suggestion = page.getByRole("dialog", { name: "Próximo horário disponível" });
+  await suggestion
+    .getByRole("link", { name: /^Agendar neste horário/ })
+    .first()
+    .click();
+  await expect(page).toHaveURL(/\/agendamentos\/novo\?startsAt=/);
+  const startsAt = new URL(page.url()).searchParams.get("startsAt")!;
+  bookedDay = localDateTimeOf(new Date(startsAt), unitTimezone).date;
   await expect(page.getByRole("heading", { level: 1, name: "Novo agendamento" })).toBeVisible();
   await page.getByLabel("Buscar pessoa por nome").fill(PERSON);
   await page.getByRole("button", { name: new RegExp(`^${PERSON}`) }).click();
-  await page.getByRole("button", { name: new RegExp(`^Adicionar ${vaccineName} · Dose 1`) }).click();
+  await page.getByRole("button", { name: new RegExp(`^Adicionar ${escape(vaccineName)} · Dose 1`) }).click();
   // A sugestão vem da leitura própria da agenda (GET /appointments/next-doses), sem o cartão de vacinas.
   await expect(page.getByText("Pelo cartão: já pode tomar").first()).toBeVisible();
   const slots = page.getByRole("group", { name: "Horários disponíveis" });
@@ -221,32 +291,74 @@ test("agenda a dose vendida no próximo horário de hoje e a dose fica reservada
   await expect(page.getByRole("heading", { name: "Agendamento criado" })).toBeVisible();
   await expect(page.getByText(/Dose reservada no lote/).first()).toBeVisible();
 
-  await page.goto("/agendamentos");
-  await expect(page.getByRole("link", { name: new RegExp(`· ${PERSON}$`) })).toBeVisible();
+  const panel = await openPanel(bookedDay);
+  await expect(panel.getByRole("link", { name: "Ver agendamento" })).toBeVisible();
+  await page.keyboard.press("Escape");
 });
 
-test("registra a chegada e o link Aplicar abre a aplicação no lote reservado", async () => {
+test("registra a chegada, inicia o atendimento e o link Aplicar abre a aplicação no lote reservado", async () => {
   test.setTimeout(120_000);
   skipLateNight();
-  await page.getByRole("link", { name: new RegExp(`· ${PERSON}$`) }).click();
-  await expect(page.getByRole("heading", { level: 1, name: "Detalhe do agendamento" })).toBeVisible();
-  await page.getByRole("button", { name: "Registrar chegada" }).click();
-  await expect(page.getByText("Chegou").first()).toBeVisible();
-
-  await page.goto("/agendamentos");
-  const apply = page.getByRole("link", { name: `Aplicar · ${vaccineName}` });
+  skipClosedToday();
+  test.skip(bookedDay !== todayOf(), "O horário agendado não caiu hoje: a chegada só vale no dia do horário.");
+  const panel = await openPanel(bookedDay);
+  await panel.getByRole("button", { name: "Registrar chegada" }).click();
+  // Na agenda, quem chegou aparece como "Aguardando atendimento" (o nome da situação na fila).
+  await expect(panel.getByText("Aguardando atendimento", { exact: true })).toBeVisible();
+  await panel.getByRole("button", { name: new RegExp(`^Iniciar atendimento · ${escape(PERSON)} · `) }).click();
+  // Exato: "Saiu sem atendimento" também contém "em atendimento".
+  await expect(panel.getByText("Em atendimento", { exact: true })).toBeVisible();
+  // T-0074-r2: em atendimento, o "Aplicar" continua no painel (a API conclui o horário quando a última dose sai).
+  const apply = panel.getByRole("link", { name: `Aplicar · ${vaccineName}` });
   await expect(apply).toBeVisible();
   await apply.click();
   await expect(page).toHaveURL(/\/aplicacoes\?entitlementId=[0-9a-f-]{36}$/);
   // O fluxo de aplicação abre direto naquela dose (ADR-0018: o lote da reserva vem primeiro no passo "Lote").
   const flow = page.getByRole("dialog", { name: "Registrar aplicação" });
   await expect(flow.getByText(PERSON, { exact: true })).toBeVisible();
-  await expect(flow.getByText(new RegExp(`^${vaccineName} · Venda nº \\d+$`))).toBeVisible();
+  await expect(flow.getByText(new RegExp(`^${escape(vaccineName)} · Venda nº \\d+$`))).toBeVisible();
   const entitlementId = new URL(page.url()).searchParams.get("entitlementId")!;
   const options = await api().get<{ lots: { reserved: boolean }[] }>(
     `/applications/options?unitId=${unitId}&entitlementId=${entitlementId}`,
   );
   expect(options.lots[0]?.reserved).toBe(true);
+});
+
+test("M07c: o encaixe por demanda espontânea entra na fila e sai sem atendimento", async () => {
+  test.setTimeout(120_000);
+  skipLateNight();
+  skipClosedToday();
+  const born = new Date();
+  born.setFullYear(born.getFullYear() - 35);
+  await api().create("/patients", {
+    fullName: WALK_IN,
+    birthDate: born.toISOString().slice(0, 10),
+    sex: "female",
+    cpf: WALK_IN_CPF,
+    phones: [{ number: "82 98877-3355", whatsapp: true }],
+  });
+  await page.goto("/agendamentos?visao=lista");
+  await expect(page.getByText(/Carregando/)).toHaveCount(0);
+  await page.getByRole("button", { name: "+ Encaixe" }).click();
+  const dialog = page.getByRole("dialog", { name: "Encaixe na unidade ativa" });
+  await dialog.getByLabel("Buscar pessoa por nome").fill(WALK_IN);
+  await dialog.getByRole("button", { name: new RegExp(`^${WALK_IN}`) }).click();
+  await dialog.getByRole("button", { name: new RegExp(`^Adicionar ${escape(vaccineName)} · .+ · A vender$`) }).click();
+  await dialog.getByRole("radio", { name: "Demanda espontânea (direto na fila)" }).click();
+  const fitIn = page.waitForResponse((r) => r.url().endsWith("/api/v1/appointments/fit-in"));
+  await dialog.getByRole("button", { name: "Entrar na fila" }).click();
+  expect((await fitIn).status()).toBe(201);
+  await expect(page.getByText(`${WALK_IN} entrou na fila`)).toBeVisible();
+
+  await page.getByRole("tab", { name: "Fila", exact: true }).click();
+  await expect(page.getByText(/Carregando/)).toHaveCount(0);
+  const queue = page.getByRole("region", { name: "Fila de hoje" });
+  await expect(queue.getByRole("button", { name: new RegExp(`^${WALK_IN} · `) })).toBeVisible();
+  await queue.getByRole("button", { name: new RegExp(`^Saiu sem atendimento · ${WALK_IN} · `) }).click();
+  const leave = page.getByRole("dialog", { name: "Registrar saída sem atendimento" });
+  await leave.getByRole("button", { name: "Confirmar saída" }).click();
+  await expect(leave).toHaveCount(0);
+  await expect(queue.getByText("Saiu antes do atendimento").first()).toBeVisible();
 });
 
 // A5 (0.46.0, ADR-0041): as três leituras novas com a API real. A falta em si (que entra nas pendências no dia
@@ -297,8 +409,8 @@ test("A2: no detalhe, propõe a próxima dose do esquema e agenda de uma vez", a
   const before = await a.get<{ version: number }>(`/vaccines/${vaccineId}`);
   await a.patch(`/vaccines/${vaccineId}`, { version: before.version, cardGroup: "hpv" });
   try {
-    await page.goto("/agendamentos");
-    await page.getByRole("link", { name: new RegExp(`· ${PERSON}$`) }).click();
+    const panel = await openPanel(bookedDay);
+    await panel.getByRole("link", { name: "Ver agendamento" }).click();
     await expect(page.getByRole("heading", { level: 1, name: "Detalhe do agendamento" })).toBeVisible();
     // A proposta só é lida (e auditada) depois do clique.
     const read = page.waitForResponse(
@@ -332,10 +444,11 @@ test("A2: no detalhe, propõe a próxima dose do esquema e agenda de uma vez", a
   }
 });
 
-test("nenhum nome nem CPF da pessoa em URL", () => {
+test("nenhum nome nem CPF das pessoas em URL", () => {
   const leaks = urls.filter(
     (u) =>
-      u.includes(PERSON) || u.includes(PERSON.replaceAll(" ", "+")) || u.includes(CPF) || u.includes(formatCpf(CPF)),
+      [PERSON, WALK_IN].some((n) => u.includes(n) || u.includes(n.replaceAll(" ", "+"))) ||
+      [CPF, WALK_IN_CPF].some((c) => u.includes(c) || u.includes(formatCpf(c))),
   );
   expect(leaks).toEqual([]);
 });

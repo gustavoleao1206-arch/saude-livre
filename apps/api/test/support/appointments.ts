@@ -1,10 +1,20 @@
-import { addDays, instantOf, localDateTimeOf } from '@sl/contracts';
+import { addDays, holidayOn, type HolidayPlace, instantOf, localDateTimeOf, SUNDAY, weekdayOf } from '@sl/contracts';
 import type { FakeClock, TestBrowser } from './auth-app.js';
 import { chave } from './patients.js';
 
+/**
+ * (M07c, ADR-0044) O primeiro dia em que a agenda abre a partir de `date`: domingo e feriado (nacional, do estado ou
+ * da cidade da unidade) fecham em qualquer grade. Os testes que usam o relógio real agendam nele.
+ */
+export function diaAberto(date: string, place: HolidayPlace): string {
+  let dia = date;
+  while (weekdayOf(dia) === SUNDAY || holidayOn(dia, place) !== null) dia = addDays(dia, 1);
+  return dia;
+}
+
 /** (M07a) Grade, uma exceção e um agendamento de uma rede, criados pela API (alvos do isolamento). */
 export interface AgendaSemeada {
-  /** Um horário livre da grade (daqui a 3 dias, 9h na unidade). */
+  /** Um horário livre da grade (daqui a 3 dias ou no dia aberto seguinte, 9h na unidade). */
   readonly horario: string;
   readonly agendamentoId: string;
   /** O link de assinatura .ics de quem semeou (M07, 0.31.0). */
@@ -25,8 +35,9 @@ export async function semearAgenda(
   pacienteId: string,
   clock: FakeClock,
 ): Promise<AgendaSemeada> {
-  const me = (await nav.get('/me')).body as { units: { id: string; timezone: string }[] };
-  const tz = me.units.find((u) => u.id === unitId)!.timezone;
+  const me = (await nav.get('/me')).body as { units: { id: string; timezone: string; uf: string; city: string }[] };
+  const unit = me.units.find((u) => u.id === unitId)!;
+  const tz = unit.timezone;
   const unidade = { headers: { 'X-Unit-Id': unitId } };
   await ok(
     nav.put(
@@ -54,7 +65,7 @@ export async function semearAgenda(
     201,
     'exceção',
   );
-  const horario = instantOf(addDays(hoje, 3), '09:00', tz).toISOString();
+  const horario = instantOf(diaAberto(addDays(hoje, 3), unit), '09:00', tz).toISOString();
   const agendamento = await ok<{ id: string }>(
     nav.post(
       '/appointments',

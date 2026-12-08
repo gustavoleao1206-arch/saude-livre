@@ -88,7 +88,11 @@ export function useMutation(reload?: () => void) {
       done?.(result);
     } catch (e) {
       setError(e);
-      if (e instanceof ProblemError && e.code === "resource.version_conflict") reload?.();
+      if (
+        e instanceof ProblemError &&
+        ["resource.version_conflict", "appointment.slot_full", "appointment.slot_unavailable"].includes(e.code)
+      )
+        reload?.();
     } finally {
       lock.current = false;
       setBusy(false);
@@ -129,7 +133,7 @@ export function Loading({ loading, error, reload }: { loading: boolean; error?: 
         <div role="alert">
           <p>
             {error instanceof ProblemError
-              ? C.problemCodeInfo(error.code).message
+              ? (error.problem.detail ?? C.problemCodeInfo(error.code).message)
               : "Não foi possível carregar os dados."}
           </p>
           <Button variant="outline" onClick={reload}>
@@ -140,20 +144,6 @@ export function Loading({ loading, error, reload }: { loading: boolean; error?: 
     </>
   );
 }
-export function NoSchedule() {
-  const { can } = useAppointments();
-  return (
-    <div className="surface space-y-4 p-6">
-      <h2 className="font-semibold">A unidade ainda não tem grade de agendamento</h2>
-      {can("appointments.settings") && (
-        <Link className={linkClass} href="/agendamentos/grade">
-          Grade da unidade
-        </Link>
-      )}
-    </div>
-  );
-}
-
 /** Refresh date-dependent actions while the receptionist leaves the agenda open. */
 export function useAppointmentClock() {
   const [now, setNow] = useState(() => new Date());

@@ -265,6 +265,11 @@ export const AUDIT_ACTIONS = [
   'application.official_records_listed',
   // M07a (0.13.0, ADR-0018 e ADR-0019).
   'appointment.schedule_updated',
+  // M07c (0.49.0, ADR-0044).
+  'appointment.schedule_reset',
+  'appointment.service_started',
+  'appointment.completed',
+  'appointment.left',
   'appointment.schedule_exception_created',
   'appointment.schedule_exception_removed',
   'appointment.created',
@@ -623,6 +628,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'application.official_record_retried': 'Envio oficial da aplicação reprocessado',
   'application.official_records_listed': 'Painel dos envios oficiais consultado',
   'appointment.schedule_updated': 'Grade de agendamento da unidade alterada',
+  'appointment.schedule_reset': 'Unidade voltou ao horário padrão da rede',
+  'appointment.service_started': 'Atendimento iniciado',
+  'appointment.completed': 'Atendimento concluído',
+  'appointment.left': 'Saída antes do atendimento registrada',
   'appointment.schedule_exception_created': 'Exceção na grade de agendamento criada',
   'appointment.schedule_exception_removed': 'Exceção na grade de agendamento removida',
   'appointment.created': 'Agendamento criado',

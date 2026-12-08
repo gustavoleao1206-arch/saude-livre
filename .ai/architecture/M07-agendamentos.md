@@ -398,6 +398,20 @@ A conferência `appointment_reservation_divergences()` (e a do razão) dá zero 
 | AG9 | Domicílio: área e capacidade | **Cada unidade lista os bairros ou cidades que atende e quantas visitas cabem por turno**, sem roteirização | **Sem limite fixo:** a recepção decide caso a caso, sem lista de área nem limite de visitas por turno |
 | AG10 | Domicílio: registro da aplicação | **No celular ou tablet do aplicador, na hora, com internet.** Sem conexão, o registro é feito na volta, com a hora real e o motivo. A Fase B confere se o M08 aceita a hora informada | ✅ Como recomendado |
 
+## 4a. M07c — agenda automática, encaixe e fila (ADR-0044, 08/12/2026)
+
+O pedido do proprietário de 08/12/2026 revê a AG1 e o encaixe "acima das vagas":
+- **Sem cadastro:** a unidade sem grade própria usa o horário padrão da rede (`NETWORK_DEFAULT_SCHEDULE`). A grade
+  própria vira exceção da engrenagem, com "Voltar ao padrão da rede" (`POST /appointment-schedules/:unitId/reset`).
+- **Domingo e feriados** fecham sempre (`agendaDayOf`, `holidaysOf`): regras em código com a lei de origem, sem rede.
+- **Tipo de atendimento** (`kind`): agendamento, encaixe (no horário livre ou extraordinário, com
+  `appointments.fit_in_extra` e motivo) e demanda espontânea. Ninguém passa da vaga do horário.
+- **Fila:** situações `in_service` e `left`, `appointments.attend`, ordem pelo horário ou pela chegada (o que vier
+  depois), espera e previsão como estimativas.
+- **Rotas:** `GET /appointments/agenda`, `/queue`, `/next-available`; `POST /appointments/fit-in`,
+  `/:id/start`, `/:id/complete`, `/:id/leave`.
+- **Banco:** migração `20261208100000_m07c_agenda_automatica` (colunas, situações, guardas revistas). Nada é apagado.
+
 ## 5. Ordem sugerida
 
 1. ~~Decisões AG1 a AG7~~, respondidas em 23/11/2026.

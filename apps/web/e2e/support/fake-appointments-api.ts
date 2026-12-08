@@ -5,7 +5,8 @@
 // Massa por MUNDO (contexto do navegador), no mesmo tenant fictício de suprimentos e vendas (`tenantOf`). O mock da
 // agenda tem a sua própria pessoa, vacina, dose comprada e lote: o fluxo que cruza os módulos (agendar a dose vendida,
 // chegada, venda na chegada e aplicação no lote reservado) está no E2E de ponta a ponta (appointments-real.spec.ts).
-// Para os testes não dependerem da hora do dia, a grade do mundo abre todos os dias, das 0h às 23h30, e o mundo nasce
+// Para os testes não dependerem da hora nem do dia, a grade do mundo abre todos os dias, das 0h às 23h30, também no
+// domingo e no feriado (`openEveryDay`; na API real e nos testes de componente eles fecham, ADR-0044), e o mundo nasce
 // com um agendamento da pessoa do mock no próximo horário livre de hoje.
 //
 // Como a API real:
@@ -29,11 +30,13 @@ const route = (method: string, path: string, status: number, handler: Handler, i
   ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
 const IDEM = true;
 
-// As rotas fixas (`availability`, `follow-up`, `next-doses`, `attendance`, `occupancy`) vêm antes das com `:id`, como na
-// API real.
+// As rotas fixas (`availability`, `follow-up`, `next-doses`, `attendance`, `occupancy`, `agenda`, `queue`,
+// `next-available`, `fit-in`) vêm antes das com `:id`, como na API real.
 const ROUTES = [
   route("GET", "appointment-schedules/:id", 200, (a, [unit]) => a.schedule(unit!)),
   route("PUT", "appointment-schedules/:id", 200, (a, [unit], _q, b) => a.updateSchedule(unit!, b)),
+  // M07c (0.49.0): voltar ao horário padrão da rede.
+  route("POST", "appointment-schedules/:id/reset", 200, (a, [unit], _q, b) => a.resetSchedule(unit!, b)),
   route("GET", "appointment-schedules/:id/exceptions", 200, (a, [unit], q) => a.exceptions(unit!, q as never)),
   route("POST", "appointment-schedules/:id/exceptions", 201, (a, [unit], _q, b) => a.createException(unit!, b), IDEM),
   route("DELETE", "appointment-schedules/:id/exceptions/:id", 204, (a, [unit, id]) => a.removeException(unit!, id!)),
@@ -43,6 +46,11 @@ const ROUTES = [
   // A5 (0.46.0): as faltas da pessoa e a ocupação da grade.
   route("GET", "appointments/attendance", 200, (a, _i, q) => a.attendance(q as never)),
   route("GET", "appointments/occupancy", 200, (a, _i, q) => a.occupancy(q as never)),
+  // M07c (0.49.0, ADR-0044): a agenda automática, a fila, o próximo horário e o encaixe.
+  route("GET", "appointments/agenda", 200, (a, _i, q) => a.agenda(q as never)),
+  route("GET", "appointments/queue", 200, (a, _i, q) => a.queue(q as never)),
+  route("GET", "appointments/next-available", 200, (a, _i, q) => a.nextAvailable(q as never)),
+  route("POST", "appointments/fit-in", 201, (a, _i, _q, b) => a.fitIn(b), IDEM),
   route("GET", "appointments", 200, (a, _i, q) => a.list(q as never)),
   route("POST", "appointments", 201, (a, _i, _q, b) => a.create(b), IDEM),
   route("GET", "appointments/:id", 200, (a, [id]) => a.get(id!)),
@@ -51,6 +59,9 @@ const ROUTES = [
   route("POST", "appointments/:id/check-in", 200, (a, [id], _q, b) => a.checkIn(id!, b), IDEM),
   route("POST", "appointments/:id/no-show", 200, (a, [id], _q, b) => a.noShow(id!, b), IDEM),
   route("POST", "appointments/:id/contacts", 201, (a, [id], _q, b) => a.registerContact(id!, b), IDEM),
+  route("POST", "appointments/:id/start", 200, (a, [id], _q, b) => a.startService(id!, b), IDEM),
+  route("POST", "appointments/:id/complete", 200, (a, [id], _q, b) => a.complete(id!, b), IDEM),
+  route("POST", "appointments/:id/leave", 200, (a, [id], _q, b) => a.leave(id!, b), IDEM),
   // A2 (0.47.0): a proposta das doses seguintes do esquema e a marcação em lote.
   route("GET", "appointments/:id/series", 200, (a, [id]) => a.seriesPlan(id!)),
   route("POST", "appointments/:id/series", 201, (a, [id], _q, b) => a.createSeries(id!, b), IDEM),
@@ -77,6 +88,7 @@ export function createFakeAppointmentsApi(tenantOf: (world: string) => string) {
     const known = stores.get(world);
     if (known) return known;
     const store = makeAppointmentsStore(session);
+    store.openEveryDay = true;
     stores.set(world, store);
     store.schedules = store.schedules.map((s) => ({
       ...s,
