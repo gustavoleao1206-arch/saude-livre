@@ -41,3 +41,4 @@ Os caminhos `allowed` de `.ai/scope/T-0075.json`.
 ## Histórico
 
 - 2026-12-08 — criada (pending)
+- 2026-12-08 — em andamento (Codex)
