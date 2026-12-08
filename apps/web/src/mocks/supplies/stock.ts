@@ -14,6 +14,7 @@ import {
   inPeriod,
   lot,
   mayRelease,
+  moveBlock,
   newBlock,
   post,
   recallFor,
@@ -23,6 +24,7 @@ import {
 } from "./stock-state";
 import { mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts";
 import { createColdChainMock } from "./cold-chain";
+import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
 
 export function createStockMock(session: C.SessionContext): StockData {
@@ -75,7 +77,15 @@ export function createStockMock(session: C.SessionContext): StockData {
         r.status === "pending" && hasAt(session, r.unitId, "stock.adjust") && r.requested.userId !== session.user.id,
     });
   const blockView = (b: C.StockBlock) =>
-    C.StockBlockSchema.parse({ ...b, lot: currentLot(b.lot), canRelease: mayRelease(session, b) });
+    C.StockBlockSchema.parse({
+      ...b,
+      lot: currentLot(b.lot),
+      // ADR-0045 etapa 2: no "vencido", a ação é o descarte (perda com o bloqueio, `stock.loss`).
+      canRelease:
+        b.origin === "expired"
+          ? b.dosesRemaining > 0 && hasAt(session, b.unitId, "stock.loss")
+          : mayRelease(session, b),
+    });
   /** ADR-0038: os lotes que movimentaram o físico na unidade no dia da conferência, mais os de frasco aberto. */
   function dayLotsOf(r: C.StockInventory) {
     const ids = new Set(
@@ -240,6 +250,8 @@ export function createStockMock(session: C.SessionContext): StockData {
   return {
     // ADR-0045 (0.50.0): a central do estoque, calculada do mesmo estado.
     ...createStockCenterMock(session, db, supplies),
+    // ADR-0045 etapa 2 (0.51.0): leitura do código, casamento da nota, códigos do fornecedor, reservas e saídas.
+    ...createStockAutomationMock(session, db, supplies),
     async summary(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
@@ -632,7 +644,21 @@ export function createStockMock(session: C.SessionContext): StockData {
             if (b.origin === "pending_loss" && b.dosesRemaining > 0) {
               const l = lot(db, b.lot.id);
               const recall = recallFor(db, l);
-              if (recall) {
+              if (balance(db, session, b.unitId, l).expired) {
+                // (ADR-0045 etapa 2, erro 6) Como a API: o vencido nunca volta ao disponível; as doses passam a um
+                // bloqueio "vencido, aguardando descarte" (ou ao do recolhimento), sem liberar nada.
+                const held = newBlock(
+                  db,
+                  session,
+                  b.unitId,
+                  l,
+                  v.doses,
+                  recall ? "recall" : "expired",
+                  recall ? recall.reason : "Lote vencido: a perda foi recusada; as doses aguardam o descarte",
+                  { recallId: recall?.id },
+                );
+                moveBlock(db, session, b, held, v.doses, { reason: held.reason, requestId: r.id });
+              } else if (recall) {
                 post(db, session, {
                   unitId: b.unitId,
                   lot: l,
@@ -644,10 +670,6 @@ export function createStockMock(session: C.SessionContext): StockData {
                   reason: data.reason,
                 });
                 block(b.unitId, l, v.doses, "recall", recall.reason, recall.id);
-              } else if (balance(db, session, b.unitId, l).expired) {
-                // Rejeição não torna vencidos disponíveis: reclassifica a retenção para qualidade.
-                b.origin = "quarantine";
-                b.reason = "Perda rejeitada; lote vencido aguardando descarte";
               } else
                 post(db, session, {
                   unitId: b.unitId,
@@ -674,7 +696,8 @@ export function createStockMock(session: C.SessionContext): StockData {
       return tx(() => {
         const l = lot(db, data.lotId),
           b = source(data.unitId, l, data.doses, data.blockId, true);
-        if (b && !mayRelease(session, b)) fail("stock.block_origin_forbidden", "blockId");
+        // ADR-0045 etapa 2: o bloqueio "vencido" não se libera, mas se descarta com `stock.loss`.
+        if (b && b.origin !== "expired" && !mayRelease(session, b)) fail("stock.block_origin_forbidden", "blockId");
         if (
           b &&
           db.requests.some(

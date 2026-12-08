@@ -158,6 +158,13 @@ export const NfeDraftItemSchema = z
   .object({
     itemNumber: z.number().int().min(1),
     gtin: z.string().nullable(),
+    /**
+     * (0.51.0, ADR-0045 etapa 2) Código do produto no fornecedor (`cProd`), NCM e CFOP, quando a leitura traz (o XML
+     * traz; a leitura da DANFE, ainda não).
+     */
+    supplierCode: z.string().nullable().optional(),
+    ncm: z.string().nullable().optional(),
+    cfop: z.string().nullable().optional(),
     description: z.string(),
     anvisaCode: z.string().nullable(),
     /** uCom como veio na nota (ex.: "CX", "FR", "DOSE"). */

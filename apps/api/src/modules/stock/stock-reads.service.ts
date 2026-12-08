@@ -358,3 +358,6 @@ function startOfDay(timezone: string, date: string): Date {
   const minutes = (Number(m[2]) * 60 + Number(m[3])) * (m[1] === '-' ? -1 : 1);
   return new Date(utc.getTime() - minutes * 60_000);
 }
+
+/** (ADR-0045 etapa 2) O mesmo início do dia, para as saídas. */
+export const startOfDayIn = startOfDay;

@@ -90,6 +90,59 @@ nas etapas 2 e 3):
 10. **Nada muda preço nem compra sozinho**: a central só lê; o preço continua sendo cadastrado pelo gestor e a compra
     continua passando pela alçada.
 
+## Decisão (etapa 2: automação operacional, contratos 0.51.0)
+
+O que já funcionava e continua como está: a baixa automática na aplicação, a reserva pela agenda (encaixe e pacote
+incluídos), a recusa da NF-e repetida, a conferência do CNPJ do destinatário, o recebimento parcial (itens aceitos e
+recusas na porta, inclusive por divergência), a conversão em doses pelo cadastro da apresentação, as transferências e o
+inventário cego. A etapa 2 acrescenta:
+
+1. **Leitor GS1** (`gs1.ts`, função pura igual na tela e na API). Lê o DataMatrix e o GS1-128 (com o separador GS ou
+   os textos que os leitores usam no lugar dele), a forma com parênteses, o QR com o GS1 Digital Link e o EAN/GTIN
+   simples. Campos: GTIN (01, com o dígito verificador), lote (10), validade (17; o dia "00" é o último do mês),
+   fabricação (11), série (21) e registro ANVISA (713). Sem o separador, um lote que termina em "17AAMMDD" válido é
+   separado da validade, com o aviso "confira". **A leitura é sugestão:** nada é recebido, aplicado, contado nem
+   transferido só por ela.
+   - `POST /stock/scan` (`stock.read` na unidade; o código vai no corpo, não na URL): a leitura, as apresentações com
+     aquele GTIN e os lotes da unidade com aquele número (sem diferenciar maiúsculas nem espaços), cada um com físico,
+     disponível, reservado, bloqueado e vencido, e os avisos: GTIN fora do cadastro, lote fora da unidade, lote vencido,
+     lote bloqueado e **validade do código diferente da cadastrada** (erro de digitação no recebimento).
+   - Câmera pelo `BarcodeDetector` do navegador (DataMatrix, QR, EAN-13, Code 128) quando existe; sem ele, o campo
+     recebe o leitor USB ou Bluetooth (que "digita"). Nenhuma dependência nova.
+   - Na tela: recebimento (confere lote e validade com a linha da nota), aplicação (escolhe o lote), inventário (acha o
+     lote ou preenche o lote encontrado) e transferência (escolhe o lote).
+2. **NF-e**: o leitor do XML passa a ler também o código do produto no fornecedor (`cProd`), o NCM e o CFOP (fora do
+   formato, ficam vazios); o item do recebimento guarda `supplierCode`, `gtin`, `ncm` e `cfop` (colunas novas que aceitam
+   vazio).
+   Vários XML de uma vez: a tela põe os arquivos numa fila e cada nota vira o seu recebimento, com as mesmas regras.
+3. **Código do produto no fornecedor** (`stock_supplier_codes`, único por fornecedor × código): a apresentação e a
+   unidade comercial (caixa, frasco, dose; a conversão em doses continua vindo do cadastro da apresentação).
+   - **Só uma pessoa vincula:** o vínculo nasce ou muda quando alguém com `stock.receive` lança o recebimento com o
+     produto escolhido; a mudança de um vínculo existente fica na auditoria (`stock.supplier_code_changed`). Nunca pelo
+     nome: o nome só gera sugestão.
+   - `POST /stock/receipts/match` (`stock.receive` na unidade): para cada item da nota, a apresentação pelo código
+     memorizado, depois pelo GTIN, depois pelo registro ANVISA, dizendo por qual; sem nenhum dos três, só sugestões pelo
+     nome, que a pessoa confirma.
+   - `GET /stock/supplier-codes` e `DELETE /stock/supplier-codes/:id` (`stock.catalog.manage`): ver e desfazer vínculos.
+4. **Retenção na conferência**: cada lote recebido pode ficar retido com um motivo (embalagem danificada, dúvida com o
+   fornecedor): as doses entram bloqueadas ("Retido na conferência", origem `manual`, liberado por quem tem
+   `stock.block`). O recolhimento e a chegada fora da faixa continuam valendo antes.
+5. **Central de reservas** (`GET /stock/reservations`, `stock.read` em cada unidade): as reservas ativas da agenda, com
+   o horário e a situação do agendamento, a vacina, o lote e a validade, quando foi reservada e se a dose vem de pacote.
+   - O nome do paciente só para quem tem `patients.read` na unidade; para os outros, vazio.
+   - Avisos: horário já passou; agendamento que não está mais ativo; lote que vence antes do horário; lote com bloqueio;
+     e **reservado sem dono** (a soma das reservas ativas de um lote na unidade diferente do reservado no saldo).
+   - A central só lê. Remarcar, liberar ou trocar o lote continua na agenda (link para o agendamento).
+6. **Saídas num lugar só** (`GET /stock/outflows`, `stock.read`): todo lançamento que tira doses do físico (aplicação,
+   perda pelo motivo, ajuste do inventário, devolução ao fornecedor, transferência), com a data, quem lançou, o lote, as
+   doses, o documento de origem e o custo (só com `stock.costs.read`). Totais por classe no período; os estornos de
+   aplicação aparecem à parte (o uso líquido é aplicações − estornos). O paciente não aparece nas saídas.
+7. **Erro 6 corrigido**: origem de bloqueio nova `expired` ("Vencido, aguardando descarte"), que termina só pelo
+   descarte (perda com o bloqueio). Recusar um pedido de perda de lote vencido passa as doses do bloqueio da perda
+   pendente para um bloqueio `expired` (ou do recolhimento, se houver), **sem passar pelo disponível**, pela função nova
+   `stock_block_move` (SECURITY DEFINER: dois lançamentos, `unblock` e `block`, físico e saldo iguais). A regra "vencido
+   nunca volta ao disponível" fica como estava.
+
 ## O que pede decisão do proprietário
 
 1. **Consulta automática das NF-e na SEFAZ (DF-e, seção 15)**: exige o certificado digital A1 de cada CNPJ instalado no

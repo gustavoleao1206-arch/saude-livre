@@ -79,6 +79,28 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     expect(readNfeXml(nfe(item(1, rastro("AB123", "2", "2027-12-31")))).installments).toEqual([]);
   });
 
+  it("(0.51.0) lê o código do produto no fornecedor, o NCM e o CFOP; fora do formato, nulo", () => {
+    const comCodigos = item(1, rastro("AB123", "2", "2027-12-31")).replace(
+      "<cEAN>",
+      "<cProd> VAC  001 </cProd><NCM>30022029</NCM><CFOP>5102</CFOP><cEAN>",
+    );
+    expect(readNfeXml(nfe(comCodigos)).items[0]).toMatchObject({
+      supplierCode: "VAC 001",
+      ncm: "30022029",
+      cfop: "5102",
+    });
+    const fora = item(1, rastro("AB123", "2", "2027-12-31")).replace(
+      "<cEAN>",
+      `<cProd>Vacína</cProd><NCM>3002</NCM><CFOP>51020</CFOP><cEAN>`,
+    );
+    expect(readNfeXml(nfe(fora)).items[0]).toMatchObject({ supplierCode: null, ncm: null, cfop: null });
+    expect(readNfeXml(nfe(item(1, rastro("AB123", "2", "2027-12-31")))).items[0]).toMatchObject({
+      supplierCode: null,
+      ncm: null,
+      cfop: null,
+    });
+  });
+
   it("'SEM GTIN' vira nulo e a falta do lote vira aviso (sem interromper)", () => {
     const draft = readNfeXml(nfe(item(1, "", "SEM GTIN")));
     expect(draft.items[0]).toMatchObject({ gtin: null, lots: [] });

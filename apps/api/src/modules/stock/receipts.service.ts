@@ -6,6 +6,7 @@ import {
   type CommercialUnit,
   costPerDoseTicks,
   dosesPerCommercialUnit,
+  gtin14,
   INVOICE_TOTAL_TOLERANCE_CENTS,
   moneyToCents,
   priceVariancePercent,
@@ -90,6 +91,10 @@ const RECEIPT_SELECT = {
       acquisitionCost: true,
       unitCostPerDose: true,
       priceVariancePct: true,
+      supplierCode: true,
+      gtin: true,
+      ncm: true,
+      cfop: true,
       product: { select: { tradeName: true, vaccine: { select: { name: true } } } },
       orderItem: { select: { order: { select: { number: true } } } },
       lots: { select: { doses: true, lotId: true, lot: { select: LOT_SELECT } }, orderBy: { id: 'asc' } },
@@ -111,12 +116,14 @@ const RECEIPT_SELECT = {
 type ReceiptRow = Prisma.StockReceiptGetPayload<{ select: typeof RECEIPT_SELECT }>;
 
 /**
- * Origem do bloqueio de uma entrada (precedência: recolhimento, chegada fora da faixa). A quarentena
- * pela licença do fornecedor saiu na 0.13.1 (decisão 5 revogada em 23/11/2026).
+ * Origem do bloqueio de uma entrada (precedência: recolhimento, chegada fora da faixa, retenção na conferência). A
+ * quarentena pela licença do fornecedor saiu na 0.13.1 (decisão 5 revogada em 23/11/2026). A retenção (ADR-0045 etapa
+ * 2) é um bloqueio manual com o motivo de quem conferiu.
  */
-function entryBlockOrigin(recall: boolean, outOfRange: boolean): StockBlockOrigin | null {
+function entryBlockOrigin(recall: boolean, outOfRange: boolean, held: boolean): StockBlockOrigin | null {
   if (recall) return 'recall';
   if (outOfRange) return 'arrival_temperature';
+  if (held) return 'manual';
   return null;
 }
 
@@ -124,6 +131,8 @@ const BLOCK_REASON: Record<string, string> = {
   recall: 'Lote em recolhimento na rede',
   arrival_temperature: 'Chegou fora da faixa de conservação',
 };
+/** (ADR-0045 etapa 2) Motivo do bloqueio da retenção na conferência. */
+const heldReason = (reason: string) => `Retido na conferência: ${reason}`;
 
 /**
  * Recebimento pela NF-e (M04 2.4.5, C-10). Uma transação: confere unidade, fornecedor, chave única,
@@ -526,6 +535,7 @@ export class ReceiptsService {
         itemLotId: string;
         origin: StockBlockOrigin | null;
         recallId: string | null;
+        holdReason: string | null;
       }[] = [];
       for (const [i, x] of planned.entries()) {
         const outOfRange =
@@ -552,6 +562,10 @@ export class ReceiptsService {
             unitCostPerDose: ticksToUnitPrice(x.perDose),
             approvedPackPrice: x.approvedPackPrice,
             priceVariancePct: x.variance,
+            supplierCode: x.item.supplierCode,
+            gtin: gtin14(x.item.gtin),
+            ncm: x.item.ncm,
+            cfop: x.item.cfop,
           },
           select: { id: true },
         });
@@ -578,8 +592,9 @@ export class ReceiptsService {
             unitId: unit.id,
             doses: lotInput.doses,
             itemLotId: itemLot.id,
-            origin: entryBlockOrigin(recall !== undefined, outOfRange),
+            origin: entryBlockOrigin(recall !== undefined, outOfRange, lotInput.holdReason !== null),
             recallId: recall?.id ?? null,
+            holdReason: lotInput.holdReason,
           });
         }
       }
@@ -609,7 +624,10 @@ export class ReceiptsService {
               unitId: e.unitId,
               lotId: e.lotId,
               origin: e.origin,
-              reason: BLOCK_REASON[e.origin] ?? 'Bloqueio na entrada',
+              reason:
+                e.origin === 'manual' && e.holdReason
+                  ? heldReason(e.holdReason)
+                  : (BLOCK_REASON[e.origin] ?? 'Bloqueio na entrada'),
               dosesInitial: e.doses,
               recallId,
               receiptId: receipt.id,
@@ -631,6 +649,9 @@ export class ReceiptsService {
           recordedBy: auth.user.id,
         });
       }
+
+      // ---- (ADR-0045 etapa 2) o código do produto no fornecedor → apresentação, vinculado por quem recebeu
+      await this.learnSupplierCodes(tx, auth, client, unit, supplier.id, receipt.id, planned);
 
       // ---- situação dos pedidos (recebido em parte / recebido)
       await this.refreshOrders(tx, orderIds);
@@ -745,6 +766,10 @@ export class ReceiptsService {
         vaccineName: item.product.vaccine.name,
         orderItemId: item.orderItemId,
         orderNumber: item.orderItem?.order.number ?? null,
+        supplierCode: item.supplierCode,
+        gtin: item.gtin,
+        ncm: item.ncm,
+        cfop: item.cfop,
         commercialUnit: item.commercialUnit as CommercialUnit,
         quantity: item.quantity,
         dosesPerUnit: item.dosesPerUnit,
@@ -773,6 +798,94 @@ export class ReceiptsService {
         : null,
       pendingRequestId: pending?.id ?? null,
     };
+  }
+
+  /**
+   * (ADR-0045 etapa 2, decisão 3) Cada item com o código do produto no fornecedor vincula o código à apresentação e à
+   * unidade comercial escolhidas por quem recebeu (`stock.receive`). Vínculo novo → `stock.supplier_code_learned`;
+   * apresentação ou unidade diferente da memorizada → `stock.supplier_code_changed` (a tela avisa antes). O mesmo
+   * código duas vezes na nota com apresentações diferentes não ensina nada (a pessoa resolve depois).
+   */
+  private async learnSupplierCodes(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    unit: { id: string; name: string },
+    supplierId: string,
+    receiptId: string,
+    planned: readonly { item: { supplierCode: string | null; productId: string; commercialUnit: string } }[],
+  ): Promise<void> {
+    const byCode = new Map<string, { productId: string; commercialUnit: string } | null>();
+    for (const { item } of planned) {
+      if (!item.supplierCode) continue;
+      const seen = byCode.get(item.supplierCode);
+      const next = { productId: item.productId, commercialUnit: item.commercialUnit };
+      if (seen === undefined) byCode.set(item.supplierCode, next);
+      else if (seen && (seen.productId !== next.productId || seen.commercialUnit !== next.commercialUnit))
+        byCode.set(item.supplierCode, null);
+    }
+    const now = this.clock.now();
+    for (const [code, link] of [...byCode].sort(([a], [b]) => a.localeCompare(b))) {
+      if (!link) continue;
+      const existing = await tx.stockSupplierCode.findUnique({
+        where: { tenantId_supplierId_code: { tenantId: auth.session.tenantId, supplierId, code } },
+        select: { id: true, productId: true, commercialUnit: true },
+      });
+      if (existing && existing.productId === link.productId && existing.commercialUnit === link.commercialUnit) {
+        await tx.stockSupplierCode.update({
+          where: { id: existing.id },
+          data: { lastReceiptId: receiptId, lastUsedAt: now },
+        });
+        continue;
+      }
+      const saved = existing
+        ? await tx.stockSupplierCode.update({
+            where: { id: existing.id },
+            data: {
+              productId: link.productId,
+              commercialUnit: link.commercialUnit,
+              confirmedBy: auth.user.id,
+              confirmedAt: now,
+              lastReceiptId: receiptId,
+              lastUsedAt: now,
+            },
+            select: { id: true },
+          })
+        : await tx.stockSupplierCode.create({
+            data: {
+              tenantId: auth.session.tenantId,
+              supplierId,
+              code,
+              productId: link.productId,
+              commercialUnit: link.commercialUnit,
+              confirmedBy: auth.user.id,
+              confirmedAt: now,
+              lastReceiptId: receiptId,
+              lastUsedAt: now,
+            },
+            select: { id: true },
+          });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: existing ? 'stock.supplier_code_changed' : 'stock.supplier_code_learned',
+          entityType: 'stock_supplier_code',
+          entityId: saved.id,
+          entityLabel: code,
+          changes: {
+            supplierId,
+            code,
+            receiptId,
+            productId: link.productId,
+            commercialUnit: link.commercialUnit,
+            ...(existing ? { productIdBefore: existing.productId, commercialUnitBefore: existing.commercialUnit } : {}),
+          },
+        },
+        tx,
+      );
+    }
   }
 
   /** A mesma NF não entra duas vezes (enquanto não estornada); `existingId` só se o usuário a vê. */

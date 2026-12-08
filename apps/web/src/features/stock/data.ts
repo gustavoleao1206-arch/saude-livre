@@ -19,6 +19,9 @@
 // (ADR-0037, etapa 2) Leitura da DANFE pela foto ou pelo PDF no recebimento: `readReceiptDocument` envia os próprios
 // bytes e devolve o RASCUNHO do recebimento (o mesmo `NfeDraft` da leitura do XML; nada é recebido). As funções de
 // apoio ficam no fim deste arquivo. Nenhum dado do documento vai para console, storage ou URL.
+//
+// (ADR-0045, etapa 2; 0.51.0) Automação: leitura do código (GS1), casamento dos itens da nota, códigos do fornecedor,
+// central de reservas e saídas. O código lido vai no CORPO do POST (pode ter o separador GS), nunca na URL.
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
@@ -54,6 +57,39 @@ export interface StockData {
    * `band`, `periodDays`. `financial: false` = sem valores.
    */
   centerLots(query: C.StockCenterLotsQuery): Promise<C.StockCenterLotList>;
+
+  // --- Automação operacional (ADR-0045, etapa 2; 0.51.0) ---
+  /**
+   * `POST /stock/scan` (`stock.read` na unidade): lê o código do frasco ou da caixa (GS1 DataMatrix/GS1-128 com o
+   * separador GS, a forma com parênteses, o QR do GS1 Digital Link, o EAN/GTIN simples ou o lote digitado) e confere com
+   * o cadastro e os lotes da unidade. Não lança nada: a tela usa o resultado para PREENCHER o campo (o lote da
+   * aplicação, da contagem, da transferência ou do recebimento) e mostra `warnings` antes de a pessoa confirmar. Use
+   * `C.parseGs1` na tela para a leitura local (sem rede) quando só precisar do lote e da validade.
+   */
+  scan(input: C.StockScanRequest): Promise<C.StockScanResult>;
+  /**
+   * `POST /stock/receipts/match` (`stock.receive` na unidade): a apresentação de cada item da nota (código memorizado do
+   * fornecedor, GTIN, registro ANVISA). `productId` nulo = a pessoa escolhe (com `suggestions`); `conflict` = o código
+   * memorizado e o GTIN/registro discordam (mostre o aviso e as duas opções). Nunca escolha pelo nome.
+   */
+  matchReceiptItems(input: C.StockReceiptMatchRequest): Promise<C.StockReceiptMatch>;
+  /** `GET /stock/supplier-codes` (`stock.catalog.manage`, rede): os vínculos código do fornecedor → apresentação. */
+  supplierCodes(query: C.StockSupplierCodeListQuery): Promise<C.StockSupplierCodeList>;
+  /** `DELETE /stock/supplier-codes/:id` → 204 (`stock.catalog.manage`): desfaz o vínculo (auditado). */
+  removeSupplierCode(id: string): Promise<void>;
+  /**
+   * `GET /stock/reservations` (`stock.read`; sem `unitId`, todas as unidades que a pessoa lê): as reservas ativas da
+   * agenda com os avisos, o resumo, as doses por vacina e o reservado sem dono (`mismatches`, deve vir vazio).
+   * `patientName` nulo = sem `patients.read` na unidade (mostre "Paciente" sem nome). Só leitura: as ações ficam na
+   * agenda (link para o agendamento).
+   */
+  reservations(query: C.StockReservationsQuery): Promise<C.StockReservationList>;
+  /**
+   * `GET /stock/outflows` (cursor; `stock.read`): as saídas do físico por tipo, com a origem, o custo (só com
+   * `financial`), os totais do período inteiro e os estornos de aplicação. Período padrão de 30 dias; até 366
+   * (`validation_failed` em `from`).
+   */
+  outflows(query: C.StockOutflowsQuery): Promise<C.StockOutflowPage>;
 
   // --- Recebimento (2.4.5) ---
   /** `GET /stock/receipts` (cursor). */
@@ -193,6 +229,46 @@ export function createStockData(session: C.SessionContext): StockData {
         C.StockCenterLotListSchema,
         await browserApi.GET("/api/v1/stock/center/lots", {
           params: { query: queryOf(C.StockCenterLotsQuerySchema, query), header },
+        }),
+      ),
+    scan: async (input) =>
+      parseData(
+        C.StockScanResultSchema,
+        await browserApi.POST("/api/v1/stock/scan", {
+          params: { header },
+          body: parseInput(C.StockScanRequestSchema, input),
+        }),
+      ),
+    matchReceiptItems: async (input) =>
+      parseData(
+        C.StockReceiptMatchSchema,
+        await browserApi.POST("/api/v1/stock/receipts/match", {
+          params: { header },
+          body: parseInput(C.StockReceiptMatchRequestSchema, input),
+        }),
+      ),
+    supplierCodes: async (query) =>
+      parseData(
+        C.StockSupplierCodeListSchema,
+        await browserApi.GET("/api/v1/stock/supplier-codes", {
+          params: { query: queryOf(C.StockSupplierCodeListQuerySchema, query), header },
+        }),
+      ),
+    removeSupplierCode: async (id) => {
+      await browserApi.DELETE("/api/v1/stock/supplier-codes/{id}", { params: byId(id) });
+    },
+    reservations: async (query) =>
+      parseData(
+        C.StockReservationListSchema,
+        await browserApi.GET("/api/v1/stock/reservations", {
+          params: { query: queryOf(C.StockReservationsQuerySchema, query), header },
+        }),
+      ),
+    outflows: async (query) =>
+      parseData(
+        C.StockOutflowPageSchema,
+        await browserApi.GET("/api/v1/stock/outflows", {
+          params: { query: queryOf(C.StockOutflowsQuerySchema, query), header },
         }),
       ),
 
