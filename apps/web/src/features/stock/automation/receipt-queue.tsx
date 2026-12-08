@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext } from "react-hook-form";
 import * as C from "@sl/contracts";
@@ -36,6 +37,7 @@ export function ReceiptQueue({
   outcome?: ReceiptQueueOutcome;
 }) {
   const { formState, getValues, reset } = useFormContext();
+  const router = useRouter();
   const dirty = formState.isDirty;
   const initial = useRef(structuredClone(getValues()));
   const entries = useRef<Entry[]>([]),
@@ -87,8 +89,14 @@ export function ReceiptQueue({
         ? { ...row, status: outcome.duplicate ? "Já lançada" : "Lançada", receiptId: outcome.id }
         : row,
     );
+    // Uma nota só (a fila sem outro arquivo): como antes da fila, abre os detalhes do recebimento lançado.
+    if (entries.current.length === 1 && !outcome.duplicate && outcome.id) {
+      leaving.current = true;
+      router.push(`/estoque/recebimentos/${outcome.id}`);
+      return;
+    }
     callbacks.current.activate(entries.current.find((r) => r.status === "Na fila"));
-  }, [outcome]);
+  }, [outcome, router]);
   const pending = rows.filter((r) => r.status === "Na fila" || r.status === "Em conferência").length;
   useEffect(() => {
     if (!pending) return;

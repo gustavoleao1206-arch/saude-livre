@@ -104,11 +104,8 @@ it("Aplicador importa XML, escolhe pedido e recebe dois lotes sem fornecedores/c
   expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(10);
   expect(screen.getByLabelText("Doses do lote 2")).toHaveValue(10);
   await confirm("Confirmar recebimento");
-  expect(await screen.findByText("Lançada")).toBeVisible();
-  expect(screen.getByRole("link", { name: "Ver recebimento" })).toHaveAttribute(
-    "href",
-    expect.stringMatching(/^\/estoque\/recebimentos\//),
-  );
+  // Uma nota só: ao lançar, abre os detalhes do recebimento (como antes da fila).
+  await waitFor(() => expect(routing.push).toHaveBeenCalledWith(expect.stringMatching(/^\/estoque\/recebimentos\//)));
   expect(receive).toHaveBeenCalledOnce();
   expect(receive.mock.calls[0]![0].items[0]!.orderItemId).toBeTruthy();
   expect(options).toHaveBeenCalledWith({ unitId, issuerCnpj: "11222333000181" });
