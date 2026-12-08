@@ -113,6 +113,14 @@ os 30 arquivos estão no escopo de `.ai/scope/T-0076.json`.
   apresentação. Isso segue a regra da ADR-0045: "nunca escolher sozinho pelo nome".
 - O GTIN e a ANVISA continuam preenchendo, agora pelo `stock.matchReceiptItems`.
 
+### Ajuste do Claude
+
+- **Conferência do recebimento com o leitor** (`receipt-form.tsx`, commit à parte): antes, um código com validade
+  diferente da nota avisava a divergência e mesmo assim marcava o lote como "Conferido pelo leitor". Agora a validade
+  divergente só avisa: não marca o lote, e uma marca anterior se desfaz.
+- O teste `automation-receipts` passou a cobrir isso.
+- Na aplicação, a regra continua a do pedido: a validade diferente avisa para conferir o frasco, sem impedir.
+
 ### Observações (sem bloqueio)
 
 - A tela de códigos do fornecedor carrega a lista de fornecedores para o filtro, e isso pede `suppliers.read`. Sem

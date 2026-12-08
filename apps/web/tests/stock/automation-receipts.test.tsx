@@ -141,6 +141,8 @@ it("conferência marca lote, avisa divergência de validade e lote fora da nota"
   expect(screen.getByText("Conferido pelo leitor")).toBeVisible();
   scan("(10)TESTE-A(17)281231");
   expect(screen.getByText("A validade do código (31/12/2028) é diferente da nota (30/06/2027)")).toBeVisible();
+  // Ajuste do Claude: a validade divergente desfaz a marca de conferido.
+  expect(screen.queryByText("Conferido pelo leitor")).not.toBeInTheDocument();
   scan("(10)FORA");
   expect(screen.getByText("O lote FORA não está na nota deste item")).toBeVisible();
   scan("(01)07891000315507(10)TESTE-A");

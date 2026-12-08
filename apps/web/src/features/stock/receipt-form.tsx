@@ -702,10 +702,15 @@ function ReceiptLots({ index, product }: { index: number; product?: C.VaccinePro
             if (j >= 0) {
               const lot = rows[j]!;
               const expiry = C.expiryFromMonthYear(lot.expiresOn) ?? lot.expiresOn;
-              setValue(`items.${index}.lots.${j}.checkedSignature`, `${lot.lotNumber}:${lot.expiresOn}`);
+              // Validade diferente da nota: avisa e não marca como conferido (nem mantém a marca anterior).
+              const mismatch = !!value.reading.expiresOn && value.reading.expiresOn !== expiry;
+              setValue(
+                `items.${index}.lots.${j}.checkedSignature`,
+                mismatch ? undefined : `${lot.lotNumber}:${lot.expiresOn}`,
+              );
               setMessage(
-                value.reading.expiresOn && value.reading.expiresOn !== expiry
-                  ? `A validade do código (${dateLabel(value.reading.expiresOn)}) é diferente da nota (${dateLabel(expiry)})`
+                mismatch
+                  ? `A validade do código (${dateLabel(value.reading.expiresOn!)}) é diferente da nota (${dateLabel(expiry)})`
                   : `Lote ${number}: Conferido pelo leitor`,
               );
             } else if (!rows.some((l) => l.lotNumber)) {
