@@ -344,6 +344,9 @@ export function getStockState(s: C.SessionContext): StockState {
     vaccineId: v.id,
     vaccineName: v.name,
     minDoses: 300,
+    // ADR-0045: ideal e máximo de demonstração (mínimo ≤ ideal ≤ máximo).
+    idealDoses: 400,
+    maxDoses: 600,
   }));
   for (let i = 0; i < 2; i++) {
     const e: C.ColdEquipment = {
