@@ -351,6 +351,7 @@ test("M07c: o encaixe por demanda espontânea entra na fila e sai sem atendiment
   await expect(page.getByText(`${WALK_IN} entrou na fila`)).toBeVisible();
 
   await page.getByRole("tab", { name: "Fila", exact: true }).click();
+  await expect(page.getByText(/Carregando/)).toHaveCount(0);
   const queue = page.getByRole("region", { name: "Fila de hoje" });
   await expect(queue.getByRole("button", { name: new RegExp(`^${WALK_IN} · `) })).toBeVisible();
   await queue.getByRole("button", { name: new RegExp(`^Saiu sem atendimento · ${WALK_IN} · `) }).click();
