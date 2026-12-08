@@ -31,9 +31,12 @@ async function fits(page: Page) {
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 async function confirm(scope: Page | Locator, label: string) {
+  // Espera o diálogo abrir antes de procurar a caixa: contar cedo demais pulava a caixa e o envio não saía.
+  const button = scope.getByRole("button", { name: label, exact: true });
+  await expect(button).toBeVisible();
   const check = scope.getByLabel("Conferi os dados e confirmo esta operação", { exact: true });
   if (await check.count()) await check.check();
-  await scope.getByRole("button", { name: label, exact: true }).click();
+  await button.click();
 }
 
 /** O operador abre o caixa 102 e lança uma receita extra; devolve o cartão do lançamento. */
@@ -149,6 +152,9 @@ test("financeiro: despesa já paga com a conferência posterior e a despesa fixa
   await settled(page);
   await page.getByRole("button", { name: "Enviar para aprovação", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar ação");
+  // Espera o envio terminar antes de sair da página: sair cedo cancelava o pedido e o modelo ficava em rascunho.
+  await expect(page.getByText("Despesa fixa atualizada.")).toBeVisible();
+  await expect(page.locator("main")).toContainText("A aprovar");
   await expect(page.getByRole("button", { name: "Aprovar", exact: true })).toHaveCount(0);
   const modelUrl = page.url();
 
