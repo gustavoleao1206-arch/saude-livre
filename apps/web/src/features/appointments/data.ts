@@ -62,6 +62,13 @@ export interface AppointmentsData {
    */
   nextDoses(query: C.AppointmentNextDosesQuery): Promise<C.AppointmentNextDoses>;
   /**
+   * (0.52.0) `GET /appointments/vaccine-options?unitId` (`appointments.manage`): todas as vacinas ativas do catálogo,
+   * pelo nome, com o preço vigente na unidade (`price`, o da unidade vence o da rede) ou `null` sem preço. É a lista de
+   * "Qual vacina?" ao agendar, também para quem não lê o estoque (Recepção). Sem preço, a pessoa agenda do mesmo jeito; o
+   * preço só precisa existir na venda, na chegada.
+   */
+  vaccineOptions(query: C.AppointmentVaccineOptionsQuery): Promise<C.AppointmentVaccineOptions>;
+  /**
    * `GET /appointments/follow-up?unitId[&reason]`: a lista de pendências da recepção (hoje a 7 dias) e, desde a 0.46.0,
    * as faltas dos últimos 7 dias ainda sem outro horário (`no_show`, "Faltou: remarcar"), com as faltas de cada pessoa.
    */
@@ -229,6 +236,13 @@ export function createAppointmentsData(session: C.SessionContext): AppointmentsD
         C.AppointmentNextDosesSchema,
         await browserApi.GET("/api/v1/appointments/next-doses", {
           params: { query: queryOf(C.AppointmentNextDosesQuerySchema, query), header },
+        }),
+      ),
+    vaccineOptions: async (query) =>
+      parseData(
+        C.AppointmentVaccineOptionsSchema,
+        await browserApi.GET("/api/v1/appointments/vaccine-options", {
+          params: { query: queryOf(C.AppointmentVaccineOptionsQuerySchema, query), header },
         }),
       ),
     followUp: async (query) =>

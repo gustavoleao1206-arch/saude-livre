@@ -1,0 +1,20 @@
+{
+  "$comment": "T-0077 (escolher a vacina ao agendar; contratos 0.52.0). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/**, src/components/ui/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/appointments/**",
+    "apps/web/tests/appointments/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/appointments/mock.test.ts",
+    "apps/web/tests/appointments/mock-m07c.test.ts",
+    "packages/**"
+  ]
+}
