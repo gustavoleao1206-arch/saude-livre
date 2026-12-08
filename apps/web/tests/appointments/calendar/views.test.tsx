@@ -21,7 +21,10 @@ const state = vi.hoisted(() => ({
   queue: vi.fn(),
   reschedule: vi.fn(),
   month: vi.fn(),
+  get: vi.fn(),
+  complete: vi.fn(),
   gate: undefined as Promise<void> | undefined,
+  detailGate: undefined as Promise<void> | undefined,
 }));
 vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(state.query),
@@ -32,6 +35,15 @@ vi.mock("@/features/appointments/data", async () => ({
     const api = createAppointmentsMock(s, state.db);
     return {
       ...api,
+      get: async (id: string) => {
+        state.get(id);
+        if (state.detailGate) await state.detailGate;
+        return api.get(id);
+      },
+      complete: (id: string, q: C.AppointmentVersionRequest) => {
+        state.complete(id, q);
+        return api.complete(id, q);
+      },
       agenda: async (q: C.AgendaQuery) => {
         state.agenda(q);
         if (state.gate) await state.gate;
@@ -77,6 +89,7 @@ beforeEach(() => {
   localStorage.clear();
   state.query = "";
   state.gate = undefined;
+  state.detailGate = undefined;
   state.db = makeAppointmentsStore(session);
   state.db.patients.push({ ...state.db.patients[0]!, id: appointmentMockId(80), name: "Bia Exemplo" });
   Object.defineProperty(document, "visibilityState", { configurable: true, value: "visible" });
@@ -236,6 +249,122 @@ it("remarca pelo painel com SlotPicker sem precisar arrastar", async () => {
   await user.click(dialog.getByRole("button", { name: "Confirmar" }));
   await waitFor(() => expect(state.reschedule).toHaveBeenCalledTimes(1));
 });
+it("bloqueia Concluir enquanto o detalhe recarrega após iniciar e conclui com a versão atual", async () => {
+  const a = await seed();
+  await api().checkIn(a.id, { version: a.version });
+  const user = userEvent.setup();
+  mount();
+  await user.click(await screen.findByRole("button", { name: "Ana Exemplo · 11:00 · Aguardando atendimento" }));
+  const start = await screen.findByRole("button", { name: "Iniciar atendimento · Ana Exemplo · 11:00" });
+  const complete = screen.getByRole("button", { name: "Concluir · Ana Exemplo · 11:00" });
+  let finish!: () => void;
+  state.detailGate = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  await user.click(start);
+  await waitFor(() => expect(state.get.mock.calls.length).toBeGreaterThan(1));
+  expect(complete).toBeInTheDocument();
+  expect(complete).toBeDisabled();
+  expect(screen.getByRole("link", { name: "Ver agendamento" })).toHaveAttribute("href", `/agendamentos/${a.id}`);
+  await user.click(complete);
+  expect(state.complete).not.toHaveBeenCalled();
+  const current = await api().get(a.id);
+  expect(current.status).toBe("in_service");
+  await act(async () => {
+    finish();
+  });
+  await waitFor(() => expect(complete).toBeEnabled());
+  expect(screen.getByRole("button", { name: "Concluir · Ana Exemplo · 11:00" })).toBe(complete);
+  await user.click(complete);
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: "Concluir · Ana Exemplo · 11:00" })).not.toBeInTheDocument(),
+  );
+  expect(state.complete).toHaveBeenCalledExactlyOnceWith(a.id, { version: current.version });
+  expect((await api().get(a.id)).status).toBe("completed");
+  expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+});
+it.each(["Remarcar", "Saiu sem atendimento"] as const)(
+  "preserva o diálogo %s quando a atualização de 20s traz outra versão",
+  async (kind) => {
+    const a = await seed();
+    if (kind === "Saiu sem atendimento") await api().checkIn(a.id, { version: a.version });
+    vi.useFakeTimers();
+    mount();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: `Ana Exemplo · 11:00 · ${kind === "Remarcar" ? "Agendado" : "Aguardando atendimento"}`,
+        }),
+      );
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: `${kind} · Ana Exemplo · 11:00` }));
+    });
+    const title = kind === "Remarcar" ? "Remarcar agendamento" : "Registrar saída sem atendimento";
+    const dialog = screen.getByRole("dialog", { name: title });
+    if (kind === "Remarcar") {
+      fireEvent.click(within(dialog).getByRole("button", { name: "11:30 · 3 de 3 livres" }));
+      await api().registerContact(a.id, { channel: "phone_call", outcome: "confirmed" });
+    } else {
+      await api().startService(a.id, { version: (await api().get(a.id)).version });
+    }
+    const initial = state.get.mock.calls.length;
+    let finish!: () => void;
+    state.detailGate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(20_000);
+    });
+    expect(state.get.mock.calls.length).toBeGreaterThan(initial);
+    expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+    await act(async () => {
+      finish();
+    });
+    expect(screen.getByRole("dialog", { name: title })).toBe(dialog);
+    expect(dialog).toBeVisible();
+    if (kind === "Remarcar") expect(within(dialog).getByRole("button", { name: "Confirmar" })).toBeEnabled();
+  },
+);
+it.each(["startService", "complete"] as const)(
+  "mantém o aviso 409 após outra pessoa executar %s e recarregar o painel",
+  async (change) => {
+    const a = await seed();
+    const arrived = await api().checkIn(a.id, { version: a.version });
+    const user = userEvent.setup();
+    mount();
+    await user.click(await screen.findByRole("button", { name: "Ana Exemplo · 11:00 · Aguardando atendimento" }));
+    const start = await screen.findByRole("button", { name: "Iniciar atendimento · Ana Exemplo · 11:00" });
+    await api()[change](a.id, { version: arrived.version });
+    let finish!: () => void;
+    state.detailGate = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    const initial = state.agenda.mock.calls.length;
+    await user.click(start);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(C.problemCodeInfo("resource.version_conflict").message);
+    await waitFor(() => expect(state.agenda.mock.calls.length).toBeGreaterThan(initial));
+    expect(screen.getByRole("button", { name: "Concluir · Ana Exemplo · 11:00" })).toBeDisabled();
+    await act(async () => {
+      finish();
+    });
+    if (change === "startService") {
+      await waitFor(() => expect(screen.getByRole("button", { name: "Concluir · Ana Exemplo · 11:00" })).toBeEnabled());
+    } else {
+      await waitFor(() =>
+        expect(screen.queryByRole("button", { name: "Concluir · Ana Exemplo · 11:00" })).not.toBeInTheDocument(),
+      );
+    }
+    expect(screen.queryByRole("button", { name: "Iniciar atendimento · Ana Exemplo · 11:00" })).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBe(alert);
+    expect(alert).toBeVisible();
+    expect(alert).toHaveTextContent(C.problemCodeInfo("resource.version_conflict").message);
+  },
+);
 it("fila respeita ordem da API, estimativas e aplicador inicia, conclui e registra saída", async () => {
   const a = await seed();
   await api().checkIn(a.id, { version: 1 });

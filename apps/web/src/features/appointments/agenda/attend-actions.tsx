@@ -8,40 +8,43 @@ export function AttendActions({ entry: e, reload }: { entry: Attendable; reload:
   const { api, can, unitId } = useAppointments();
   const [leave, setLeave] = useState(false);
   const action = useMutation(reload);
-  if (e.unitId !== unitId || !can("appointments.attend") || (e.status !== "arrived" && e.status !== "in_service"))
-    return null;
+  const attendable = e.status === "arrived" || e.status === "in_service";
+  if (e.unitId !== unitId || !can("appointments.attend")) return null;
+  if (!attendable && !action.error && !leave) return null;
   const label = `${e.patient.name} · ${e.time}`;
   return (
     <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
-        {e.status === "arrived" && (
-          <Button
-            disabled={action.busy}
-            aria-label={`Iniciar atendimento · ${label}`}
-            onClick={() => void action.run(() => api.startService(e.id, { version: e.version }), reload)}
-          >
-            Iniciar atendimento
-          </Button>
-        )}
-        <Button
-          variant="outline"
-          disabled={action.busy}
-          aria-label={`Concluir · ${label}`}
-          onClick={() => void action.run(() => api.complete(e.id, { version: e.version }), reload)}
-        >
-          Concluir
-        </Button>
-        {e.status === "arrived" && (
+      {attendable && (
+        <div className="flex flex-wrap gap-2">
+          {e.status === "arrived" && (
+            <Button
+              disabled={action.busy}
+              aria-label={`Iniciar atendimento · ${label}`}
+              onClick={() => void action.run(() => api.startService(e.id, { version: e.version }), reload)}
+            >
+              Iniciar atendimento
+            </Button>
+          )}
           <Button
             variant="outline"
             disabled={action.busy}
-            aria-label={`Saiu sem atendimento · ${label}`}
-            onClick={() => setLeave(true)}
+            aria-label={`Concluir · ${label}`}
+            onClick={() => void action.run(() => api.complete(e.id, { version: e.version }), reload)}
           >
-            Saiu sem atendimento
+            Concluir
           </Button>
-        )}
-      </div>
+          {e.status === "arrived" && (
+            <Button
+              variant="outline"
+              disabled={action.busy}
+              aria-label={`Saiu sem atendimento · ${label}`}
+              onClick={() => setLeave(true)}
+            >
+              Saiu sem atendimento
+            </Button>
+          )}
+        </div>
+      )}
       <SupplyError error={action.error} reload={reload} />
       {leave && (
         <Modal

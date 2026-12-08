@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import * as C from "@sl/contracts";
 import { statusLabels } from "./model";
@@ -25,6 +25,13 @@ export function ActionPanel({
   const detail = useLoad(
     useCallback(() => (e.unitId === unitId ? api.get(e.id) : Promise.resolve(null)), [api, e.id, e.unitId, unitId]),
   );
+  const previousVersion = useRef(e.version);
+  const reloadDetail = detail.reload;
+  useEffect(() => {
+    if (previousVersion.current === e.version) return;
+    previousVersion.current = e.version;
+    reloadDetail();
+  }, [e.version, reloadDetail]);
   const refresh = () => {
     detail.reload();
     reload();
@@ -57,27 +64,29 @@ export function ActionPanel({
           <p>Para alterar, troque a unidade ativa.</p>
         ) : (
           <>
-            <Loading loading={detail.loading} error={detail.error} reload={detail.reload} />
+            <Loading loading={detail.loading && !detail.data} error={detail.error} reload={detail.reload} />
             {detail.data && (
               <>
                 <ApplyLinks appointment={detail.data} />
-                {can("appointments.manage") &&
-                  (detail.data.status === "scheduled" || detail.data.status === "confirmed") && (
-                    <Button
-                      variant="outline"
-                      onClick={() => setRemark(true)}
-                      aria-label={`Remarcar · ${e.patient.name} · ${e.time}`}
-                    >
-                      Remarcar
-                    </Button>
-                  )}
-                <AppointmentActions
-                  appointment={detail.data}
-                  timezone={timezone}
-                  reload={refresh}
-                  contact
-                  variant="detail"
-                />
+                <fieldset disabled={detail.loading} aria-busy={detail.loading} className="contents">
+                  {can("appointments.manage") &&
+                    (detail.data.status === "scheduled" || detail.data.status === "confirmed") && (
+                      <Button
+                        variant="outline"
+                        onClick={() => setRemark(true)}
+                        aria-label={`Remarcar · ${e.patient.name} · ${e.time}`}
+                      >
+                        Remarcar
+                      </Button>
+                    )}
+                  <AppointmentActions
+                    appointment={detail.data}
+                    timezone={timezone}
+                    reload={refresh}
+                    contact
+                    variant="detail"
+                  />
+                </fieldset>
                 {remark && (
                   <ActionDialog
                     kind="reschedule"

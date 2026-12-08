@@ -355,7 +355,7 @@ function Agenda() {
       </Sheet>
       {currentSelected && (
         <ActionPanel
-          key={`${currentSelected.id}:${currentSelected.version}`}
+          key={currentSelected.id}
           entry={currentSelected}
           timezone={data?.agenda.units.find((u) => u.id === currentSelected.unitId)?.timezone ?? unit.timezone}
           onClose={() => setSelected(undefined)}
