@@ -241,6 +241,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'document_ai_reads',
       // ADR-0038: o frasco aberto muda só as colunas do uso e do fechamento (privilégio por coluna) e não se apaga.
       'stock_open_vials',
+      // ADR-0045 etapa 2: o código do fornecedor muda só o vínculo (privilégio por coluna); quem gere o catálogo apaga.
+      'stock_supplier_codes',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -248,6 +250,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         (t) =>
           t !== 'sale_items' &&
           t !== 'company_contract_prices' &&
+          // ADR-0045 etapa 2: o vínculo do código do fornecedor se desfaz (DELETE auditado).
+          t !== 'stock_supplier_codes' &&
           // M07a: os horários e as exceções da grade se apagam (a grade é trocada inteira; a exceção é removida).
           t !== 'unit_opening_hours' &&
           t !== 'unit_schedule_exceptions' &&
@@ -364,6 +368,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_receipt_items: 1,
         stock_receipt_item_lots: 1,
         stock_receipt_refusals: 1,
+        stock_supplier_codes: 1,
         stock_requests: 1,
         stock_blocks: 1,
         // mais o do lote do M10a na unidade do segundo CNPJ (M10c)
@@ -716,6 +721,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.receiptId,
         t.productId,
+      ],
+      stock_supplier_codes: (t) => [
+        `INSERT INTO stock_supplier_codes (tenant_id, supplier_id, code, product_id, commercial_unit, confirmed_by)
+         VALUES ($1::uuid, $2::uuid, 'INTRUSO', $3::uuid, 'dose', $4::uuid)`,
+        t.tenantId,
+        t.supplierId,
+        t.productId,
+        t.userId,
       ],
       stock_requests: (t) => [
         `INSERT INTO stock_requests (tenant_id, kind, unit_id, reason, requested_by) VALUES ($1::uuid, 'opening', $2::uuid, 'Teste', $3::uuid)`,

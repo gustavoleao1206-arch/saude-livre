@@ -9,6 +9,8 @@ import { useStockLocation, validId } from "./url";
 
 export const number = (value: number | null) =>
   value === null ? "—" : new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 1 }).format(value);
+/** "1 dose", "2 doses": a quantidade com a palavra no singular ou no plural. */
+export const count = (n: number, one: string, many: string) => `${number(n)} ${n === 1 ? one : many}`;
 export const percent = (value: number | null) =>
   value === null
     ? "—"

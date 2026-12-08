@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { toast } from "sonner";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
+import { InventoryReader } from "./scan/inventory-reader";
 import { DailyCheck } from "./daily-check";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -32,6 +33,7 @@ import {
   Table,
   Filter,
 } from "./shared";
+import { count } from "./center/common";
 export function InventoriesPage() {
   return (
     <StockPage title="Inventários">
@@ -189,6 +191,7 @@ export function InventoryPage({ id }: { id: string }) {
 function Inventory({ id }: { id: string }) {
   const { stock, unitId, can } = useStock(),
     { catalog } = useSupplies(),
+    [scannedLot, setScannedLot] = useState(""),
     [action, setAction] = useState<"submit" | "approve" | "cancel" | null>(null),
     [result, setResult] = useState(""),
     [incomplete, setIncomplete] = useState<{ detail: string; attempt: number }>(),
@@ -319,7 +322,8 @@ function Inventory({ id }: { id: string }) {
           {r.status === "open" ? (
             <>
               <Notice>
-                Contagem cega: informe apenas o que foi contado. {r.uncountedLots} lotes ainda sem contagem.
+                Contagem cega: informe apenas o que foi contado.{" "}
+                {count(r.uncountedLots, "lote ainda sem contagem", "lotes ainda sem contagem")}.
               </Notice>
               <LoadState state={lots} />
               {incomplete && (
@@ -374,12 +378,22 @@ function Inventory({ id }: { id: string }) {
                       }
                     }}
                   >
+                    <InventoryReader lots={countLots} products={lots.data.products} onSelect={setScannedLot} />
                     {daily ? (
-                      <DailyCheck lots={countLots} dayLots={r.dayLots} openVials={lots.data.openVials} />
+                      <DailyCheck
+                        scannedLot={scannedLot}
+                        lots={countLots}
+                        dayLots={r.dayLots}
+                        openVials={lots.data.openVials}
+                      />
                     ) : (
                       <div className="grid gap-4 sm:grid-cols-2">
                         {countLots.map((l, i) => (
-                          <div key={l.id} className="rounded-lg border p-4">
+                          <div
+                            key={l.id}
+                            data-count-lot={l.id}
+                            className={`rounded-lg border p-4 ${scannedLot === l.id ? "ring-2 ring-primary bg-secondary" : ""}`}
+                          >
                             <p>
                               {l.product.vaccineName} · {dateLabel(l.expiresOn)}
                             </p>
@@ -521,7 +535,13 @@ function Inventory({ id }: { id: string }) {
                 : "Confira se deseja continuar."}
             </p>
             {action === "submit" && !daily && r.uncountedLots > 0 && (
-              <Notice>{r.uncountedLots} lotes sem contagem não serão ajustados</Notice>
+              <Notice>
+                {count(
+                  r.uncountedLots,
+                  "lote sem contagem não será ajustado",
+                  "lotes sem contagem não serão ajustados",
+                )}
+              </Notice>
             )}
             {action === "cancel" && <Field name="reason" label="Motivo do cancelamento" type="textarea" />}
           </StockForm>

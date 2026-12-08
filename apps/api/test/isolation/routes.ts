@@ -2,6 +2,7 @@ import { randomBytes, randomUUIDv7 } from 'node:crypto';
 import {
   type AuthStatus,
   formatDigitableLine,
+  gtin14,
   isNetworkOnlyPermission,
   parsePaymentCode,
   nfeAccessKeyCheckDigit,
@@ -562,6 +563,7 @@ function semIdsDe(v: Verificador, contexto: string, res: Resposta, vic: Lado): v
     s.vacinaId,
     s.apresentacaoId,
     s.fornecedorId,
+    ...(s.codigoFornecedorId ? [s.codigoFornecedorId] : []),
     ...idsComerciais(vic.comercial),
   ]) {
     if (texto.includes(id)) v.falha(contexto, `a resposta traz o id ${id} do tenant ${vic.nome}`);
@@ -1838,6 +1840,163 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         v,
         'GET /stock/center/lots com a vacina de outro tenant',
         await atk.admin.get(`/stock/center/lots?unitId=${atk.unitId}&vaccineId=${vic.suprimentos.vacinaId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0045 (0.51.0, etapa 2): leitura do código, casamento da nota, códigos do fornecedor, reservas e saídas.
+  'POST /stock/scan': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/scan', corpo: { unitId: rnd(), code: 'ISO-1' }, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      // O GTIN e o lote da outra rede (lidos no frasco): nada da apresentação nem do lote dela.
+      semIdsDe(
+        v,
+        'POST /stock/scan com o GTIN e o lote de outro tenant',
+        await atk.admin.post('/stock/scan', {
+          unitId: atk.unitId,
+          code: `01${gtin14(vic.suprimentos.gtin)!}10L${vic.nome}1`,
+        }),
+        vic,
+      );
+      semIdsDe(
+        v,
+        'POST /stock/scan com o lote de outro tenant digitado',
+        await atk.admin.post('/stock/scan', { unitId: atk.unitId, code: `L${vic.nome}1` }),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'POST /stock/scan com a unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/scan', { unitId, code: 'ISO-1' }),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/receipts/match': {
+    acesso: EST_RECEBER,
+    inocua: () => ({
+      caminho: '/stock/receipts/match',
+      corpo: { unitId: rnd(), supplierId: rnd(), items: [{ description: 'ISO' }] },
+      status: [400],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      // O código, o GTIN, o registro e o nome da apresentação da outra rede não casam com o cadastro dela.
+      const corpo = (unitId: string, supplierId: string) => ({
+        unitId,
+        supplierId,
+        items: [
+          {
+            supplierCode: `COD-${vic.nome}`,
+            gtin: vic.suprimentos.gtin,
+            anvisaCode: vic.nome === 'A' ? '1234567890123' : '9876543210987',
+            description: vic.suprimentos.apresentacaoNome,
+          },
+        ],
+      });
+      semIdsDe(
+        v,
+        'POST /stock/receipts/match com os códigos de outro tenant',
+        await atk.admin.post('/stock/receipts/match', corpo(atk.unitId, atk.suprimentos.fornecedorId)),
+        vic,
+      );
+      const alvo = await comoInexistente(
+        v,
+        'POST /stock/receipts/match com o fornecedor de outro tenant',
+        (id) => atk.admin.post('/stock/receipts/match', corpo(atk.unitId, id)),
+        vic.suprimentos.fornecedorId,
+      );
+      v.problema(
+        'POST /stock/receipts/match com o fornecedor de outro tenant',
+        alvo,
+        'validation_failed',
+        'supplierId',
+      );
+      await unidadeAlheia(
+        v,
+        'POST /stock/receipts/match com a unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/receipts/match', corpo(unitId, atk.suprimentos.fornecedorId)),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/supplier-codes': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: '/stock/supplier-codes', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/supplier-codes', await atk.admin.get('/stock/supplier-codes'), vic);
+      semIdsDe(
+        v,
+        'GET /stock/supplier-codes com o fornecedor de outro tenant',
+        await atk.admin.get(`/stock/supplier-codes?supplierId=${vic.suprimentos.fornecedorId}`),
+        vic,
+      );
+      semIdsDe(
+        v,
+        'GET /stock/supplier-codes com a apresentação de outro tenant',
+        await atk.admin.get(`/stock/supplier-codes?productId=${vic.suprimentos.apresentacaoId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /stock/supplier-codes/{id}': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/stock/supplier-codes/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      if (!vic.suprimentos.codigoFornecedorId) {
+        v.falha('DELETE /stock/supplier-codes/:id', `a semente do tenant ${vic.nome} não tem o código do fornecedor`);
+        return;
+      }
+      await porId(
+        'DELETE /stock/supplier-codes/:id',
+        'delete',
+        (id) => `/stock/supplier-codes/${id}`,
+        (x) => x.suprimentos.codigoFornecedorId!,
+        undefined,
+        false,
+      )(m, v, atk, vic);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/reservations': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/reservations?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/reservations (todas as unidades)', await atk.admin.get('/stock/reservations'), vic);
+      semIdsDe(
+        v,
+        'GET /stock/reservations com a vacina de outro tenant',
+        await atk.admin.get(`/stock/reservations?unitId=${atk.unitId}&vaccineId=${vic.suprimentos.vacinaId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/reservations com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/reservations?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/outflows': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/outflows?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/outflows (todas as unidades)', await atk.admin.get('/stock/outflows'), vic);
+      semIdsDe(
+        v,
+        'GET /stock/outflows com a vacina de outro tenant',
+        await atk.admin.get(`/stock/outflows?unitId=${atk.unitId}&vaccineId=${vic.suprimentos.vacinaId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/outflows com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/outflows?unitId=${unitId}`),
         vic,
       );
     },

@@ -20,6 +20,8 @@ _Atualizado em 08/12/2026 pelo Claude._
     pelo WhatsApp oficial e relatórios) ainda não começaram.
 - **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela: também na `develop` e fora
   do ar, com o detalhe mais abaixo.
+- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da mesma sessão: também na
+  `develop` e fora do ar, com o detalhe mais abaixo.
 
 ## Situação em 05/12/2026
 
@@ -221,6 +223,29 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **Decisão pendente do proprietário:** o custo do repasse entre CNPJs (ADR-0045, decisão 7).
   - **Relatório da etapa** (20 itens, com a conciliação dos saldos antes e depois das migrações):
     `.ai/reports/estoque-etapa1-relatorio.md`.
+- **Estoque, etapa 2 — automação operacional (08/12/2026, contratos 0.51.0, ADR-0045, T-0076), fora do ar:**
+  - **API:**
+    - `POST /stock/scan`: o leitor GS1 (GTIN, lote e validade do código do frasco ou da caixa);
+    - `POST /stock/receipts/match`: o casamento da nota pelo código do fornecedor, pelo GTIN ou pela ANVISA. O nome só
+      sugere;
+    - os códigos do fornecedor (`GET` e `DELETE /stock/supplier-codes`);
+    - `GET /stock/reservations`: a central de reservas;
+    - `GET /stock/outflows`: as saídas num lugar só;
+    - a retenção do lote na conferência do recebimento;
+    - o erro 6: o vencido recusado na perda fica bloqueado até o descarte, pela `stock_block_move`.
+  - **Migração `20261208160000_estoque_etapa2_automacao`:** aditiva. Precisa do backup do dono da VPS antes da produção.
+  - **Telas (T-0076, Codex, uma rodada, revisada pelo Claude; `.ai/reports/T-0076-review.md`):**
+    - a fila de vários XML;
+    - o leitor de código no recebimento, na aplicação, no inventário, na transferência e na consulta dos lotes;
+    - as telas de reservas, de saídas e de códigos do fornecedor.
+  - **Ajustes do Claude na verificação:**
+    - a validade divergente não marca o lote como conferido;
+    - com um XML só, lançar abre os detalhes do recebimento;
+    - as saídas não piscam os totais;
+    - o singular e o plural nas telas do estoque;
+    - no celular, a aba atual à vista e a lista vazia sem tabela solta;
+    - a limpeza do E2E de ponta a ponta inclui `stock_supplier_codes`.
+  - **Relatório da etapa** (20 itens, com a conciliação dos saldos): `.ai/reports/estoque-etapa2-relatorio.md`.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;

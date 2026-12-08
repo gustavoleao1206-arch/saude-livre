@@ -136,3 +136,50 @@ export async function holdForRecall(
     recordedBy: input.recordedBy,
   });
 }
+
+/**
+ * (ADR-0045 etapa 2, erro 6) Passa doses de um bloqueio para um bloqueio novo do mesmo lote e unidade sem passar pelo
+ * disponível (`stock_block_move`: dois lançamentos, `unblock` e `block`, e o saldo igual). Para o lote vencido, em que a
+ * `stock_post` recusa a liberação. Devolve o id do bloqueio novo.
+ */
+export async function moveToNewBlock(
+  tx: TenantTransactionClient,
+  input: {
+    tenantId: string;
+    unitId: string;
+    lotId: string;
+    fromBlockId: string;
+    doses: number;
+    origin: 'expired' | 'recall';
+    reason: string;
+    recallId: string | null;
+    requestId: string | null;
+    recordedBy: string;
+  },
+): Promise<string> {
+  const block = await tx.stockBlock.create({
+    data: {
+      tenantId: input.tenantId,
+      scope: input.origin === 'recall' ? 'network' : 'unit',
+      unitId: input.unitId,
+      lotId: input.lotId,
+      origin: input.origin,
+      reason: input.reason,
+      dosesInitial: input.doses,
+      recallId: input.origin === 'recall' ? input.recallId : null,
+      requestId: input.requestId,
+      createdBy: input.recordedBy,
+    },
+    select: { id: true },
+  });
+  try {
+    await tx.$executeRaw`SELECT stock_block_move(
+      ${input.fromBlockId}::uuid, ${block.id}::uuid, ${input.doses}::int, ${input.origin}::text, ${input.recordedBy}::uuid)`;
+  } catch (error) {
+    const code = databaseCodeOf(error);
+    const problem = code ? POST_REFUSALS[code] : undefined;
+    if (problem) throw new ProblemException(problem);
+    throw error;
+  }
+  return block.id;
+}

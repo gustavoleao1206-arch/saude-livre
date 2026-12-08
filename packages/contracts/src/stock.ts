@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CnpjSchema, CnpjValueSchema } from './br.js';
-import { TemperatureSchema } from './catalog.js';
+import { GtinSchema, TemperatureSchema } from './catalog.js';
 import {
   ActiveStatusSchema,
   booleanQuery,
@@ -103,6 +103,8 @@ export const STOCK_BLOCK_ORIGINS = [
   'temperature_excursion',
   'recall',
   'pending_loss',
+  /** (0.51.0, ADR-0045 etapa 2) Doses de lote vencido que não voltam ao disponível; termina só pelo descarte. */
+  'expired',
 ] as const;
 export const StockBlockOriginSchema = z.enum(STOCK_BLOCK_ORIGINS, { error: 'Selecione a origem' });
 export type StockBlockOrigin = z.infer<typeof StockBlockOriginSchema>;
@@ -114,9 +116,11 @@ export const STOCK_BLOCK_ORIGIN_LABELS: Record<StockBlockOrigin, string> = {
   temperature_excursion: 'Excursão de temperatura',
   recall: 'Recolhimento',
   pending_loss: 'Perda aguardando aprovação',
+  expired: 'Vencido, aguardando descarte',
 };
 /**
- * Quem termina cada bloqueio (2.4.9). `pending_loss` termina só pela decisão do pedido de perda.
+ * Quem termina cada bloqueio (2.4.9). `pending_loss` termina só pela decisão do pedido de perda; `expired` (0.51.0),
+ * só pelo descarte (perda com o bloqueio).
  */
 export const STOCK_BLOCK_RELEASE_PERMISSION: Record<StockBlockOrigin, string | null> = {
   manual: 'stock.block',
@@ -125,6 +129,7 @@ export const STOCK_BLOCK_RELEASE_PERMISSION: Record<StockBlockOrigin, string | n
   temperature_excursion: 'stock.quality.release',
   recall: 'stock.recall.manage',
   pending_loss: null,
+  expired: null,
 };
 
 export const STOCK_LOSS_REASONS = [
@@ -328,10 +333,32 @@ export const StockReceiptLotRequestSchema = z.object({
   expiresOn: IsoDateSchema,
   manufacturedOn: nullableFormField(IsoDateSchema).default(null),
   doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
+  /**
+   * (0.51.0, ADR-0045 etapa 2) Retido na conferência (embalagem danificada, dúvida com o fornecedor): as doses entram
+   * bloqueadas ("Retido na conferência", liberado por quem tem `stock.block`). O recolhimento e a chegada fora da faixa
+   * valem antes.
+   */
+  holdReason: nullableFormField(cleanMultilineText(3, 300)).default(null),
 });
+
+/** (0.51.0) Código do produto no fornecedor (`cProd` da NF-e). */
+export const SupplierProductCodeSchema = z
+  .string()
+  .trim()
+  .min(1, 'Informe o código do produto no fornecedor')
+  .max(60, 'Use no máximo 60 caracteres')
+  .regex(/^[\x21-\x7E]+(?: [\x21-\x7E]+)*$/, 'Use só letras, números e símbolos, sem acentos');
 
 export const StockReceiptItemRequestSchema = z.object({
   productId: z.uuid({ error: 'Selecione a apresentação' }),
+  /**
+   * (0.51.0, ADR-0045 etapa 2) Da nota: o código do produto no fornecedor (`cProd`), o GTIN (`cEAN`), o NCM e o CFOP.
+   * Com o código, o recebimento ensina o vínculo código → apresentação daquele fornecedor (decisão 3 da etapa 2).
+   */
+  supplierCode: nullableFormField(SupplierProductCodeSchema).default(null),
+  gtin: nullableFormField(GtinSchema).default(null),
+  ncm: nullableFormField(z.string().regex(/^\d{8}$/, 'O NCM tem 8 dígitos')).default(null),
+  cfop: nullableFormField(z.string().regex(/^\d{4}$/, 'O CFOP tem 4 dígitos')).default(null),
   /** Item de um pedido aprovado do mesmo fornecedor e unidade; nulo = sem pedido ou bonificação. */
   orderItemId: UuidSchema.nullable().default(null),
   commercialUnit: CommercialUnitSchema,
@@ -522,6 +549,11 @@ export const StockReceiptSchema = z
         vaccineName: z.string(),
         orderItemId: UuidSchema.nullable(),
         orderNumber: z.number().int().nullable(),
+        /** (0.51.0) Da nota: código do produto no fornecedor, GTIN (14 dígitos), NCM e CFOP. */
+        supplierCode: z.string().nullable(),
+        gtin: z.string().nullable(),
+        ncm: z.string().nullable(),
+        cfop: z.string().nullable(),
         commercialUnit: CommercialUnitSchema,
         quantity: z.number().int(),
         dosesPerUnit: z.number().int(),

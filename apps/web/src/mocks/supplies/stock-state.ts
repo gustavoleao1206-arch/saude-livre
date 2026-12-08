@@ -18,6 +18,32 @@ export interface StockState {
   recalls: C.StockRecall[];
   equipments: C.ColdEquipment[];
   readings: C.TemperatureReading[];
+  /** ADR-0045 etapa 2: código do produto no fornecedor → apresentação (aprendido no recebimento). */
+  supplierCodes: MockSupplierCode[];
+  /** ADR-0045 etapa 2: reservas ativas da agenda (cada uma com o seu lançamento `reserve` de 1 dose). */
+  reservations: MockReservation[];
+}
+export interface MockSupplierCode {
+  id: string;
+  supplierId: string;
+  code: string;
+  productId: string;
+  commercialUnit: C.CommercialUnit;
+  confirmed: C.PersonStamp;
+  lastReceiptId: string | null;
+  lastUsedAt: string;
+}
+export interface MockReservation {
+  id: string;
+  unitId: string;
+  lotId: string;
+  vaccineId: string;
+  appointmentId: string;
+  startsAt: string;
+  appointmentStatus: C.AppointmentStatus;
+  patientName: string;
+  fromPackage: boolean;
+  createdAt: string;
 }
 export const stamp = (s: C.SessionContext): C.PersonStamp => ({ userId: s.user.id, name: s.user.name, at: now() });
 export const hasAt = (s: C.SessionContext, unitId: string, code: C.PermissionCode) =>
@@ -191,6 +217,56 @@ export function post(
   db.movements.push(m);
   return m;
 }
+/**
+ * (ADR-0045 etapa 2, erro 6) A `stock_block_move` da API: passa doses de um bloqueio a outro do mesmo lote e unidade,
+ * sem passar pelo disponível (o vencido não pode ser liberado). Dois lançamentos e o saldo igual.
+ */
+export function moveBlock(
+  db: StockState,
+  s: C.SessionContext,
+  from: C.StockBlock,
+  to: C.StockBlock,
+  doses: number,
+  refs: { reason: string; requestId?: string | null },
+) {
+  if (from.unitId !== to.unitId || from.lot.id !== to.lot.id || from.ended || to.ended) fail("validation_failed");
+  if (doses < 1 || doses > from.dosesRemaining || to.dosesRemaining + doses > to.dosesInitial)
+    fail("stock.insufficient_available", "doses");
+  const base = {
+    unitId: from.unitId,
+    unitName: from.unitName,
+    lot: from.lot,
+    onHandDelta: 0,
+    reservedDelta: 0,
+    note: null,
+    receiptId: null,
+    inventoryId: null,
+    requestId: refs.requestId ?? null,
+    reversesId: null,
+    reason: refs.reason,
+  };
+  db.movements.push(
+    C.StockMovementSchema.parse({
+      ...base,
+      id: stockId(db),
+      kind: "unblock",
+      blockedDelta: -doses,
+      blockId: from.id,
+      recorded: stamp(s),
+    }),
+    C.StockMovementSchema.parse({
+      ...base,
+      id: stockId(db),
+      kind: "block",
+      blockedDelta: doses,
+      blockId: to.id,
+      recorded: stamp(s),
+    }),
+  );
+  from.dosesRemaining -= doses;
+  if (!from.dosesRemaining) from.ended = stamp(s);
+  to.dosesRemaining += doses;
+}
 /** Síncrona após autorização: falha em qualquer linha desfaz a operação inteira e os pedidos vinculados. */
 export function atomic<T>(supplies: SuppliesStore, db: StockState, action: () => T): T {
   const stockBefore = structuredClone(db),
@@ -223,6 +299,8 @@ export function getStockState(s: C.SessionContext): StockState {
     recalls: [],
     equipments: [],
     readings: [],
+    supplierCodes: [],
+    reservations: [],
   };
   supplies.stock = db;
   const date = (days: number) => new Date(Date.parse(today(s)) + days * 86400000).toISOString().slice(0, 10);
@@ -340,6 +418,35 @@ export function getStockState(s: C.SessionContext): StockState {
       version: 1,
     });
   }
+  // ADR-0045 etapa 2: três reservas da agenda (uma normal, uma com o lote vencendo antes do dia, uma de horário que
+  // passou num lote com doses bloqueadas), cada uma com o seu lançamento `reserve` de 1 dose, como a agenda real faz.
+  // Ficam no DEMO-3 (vence em 80 dias) e no DEMO-6 (excursão de temperatura): os testes antigos contam com o
+  // disponível cheio do DEMO-1 e do DEMO-2.
+  const hour = 3_600_000;
+  const at = (days: number) => new Date(Date.parse(now()) + days * 24 * hour + 2 * hour).toISOString();
+  (
+    [
+      ["DEMO-3", 2, "scheduled", "Maria Sintética da Silva", false],
+      ["DEMO-3", 85, "confirmed", "João Fictício Souza", true],
+      ["DEMO-6", -2, "scheduled", "Ana Exemplo Lima", false],
+    ] as const
+  ).forEach(([number, days, status, patientName, fromPackage], i) => {
+    const l = db.lots.find((v) => v.lotNumber === number);
+    if (!l) return;
+    post(db, s, { unitId: s.activeUnitId!, lot: l, kind: "reserve", onHandDelta: 0, reservedDelta: 1 });
+    db.reservations.push({
+      id: stockId(db),
+      unitId: s.activeUnitId!,
+      lotId: l.id,
+      vaccineId: l.product.vaccineId,
+      appointmentId: supplyId(700 + i),
+      startsAt: at(days),
+      appointmentStatus: status,
+      patientName,
+      fromPackage,
+      createdAt: new Date(Date.parse(now()) - (i + 1) * 24 * hour).toISOString(),
+    });
+  });
   db.minimums[s.activeUnitId!] = supplies.vaccines.map((v) => ({
     vaccineId: v.id,
     vaccineName: v.name,

@@ -27,6 +27,7 @@ export const stockLinks = [
     label: "Entradas e saídas",
     links: [
       ["/recebimentos", "Recebimentos"],
+      ["/saidas", "Saídas"],
       ["/transferencias", "Transferências"],
       ["/saldo-inicial", "Saldo inicial"],
     ],
@@ -34,6 +35,7 @@ export const stockLinks = [
   {
     label: "Controle",
     links: [
+      ["/reservas", "Reservas"],
       ["/aprovacoes", "Aprovações"],
       ["/bloqueios", "Bloqueios"],
       ["/recolhimentos", "Recolhimentos"],
@@ -41,23 +43,42 @@ export const stockLinks = [
       ["/cadeia-de-frio", "Cadeia de frio"],
     ],
   },
-  { label: "Configurações", links: [["/minimos", "Mínimo, ideal e máximo"]] },
+  {
+    label: "Configurações",
+    links: [
+      ["/minimos", "Mínimo, ideal e máximo"],
+      ["/codigos-do-fornecedor", "Códigos do fornecedor"],
+    ],
+  },
 ] as const;
 export function StockPage({
   title,
   children,
   permission = "stock.read",
+  network = false,
 }: {
   title: string;
   children: ReactNode;
   permission?: C.PermissionCode;
+  network?: boolean;
 }) {
   const session = useSession();
   const pathname = useStockLocation().pathname;
   const can = (code: C.PermissionCode) => session.permissions.includes(code);
+  // No celular a navegação rola para o lado: a aba da página atual fica à vista.
+  const nav = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const box = nav.current,
+      link = box?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!box || !link) return;
+    const b = box.getBoundingClientRect(),
+      l = link.getBoundingClientRect();
+    if (l.left < b.left || l.right > b.right) box.scrollLeft += l.left - b.left - (b.width - l.width) / 2;
+  }, [pathname]);
   return (
-    <SupplyPage title={title} permission={permission}>
+    <SupplyPage title={title} permission={permission} network={network}>
       <nav
+        ref={nav}
         aria-label="Estoque"
         className="flex max-w-full gap-4 overflow-x-auto rounded-xl border bg-card p-3 lg:flex-wrap"
       >
@@ -66,7 +87,11 @@ export function StockPage({
             <p className="px-2 text-xs font-semibold text-muted-foreground">{group.label}</p>
             <div className="flex gap-1">
               {group.links
-                .filter(([path]) => can(path === "/saldo-inicial" ? "stock.receive" : "stock.read"))
+                .filter(([path]) =>
+                  path === "/codigos-do-fornecedor"
+                    ? session.networkPermissions.includes("stock.catalog.manage")
+                    : can(path === "/saldo-inicial" ? "stock.receive" : "stock.read"),
+                )
                 .map(([path, label]) => {
                   const current = pathname === `/estoque${path}`;
                   return (

@@ -27,6 +27,7 @@ import {
   doseLabel,
   temperatureLabel,
 } from "./shared";
+import { count as quantity } from "./center/common";
 export function localMeasurement(iso: string, timeZone: string) {
   const parts = new Intl.DateTimeFormat("sv-SE", {
     timeZone,
@@ -403,10 +404,10 @@ function Readings({ id }: { id: string }) {
                   }
                 setExcursion(false);
                 setOffer(false);
-                setResult(`${count} lotes bloqueados por excursão`);
+                setResult(`${quantity(count, "lote bloqueado", "lotes bloqueados")} por excursão`);
               } catch (error) {
                 setResult(
-                  `${count} lotes bloqueados antes da interrupção. Confira o saldo atualizado antes de tentar novamente.`,
+                  `${quantity(count, "lote bloqueado", "lotes bloqueados")} antes da interrupção. Confira o saldo atualizado antes de tentar novamente.`,
                 );
                 throw error;
               } finally {

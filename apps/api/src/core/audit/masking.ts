@@ -439,7 +439,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // ADR-0038: a perda que fecha o frasco multidose aberto diz qual.
   'stock.request_created': ['kind', 'doses', 'lossReason', 'receiptId', 'reason', 'openVialId'],
   'stock.request_approved': ['kind', 'doses', 'reason', 'lotId', 'expiresOnBefore', 'expiresOnAfter'],
-  'stock.request_rejected': ['kind', 'doses', 'reason'],
+  // (ADR-0045 etapa 2) `expiredHold`: o lote estava vencido e as doses passaram ao bloqueio "vencido".
+  'stock.request_rejected': ['kind', 'doses', 'reason', 'expiredHold'],
   'stock.loss_posted': ['lotId', 'doses', 'reason', 'blockId', 'openVialId'],
   'stock.block_created': ['lotId', 'doses', 'origin', 'reason'],
   'stock.block_released': ['lotId', 'doses', 'origin', 'reason'],
@@ -466,6 +467,18 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.inventory_cancelled': ['reason'],
   'stock.minimums_updated': ['minimums.vaccineId', 'minimums.minDoses'],
   'stock.ledger_divergence': ['count'],
+  // (ADR-0045 etapa 2) O código do produto no fornecedor é do fornecedor (não é dado pessoal).
+  'stock.supplier_code_learned': ['supplierId', 'code', 'receiptId', 'productId', 'commercialUnit'],
+  'stock.supplier_code_changed': [
+    'supplierId',
+    'code',
+    'receiptId',
+    'productId',
+    'commercialUnit',
+    'productIdBefore',
+    'commercialUnitBefore',
+  ],
+  'stock.supplier_code_removed': ['supplierId', 'code', 'productId', 'commercialUnit'],
   'cold_equipment.created': ['name', 'kind', 'minC', 'maxC'],
   'cold_equipment.updated': ['name', 'kind', 'minC', 'maxC'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'cold_equipment.deactivated': [],

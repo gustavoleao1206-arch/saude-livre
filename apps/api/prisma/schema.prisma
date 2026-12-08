@@ -868,11 +868,12 @@ model VaccineProduct {
   updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy            String?   @map("updated_by") @db.Uuid
 
-  vaccine      Vaccine               @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  orderItems   PurchaseOrderItem[]
-  receiptItems StockReceiptItem[]
-  refusals     StockReceiptRefusal[]
-  lots         StockLot[]
+  vaccine       Vaccine               @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  orderItems    PurchaseOrderItem[]
+  receiptItems  StockReceiptItem[]
+  refusals      StockReceiptRefusal[]
+  lots          StockLot[]
+  supplierCodes StockSupplierCode[]
 
   @@unique([tenantId, id])
   @@index([tenantId, vaccineId, status])
@@ -897,8 +898,9 @@ model Supplier {
   updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy     String?  @map("updated_by") @db.Uuid
 
-  orders   PurchaseOrder[]
-  receipts StockReceipt[]
+  orders        PurchaseOrder[]
+  receipts      StockReceipt[]
+  supplierCodes StockSupplierCode[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, cnpj])
@@ -1060,10 +1062,11 @@ model StockReceipt {
   reversalReason      String?   @map("reversal_reason")
   reversalRequestId   String?   @map("reversal_request_id") @db.Uuid
 
-  supplier  Supplier              @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  equipment ColdEquipment?        @relation(fields: [tenantId, storageEquipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  items     StockReceiptItem[]
-  refusals  StockReceiptRefusal[]
+  supplier      Supplier              @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  equipment     ColdEquipment?        @relation(fields: [tenantId, storageEquipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  items         StockReceiptItem[]
+  refusals      StockReceiptRefusal[]
+  supplierCodes StockSupplierCode[]
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, receivedAt(sort: Desc)])
@@ -1096,6 +1099,11 @@ model StockReceiptItem {
   /// Preço por embalagem aprovado no pedido (cópia), para a variação.
   approvedPackPrice Decimal? @map("approved_pack_price") @db.Decimal(14, 4)
   priceVariancePct  Decimal? @map("price_variance_pct") @db.Decimal(7, 1)
+  /// ADR-0045 etapa 2: da NF-e — código do produto no fornecedor (cProd), GTIN com 14 dígitos, NCM e CFOP.
+  supplierCode      String?  @map("supplier_code")
+  gtin              String?
+  ncm               String?
+  cfop              String?
 
   receipt   StockReceipt          @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   product   VaccineProduct        @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1106,6 +1114,32 @@ model StockReceiptItem {
   @@index([tenantId, receiptId])
   @@index([tenantId, orderItemId])
   @@map("stock_receipt_items")
+}
+
+/// ADR-0045 etapa 2: código do produto no fornecedor (cProd) → apresentação, vinculado por uma pessoa no recebimento.
+model StockSupplierCode {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  supplierId     String   @map("supplier_id") @db.Uuid
+  code           String
+  productId      String   @map("product_id") @db.Uuid
+  /// pack | vial | dose
+  commercialUnit String   @map("commercial_unit")
+  confirmedBy    String   @map("confirmed_by") @db.Uuid
+  confirmedAt    DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  lastReceiptId  String?  @map("last_receipt_id") @db.Uuid
+  lastUsedAt     DateTime @default(now()) @map("last_used_at") @db.Timestamptz(6)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  supplier    Supplier       @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  product     VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lastReceipt StockReceipt?  @relation(fields: [tenantId, lastReceiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, supplierId, code])
+  @@index([tenantId, productId], map: "stock_supplier_codes_product_idx")
+  @@index([tenantId, lastReceiptId], map: "stock_supplier_codes_last_receipt_idx")
+  @@map("stock_supplier_codes")
 }
 
 /// Um item da nota em um ou mais lotes.

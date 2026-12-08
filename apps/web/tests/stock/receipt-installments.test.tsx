@@ -57,7 +57,8 @@ it.each(["with", "without", "key", "number"] as const)(
     fireEvent.change(screen.getByLabelText("Temperatura de chegada (°C)"), { target: { value: "5" } });
     await userEvent.setup().click(screen.getByLabelText("Conferi os dados e confirmo esta operação"));
     await userEvent.setup().click(screen.getByRole("button", { name: "Confirmar recebimento" }));
-    await waitFor(() => expect(routing.push).toHaveBeenCalled());
+    // Uma nota só: ao lançar, abre os detalhes do recebimento (como antes da fila).
+    await waitFor(() => expect(routing.push).toHaveBeenCalledWith(expect.stringMatching(/^\/estoque\/recebimentos\//)));
     expect(receive.mock.calls[0]![0].installments).toEqual(
       variant === "with"
         ? [

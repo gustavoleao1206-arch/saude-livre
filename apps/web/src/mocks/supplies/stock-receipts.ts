@@ -90,12 +90,20 @@ export function receive(
         fail("validation_failed", `${path}.lots.${j}.manufacturedOn`);
       const l = ensureLot(db, supplies, { ...line, productId: p.id }, `${path}.lots.${j}.expiresOn`);
       const recall = recallFor(db, l);
-      const origin = recall ? "recall" : arrival ? "arrival_temperature" : null;
+      // ADR-0045 etapa 2: o lote retido na conferência entra bloqueado (manual), com o motivo; recolhimento e
+      // temperatura de chegada vêm antes.
+      const origin = recall ? "recall" : arrival ? "arrival_temperature" : line.holdReason ? "manual" : null;
       const block = origin
-        ? newBlock(db, s, u.id, l, line.doses, origin, C.STOCK_BLOCK_ORIGIN_LABELS[origin], {
-            receiptId,
-            recallId: recall?.id,
-          })
+        ? newBlock(
+            db,
+            s,
+            u.id,
+            l,
+            line.doses,
+            origin,
+            origin === "manual" ? `Retido na conferência: ${line.holdReason}` : C.STOCK_BLOCK_ORIGIN_LABELS[origin],
+            { receiptId, recallId: recall?.id },
+          )
         : null;
       post(db, s, {
         unitId: u.id,
@@ -118,6 +126,10 @@ export function receive(
       orderItemId: item.orderItemId,
       orderNumber,
       commercialUnit: item.commercialUnit,
+      supplierCode: item.supplierCode,
+      gtin: C.gtin14(item.gtin),
+      ncm: item.ncm,
+      cfop: item.cfop,
       quantity: item.quantity,
       dosesPerUnit,
       doses,
@@ -158,7 +170,51 @@ export function receive(
     pendingRequestId: null,
   });
   db.receipts.push(r);
+  learnSupplierCodes(db, s, supplier.id, r.id, data.items);
   return r;
+}
+
+/**
+ * (ADR-0045 etapa 2) Como a API: cada item com o código do fornecedor vincula o código à apresentação e à unidade
+ * comercial escolhidas por quem recebeu; o mesmo código com apresentações diferentes na nota não ensina nada.
+ */
+function learnSupplierCodes(
+  db: StockState,
+  s: C.SessionContext,
+  supplierId: string,
+  receiptId: string,
+  items: readonly { supplierCode: string | null; productId: string; commercialUnit: C.CommercialUnit }[],
+) {
+  const byCode = new Map<string, { productId: string; commercialUnit: C.CommercialUnit } | null>();
+  for (const item of items) {
+    if (!item.supplierCode) continue;
+    const seen = byCode.get(item.supplierCode);
+    const next = { productId: item.productId, commercialUnit: item.commercialUnit };
+    if (seen === undefined) byCode.set(item.supplierCode, next);
+    else if (seen && (seen.productId !== next.productId || seen.commercialUnit !== next.commercialUnit))
+      byCode.set(item.supplierCode, null);
+  }
+  for (const [code, link] of byCode) {
+    if (!link) continue;
+    const existing = db.supplierCodes.find((c) => c.supplierId === supplierId && c.code === code);
+    if (existing && existing.productId === link.productId && existing.commercialUnit === link.commercialUnit) {
+      existing.lastReceiptId = receiptId;
+      existing.lastUsedAt = now();
+      continue;
+    }
+    if (existing)
+      Object.assign(existing, { ...link, confirmed: stamp(s), lastReceiptId: receiptId, lastUsedAt: now() });
+    else
+      db.supplierCodes.push({
+        id: stockId(db),
+        supplierId,
+        code,
+        ...link,
+        confirmed: stamp(s),
+        lastReceiptId: receiptId,
+        lastUsedAt: now(),
+      });
+  }
 }
 export function reversible(db: StockState, s: C.SessionContext, r: C.StockReceipt) {
   if (r.reversed) fail("stock.receipt_not_reversible");
