@@ -574,7 +574,43 @@ interface DetectedBarcode {
 interface BarcodeDetectorLike {
   detect(image: ImageBitmapSource): Promise<readonly DetectedBarcode[]>;
 }
-type BarcodeDetectorConstructor = new (options: { formats: string[] }) => BarcodeDetectorLike;
+type BarcodeDetectorConstructor = (new (options: { formats: string[] }) => BarcodeDetectorLike) & {
+  getSupportedFormats?: () => Promise<string[]>;
+};
+
+/** O navegador tem o leitor de códigos (`BarcodeDetector`) para ler a foto. */
+export function barcodePhotoReaderAvailable(): boolean {
+  return typeof globalThis !== "undefined" && "BarcodeDetector" in globalThis && "createImageBitmap" in globalThis;
+}
+
+/** Os códigos que um frasco ou uma caixa de vacina trazem (GS1 DataMatrix, QR do Digital Link, EAN, GS1-128). */
+const PRODUCT_CODE_FORMATS = ["data_matrix", "qr_code", "ean_13", "ean_8", "upc_a", "code_128"];
+
+/**
+ * (0.51.0, ADR-0045 etapa 2) Lê os códigos da FOTO do frasco ou da caixa e devolve o texto de cada um (sem repetir), na
+ * ordem em que o navegador achou. A câmera ao vivo fica bloqueada pela política do site (`Permissions-Policy:
+ * camera=()`): no celular, o `<input type="file" accept="image/*" capture="environment">` abre a câmera do sistema e a
+ * foto chega aqui. Nunca lança: sem leitor, sem código ou com erro, devolve a lista vazia (a pessoa digita ou usa o
+ * leitor USB/Bluetooth). Passe cada texto por `C.parseGs1` e, para conferir com o estoque, por `stock.scan`.
+ */
+export async function detectProductCodes(file: Blob): Promise<string[]> {
+  if (!barcodePhotoReaderAvailable()) return [];
+  try {
+    const Detector = (globalThis as unknown as { BarcodeDetector: BarcodeDetectorConstructor }).BarcodeDetector;
+    const supported = Detector.getSupportedFormats ? await Detector.getSupportedFormats() : PRODUCT_CODE_FORMATS;
+    const formats = PRODUCT_CODE_FORMATS.filter((f) => supported.includes(f));
+    if (!formats.length) return [];
+    const bitmap = await createImageBitmap(file);
+    try {
+      const values = (await new Detector({ formats }).detect(bitmap)).map((b) => b.rawValue).filter(Boolean);
+      return [...new Set(values)];
+    } finally {
+      bitmap.close();
+    }
+  } catch {
+    return [];
+  }
+}
 
 /**
  * Procura na foto o código de barras da DANFE (Code 128, com os 44 números da chave) e devolve a chave que passa pelo

@@ -107,8 +107,10 @@ inventário cego. A etapa 2 acrescenta:
      aquele GTIN e os lotes da unidade com aquele número (sem diferenciar maiúsculas nem espaços), cada um com físico,
      disponível, reservado, bloqueado e vencido, e os avisos: GTIN fora do cadastro, lote fora da unidade, lote vencido,
      lote bloqueado e **validade do código diferente da cadastrada** (erro de digitação no recebimento).
-   - Câmera pelo `BarcodeDetector` do navegador (DataMatrix, QR, EAN-13, Code 128) quando existe; sem ele, o campo
-     recebe o leitor USB ou Bluetooth (que "digita"). Nenhuma dependência nova.
+   - O campo recebe o leitor USB ou Bluetooth (que "digita"). No celular, a **foto** pela câmera do sistema
+     (`capture="environment"`) é lida pelo `BarcodeDetector` do navegador (DataMatrix, QR, EAN, Code 128) quando ele
+     existe (`detectProductCodes` na fachada). A câmera ao vivo continua bloqueada pela política do site
+     (`Permissions-Policy: camera=()`): a foto não precisa dela. Nenhuma dependência nova.
    - Na tela: recebimento (confere lote e validade com a linha da nota), aplicação (escolhe o lote), inventário (acha o
      lote ou preenche o lote encontrado) e transferência (escolhe o lote).
 2. **NF-e**: o leitor do XML passa a ler também o código do produto no fornecedor (`cProd`), o NCM e o CFOP (fora do
