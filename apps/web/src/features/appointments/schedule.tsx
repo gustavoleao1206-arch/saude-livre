@@ -19,15 +19,20 @@ import {
 } from "./shared";
 export function AppointmentSchedulePage() {
   return (
-    <AppointmentPage title="Grade da unidade" permission="appointments.settings">
+    <AppointmentPage title="Configurações da agenda" permission="appointments.settings">
       <Schedule />
     </AppointmentPage>
   );
 }
 function Schedule() {
-  const { api, unitId } = useAppointments();
+  const { api, unitId, unit } = useAppointments();
   const state = useLoad(useCallback(() => api.schedule(unitId), [api, unitId]));
   const [conflict, setConflict] = useState(false);
+  const [saved, setSaved] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [reset, setReset] = useState(false);
+  const [year, setYear] = useState(() => Number(C.localDateTimeOf(new Date(), unit.timezone).date.slice(0, 4)));
+  const action = useMutation(state.reload);
   const reloadAfterConflict = () => {
     setConflict(true);
     state.reload();
@@ -35,6 +40,7 @@ function Schedule() {
   return (
     <>
       <Back />
+      {saved && <p role="status">Grade salva.</p>}
       {conflict && (
         <p role="alert">
           {C.problemCodeInfo("resource.version_conflict").message} A grade foi recarregada; confira os valores antes de
@@ -44,19 +50,112 @@ function Schedule() {
       <Loading loading={state.loading} error={state.error} reload={state.reload} />
       {state.data && (
         <>
-          <RecordControls
-            label="Grade da unidade"
-            variant="detail"
-            edit={{ onSelect: () => document.getElementById("grade-agenda")?.querySelector("input")?.focus() }}
-          />
-          <ScheduleForm key={state.data.version} schedule={state.data} reload={reloadAfterConflict} />
+          <section className="surface space-y-3 p-4">
+            <h2 className="font-semibold">
+              {state.data.configured ? "Horário próprio da unidade" : "Horário padrão da rede"}
+            </h2>
+            {!state.data.configured && (
+              <p>Segunda a sexta, 08h às 18h; sábado, 08h às 12h. Horários de 30 minutos, 1 vaga por horário.</p>
+            )}
+            <Button variant="outline" onClick={() => setEditing(!editing)}>
+              {state.data.configured ? "Editar horário próprio" : "Usar horário próprio"}
+            </Button>
+            {state.data.configured && (
+              <Button variant="outline" onClick={() => setReset(true)}>
+                Voltar ao padrão da rede
+              </Button>
+            )}
+          </section>
+          {editing && (
+            <ScheduleForm
+              key={state.data.version}
+              schedule={state.data}
+              reload={reloadAfterConflict}
+              onSaved={() => {
+                setSaved(true);
+                setEditing(false);
+                state.reload();
+              }}
+            />
+          )}
+          {reset && (
+            <Modal
+              title="Voltar ao padrão da rede?"
+              description="O horário próprio será removido. Os agendamentos existentes serão mantidos."
+              onClose={() => {
+                if (!action.busy) setReset(false);
+              }}
+            >
+              <SupplyError error={action.error} reload={state.reload} />
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" disabled={action.busy} onClick={() => setReset(false)}>
+                  Manter horário próprio
+                </Button>
+                <Button
+                  loading={action.busy}
+                  onClick={() =>
+                    void action.run(
+                      () => api.resetSchedule(unitId, { version: state.data!.version }),
+                      () => {
+                        setReset(false);
+                        setEditing(false);
+                        state.reload();
+                      },
+                    )
+                  }
+                >
+                  Confirmar padrão da rede
+                </Button>
+              </div>
+            </Modal>
+          )}
+          <section className="surface space-y-4 p-4" aria-label="Feriados do ano">
+            <h2 className="font-semibold">
+              Feriados de {year} · {unit.city}/{unit.uf}
+            </h2>
+            <label className="block max-w-40">
+              Ano
+              <Input
+                type="number"
+                min={1900}
+                max={2200}
+                value={year}
+                onChange={(e) => {
+                  const n = Number(e.target.value);
+                  if (n >= 1900 && n <= 2200) setYear(n);
+                }}
+              />
+            </label>
+            <ul className="space-y-3">
+              {C.holidaysOf(year, { uf: unit.uf, city: unit.city }).map((h) => (
+                <li key={`${h.date}:${h.name}`} className="rounded-lg border p-3 text-sm">
+                  <p className="font-medium">
+                    {date(h.date)} · {h.name} · {C.HOLIDAY_SCOPE_LABELS[h.scope]}
+                  </p>
+                  <p>{h.source}</p>
+                </li>
+              ))}
+            </ul>
+            <p className="text-sm">
+              Conferidos em {date(C.HOLIDAYS_REVIEWED_ON)}. Ponto facultativo não fecha: para fechar num dia, crie um
+              fechamento.
+            </p>
+          </section>
           <Exceptions schedule={state.data} />
         </>
       )}
     </>
   );
 }
-function ScheduleForm({ schedule: s, reload }: { schedule: C.UnitSchedule; reload: () => void }) {
+function ScheduleForm({
+  schedule: s,
+  reload,
+  onSaved,
+}: {
+  schedule: C.UnitSchedule;
+  reload: () => void;
+  onSaved: () => void;
+}) {
   const { api, unitId } = useAppointments();
   const [form, setForm] = useState<C.UnitScheduleUpdateRequest>({
     version: s.version,
@@ -113,6 +212,7 @@ function ScheduleForm({ schedule: s, reload }: { schedule: C.UnitSchedule; reloa
           (updated) => {
             setForm({ ...form, version: updated.version });
             setSaved(true);
+            onSaved();
           },
         );
       }}

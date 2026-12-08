@@ -134,17 +134,12 @@ it("mostra travessão sem confirmação possível", async () => {
   expect(occupancyCard().getByText("0%")).toBeVisible();
   expect(occupancyCard().getByText("0 de 300 vagas")).toBeVisible();
 });
-it.each([true, false])("sem grade, configuração depende de appointments.settings (%s)", async (settings) => {
-  state.db!.schedules[0]!.configured = false;
-  mount({ ...session, permissions: settings ? ["appointments.read", "appointments.settings"] : ["appointments.read"] });
-  expect(await occupancyCard().findByText("A unidade ainda não tem grade de agendamento")).toBeVisible();
-  if (settings)
-    expect(occupancyCard().getByRole("link", { name: "Grade da unidade" })).toHaveAttribute(
-      "href",
-      "/agendamentos/grade",
-    );
-  else expect(occupancyCard().queryByRole("link")).not.toBeInTheDocument();
-  expect(occupancyCard().queryByText(/Confirmados:/)).not.toBeInTheDocument();
+it("sem grade própria mostra a ocupação do padrão da rede", async () => {
+  state.db!.schedules = [];
+  mount();
+  expect(await occupancyCard().findByText("0 de 108 vagas")).toBeVisible();
+  expect(occupancyCard().queryByText(/ainda não tem grade/)).not.toBeInTheDocument();
+  expect(occupancyCard().getByText("Confirmados: —")).toBeVisible();
 });
 it("carrega e permite tentar novamente após erro da ocupação", async () => {
   const { default: userEvent } = await import("@testing-library/user-event");
