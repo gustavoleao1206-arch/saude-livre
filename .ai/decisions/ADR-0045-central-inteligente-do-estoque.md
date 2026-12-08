@@ -29,14 +29,21 @@ origem e razão por lote; custo, preço e margem no estoque; ideal e máximo; pr
 parados; comparação entre unidades; sugestão de transferência; comparativo de fornecedores e cotação; simulador de
 preço; curva ABC; leitor GS1; código do produto no fornecedor; assistente; relatórios programados.
 
-**Erros** (corrigidos na etapa 1 ou registrados como pendência, ver abaixo):
+**Erros** (situação em 08/12/2026: 1 a 5 corrigidos, cada um com o teste que falhava antes; 8 na tela da T-0075; 6 e 7
+nas etapas 2 e 3):
 
 1. O relatório de perdas mostra sempre 0 doses pendentes (procura `lot.id` nas linhas do pedido, gravadas como `lotId`).
-2. O estorno de uma aplicação devolve a dose ao disponível mesmo com o lote em recolhimento.
+   **Corrigido.**
+2. O estorno de uma aplicação devolve a dose ao disponível mesmo com o lote em recolhimento. **Corrigido:** a dose fica
+   no bloqueio do recolhimento (nem disponível, nem de volta ao frasco aberto); o estorno trava o número do lote.
 3. A aplicação aceita o direito à dose "agendado", mas a guarda do banco (`m08_cns_do_vacinador`) só aceita "pendente"
-   e "reservado": aplicar uma dose cuja reserva caiu é recusada pelo banco.
+   e "reservado": aplicar uma dose cuja reserva caiu é recusada pelo banco. **Corrigido** (migração
+   `20261208130000_estoque_aplicacao_com_direito_agendado`; antes a aplicação dava erro 500).
 4. O custo do lote nos relatórios, no painel e no repasse conta recebimentos estornados e ignora o custo do saldo inicial.
+   **Corrigido nos relatórios e no painel** (`stock/lot-cost.ts`, a regra da central). O repasse entre CNPJs mantém a
+   regra aceita no M10c (decisão 7 abaixo).
 5. "Abaixo do mínimo" tem três definições (alertas, resumo e painel; o painel conta o reservado e usa o fuso do banco).
+   **Corrigido:** o painel segue a regra dos alertas e do resumo, no dia da unidade.
 6. Recusar um pedido de perda de lote vencido falha (a liberação do bloqueio é recusada pelo `stock_post`).
 7. A sugestão de compra soma pacotes vencidos e agendamentos passados, não desconta o estorno de aplicação e conta
    lotes que vencem dentro da cobertura.
@@ -94,14 +101,16 @@ preço; curva ABC; leitor GS1; código do produto no fornecedor; assistente; rel
    preços, e as metas de margem.
 6. **Relatórios programados por e-mail (seção 41)** e integração contábil (seção 42): canal de envio e o formato do
    contador.
+7. **Custo do repasse entre CNPJs (M10c)**: o repasse usa a média de todos os recebimentos do lote (também os estornados)
+   e põe o saldo inicial a zero, como aceito no M10c. Alinhar com a regra da central muda o valor dos repasses futuros.
 
 ## Plano das etapas
 
 | Etapa | Entrega |
 |---|---|
-| 1 — Estrutura essencial | Central do estoque (API e tela nova do Codex, T-0075): painel com indicadores clicáveis, estoque atual por unidade e consolidado, classificação, lotes e vencimentos com risco e origem, mínimo/ideal/máximo, permissões de custo, recarga automática; correção dos erros 1, 2, 3, 5 e 8. |
+| 1 — Estrutura essencial | Central do estoque (API e tela nova do Codex, T-0075): painel com indicadores clicáveis, estoque atual por unidade e consolidado, classificação, lotes e vencimentos com risco e origem, mínimo/ideal/máximo, permissões de custo, recarga automática; correção dos erros 1 a 5 e 8. |
 | 2 — Automação operacional | Leitor GS1 (GTIN, lote e validade do código do frasco) no recebimento e na aplicação; código do produto no fornecedor; central de reservas; saídas num lugar só; erro 6. |
-| 3 — Inteligência comercial e financeira | Sugestão de transferência entre unidades; mínimo sugerido pelo consumo; correção da sugestão de compra (erro 7) e prazo de entrega; comparativo de fornecedores e cotação registrada; erro 4; margem de contribuição, simulador de preços e curva ABC (com a decisão 5). |
+| 3 — Inteligência comercial e financeira | Sugestão de transferência entre unidades; mínimo sugerido pelo consumo; correção da sugestão de compra (erro 7) e prazo de entrega; comparativo de fornecedores e cotação registrada; margem de contribuição, simulador de preços e curva ABC (com a decisão 5). |
 | 4 — Gestão sanitária | Quarentena automática do vencido, descartes com destino e comprovante, relatórios sanitários, recolhimento com aviso aos pacientes (com a decisão 2). |
 | 5 — Inteligência gerencial | Central de alertas com regras configuráveis, relatórios programados (decisão 6), gráficos, assistente (decisão 4), auditoria final e testes completos. |
 
