@@ -42,3 +42,4 @@ Os caminhos `allowed` de `.ai/scope/T-0075.json`.
 
 - 2026-12-08 — criada (pending)
 - 2026-12-08 — em andamento (Codex)
+- 2026-12-08 — aprovada na rodada 1 com ajustes do Claude (`.ai/reports/T-0075-review.md`); integrada na `feature/claude-estoque-inteligente`
