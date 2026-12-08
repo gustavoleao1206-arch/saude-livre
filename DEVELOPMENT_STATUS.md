@@ -20,8 +20,8 @@ _Atualizado em 08/12/2026 pelo Claude._
     pelo WhatsApp oficial e relatórios) ainda não começaram.
 - **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela: também na `develop` e fora
   do ar, com o detalhe mais abaixo.
-- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da mesma sessão: fora do ar, com
-  o detalhe mais abaixo.
+- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da mesma sessão: também na
+  `develop` e fora do ar, com o detalhe mais abaixo.
 
 ## Situação em 05/12/2026
 

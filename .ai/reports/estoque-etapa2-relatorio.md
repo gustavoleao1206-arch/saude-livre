@@ -10,8 +10,8 @@ etapas (ADR-0045). A etapa 2 cobre:
 - as transferências e os inventários.
 
 **Onde está:**
-- **Branch:** `feature/claude-estoque-inteligente`, com a API, os contratos 0.51.0, a migração `20261208160000` e as
-  telas da T-0076 (Codex, revisada pelo Claude).
+- **No `develop` e na `main`**, pela `feature/claude-estoque-inteligente`, com a API, os contratos 0.51.0, a migração
+  `20261208160000` e as telas da T-0076 (Codex, revisada pelo Claude).
 - **No ar?** Não. A produção espera o OK do proprietário e o backup do dono da VPS antes da migração.
 
 ## 1. Funcionalidades que já existiam
