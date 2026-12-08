@@ -4,10 +4,15 @@ _Atualizado em 08/12/2026 pelo Claude._
 
 ## Em desenvolvimento em 08/12/2026 (não publicado)
 
-- **M07c — agenda automática, encaixe e fila** (ADR-0044, contratos 0.49.0), na `feature/claude-agenda-nova`:
-  - API, migração `20261208100000_m07c_agenda_automatica`, fachada, mocks e API fictícia dos E2E prontos;
-  - a tela nova (T-0074) com o Codex;
-  - a publicação espera o OK do proprietário e o backup antes da migração.
+- **M07c — agenda automática, encaixe e fila, fase 1** (ADR-0044, contratos 0.49.0), pronta na `develop`, **não publicada**:
+  - API, migração `20261208100000_m07c_agenda_automatica`, fachada, mocks e API fictícia dos E2E;
+  - a tela nova (T-0074, Codex, com as rodadas 2 e 3): cinco visões (dia, semana, mês, lista e fila), indicadores,
+    painel de ações, encaixe em três modos, "Próximo horário disponível", várias unidades e atualização a cada 20 s;
+  - testes: API 1.626 (30 pulados), contratos 385, telas 3.216, E2E com mocks da agenda 12/12 (axe em 375, 768 e
+    1440 px, claro e escuro); E2E de ponta a ponta da agenda revistos para a tela nova e para domingo e feriado;
+  - a publicação espera o OK do proprietário e o backup antes da migração;
+  - fases 2 a 5 do ADR-0044 (profissional, transferência, bloqueios, lista de espera, integrações no painel, lembretes
+    pelo WhatsApp oficial e relatórios) ainda não começaram.
 - **Estoque inteligente de vacinas**, em sessão paralela, numa branch e num banco de teste próprios.
 
 ## Situação em 05/12/2026
