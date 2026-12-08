@@ -46,6 +46,14 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
     calendário ou pelo pacote, e a marcação de todas de uma vez.
 - **O cadastro autoriza a comunicação (06/12, ADR-0043, contratos 0.48.0, T-0073):** sem consentimento na ficha nem
   termos em Configurações; as listas do CRM valem pelo cadastro, e só sai quem pediu para não receber.
+- **Agenda automática, encaixe e fila (M07c, 08/12, ADR-0044, contratos 0.49.0, T-0074), em desenvolvimento, não
+  publicada:**
+  - horário padrão da rede sem cadastro (seg–sex 08–18, sáb 08–12, 30 min, 1 vaga) e a grade própria como exceção;
+  - domingo e feriados (nacionais, de Alagoas e de Maceió, com a lei) sempre fechados;
+  - encaixe no horário livre, extraordinário com autorização e demanda espontânea; fila com "em atendimento" e "saiu";
+  - "Próximo horário disponível", indicadores do dia e a tela nova no estilo do Google Agenda (Codex, T-0074).
+  - Fases 2 a 5 no ADR-0044 (profissional, transferência, prioridade legal, integrações, lembretes com o WhatsApp
+    oficial e relatórios).
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".

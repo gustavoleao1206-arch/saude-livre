@@ -1,6 +1,14 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 06/12/2026 pelo Claude._
+_Atualizado em 08/12/2026 pelo Claude._
+
+## Em desenvolvimento em 08/12/2026 (não publicado)
+
+- **M07c — agenda automática, encaixe e fila** (ADR-0044, contratos 0.49.0), na `feature/claude-agenda-nova`:
+  - API, migração `20261208100000_m07c_agenda_automatica`, fachada, mocks e API fictícia dos E2E prontos;
+  - a tela nova (T-0074) com o Codex;
+  - a publicação espera o OK do proprietário e o backup antes da migração.
+- **Estoque inteligente de vacinas**, em sessão paralela, numa branch e num banco de teste próprios.
 
 ## Situação em 05/12/2026
 
