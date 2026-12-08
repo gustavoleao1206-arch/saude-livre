@@ -47,11 +47,10 @@ export function scopeSql(units: readonly ScopeUnit[]): Sql {
     ) AS s(unit_id, unit_name, tz, start_at, end_at, today)`;
 }
 
-/** Custo médio por dose de cada lote, ponderado pelos recebimentos dele (o mesmo do painel; seção 16.6). */
-export const LOT_COST_SQL = sql`
-  SELECT ril.lot_id, sum(ril.doses * ri.unit_cost_per_dose) / NULLIF(sum(ril.doses), 0) AS per_dose
-    FROM stock_receipt_item_lots ril
-    JOIN stock_receipt_items ri ON ri.tenant_id = ril.tenant_id AND ri.id = ril.receipt_item_id
-   GROUP BY ril.lot_id`;
+/**
+ * Custo por dose de cada lote (seção 16.6): a regra única do ADR-0045 (recebimentos não estornados; sem recebimento, o
+ * saldo inicial), a mesma do painel e da central do estoque.
+ */
+export { LOT_COST_SQL } from '../stock/lot-cost.js';
 
-export const NO_COST_NOTE = 'Lotes sem custo de entrada (saldo inicial ou bonificação) entram a zero.';
+export const NO_COST_NOTE = 'Lotes sem custo de entrada (saldo inicial sem custo ou bonificação) entram a zero.';

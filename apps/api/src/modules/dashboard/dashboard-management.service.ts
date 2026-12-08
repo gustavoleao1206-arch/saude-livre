@@ -18,6 +18,7 @@ import { type Sql, sql } from '../../core/tenancy/sql.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
+import { LOT_COST_SQL } from '../stock/lot-cost.js';
 
 const CODE = 'dashboard.management.read';
 type Num = { toString(): string } | number | bigint | null;
@@ -32,12 +33,11 @@ const FACT_COLUMNS = sql`d, unit_id, vaccine_id, category_id, method, v, zero_co
 /** Junta as consultas de fatos (o `sql` do núcleo não tem `join`). */
 const unionAll = (parts: Sql[]): Sql => parts.reduce((acc, part) => sql`${acc} UNION ALL ${part}`);
 
-/** Custo médio por dose de cada lote, ponderado pelos recebimentos (lote sem custo fica nulo). */
-const LOT_COST = sql`(
-  SELECT il.lot_id, sum(ri.unit_cost_per_dose * il.doses) / nullif(sum(il.doses), 0) AS cost
-    FROM stock_receipt_item_lots il
-    JOIN stock_receipt_items ri ON ri.tenant_id = il.tenant_id AND ri.id = il.receipt_item_id
-   GROUP BY il.lot_id)`;
+/**
+ * Custo por dose de cada lote (lote sem custo fica nulo): a regra única do ADR-0045 (recebimentos não estornados; sem
+ * recebimento, o saldo inicial), a mesma dos relatórios e da central do estoque.
+ */
+const LOT_COST = sql`(SELECT lc.lot_id, lc.per_dose AS cost FROM (${LOT_COST_SQL}) lc)`;
 
 /** A data local da unidade e o recorte grosso pelo índice (um dia de folga de cada lado). */
 const localDay = (col: Sql) => sql`(${col} AT TIME ZONE u.timezone)::date`;

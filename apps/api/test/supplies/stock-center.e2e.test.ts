@@ -1,10 +1,13 @@
 import {
+  DashboardManagementSchema,
   nfeAccessKeyCheckDigit,
+  ReportTableSchema,
   StockBalancePageSchema,
   StockCenterLotListSchema,
   StockCenterSchema,
   StockMinimumListSchema,
   StockReceiptSchema,
+  StockRequestSchema,
   type StockCenter,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -521,5 +524,71 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
           tx.$executeRaw`UPDATE stock_minimums SET ideal_doses = 30, max_doses = 25 WHERE unit_id = ${unitId}::uuid`,
       ),
     ).rejects.toThrow(/stock_minimums_max_check/);
+  });
+
+  it('(erro 4) o custo do lote é um só na central, nos relatórios e no painel: sem o estornado, com o saldo inicial', async () => {
+    const manager = new TestBrowser(t);
+    await signIn(manager, t.clock, { email: net.manager.email, password: net.manager.password });
+    // Saldo inicial com custo na outra unidade (antes de qualquer outro movimento dela).
+    const opening = StockRequestSchema.parse(
+      (
+        await admin.post(
+          '/stock/openings',
+          {
+            unitId: otherUnitId,
+            reason: 'Implantação do estoque',
+            lines: [
+              { productId, lotNumber: 'IMP-1', expiresOn: isoDay(start, 40), doses: 10, unitCostPerDose: '8.00' },
+            ],
+          },
+          chave(),
+        )
+      ).body,
+    );
+    expectStatus(await manager.post(`/stock/requests/${opening.id}/approve`, { reason: null }), 200);
+    // Dois recebimentos do mesmo lote (R$ 10,00 e R$ 20,00 a dose); o segundo é estornado.
+    await receive(unitId, 1101, 1, '100.00', [{ lotNumber: 'REV-1', days: 40, doses: 10 }]);
+    const second = await receive(unitId, 1102, 1, '200.00', [{ lotNumber: 'REV-1', days: 40, doses: 10 }]);
+    const reversal = await admin.post(
+      `/stock/receipts/${second.id}/reversal`,
+      { reason: 'Nota lançada em dobro' },
+      chave(),
+    );
+    expectStatus(reversal, 201);
+    const reversalId = StockRequestSchema.parse(reversal.body).id;
+    expectStatus(await manager.post(`/stock/requests/${reversalId}/approve`, { reason: null }), 200);
+    const rev = await lotIdOf(unitId, 'REV-1');
+    const imp = await lotIdOf(otherUnitId, 'IMP-1');
+
+    // Central.
+    const lotOf = async (unit: string, lotId: string) =>
+      (await lots(admin, `?unitId=${unit}`)).items.find((l) => l.lot.id === lotId)!;
+    expect(await lotOf(unitId, rev)).toMatchObject({
+      physical: 10,
+      money: { unitCost: '10.0000', costValue: '100.00' },
+    });
+    expect(await lotOf(otherUnitId, imp)).toMatchObject({
+      physical: 10,
+      origin: { kind: 'opening' },
+      money: { unitCost: '8.0000', costValue: '80.00' },
+    });
+    // Relatório de validade, por lote.
+    const report = await admin.get(`/reports/expiry?unitIds=${unitId},${otherUnitId}&groupBy=lot`, {
+      headers: { 'X-Unit-Id': unitId },
+    });
+    expectStatus(report, 200);
+    const rows = ReportTableSchema.parse(report.body).rows;
+    expect(rows.find((r) => r.key === `${unitId}:${rev}`)?.values).toMatchObject({ onHand: 10, cost: '100.00' });
+    expect(rows.find((r) => r.key === `${otherUnitId}:${imp}`)?.values).toMatchObject({ onHand: 10, cost: '80.00' });
+    // Painel gerencial: o valor das doses que vencem em 60 dias.
+    const period = `from=${isoDay(start, -30)}&to=${isoDay(start, 0)}&groupBy=month&compare=last_year`;
+    for (const [unit, cost] of [
+      [unitId, '100.00'],
+      [otherUnitId, '80.00'],
+    ] as const) {
+      const res = await admin.get(`/dashboard/management?unitId=${unit}&${period}`);
+      expectStatus(res, 200);
+      expect(DashboardManagementSchema.parse(res.body).stock.expiring60).toEqual({ doses: 10, cost });
+    }
   });
 });
