@@ -90,6 +90,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['stock_inventory_counts'],
   ['stock_minimums'],
   ['stock_receipt_refusals'],
+  // ADR-0045 etapa 2: aponta o fornecedor, a apresentação e o último recebimento.
+  ['stock_supplier_codes'],
   ['stock_transfer_items'],
   ['stock_transfer_movements'],
   ['temperature_readings'],

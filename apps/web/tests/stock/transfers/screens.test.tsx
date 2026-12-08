@@ -28,7 +28,10 @@ const calls = vi.hoisted(() => ({
   push: vi.fn(),
 }));
 vi.mock("@/features/stock/transfers-data", () => ({ createStockTransfersData: () => calls }));
-vi.mock("@/features/stock/data", () => ({ createStockData: () => ({ balances: calls.balances }) }));
+vi.mock("@/features/stock/data", async (original) => ({
+  ...(await original<typeof import("@/features/stock/data")>()),
+  createStockData: () => ({ balances: calls.balances }),
+}));
 vi.mock("@/features/catalog/data", () => ({ createCatalogData: () => ({ listProducts: calls.products }) }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: calls.push }),

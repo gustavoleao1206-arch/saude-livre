@@ -96,7 +96,7 @@ it("lê PDF, preenche a nota e só lança o recebimento após a conferência", a
   expect(receive.mock.calls[0]![0].installments).toEqual(draft.nfe.installments);
 });
 
-it("usa a sugestão por número do item sem GTIN e converte as caixas em doses", async () => {
+it("não preenche automaticamente a sugestão da DANFE sem GTIN", async () => {
   const stock = api();
   const draft = await stock.readReceiptDocument(file());
   draft.nfe.items[0]!.gtin = null;
@@ -106,9 +106,8 @@ it("usa a sugestão por número do item sem GTIN e converte as caixas em doses",
   mount(stock);
   await upload();
   await screen.findByText(/^Nota lida\./);
-  const product = getSuppliesStore(session()).products.find((p) => p.id === draft.productSuggestions[0]!.productId)!;
-  expect(screen.getByLabelText("Apresentação")).toHaveValue(product.id);
-  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(2 * C.dosesPerCommercialUnit("pack", product));
+  expect(screen.getByLabelText("Apresentação")).toHaveValue("");
+  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(2);
 });
 
 it("prioriza o GTIN e ignora sugestões de outro item ou fora do catálogo carregado", async () => {
@@ -265,17 +264,14 @@ it.each(["success", "error"])("ignora resposta antiga do XML após o PDF (%s)", 
   expect(screen.getByText("Arquivo: danfe.pdf")).toBeVisible();
 });
 
-it("usa o mesmo alerta para XML e PDF e o remove após uma leitura válida", async () => {
+it("guarda XML não lido na fila e remove erro do PDF após leitura válida", async () => {
   const stock = api();
   vi.spyOn(stock, "readReceiptDocument").mockRejectedValue(
     new ProblemError(problemFromCode("document.file_invalid", { detail: "PDF ilegível." })),
   );
   mount(stock);
   await upload(file("<outro/>", "nota.xml", "text/xml"));
-  const alert = await screen.findByRole("alert");
-  expect(alert).toHaveTextContent("O XML não é de uma NF-e (falta o grupo infNFe).");
-  // O foco vem de um efeito depois do alerta: espera por ele (na CI, a conferência imediata falhava).
-  await waitFor(() => expect(screen.getByRole("button", { name: noteLabel })).toHaveFocus());
+  expect(await screen.findByText("Não lida: O XML não é de uma NF-e (falta o grupo infNFe).")).toBeVisible();
   await upload();
   await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("PDF ilegível."));
   expect(screen.getAllByRole("alert")).toHaveLength(1);

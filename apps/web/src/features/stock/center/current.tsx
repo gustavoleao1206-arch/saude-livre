@@ -11,6 +11,7 @@ import {
   EmptySelection,
   Levels,
   useCenter,
+  count,
   number,
   money,
   percent,
@@ -433,7 +434,9 @@ function RowDetail({
               </p>
             ))}
             <p>Valor de venda: {money(row.money.saleValue)}</p>
-            {row.money.unknownCostDoses > 0 && <p>{number(row.money.unknownCostDoses)} doses sem custo de entrada</p>}
+            {row.money.unknownCostDoses > 0 && (
+              <p>{count(row.money.unknownCostDoses, "dose sem custo de entrada", "doses sem custo de entrada")}</p>
+            )}
           </div>
         )}
         <nav aria-label="Ações da vacina" className="flex flex-wrap gap-2">

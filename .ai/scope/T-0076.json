@@ -1,0 +1,40 @@
+{
+  "$comment": "T-0076 (estoque, etapa 2: automação operacional; contratos 0.51.0, ADR-0045). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, os testes de mock e de fachada (tests/stock/*-mock.test.ts, domain.test.ts, product-code-photo.test.ts, tests/supplies/data.test.ts), src/lib/**, components/ui/**, lot-actions.tsx, public/** e os contratos são do Claude. A agenda (features/appointments/**) é de outra frente: só link para /agendamentos/<id>.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/reservas/page.tsx",
+    "apps/web/src/app/(app)/estoque/saidas/page.tsx",
+    "apps/web/src/app/(app)/estoque/codigos-do-fornecedor/page.tsx",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/stock/scan/**",
+    "apps/web/src/features/stock/automation/**",
+    "apps/web/src/features/stock/receipt-form.tsx",
+    "apps/web/src/features/stock/receipts.tsx",
+    "apps/web/src/features/stock/receipt-document.tsx",
+    "apps/web/src/features/stock/inventories.tsx",
+    "apps/web/src/features/stock/daily-check.tsx",
+    "apps/web/src/features/stock/operations.tsx",
+    "apps/web/src/features/stock/transfers/create.tsx",
+    "apps/web/src/features/stock/center/lots.tsx",
+    "apps/web/src/features/applications/flow.tsx",
+    "apps/web/tests/stock/**",
+    "apps/web/tests/supplies/*screens.test.tsx",
+    "apps/web/tests/applications/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/stock/lot-actions.tsx",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*-mock.test.ts",
+    "apps/web/tests/stock/domain.test.ts",
+    "apps/web/tests/stock/product-code-photo.test.ts",
+    "apps/web/tests/supplies/data.test.ts",
+    "packages/**"
+  ]
+}

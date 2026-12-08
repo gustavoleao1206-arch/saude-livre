@@ -64,7 +64,9 @@ describe("recebimentos e livro-razão", () => {
     input.invoice.number++;
     input.invoice.accessKey = key(input.invoice.number);
     input.items[0]!.quantity = 8;
-    input.items[0]!.lots = [{ lotNumber: "TESTE-C", expiresOn: "2027-06-30", manufacturedOn: null, doses: 80 }];
+    input.items[0]!.lots = [
+      { lotNumber: "TESTE-C", expiresOn: "2027-06-30", manufacturedOn: null, doses: 80, holdReason: null },
+    ];
     input.items[0]!.costs.product = "1200.00";
     input.invoice.total = "1200.00";
     await api.createReceipt(input);

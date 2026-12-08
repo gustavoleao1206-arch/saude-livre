@@ -396,6 +396,18 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         reason: 'damaged',
       },
     });
+    // ADR-0045 etapa 2: o código do produto no fornecedor, vinculado no recebimento.
+    await tx.stockSupplierCode.create({
+      data: {
+        tenantId,
+        supplierId: supplier.id,
+        code: 'COD-1',
+        productId: product.id,
+        commercialUnit: 'dose',
+        confirmedBy: user.id,
+        lastReceiptId: receipt.id,
+      },
+    });
     await postStock(tx, {
       unitId: unit.id,
       lotId: lot.id,

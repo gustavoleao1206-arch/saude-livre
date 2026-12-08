@@ -90,6 +90,13 @@ const ROUTES = [
   // ADR-0045 (0.50.0): a central do estoque.
   route("GET", "stock/center", 200, (a, _i, q) => a.stock.center(q)),
   route("GET", "stock/center/lots", 200, (a, _i, q) => a.stock.centerLots(q)),
+  // ADR-0045 etapa 2 (0.51.0): automação operacional.
+  route("POST", "stock/scan", 200, (a, _i, _q, b) => a.stock.scan(b)),
+  route("POST", "stock/receipts/match", 200, (a, _i, _q, b) => a.stock.matchReceiptItems(b)),
+  route("GET", "stock/supplier-codes", 200, (a, _i, q) => a.stock.supplierCodes(q)),
+  route("DELETE", "stock/supplier-codes/:id", 204, (a, [id]) => a.stock.removeSupplierCode(id!)),
+  route("GET", "stock/reservations", 200, (a, _i, q) => a.stock.reservations(q)),
+  route("GET", "stock/outflows", 200, (a, _i, q) => a.stock.outflows(q)),
   route("GET", "stock/receipts", 200, (a, _i, q) => a.stock.receipts(q)),
   route("POST", "stock/receipts", 201, (a, _i, _q, b) => a.stock.createReceipt(b), true),
   // (ADR-0037, etapa 2) O corpo é o próprio arquivo: o servidor fictício o entrega como `{ bytes, type }`.

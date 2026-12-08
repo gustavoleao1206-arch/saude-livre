@@ -38,6 +38,8 @@ export const TENANT_TABLES = [
   'stock_receipt_items',
   'stock_receipt_item_lots',
   'stock_receipt_refusals',
+  // ADR-0045 etapa 2: código do produto no fornecedor.
+  'stock_supplier_codes',
   'stock_requests',
   'stock_blocks',
   'stock_balances',

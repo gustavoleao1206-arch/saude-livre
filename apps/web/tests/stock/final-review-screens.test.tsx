@@ -124,7 +124,7 @@ it("Gerente recupera excursão pelo histórico após remontar a página e bloque
   await userEvent.setup().click(await screen.findByRole("button", { name: "Bloquear lotes por excursão" }));
   await userEvent.setup().click(await screen.findByLabelText(/^DEMO-1 ·/));
   await confirm();
-  expect(await screen.findByText("1 lotes bloqueados por excursão")).toBeVisible();
+  expect(await screen.findByText("1 lote bloqueado por excursão")).toBeVisible();
   const db = getStockState(admin()),
     lot = db.lots.find((l) => l.lotNumber === "DEMO-1")!;
   expect(balance(db, admin(), unitId, lot)).toMatchObject({ blocked: 100, available: 0 });

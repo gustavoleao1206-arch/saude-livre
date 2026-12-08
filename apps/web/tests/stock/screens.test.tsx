@@ -83,6 +83,7 @@ async function confirm(label = "Confirmar") {
 async function importedForm() {
   await importXml();
   await screen.findByText(/Dados importados/);
+  await screen.findByText(/Pela GTIN da nota/);
   await screen.findByRole("option", { name: /Pedido 3 .*100 doses pendentes/ });
   change(
     "Item do pedido (opcional)",
@@ -103,6 +104,7 @@ it("Aplicador importa XML, escolhe pedido e recebe dois lotes sem fornecedores/c
   expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(10);
   expect(screen.getByLabelText("Doses do lote 2")).toHaveValue(10);
   await confirm("Confirmar recebimento");
+  // Uma nota só: ao lançar, abre os detalhes do recebimento (como antes da fila).
   await waitFor(() => expect(routing.push).toHaveBeenCalledWith(expect.stringMatching(/^\/estoque\/recebimentos\//)));
   expect(receive).toHaveBeenCalledOnce();
   expect(receive.mock.calls[0]![0].items[0]!.orderItemId).toBeTruthy();
@@ -138,17 +140,11 @@ it("avisa custo acima de 5% usando a opção do pedido e limpa vínculo ao troca
 it("XML inválido aparece no campo e avisos da leitura aparecem na tela", async () => {
   mount(<ReceiptFormPage />);
   await importXml("<outro/>");
-  await waitFor(() =>
-    expect(screen.getByRole("button", { name: "Enviar a nota (XML, PDF ou foto)" })).toHaveAttribute(
-      "aria-invalid",
-      "true",
-    ),
-  );
+  expect(await screen.findByText(/Não lida: O XML não é de uma NF-e/)).toBeVisible();
   await importXml(xml().replace(/<rastro>.*?<\/rastro>/g, ""));
   expect(await screen.findByText(/a nota não traz o lote/)).toBeVisible();
 });
 it.each([
-  ["stock.receipt_duplicate", "invoice.accessKey", "Chave de acesso"],
   ["stock.receipt_issuer_mismatch", "invoice.issuerCnpj", "CNPJ do emitente"],
   ["stock.receipt_recipient_mismatch", "invoice.recipientCnpj", "CNPJ do destinatário"],
   ["stock.invoice_total_mismatch", "invoice.total", "Total da nota"],
@@ -294,7 +290,7 @@ it("registra excursão, oferece bloqueio e mostra a leitura corrigida sem apagar
   await user.click(screen.getByRole("button", { name: "Bloquear lotes da unidade por excursão" }));
   await user.click(await screen.findByLabelText(/^DEMO-1 ·/));
   await confirm();
-  expect(await screen.findByText("1 lotes bloqueados por excursão")).toBeVisible();
+  expect(await screen.findByText("1 lote bloqueado por excursão")).toBeVisible();
   expect(
     getStockState(admin()).blocks.some((b) => b.origin === "temperature_excursion" && b.lot.lotNumber === "DEMO-1"),
   ).toBe(true);
@@ -345,7 +341,8 @@ it("reimportar o mesmo XML preserva fornecedor e permite enviar", async () => {
     getSuppliesStore(admin()).orders.find((o) => o.status === "approved")!.items[0]!.id,
   );
   await confirm("Confirmar recebimento");
-  await waitFor(() => expect(routing.push).toHaveBeenCalled());
+  expect(await screen.findByText("Lançada")).toBeVisible();
+  expect(screen.getByText("Repetida na fila")).toBeVisible();
   expect(receive).toHaveBeenCalledWith(expect.objectContaining({ supplierId }));
 });
 it("CNPJ incompleto ou inválido não consulta nem alerta; válido espera digitação", async () => {

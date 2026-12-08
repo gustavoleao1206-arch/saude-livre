@@ -26,6 +26,8 @@ export interface Suprimentos {
   readonly leituraId: string;
   /** (M10a) Pedido de transferência da `outraUnidadeId` para a unidade (sem mover estoque); nulo sem ela. */
   readonly transferenciaId: string | null;
+  /** (ADR-0045 etapa 2) O código do produto no fornecedor que o recebimento ensinou (nulo sem `stock.catalog.manage`). */
+  readonly codigoFornecedorId: string | null;
 }
 
 /** GTIN-13 válido a partir de 12 dígitos (dígito verificador módulo 10). */
@@ -110,6 +112,8 @@ export async function semearSuprimentos(
         items: [
           {
             productId: apresentacao.id,
+            // ADR-0045 etapa 2: o código do produto no fornecedor (o recebimento ensina o vínculo).
+            supplierCode: `COD-${rotulo}`,
             commercialUnit: 'dose',
             quantity: 20,
             costs: { product: '20.00' },
@@ -122,6 +126,9 @@ export async function semearSuprimentos(
     'recebimento',
   );
   const loteId = recebimento.items[0]!.lots[0]!.lot.id;
+  const codigos = await nav.get(`/stock/supplier-codes?supplierId=${fornecedor.id}`);
+  const codigoFornecedorId =
+    codigos.status === 200 ? ((codigos.body as { items: { id: string }[] }).items[0]?.id ?? null) : null;
   const perda = await created<{ request: { id: string; lines: { blockId: string }[] } }>(
     nav.post('/stock/losses', { unitId, lotId: loteId, doses: 11, reason: 'broken' }, chave()),
     'perda pendente',
@@ -160,6 +167,7 @@ export async function semearSuprimentos(
     : null;
   return {
     transferenciaId: transferencia?.id ?? null,
+    codigoFornecedorId,
     recebimentoId: recebimento.id,
     loteId,
     pedidoEstoqueId: perda.request.id,

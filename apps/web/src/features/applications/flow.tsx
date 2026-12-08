@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { CodeReader, readLotNumber } from "@/features/stock/scan/code-reader";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -85,6 +86,7 @@ function FlowForm({
   const [answers, setAnswers] = useState<Record<string, C.ScreeningAnswer>>({});
   const [guardianId, setGuardian] = useState("");
   const [lotId, setLot] = useState(o.lots[0]?.lotId ?? "");
+  const [scanMessage, setScanMessage] = useState("");
   const [lotReason, setLotReason] = useState("");
   const [riskConfirmation, setRisk] = useState("");
   const [dose, setDose] = useState<C.ApplicationDose>(suggestedDose(o.previousDoses));
@@ -341,6 +343,33 @@ function FlowForm({
         )}
         {step === 2 && (
           <>
+            <CodeReader
+              onRead={(value) => {
+                const number = readLotNumber(value);
+                const matches = o.lots.filter(
+                  (l) => C.normalizeLotNumber(l.lotNumber) === C.normalizeLotNumber(number),
+                );
+                const selected = matches.length === 1 ? matches[0] : undefined;
+                if (!selected) {
+                  setLot("");
+                  setScanMessage(
+                    number
+                      ? `O lote ${number} não está entre os lotes que podem ser aplicados desta vacina nesta unidade (pode estar vencido, bloqueado, reservado para outra pessoa ou ser de outra vacina).`
+                      : "Leia um código com lote ou digite o número do lote.",
+                  );
+                  return;
+                }
+                setLot(selected.lotId);
+                setScanMessage(
+                  value.reading.expiresOn && value.reading.expiresOn !== selected.expiresOn
+                    ? `A validade do código (${date(value.reading.expiresOn)}) é diferente da do lote (${date(selected.expiresOn)}). Confira o frasco.`
+                    : `Lote ${selected.lotNumber} selecionado.`,
+                );
+              }}
+            />
+            <p role="status" className="text-sm">
+              {scanMessage}
+            </p>
             <p className="text-sm">
               {o.lots[0]?.openVial
                 ? "O lote com frasco aberto aparece primeiro."

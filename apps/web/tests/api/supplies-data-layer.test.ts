@@ -78,6 +78,10 @@ interface Case {
   readonly query?: Record<string, string>;
   readonly creation?: true;
   readonly body?: unknown;
+  /** 204 sem corpo: a fachada resolve sem valor (não há resposta para conferir). */
+  readonly noContent?: true;
+  /** O `limit` padrão quando o contrato da lista não usa o de 25. */
+  readonly limit?: string;
 }
 
 const reason = { reason: "Motivo sintético" };
@@ -319,6 +323,57 @@ const CASES: readonly Case[] = [
     path: "stock/center/lots",
     // O período padrão do contrato (90 dias) vai junto.
     query: { unitId, vaccineId: ID, band: "d0_7", periodDays: "90" },
+  },
+  // --- automação operacional (0.51.0, ADR-0045 etapa 2)
+  {
+    name: "stock.scan",
+    call: (a) => a.stock.scan({ unitId, code: "(01)07891234567895(10)AB1" }),
+    method: "POST",
+    path: "stock/scan",
+    // O código vai no corpo (pode trazer o separador GS), nunca na URL.
+    query: {},
+    body: { unitId, code: "(01)07891234567895(10)AB1" },
+  },
+  {
+    name: "stock.matchReceiptItems",
+    call: (a) =>
+      a.stock.matchReceiptItems({
+        unitId,
+        supplierId: ID,
+        items: [{ supplierCode: "VAC-1", gtin: null, anvisaCode: null, description: "Vacina sintética" }],
+      }),
+    method: "POST",
+    path: "stock/receipts/match",
+  },
+  {
+    name: "stock.supplierCodes",
+    call: (a) => a.stock.supplierCodes({ supplierId: ID }),
+    method: "GET",
+    path: "stock/supplier-codes",
+    query: { supplierId: ID },
+  },
+  {
+    name: "stock.removeSupplierCode",
+    call: (a) => a.stock.removeSupplierCode(ID),
+    method: "DELETE",
+    path: `stock/supplier-codes/${ID}`,
+    noContent: true,
+  },
+  {
+    name: "stock.reservations",
+    call: (a) => a.stock.reservations({ unitId, alert: "past_appointment" }),
+    method: "GET",
+    path: "stock/reservations",
+    query: { unitId, alert: "past_appointment" },
+  },
+  {
+    name: "stock.outflows",
+    call: (a) => a.stock.outflows({ unitId, class: "loss", from: "2026-11-01", to: "2026-11-13" }),
+    method: "GET",
+    path: "stock/outflows",
+    query: { unitId, class: "loss", from: "2026-11-01", to: "2026-11-13" },
+    // As saídas são linhas do razão: página padrão de 50.
+    limit: "50",
   },
   // --- recebimento
   {
@@ -601,9 +656,14 @@ describe("fachadas de suprimentos e estoque (API real)", () => {
   });
 
   it.each(CASES)("$name: rota, método, filtros, unidade, CSRF e idempotência", async (c) => {
-    // Resposta fora do contrato: a fachada recusa (`internal_error`), mas a requisição já saiu.
-    fetchMock.mockImplementation(async () => Response.json({ inesperado: true }, { status: c.creation ? 201 : 200 }));
-    await expect(c.call(apis())).rejects.toMatchObject({ problem: { code: "internal_error" } });
+    if (c.noContent) {
+      fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
+      await expect(c.call(apis())).resolves.toBeUndefined();
+    } else {
+      // Resposta fora do contrato: a fachada recusa (`internal_error`), mas a requisição já saiu.
+      fetchMock.mockImplementation(async () => Response.json({ inesperado: true }, { status: c.creation ? 201 : 200 }));
+      await expect(c.call(apis())).rejects.toMatchObject({ problem: { code: "internal_error" } });
+    }
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const request = last();
     const url = new URL(request.url);
@@ -611,7 +671,7 @@ describe("fachadas de suprimentos e estoque (API real)", () => {
     // As listas com cursor levam o `limit` padrão do contrato (25).
     const { limit, ...filters } = Object.fromEntries(url.searchParams);
     if (c.query) expect(filters).toEqual(c.query);
-    if (limit !== undefined) expect(limit).toBe("25");
+    if (limit !== undefined) expect(limit).toBe(c.limit ?? "25");
     expect(request.headers.get(C.UNIT_HEADER)).toBe(unitId);
     expect(request.headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
     if (c.creation) expect(request.headers.get("idempotency-key")).toMatch(uuid);

@@ -3,7 +3,7 @@ import Link from "next/link";
 import { useCallback } from "react";
 import * as C from "@sl/contracts";
 import { Section, useLoad, dateLabel, SupplyBadge } from "../shared";
-import { CenterFilters, CenterState, Metric, money, number, percent, useCenter, useAutoRefresh } from "./common";
+import { CenterFilters, CenterState, Metric, count, money, number, percent, useCenter, useAutoRefresh } from "./common";
 import { CenterCharts } from "./charts";
 import { alertHref } from "./alert-href";
 
@@ -61,7 +61,12 @@ export function StockDashboard() {
               {m.unknownCostDoses > 0 && (
                 <p>
                   <Link className="underline" href={lots()}>
-                    {number(m.unknownCostDoses)} doses sem custo de entrada não entram no valor
+                    {count(
+                      m.unknownCostDoses,
+                      "dose sem custo de entrada não entra",
+                      "doses sem custo de entrada não entram",
+                    )}{" "}
+                    no valor
                   </Link>
                   .
                 </p>
@@ -69,7 +74,7 @@ export function StockDashboard() {
               {m.unpricedDoses > 0 && (
                 <p>
                   <Link className="underline" href="/vendas/precos">
-                    {number(m.unpricedDoses)} doses sem preço de venda vigente
+                    {count(m.unpricedDoses, "dose sem preço de venda vigente", "doses sem preço de venda vigente")}
                   </Link>
                   .
                 </p>
@@ -137,7 +142,7 @@ export function StockDashboard() {
             <Metric
               label="Pedidos de compra pendentes"
               value={number(g.pendingPurchaseOrders)}
-              help={`${number(g.pendingPurchaseDoses)} doses a receber`}
+              help={count(g.pendingPurchaseDoses, "dose a receber", "doses a receber")}
               href="/compras"
             />
             <Metric
