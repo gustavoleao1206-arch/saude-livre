@@ -6,6 +6,7 @@ import { statusLabels } from "./model";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { AppointmentActions, ActionDialog } from "../actions";
+import { ApplyLinks } from "../apply-links";
 import { useAppointments, useLoad, Loading, linkClass, date } from "../shared";
 import { entryKind } from "./model";
 export function ActionPanel({
@@ -59,6 +60,7 @@ export function ActionPanel({
             <Loading loading={detail.loading} error={detail.error} reload={detail.reload} />
             {detail.data && (
               <>
+                <ApplyLinks appointment={detail.data} />
                 {can("appointments.manage") &&
                   (detail.data.status === "scheduled" || detail.data.status === "confirmed") && (
                     <Button

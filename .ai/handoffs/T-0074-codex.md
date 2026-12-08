@@ -72,3 +72,38 @@ O Vitest emite avisos da base sobre `vite-tsconfig-paths` e `HTMLCanvasElement.g
 1. Executar e atualizar os E2E no ambiente com permissão para abrir a porta. Há seletores anteriores à reformulação em `e2e/appointments.spec.ts` (cartão como link direto, dose reservada na agenda, editor da grade já aberto) e `e2e/calendar-real.spec.ts` (links de visão e alteração da URL). Os arquivos E2E não foram editados.
 2. Fazer revisão visual em navegador nas larguras 375, 768 e 1440 px, nos temas claro/escuro: ausência de rolagem lateral da página, foco/teclado, contraste, linha da hora atual, drag e Sheets. A validação visual/axe de navegador não foi concluída porque o servidor foi bloqueado pelo sandbox.
 3. Fachada/mock/contratos: nenhum bloqueio funcional encontrado que exija alteração nesses arquivos. `nextAvailable` traz `openNow`, mas não o motivo; a tela usa `availability` de hoje para identificar domingo, feriado ou fechamento, mesmo quando o calendário mostra outro período.
+
+## Rodada 2
+
+### Alterações
+
+| Arquivo (relativo a `apps/web/`) | Mudança |
+| --- | --- |
+| `src/features/appointments/apply-links.tsx` | Novo componente compartilhado `ApplyLinks`: exibe um link por dose aberta com `entitlementId`, apenas em `arrived` ou `in_service` e com `applications.write`. Preserva o nome acessível `Aplicar · {vacina}` e codifica somente o identificador com `encodeURIComponent`. |
+| `src/features/appointments/list.tsx` | `AppointmentSummary` passa a usar `ApplyLinks`, mantendo a aplicação disponível no detalhe após iniciar atendimento. |
+| `src/features/appointments/agenda/action-panel.tsx` | Usa `ApplyLinks` com `detail.data` dentro da condição já existente de unidade ativa. |
+| `src/features/appointments/agenda/sidebar.tsx` | Substitui `opacity-60` por `text-muted-foreground` nos dias fora do mês. Preserva a distinção visual sem reduzir a opacidade. |
+| `tests/appointments/screens.test.tsx` | Dez casos novos: detalhe em `arrived`, `in_service` e `completed`; painel para Aplicador autorizado, Recepção e outra unidade em ambas as situações; filtro de doses aplicadas/liberadas/sem direito, múltiplos links e codificação do identificador. O painel é testado com cartão desatualizado para conferir que usa o detalhe atual. |
+
+Não há outra ocorrência de opacidade na agenda, incluindo `month-grid.tsx`, `time-grid.tsx` e `summary.tsx`. Cálculo WCAG de luminância sobre os tokens existentes: no claro, `#464753` sobre fundo/cartão/hover resulta em 8,71:1, 9,18:1 e 8,21:1; no escuro, `#e3e4e5` resulta em 12,65:1, 11,09:1 e 9,89:1. Isso não substitui a conferência visual e o axe em navegador.
+
+### Verificação
+
+| Comando | Saída / resultado |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | Código 0; `eslint .`, sem erros ou avisos. |
+| `pnpm --filter @sl/web typecheck` | Código 0; `Types generated successfully`, TypeScript sem erros. |
+| `pnpm --filter @sl/web exec vitest run tests/appointments/screens.test.tsx` | Código 0; `Test Files 1 passed (1)`, `Tests 75 passed (75)`. |
+| `pnpm --filter @sl/web test` | Código 0; `Test Files 180 passed (180)`, `Tests 3211 passed (3211)`; duração 45,33 s. |
+| `pnpm exec prettier --check "apps/web/src/features/appointments/**" "apps/web/tests/appointments/**"` | Código 0; `All matched files use Prettier code style!`. |
+| `node scripts/scope-guard.mjs --files <6 arquivos desta rodada, incluindo este relatório> --branch feature/codex-T-0074-agenda-nova` | Código 0; `6 arquivo(s) verificados ... todos no escopo de T-0074`. |
+| `git diff --check` | Código 0, sem saída. |
+| `WEB_PORT=3200 pnpm --filter @sl/web test:e2e` | Código 1, antes dos testes: `listen EPERM: operation not permitted 0.0.0.0:3200`. |
+
+A primeira execução dos testes identificou cinco falhas porque o Aplicador do mock não tem `applications.write`; a sessão de teste foi ajustada conforme abaixo. A primeira checagem de tipos encontrou um rótulo opcional do contrato; foi acrescentado o fallback para o rótulo geral de situação. Ambos foram corrigidos antes das verificações finais. Os avisos existentes de `vite-tsconfig-paths` e `HTMLCanvasElement.getContext()` continuam na suíte.
+
+### Para o Claude / solicitações
+
+- `apps/web/src/mocks/session.ts` atualmente concede somente `applications.read` ao Aplicador, sem `applications.write`. Como o mock está fora do escopo, os testes positivos partem de `getMockSession("aplicador")` e acrescentam `applications.write` apenas à sessão local do teste, sem modificar o mock compartilhado. O Aplicador do mock, sem esse ajuste, continuará sem ver o link, conforme a guarda exigida. Ajustar o perfil compartilhado se a intenção for permitir aplicação por ele.
+- Reexecutar os E2E/axe em navegador nos temas claro/escuro e larguras 768/1440 px em ambiente que possa abrir a porta. Nenhum arquivo de `e2e/` foi alterado.
+- Alterações deixadas na worktree, sem commits, dependências novas ou acesso à rede externa.

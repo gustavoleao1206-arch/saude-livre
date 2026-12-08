@@ -17,6 +17,8 @@ import {
 import { AgendaPage } from "@/features/appointments/list";
 import { NewAppointmentPage } from "@/features/appointments/new";
 import { AppointmentDetailPage } from "@/features/appointments/detail";
+import { ActionPanel } from "@/features/appointments/agenda/action-panel";
+import { ApplyLinks } from "@/features/appointments/apply-links";
 import { AppointmentSeries } from "@/features/appointments/series";
 import { AppointmentFollowUpPage } from "@/features/appointments/follow-up";
 import { AppointmentSchedulePage } from "@/features/appointments/schedule";
@@ -176,6 +178,96 @@ beforeEach(() => {
   vi.clearAllMocks();
 });
 afterEach(() => vi.useRealTimers());
+
+describe("Aplicar doses no detalhe e no painel da agenda", () => {
+  function applicatorSession(): C.SessionContext {
+    const s = getMockSession("aplicador");
+    // O mock compartilhado ainda não inclui applications.write no Aplicador.
+    return { ...s, permissions: [...s.permissions, "applications.write"] };
+  }
+
+  it.each(["arrived", "in_service", "completed"] as const)("detalhe com situação %s", async (status) => {
+    let a = await seed();
+    a = await api().checkIn(a.id, { version: a.version });
+    if (status !== "arrived") a = await api().startService(a.id, { version: a.version });
+    if (status === "completed") a = await api().complete(a.id, { version: a.version });
+    mount(<AppointmentDetailPage id={a.id} />, applicatorSession());
+    await screen.findByRole("heading", { name: "Mensagens" });
+    const link = screen.queryByRole("link", { name: `Aplicar · ${a.items[0]!.vaccine.name}` });
+    if (status === "completed") expect(link).not.toBeInTheDocument();
+    else {
+      expect(link).toBeVisible();
+      expect(link).toHaveAttribute(
+        "href",
+        `/aplicacoes?entitlementId=${encodeURIComponent(a.items[0]!.entitlementId!)}`,
+      );
+    }
+  });
+
+  it.each([
+    { profile: "aplicador", status: "arrived", otherUnit: false, visible: true },
+    { profile: "aplicador", status: "in_service", otherUnit: false, visible: true },
+    { profile: "recepcao", status: "arrived", otherUnit: false, visible: false },
+    { profile: "recepcao", status: "in_service", otherUnit: false, visible: false },
+    { profile: "aplicador", status: "arrived", otherUnit: true, visible: false },
+    { profile: "aplicador", status: "in_service", otherUnit: true, visible: false },
+  ] as const)(
+    "painel: $profile, $status, outra unidade=$otherUnit",
+    async ({ profile, status, otherUnit, visible }) => {
+      let a = await seed();
+      const agenda = await api().agenda({ unitId: a.unitId, from: a.date, to: a.date });
+      const entry = agenda.entries.find((e) => e.id === a.id)!;
+      a = await api().checkIn(a.id, { version: a.version });
+      if (status === "in_service") a = await api().startService(a.id, { version: a.version });
+      // O cartão ainda está agendado; os links devem usar o detalhe atualizado.
+      mount(
+        <ActionPanel
+          entry={otherUnit ? { ...entry, unitId: appointmentMockId(999) } : entry}
+          timezone="America/Maceio"
+          onClose={vi.fn()}
+          reload={vi.fn()}
+        />,
+        profile === "aplicador" ? applicatorSession() : getMockSession(profile),
+      );
+      if (otherUnit) await screen.findByText("Para alterar, troque a unidade ativa.");
+      else await screen.findByText(C.APPOINTMENT_QUEUE_STATUS_LABELS[status] ?? C.APPOINTMENT_STATUS_LABELS[status]);
+      const link = screen.queryByRole("link", { name: `Aplicar · ${a.items[0]!.vaccine.name}` });
+      if (visible) {
+        expect(link).toBeVisible();
+        expect(link).toHaveAttribute(
+          "href",
+          `/aplicacoes?entitlementId=${encodeURIComponent(a.items[0]!.entitlementId!)}`,
+        );
+      } else expect(link).not.toBeInTheDocument();
+    },
+  );
+
+  it("mostra apenas doses abertas com direito e codifica o identificador", async () => {
+    const a = await seed();
+    const item = a.items[0]!;
+    mount(
+      <ApplyLinks
+        appointment={{
+          ...a,
+          status: "in_service",
+          items: [
+            { ...item, entitlementId: "dose/teste?&" },
+            { ...item, id: appointmentMockId(901), status: "applied" },
+            { ...item, id: appointmentMockId(902), status: "released" },
+            { ...item, id: appointmentMockId(903), entitlementId: null },
+            { ...item, id: appointmentMockId(904), entitlementId: appointmentMockId(905) },
+          ],
+        }}
+      />,
+      applicatorSession(),
+    );
+    const links = screen.getAllByRole("link", { name: `Aplicar · ${item.vaccine.name}` });
+    expect(links).toHaveLength(2);
+    expect(links[0]).toHaveAttribute("href", "/aplicacoes?entitlementId=dose%2Fteste%3F%26");
+    expect(links[1]).toHaveAttribute("href", `/aplicacoes?entitlementId=${appointmentMockId(905)}`);
+  });
+});
+
 async function choosePatient(user: ReturnType<typeof userEvent.setup>) {
   await user.type(await screen.findByLabelText("Buscar pessoa por nome"), "Ana");
   await user.click(await screen.findByRole("button", { name: "Ana Exemplo · 30 anos" }));
