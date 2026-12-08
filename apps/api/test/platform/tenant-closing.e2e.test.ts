@@ -178,7 +178,8 @@ describe('a rede em encerramento não recebe dado novo: rotinas, filas, webhook 
     recepcao = await signInWith(t, net.reception.email, net.reception.password);
     const outro = await agendar({
       patientId: ana.id,
-      startsAt: ag.horario(2, '10:00'),
+      // (M07c) O relógio está na sexta: dois dias depois seria domingo, que fecha; vai para segunda.
+      startsAt: ag.horario(3, '10:00'),
       items: [{ vaccineId: sup.vacinaId }],
     });
     const cancelado = await recepcao.post(

@@ -41,7 +41,12 @@ class SlotFinder {
   private readonly taken = new Map<number, number>();
 
   constructor(
-    private readonly unit: { readonly id: string; readonly timezone: string },
+    private readonly unit: {
+      readonly id: string;
+      readonly timezone: string;
+      readonly uf: string;
+      readonly city: string;
+    },
     private readonly schedule: LoadedSchedule,
     private readonly exceptions: ReadonlyMap<
       string,
@@ -57,7 +62,7 @@ class SlotFinder {
   find(from: string): Slot | 'beyond_horizon' | 'no_slot' {
     if (from > this.horizon) return 'beyond_horizon';
     for (let date = from; date <= this.horizon; date = addDays(date, 1)) {
-      const times = daySchedule(this.schedule, date, this.exceptions.get(date) ?? null).times;
+      const times = daySchedule(this.schedule, date, this.exceptions.get(date) ?? null, this.unit).times;
       if (times.length === 0) continue;
       const joined = times.filter((t) => {
         const n = this.taken.get(instantOf(date, t, this.unit.timezone).getTime());
@@ -98,7 +103,7 @@ class SlotFinder {
 export async function seriesPlan(
   tx: TenantTransactionClient,
   input: {
-    readonly unit: { readonly id: string; readonly timezone: string };
+    readonly unit: { readonly id: string; readonly timezone: string; readonly uf: string; readonly city: string };
     readonly source: { readonly id: string; readonly patientId: string; readonly startsAt: Date };
     readonly birthDate: Date | null;
     readonly schedule: LoadedSchedule;
@@ -199,6 +204,7 @@ export async function seriesPlan(
         where: {
           unitId: unit.id,
           status: { in: [...ACTIVE] },
+          slotted: true,
           startsAt: { gte: instantOf(today, '00:00', tz), lt: instantOf(addDays(horizon, 1), '00:00', tz) },
         },
         _count: { _all: true },

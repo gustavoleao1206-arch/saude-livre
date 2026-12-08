@@ -83,7 +83,8 @@ function dayGroupKey(group: ReportGroup, unit: ScopeUnit, date: string): { key: 
 
 /**
  * (0.46.0, A5) As vagas que a grade oferece em cada grupo do período: a grade e as exceções de HOJE de cada unidade,
- * dia a dia (se a grade mudou, os dias passados usam a nova). Unidade sem grade não oferece vaga.
+ * dia a dia (se a grade mudou, os dias passados usam a nova). Unidade sem grade própria usa o horário padrão da rede
+ * (ADR-0044); domingo e feriado não oferecem vaga.
  */
 async function capacityByGroup(
   tx: TenantTransactionClient,
@@ -95,11 +96,10 @@ async function capacityByGroup(
   if (!period) return out;
   for (const unit of units) {
     const schedule = await loadSchedule(tx, unit.id);
-    if (!schedule) continue;
     const exceptions = await exceptionsBetween(tx, unit.id, period.from, period.to);
     for (let i = 0; i <= daysFrom(period.from, period.to); i += 1) {
       const date = addDays(period.from, i);
-      const capacity = dayCapacity(schedule, date, exceptions.get(date) ?? null);
+      const capacity = dayCapacity(schedule, date, exceptions.get(date) ?? null, unit);
       if (capacity === 0) continue;
       const { key, dims } = dayGroupKey(group, unit, date);
       const current = out.get(key) ?? { capacity: 0, dims };
@@ -138,14 +138,16 @@ export const appointmentsReport: ReportRunner = {
       WITH s AS (${scopeSql(units)})
       SELECT ${selectGroup(group)},
              count(*) FILTER (WHERE a.status <> 'rescheduled')::int AS scheduled,
-             count(*) FILTER (WHERE a.status IN ('arrived', 'completed'))::int AS attended,
+             count(*) FILTER (WHERE a.status IN ('arrived', 'in_service', 'completed'))::int AS attended,
              count(*) FILTER (WHERE a.status = 'no_show')::int AS no_show,
              count(*) FILTER (WHERE a.status = 'cancelled')::int AS cancelled,
              count(*) FILTER (WHERE a.status = 'rescheduled')::int AS rescheduled,
              count(*) FILTER (WHERE a.status IN ('scheduled', 'confirmed'))::int AS open,
-             count(*) FILTER (WHERE a.status NOT IN ('cancelled', 'rescheduled'))::int AS occupied,
+             -- (M07c) Só quem ocupa horário conta na vaga.
+             count(*) FILTER (WHERE a.status NOT IN ('cancelled', 'rescheduled') AND a.slotted)::int AS occupied,
              count(*) FILTER (
-               WHERE a.status NOT IN ('cancelled', 'rescheduled') AND a.confirmed_at IS NOT NULL)::int AS confirmed
+               WHERE a.status NOT IN ('cancelled', 'rescheduled') AND a.slotted AND a.confirmed_at IS NOT NULL
+             )::int AS confirmed
         FROM appointments a
         JOIN s ON s.unit_id = a.unit_id AND a.starts_at >= s.start_at AND a.starts_at < s.end_at
        ${GROUP_BY}

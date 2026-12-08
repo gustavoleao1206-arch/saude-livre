@@ -6,6 +6,7 @@ import { PhoneSchema } from './patients.js';
 import { ApplicationDoseSchema } from './applications.js';
 import { VaccineCardGroupSchema } from './catalog.js';
 import { VaccinationStatusKindSchema } from './vaccination-schedule.js';
+import { type Holiday, type HolidayPlace, HolidaySchema, holidayOn } from './holidays.js';
 
 /*
  * M07 — Agendamentos, parte M07a (0.13.0, ADR-0018 e ADR-0019; `.ai/architecture/M07-agendamentos.md`, seção 3).
@@ -24,6 +25,13 @@ import { VaccinationStatusKindSchema } from './vaccination-schedule.js';
  *   grade (Gerente).
  *
  * Horários: o dia e a hora são sempre os da unidade (`units.timezone`); `startsAt` é o instante (UTC).
+ *
+ * M07c (0.49.0, ADR-0044, pedido do proprietário em 08/12/2026): a agenda funciona sem cadastro.
+ * - A unidade sem grade própria usa o horário padrão da rede (`NETWORK_DEFAULT_SCHEDULE`); a grade própria vira
+ *   exceção da engrenagem.
+ * - Domingo e feriado (`holidayOn`, regras com a lei de origem) fecham sempre (`agendaDayOf`).
+ * - Tipo de atendimento separado da situação (`APPOINTMENT_KINDS`): agendamento, encaixe e demanda espontânea.
+ * - Fila de atendimento: situações `in_service` (em atendimento) e `left` (saiu antes do atendimento).
  */
 
 /** Dias antes da data em que a dose é reservada no estoque (AG3). */
@@ -72,17 +80,29 @@ export function addDays(date: string, days: number): string {
 export const daysFrom = (from: string, to: string): number =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
+// Um formatador por fuso: criar o `Intl.DateTimeFormat` custa caro (~30 µs), e a agenda automática (M07c) calcula
+// milhares de horários por leitura. Os fusos vêm das unidades, então o mapa fica pequeno.
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+const zonedFormatter = (timezone: string): Intl.DateTimeFormat => {
+  let formatter = zonedFormatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    zonedFormatters.set(timezone, formatter);
+  }
+  return formatter;
+};
+
 const zonedParts = (instant: Date, timezone: string) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(instant);
+  const parts = zonedFormatter(timezone).formatToParts(instant);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
   return {
     year: get('year'),
@@ -212,7 +232,10 @@ export const UnitScheduleSchema = z
   .object({
     unitId: UuidSchema,
     timezone: z.string(),
-    /** Sem grade, a unidade não recebe agendamentos. */
+    /**
+     * (0.49.0, ADR-0044) A unidade tem grade própria? Sem ela, os valores abaixo são o horário padrão da rede
+     * (`NETWORK_DEFAULT_SCHEDULE`) e a unidade recebe agendamentos do mesmo jeito.
+     */
     configured: z.boolean(),
     slotMinutes: z.number().int(),
     capacityPerSlot: z.number().int(),
@@ -311,6 +334,55 @@ export function slotTimesOf(
   return [...new Set(times)];
 }
 
+/**
+ * Horário padrão da rede (ADR-0044): segunda a sexta das 08h às 18h e sábado das 08h às 12h, sem fechar para o
+ * almoço, em horários de 30 minutos e um atendimento por vez. Vale para toda unidade sem grade própria.
+ */
+export const NETWORK_DEFAULT_SCHEDULE = {
+  slotMinutes: 30,
+  capacityPerSlot: 1,
+  minNoticeMinutes: 0,
+  maxAdvanceDays: 365,
+  hours: [
+    ...[1, 2, 3, 4, 5].map((weekday) => ({ weekday, start: '08:00', end: '18:00' })),
+    { weekday: 6, start: '08:00', end: '12:00' },
+  ],
+} as const satisfies {
+  slotMinutes: number;
+  capacityPerSlot: number;
+  minNoticeMinutes: number;
+  maxAdvanceDays: number;
+  hours: readonly UnitOpeningHours[];
+};
+
+/** O domingo da semana ISO (1 = segunda … 7 = domingo). */
+export const SUNDAY = 7;
+
+/** O dia da agenda de uma unidade: os horários e, quando fechada, o porquê (com o feriado). */
+export interface AgendaDayPlan {
+  readonly times: string[];
+  readonly closedReason: AvailabilityClosedReason | null;
+  readonly holiday: Holiday | null;
+}
+
+/**
+ * Os horários de um dia na unidade (ADR-0044): domingo e feriado fecham sempre, em qualquer grade; nos outros dias,
+ * a grade (própria ou o padrão da rede) com a exceção da data. Função pura: a API e a tela usam a mesma.
+ */
+export function agendaDayOf(
+  schedule: { slotMinutes: number; hours: readonly UnitOpeningHours[] },
+  date: string,
+  exception: { kind: ScheduleExceptionKind; start: string | null; end: string | null } | null,
+  place: HolidayPlace,
+): AgendaDayPlan {
+  const holiday = holidayOn(date, place);
+  if (weekdayOf(date) === SUNDAY) return { times: [], closedReason: 'sunday', holiday };
+  if (holiday) return { times: [], closedReason: 'holiday', holiday };
+  const times = slotTimesOf(schedule, date, exception);
+  if (times.length > 0) return { times, closedReason: null, holiday: null };
+  return { times, closedReason: exception ? 'exception' : 'closed_weekday', holiday: null };
+}
+
 // ---------------------------------------------------------------- disponibilidade
 
 /** `GET /appointments/availability` (`appointments.read`): os horários de um dia e, com a vacina, o estoque. */
@@ -334,13 +406,22 @@ export const AppointmentSlotSchema = z
   .meta({ id: 'AppointmentSlot' });
 export type AppointmentSlot = z.infer<typeof AppointmentSlotSchema>;
 
-export const AVAILABILITY_CLOSED_REASONS = ['not_configured', 'closed_weekday', 'exception'] as const;
+/** `not_configured` não sai mais (ADR-0044: sem grade, vale o padrão da rede); fica por compatibilidade. */
+export const AVAILABILITY_CLOSED_REASONS = [
+  'not_configured',
+  'closed_weekday',
+  'exception',
+  'sunday',
+  'holiday',
+] as const;
 export const AvailabilityClosedReasonSchema = z.enum(AVAILABILITY_CLOSED_REASONS);
 export type AvailabilityClosedReason = z.infer<typeof AvailabilityClosedReasonSchema>;
 export const AVAILABILITY_CLOSED_REASON_LABELS: Record<AvailabilityClosedReason, string> = {
-  not_configured: 'A unidade ainda não tem grade de agendamento',
+  not_configured: 'Horário padrão da rede',
   closed_weekday: 'A unidade não atende neste dia da semana',
   exception: 'A unidade está fechada nesta data',
+  sunday: 'Domingo: unidade fechada',
+  holiday: 'Feriado: unidade fechada',
 };
 
 export const AppointmentAvailabilitySchema = z
@@ -351,6 +432,8 @@ export const AppointmentAvailabilitySchema = z
     closedReason: AvailabilityClosedReasonSchema.nullable(),
     /** O motivo da exceção da data, quando houver. */
     exceptionReason: z.string().nullable(),
+    /** (0.49.0) O feriado da data no lugar da unidade (fecha a agenda). */
+    holiday: HolidaySchema.nullable(),
     slots: z.array(AppointmentSlotSchema),
     /** Com `vaccineId`: as doses livres em lotes que valem na data (informativo; a reserva é a 7 dias). */
     stock: z.object({ vaccineId: UuidSchema, validDoses: z.number().int().min(0) }).nullable(),
@@ -368,6 +451,10 @@ export const APPOINTMENT_STATUSES = [
   'no_show',
   'cancelled',
   'rescheduled',
+  /** (0.49.0, ADR-0044) Em atendimento: alguém chamou a pessoa e começou. */
+  'in_service',
+  /** (0.49.0, ADR-0044) Saiu da unidade antes do atendimento (desistiu). */
+  'left',
 ] as const;
 export const AppointmentStatusSchema = z.enum(APPOINTMENT_STATUSES, { error: 'Selecione a situação' });
 export type AppointmentStatus = z.infer<typeof AppointmentStatusSchema>;
@@ -379,11 +466,47 @@ export const APPOINTMENT_STATUS_LABELS: Record<AppointmentStatus, string> = {
   no_show: 'Faltou',
   cancelled: 'Cancelado',
   rescheduled: 'Remarcado',
+  in_service: 'Em atendimento',
+  left: 'Saiu antes do atendimento',
+};
+/** O nome da situação na fila: quem chegou está aguardando atendimento. */
+export const APPOINTMENT_QUEUE_STATUS_LABELS: Partial<Record<AppointmentStatus, string>> = {
+  arrived: 'Aguardando atendimento',
+  in_service: 'Em atendimento',
+  completed: 'Atendimento concluído',
+  left: 'Saiu antes do atendimento',
 };
 /** Situações em que o horário ainda vale (ocupa a vaga e segura as doses). */
-export const APPOINTMENT_ACTIVE_STATUSES: readonly AppointmentStatus[] = ['scheduled', 'confirmed', 'arrived'];
+export const APPOINTMENT_ACTIVE_STATUSES: readonly AppointmentStatus[] = [
+  'scheduled',
+  'confirmed',
+  'arrived',
+  'in_service',
+];
+/** Situações de quem está na fila de hoje: chegou (aguardando) ou em atendimento. */
+export const APPOINTMENT_IN_QUEUE_STATUSES: readonly AppointmentStatus[] = ['arrived', 'in_service'];
 
-/** Encaixe acima das vagas: só com motivo (lista fechada, sem texto livre), auditado. */
+/**
+ * Tipo de atendimento (0.49.0, ADR-0044), separado da situação e fixo depois de criado:
+ * - `scheduled`: agendamento pela agenda;
+ * - `fit_in`: encaixe da pessoa que está na unidade, no horário livre mais próximo de agora ou, no extraordinário,
+ *   fora da grade (`slotted: false`), com o motivo e `appointments.fit_in_extra`;
+ * - `walk_in`: demanda espontânea, a pessoa chegou sem horário e entra direto na fila (não ocupa horário).
+ */
+export const APPOINTMENT_KINDS = ['scheduled', 'fit_in', 'walk_in'] as const;
+export const AppointmentKindSchema = z.enum(APPOINTMENT_KINDS);
+export type AppointmentKind = z.infer<typeof AppointmentKindSchema>;
+export const APPOINTMENT_KIND_LABELS: Record<AppointmentKind, string> = {
+  scheduled: 'Agendamento',
+  fit_in: 'Encaixe',
+  walk_in: 'Demanda espontânea',
+};
+
+/**
+ * Motivo do encaixe (lista fechada, sem texto livre), auditado. Desde a 0.49.0 (ADR-0044) ele vale só para o encaixe
+ * extraordinário (`POST /appointments/fit-in`, modo `extra`): o agendamento e a remarcação não passam mais da vaga do
+ * horário (`appointment.slot_full`), e o campo `overbookReason` deles é ignorado.
+ */
 export const APPOINTMENT_OVERBOOK_REASONS = ['dose_deadline', 'travel', 'family_group', 'other'] as const;
 export const AppointmentOverbookReasonSchema = z.enum(APPOINTMENT_OVERBOOK_REASONS, {
   error: 'Escolha o motivo do encaixe',
@@ -554,7 +677,13 @@ export const AppointmentSchema = z
     date: z.iso.date(),
     time: z.string(),
     status: AppointmentStatusSchema,
+    /** (0.49.0) Agendamento, encaixe ou demanda espontânea. */
+    kind: AppointmentKindSchema,
+    /** (0.49.0) Ocupa um horário da grade? O encaixe extraordinário e a demanda espontânea, não. */
+    slotted: z.boolean(),
     overbookReason: AppointmentOverbookReasonSchema.nullable(),
+    /** (0.49.0) Quem autorizou o encaixe extraordinário (tinha `appointments.fit_in_extra`). */
+    authorizedBy: z.object({ userId: UuidSchema, name: z.string() }).nullable(),
     rescheduledFromId: UuidSchema.nullable(),
     rescheduledToId: UuidSchema.nullable(),
     items: z.array(AppointmentItemSchema),
@@ -562,6 +691,10 @@ export const AppointmentSchema = z
     /** A pessoa pediu para remarcar (WhatsApp): está na lista da recepção. */
     rescheduleRequestedAt: IsoDateTimeSchema.nullable(),
     arrived: PersonStampSchema.nullable(),
+    /** (0.49.0) O início do atendimento e quem atendeu. */
+    serviceStarted: PersonStampSchema.nullable(),
+    /** (0.49.0) A saída antes do atendimento. */
+    left: PersonStampSchema.nullable(),
     completedAt: IsoDateTimeSchema.nullable(),
     noShow: PersonStampSchema.nullable(),
     cancelled: PersonStampSchema.extend({ reason: AppointmentCancelReasonSchema }).nullable(),
@@ -790,6 +923,8 @@ export const APPOINTMENT_OCCUPYING_STATUSES: readonly AppointmentStatus[] = [
   'arrived',
   'completed',
   'no_show',
+  'in_service',
+  'left',
 ];
 
 /** O primeiro dia da janela da contagem de faltas. */
@@ -841,13 +976,17 @@ export function attendanceNote(attendance: Pick<AppointmentAttendance, 'noShows'
     : `Faltou ${String(attendance.noShows)} vezes nos últimos 12 meses`;
 }
 
-/** As vagas que a grade oferece num dia: os horários do dia (com a exceção da data) vezes as vagas por horário. */
+/**
+ * As vagas que a grade oferece num dia: os horários do dia (com a exceção da data, o domingo e o feriado) vezes as
+ * vagas por horário.
+ */
 export function dayCapacity(
   schedule: { slotMinutes: number; capacityPerSlot: number; hours: readonly UnitOpeningHours[] },
   date: string,
   exception: { kind: ScheduleExceptionKind; start: string | null; end: string | null } | null,
+  place: HolidayPlace,
 ): number {
-  return slotTimesOf(schedule, date, exception).length * schedule.capacityPerSlot;
+  return agendaDayOf(schedule, date, exception, place).times.length * schedule.capacityPerSlot;
 }
 
 /** `GET /appointments/occupancy?unitId&from&to` (`appointments.read` na unidade): até 31 dias. */
@@ -887,7 +1026,7 @@ export const AppointmentOccupancySchema = z
     timezone: z.string(),
     from: z.iso.date(),
     to: z.iso.date(),
-    /** Sem grade, a capacidade é 0 e a ocupação fica nula. */
+    /** (0.49.0) A unidade tem grade própria? Sem ela, a capacidade vem do horário padrão da rede. */
     configured: z.boolean(),
     capacity: z.number().int().min(0),
     occupied: z.number().int().min(0),
@@ -928,7 +1067,7 @@ export const APPOINTMENT_FOLLOW_UP_REASON_LABELS: Record<AppointmentFollowUpReas
   unrecognized_reply: 'Respondeu outra coisa',
   confirm_by_phone: 'Confirmar por telefone',
   no_stock: 'Dose sem estoque para reservar',
-  outside_schedule: 'Fora do horário da unidade',
+  outside_schedule: 'Unidade fechada ou fora do horário: remarcar',
 };
 
 /**
@@ -1251,3 +1390,435 @@ export function fefoPick(lots: readonly FefoLot[], validOn: string, exclude: rea
 /** A reserva acontece quando faltam 7 dias ou menos (AG3). */
 export const withinReservationWindow = (appointmentDate: string, today: string): boolean =>
   daysFrom(today, appointmentDate) <= APPOINTMENT_RESERVATION_DAYS;
+
+// ---------------------------------------------------------------- M07c: agenda, fila e encaixe (0.49.0, ADR-0044)
+
+/** A agenda mostra até 42 dias (o mês com as semanas das pontas). */
+export const AGENDA_MAX_DAYS = 42;
+/** Os horários de cada dia vêm só no período de até 7 dias (dia e semana); no mês, só as contagens. */
+export const AGENDA_SLOT_DETAIL_MAX_DAYS = 7;
+/** A tela da agenda se atualiza sozinha a cada 20 segundos (e depois de cada ação). */
+export const AGENDA_REFRESH_SECONDS = 20;
+/** O "Próximo horário disponível" procura até 60 dias à frente. */
+export const NEXT_AVAILABLE_SEARCH_DAYS = 60;
+/** Quantos horários alternativos do mesmo dia o "Próximo horário disponível" sugere. */
+export const NEXT_AVAILABLE_SAME_DAY = 4;
+/** Tempo de atendimento usado na previsão enquanto o dia ainda não tem 3 atendimentos concluídos (minutos). */
+export const QUEUE_DEFAULT_SERVICE_MINUTES = 15;
+
+const periodRefine = (q: { from: string; to: string }, ctx: z.RefinementCtx) => {
+  if (q.to < q.from) ctx.addIssue({ code: 'custom', path: ['to'], message: 'O fim vem depois do início' });
+  else if (daysFrom(q.from, q.to) + 1 > AGENDA_MAX_DAYS) {
+    ctx.addIssue({ code: 'custom', path: ['to'], message: `Período de no máximo ${String(AGENDA_MAX_DAYS)} dias` });
+  }
+};
+
+/**
+ * `GET /appointments/agenda?unitId&from&to` (`appointments.read`): os dias, os horários e os atendimentos do período,
+ * numa chamada só. Sem `unitId`, todas as unidades em que a pessoa tem `appointments.read` (visão consolidada).
+ */
+export const AgendaQuerySchema = z
+  .object({
+    unitId: z.uuid({ error: 'Unidade inválida' }).optional(),
+    from: z.iso.date({ error: 'Data inválida' }),
+    to: z.iso.date({ error: 'Data inválida' }),
+  })
+  .superRefine(periodRefine);
+export type AgendaQuery = z.input<typeof AgendaQuerySchema>;
+
+export const AGENDA_SCHEDULE_SOURCES = ['network', 'unit'] as const;
+export const AgendaScheduleSourceSchema = z.enum(AGENDA_SCHEDULE_SOURCES);
+export type AgendaScheduleSource = z.infer<typeof AgendaScheduleSourceSchema>;
+export const AGENDA_SCHEDULE_SOURCE_LABELS: Record<AgendaScheduleSource, string> = {
+  network: 'Horário padrão da rede',
+  unit: 'Horário próprio da unidade',
+};
+
+export const AgendaUnitSchema = z
+  .object({
+    id: UuidSchema,
+    name: z.string(),
+    code: z.string(),
+    city: z.string(),
+    uf: z.string(),
+    timezone: z.string(),
+    /** `network`: o horário padrão da rede; `unit`: a grade própria (exceção da engrenagem). */
+    scheduleSource: AgendaScheduleSourceSchema,
+    slotMinutes: z.number().int(),
+    capacityPerSlot: z.number().int(),
+    /** A cidade tem feriados municipais nas regras? Sem eles, valem os nacionais e os do estado. */
+    municipalHolidays: z.boolean(),
+  })
+  .meta({ id: 'AgendaUnit' });
+export type AgendaUnit = z.infer<typeof AgendaUnitSchema>;
+
+export const AgendaDaySchema = z
+  .object({
+    unitId: UuidSchema,
+    date: z.iso.date(),
+    closedReason: AvailabilityClosedReasonSchema.nullable(),
+    holiday: HolidaySchema.nullable(),
+    /** O motivo do fechamento ou do horário especial da data. */
+    exceptionReason: z.string().nullable(),
+    /** Vagas regulares do dia (horários × vagas por horário). */
+    capacity: z.number().int().min(0),
+    /** Vagas ocupadas por atendimentos que ocupam horário (ativos, concluídos, faltas e saídas). */
+    occupied: z.number().int().min(0),
+    /** Vagas livres que ainda se podem agendar (no futuro). */
+    available: z.number().int().min(0),
+    /** Os horários do dia; só no período de até 7 dias. */
+    slots: z.array(AppointmentSlotSchema).nullable(),
+  })
+  .meta({ id: 'AgendaDay' });
+export type AgendaDay = z.infer<typeof AgendaDaySchema>;
+
+/** Um atendimento na agenda: o cartão do calendário, da lista e da fila. Sem CPF, telefone ou dado clínico. */
+export const AgendaEntrySchema = z
+  .object({
+    id: UuidSchema,
+    unitId: UuidSchema,
+    startsAt: IsoDateTimeSchema,
+    /** Dia e hora no fuso da unidade. */
+    date: z.iso.date(),
+    time: z.string(),
+    kind: AppointmentKindSchema,
+    slotted: z.boolean(),
+    status: AppointmentStatusSchema,
+    patient: z.object({
+      id: UuidSchema,
+      name: z.string(),
+      age: z.number().int().min(0).nullable(),
+      isMinor: z.boolean(),
+    }),
+    /** As vacinas das doses (em aberto ou aplicadas), pelo nome. */
+    vaccines: z.array(z.string()),
+    arrivedAt: IsoDateTimeSchema.nullable(),
+    serviceStartedAt: IsoDateTimeSchema.nullable(),
+    /** Quem iniciou o atendimento (o profissional). */
+    professional: z.object({ userId: UuidSchema, name: z.string() }).nullable(),
+    finishedAt: IsoDateTimeSchema.nullable(),
+    overbookReason: AppointmentOverbookReasonSchema.nullable(),
+    version: z.number().int().min(1),
+  })
+  .meta({ id: 'AgendaEntry' });
+export type AgendaEntry = z.infer<typeof AgendaEntrySchema>;
+
+export const AgendaSchema = z
+  .object({
+    from: z.iso.date(),
+    to: z.iso.date(),
+    generatedAt: IsoDateTimeSchema,
+    units: z.array(AgendaUnitSchema),
+    /** Cada dia de cada unidade, em ordem de unidade e data. */
+    days: z.array(AgendaDaySchema),
+    /** Os atendimentos do período (menos os remarcados, que viraram outro horário), em ordem de horário. */
+    entries: z.array(AgendaEntrySchema),
+  })
+  .meta({ id: 'Agenda' });
+export type Agenda = z.infer<typeof AgendaSchema>;
+
+/** Os indicadores de um dia, calculados dos atendimentos e dos dias da agenda (`agendaSummaryOf`). */
+export const AgendaSummarySchema = z
+  .object({
+    scheduled: z.number().int().min(0),
+    fitIns: z.number().int().min(0),
+    walkIns: z.number().int().min(0),
+    confirmed: z.number().int().min(0),
+    awaitingConfirmation: z.number().int().min(0),
+    waiting: z.number().int().min(0),
+    inService: z.number().int().min(0),
+    completed: z.number().int().min(0),
+    cancelled: z.number().int().min(0),
+    noShow: z.number().int().min(0),
+    left: z.number().int().min(0),
+    capacity: z.number().int().min(0),
+    occupied: z.number().int().min(0),
+    available: z.number().int().min(0),
+    /** `occupied` ÷ `capacity`, em %; `null` com a unidade fechada. */
+    occupancyRate: z.number().min(0).nullable(),
+    /** Média da espera de quem chegou (até o início do atendimento, ou até agora), em minutos. */
+    avgWaitMinutes: z.number().int().min(0).nullable(),
+  })
+  .meta({ id: 'AgendaSummary' });
+export type AgendaSummary = z.infer<typeof AgendaSummarySchema>;
+
+const minutesBetween = (from: string, to: Date): number =>
+  Math.max(0, Math.floor((to.getTime() - Date.parse(from)) / 60_000));
+
+/** Os indicadores do dia (`date`) das unidades em `days` e `entries` (filtre antes para uma unidade). */
+export function agendaSummaryOf(
+  entries: readonly AgendaEntry[],
+  days: readonly AgendaDay[],
+  date: string,
+  now: Date,
+): AgendaSummary {
+  const ofDay = entries.filter((e) => e.date === date);
+  const count = (f: (e: AgendaEntry) => boolean) => ofDay.filter(f).length;
+  const live = (e: AgendaEntry) => e.status !== 'cancelled' && e.status !== 'rescheduled';
+  const dayRows = days.filter((d) => d.date === date);
+  const capacity = dayRows.reduce((sum, d) => sum + d.capacity, 0);
+  const occupied = dayRows.reduce((sum, d) => sum + d.occupied, 0);
+  const waits = ofDay
+    .filter((e) => e.arrivedAt && e.status !== 'left' && live(e))
+    .map((e) => minutesBetween(e.arrivedAt!, e.serviceStartedAt ? new Date(e.serviceStartedAt) : now));
+  return {
+    scheduled: count((e) => e.kind === 'scheduled' && live(e)),
+    fitIns: count((e) => e.kind === 'fit_in' && live(e)),
+    walkIns: count((e) => e.kind === 'walk_in' && live(e)),
+    confirmed: count((e) => e.status === 'confirmed'),
+    awaitingConfirmation: count((e) => e.status === 'scheduled'),
+    waiting: count((e) => e.status === 'arrived'),
+    inService: count((e) => e.status === 'in_service'),
+    completed: count((e) => e.status === 'completed'),
+    cancelled: count((e) => e.status === 'cancelled'),
+    noShow: count((e) => e.status === 'no_show'),
+    left: count((e) => e.status === 'left'),
+    capacity,
+    occupied,
+    available: dayRows.reduce((sum, d) => sum + d.available, 0),
+    occupancyRate: capacity === 0 ? null : Math.round((occupied / capacity) * 1000) / 10,
+    avgWaitMinutes: waits.length === 0 ? null : Math.round(waits.reduce((a, b) => a + b, 0) / waits.length),
+  };
+}
+
+// ------------------------------------------------ fila de atendimento
+
+/** `GET /appointments/queue?unitId` (`appointments.read`): a fila de hoje da unidade. */
+export const AppointmentQueueQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type AppointmentQueueQuery = z.input<typeof AppointmentQueueQuerySchema>;
+
+export const QueueEntrySchema = AgendaEntrySchema.extend({
+  /** A posição de quem aguarda (1 = o próximo); `null` fora da espera. */
+  position: z.number().int().min(1).nullable(),
+  /** Espera em minutos: da chegada até o início do atendimento, ou até agora. */
+  waitMinutes: z.number().int().min(0).nullable(),
+  /** Duração do atendimento em minutos (em andamento: até agora). */
+  serviceMinutes: z.number().int().min(0).nullable(),
+  /** Previsão do início do atendimento de quem aguarda. É uma **estimativa**. */
+  estimatedStartAt: IsoDateTimeSchema.nullable(),
+  /** Atraso da chegada em relação ao horário marcado, em minutos (só de quem ocupa horário). */
+  lateMinutes: z.number().int().min(0).nullable(),
+}).meta({ id: 'QueueEntry' });
+export type QueueEntry = z.infer<typeof QueueEntrySchema>;
+
+export const QueueSummarySchema = z
+  .object({
+    expected: z.number().int().min(0),
+    waiting: z.number().int().min(0),
+    inService: z.number().int().min(0),
+    completed: z.number().int().min(0),
+    left: z.number().int().min(0),
+    /** Encaixes e demanda espontânea aguardando. */
+    fitInsWaiting: z.number().int().min(0),
+    avgWaitMinutes: z.number().int().min(0).nullable(),
+    maxWaitMinutes: z.number().int().min(0).nullable(),
+    /** Média dos atendimentos concluídos hoje (ou o padrão, com menos de 3). */
+    avgServiceMinutes: z.number().int().min(0),
+    /** Quanto a agenda está atrasada: a espera de quem tem horário e já passou dele, em minutos. */
+    delayMinutes: z.number().int().min(0),
+  })
+  .meta({ id: 'QueueSummary' });
+export type QueueSummary = z.infer<typeof QueueSummarySchema>;
+
+export const AppointmentQueueSchema = z
+  .object({
+    unitId: UuidSchema,
+    date: z.iso.date(),
+    timezone: z.string(),
+    generatedAt: IsoDateTimeSchema,
+    /** Ainda não chegaram (agendado ou confirmado), em ordem de horário. */
+    expected: z.array(QueueEntrySchema),
+    /** Aguardando atendimento, na ordem da fila. */
+    waiting: z.array(QueueEntrySchema),
+    inService: z.array(QueueEntrySchema),
+    /** Concluídos e saídas de hoje, do mais recente ao mais antigo. */
+    done: z.array(QueueEntrySchema),
+    summary: QueueSummarySchema,
+  })
+  .meta({ id: 'AppointmentQueue' });
+export type AppointmentQueue = z.infer<typeof AppointmentQueueSchema>;
+
+/**
+ * A ordem da fila (ADR-0044): pelo horário marcado ou pela chegada, o que vier depois (quem chega cedo não passa na
+ * frente de quem marcou antes); quem não ocupa horário, pela chegada. Empate pela chegada e pelo id.
+ */
+export function queueKeyOf(e: Pick<AgendaEntry, 'slotted' | 'startsAt' | 'arrivedAt'>): number {
+  const arrived = e.arrivedAt ? Date.parse(e.arrivedAt) : Date.parse(e.startsAt);
+  return e.slotted ? Math.max(Date.parse(e.startsAt), arrived) : arrived;
+}
+
+/**
+ * A fila de hoje a partir dos atendimentos do dia (pura: a API e os mocks usam a mesma). `capacity` é quantos
+ * atendimentos a unidade faz ao mesmo tempo; a previsão de quem aguarda é uma estimativa pela média do dia.
+ */
+export function buildQueue(
+  entries: readonly AgendaEntry[],
+  input: { now: Date; capacity: number },
+): Pick<AppointmentQueue, 'expected' | 'waiting' | 'inService' | 'done' | 'summary'> {
+  const { now } = input;
+  const capacity = Math.max(1, input.capacity);
+  const base = (e: AgendaEntry): QueueEntry => ({
+    ...e,
+    position: null,
+    waitMinutes: e.arrivedAt
+      ? minutesBetween(
+          e.arrivedAt,
+          e.serviceStartedAt ? new Date(e.serviceStartedAt) : e.finishedAt ? new Date(e.finishedAt) : now,
+        )
+      : null,
+    serviceMinutes: e.serviceStartedAt
+      ? minutesBetween(e.serviceStartedAt, e.finishedAt ? new Date(e.finishedAt) : now)
+      : null,
+    estimatedStartAt: null,
+    lateMinutes:
+      e.slotted && e.arrivedAt
+        ? Math.max(0, Math.floor((Date.parse(e.arrivedAt) - Date.parse(e.startsAt)) / 60_000))
+        : null,
+  });
+  const byTime = (a: AgendaEntry, b: AgendaEntry) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id);
+  const expected = entries
+    .filter((e) => e.status === 'scheduled' || e.status === 'confirmed')
+    .sort(byTime)
+    .map(base);
+  const inService = entries
+    .filter((e) => e.status === 'in_service')
+    .sort((a, b) => (a.serviceStartedAt ?? '').localeCompare(b.serviceStartedAt ?? ''))
+    .map(base);
+  const finished = entries.filter((e) => e.status === 'completed' && e.serviceStartedAt && e.finishedAt);
+  const avgServiceMinutes =
+    finished.length >= 3
+      ? Math.max(
+          1,
+          Math.round(
+            finished.reduce((sum, e) => sum + minutesBetween(e.serviceStartedAt!, new Date(e.finishedAt!)), 0) /
+              finished.length,
+          ),
+        )
+      : QUEUE_DEFAULT_SERVICE_MINUTES;
+  const waiting = entries
+    .filter((e) => e.status === 'arrived')
+    .sort(
+      (a, b) =>
+        queueKeyOf(a) - queueKeyOf(b) ||
+        (a.arrivedAt ?? '').localeCompare(b.arrivedAt ?? '') ||
+        a.id.localeCompare(b.id),
+    )
+    .map((e, i): QueueEntry => {
+      const ahead = i + inService.length;
+      const rounds = Math.floor(ahead / capacity);
+      return {
+        ...base(e),
+        position: i + 1,
+        estimatedStartAt: new Date(now.getTime() + rounds * avgServiceMinutes * 60_000).toISOString(),
+      };
+    });
+  const done = entries
+    .filter((e) => e.status === 'completed' || e.status === 'left')
+    .sort((a, b) => (b.finishedAt ?? b.startsAt).localeCompare(a.finishedAt ?? a.startsAt))
+    .map(base);
+  const waits = waiting.map((e) => e.waitMinutes ?? 0);
+  const allWaits = [...waiting, ...inService, ...done.filter((e) => e.status === 'completed')]
+    .map((e) => e.waitMinutes)
+    .filter((w): w is number => w !== null);
+  const delay = waiting
+    .filter((e) => e.slotted && Date.parse(e.startsAt) < now.getTime())
+    .map((e) => Math.floor((now.getTime() - Date.parse(e.startsAt)) / 60_000));
+  return {
+    expected,
+    waiting,
+    inService,
+    done,
+    summary: {
+      expected: expected.length,
+      waiting: waiting.length,
+      inService: inService.length,
+      completed: done.filter((e) => e.status === 'completed').length,
+      left: done.filter((e) => e.status === 'left').length,
+      fitInsWaiting: waiting.filter((e) => e.kind !== 'scheduled').length,
+      avgWaitMinutes: allWaits.length === 0 ? null : Math.round(allWaits.reduce((a, b) => a + b, 0) / allWaits.length),
+      maxWaitMinutes: waits.length === 0 ? null : Math.max(...waits),
+      avgServiceMinutes,
+      delayMinutes: delay.length === 0 ? 0 : Math.max(0, ...delay),
+    },
+  };
+}
+
+// ------------------------------------------------ próximo horário disponível
+
+/** `GET /appointments/next-available?unitId[&after]` (`appointments.read`). */
+export const AppointmentNextAvailableQuerySchema = z.object({
+  unitId: z.uuid({ error: 'Selecione a unidade' }),
+  /** A partir de quando procurar (padrão: agora). */
+  after: z.iso.datetime({ offset: true, error: 'Data inválida' }).optional(),
+});
+export type AppointmentNextAvailableQuery = z.input<typeof AppointmentNextAvailableQuerySchema>;
+
+export const SuggestedSlotSchema = z
+  .object({
+    unitId: UuidSchema,
+    unitName: z.string(),
+    date: z.iso.date(),
+    time: z.string(),
+    startsAt: IsoDateTimeSchema,
+    available: z.number().int().min(1),
+  })
+  .meta({ id: 'SuggestedSlot' });
+export type SuggestedSlot = z.infer<typeof SuggestedSlotSchema>;
+
+export const AppointmentNextAvailableSchema = z
+  .object({
+    unitId: UuidSchema,
+    /** O último dia procurado (60 dias à frente). */
+    searchedUntil: z.iso.date(),
+    /** O primeiro horário livre na unidade; `null` sem nenhum no período. */
+    first: SuggestedSlotSchema.nullable(),
+    /** Outros horários livres no mesmo dia do primeiro (até 4). */
+    sameDay: z.array(SuggestedSlotSchema),
+    /** O primeiro horário livre do dia aberto seguinte. */
+    nextDay: SuggestedSlotSchema.nullable(),
+    /** O primeiro horário livre de cada outra unidade em que a pessoa agenda. */
+    otherUnits: z.array(SuggestedSlotSchema),
+    /** A unidade está aberta agora: dá para encaixar quem está aqui. */
+    openNow: z.boolean(),
+  })
+  .meta({ id: 'AppointmentNextAvailable' });
+export type AppointmentNextAvailable = z.infer<typeof AppointmentNextAvailableSchema>;
+
+// ------------------------------------------------ encaixe e demanda espontânea
+
+/**
+ * Modo do encaixe (ADR-0044):
+ * - `slot`: o horário livre mais próximo de agora, hoje (o horário em andamento conta);
+ * - `extra`: encaixe extraordinário, fora da grade, com o motivo e `appointments.fit_in_extra`;
+ * - `walk_in`: demanda espontânea, direto na fila, sem horário.
+ */
+export const APPOINTMENT_FIT_IN_MODES = ['slot', 'extra', 'walk_in'] as const;
+export const AppointmentFitInModeSchema = z.enum(APPOINTMENT_FIT_IN_MODES, { error: 'Escolha o tipo de encaixe' });
+export type AppointmentFitInMode = z.infer<typeof AppointmentFitInModeSchema>;
+export const APPOINTMENT_FIT_IN_MODE_LABELS: Record<AppointmentFitInMode, string> = {
+  slot: 'Encaixe no próximo horário livre',
+  extra: 'Encaixe extraordinário',
+  walk_in: 'Demanda espontânea (direto na fila)',
+};
+
+/**
+ * `POST /appointments/fit-in` (`appointments.manage` na unidade; `extra` também com `appointments.fit_in_extra`;
+ * `Idempotency-Key`) → `AppointmentDetail` (201). A pessoa está na unidade: o atendimento nasce com a chegada
+ * registrada e entra na fila. Recusado com a unidade fechada agora (`appointment.unit_closed`); no modo `slot`, sem
+ * horário livre hoje (`appointment.no_free_slot_today`).
+ */
+export const AppointmentFitInRequestSchema = z
+  .object({
+    unitId: z.uuid({ error: 'Selecione a unidade' }),
+    patientId: z.uuid({ error: 'Selecione a pessoa' }),
+    mode: AppointmentFitInModeSchema,
+    items: itemsSchema,
+    /** O motivo, obrigatório no encaixe extraordinário. */
+    reason: AppointmentOverbookReasonSchema.optional(),
+  })
+  .refine((v) => v.mode !== 'extra' || v.reason !== undefined, {
+    path: ['reason'],
+    message: 'Escolha o motivo do encaixe extraordinário',
+  })
+  .meta({ id: 'AppointmentFitInRequest' });
+export type AppointmentFitInRequest = z.input<typeof AppointmentFitInRequestSchema>;

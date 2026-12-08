@@ -252,7 +252,7 @@ export async function attachSoldEntitlements(
     const [item] = await tx.$queryRaw<{ id: string }[]>`
       SELECT i.id FROM appointment_items i
         JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
-       WHERE a.unit_id = ${sale.unitId}::uuid AND a.patient_id = ${e.beneficiaryPersonId}::uuid AND a.status = 'arrived'
+       WHERE a.unit_id = ${sale.unitId}::uuid AND a.patient_id = ${e.beneficiaryPersonId}::uuid AND a.status IN ('arrived', 'in_service')
          AND i.status = 'open' AND i.entitlement_id IS NULL AND i.vaccine_id = ${e.vaccineId}::uuid
        ORDER BY a.starts_at, i.position
        LIMIT 1
@@ -358,7 +358,7 @@ export async function closeItemByApplication(
   await tx.appointmentItem.update({ where: { id: item.id }, data: { status: 'applied', applicationId } });
   const open = await tx.appointmentItem.count({ where: { appointmentId: item.appointmentId, status: 'open' } });
   const a = await tx.appointment.findUniqueOrThrow({ where: { id: item.appointmentId } });
-  if (open === 0 && ['scheduled', 'confirmed', 'arrived'].includes(a.status)) {
+  if (open === 0 && ['scheduled', 'confirmed', 'arrived', 'in_service'].includes(a.status)) {
     await tx.appointment.update({
       where: { id: a.id },
       data: { status: 'completed', completedAt: now, updatedAt: now, version: { increment: 1 } },
@@ -413,7 +413,7 @@ export async function reserveDueItems(
     SELECT i.id, i.vaccine_id AS "vaccineId", i.entitlement_id AS "entitlementId", a.starts_at AS "startsAt"
       FROM appointment_items i
       JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
-     WHERE a.unit_id = ${input.unitId}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived') AND i.status = 'open'
+     WHERE a.unit_id = ${input.unitId}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived', 'in_service') AND i.status = 'open'
        AND a.starts_at >= ${from} AND a.starts_at < ${to}
        AND (${vaccines}::uuid[] IS NULL OR i.vaccine_id = ANY(${vaccines}::uuid[]))
        AND NOT EXISTS (SELECT 1 FROM appointment_reservations r

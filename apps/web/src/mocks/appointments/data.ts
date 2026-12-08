@@ -29,6 +29,11 @@ export interface AppointmentsStore {
   lots: MockLot[];
   /** O modo do canal devolvido nas pendências: `simulated` por padrão; `disabled` como no ar até a contratação. */
   messaging: C.MessagingMode;
+  /**
+   * Só a API fictícia dos E2E com mocks: a grade do mundo abre também no domingo e no feriado, para os testes não
+   * dependerem do dia em que rodam. Fora dela (e na API real), domingo e feriado fecham sempre (ADR-0044).
+   */
+  openEveryDay?: boolean;
 }
 export function makeAppointmentsStore(
   session: C.SessionContext,
@@ -155,24 +160,112 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
     )
       fail("access.forbidden");
   };
-  function schedule(unitId: string) {
-    can("appointments.read", unitId);
+  /**
+   * As permissões da pessoa numa unidade da sessão: na ativa, as da sessão; nas outras, as da própria unidade (ou, sem
+   * elas nos dados fictícios, as de rede, que valem em todas as unidades).
+   */
+  const permissionsAt = (unitId: string): readonly C.PermissionCode[] => {
+    const unit = session.units.find((u) => u.id === unitId);
+    if (!unit || db.tenantId !== session.tenant.id) return [];
+    return unitId === session.activeUnitId ? session.permissions : (unit.permissions ?? session.networkPermissions);
+  };
+  /** Como a API: a permissão na unidade pedida, mesmo que não seja a ativa (a agenda consolidada e as outras unidades). */
+  const canAt = (permission: C.PermissionCode, unitId: string) => {
+    if (!permissionsAt(unitId).includes(permission)) fail("access.forbidden");
+  };
+  /** (ADR-0044) A grade que vale: a própria da unidade ou o horário padrão da rede (versão 0). */
+  function scheduleOf(unitId: string): C.UnitSchedule {
     return (
       db.schedules.find((s) => s.unitId === unitId) ??
       C.UnitScheduleSchema.parse({
         unitId,
-        timezone: session.units.find((u) => u.id === unitId)!.timezone,
+        timezone: session.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
         configured: false,
-        slotMinutes: 30,
-        capacityPerSlot: 1,
-        minNoticeMinutes: 0,
-        maxAdvanceDays: 90,
-        hours: [],
+        slotMinutes: C.NETWORK_DEFAULT_SCHEDULE.slotMinutes,
+        capacityPerSlot: C.NETWORK_DEFAULT_SCHEDULE.capacityPerSlot,
+        minNoticeMinutes: C.NETWORK_DEFAULT_SCHEDULE.minNoticeMinutes,
+        maxAdvanceDays: C.NETWORK_DEFAULT_SCHEDULE.maxAdvanceDays,
+        hours: C.NETWORK_DEFAULT_SCHEDULE.hours.map((h) => ({ ...h })),
         version: 0,
         updated: null,
       })
     );
   }
+  function schedule(unitId: string) {
+    can("appointments.read", unitId);
+    return scheduleOf(unitId);
+  }
+  const placeOf = (unitId: string): C.HolidayPlace => {
+    const unit = session.units.find((u) => u.id === unitId);
+    return unit ? { uf: unit.uf, city: unit.city } : { uf: "AL", city: "Maceió" };
+  };
+  /** O dia da unidade (ADR-0044): domingo e feriado fecham sempre; nos outros, a grade com a exceção da data. */
+  function dayPlanOf(unitId: string, date: string): C.AgendaDayPlan & { exception: C.ScheduleException | null } {
+    const s = scheduleOf(unitId),
+      exception = db.exceptions.find((e) => e.unitId === unitId && e.date === date) ?? null;
+    if (db.openEveryDay) {
+      const times = C.slotTimesOf(s, date, exception);
+      return {
+        times,
+        closedReason: times.length ? null : exception ? "exception" : "closed_weekday",
+        holiday: null,
+        exception,
+      };
+    }
+    return { ...C.agendaDayOf(s, date, exception, placeOf(unitId)), exception };
+  }
+  const todayAt = (unitId: string) => C.localDateTimeOf(db.now(), scheduleOf(unitId).timezone).date;
+  /** Os horários do dia com as vagas: só quem ocupa horário (`slotted`) e está ativo conta. */
+  function slotsOf(unitId: string, date: string, times: readonly string[]): C.AppointmentSlot[] {
+    const s = scheduleOf(unitId),
+      today = todayAt(unitId);
+    return times.map((time) => {
+      const startsAt = C.instantOf(date, time, s.timezone).toISOString();
+      const booked = db.appointments.filter(
+        (a) => a.unitId === unitId && a.slotted && a.startsAt === startsAt && active(a),
+      ).length;
+      return {
+        startsAt,
+        time,
+        capacity: s.capacityPerSlot,
+        booked,
+        available: Math.max(0, s.capacityPerSlot - booked),
+        bookable:
+          Date.parse(startsAt) > db.now().getTime() &&
+          Date.parse(startsAt) >= db.now().getTime() + s.minNoticeMinutes * 60000 &&
+          C.daysFrom(today, date) <= s.maxAdvanceDays,
+      };
+    });
+  }
+  /** A unidade está aberta agora? Entre o início do primeiro horário de hoje e o fim do último (como a API). */
+  function openNow(unitId: string): { open: boolean; plan: ReturnType<typeof dayPlanOf> } {
+    const s = scheduleOf(unitId),
+      plan = dayPlanOf(unitId, todayAt(unitId));
+    if (!plan.times.length) return { open: false, plan };
+    const today = todayAt(unitId);
+    const first = C.instantOf(today, plan.times[0]!, s.timezone).getTime();
+    const end = C.instantOf(today, plan.times.at(-1)!, s.timezone).getTime() + s.slotMinutes * 60000;
+    return { open: first <= db.now().getTime() && db.now().getTime() < end, plan };
+  }
+  /** O cartão da agenda e da fila (sem CPF, telefone ou dado clínico). */
+  const entryOf = (a: C.AppointmentDetail): C.AgendaEntry => ({
+    id: a.id,
+    unitId: a.unitId,
+    startsAt: a.startsAt,
+    date: a.date,
+    time: a.time,
+    kind: a.kind,
+    slotted: a.slotted,
+    status: a.status,
+    patient: { ...a.patient },
+    vaccines: a.items.filter((i) => i.status !== "released").map((i) => i.vaccine.name),
+    arrivedAt: a.arrived?.at ?? null,
+    serviceStartedAt: a.serviceStarted?.at ?? null,
+    professional: a.serviceStarted?.userId ? { userId: a.serviceStarted.userId, name: a.serviceStarted.name } : null,
+    finishedAt: a.completedAt ?? a.left?.at ?? null,
+    overbookReason: a.overbookReason,
+    version: a.version,
+  });
   function get(id: string) {
     const a = db.appointments.find((a) => a.id === id);
     if (!a) return fail("resource.not_found");
@@ -188,15 +281,14 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
   }
   function availability(q: C.AppointmentAvailabilityQuery): C.AppointmentAvailability {
     const s = schedule(q.unitId),
-      exception = db.exceptions.find((e) => e.unitId === q.unitId && e.date === q.date) ?? null;
-    const times = s.configured ? C.slotTimesOf(s, q.date, exception) : [];
-    const today = C.localDateTimeOf(db.now(), s.timezone).date;
+      plan = dayPlanOf(q.unitId, q.date);
     return C.AppointmentAvailabilitySchema.parse({
       unitId: q.unitId,
       date: q.date,
       timezone: s.timezone,
-      closedReason: !s.configured ? "not_configured" : times.length ? null : exception ? "exception" : "closed_weekday",
-      exceptionReason: exception?.reason ?? null,
+      closedReason: plan.closedReason,
+      holiday: plan.holiday,
+      exceptionReason: plan.exception?.reason ?? null,
       stock: q.vaccineId
         ? {
             vaccineId: q.vaccineId,
@@ -205,23 +297,7 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
               .reduce((sum, l) => sum + l.available, 0),
           }
         : null,
-      slots: times.map((time) => {
-        const startsAt = C.instantOf(q.date, time, s.timezone).toISOString();
-        const booked = db.appointments.filter(
-          (a) => a.unitId === q.unitId && a.startsAt === startsAt && active(a),
-        ).length;
-        return {
-          startsAt,
-          time,
-          capacity: s.capacityPerSlot,
-          booked,
-          available: Math.max(0, s.capacityPerSlot - booked),
-          bookable:
-            Date.parse(startsAt) > db.now().getTime() &&
-            Date.parse(startsAt) >= db.now().getTime() + s.minNoticeMinutes * 60000 &&
-            C.daysFrom(today, q.date) <= s.maxAdvanceDays,
-        };
-      }),
+      slots: slotsOf(q.unitId, q.date, plan.times),
     });
   }
   function release(a: C.AppointmentDetail, reason: C.AppointmentItemReleaseReason) {
@@ -267,20 +343,9 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
       if (e) e.status = lot ? "reserved" : "scheduled";
     }
   }
-  function create(input: C.AppointmentCreateRequest) {
-    const v = parse(C.AppointmentCreateRequestSchema, input);
-    can("appointments.manage", v.unitId);
-    const s = schedule(v.unitId);
-    if (!s.configured) fail("appointment.schedule_not_configured");
-    const patient = db.patients.find((p) => p.id === v.patientId);
-    if (!patient?.active) return fail("appointment.patient_unavailable");
-    const local = C.localDateTimeOf(new Date(v.startsAt), s.timezone);
-    const slot = availability({ unitId: v.unitId, date: local.date }).slots.find(
-      (s) => Date.parse(s.startsAt) === Date.parse(v.startsAt),
-    );
-    if (!slot?.bookable) return fail("appointment.slot_unavailable");
-    if (!slot.available && !v.overbookReason) fail("appointment.slot_full");
-    const items: C.AppointmentItem[] = v.items.map((item, index) => {
+  /** As doses do atendimento: a vendida (direito pendente da pessoa, vendido na unidade) ou a vacina a vender. */
+  function itemsOf(v: { unitId: string; patientId: string; items: readonly C.AppointmentItemInput[] }) {
+    return v.items.map((item, index): C.AppointmentItem => {
       const entitlement = item.entitlementId ? db.entitlements.find((e) => e.id === item.entitlementId) : null;
       if (
         item.entitlementId &&
@@ -311,6 +376,32 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
         package: coverage ? { packageId: coverage.packageId, packageName: coverage.packageName } : null,
       };
     });
+  }
+  /** Os avisos de dose antes do intervalo mínimo e a dose vendida que passa a "agendada". */
+  function dueWarnings(a: C.AppointmentDetail, patient: MockPatient) {
+    for (const i of a.items) {
+      const due = patient.due[i.vaccine.id];
+      if (due && a.date < due) a.warnings.push({ kind: "before_due_date", vaccineId: i.vaccine.id, dueFrom: due });
+      const e = db.entitlements.find((e) => e.id === i.entitlementId);
+      if (e) e.status = "scheduled";
+    }
+  }
+  function create(input: C.AppointmentCreateRequest) {
+    const v = parse(C.AppointmentCreateRequestSchema, input);
+    can("appointments.manage", v.unitId);
+    const s = schedule(v.unitId);
+    const patient = db.patients.find((p) => p.id === v.patientId);
+    if (!patient?.active) return fail("appointment.patient_unavailable");
+    const local = C.localDateTimeOf(new Date(v.startsAt), s.timezone);
+    const slot = availability({ unitId: v.unitId, date: local.date }).slots.find(
+      (s) => Date.parse(s.startsAt) === Date.parse(v.startsAt),
+    );
+    if (!slot?.bookable) return fail("appointment.slot_unavailable");
+    // (0.49.0, ADR-0044) Ninguém passa da vaga do horário: o encaixe fora da grade é o extraordinário (`fitIn`).
+    if (!slot.available) fail("appointment.slot_full");
+    if (db.appointments.some((a) => a.patient.id === v.patientId && a.startsAt === slot.startsAt && active(a)))
+      fail("appointment.patient_conflict");
+    const items = itemsOf(v);
     const a: C.AppointmentDetail = {
       id: id(),
       unitId: v.unitId,
@@ -321,14 +412,19 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
       date: local.date,
       time: local.time,
       status: "scheduled",
-      overbookReason: v.overbookReason ?? null,
+      kind: "scheduled",
+      slotted: true,
+      authorizedBy: null,
+      overbookReason: null,
       rescheduledFromId: null,
       rescheduledToId: null,
       items,
       confirmation: null,
       rescheduleRequestedAt: null,
       arrived: null,
+      serviceStarted: null,
       completedAt: null,
+      left: null,
       noShow: null,
       cancelled: null,
       created: stamp(),
@@ -337,16 +433,120 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
       contacts: [],
       warnings: [],
     };
-    if (!slot.available) a.warnings.push({ kind: "overbooked", vaccineId: null, dueFrom: null });
-    for (const i of items) {
-      const due = patient.due[i.vaccine.id];
-      if (due && a.date < due) a.warnings.push({ kind: "before_due_date", vaccineId: i.vaccine.id, dueFrom: due });
-      const e = db.entitlements.find((e) => e.id === i.entitlementId);
-      if (e) e.status = "scheduled";
-    }
+    dueWarnings(a, patient);
     reserve(a);
     db.appointments.push(a);
     return a;
+  }
+  /**
+   * (0.49.0, ADR-0044) Encaixe ou demanda espontânea, como a API: a pessoa está na unidade, então nasce "chegou" e
+   * entra na fila. Com a unidade fechada agora, nenhum dos três modos.
+   */
+  function fitIn(input: C.AppointmentFitInRequest) {
+    const v = parse(C.AppointmentFitInRequestSchema, input);
+    can("appointments.manage", v.unitId);
+    if (v.mode === "extra" && !permissionsAt(v.unitId).includes("appointments.fit_in_extra"))
+      fail("access.forbidden", "O encaixe extraordinário precisa de quem pode autorizá-lo (Gerente ou Administrador).");
+    const s = scheduleOf(v.unitId);
+    const patient = db.patients.find((p) => p.id === v.patientId);
+    if (!patient?.active) return fail("appointment.patient_unavailable");
+    const { open, plan } = openNow(v.unitId);
+    if (!open)
+      fail(
+        "appointment.unit_closed",
+        plan.holiday
+          ? `Hoje é feriado (${plan.holiday.name}): a unidade não atende.`
+          : plan.closedReason === "sunday"
+            ? "A unidade não atende aos domingos."
+            : plan.closedReason
+              ? "A unidade está fechada hoje."
+              : "A unidade está fora do horário de atendimento agora.",
+      );
+    const today = todayAt(v.unitId);
+    if (
+      db.appointments.some(
+        (a) => a.patient.id === v.patientId && a.unitId === v.unitId && a.date === today && active(a),
+      )
+    )
+      fail(
+        "appointment.patient_conflict",
+        "A pessoa já está na agenda de hoje desta unidade: registre a chegada no horário marcado ou siga com ela na fila.",
+      );
+    let startsAt = db.now().toISOString();
+    if (v.mode === "slot") {
+      const slot = slotsOf(v.unitId, today, plan.times).find(
+        (x) => Date.parse(x.startsAt) + s.slotMinutes * 60000 > db.now().getTime() && x.available > 0,
+      );
+      if (!slot) return fail("appointment.no_free_slot_today");
+      startsAt = slot.startsAt;
+    }
+    const local = C.localDateTimeOf(new Date(startsAt), s.timezone);
+    const extra = v.mode === "extra";
+    const a: C.AppointmentDetail = {
+      id: id(),
+      unitId: v.unitId,
+      unitName: session.units.find((u) => u.id === v.unitId)!.name,
+      patient: { id: patient.id, name: patient.name, age: patient.age, isMinor: patient.isMinor },
+      location: "unit",
+      startsAt,
+      date: local.date,
+      time: local.time,
+      status: "arrived",
+      kind: v.mode === "walk_in" ? "walk_in" : "fit_in",
+      slotted: v.mode === "slot",
+      authorizedBy: extra ? { userId: session.user.id, name: session.user.name } : null,
+      overbookReason: extra ? (v.reason ?? null) : null,
+      rescheduledFromId: null,
+      rescheduledToId: null,
+      items: itemsOf(v),
+      confirmation: null,
+      rescheduleRequestedAt: null,
+      arrived: stamp(),
+      serviceStarted: null,
+      completedAt: null,
+      left: null,
+      noShow: null,
+      cancelled: null,
+      created: stamp(),
+      version: 1,
+      messages: [],
+      contacts: [],
+      warnings: extra ? [{ kind: "overbooked", vaccineId: null, dueFrom: null }] : [],
+    };
+    dueWarnings(a, patient);
+    reserve(a);
+    db.appointments.push(a);
+    return a;
+  }
+  /** O andamento da fila (`appointments.attend`): de `from` para a situação seguinte. */
+  function queueStep(appointmentId: string, input: C.AppointmentVersionRequest, from: readonly C.AppointmentStatus[]) {
+    const v = parse(C.AppointmentVersionRequestSchema, input),
+      a = get(appointmentId);
+    can("appointments.attend", a.unitId);
+    if (a.version !== v.version) fail("resource.version_conflict");
+    if (!from.includes(a.status)) fail("appointment.invalid_transition");
+    return a;
+  }
+  /** Os horários livres a partir de `after` (até 60 dias), como a API: `limit` do primeiro dia e o do dia seguinte. */
+  function freeSlots(unitId: string, after: Date, limit: number, withNextDay: boolean) {
+    const unitName = session.units.find((u) => u.id === unitId)?.name ?? "";
+    const today = todayAt(unitId),
+      s = scheduleOf(unitId);
+    const startDay = C.localDateTimeOf(after, s.timezone).date;
+    const until = C.addDays(today, C.NEXT_AVAILABLE_SEARCH_DAYS);
+    const slots: C.SuggestedSlot[] = [];
+    let firstDate: string | null = null;
+    for (let date = startDay < today ? today : startDay; date <= until; date = C.addDays(date, 1)) {
+      if (firstDate !== null && date > firstDate && !withNextDay) break;
+      for (const x of slotsOf(unitId, date, dayPlanOf(unitId, date).times)) {
+        if (Date.parse(x.startsAt) < after.getTime() || !x.bookable || x.available <= 0) continue;
+        if (firstDate === null) firstDate = date;
+        if (date === firstDate && slots.length >= limit) continue;
+        slots.push({ unitId, unitName, date, time: x.time, startsAt: x.startsAt, available: x.available });
+        if (date > firstDate) return { slots, until };
+      }
+    }
+    return { slots, until };
   }
   /**
    * (A2) As doses seguintes do esquema, como a API: a dose vem de `seriesNextDose` (as doses agendadas da pessoa contam
@@ -357,7 +557,6 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
     can("appointments.manage", source.unitId);
     if (!active(source)) fail("appointment.invalid_transition");
     const s = schedule(source.unitId);
-    if (!s.configured) fail("appointment.schedule_not_configured");
     const birth = db.patients.find((p) => p.id === source.patient.id)?.birthDate ?? null;
     const today = C.localDateTimeOf(db.now(), s.timezone).date;
     const horizon = C.addDays(today, s.maxAdvanceDays);
@@ -477,7 +676,7 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
     return {
       since,
       noShows: missed.length,
-      attended: mine.filter((a) => a.status === "arrived" || a.status === "completed").length,
+      attended: mine.filter((a) => ["arrived", "in_service", "completed", "left"].includes(a.status)).length,
       lastNoShowOn: missed.sort().at(-1) ?? null,
     };
   }
@@ -511,13 +710,16 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
       const days: C.AppointmentOccupancyDay[] = [];
       for (let i = 0; i <= C.daysFrom(q.from, q.to); i += 1) {
         const date = C.addDays(q.from, i);
-        const exception = db.exceptions.find((e) => e.unitId === q.unitId && e.date === date) ?? null;
         const taken = db.appointments.filter(
-          (a) => a.unitId === q.unitId && a.date === date && C.APPOINTMENT_OCCUPYING_STATUSES.includes(a.status),
+          (a) =>
+            a.unitId === q.unitId &&
+            a.date === date &&
+            a.slotted &&
+            C.APPOINTMENT_OCCUPYING_STATUSES.includes(a.status),
         );
         days.push({
           date,
-          capacity: s.configured ? C.dayCapacity(s, date, exception) : 0,
+          capacity: dayPlanOf(q.unitId, date).times.length * s.capacityPerSlot,
           occupied: taken.length,
           confirmed: taken.filter((a) => a.confirmation).length,
         });
@@ -851,6 +1053,147 @@ export function createAppointmentsMock(session: C.SessionContext, store?: Appoin
       a.contacts.push(c);
       a.version++;
       return copy(c);
+    },
+    async resetSchedule(unitId, input) {
+      can("appointments.settings", unitId);
+      const v = parse(C.AppointmentVersionRequestSchema, input),
+        current = scheduleOf(unitId);
+      if (!current.configured) return copy(current);
+      if (v.version !== current.version) fail("resource.version_conflict");
+      db.schedules = db.schedules.filter((s) => s.unitId !== unitId);
+      return copy(scheduleOf(unitId));
+    },
+    async agenda(query) {
+      const q = parse(C.AgendaQuerySchema, query);
+      const units = q.unitId
+        ? [session.units.find((u) => u.id === q.unitId)]
+        : session.units
+            .filter((u) => permissionsAt(u.id).includes("appointments.read"))
+            .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+      const withSlots = C.daysFrom(q.from, q.to) + 1 <= C.AGENDA_SLOT_DETAIL_MAX_DAYS;
+      const out: C.Agenda = {
+        from: q.from,
+        to: q.to,
+        generatedAt: db.now().toISOString(),
+        units: [],
+        days: [],
+        entries: [],
+      };
+      for (const unit of units) {
+        if (!unit) return fail("access.forbidden");
+        canAt("appointments.read", unit.id);
+        const s = scheduleOf(unit.id);
+        out.units.push({
+          id: unit.id,
+          name: unit.name,
+          code: unit.code,
+          city: unit.city,
+          uf: unit.uf,
+          timezone: s.timezone,
+          scheduleSource: s.configured ? "unit" : "network",
+          slotMinutes: s.slotMinutes,
+          capacityPerSlot: s.capacityPerSlot,
+          municipalHolidays: C.hasMunicipalHolidays(placeOf(unit.id)),
+        });
+        for (let date = q.from; date <= q.to; date = C.addDays(date, 1)) {
+          const plan = dayPlanOf(unit.id, date);
+          const slots = slotsOf(unit.id, date, plan.times);
+          out.days.push({
+            unitId: unit.id,
+            date,
+            closedReason: plan.closedReason,
+            holiday: plan.holiday,
+            exceptionReason: plan.exception?.reason ?? null,
+            capacity: plan.times.length * s.capacityPerSlot,
+            occupied: db.appointments.filter(
+              (a) =>
+                a.unitId === unit.id &&
+                a.date === date &&
+                a.slotted &&
+                plan.times.includes(a.time) &&
+                C.APPOINTMENT_OCCUPYING_STATUSES.includes(a.status),
+            ).length,
+            available: slots.reduce((n, x) => n + (x.bookable ? x.available : 0), 0),
+            slots: withSlots ? slots : null,
+          });
+        }
+        out.entries.push(
+          ...db.appointments
+            .filter((a) => a.unitId === unit.id && a.date >= q.from && a.date <= q.to && a.status !== "rescheduled")
+            .map(entryOf),
+        );
+      }
+      out.entries.sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
+      return copy(C.AgendaSchema.parse(out));
+    },
+    async queue(query) {
+      const q = parse(C.AppointmentQueueQuerySchema, query);
+      const s = schedule(q.unitId),
+        date = todayAt(q.unitId);
+      const entries = db.appointments
+        .filter(
+          (a) =>
+            a.unitId === q.unitId &&
+            a.date === date &&
+            ["scheduled", "confirmed", "arrived", "in_service", "completed", "left"].includes(a.status),
+        )
+        .map(entryOf);
+      return copy(
+        C.AppointmentQueueSchema.parse({
+          unitId: q.unitId,
+          date,
+          timezone: s.timezone,
+          generatedAt: db.now().toISOString(),
+          ...C.buildQueue(entries, { now: db.now(), capacity: s.capacityPerSlot }),
+        }),
+      );
+    },
+    async nextAvailable(query) {
+      const q = parse(C.AppointmentNextAvailableQuerySchema, query);
+      can("appointments.read", q.unitId);
+      const after = q.after && Date.parse(q.after) > db.now().getTime() ? new Date(q.after) : db.now();
+      const here = freeSlots(q.unitId, after, C.NEXT_AVAILABLE_SAME_DAY + 1, true);
+      const first = here.slots[0] ?? null;
+      const others = session.units
+        .filter((u) => u.id !== q.unitId && permissionsAt(u.id).includes("appointments.manage"))
+        .sort((a, b) => a.name.localeCompare(b.name, "pt-BR"));
+      return copy(
+        C.AppointmentNextAvailableSchema.parse({
+          unitId: q.unitId,
+          searchedUntil: here.until,
+          first,
+          sameDay: first ? here.slots.filter((x) => x.date === first.date).slice(1, 1 + C.NEXT_AVAILABLE_SAME_DAY) : [],
+          nextDay: here.slots.find((x) => first && x.date > first.date) ?? null,
+          otherUnits: others.flatMap((u) => freeSlots(u.id, after, 1, false).slots.slice(0, 1)),
+          openNow: openNow(q.unitId).open,
+        }),
+      );
+    },
+    async fitIn(input) {
+      return copy(fitIn(input));
+    },
+    async startService(appointmentId, input) {
+      const a = queueStep(appointmentId, input, ["arrived"]);
+      a.status = "in_service";
+      a.serviceStarted = stamp();
+      a.version++;
+      return copy(a);
+    },
+    async complete(appointmentId, input) {
+      const a = queueStep(appointmentId, input, C.APPOINTMENT_IN_QUEUE_STATUSES);
+      release(a, "not_applied");
+      a.status = "completed";
+      a.completedAt = db.now().toISOString();
+      a.version++;
+      return copy(a);
+    },
+    async leave(appointmentId, input) {
+      const a = queueStep(appointmentId, input, ["arrived"]);
+      release(a, "not_applied");
+      a.status = "left";
+      a.left = stamp();
+      a.version++;
+      return copy(a);
     },
   };
   return api;

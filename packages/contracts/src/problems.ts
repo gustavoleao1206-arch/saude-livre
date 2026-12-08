@@ -541,13 +541,13 @@ export const PROBLEM_CODES = [
     code: 'appointment.slot_unavailable',
     status: 409,
     message:
-      'Este horário não está disponível: fora da grade da unidade, no passado ou fora da antecedência permitida.',
+      'Este horário não está disponível: a unidade está fechada (domingo, feriado ou fechamento), fora do horário de atendimento ou no passado.',
     field: 'startsAt',
   },
   {
     code: 'appointment.slot_full',
     status: 409,
-    message: 'Este horário não tem mais vagas. Escolha outro ou faça um encaixe com o motivo.',
+    message: 'Este horário acabou de ser ocupado. Escolha outro horário livre ou use "Próximo horário disponível".',
     field: 'startsAt',
   },
   {
@@ -567,6 +567,26 @@ export const PROBLEM_CODES = [
     code: 'appointment.invalid_transition',
     status: 409,
     message: 'A situação deste agendamento não permite esta ação. Atualize a página.',
+  },
+  /** (0.49.0, ADR-0044) Encaixe, demanda espontânea e fila. */
+  {
+    code: 'appointment.unit_closed',
+    status: 422,
+    message: 'A unidade está fechada agora (domingo, feriado, fechamento ou fora do horário). Não há encaixe hoje.',
+    field: 'unitId',
+  },
+  {
+    code: 'appointment.no_free_slot_today',
+    status: 409,
+    message:
+      'Não há horário livre hoje. Coloque a pessoa na fila como demanda espontânea ou peça um encaixe extraordinário.',
+    field: 'mode',
+  },
+  {
+    code: 'appointment.patient_conflict',
+    status: 409,
+    message: 'Esta pessoa já tem um atendimento neste horário ou já está na fila de hoje desta unidade.',
+    field: 'patientId',
   },
   /** (0.7.0, ADR-0012) Consulta de CPF desligada, fora do ar ou demorada: o cadastro segue à mão. */
   {

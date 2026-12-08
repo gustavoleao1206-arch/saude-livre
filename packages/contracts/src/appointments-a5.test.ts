@@ -32,12 +32,15 @@ describe('A5 (0.46.0): faltas e ocupação à vista', () => {
   });
 
   it('as vagas do dia vêm da grade e da exceção da data', () => {
+    const place = { uf: 'PE', city: 'Recife' };
     // 2026-12-07 é segunda: 16 horários × 3 vagas.
-    expect(dayCapacity(grade, '2026-12-07', null)).toBe(48);
+    expect(dayCapacity(grade, '2026-12-07', null, place)).toBe(48);
     // Domingo: fechado.
-    expect(dayCapacity(grade, '2026-12-06', null)).toBe(0);
-    expect(dayCapacity(grade, '2026-12-07', { kind: 'closed', start: null, end: null })).toBe(0);
-    expect(dayCapacity(grade, '2026-12-07', { kind: 'special_hours', start: '08:00', end: '10:00' })).toBe(12);
+    expect(dayCapacity(grade, '2026-12-06', null, place)).toBe(0);
+    expect(dayCapacity(grade, '2026-12-07', { kind: 'closed', start: null, end: null }, place)).toBe(0);
+    expect(dayCapacity(grade, '2026-12-07', { kind: 'special_hours', start: '08:00', end: '10:00' }, place)).toBe(12);
+    // (0.49.0) Feriado fecha: 8 de dezembro em Maceió.
+    expect(dayCapacity(grade, '2026-12-08', null, { uf: 'AL', city: 'Maceió' })).toBe(0);
   });
 
   it('as taxas têm uma casa e ficam nulas sem o todo', () => {

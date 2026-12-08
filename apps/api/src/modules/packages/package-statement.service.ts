@@ -24,7 +24,7 @@ import { userNames } from '../stock/stock-views.js';
 import { packageItemAmounts } from './package-amounts.js';
 
 const OPEN = ['pending', 'scheduled', 'reserved'];
-const ACTIVE_APPOINTMENT = ['scheduled', 'confirmed', 'arrived'];
+const ACTIVE_APPOINTMENT = ['scheduled', 'confirmed', 'arrived', 'in_service'];
 const m2 = (v: { toFixed(d: number): string }) => v.toFixed(2);
 
 /**

@@ -2748,17 +2748,30 @@ model Appointment {
   /// unit (home no M07b)
   location              String    @default("unit")
   startsAt              DateTime  @map("starts_at") @db.Timestamptz(6)
-  /// scheduled | confirmed | arrived | completed | no_show | cancelled | rescheduled
+  /// scheduled | confirmed | arrived | in_service | completed | no_show | cancelled | rescheduled | left
   status                String    @default("scheduled")
   /// reception
   origin                String    @default("reception")
+  /// M07c (ADR-0044): scheduled | fit_in | walk_in; não muda.
+  kind                  String    @default("scheduled")
+  /// Ocupa um horário da grade? O encaixe extraordinário e a demanda espontânea, não.
+  slotted               Boolean   @default(true)
+  /// Motivo do encaixe extraordinário (e dos encaixes acima das vagas anteriores ao M07c).
   overbookReason        String?   @map("overbook_reason")
+  /// Quem autorizou o encaixe extraordinário (`appointments.fit_in_extra`).
+  authorizedBy          String?   @map("authorized_by") @db.Uuid
   rescheduledFromId     String?   @map("rescheduled_from_id") @db.Uuid
   confirmedAt           DateTime? @map("confirmed_at") @db.Timestamptz(6)
   confirmedVia          String?   @map("confirmed_via")
   rescheduleRequestedAt DateTime? @map("reschedule_requested_at") @db.Timestamptz(6)
   arrivedAt             DateTime? @map("arrived_at") @db.Timestamptz(6)
   arrivedBy             String?   @map("arrived_by") @db.Uuid
+  /// M07c: em atendimento (quem iniciou é o profissional do atendimento).
+  serviceStartedAt      DateTime? @map("service_started_at") @db.Timestamptz(6)
+  serviceStartedBy      String?   @map("service_started_by") @db.Uuid
+  /// M07c: saiu antes do atendimento.
+  leftAt                DateTime? @map("left_at") @db.Timestamptz(6)
+  leftBy                String?   @map("left_by") @db.Uuid
   completedAt           DateTime? @map("completed_at") @db.Timestamptz(6)
   noShowAt              DateTime? @map("no_show_at") @db.Timestamptz(6)
   noShowBy              String?   @map("no_show_by") @db.Uuid

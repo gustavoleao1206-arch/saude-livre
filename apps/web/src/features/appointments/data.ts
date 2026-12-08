@@ -13,6 +13,12 @@
 // hora da unidade, use `instantOf(date, time, timezone)` de `@sl/contracts` (a disponibilidade já devolve o
 // `startsAt` de cada horário). A próxima dose sugerida vem do cartão de vacinas (`dueFrom`, M08).
 //
+// M07c (ADR-0044, contratos 0.49.0): toda unidade tem agenda automática (o padrão da rede: seg–sex 08–18 e sábado 08–12,
+// de 30 em 30 minutos, 1 vaga; domingo e feriados fechados). A grade própria é a exceção (`resetSchedule` volta ao
+// padrão). `agenda` devolve o período de uma ou de todas as unidades da pessoa; `queue` a fila de hoje; `nextAvailable`
+// o próximo horário; `fitIn` o encaixe (horário livre, extraordinário com autorização ou demanda espontânea); e
+// `startService`/`complete`/`leave` o andamento da fila (`appointments.attend`: Recepção, Aplicador e Gerente).
+//
 // Pela API real, com o cliente do navegador (cookies first-party, anti-CSRF, erros como `ProblemError`), `X-Unit-Id`
 // da unidade ativa e `Idempotency-Key` nova a cada ação. Nos testes de componente, o mock
 // `@/mocks/appointments/data` (a criar na T-0028) substitui este módulo.
@@ -83,6 +89,38 @@ export interface AppointmentsData {
   createSeries(id: string, input: C.AppointmentSeriesCreateRequest): Promise<C.AppointmentSeriesCreated>;
   /** `POST /appointments/:id/contacts` → 201: o resultado do contato (sem texto livre). */
   registerContact(id: string, input: C.AppointmentContactCreateRequest): Promise<C.AppointmentContact>;
+
+  /**
+   * (0.49.0, M07c) `POST /appointment-schedules/:unitId/reset` (`appointments.settings`): apaga a grade própria e a
+   * unidade volta ao padrão da rede (`source: "network_default"`). Os agendamentos ficam.
+   */
+  resetSchedule(unitId: string, input: C.AppointmentVersionRequest): Promise<C.UnitSchedule>;
+  /**
+   * (0.49.0) `GET /appointments/agenda?from&to[&unitId]` (`appointments.read`, até 42 dias): os dias de cada unidade
+   * (aberto, domingo, feriado com nome e origem, exceção), as vagas e os atendimentos. Os horários de cada dia só vêm
+   * em períodos de até 7 dias (dia e semana); no mês, só os totais. Sem `unitId`, todas as unidades da pessoa.
+   * `C.agendaSummaryOf(agenda, now)` dá os indicadores.
+   */
+  agenda(query: C.AgendaQuery): Promise<C.Agenda>;
+  /** (0.49.0) `GET /appointments/queue?unitId`: a fila de hoje, na ordem, com a espera e a previsão (estimativas). */
+  queue(query: C.AppointmentQueueQuery): Promise<C.AppointmentQueue>;
+  /**
+   * (0.49.0) `GET /appointments/next-available?unitId[&after]`: o primeiro horário livre (até 60 dias), outros do mesmo
+   * dia, o do dia seguinte, o primeiro de cada outra unidade em que a pessoa agenda e se dá para encaixar agora.
+   */
+  nextAvailable(query: C.AppointmentNextAvailableQuery): Promise<C.AppointmentNextAvailable>;
+  /**
+   * (0.49.0) `POST /appointments/fit-in` → 201 (`appointments.manage`; o extraordinário pede `appointments.fit_in_extra`
+   * e o motivo): a pessoa já está na unidade e entra na fila como "chegou". Erros: `appointment.unit_closed`,
+   * `appointment.no_free_slot_today` (ofereça o extraordinário ou a demanda espontânea), `appointment.patient_conflict`.
+   */
+  fitIn(input: C.AppointmentFitInRequest): Promise<C.AppointmentDetail>;
+  /** (0.49.0) `POST /appointments/:id/start` (`appointments.attend`): de "chegou" para "em atendimento". */
+  startService(id: string, input: C.AppointmentVersionRequest): Promise<C.AppointmentDetail>;
+  /** (0.49.0) `POST /appointments/:id/complete`: conclui; a dose não aplicada volta a pendente. */
+  complete(id: string, input: C.AppointmentVersionRequest): Promise<C.AppointmentDetail>;
+  /** (0.49.0) `POST /appointments/:id/leave`: a pessoa foi embora sem ser atendida (só de "chegou"). */
+  leave(id: string, input: C.AppointmentVersionRequest): Promise<C.AppointmentDetail>;
 }
 
 export function createAppointmentsData(session: C.SessionContext): AppointmentsData {
@@ -233,6 +271,67 @@ export function createAppointmentsData(session: C.SessionContext): AppointmentsD
         await browserApi.POST("/api/v1/appointments/{id}/contacts", {
           params: { path: { id: pathId(id) }, header: creationHeaders(session) },
           body: parseInput(C.AppointmentContactCreateRequestSchema, input),
+        }),
+      ),
+    resetSchedule: async (unitId, input) =>
+      parseData(
+        C.UnitScheduleSchema,
+        await browserApi.POST("/api/v1/appointment-schedules/{unitId}/reset", {
+          params: { path: { unitId: pathId(unitId) }, header },
+          body: parseInput(C.AppointmentVersionRequestSchema, input),
+        }),
+      ),
+    agenda: async (query) =>
+      parseData(
+        C.AgendaSchema,
+        await browserApi.GET("/api/v1/appointments/agenda", {
+          params: { query: queryOf(C.AgendaQuerySchema, query), header },
+        }),
+      ),
+    queue: async (query) =>
+      parseData(
+        C.AppointmentQueueSchema,
+        await browserApi.GET("/api/v1/appointments/queue", {
+          params: { query: queryOf(C.AppointmentQueueQuerySchema, query), header },
+        }),
+      ),
+    nextAvailable: async (query) =>
+      parseData(
+        C.AppointmentNextAvailableSchema,
+        await browserApi.GET("/api/v1/appointments/next-available", {
+          params: { query: queryOf(C.AppointmentNextAvailableQuerySchema, query), header },
+        }),
+      ),
+    fitIn: async (input) =>
+      parseData(
+        C.AppointmentDetailSchema,
+        await browserApi.POST("/api/v1/appointments/fit-in", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.AppointmentFitInRequestSchema, input),
+        }),
+      ),
+    startService: async (id, input) =>
+      parseData(
+        C.AppointmentDetailSchema,
+        await browserApi.POST("/api/v1/appointments/{id}/start", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.AppointmentVersionRequestSchema, input),
+        }),
+      ),
+    complete: async (id, input) =>
+      parseData(
+        C.AppointmentDetailSchema,
+        await browserApi.POST("/api/v1/appointments/{id}/complete", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.AppointmentVersionRequestSchema, input),
+        }),
+      ),
+    leave: async (id, input) =>
+      parseData(
+        C.AppointmentDetailSchema,
+        await browserApi.POST("/api/v1/appointments/{id}/leave", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.AppointmentVersionRequestSchema, input),
         }),
       ),
   };

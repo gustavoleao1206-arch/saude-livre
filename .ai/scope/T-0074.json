@@ -1,0 +1,25 @@
+{
+  "$comment": "T-0074 (M07c: a tela nova da agenda; contratos 0.49.0, ADR-0044). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/**, src/components/ui/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/agendamentos/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/features/dashboard/appointments.tsx",
+    "apps/web/src/features/dashboard/dashboard.test.tsx",
+    "apps/web/src/config/navigation.ts",
+    "apps/web/tests/appointments/**",
+    "apps/web/tests/dashboard/appointments.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/appointments/mock.test.ts",
+    "apps/web/tests/appointments/mock-m07c.test.ts",
+    "packages/**"
+  ]
+}
