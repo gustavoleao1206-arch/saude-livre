@@ -6,7 +6,7 @@ no ADR-0045 (`.ai/decisions/ADR-0045-central-inteligente-do-estoque.md`), e a re
 `.ai/reports/T-0075-review.md`.
 
 **Onde está:**
-- **Branch:** `feature/claude-estoque-inteligente`, ⟨situação no develop⟩.
+- **Branch:** `feature/claude-estoque-inteligente`, integrada ao `develop` em 08/12/2026.
 - **Contratos:** 0.50.0.
 - **Produção:** nada foi publicado. As duas migrações pedem o backup do dono da VPS antes.
 

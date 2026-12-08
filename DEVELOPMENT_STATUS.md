@@ -176,7 +176,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **CRM:** as listas partem das pessoas ativas; as oportunidades não dependem mais do termo; o menor é contatado pela
     mãe (responsável legal com contato).
   - **Telas:** T-0073 (Codex): sai a seção de consentimentos da ficha e os termos de Configurações.
-- **Central do estoque, etapa 1 (08/12/2026, contratos 0.50.0, ADR-0045, T-0075), em revisão, fora do ar:**
+- **Central do estoque, etapa 1 (08/12/2026, contratos 0.50.0, ADR-0045, T-0075), no `develop`, fora do ar:**
   pedido do proprietário para o estoque de vacinas ("central inteligente de gestão de imunobiológicos"), em cinco
   etapas.
   - **A análise** (no ADR-0045) achou 8 erros no estoque. Os erros 1 a 5 e o 8 estão corrigidos, com testes que
@@ -200,6 +200,8 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
     - a navegação em grupos;
     - o cartão "Vencem em até 30 dias" na página inicial.
   - **Decisão pendente do proprietário:** o custo do repasse entre CNPJs (ADR-0045, decisão 7).
+  - **Relatório da etapa** (20 itens, com a conciliação dos saldos antes e depois das migrações):
+    `.ai/reports/estoque-etapa1-relatorio.md`.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;

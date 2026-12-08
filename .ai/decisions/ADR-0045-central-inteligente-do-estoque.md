@@ -1,6 +1,7 @@
 # ADR-0045 — Central inteligente do estoque de vacinas
 
-- **Situação:** aceita (08/12/2026); etapa 1 em implantação na branch `feature/claude-estoque-inteligente`.
+- **Situação:** aceita (08/12/2026). A etapa 1 está pronta e no `develop` (relatório em
+  `.ai/reports/estoque-etapa1-relatorio.md`). As etapas 2 a 5 estão no plano abaixo.
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
