@@ -137,12 +137,15 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     scope: 'unit',
     // M11 modo A (ADR-0017, C11): a Recepção trabalha a lista de contatos do CRM.
     // M07a (AG6): agenda, remarca, cancela e registra chegada, falta e contato; a grade é do Gerente.
+    // M07c (ADR-0044): faz o encaixe no horário livre e a demanda espontânea e conduz a fila
+    // (`appointments.attend`); o encaixe extraordinário, fora da grade, quem autoriza é o Gerente.
     select: nonSensitive(
       (e) =>
         isDashboard(e) ||
         // M09 (ADR-0016): consulta os pacotes para vender; gerir o catálogo é sensível e de rede.
         (inModules('patients', 'appointments', 'sales', 'crm', 'packages')(e) &&
           e.code !== 'appointments.settings' &&
+          e.code !== 'appointments.fit_in_extra' &&
           notAdminOnly(e)),
     ),
   },
@@ -162,10 +165,12 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       'Agendamentos, aplicações e o dia a dia do estoque da unidade (recebimento, perdas, contagem e temperatura).',
     scope: 'unit',
     // M07a (AG6): o Aplicador vê a lista do dia (`appointments.read`), sem agendar nem mexer na grade.
+    // M07c (ADR-0044): chama, inicia e conclui o atendimento da fila (`appointments.attend`).
     select: nonSensitive(
       (e) =>
         isDashboard(e) ||
         e.code === 'appointments.read' ||
+        e.code === 'appointments.attend' ||
         inModules('applications')(e) ||
         VACCINATOR_STOCK_CODES.has(e.code),
     ),

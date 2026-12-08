@@ -134,11 +134,12 @@ export class AppointmentsJobService implements OnApplicationBootstrap, OnModuleD
     const dayStart = instantOf(todayOf(unit.timezone, now), '00:00', unit.timezone);
     const past = await tx.$queryRaw<{ id: string; status: string }[]>`
       SELECT id, status FROM appointments
-       WHERE unit_id = ${unit.id}::uuid AND status IN ('scheduled', 'confirmed', 'arrived') AND starts_at < ${dayStart}
+       WHERE unit_id = ${unit.id}::uuid AND status IN ('scheduled', 'confirmed', 'arrived', 'in_service') AND starts_at < ${dayStart}
        ORDER BY starts_at, id
        FOR UPDATE SKIP LOCKED`;
     for (const a of past) {
-      if (a.status === 'arrived') {
+      // A pessoa veio (aguardando ou em atendimento, M07c): o dia fecha como atendido e as doses não aplicadas voltam.
+      if (a.status === 'arrived' || a.status === 'in_service') {
         await releaseOpenItems(tx, a.id, 'not_applied', null, now);
         await tx.appointment.update({
           where: { id: a.id },
@@ -184,7 +185,7 @@ export class AppointmentsJobService implements OnApplicationBootstrap, OnModuleD
         JOIN appointment_items i ON i.tenant_id = r.tenant_id AND i.id = r.item_id
         JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
         JOIN stock_lots l ON l.tenant_id = r.tenant_id AND l.id = r.lot_id
-       WHERE a.unit_id = ${unit.id}::uuid AND r.ended_at IS NULL AND a.status IN ('scheduled', 'confirmed', 'arrived')
+       WHERE a.unit_id = ${unit.id}::uuid AND r.ended_at IS NULL AND a.status IN ('scheduled', 'confirmed', 'arrived', 'in_service')
          AND l.expires_on < (a.starts_at AT TIME ZONE ${unit.timezone})::date
        ORDER BY r.lot_id, r.id`;
     for (const r of invalid) {

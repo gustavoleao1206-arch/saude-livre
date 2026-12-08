@@ -7,6 +7,9 @@ export interface ScopeUnit {
   readonly id: string;
   readonly name: string;
   readonly timezone: string;
+  /** UF e cidade da unidade: os feriados da agenda (ADR-0044). */
+  readonly uf: string;
+  readonly city: string;
   /** Início do período (00:00 local de `from`); sem período, o agora. */
   readonly startAt: Date;
   /** Fim exclusivo do período (00:00 local do dia seguinte a `to`); sem período, o agora. */
@@ -25,6 +28,8 @@ export function scopeUnits(
     id: unit.id,
     name: unit.name,
     timezone: unit.timezone,
+    uf: unit.uf,
+    city: unit.city,
     startAt: period ? instantOf(period.from, '00:00', unit.timezone) : now,
     endAt: period ? instantOf(addDays(period.to, 1), '00:00', unit.timezone) : now,
     today: localDateTimeOf(now, unit.timezone).date,

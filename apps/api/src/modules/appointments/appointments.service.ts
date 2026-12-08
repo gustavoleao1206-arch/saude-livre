@@ -22,7 +22,9 @@ import {
   type AppointmentContactCreateRequestSchema,
   type AppointmentContactOutcome,
   type ConsentChannel,
+  type AgendaDayPlan,
   type AppointmentCreateRequestSchema,
+  type AppointmentFitInRequestSchema,
   type AppointmentDetail,
   type AppointmentFollowUpItem,
   type AppointmentFollowUpList,
@@ -64,9 +66,11 @@ import {
   bookable,
   daySchedule,
   followUpReasons,
+  IN_QUEUE,
   noShowNeedsFollowUp,
   OPEN_FOR_CHANGE,
 } from './appointment-rules.js';
+import { openNowOf } from './agenda.service.js';
 import { attendanceOf, occupancyDays, resolvedNoShows } from './attendance.js';
 import {
   APPOINTMENT_INCLUDE,
@@ -92,6 +96,7 @@ export type AppointmentCancelInput = z.output<typeof AppointmentCancelRequestSch
 export type AppointmentVersionInput = z.output<typeof AppointmentVersionRequestSchema>;
 export type AppointmentContactInput = z.output<typeof AppointmentContactCreateRequestSchema>;
 export type AppointmentSeriesCreateInput = z.output<typeof AppointmentSeriesCreateRequestSchema>;
+export type AppointmentFitInInput = z.output<typeof AppointmentFitInRequestSchema>;
 
 /** Dose de pacote agendada depois do prazo de uso (Q2). */
 const expiredOn = (path: string, until: string) =>
@@ -121,6 +126,8 @@ type AppointmentLock = {
   startsAt: Date;
   status: string;
   version: number;
+  arrivedAt: Date | null;
+  serviceStartedAt: Date | null;
 };
 
 /** Canal do contato → como o horário foi confirmado. */
@@ -136,6 +143,23 @@ const CONFIRMED_VIA: Record<string, AppointmentConfirmationSource> = {
  * lista de pendências da recepção. A reserva de estoque anda junto (AG3) e as mensagens do serviço entram na fila
  * do canal (ADR-0019).
  */
+/** Minutos inteiros desde `from` (nulo sem a marca). */
+const minutesSince = (from: Date | null, now: Date): number | null =>
+  from ? Math.max(0, Math.floor((now.getTime() - from.getTime()) / 60_000)) : null;
+
+/** Por que a unidade não atende agora (para o encaixe). */
+function closedDetail(day: AgendaDayPlan): string {
+  if (day.holiday) return `Hoje é feriado (${day.holiday.name}): a unidade não atende.`;
+  if (day.closedReason === 'sunday') return 'A unidade não atende aos domingos.';
+  if (day.closedReason) return 'A unidade está fechada hoje.';
+  return 'A unidade está fora do horário de atendimento agora.';
+}
+
+/** Trava consultiva da pessoa (M07c): um atendimento novo por vez para a mesma pessoa. */
+async function lockPatient(tx: TenantTransactionClient, patientId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:appointment-patient:${patientId}`}))`;
+}
+
 @Injectable()
 export class AppointmentsService {
   constructor(
@@ -276,7 +300,7 @@ export class AppointmentsService {
         timezone: unit.timezone,
         from: query.from,
         to: query.to,
-        configured: schedule !== null,
+        configured: schedule.source === 'unit',
         capacity,
         occupied,
         confirmed,
@@ -293,12 +317,17 @@ export class AppointmentsService {
     return this.db.run(async (tx) => {
       const schedule = await loadSchedule(tx, unit.id);
       const exception = (await exceptionsBetween(tx, unit.id, query.date, query.date)).get(query.date) ?? null;
-      const day = daySchedule(schedule, query.date, exception);
+      const day = daySchedule(schedule, query.date, exception, unit);
       const instants = day.times.map((time) => ({ time, startsAt: instantOf(query.date, time, unit.timezone) }));
       const counts = instants.length
         ? await tx.appointment.groupBy({
             by: ['startsAt'],
-            where: { unitId: unit.id, status: { in: [...ACTIVE] }, startsAt: { in: instants.map((i) => i.startsAt) } },
+            where: {
+              unitId: unit.id,
+              status: { in: [...ACTIVE] },
+              slotted: true,
+              startsAt: { in: instants.map((i) => i.startsAt) },
+            },
             _count: { _all: true },
           })
         : [];
@@ -317,15 +346,16 @@ export class AppointmentsService {
         timezone: unit.timezone,
         closedReason: day.closedReason,
         exceptionReason: exception?.reason ?? null,
+        holiday: day.holiday,
         slots: instants.map(({ time, startsAt }) => {
           const n = booked.get(startsAt.getTime()) ?? 0;
           return {
             startsAt: startsAt.toISOString(),
             time,
-            capacity: schedule!.capacityPerSlot,
+            capacity: schedule.capacityPerSlot,
             booked: n,
-            available: Math.max(0, schedule!.capacityPerSlot - n),
-            bookable: bookable(startsAt, query.date, today, now, schedule!),
+            available: Math.max(0, schedule.capacityPerSlot - n),
+            bookable: bookable(startsAt, query.date, today, now, schedule),
           };
         }),
         stock,
@@ -453,7 +483,8 @@ export class AppointmentsService {
         const row = rows.find((r) => r.id === view.id)!;
         const facts = people.get(row.patientId)!;
         const confirmation = messages.get(row.id)?.find((m) => m.template === 'appointment_confirmation') ?? null;
-        const times = schedule ? slotTimesOf(schedule, view.date, exceptions.get(view.date) ?? null) : [];
+        // (M07c) Domingo, feriado ou fechamento: o horário ativo entra como "Unidade fechada ou fora do horário".
+        const times = daySchedule(schedule, view.date, exceptions.get(view.date) ?? null, unit).times;
         const reasons: AppointmentFollowUpReason[] =
           view.status === 'no_show'
             ? ['no_show']
@@ -521,7 +552,6 @@ export class AppointmentsService {
       if (!(ACTIVE as readonly string[]).includes(a.status))
         throw new ProblemException('appointment.invalid_transition');
       const schedule = await loadSchedule(tx, unit.id);
-      if (!schedule) throw new ProblemException('appointment.schedule_not_configured');
       const today = todayOf(unit.timezone, now);
       const patient = await tx.patient.findUnique({ where: { id: a.patientId }, select: { birthDate: true } });
       const birthDate = patient?.birthDate ?? null;
@@ -609,7 +639,7 @@ export class AppointmentsService {
   ): Promise<AppointmentDetail> {
     const tenantId = auth.session.tenantId;
     const startsAt = new Date(input.startsAt);
-    const slot = await this.checkSlot(tx, unit, startsAt, now, input.overbookReason ?? null);
+    const slot = await this.checkSlot(tx, unit, startsAt, now, patient.id);
     const items = await this.prepareItems(tx, unit.id, patient.id, input.items, slot.date);
     const appointment = await tx.appointment.create({
       data: {
@@ -617,7 +647,6 @@ export class AppointmentsService {
         unitId: unit.id,
         patientId: patient.id,
         startsAt,
-        overbookReason: slot.overbookReason,
         createdBy: auth.user.id,
         createdAt: now,
         updatedAt: now,
@@ -634,7 +663,7 @@ export class AppointmentsService {
           recordedBy: auth.user.id,
         })
       : 0;
-    const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, slot.overbookReason);
+    const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, null);
     await this.audit.record(
       {
         ...actorOf(auth, client),
@@ -648,7 +677,7 @@ export class AppointmentsService {
           time: slot.time,
           items: items.length,
           toSell: items.filter((i) => !i.entitlementId).length,
-          overbookReason: slot.overbookReason,
+          kind: 'scheduled',
           reserved: reservedNow ? items.length - without : 0,
           beforeDueDate: warnings.filter((w) => w.kind === 'before_due_date').length,
           ...(extra.seriesOf ? { seriesOf: extra.seriesOf } : {}),
@@ -675,7 +704,7 @@ export class AppointmentsService {
       if (startsAt.getTime() === old.startsAt.getTime()) {
         throw fieldError('startsAt', 'Escolha um horário diferente do atual');
       }
-      const slot = await this.checkSlot(tx, unit, startsAt, now, input.overbookReason ?? null);
+      const slot = await this.checkSlot(tx, unit, startsAt, now, old.patientId, old.id);
       const oldItems = await tx.appointmentItem.findMany({
         where: { appointmentId: old.id, status: 'open' },
         orderBy: { position: 'asc' },
@@ -699,7 +728,6 @@ export class AppointmentsService {
           unitId: old.unitId,
           patientId: old.patientId,
           startsAt,
-          overbookReason: slot.overbookReason,
           rescheduledFromId: old.id,
           createdBy: auth.user.id,
           createdAt: now,
@@ -732,7 +760,7 @@ export class AppointmentsService {
         where: { id: old.patientId },
         select: { id: true, birthDate: true },
       });
-      const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, slot.overbookReason);
+      const warnings = await this.warnings(tx, patient, items, slot.date, slot.today, null);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -741,7 +769,7 @@ export class AppointmentsService {
           action: 'appointment.rescheduled',
           entityType: 'appointment',
           entityId: created.id,
-          changes: { fromId: old.id, date: slot.date, time: slot.time, overbookReason: slot.overbookReason },
+          changes: { fromId: old.id, date: slot.date, time: slot.time },
         },
         tx,
       );
@@ -845,6 +873,227 @@ export class AppointmentsService {
       return appointmentDetail(tx, a.id, await this.ctx(tx, now));
     });
   }
+
+  // ================================================================ encaixe e fila (M07c, ADR-0044)
+
+  /**
+   * Encaixe ou demanda espontânea: a pessoa está na unidade, então o atendimento nasce com a chegada registrada e
+   * entra na fila. `slot`: o horário livre mais próximo de agora, hoje (o horário em andamento conta); `extra`: fora
+   * da grade, com o motivo e quem autoriza (`appointments.fit_in_extra`); `walk_in`: direto na fila, sem horário.
+   * Com a unidade fechada agora (domingo, feriado, fechamento ou fora do horário), nenhum dos três.
+   */
+  async fitIn(auth: RequestAuth, client: ClientInfo, input: AppointmentFitInInput): Promise<AppointmentDetail> {
+    const unit = requireUnit(auth, input.unitId, 'appointments.manage', 'encaixar');
+    if (input.mode === 'extra' && !hasAt(auth.grants, unit.id, 'appointments.fit_in_extra')) {
+      throw new ProblemException('access.forbidden', {
+        detail: 'O encaixe extraordinário precisa de quem pode autorizá-lo (Gerente ou Administrador).',
+      });
+    }
+    const now = this.clock.now();
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      const patient = await this.bookablePatient(tx, input.patientId);
+      const schedule = await loadSchedule(tx, unit.id);
+      const today = todayOf(unit.timezone, now);
+      const exception = (await exceptionsBetween(tx, unit.id, today, today)).get(today) ?? null;
+      const day = daySchedule(schedule, today, exception, unit);
+      const starts = day.times.map((time) => ({ time, startsAt: instantOf(today, time, unit.timezone) }));
+      if (!openNowOf(starts, schedule.slotMinutes, now)) {
+        throw new ProblemException('appointment.unit_closed', { detail: closedDetail(day) });
+      }
+      await lockPatient(tx, patient.id);
+      const already = await tx.appointment.count({
+        where: {
+          patientId: patient.id,
+          unitId: unit.id,
+          status: { in: [...ACTIVE] },
+          startsAt: { gte: instantOf(today, '00:00', unit.timezone), lt: instantOf(addDays(today, 1), '00:00', unit.timezone) },
+        },
+      });
+      if (already > 0) {
+        throw new ProblemException('appointment.patient_conflict', {
+          detail: 'A pessoa já está na agenda de hoje desta unidade: registre a chegada no horário marcado ou siga com ela na fila.',
+        });
+      }
+      let startsAt = now;
+      let time = localDateTimeOf(now, unit.timezone).time;
+      if (input.mode === 'slot') {
+        const slotMs = schedule.slotMinutes * 60_000;
+        let found: { time: string; startsAt: Date } | null = null;
+        for (const candidate of starts) {
+          if (candidate.startsAt.getTime() + slotMs <= now.getTime()) continue;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:appointment-slot:${unit.id}:${candidate.startsAt.toISOString()}`}))`;
+          const booked = await tx.appointment.count({
+            where: { unitId: unit.id, startsAt: candidate.startsAt, slotted: true, status: { in: [...ACTIVE] } },
+          });
+          if (booked < schedule.capacityPerSlot) {
+            found = candidate;
+            break;
+          }
+        }
+        if (!found) throw new ProblemException('appointment.no_free_slot_today');
+        startsAt = found.startsAt;
+        time = found.time;
+      }
+      const items = await this.prepareItems(tx, unit.id, patient.id, input.items, today);
+      const extra = input.mode === 'extra';
+      const appointment = await tx.appointment.create({
+        data: {
+          tenantId,
+          unitId: unit.id,
+          patientId: patient.id,
+          startsAt,
+          status: 'arrived',
+          kind: input.mode === 'walk_in' ? 'walk_in' : 'fit_in',
+          slotted: input.mode === 'slot',
+          overbookReason: extra ? input.reason! : null,
+          authorizedBy: extra ? auth.user.id : null,
+          arrivedAt: now,
+          arrivedBy: auth.user.id,
+          createdBy: auth.user.id,
+          createdAt: now,
+          updatedAt: now,
+        },
+      });
+      await this.writeItems(tx, tenantId, appointment.id, items);
+      const without = await reserveOpenItems(tx, {
+        tenantId,
+        appointmentId: appointment.id,
+        unitId: unit.id,
+        date: today,
+        recordedBy: auth.user.id,
+      });
+      const warnings = await this.warnings(tx, patient, items, today, today, extra ? input.reason! : null);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.created',
+          entityType: 'appointment',
+          entityId: appointment.id,
+          changes: {
+            date: today,
+            time,
+            items: items.length,
+            toSell: items.filter((i) => !i.entitlementId).length,
+            kind: input.mode === 'walk_in' ? 'walk_in' : 'fit_in',
+            mode: input.mode,
+            authorized: extra,
+            reserved: items.length - without,
+            beforeDueDate: warnings.filter((w) => w.kind === 'before_due_date').length,
+          },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, appointment.id, await this.ctx(tx, now), warnings);
+    });
+  }
+
+  /** Inicia o atendimento de quem aguarda: quem inicia fica como o profissional do atendimento. */
+  async startService(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentVersionInput,
+  ): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const a = await this.lockForChange(tx, auth, id, input.version, ['arrived'], 'appointments.attend');
+      const unit = unitOf(auth, a.unitId)!;
+      await tx.appointment.update({
+        where: { id: a.id },
+        data: {
+          status: 'in_service',
+          serviceStartedAt: now,
+          serviceStartedBy: auth.user.id,
+          updatedAt: now,
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.service_started',
+          entityType: 'appointment',
+          entityId: a.id,
+          changes: { waitMinutes: minutesSince(a.arrivedAt, now) },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, a.id, await this.ctx(tx, now));
+    });
+  }
+
+  /**
+   * Conclui o atendimento (de quem aguarda ou está em atendimento). A dose ainda em aberto volta a pendente (não foi
+   * aplicada), como no fim do dia; a aplicação da última dose (M08) continua concluindo sozinha.
+   */
+  async complete(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentVersionInput,
+  ): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const a = await this.lockForChange(tx, auth, id, input.version, IN_QUEUE, 'appointments.attend');
+      const unit = unitOf(auth, a.unitId)!;
+      const released = await releaseOpenItems(tx, a.id, 'not_applied', auth.user.id, now);
+      await tx.appointment.update({
+        where: { id: a.id },
+        data: { status: 'completed', completedAt: now, updatedAt: now, version: { increment: 1 } },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.completed',
+          entityType: 'appointment',
+          entityId: a.id,
+          changes: { releasedDoses: released, serviceMinutes: minutesSince(a.serviceStartedAt, now) },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, a.id, await this.ctx(tx, now));
+    });
+  }
+
+  /** A pessoa foi embora antes do atendimento (desistência): sai da fila e a dose em aberto volta a pendente. */
+  async leave(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: AppointmentVersionInput,
+  ): Promise<AppointmentDetail> {
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const a = await this.lockForChange(tx, auth, id, input.version, ['arrived'], 'appointments.attend');
+      const unit = unitOf(auth, a.unitId)!;
+      const released = await releaseOpenItems(tx, a.id, 'not_applied', auth.user.id, now);
+      await tx.appointment.update({
+        where: { id: a.id },
+        data: { status: 'left', leftAt: now, leftBy: auth.user.id, updatedAt: now, version: { increment: 1 } },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.left',
+          entityType: 'appointment',
+          entityId: a.id,
+          changes: { releasedDoses: released, waitMinutes: minutesSince(a.arrivedAt, now) },
+        },
+        tx,
+      );
+      return appointmentDetail(tx, a.id, await this.ctx(tx, now));
+    });
+  }
+
 
   /** O contato da recepção pela lista de pendências (sem texto livre). */
   async registerContact(
@@ -963,14 +1212,16 @@ export class AppointmentsService {
     id: string,
     version: number | null,
     allowed: readonly AppointmentStatus[] = OPEN_FOR_CHANGE,
+    permission: 'appointments.manage' | 'appointments.attend' = 'appointments.manage',
   ): Promise<AppointmentLock> {
     const [a] = await tx.$queryRaw<AppointmentLock[]>`
-      SELECT id, unit_id AS "unitId", patient_id AS "patientId", starts_at AS "startsAt", status, version
+      SELECT id, unit_id AS "unitId", patient_id AS "patientId", starts_at AS "startsAt", status, version,
+             arrived_at AS "arrivedAt", service_started_at AS "serviceStartedAt"
         FROM appointments WHERE id = ${id}::uuid FOR UPDATE`;
     if (!a || !unitOf(auth, a.unitId) || !hasAt(auth.grants, a.unitId, 'appointments.read')) {
       throw new ProblemException('resource.not_found');
     }
-    if (!hasAt(auth.grants, a.unitId, 'appointments.manage')) throw new ProblemException('access.forbidden');
+    if (!hasAt(auth.grants, a.unitId, permission)) throw new ProblemException('access.forbidden');
     if (!(allowed as readonly string[]).includes(a.status)) {
       throw new ProblemException('appointment.invalid_transition');
     }
@@ -1043,33 +1294,41 @@ export class AppointmentsService {
   }
 
   /**
-   * O horário vale (regra 2): na grade do dia e na exceção da data, no futuro, dentro da antecedência; com vaga ou
-   * com o motivo do encaixe. Trava o horário (as vagas são contadas sob a trava).
+   * O horário vale (regra 2, revista no M07c): na grade do dia (própria ou o padrão da rede) e na exceção da data,
+   * fora do domingo e do feriado, no futuro e dentro da antecedência; e com vaga. Desde o ADR-0044 não se agenda acima
+   * das vagas: a exceção é o encaixe extraordinário, fora da grade (`fitIn`). Trava o horário (as vagas são contadas sob
+   * a trava) e confere que a pessoa não tem outro horário ativo no mesmo instante.
    */
   private async checkSlot(
     tx: TenantTransactionClient,
     unit: AccessibleUnit,
     startsAt: Date,
     now: Date,
-    overbookReason: AppointmentOverbookReason | null,
-  ): Promise<{ date: string; time: string; today: string; overbookReason: AppointmentOverbookReason | null }> {
+    patientId: string,
+    ignoreId?: string,
+  ): Promise<{ date: string; time: string; today: string }> {
     const schedule = await loadSchedule(tx, unit.id);
-    if (!schedule) throw new ProblemException('appointment.schedule_not_configured');
     const { date, time } = localDateTimeOf(startsAt, unit.timezone);
     const exception = (await exceptionsBetween(tx, unit.id, date, date)).get(date) ?? null;
     const today = todayOf(unit.timezone, now);
     if (
       startsAt.getTime() % 60_000 !== 0 ||
-      !daySchedule(schedule, date, exception).times.includes(time) ||
+      !daySchedule(schedule, date, exception, unit).times.includes(time) ||
       !bookable(startsAt, date, today, now, schedule)
     ) {
       throw new ProblemException('appointment.slot_unavailable');
     }
+    await lockPatient(tx, patientId);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:appointment-slot:${unit.id}:${startsAt.toISOString()}`}))`;
-    const booked = await tx.appointment.count({ where: { unitId: unit.id, startsAt, status: { in: [...ACTIVE] } } });
-    const full = booked >= schedule.capacityPerSlot;
-    if (full && !overbookReason) throw new ProblemException('appointment.slot_full');
-    return { date, time, today, overbookReason: full ? overbookReason : null };
+    const booked = await tx.appointment.count({
+      where: { unitId: unit.id, startsAt, slotted: true, status: { in: [...ACTIVE] }, ...(ignoreId ? { id: { not: ignoreId } } : {}) },
+    });
+    if (booked >= schedule.capacityPerSlot) throw new ProblemException('appointment.slot_full');
+    const same = await tx.appointment.count({
+      where: { patientId, startsAt, status: { in: [...ACTIVE] }, ...(ignoreId ? { id: { not: ignoreId } } : {}) },
+    });
+    if (same > 0) throw new ProblemException('appointment.patient_conflict');
+    return { date, time, today };
   }
 
   /**

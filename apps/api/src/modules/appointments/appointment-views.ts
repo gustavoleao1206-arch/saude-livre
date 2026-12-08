@@ -6,6 +6,7 @@ import {
   type AppointmentContactOutcome,
   type AppointmentDetail,
   type AppointmentItemReleaseReason,
+  type AppointmentKind,
   type AppointmentMessage,
   type AppointmentOverbookReason,
   type AppointmentStatus,
@@ -110,7 +111,15 @@ export async function appointmentViews(
   );
   const names = await userNames(
     tx,
-    rows.flatMap((r) => [r.createdBy, r.arrivedBy, r.noShowBy, r.cancelledBy]),
+    rows.flatMap((r) => [
+      r.createdBy,
+      r.arrivedBy,
+      r.noShowBy,
+      r.cancelledBy,
+      r.authorizedBy,
+      r.serviceStartedBy,
+      r.leftBy,
+    ]),
   );
   const stamp = (at: Date, userId: string | null) => ({
     at: at.toISOString(),
@@ -136,7 +145,10 @@ export async function appointmentViews(
       date: local.date,
       time: local.time,
       status: r.status as AppointmentStatus,
+      kind: r.kind as AppointmentKind,
+      slotted: r.slotted,
       overbookReason: r.overbookReason as AppointmentOverbookReason | null,
+      authorizedBy: r.authorizedBy ? { userId: r.authorizedBy, name: names.get(r.authorizedBy) ?? 'Usuário' } : null,
       rescheduledFromId: r.rescheduledFromId,
       rescheduledToId: successors.get(r.id) ?? null,
       items: r.items.map((i) => {
@@ -163,6 +175,8 @@ export async function appointmentViews(
           : null,
       rescheduleRequestedAt: r.rescheduleRequestedAt?.toISOString() ?? null,
       arrived: r.arrivedAt ? stamp(r.arrivedAt, r.arrivedBy) : null,
+      serviceStarted: r.serviceStartedAt ? stamp(r.serviceStartedAt, r.serviceStartedBy) : null,
+      left: r.leftAt ? stamp(r.leftAt, r.leftBy) : null,
       completedAt: r.completedAt?.toISOString() ?? null,
       noShow: r.noShowAt ? stamp(r.noShowAt, r.noShowBy) : null,
       // A remarcação aparece em `rescheduledToId`, não como cancelamento.

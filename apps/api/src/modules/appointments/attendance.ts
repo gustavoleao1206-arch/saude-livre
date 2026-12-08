@@ -36,11 +36,11 @@ export async function attendanceOf(
   const rows = await tx.$queryRaw<{ patientId: string; noShows: number; attended: number; lastNoShow: Date | null }[]>`
     SELECT patient_id AS "patientId",
            count(*) FILTER (WHERE status = 'no_show')::int AS "noShows",
-           count(*) FILTER (WHERE status IN ('arrived', 'completed'))::int AS attended,
+           count(*) FILTER (WHERE status IN ('arrived', 'in_service', 'completed', 'left'))::int AS attended,
            max(starts_at) FILTER (WHERE status = 'no_show') AS "lastNoShow"
       FROM appointments
      WHERE patient_id = ANY(${ids}::uuid[])
-       AND status IN ('no_show', 'arrived', 'completed')
+       AND status IN ('no_show', 'arrived', 'in_service', 'completed', 'left')
        AND starts_at >= ${instantOf(since, '00:00', timezone)}::timestamptz
        AND starts_at < ${instantOf(addDays(today, 1), '00:00', timezone)}::timestamptz
      GROUP BY patient_id`;
@@ -93,16 +93,18 @@ export async function resolvedNoShows(
  */
 export async function occupancyDays(
   tx: TenantTransactionClient,
-  unit: { readonly id: string; readonly timezone: string },
+  unit: { readonly id: string; readonly timezone: string; readonly uf: string; readonly city: string },
   from: string,
   to: string,
-  schedule: LoadedSchedule | null,
+  schedule: LoadedSchedule,
   exceptions: ReadonlyMap<string, LoadedException>,
 ): Promise<AppointmentOccupancyDay[]> {
   const rows = await tx.appointment.findMany({
     where: {
       unitId: unit.id,
       status: { in: [...APPOINTMENT_OCCUPYING_STATUSES] },
+      // (M07c) Só quem ocupa horário conta na vaga: o encaixe extraordinário e a demanda espontânea, não.
+      slotted: true,
       startsAt: { gte: instantOf(from, '00:00', unit.timezone), lt: instantOf(addDays(to, 1), '00:00', unit.timezone) },
     },
     select: { startsAt: true, confirmedAt: true },
@@ -112,7 +114,7 @@ export async function occupancyDays(
     const date = addDays(from, i);
     days.set(date, {
       date,
-      capacity: schedule ? dayCapacity(schedule, date, exceptions.get(date) ?? null) : 0,
+      capacity: dayCapacity(schedule, date, exceptions.get(date) ?? null, unit),
       occupied: 0,
       confirmed: 0,
     });

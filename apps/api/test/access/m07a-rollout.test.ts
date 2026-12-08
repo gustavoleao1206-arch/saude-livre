@@ -8,6 +8,8 @@ import { createTenantFixture, type TenantFixture } from '../support/fixtures.js'
 
 /** Códigos que o M07a (0.13.0) introduz. */
 const M07A_CODES = ['appointments.manage', 'appointments.settings'];
+/** Códigos que vieram depois (M07c, 0.49.0): também não existiam "antes do M07a". */
+const LATER_CODES = ['appointments.attend', 'appointments.fit_in_extra'];
 
 /**
  * Chegada do M07a numa rede criada antes dele (AG6): o seed concede os dois códigos novos pela regra de cada papel do
@@ -43,7 +45,9 @@ describe('rollout das permissões do M07a nas redes existentes', () => {
         syncSystemRoles(tx, t.tenantId),
       );
       // Volta ao estado "antes do M07a".
-      await inTenant(t, (tx) => tx.rolePermission.deleteMany({ where: { permissionCode: { in: M07A_CODES } } }));
+      await inTenant(t, (tx) =>
+        tx.rolePermission.deleteMany({ where: { permissionCode: { in: [...M07A_CODES, ...LATER_CODES] } } }),
+      );
     }
     // No B, o administrador tinha tirado a agenda da Recepção.
     await inTenant(b, async (tx) => {

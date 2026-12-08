@@ -8,9 +8,9 @@ import {
   type UnitOpeningHours,
   type UnitSchedule,
   type UnitScheduleUpdateRequestSchema,
+  NETWORK_DEFAULT_SCHEDULE,
   localDateTimeOf,
   minutesOf,
-  slotTimesOf,
   timeOf,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -25,7 +25,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { userNames } from '../stock/stock-views.js';
-import { ACTIVE } from './appointment-rules.js';
+import { ACTIVE, daySchedule } from './appointment-rules.js';
 
 export type UnitScheduleUpdateInput = z.output<typeof UnitScheduleUpdateRequestSchema>;
 export type ScheduleExceptionCreateInput = z.output<typeof ScheduleExceptionCreateRequestSchema>;
@@ -33,25 +33,43 @@ export type ScheduleExceptionCreateInput = z.output<typeof ScheduleExceptionCrea
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
 
-/** A grade gravada de uma unidade (`null` sem grade). */
+/**
+ * A grade que vale na unidade (ADR-0044): a própria, quando gravada (exceção da engrenagem), ou o horário padrão da
+ * rede (`source: 'network'`, versão 0). Nunca falta: toda unidade agenda desde o primeiro acesso.
+ */
 export interface LoadedSchedule {
+  readonly source: 'network' | 'unit';
   readonly slotMinutes: number;
   readonly capacityPerSlot: number;
   readonly minNoticeMinutes: number;
   readonly maxAdvanceDays: number;
   readonly hours: UnitOpeningHours[];
   readonly version: number;
-  readonly updatedAt: Date;
-  readonly updatedBy: string;
+  readonly updatedAt: Date | null;
+  readonly updatedBy: string | null;
 }
 
-export async function loadSchedule(tx: TenantTransactionClient, unitId: string): Promise<LoadedSchedule | null> {
+/** O horário padrão da rede como grade carregada. */
+export const NETWORK_SCHEDULE: LoadedSchedule = {
+  source: 'network',
+  slotMinutes: NETWORK_DEFAULT_SCHEDULE.slotMinutes,
+  capacityPerSlot: NETWORK_DEFAULT_SCHEDULE.capacityPerSlot,
+  minNoticeMinutes: NETWORK_DEFAULT_SCHEDULE.minNoticeMinutes,
+  maxAdvanceDays: NETWORK_DEFAULT_SCHEDULE.maxAdvanceDays,
+  hours: NETWORK_DEFAULT_SCHEDULE.hours.map((h) => ({ ...h })),
+  version: 0,
+  updatedAt: null,
+  updatedBy: null,
+};
+
+export async function loadSchedule(tx: TenantTransactionClient, unitId: string): Promise<LoadedSchedule> {
   const row = await tx.unitScheduleSettings.findFirst({
     where: { unitId },
     include: { hours: { orderBy: [{ weekday: 'asc' }, { startMinute: 'asc' }] } },
   });
-  if (!row) return null;
+  if (!row) return NETWORK_SCHEDULE;
   return {
+    source: 'unit',
     slotMinutes: row.slotMinutes,
     capacityPerSlot: row.capacityPerSlot,
     minNoticeMinutes: row.minNoticeMinutes,
@@ -179,6 +197,42 @@ export class ScheduleService {
     });
   }
 
+  /**
+   * "Voltar ao padrão da rede" (ADR-0044): apaga a grade própria da unidade (os horários antes). Os agendamentos
+   * ficam; os que saírem do horário entram nas pendências (`outside_schedule`).
+   */
+  async reset(auth: RequestAuth, client: ClientInfo, unitId: string, version: number): Promise<UnitSchedule> {
+    const unit = requireUnit(auth, unitId, 'appointments.settings', 'configurar a agenda');
+    return this.db.run(async (tx) => {
+      const [current] = await tx.$queryRaw<{ version: number }[]>`
+        SELECT version FROM unit_schedule_settings WHERE unit_id = ${unit.id}::uuid FOR UPDATE`;
+      if (!current) return this.view(tx, unit.id, unit.timezone);
+      if (current.version !== version) {
+        throw new ProblemException('resource.version_conflict', {
+          errors: [{ path: 'version', message: 'A grade foi alterada por outra pessoa. Recarregue antes de salvar.' }],
+        });
+      }
+      await tx.unitOpeningHours.deleteMany({ where: { unitId: unit.id } });
+      await tx.unitScheduleSettings.delete({
+        where: { tenantId_unitId: { tenantId: auth.session.tenantId, unitId: unit.id } },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: unit.id,
+          unitName: unit.name,
+          action: 'appointment.schedule_reset',
+          entityType: 'unit',
+          entityId: unit.id,
+          entityLabel: unit.code,
+          changes: { source: 'network' },
+        },
+        tx,
+      );
+      return this.view(tx, unit.id, unit.timezone);
+    });
+  }
+
   async exceptions(
     auth: RequestAuth,
     unitId: string,
@@ -193,7 +247,7 @@ export class ScheduleService {
         },
         orderBy: { date: 'asc' },
       });
-      return { items: await this.exceptionViews(tx, unit.id, unit.timezone, rows) };
+      return { items: await this.exceptionViews(tx, unit, rows) };
     });
   }
 
@@ -224,7 +278,7 @@ export class ScheduleService {
         if (isUniqueViolation(error)) throw fieldError('date', 'Já há uma exceção nesta data: remova-a antes');
         throw error;
       }
-      const [view] = await this.exceptionViews(tx, unit.id, unit.timezone, [row]);
+      const [view] = await this.exceptionViews(tx, unit, [row]);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -266,40 +320,28 @@ export class ScheduleService {
 
   private async view(tx: TenantTransactionClient, unitId: string, timezone: string): Promise<UnitSchedule> {
     const s = await loadSchedule(tx, unitId);
-    if (!s) {
-      return {
-        unitId,
-        timezone,
-        configured: false,
-        slotMinutes: 15,
-        capacityPerSlot: 1,
-        minNoticeMinutes: 0,
-        maxAdvanceDays: 90,
-        hours: [],
-        version: 0,
-        updated: null,
-      };
-    }
-    const names = await userNames(tx, [s.updatedBy]);
+    const names = s.updatedBy ? await userNames(tx, [s.updatedBy]) : new Map<string, string>();
     return {
       unitId,
       timezone,
-      configured: true,
+      configured: s.source === 'unit',
       slotMinutes: s.slotMinutes,
       capacityPerSlot: s.capacityPerSlot,
       minNoticeMinutes: s.minNoticeMinutes,
       maxAdvanceDays: s.maxAdvanceDays,
       hours: s.hours,
       version: s.version,
-      updated: { at: s.updatedAt.toISOString(), userId: s.updatedBy, name: names.get(s.updatedBy) ?? 'Usuário' },
+      updated:
+        s.updatedAt && s.updatedBy
+          ? { at: s.updatedAt.toISOString(), userId: s.updatedBy, name: names.get(s.updatedBy) ?? 'Usuário' }
+          : null,
     };
   }
 
   /** As exceções com quantos agendamentos ativos do dia ficaram fora do horário. */
   private async exceptionViews(
     tx: TenantTransactionClient,
-    unitId: string,
-    timezone: string,
+    unit: { id: string; timezone: string; uf: string; city: string },
     rows: readonly {
       id: string;
       unitId: string;
@@ -312,6 +354,7 @@ export class ScheduleService {
       createdAt: Date;
     }[],
   ): Promise<ScheduleException[]> {
+    const { id: unitId, timezone } = unit;
     const schedule = await loadSchedule(tx, unitId);
     const names = await userNames(
       tx,
@@ -325,7 +368,7 @@ export class ScheduleService {
         start: r.startMinute === null ? null : timeOf(r.startMinute),
         end: r.endMinute === null ? null : timeOf(r.endMinute),
       };
-      const times = new Set(schedule ? slotTimesOf(schedule, date, exception) : []);
+      const times = new Set(daySchedule(schedule, date, exception, unit).times);
       const active = await tx.appointment.findMany({
         where: {
           unitId,

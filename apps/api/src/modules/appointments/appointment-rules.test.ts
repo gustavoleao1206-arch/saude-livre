@@ -92,13 +92,22 @@ describe('M07a: quem atende e recebe (regra 1)', () => {
 
 describe('M07a: grade, antecedência e reserva', () => {
   const settings = { slotMinutes: 30, hours: [{ weekday: 2, start: '08:00', end: '09:00' }] };
-  it('dia sem grade, sem atendimento ou com horários', () => {
-    expect(daySchedule(null, '2026-11-24', null).closedReason).toBe('not_configured');
-    expect(daySchedule(settings, '2026-11-25', null).closedReason).toBe('closed_weekday');
-    expect(daySchedule(settings, '2026-11-24', { kind: 'closed', start: null, end: null }).closedReason).toBe(
+  const place = { uf: 'AL', city: 'Maceió' };
+  it('dia sem atendimento, fechado, com horários, no domingo e no feriado (M07c)', () => {
+    expect(daySchedule(settings, '2026-11-25', null, place).closedReason).toBe('closed_weekday');
+    expect(daySchedule(settings, '2026-11-24', { kind: 'closed', start: null, end: null }, place).closedReason).toBe(
       'exception',
     );
-    expect(daySchedule(settings, '2026-11-24', null)).toEqual({ times: ['08:00', '08:30'], closedReason: null });
+    expect(daySchedule(settings, '2026-11-24', null, place)).toEqual({
+      times: ['08:00', '08:30'],
+      closedReason: null,
+      holiday: null,
+    });
+    expect(daySchedule(settings, '2026-11-29', null, place).closedReason).toBe('sunday');
+    // 8 de dezembro de 2026 é terça e feriado municipal em Maceió.
+    const tuesday = { slotMinutes: 30, hours: [{ weekday: 2, start: '08:00', end: '09:00' }] };
+    expect(daySchedule(tuesday, '2026-12-08', null, place)).toMatchObject({ times: [], closedReason: 'holiday' });
+    expect(daySchedule(tuesday, '2026-12-08', null, { uf: 'PE', city: 'Recife' }).times).toHaveLength(2);
   });
   it('no passado, antes da antecedência mínima ou depois da máxima não se agenda', () => {
     const s = { minNoticeMinutes: 60, maxAdvanceDays: 30 };

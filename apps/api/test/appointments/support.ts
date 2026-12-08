@@ -1,20 +1,36 @@
 import { randomUUID } from 'node:crypto';
-import { addDays, instantOf, localDateTimeOf, nfeAccessKeyCheckDigit } from '@sl/contracts';
+import { addDays, holidayOn, instantOf, localDateTimeOf, nfeAccessKeyCheckDigit } from '@sl/contracts';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { expectStatus, FakeClock, type TestBrowser } from '../support/auth-app.js';
 import { inTenant } from '../support/auth-fixtures.js';
 import type { Suprimentos } from '../support/supplies.js';
 
-/** Amanhã às 12h UTC (9h em Maceió): sempre no futuro do relógio real, numa hora dentro da janela de envio. */
+/** Dias à frente sem feriado (nacional, de Alagoas ou de Maceió) que os testes da agenda usam a partir de hoje. */
+const DIAS_SEM_FERIADO = 35;
+
+/**
+ * Uma segunda-feira às 12h UTC (9h em Maceió), a partir de amanhã: sempre no futuro do relógio real, numa hora dentro
+ * da janela de envio. Desde o M07c (ADR-0044) domingo e feriado fecham a agenda em qualquer grade; por isso a semana
+ * começa na segunda e as 5 semanas seguintes não têm feriado.
+ */
 export function relogioDaAgenda(): FakeClock {
   const n = new Date();
-  return new FakeClock(new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1, 12, 0, 0)));
+  let dia = new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1, 12, 0, 0));
+  const maceio = { uf: 'AL', city: 'Maceió' };
+  for (;;) {
+    const iso = dia.toISOString().slice(0, 10);
+    const livre = Array.from({ length: DIAS_SEM_FERIADO }, (_, i) => addDays(iso, i)).every(
+      (d) => holidayOn(d, maceio) === null,
+    );
+    if (dia.getUTCDay() === 1 && livre) return new FakeClock(dia);
+    dia = new Date(dia.getTime() + 24 * 60 * 60 * 1000);
+  }
 }
 
 export const naUnidade = (unitId: string) => ({ headers: { 'Idempotency-Key': randomUUID(), 'X-Unit-Id': unitId } });
 export const soUnidade = (unitId: string) => ({ headers: { 'X-Unit-Id': unitId } });
 
-/** Todos os dias das 8h às 18h, de 30 em 30 minutos, 2 vagas por horário. */
+/** Todos os dias das 8h às 18h, de 30 em 30 minutos, 2 vagas por horário (o domingo fecha mesmo assim, M07c). */
 export const GRADE = {
   version: 0,
   slotMinutes: 30,
