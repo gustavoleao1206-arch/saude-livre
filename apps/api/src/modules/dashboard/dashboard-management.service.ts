@@ -306,25 +306,31 @@ export class DashboardManagementService {
           FROM sales s
          WHERE s.unit_id = ANY(${units}::uuid[]) AND s.customer_kind = 'person' AND s.status = 'confirmed'
            AND s.confirmed_at < ${now}::timestamptz - interval '30 days'`;
-      // O estoque de hoje: vacinas abaixo do mínimo (lotes válidos e não bloqueados) e os lotes vencendo.
+      // O estoque de hoje: vacinas abaixo do mínimo e os lotes vencendo. ADR-0045 (erro 5): "abaixo do mínimo" é a
+      // regra dos alertas e do resumo do estoque (o disponível de lotes não vencidos, sem o reservado nem o bloqueado,
+      // abaixo do mínimo); o "hoje" é o dia da unidade, não o do banco.
       const [stock] = await tx.$queryRaw<{ below: Num; d30: Num; c30: Num; d60: Num; c60: Num }[]>`
         WITH avail AS (
-          SELECT b.unit_id, p.vaccine_id, b.lot_id, l.expires_on, (b.on_hand - b.blocked) AS doses
+          SELECT b.unit_id, p.vaccine_id, b.lot_id, l.expires_on, (b.on_hand - b.blocked) AS doses,
+                 greatest(b.on_hand - b.reserved - b.blocked, 0) AS available,
+                 (${now}::timestamptz AT TIME ZONE u.timezone)::date AS today
             FROM stock_balances b
+            JOIN units u ON u.tenant_id = b.tenant_id AND u.id = b.unit_id
             JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
             JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
            WHERE b.unit_id = ANY(${units}::uuid[]) AND b.on_hand > 0)
         SELECT
           (SELECT count(*) FROM stock_minimums m
-            WHERE m.unit_id = ANY(${units}::uuid[]) AND m.min_doses > 0
-              AND coalesce((SELECT sum(a.doses) FROM avail a WHERE a.unit_id = m.unit_id AND a.vaccine_id = m.vaccine_id
-                              AND a.expires_on >= current_date), 0) < m.min_doses) AS below,
-          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN current_date AND current_date + 30) AS d30,
+            WHERE m.unit_id = ANY(${units}::uuid[])
+              AND coalesce((SELECT sum(a.available) FROM avail a
+                             WHERE a.unit_id = m.unit_id AND a.vaccine_id = m.vaccine_id AND a.expires_on >= a.today),
+                           0) < m.min_doses) AS below,
+          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 30) AS d30,
           (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
-            WHERE a.expires_on BETWEEN current_date AND current_date + 30) AS c30,
-          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN current_date AND current_date + 60) AS d60,
+            WHERE a.expires_on BETWEEN a.today AND a.today + 30) AS c30,
+          (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 60) AS d60,
           (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
-            WHERE a.expires_on BETWEEN current_date AND current_date + 60) AS c60`;
+            WHERE a.expires_on BETWEEN a.today AND a.today + 60) AS c60`;
 
       return {
         unitId: q.unitId ?? null,

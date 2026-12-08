@@ -353,4 +353,68 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
     const texto = JSON.stringify(eventos);
     for (const proibido of ['Febre baixa', 'pessoa errada', familia.nomeMae]) expect(texto).not.toContain(proibido);
   });
+
+  it('(ADR-0045, erro 2) o estorno num lote em recolhimento devolve a dose ao bloqueio do recolhimento, não ao disponível', async () => {
+    expectStatus(
+      await admin.put(`/users/${net.manager.id}/professional-registry`, {
+        registry: { council: 'COREN', number: '123456', uf: 'al' },
+      }),
+      200,
+    );
+    const o = ApplicationOptionsSchema.parse(
+      (await gerente.get(`/applications/options?unitId=${unidade}&entitlementId=${com.direitoId}`)).body,
+    );
+    const res = await gerente.post(
+      '/applications',
+      {
+        unitId: unidade,
+        entitlementId: com.direitoId,
+        lotId: sup.loteId,
+        dose: 'D1',
+        route: 'intramuscular',
+        site: 'left_vastus_lateralis',
+        screeningVersion: o.screening.version,
+        screening: o.screening.questions.map((q) => ({
+          questionId: q.id,
+          answer: q.riskAnswer === 'yes' ? 'no' : 'yes',
+        })),
+        guardianId: familia.maeId,
+      },
+      chave(),
+    );
+    expectStatus(res, 201);
+    const aplicada = VaccineApplicationSchema.parse(res.body);
+    const lote = await inTenant(owner, net.tenantId, (tx) =>
+      tx.stockLot.findUniqueOrThrow({ where: { id: sup.loteId }, select: { lotNumber: true } }),
+    );
+    const recolhimento = await admin.post(
+      '/stock/recalls',
+      { vaccineId: sup.vacinaId, lotNumber: lote.lotNumber, reason: 'Alerta sintético do fabricante' },
+      chave(),
+    );
+    expectStatus(recolhimento, 201);
+    const recallId = (recolhimento.body as { id: string }).id;
+    const antes = await saldo();
+    expect(antes.onHand - antes.reserved - antes.blocked).toBe(0);
+
+    expectStatus(
+      await admin.post(`/applications/${aplicada.id}/reversal`, { reason: 'Registro na pessoa errada' }, chave()),
+      200,
+    );
+    const depois = await saldo();
+    expect(depois.onHand).toBe(antes.onHand + 1);
+    expect(depois.blocked).toBe(antes.blocked + 1);
+    expect(depois.onHand - depois.reserved - depois.blocked).toBe(0);
+    const bloqueio = await inTenant(owner, net.tenantId, (tx) =>
+      tx.stockBlock.findFirstOrThrow({ where: { recallId, dosesInitial: 1 }, orderBy: { id: 'desc' } }),
+    );
+    expect(bloqueio).toMatchObject({ origin: 'recall', lotId: sup.loteId, unitId: unidade, dosesRemaining: 1 });
+    const evento = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findFirstOrThrow({ where: { action: 'application.reversed' } }),
+    );
+    expect(evento.changes).toMatchObject({ productDiscarded: false, recallId });
+    expect(
+      await inTenant(owner, net.tenantId, (tx) => tx.$queryRaw<unknown[]>`SELECT * FROM stock_ledger_divergences()`),
+    ).toEqual([]);
+  });
 });

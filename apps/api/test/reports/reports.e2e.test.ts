@@ -197,7 +197,13 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
 
   it('perdas: por motivo, com o filtro e a comparação; a validade é uma foto sem período', async () => {
     const perdas = await tabela(admin, `losses?unitIds=${mcz}&${periodo()}`);
-    expect(linha(perdas, 'reason', 'Quebra ou avaria')).toMatchObject({ approvedDoses: 1 });
+    // A semente deixa um pedido de perda de 11 doses esperando a aprovação (acima do limite).
+    expect(linha(perdas, 'reason', 'Quebra ou avaria')).toMatchObject({ approvedDoses: 1, pendingDoses: 11 });
+    const porLote = await tabela(admin, `losses?unitIds=${mcz}&groupBy=lot&${periodo()}`);
+    expect(porLote.rows.find((row) => row.key === `${mcz}:${sup.loteId}`)?.values).toMatchObject({
+      approvedDoses: 1,
+      pendingDoses: 11,
+    });
     const filtrado = await tabela(admin, `losses?unitIds=${mcz}&lossReason=expired&${periodo()}`);
     expect(filtrado.rows.some((row) => row.values.reason === 'Quebra ou avaria')).toBe(false);
     const comparado = await tabela(admin, `losses?unitIds=${mcz}&compare=previous_year&groupBy=vaccine&${periodo()}`);

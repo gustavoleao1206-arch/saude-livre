@@ -38,7 +38,7 @@ import {
   reservationOfEntitlement,
 } from '../appointments/reservations.js';
 import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
-import { postStock } from '../stock/stock-ledger.js';
+import { activeRecallOf, holdForRecall, lockLotNumber, postStock } from '../stock/stock-ledger.js';
 import { returnDoseToVial, useOpenVial } from '../stock/open-vials.js';
 import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
@@ -417,6 +417,10 @@ export class ApplicationsService {
       if (row.reversed_at) throw new ProblemException('application.already_reversed');
       if (row.applied_by === auth.user.id) throw new ProblemException('application.self_reversal');
       await tx.$queryRaw`SELECT id FROM dose_entitlements WHERE id = ${row.entitlement_id}::uuid FOR UPDATE`;
+      // ADR-0045 (erro 2): serializa com o recolhimento do mesmo número de lote, como as outras entradas do lote; sem
+      // isso, um recolhimento criado durante o estorno não veria a dose devolvida.
+      const lot = await tx.stockLot.findUniqueOrThrow({ where: { id: row.lot_id }, select: { lotNumber: true } });
+      await lockLotNumber(tx, tenantId, lot.lotNumber);
       const reversalMovementId = await postStock(tx, {
         unitId: row.unit_id,
         lotId: row.lot_id,
@@ -439,8 +443,23 @@ export class ApplicationsService {
             recordedBy: auth.user.id,
           })
         : null;
+      // ADR-0045 (erro 2): sem descarte, num lote em recolhimento a dose devolvida fica no bloqueio do recolhimento
+      // (nunca volta ao disponível nem ao frasco aberto), como a perda rejeitada e a sobra do inventário.
+      const recall = input.lossReason ? null : await activeRecallOf(tx, row.lot_id);
+      if (recall) {
+        await holdForRecall(tx, {
+          tenantId,
+          unitId: row.unit_id,
+          lotId: row.lot_id,
+          doses: 1,
+          recall,
+          recordedBy: auth.user.id,
+        });
+      }
       // ADR-0038: sem descarte, a dose volta ao frasco aberto (se ainda aberto e não vencido).
-      if (row.open_vial_id && !input.lossReason) await returnDoseToVial(tx, row.open_vial_id, this.clock.now());
+      if (row.open_vial_id && !input.lossReason && !recall) {
+        await returnDoseToVial(tx, row.open_vial_id, this.clock.now());
+      }
       await tx.vaccineApplication.update({
         where: { id: row.id },
         data: {
@@ -491,7 +510,7 @@ export class ApplicationsService {
           entityLabel: view.vaccine.name,
           changes: input.lossReason
             ? { productDiscarded: true, lossReason: input.lossReason, lossMovementId: reversalLossMovementId }
-            : { productDiscarded: false },
+            : { productDiscarded: false, ...(recall ? { recallId: recall.id } : {}) },
         },
         tx,
       );

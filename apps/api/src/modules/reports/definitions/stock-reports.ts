@@ -225,13 +225,14 @@ export const lossesReport: ReportRunner = {
        WHERE m.kind = 'loss' AND ${vaccineFilter(query.vaccineId)} AND ${reasonFilter(sql`m.reason`, query.lossReason)}
        ${GROUP_BY}
        LIMIT ${REPORT_MAX_ROWS + 1}`;
+    // As linhas do pedido guardam o lote em `lotId` (`RequestLine` em stock-ops.service.ts).
     const pending = await tx.$queryRaw<(GroupedRow & { doses: number })[]>`
       WITH s AS (${scopeSql(units)})
       SELECT ${selectGroup(pendingGroup)}, sum((ln ->> 'doses')::int)::int AS doses
         FROM stock_requests r
         JOIN s ON s.unit_id = r.unit_id AND r.requested_at >= s.start_at AND r.requested_at < s.end_at
         CROSS JOIN LATERAL jsonb_array_elements(r.lines) AS ln
-        ${LOT_JOINS(sql`r`, sql`(ln -> 'lot' ->> 'id')::uuid`)}
+        ${LOT_JOINS(sql`r`, sql`(ln ->> 'lotId')::uuid`)}
        WHERE r.kind = 'loss' AND r.status = 'pending' AND ${vaccineFilter(query.vaccineId)}
          AND ${reasonFilter(sql`r.loss_reason`, query.lossReason)}
        ${GROUP_BY}
