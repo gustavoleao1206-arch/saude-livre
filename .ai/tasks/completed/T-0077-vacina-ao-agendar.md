@@ -9,6 +9,7 @@ prompt: .ai/prompts/codex/T-0077-vacina-ao-agendar.md
 contrato: 0.52.0 (`appointments.ts`, "vacinas para agendar")
 depende_de: [T-0074]
 criada_em: 2026-12-08
+concluida_em: 2026-12-08 (aprovada na primeira rodada; parecer em .ai/reports/T-0077-review.md)
 ---
 
 # T-0077 — Escolher a vacina ao agendar
@@ -44,3 +45,4 @@ Os caminhos `allowed` de `.ai/scope/T-0077.json`.
 
 - 08/12/2026: criada pelo Claude, com a API, a fachada, o mock e a API fictícia prontos na
   `feature/claude-agenda-vacinas`.
+- 08/12/2026: entregue pelo Codex e aprovada pelo Claude na primeira rodada (commit 11b0d4f6).

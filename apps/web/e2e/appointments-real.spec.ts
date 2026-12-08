@@ -388,7 +388,7 @@ test("A5: o painel mostra a ocupação da grade, a tela de agendar lê as faltas
   const read = await attendance;
   expect(read.status()).toBe(200);
   expect(await read.json()).toMatchObject({ noShows: 0 });
-  await expect(page.getByRole("heading", { name: "2. Doses" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "2. Qual vacina?" })).toBeVisible();
   await expect(page.getByRole("note").filter({ hasText: /Faltou/ })).toHaveCount(0);
 
   // As pendências da recepção abrem com a lista nova (faltas dos últimos 7 dias + horários de hoje a 7 dias).
@@ -485,6 +485,11 @@ test("0.52.0: uma vacina sem preço na unidade aparece na busca e se agenda", as
     await page.getByRole("button", { name: `Adicionar ${name} · sem preço na unidade · A vender` }).click();
     await expect(page.getByText(`${name} · A vender · sem preço na unidade`)).toBeVisible();
     await expect(page.getByText(/^Sem preço nesta unidade: cadastre o preço antes da chegada/)).toBeVisible();
+    // No celular (375 px), a lista e o aviso cabem sem rolagem lateral da página.
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize(desktop);
     await page.getByRole("group", { name: "Horários disponíveis" }).locator("button:not([disabled])").first().click();
     const created = page.waitForResponse(
       (r) => r.url().endsWith("/api/v1/appointments") && r.request().method() === "POST",
