@@ -134,12 +134,13 @@ test("a Recepção registra a chegada, inicia e conclui o atendimento pela agend
   const panel = await openPanel(page);
   await panel.getByRole("button", { name: "Registrar chegada" }).click();
   // Na agenda, quem chegou aparece como "Aguardando atendimento" (o nome da situação na fila).
-  await expect(panel.getByText("Aguardando atendimento").first()).toBeVisible();
+  await expect(panel.getByText("Aguardando atendimento", { exact: true })).toBeVisible();
   await expect(panel.getByRole("button", { name: "Registrar chegada" })).toHaveCount(0);
   await panel.getByRole("button", { name: /^Iniciar atendimento · Ana Exemplo · / }).click();
-  await expect(panel.getByText("Em atendimento").first()).toBeVisible();
+  // Exato: "Saiu sem atendimento" também contém "em atendimento".
+  await expect(panel.getByText("Em atendimento", { exact: true })).toBeVisible();
   await panel.getByRole("button", { name: /^Concluir · Ana Exemplo · / }).click();
-  await expect(panel.getByText("Atendimento concluído").first()).toBeVisible();
+  await expect(panel.getByText("Atendimento concluído", { exact: true })).toBeVisible();
   await page.keyboard.press("Escape");
 
   await view(page, "Fila");
@@ -155,7 +156,10 @@ test("o Próximo horário disponível leva ao novo agendamento com o horário es
   await page.getByRole("button", { name: "Próximo horário disponível" }).click();
   const dialog = page.getByRole("dialog", { name: "Próximo horário disponível" });
   await expect(dialog.getByRole("heading", { name: "Primeiro horário livre" })).toBeVisible();
-  await dialog.getByRole("link", { name: /^Agendar neste horário/ }).first().click();
+  await dialog
+    .getByRole("link", { name: /^Agendar neste horário/ })
+    .first()
+    .click();
   await expect(page).toHaveURL(/\/agendamentos\/novo\?startsAt=/);
   await expect(page.locator("main").getByRole("heading", { level: 1, name: "Novo agendamento" })).toBeVisible();
   // O horário vai na URL só como data e hora; a pessoa é escolhida na tela.
