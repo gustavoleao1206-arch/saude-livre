@@ -167,7 +167,8 @@ export class AgendaService {
           const local = localDateTimeOf(r.startsAt, unit.timezone);
           // Na vaga do dia conta só o horário que está na grade do dia (o de um dia que fechou vira pendência).
           if (!times.get(local.date)?.has(local.time)) continue;
-          if (ACTIVE_CODES.includes(r.status)) active.set(r.startsAt.getTime(), (active.get(r.startsAt.getTime()) ?? 0) + 1);
+          if (ACTIVE_CODES.includes(r.status))
+            active.set(r.startsAt.getTime(), (active.get(r.startsAt.getTime()) ?? 0) + 1);
           if (OCCUPYING.includes(r.status)) occupiedByDate.set(local.date, (occupiedByDate.get(local.date) ?? 0) + 1);
         }
         for (const d of days) {
@@ -197,7 +198,14 @@ export class AgendaService {
         entries.push(...(await this.entriesOf(tx, unit, rows, now)));
       }
       entries.sort((a, b) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id));
-      return { from: query.from, to: query.to, generatedAt: now.toISOString(), units: outUnits, days: outDays, entries };
+      return {
+        from: query.from,
+        to: query.to,
+        generatedAt: now.toISOString(),
+        units: outUnits,
+        days: outDays,
+        entries,
+      };
     });
   }
 
@@ -240,7 +248,9 @@ export class AgendaService {
     return this.db.run(async (tx) => {
       const here = await this.freeSlots(tx, unit, after, now, NEXT_AVAILABLE_SAME_DAY + 1, true);
       const first = here.slots[0] ?? null;
-      const sameDay = first ? here.slots.filter((s) => s.date === first.date).slice(1, 1 + NEXT_AVAILABLE_SAME_DAY) : [];
+      const sameDay = first
+        ? here.slots.filter((s) => s.date === first.date).slice(1, 1 + NEXT_AVAILABLE_SAME_DAY)
+        : [];
       const nextDay = here.slots.find((s) => first && s.date > first.date) ?? null;
       const otherUnits: SuggestedSlot[] = [];
       for (const other of others) {
@@ -303,7 +313,14 @@ export class AgendaService {
         if (free <= 0) continue;
         if (firstDate === null) firstDate = d.date;
         if (d.date === firstDate && slots.length >= limit) continue;
-        slots.push({ unitId: unit.id, unitName: unit.name, date: d.date, time, startsAt: startsAt.toISOString(), available: free });
+        slots.push({
+          unitId: unit.id,
+          unitName: unit.name,
+          date: d.date,
+          time,
+          startsAt: startsAt.toISOString(),
+          available: free,
+        });
         if (d.date > firstDate) return { slots, until, openNow };
       }
     }

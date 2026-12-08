@@ -6,12 +6,12 @@ import { inTenant } from '../support/auth-fixtures.js';
 import type { Suprimentos } from '../support/supplies.js';
 
 /** Dias à frente sem feriado (nacional, de Alagoas ou de Maceió) que os testes da agenda usam a partir de hoje. */
-const DIAS_SEM_FERIADO = 35;
+const DIAS_SEM_FERIADO = 45;
 
 /**
  * Uma segunda-feira às 12h UTC (9h em Maceió), a partir de amanhã: sempre no futuro do relógio real, numa hora dentro
  * da janela de envio. Desde o M07c (ADR-0044) domingo e feriado fecham a agenda em qualquer grade; por isso a semana
- * começa na segunda e as 5 semanas seguintes não têm feriado.
+ * começa na segunda e os 45 dias seguintes não têm feriado (os testes agendam até 40 dias à frente).
  */
 export function relogioDaAgenda(): FakeClock {
   const n = new Date();

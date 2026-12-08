@@ -102,10 +102,20 @@ it("distribui permissões de suprimentos conforme a matriz M03/M04", () => {
   expect(nurse.permissions).not.toContain("purchases.read");
 });
 
+// (0.49.0, ADR-0044) Como os papéis do sistema: a fila (`attend`) para os três; o encaixe extraordinário só o Gerente.
 it.each([
-  ["gerente", ["appointments.manage", "appointments.read", "appointments.settings"]],
-  ["recepcao", ["appointments.manage", "appointments.read"]],
-  ["aplicador", ["appointments.read"]],
+  [
+    "gerente",
+    [
+      "appointments.attend",
+      "appointments.fit_in_extra",
+      "appointments.manage",
+      "appointments.read",
+      "appointments.settings",
+    ],
+  ],
+  ["recepcao", ["appointments.attend", "appointments.manage", "appointments.read"]],
+  ["aplicador", ["appointments.attend", "appointments.read"]],
 ] as const)("espelha as permissões da agenda do perfil %s", (profile, expected) => {
   const session = getMockSession(profile);
   expect(session.permissions.filter((code) => code.startsWith("appointments.")).sort()).toEqual(expected);

@@ -5,6 +5,7 @@ import {
   localDateTimeOf,
   PackageDemandSchema,
   PackageReportSchema,
+  ratePercent,
   ReportCatalogSchema,
   ReportOptionsSchema,
   type ReportTable,
@@ -12,7 +13,7 @@ import {
 } from '@sl/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { semearAgenda } from '../support/appointments.js';
+import { diaAberto, semearAgenda } from '../support/appointments.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
@@ -36,6 +37,7 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
   let recepcao: TestBrowser;
   let mcz: string;
   let hoje: string;
+  let lugar: { uf: string; city: string };
   let familia: Familia;
   let sup: Suprimentos;
   let com: Comercial;
@@ -69,6 +71,7 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     mcz = net.manager.unitIds[0]!;
     const unidade = await inTenant(owner, net.tenantId, (tx) => tx.unit.findUniqueOrThrow({ where: { id: mcz } }));
     hoje = localDateTimeOf(t.clock.now(), unidade.timezone).date;
+    lugar = { uf: unidade.uf, city: unidade.city };
     familia = await semearFamilia(admin, 'A', t.clock.now());
     sup = await semearSuprimentos(admin, 'A', mcz, t.clock.now());
     com = await semearComercial(admin, 'A', mcz, unidade.legalEntityId, sup.vacinaId, familia);
@@ -213,20 +216,32 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     const agenda = await tabela(admin, `appointments?unitIds=${mcz}&groupBy=unit&from=${hoje}&to=${addDays(hoje, 5)}`);
     expect(agenda.rows).toHaveLength(1);
     expect(agenda.rows[0]!.values).toMatchObject({ scheduled: 1, open: 1, noShow: 0, attended: 0, noShowRate: null });
-    // A5 (0.46.0): a grade oferece 20 horários × 5 vagas por dia; o único horário ocupa uma das 600 vagas dos 6 dias.
+    // A5 (0.46.0): a grade oferece 20 horários × 5 vagas por dia; o único horário ocupa uma das vagas dos 6 dias. Desde
+    // o M07c (ADR-0044), o domingo e o feriado do período não oferecem vaga (o relógio é o real).
+    const dias = Array.from({ length: 6 }, (_, i) => addDays(hoje, i));
+    const aberto = (d: string) => diaAberto(d, lugar) === d;
+    const vagas = dias.filter(aberto).length * 100;
+    const marcado = diaAberto(addDays(hoje, 3), lugar);
     expect(agenda.rows[0]!.values).toMatchObject({
       confirmed: 0,
       confirmationRate: 0,
-      capacity: 600,
+      capacity: vagas,
       occupied: 1,
-      occupancyRate: 0.2,
+      occupancyRate: ratePercent(1, vagas),
     });
-    expect(agenda.totals).toMatchObject({ capacity: 600, occupied: 1, occupancyRate: 0.2, confirmationRate: 0 });
-    // Por dia: os dias sem horário também aparecem, com as vagas oferecidas e a ocupação zero.
+    expect(agenda.totals).toMatchObject({
+      capacity: vagas,
+      occupied: 1,
+      occupancyRate: ratePercent(1, vagas),
+      confirmationRate: 0,
+    });
+    // Por dia: os dias abertos sem horário marcado também aparecem, com as vagas oferecidas e a ocupação zero; o dia
+    // fechado (domingo ou feriado) sem nada marcado fica de fora.
     const porDia = await tabela(admin, `appointments?unitIds=${mcz}&groupBy=day&from=${hoje}&to=${addDays(hoje, 5)}`);
-    expect(porDia.rows.map((row) => row.key)).toEqual(Array.from({ length: 6 }, (_, i) => addDays(hoje, i)));
-    expect(linha(porDia, 'date', hoje)).toMatchObject({ scheduled: 0, capacity: 100, occupied: 0, occupancyRate: 0 });
-    expect(linha(porDia, 'date', addDays(hoje, 3))).toMatchObject({ capacity: 100, occupied: 1, occupancyRate: 1 });
+    expect(porDia.rows.map((row) => row.key)).toEqual(dias.filter(aberto));
+    const vazio = dias.find((d) => aberto(d) && d !== marcado)!;
+    expect(linha(porDia, 'date', vazio)).toMatchObject({ scheduled: 0, capacity: 100, occupied: 0, occupancyRate: 0 });
+    expect(linha(porDia, 'date', marcado)).toMatchObject({ capacity: 100, occupied: 1, occupancyRate: 1 });
   });
 
   it('sessões de caixa: em uso só o fundo; contada, o esperado e a diferença só para quem confere (S1)', async () => {

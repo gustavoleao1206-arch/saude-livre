@@ -395,7 +395,13 @@ export const AppointmentSlotSchema = z
 export type AppointmentSlot = z.infer<typeof AppointmentSlotSchema>;
 
 /** `not_configured` não sai mais (ADR-0044: sem grade, vale o padrão da rede); fica por compatibilidade. */
-export const AVAILABILITY_CLOSED_REASONS = ['not_configured', 'closed_weekday', 'exception', 'sunday', 'holiday'] as const;
+export const AVAILABILITY_CLOSED_REASONS = [
+  'not_configured',
+  'closed_weekday',
+  'exception',
+  'sunday',
+  'holiday',
+] as const;
 export const AvailabilityClosedReasonSchema = z.enum(AVAILABILITY_CLOSED_REASONS);
 export type AvailabilityClosedReason = z.infer<typeof AvailabilityClosedReasonSchema>;
 export const AVAILABILITY_CLOSED_REASON_LABELS: Record<AvailabilityClosedReason, string> = {
@@ -1643,14 +1649,19 @@ export function buildQueue(
     ...e,
     position: null,
     waitMinutes: e.arrivedAt
-      ? minutesBetween(e.arrivedAt, e.serviceStartedAt ? new Date(e.serviceStartedAt) : e.finishedAt ? new Date(e.finishedAt) : now)
+      ? minutesBetween(
+          e.arrivedAt,
+          e.serviceStartedAt ? new Date(e.serviceStartedAt) : e.finishedAt ? new Date(e.finishedAt) : now,
+        )
       : null,
     serviceMinutes: e.serviceStartedAt
       ? minutesBetween(e.serviceStartedAt, e.finishedAt ? new Date(e.finishedAt) : now)
       : null,
     estimatedStartAt: null,
     lateMinutes:
-      e.slotted && e.arrivedAt ? Math.max(0, Math.floor((Date.parse(e.arrivedAt) - Date.parse(e.startsAt)) / 60_000)) : null,
+      e.slotted && e.arrivedAt
+        ? Math.max(0, Math.floor((Date.parse(e.arrivedAt) - Date.parse(e.startsAt)) / 60_000))
+        : null,
   });
   const byTime = (a: AgendaEntry, b: AgendaEntry) => a.startsAt.localeCompare(b.startsAt) || a.id.localeCompare(b.id);
   const expected = entries
@@ -1674,7 +1685,12 @@ export function buildQueue(
       : QUEUE_DEFAULT_SERVICE_MINUTES;
   const waiting = entries
     .filter((e) => e.status === 'arrived')
-    .sort((a, b) => queueKeyOf(a) - queueKeyOf(b) || (a.arrivedAt ?? '').localeCompare(b.arrivedAt ?? '') || a.id.localeCompare(b.id))
+    .sort(
+      (a, b) =>
+        queueKeyOf(a) - queueKeyOf(b) ||
+        (a.arrivedAt ?? '').localeCompare(b.arrivedAt ?? '') ||
+        a.id.localeCompare(b.id),
+    )
     .map((e, i): QueueEntry => {
       const ahead = i + inService.length;
       const rounds = Math.floor(ahead / capacity);

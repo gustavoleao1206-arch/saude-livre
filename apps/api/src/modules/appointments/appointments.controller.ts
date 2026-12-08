@@ -76,7 +76,11 @@ import {
 } from './appointments.service.js';
 
 const ACT = { statusCode: 200, storeResponse: true, required: true } as const;
-const SLOT_PROBLEMS = ['appointment.slot_unavailable', 'appointment.slot_full', 'appointment.patient_conflict'] as const;
+const SLOT_PROBLEMS = [
+  'appointment.slot_unavailable',
+  'appointment.slot_full',
+  'appointment.patient_conflict',
+] as const;
 const QUEUE_PROBLEMS = [
   ...ADMIN_WRITE_PROBLEMS,
   'conflict.idempotency',
@@ -306,11 +310,7 @@ export class AppointmentsController {
       'As doses seguintes do esquema de cada vacina do agendamento, com o dia e a hora propostos pela grade (leitura auditada)',
   })
   @ResponseSchema(AppointmentSeriesPlanSchema, { description: 'Proposta do esquema' })
-  @ApiProblems(
-    ...ADMIN_READ_PROBLEMS,
-    'resource.not_found',
-    'appointment.invalid_transition',
-  )
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found', 'appointment.invalid_transition')
   seriesPlan(
     @Param('id', { schema: UuidSchema }) id: string,
     @CurrentAuth() auth: RequestAuth,

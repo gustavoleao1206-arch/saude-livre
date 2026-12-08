@@ -5248,7 +5248,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'GET /appointments/agenda',
         (u) => `/appointments/agenda?unitId=${u}&from=2099-01-05&to=2099-01-11`,
       )(m, v, atk, vic);
-      semIdsDe(v, 'GET /appointments/agenda (todas as unidades)', await atk.admin.get('/appointments/agenda?from=2099-01-05&to=2099-01-11'), vic);
+      semIdsDe(
+        v,
+        'GET /appointments/agenda (todas as unidades)',
+        await atk.admin.get('/appointments/agenda?from=2099-01-05&to=2099-01-11'),
+        vic,
+      );
     },
     contencao: na(SEM_ALVO),
   },
@@ -5297,7 +5302,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (unitId) =>
           atk.admin.post(
             '/appointments/fit-in',
-            { unitId, patientId: atk.familia.filhoId, mode: 'walk_in', items: [{ vaccineId: atk.suprimentos.vacinaId }] },
+            {
+              unitId,
+              patientId: atk.familia.filhoId,
+              mode: 'walk_in',
+              items: [{ vaccineId: atk.suprimentos.vacinaId }],
+            },
             chave(),
           ),
         vic,

@@ -99,7 +99,8 @@ it("mostra ocupação e confirmação do mock de hoje até +6 no fuso da unidade
     to: "2026-11-30",
   });
 });
-it("formata ocupação fracionada e não limita a taxa a 100% com encaixe", async () => {
+it("formata ocupação fracionada e não limita a taxa a 100% quando a grade diminui depois dos agendamentos", async () => {
+  // (0.49.0) Ninguém agenda acima da vaga; a ocupação passa de 100% quando a grade encolhe com os horários já marcados.
   const api = createAppointmentsMock(session, state.db);
   await api.create({
     unitId: session.activeUnitId!,
@@ -110,18 +111,17 @@ it("formata ocupação fracionada e não limita a taxa a 100% com encaixe", asyn
   const view = mount();
   expect(await occupancyCard().findByText("0,3%")).toBeVisible();
   view.unmount();
+  await api.create({
+    unitId: session.activeUnitId!,
+    patientId: state.db!.patients[0]!.id,
+    startsAt: "2026-11-25T14:30:00Z",
+    items: [{ vaccineId: state.db!.vaccines[0]!.id }],
+  });
   const schedule = await api.schedule(session.activeUnitId!);
   await api.updateSchedule(session.activeUnitId!, {
     ...schedule,
     capacityPerSlot: 1,
     hours: [{ weekday: 3, start: "11:00", end: "11:30" }],
-  });
-  await api.create({
-    unitId: session.activeUnitId!,
-    patientId: state.db!.patients[0]!.id,
-    startsAt: "2026-11-25T14:00:00Z",
-    items: [{ vaccineId: state.db!.vaccines[0]!.id }],
-    overbookReason: "travel",
   });
   mount();
   expect(await occupancyCard().findByText("200%")).toBeVisible();

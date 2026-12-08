@@ -48,7 +48,10 @@ describe('feriados (ADR-0044)', () => {
     ]);
     expect(list.every((h) => h.source.length > 0)).toBe(true);
     expect(list.find((h) => h.date === '2026-06-04')).toMatchObject({ name: 'Corpus Christi', scope: 'municipal' });
-    expect(list.find((h) => h.date === '2026-04-03')).toMatchObject({ name: 'Sexta-feira da Paixão', scope: 'national' });
+    expect(list.find((h) => h.date === '2026-04-03')).toMatchObject({
+      name: 'Sexta-feira da Paixão',
+      scope: 'national',
+    });
   });
 
   it('outra cidade fica só com os nacionais (e os do estado que tiver regra)', () => {
@@ -195,7 +198,13 @@ describe('fila (ADR-0044)', () => {
       serviceStartedAt: '2026-12-14T12:05:00.000Z',
     });
     const waiting = ['1', '2'].map((id, i) =>
-      entry({ id, kind: 'walk_in', slotted: false, status: 'arrived', arrivedAt: `2026-12-14T12:0${String(i)}:00.000Z` }),
+      entry({
+        id,
+        kind: 'walk_in',
+        slotted: false,
+        status: 'arrived',
+        arrivedAt: `2026-12-14T12:0${String(i)}:00.000Z`,
+      }),
     );
     const one = buildQueue([inService, ...waiting], { now, capacity: 1 });
     expect(one.summary.avgServiceMinutes).toBe(15);
@@ -222,7 +231,12 @@ describe('fila (ADR-0044)', () => {
           serviceStartedAt: '2026-12-14T11:10:00.000Z',
           finishedAt: '2026-12-14T11:20:00.000Z',
         }),
-        entry({ id: 'l', status: 'left', arrivedAt: '2026-12-14T11:00:00.000Z', finishedAt: '2026-12-14T11:30:00.000Z' }),
+        entry({
+          id: 'l',
+          status: 'left',
+          arrivedAt: '2026-12-14T11:00:00.000Z',
+          finishedAt: '2026-12-14T11:30:00.000Z',
+        }),
       ],
       { now, capacity: 1 },
     );
@@ -250,7 +264,14 @@ describe('indicadores do dia', () => {
         entry({ id: '1' }),
         entry({ id: '2', status: 'confirmed' }),
         entry({ id: '3', kind: 'fit_in', status: 'arrived', arrivedAt: '2026-12-14T12:00:00.000Z' }),
-        entry({ id: '4', kind: 'walk_in', slotted: false, status: 'in_service', arrivedAt: '2026-12-14T11:40:00.000Z', serviceStartedAt: '2026-12-14T12:00:00.000Z' }),
+        entry({
+          id: '4',
+          kind: 'walk_in',
+          slotted: false,
+          status: 'in_service',
+          arrivedAt: '2026-12-14T11:40:00.000Z',
+          serviceStartedAt: '2026-12-14T12:00:00.000Z',
+        }),
         entry({ id: '5', status: 'cancelled' }),
         entry({ id: '6', date: '2026-12-15' }),
       ],

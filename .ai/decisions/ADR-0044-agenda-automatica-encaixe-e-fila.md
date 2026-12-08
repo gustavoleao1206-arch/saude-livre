@@ -27,8 +27,8 @@ unidade. Sem grade, a tela mostra "A unidade ainda não tem grade de agendamento
     ADR-0042).
 - O fuso é o da unidade (`units.timezone`; as unidades de Maceió usam `America/Maceio`).
 - A **grade própria** da unidade (`unit_schedule_settings`) passa a ser uma configuração de exceção, na engrenagem
-  (`appointments.settings`), com "Voltar ao padrão da rede" (`DELETE /appointment-schedules/:unitId`). As grades já
-  gravadas continuam valendo até alguém voltar ao padrão: nada é apagado sem decisão.
+  (`appointments.settings`), com "Voltar ao padrão da rede" (`POST /appointment-schedules/:unitId/reset`, com a
+  versão da grade). As grades já gravadas continuam valendo até alguém voltar ao padrão: nada é apagado sem decisão.
 - `appointment.schedule_not_configured` e o motivo `not_configured` deixam de existir no fluxo (ficam no enum por
   compatibilidade).
 
@@ -51,7 +51,7 @@ unidade. Sem grade, a tela mostra "A unidade ainda não tem grade de agendamento
   rede e ficam iguais na API e na tela. Uma cidade nova entra com uma regra nova e o teste dela.
 - A API recusa agendamento, encaixe e demanda espontânea em dia fechado, pelo mesmo cálculo da tela.
 - Um agendamento ativo que cai em dia fechado (feriado, domingo ou fechamento) **nunca é cancelado sozinho**: entra nas
-  pendências como "Unidade fechada nesta data: remarcar" (`closed_day`).
+  pendências como "Unidade fechada ou fora do horário: remarcar" (o motivo `outside_schedule`, com o rótulo novo).
 
 ### 3. Tipo de atendimento separado da situação
 
@@ -87,7 +87,21 @@ unidade. Sem grade, a tela mostra "A unidade ainda não tem grade de agendamento
   assim. A prioridade legal (Lei 10.048/2000) e a clínica entram na fase 2, marcadas por quem atende: a automação não
   decide prioridade clínica.
 
-### 5. Telas
+### 5. Rotas novas (contratos 0.49.0)
+
+| Rota | Permissão | O que faz |
+|---|---|---|
+| `GET /appointments/agenda?from&to[&unitId]` | `appointments.read` | Dias (aberto, domingo, feriado com nome e lei, exceção), vagas e atendimentos de até 42 dias; os horários só até 7 dias; sem `unitId`, todas as unidades da pessoa |
+| `GET /appointments/queue?unitId` | `appointments.read` | A fila de hoje: quem vem, quem aguarda (na ordem), em atendimento e concluídos, com espera e previsão |
+| `GET /appointments/next-available?unitId[&after]` | `appointments.read` | O primeiro horário livre (60 dias), outros do mesmo dia, o do dia seguinte, o das outras unidades e se abre agora |
+| `POST /appointments/fit-in` | `appointments.manage` (+ `fit_in_extra` no extraordinário) | Encaixe ou demanda espontânea: nasce "chegou", na fila |
+| `POST /appointments/:id/start`, `/complete`, `/leave` | `appointments.attend` | O andamento da fila |
+| `POST /appointment-schedules/:unitId/reset` | `appointments.settings` | Volta ao padrão da rede |
+
+Erros novos: `appointment.unit_closed` (422), `appointment.no_free_slot_today` (409) e `appointment.patient_conflict`
+(409). O encaixe extraordinário sem a permissão é `access.forbidden`, com o motivo.
+
+### 6. Telas
 
 A tela da agenda é substituída (Codex): calendário como protagonista (dia, semana, mês, lista e fila), indicadores do
 dia que filtram ao clicar, painel lateral retrátil, painel de ação à direita, "Próximo horário disponível", "+ Novo

@@ -191,4 +191,6 @@ export function holidayOn(date: string, place: HolidayPlace): Holiday | null {
 
 /** A cidade tem regras de feriado municipal? Sem elas, valem os nacionais e os do estado. */
 export const hasMunicipalHolidays = (place: HolidayPlace): boolean =>
-  HOLIDAY_RULES.some((r) => r.scope === 'municipal' && r.uf === place.uf.toUpperCase() && r.city === cityKey(place.city));
+  HOLIDAY_RULES.some(
+    (r) => r.scope === 'municipal' && r.uf === place.uf.toUpperCase() && r.city === cityKey(place.city),
+  );

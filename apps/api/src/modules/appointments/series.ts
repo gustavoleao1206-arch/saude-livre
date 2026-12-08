@@ -41,7 +41,12 @@ class SlotFinder {
   private readonly taken = new Map<number, number>();
 
   constructor(
-    private readonly unit: { readonly id: string; readonly timezone: string; readonly uf: string; readonly city: string },
+    private readonly unit: {
+      readonly id: string;
+      readonly timezone: string;
+      readonly uf: string;
+      readonly city: string;
+    },
     private readonly schedule: LoadedSchedule,
     private readonly exceptions: ReadonlyMap<
       string,

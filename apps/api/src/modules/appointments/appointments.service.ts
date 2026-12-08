@@ -44,7 +44,6 @@ import {
   addDays,
   instantOf,
   localDateTimeOf,
-  slotTimesOf,
   withinReservationWindow,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -907,12 +906,16 @@ export class AppointmentsService {
           patientId: patient.id,
           unitId: unit.id,
           status: { in: [...ACTIVE] },
-          startsAt: { gte: instantOf(today, '00:00', unit.timezone), lt: instantOf(addDays(today, 1), '00:00', unit.timezone) },
+          startsAt: {
+            gte: instantOf(today, '00:00', unit.timezone),
+            lt: instantOf(addDays(today, 1), '00:00', unit.timezone),
+          },
         },
       });
       if (already > 0) {
         throw new ProblemException('appointment.patient_conflict', {
-          detail: 'A pessoa já está na agenda de hoje desta unidade: registre a chegada no horário marcado ou siga com ela na fila.',
+          detail:
+            'A pessoa já está na agenda de hoje desta unidade: registre a chegada no horário marcado ou siga com ela na fila.',
         });
       }
       let startsAt = now;
@@ -1093,7 +1096,6 @@ export class AppointmentsService {
       return appointmentDetail(tx, a.id, await this.ctx(tx, now));
     });
   }
-
 
   /** O contato da recepção pela lista de pendências (sem texto livre). */
   async registerContact(
@@ -1321,7 +1323,13 @@ export class AppointmentsService {
     await lockPatient(tx, patientId);
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:appointment-slot:${unit.id}:${startsAt.toISOString()}`}))`;
     const booked = await tx.appointment.count({
-      where: { unitId: unit.id, startsAt, slotted: true, status: { in: [...ACTIVE] }, ...(ignoreId ? { id: { not: ignoreId } } : {}) },
+      where: {
+        unitId: unit.id,
+        startsAt,
+        slotted: true,
+        status: { in: [...ACTIVE] },
+        ...(ignoreId ? { id: { not: ignoreId } } : {}),
+      },
     });
     if (booked >= schedule.capacityPerSlot) throw new ProblemException('appointment.slot_full');
     const same = await tx.appointment.count({

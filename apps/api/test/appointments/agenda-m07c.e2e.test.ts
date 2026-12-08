@@ -12,7 +12,14 @@ import {
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { createTestApp, expectProblem, expectStatus, HOUR, type TestApp, type TestBrowser } from '../support/auth-app.js';
+import {
+  createTestApp,
+  expectProblem,
+  expectStatus,
+  HOUR,
+  type TestApp,
+  type TestBrowser,
+} from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds } from '../support/admin.js';
 import { createOwnerClient } from '../support/db.js';
@@ -132,7 +139,10 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
     expectProblem(await agendar(recepcao, ana, ag.horario(6, '09:00')), 409, 'appointment.slot_unavailable');
     expectProblem(await agendar(recepcao, ana, ag.horario(5, '12:00')), 409, 'appointment.slot_unavailable');
     expectStatus(await agendar(recepcao, familia.maeId, ag.horario(5, '11:30')), 201);
-    const depois = await agenda(recepcao, `unitId=${unidade}&from=${addDays(ag.hoje(), 1)}&to=${addDays(ag.hoje(), 1)}`);
+    const depois = await agenda(
+      recepcao,
+      `unitId=${unidade}&from=${addDays(ag.hoje(), 1)}&to=${addDays(ag.hoje(), 1)}`,
+    );
     expect(depois.days[0]).toMatchObject({ capacity: 20, occupied: 1, available: 19 });
     expect(depois.entries).toEqual([
       expect.objectContaining({ kind: 'scheduled', slotted: true, status: 'scheduled', time: '08:00' }),
@@ -144,7 +154,10 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
   it('feriado fecha com o nome; a grade própria é exceção (domingo continua fechado) e volta ao padrão da rede', async () => {
     const hoje = ag.hoje();
     const ano = Number(hoje.slice(0, 4));
-    const feriado = [...holidaysOf(ano, { uf: 'AL', city: 'Maceió' }), ...holidaysOf(ano + 1, { uf: 'AL', city: 'Maceió' })]
+    const feriado = [
+      ...holidaysOf(ano, { uf: 'AL', city: 'Maceió' }),
+      ...holidaysOf(ano + 1, { uf: 'AL', city: 'Maceió' }),
+    ]
       .filter((h) => h.date > addDays(hoje, 35) && h.date <= addDays(hoje, 300))
       .find((h) => new Date(`${h.date}T12:00:00Z`).getUTCDay() !== 0)!;
     expect(feriado).toBeDefined();
@@ -153,7 +166,8 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
     expect(dia.holiday).toMatchObject({ date: feriado.date, name: feriado.name });
     expect(dia.holiday!.source).toMatch(/Lei|Decreto/);
     const livre = AppointmentAvailabilitySchema.parse(
-      (await recepcao.get(`/appointments/availability?unitId=${unidade}&date=${feriado.date}`, soUnidade(unidade))).body,
+      (await recepcao.get(`/appointments/availability?unitId=${unidade}&date=${feriado.date}`, soUnidade(unidade)))
+        .body,
     );
     expect(livre).toMatchObject({ closedReason: 'holiday', slots: [] });
     expectProblem(
@@ -185,7 +199,11 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
       409,
       'resource.version_conflict',
     );
-    const reset = await gerente.post(`/appointment-schedules/${unidade}/reset`, { version: grade.version }, soUnidade(unidade));
+    const reset = await gerente.post(
+      `/appointment-schedules/${unidade}/reset`,
+      { version: grade.version },
+      soUnidade(unidade),
+    );
     expectStatus(reset, 200);
     expect(UnitScheduleSchema.parse(reset.body)).toMatchObject({ configured: false, capacityPerSlot: 1 });
     expect((await agenda(recepcao, `unitId=${unidade}&from=${hoje}&to=${hoje}`)).units[0]!.scheduleSource).toBe(
@@ -233,7 +251,12 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
 
   it('encaixe no horário livre, extraordinário (com quem autoriza) e demanda espontânea; a fila e as ações', async () => {
     const papeis = await systemRoleIds(owner, net.tenantId);
-    const novo = await createUser(t, admin, { memberships: [{ roleId: papeis.vaccinator, unitId: unidade }] }, { login: true });
+    const novo = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: papeis.vaccinator, unitId: unidade }] },
+      { login: true },
+    );
     const aplicador = novo.browser!;
     const mae = familia.maeId;
     const filho = familia.filhoId;
@@ -241,7 +264,13 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
 
     // 9h00: o horário das 9h está em andamento e livre: o encaixe fica nele, com a chegada registrada.
     const a = await encaixar(recepcao, { patientId: ana, mode: 'slot' });
-    expect(a).toMatchObject({ kind: 'fit_in', slotted: true, status: 'arrived', authorizedBy: null, overbookReason: null });
+    expect(a).toMatchObject({
+      kind: 'fit_in',
+      slotted: true,
+      status: 'arrived',
+      authorizedBy: null,
+      overbookReason: null,
+    });
     expect(a.startsAt).toBe(ag.horario(0, '09:00'));
     expect(a.arrived?.userId).toBe(net.reception.id);
     // 9h01: o das 9h encheu (1 vaga): o próximo livre é o das 9h30.
@@ -356,7 +385,15 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
     // Os indicadores do dia, pela agenda: 3 encaixes e 1 demanda espontânea; só os que ocupam horário contam na vaga.
     const dia = await agenda(recepcao, `unitId=${unidade}&from=${ag.hoje()}&to=${ag.hoje()}`);
     const resumo = agendaSummaryOf(dia.entries, dia.days, ag.hoje(), t.clock.now());
-    expect(resumo).toMatchObject({ fitIns: 3, walkIns: 1, waiting: 2, completed: 1, left: 1, capacity: 20, occupied: 2 });
+    expect(resumo).toMatchObject({
+      fitIns: 3,
+      walkIns: 1,
+      waiting: 2,
+      completed: 1,
+      left: 1,
+      capacity: 20,
+      occupied: 2,
+    });
     // A auditoria registra o tipo, o modo e quem autorizou, sem nome nem vacina.
     const criados = await inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({ where: { action: 'appointment.created' }, orderBy: { occurredAt: 'asc' } }),
@@ -393,10 +430,13 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
   it('encaixe no horário livre sem vaga hoje: recusa e sugere a fila', async () => {
     // Todos os horários de hoje, das 9h às 17h30, ocupados (1 vaga cada): o encaixe no horário livre não acha.
     const horarios: string[] = [];
-    for (let h = 9; h < 18; h += 1) horarios.push(`${String(h).padStart(2, '0')}:00`, `${String(h).padStart(2, '0')}:30`);
+    for (let h = 9; h < 18; h += 1)
+      horarios.push(`${String(h).padStart(2, '0')}:00`, `${String(h).padStart(2, '0')}:30`);
     await inTenant(owner, net.tenantId, async (tx) => {
       for (const [i, hora] of horarios.entries()) {
-        const patient = await tx.patient.findFirstOrThrow({ where: { id: i % 2 === 0 ? familia.maeId : familia.filhoId } });
+        const patient = await tx.patient.findFirstOrThrow({
+          where: { id: i % 2 === 0 ? familia.maeId : familia.filhoId },
+        });
         await tx.appointment.create({
           data: {
             tenantId: net.tenantId,

@@ -1,5 +1,47 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.49.0 — 2026-12-08 (M07c: agenda automática, encaixe e fila de atendimento)
+
+Pedido do proprietário de 08/12/2026: a agenda funciona desde o primeiro acesso, sem cadastro. A decisão está no
+ADR-0044. Migração `20261208100000_m07c_agenda_automatica` (colunas novas, situações novas e as guardas revistas; nada
+é apagado).
+
+### Acrescentado
+- **Feriados (`holidays.ts`, novo):** `HOLIDAY_RULES` (nacionais, de Alagoas e de Maceió, com a lei de origem),
+  `holidaysOf(ano, lugar)`, `holidayOn(data, lugar)`, `hasMunicipalHolidays`, `cityKey`, `easterOf`, `HolidaySchema` e
+  `HOLIDAYS_REVIEWED_ON`. Funciona sem rede e vale para qualquer ano.
+- **Horário padrão da rede:** `NETWORK_DEFAULT_SCHEDULE` (seg–sex 08–18, sábado 08–12, 30 min, 1 vaga), `SUNDAY`,
+  `agendaDayOf(grade, data, exceção, lugar)` → `AgendaDayPlan` (os horários, o motivo do fechamento e o feriado).
+- **Tipo de atendimento:** `APPOINTMENT_KINDS` (`scheduled`, `fit_in`, `walk_in`) e os rótulos. `Appointment` ganha
+  `kind`, `slotted`, `authorizedBy`, `serviceStarted` e `left`.
+- **Situações:** `in_service` e `left`; `APPOINTMENT_IN_QUEUE_STATUSES` e `APPOINTMENT_QUEUE_STATUS_LABELS`.
+- **Agenda:** `GET /appointments/agenda` → `Agenda` (`AgendaUnit`, `AgendaDay`, `AgendaEntry`), até 42 dias
+  (`AGENDA_MAX_DAYS`), horários só até 7 (`AGENDA_SLOT_DETAIL_MAX_DAYS`); `agendaSummaryOf` → `AgendaSummary` (os
+  indicadores do dia); `AGENDA_REFRESH_SECONDS` (20).
+- **Fila:** `GET /appointments/queue` → `AppointmentQueue` (`QueueEntry`, `QueueSummary`); `queueKeyOf` e `buildQueue`
+  (puras: a API e os mocks usam as mesmas); `QUEUE_DEFAULT_SERVICE_MINUTES` (15).
+- **Próximo horário:** `GET /appointments/next-available` → `AppointmentNextAvailable` (`SuggestedSlot`);
+  `NEXT_AVAILABLE_SEARCH_DAYS` (60) e `NEXT_AVAILABLE_SAME_DAY` (4).
+- **Encaixe:** `POST /appointments/fit-in` (`AppointmentFitInRequest`: `mode` `slot`, `extra` ou `walk_in`; o motivo no
+  extraordinário) → `AppointmentDetail` (201).
+- **Andamento da fila:** `POST /appointments/:id/start`, `/complete` e `/leave` (`AppointmentVersionRequest`).
+- **Voltar ao padrão:** `POST /appointment-schedules/:unitId/reset` (`AppointmentVersionRequest`) → `UnitSchedule`.
+- **Permissões:** `appointments.attend` (Recepção, Aplicador, Gerente) e `appointments.fit_in_extra` (Gerente).
+- **Erros:** `appointment.unit_closed` (422), `appointment.no_free_slot_today` (409), `appointment.patient_conflict`
+  (409).
+- **Auditoria:** `appointment.service_started`, `appointment.completed`, `appointment.left`,
+  `appointment.schedule_reset`.
+
+### Mudado
+- `UnitSchedule.configured: false` agora quer dizer "vale o padrão da rede" (os valores vêm preenchidos, versão 0).
+- `AppointmentAvailability.holiday` (novo) e os motivos `sunday` e `holiday`; `not_configured` não sai mais.
+- `dayCapacity` recebe o lugar da unidade (domingo e feriado não oferecem vaga).
+- **O agendamento e a remarcação não passam mais da vaga** (`appointment.slot_full`); `overbookReason` deles é
+  ignorado. O encaixe fora da grade é o extraordinário. A mesma pessoa não tem dois horários no mesmo instante.
+- `APPOINTMENT_ACTIVE_STATUSES` e `APPOINTMENT_OCCUPYING_STATUSES` incluem `in_service` (e `left` ocupa).
+- O rótulo de `outside_schedule` vira "Unidade fechada ou fora do horário: remarcar".
+- A ocupação conta só quem ocupa horário (`slotted`).
+
 ## 0.48.0 — 2026-12-06 (o cadastro autoriza a comunicação)
 
 O proprietário decidiu em 06/12/2026 que o paciente, ao se cadastrar, já autoriza a comunicação. A decisão está no

@@ -159,7 +159,10 @@ describe('M07a: agenda na unidade, reserva e confirmação pelo WhatsApp simulad
     // M07c (ADR-0044): sem grade própria vale o horário padrão da rede (seg a sex, 8h às 18h: 20 horários).
     const padrao = AppointmentAvailabilitySchema.parse(
       (
-        await aplicador.get(`/appointments/availability?unitId=${unidade}&date=${addDays(ag.hoje(), 1)}`, soUnidade(unidade))
+        await aplicador.get(
+          `/appointments/availability?unitId=${unidade}&date=${addDays(ag.hoje(), 1)}`,
+          soUnidade(unidade),
+        )
       ).body,
     );
     expect(padrao).toMatchObject({ closedReason: null, holiday: null });
