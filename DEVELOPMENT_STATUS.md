@@ -2,10 +2,11 @@
 
 _Atualizado em 08/12/2026 pelo Claude._
 
-## Em desenvolvimento em 08/12/2026 (não publicado)
+## No ar desde 08/12/2026, 16h54 (`producao` cf39d19b, `main` 3e922bc4)
 
-- **M07c — agenda automática, encaixe e fila, fase 1** (ADR-0044, contratos 0.49.0), pronta na `develop`, **não publicada**:
-  - API, migração `20261208100000_m07c_agenda_automatica`, fachada, mocks e API fictícia dos E2E;
+- **M07c — agenda automática, encaixe e fila, fase 1** (ADR-0044, contratos 0.49.0). O proprietário fez o backup, deu o
+  OK e conferiu no ccasaude.com ("Abriu certa"). As 3 migrações rodaram na subida do contêiner (a da agenda,
+  `20261208100000_m07c_agenda_automatica`, e as duas da etapa 1 do estoque):
   - a tela nova (T-0074, Codex, com as rodadas 2 e 3): cinco visões (dia, semana, mês, lista e fila), indicadores,
     painel de ações, encaixe em três modos, "Próximo horário disponível", várias unidades e atualização a cada 20 s;
   - testes, já com a etapa 1 do estoque:
@@ -15,13 +16,24 @@ _Atualizado em 08/12/2026 pelo Claude._
     - E2E com mocks da agenda, do design system e do estoque: 104, com axe em 375, 768 e 1440 px, claro e escuro;
   - desempenho: o formatador de fuso passou a ser reaproveitado (12 mil horários em 0,07 s em vez de 0,8 s). Antes, a
     leitura da agenda levava de 1,6 a 2,8 s com a grade de 5 em 5 minutos dos E2E;
-  - a publicação espera o OK do proprietário e o backup antes da migração;
   - fases 2 a 5 do ADR-0044 (profissional, transferência, bloqueios, lista de espera, integrações no painel, lembretes
     pelo WhatsApp oficial e relatórios) ainda não começaram.
-- **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela: também na `develop` e fora
-  do ar, com o detalhe mais abaixo.
-- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da mesma sessão: também na
-  `develop` e fora do ar, com o detalhe mais abaixo.
+- **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela, no ar junto, com o detalhe
+  mais abaixo.
+
+## Em desenvolvimento em 08/12/2026 (não publicado)
+
+- **Escolher a vacina ao agendar** (contratos 0.52.0, T-0077), na `feature/claude-agenda-vacinas`. O proprietário
+  escreveu: "No agendamento faltou incluir qual vacina ou vacinas o paciente vai tomar". A seção de doses só oferecia as
+  doses compradas e as vacinas com preço na unidade; sem preço cadastrado, não havia o que escolher. A Recepção, que
+  agenda, não lê o catálogo do estoque.
+  - **API:** `GET /appointments/vaccine-options` (`appointments.manage`), com todas as vacinas ativas e o preço da
+    unidade, ou sem preço. Tem teste da API e entrou na matriz de isolamento. Não há migração.
+  - **Tela:** "2. Qual vacina?", com o catálogo inteiro e busca, as sugeridas pelo cartão primeiro e o aviso de
+    cadastrar o preço antes da chegada (T-0077, Codex).
+- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da sessão paralela: na `develop`
+  e na `main` (64b9b154), fora do ar. A migração `20261208160000_estoque_etapa2_automacao` pede outro backup e o OK do
+  proprietário. O detalhe está mais abaixo.
 
 ## Situação em 05/12/2026
 
@@ -197,7 +209,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **CRM:** as listas partem das pessoas ativas; as oportunidades não dependem mais do termo; o menor é contatado pela
     mãe (responsável legal com contato).
   - **Telas:** T-0073 (Codex): sai a seção de consentimentos da ficha e os termos de Configurações.
-- **Central do estoque, etapa 1 (08/12/2026, contratos 0.50.0, ADR-0045, T-0075), no `develop`, fora do ar:**
+- **Central do estoque, etapa 1 (08/12/2026, contratos 0.50.0, ADR-0045, T-0075), no ar desde 08/12 (`producao` cf39d19b):**
   pedido do proprietário para o estoque de vacinas ("central inteligente de gestão de imunobiológicos"), em cinco
   etapas.
   - **A análise** (no ADR-0045) achou 8 erros no estoque. Os erros 1 a 5 e o 8 estão corrigidos, com testes que
