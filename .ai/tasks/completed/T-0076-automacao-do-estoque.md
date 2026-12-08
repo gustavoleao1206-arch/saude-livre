@@ -43,3 +43,5 @@ Os caminhos `allowed` de `.ai/scope/T-0076.json`.
 ## Histórico
 
 - 2026-12-08 — criada (pending)
+- 2026-12-08 — em andamento (Codex)
+- 2026-12-08 — concluída: revisada e aprovada pelo Claude (parecer em .ai/reports/T-0076-review.md), merge na feature/claude-estoque-inteligente
