@@ -154,6 +154,7 @@ export function CenterState({
   if (state.loading && !state.data)
     return (
       <div
+        role="status"
         aria-label="Carregando dados do estoque"
         className={layout === "cards" ? "grid gap-4 sm:grid-cols-3" : "space-y-3"}
       >
