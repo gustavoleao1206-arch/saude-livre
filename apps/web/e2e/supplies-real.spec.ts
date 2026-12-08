@@ -21,6 +21,9 @@
 //    (`stock.lot_recalled`). Ao encerrar, as doses voltam.
 // 8. Recebimento pela DANFE (ADR-0037, etapa 2): o PDF sintético vai como os próprios bytes; a chave vem do texto e o
 //    item e o lote, da leitura por IA SIMULADA da API. A nota entra pelo recebimento de sempre.
+// 9. Automação do estoque (ADR-0045, etapa 2): o código do produto no fornecedor (`cProd` do XML) ficou vinculado no
+//    recebimento; a nota seguinte é casada por ele; a leitura do código do frasco acha o lote; as saídas mostram a perda
+//    aprovada com o custo; e a central de reservas não acha reservado sem dono.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import {
@@ -33,7 +36,12 @@ import {
   type SessionContext,
   type StockBalancePage,
   type StockBlockPage,
+  type StockOutflowPage,
   type StockReceipt,
+  type StockReceiptMatch,
+  type StockReservationList,
+  type StockScanResult,
+  type StockSupplierCodeList,
 } from "@sl/contracts";
 import { syntheticPdf } from "./support/documents";
 import { WEB_ORIGIN } from "./support/env";
@@ -80,6 +88,7 @@ const data = {
   supplier: `Distribuidora Ponta a Ponta ${tag}`,
   supplierCnpj: fictitiousCnpj(),
   gtin: fictitiousGtin(),
+  supplierCode: `PP-${tag}`,
   lotA: `PP${tag}A`,
   lotB: `PP${tag}B`,
   manager: { name: `Gerente Ponta a Ponta ${tag}`, email: `gerente.pp.${tag.toLowerCase()}@rede-demo.test` },
@@ -94,6 +103,7 @@ let manager: Page;
 let managerSecret = "";
 let managerTotpStep = 0;
 let unitId = "";
+let supplierId = "";
 let recipientCnpj = "";
 let orderNumber = 0;
 const urls: string[] = [];
@@ -193,7 +203,8 @@ function nfeXml(): string {
     `<infNFe Id="NFe${key}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>4321</nNF>`,
     `<dhEmi>${yesterday}T09:00:00-03:00</dhEmi></ide>`,
     `<emit><CNPJ>${data.supplierCnpj}</CNPJ></emit><dest><CNPJ>${recipientCnpj}</CNPJ></dest>`,
-    `<det nItem="1"><prod><cEAN>${data.gtin}</cEAN><xProd>${data.product}</xProd><uCom>CX</uCom>`,
+    `<det nItem="1"><prod><cProd>${data.supplierCode}</cProd><cEAN>${data.gtin}</cEAN><xProd>${data.product}</xProd>`,
+    `<NCM>30022029</NCM><CFOP>5102</CFOP><uCom>CX</uCom>`,
     `<qCom>4.0000</qCom><vProd>600.00</vProd>`,
     `<rastro><nLote>${data.lotA}</nLote><qLote>2.000</qLote><dVal>2099-06-30</dVal></rastro>`,
     `<rastro><nLote>${data.lotB}</nLote><qLote>2.000</qLote><dVal>2099-08-31</dVal></rastro>`,
@@ -227,10 +238,11 @@ test("o administrador entra e cadastra a vacina, a apresentação, o fornecedor 
     vialsPerPack: 1,
     openVialHours: 6,
   });
-  await a.create("/suppliers", {
+  const supplier = await a.create<{ id: string }>("/suppliers", {
     cnpj: data.supplierCnpj,
     corporateName: data.supplier,
   });
+  supplierId = supplier.id;
   const roles = await a.get<RoleList>("/roles");
   const role = roles.items.find((r) => r.isSystem && r.name === "Gerente de unidade")!;
   const created = await a.create<CreateUserResponse>("/users", {
@@ -328,6 +340,12 @@ test("recebimento pelo XML da NF-e: fornecedor e item do pedido pelas opções, 
   const request = await sent;
   expect(request.headers()["idempotency-key"]).toMatch(/^[0-9a-f-]{36}$/);
   expect(request.postData()).not.toContain("nfeProc");
+  // (ADR-0045, etapa 2) Do XML vão o código do produto no fornecedor, o GTIN, o NCM e o CFOP do item.
+  expect((request.postDataJSON() as { items: object[] }).items[0]).toMatchObject({
+    supplierCode: data.supplierCode,
+    ncm: "30022029",
+    cfop: "5102",
+  });
   const response = await answered;
   expect(response.status(), await response.text()).toBe(201);
   const receipt = (await response.json()) as StockReceipt;
@@ -582,4 +600,49 @@ test("recebimento pela foto ou PDF da DANFE sem a IA: a chave e os dados dela pe
   // A chave e o arquivo nunca vão para a URL nem para o storage.
   expect(urls.filter((u) => u.includes(key) || u.includes("SL-DOCUMENTO"))).toEqual([]);
   expect(await admin.evaluate(() => JSON.stringify({ ...localStorage, ...sessionStorage }))).not.toContain(key);
+});
+
+test("automação do estoque: o código do fornecedor aprendido, a leitura do frasco, as saídas e as reservas", async () => {
+  const a = api(adminContext);
+  // O recebimento pelo XML vinculou o código do produto no fornecedor (`cProd`) à apresentação, com quem confirmou.
+  const codes = await a.get<StockSupplierCodeList>(`/stock/supplier-codes?supplierId=${supplierId}`);
+  expect(codes.items.map((c) => [c.code, c.product.tradeName, c.commercialUnit])).toEqual([
+    [data.supplierCode, data.product, "pack"],
+  ]);
+  expect(codes.items[0]!.confirmed.name).toBeTruthy();
+
+  // A próxima nota do fornecedor é casada pelo código; outro fornecedor não usa o vínculo.
+  const match = async (body: object) => {
+    const res = await a.post("/stock/receipts/match", body);
+    expect(res.status(), await res.text()).toBe(200);
+    return (await res.json()) as StockReceiptMatch;
+  };
+  const items = [{ supplierCode: data.supplierCode, gtin: null, anvisaCode: null, description: "Item da nota" }];
+  expect((await match({ unitId, supplierId, items })).items[0]).toMatchObject({
+    matchedBy: "supplier_code",
+    commercialUnit: "pack",
+    conflict: false,
+  });
+
+  // A leitura do código do frasco (GS1 com parênteses; o código vai no corpo, nunca na URL).
+  const code = `(01)0${data.gtin}(10)${data.lotA.toLowerCase()}`;
+  const scanned = await a.post("/stock/scan", { unitId, code });
+  expect(scanned.status(), await scanned.text()).toBe(200);
+  const scan = (await scanned.json()) as StockScanResult;
+  expect(scan.products.map((p) => p.tradeName)).toEqual([data.product]);
+  expect(scan.lots.map((l) => l.lot.lotNumber)).toEqual([data.lotA]);
+  expect(scan.warnings).toEqual([]);
+  expect(urls.filter((u) => u.includes(data.lotA.toLowerCase()))).toEqual([]);
+
+  // As saídas: a perda aprovada do lote A, com o custo (o administrador vê os valores).
+  const outflows = await a.get<StockOutflowPage>(`/stock/outflows?unitId=${unitId}&class=loss`);
+  expect(outflows.financial).toBe(true);
+  const loss = outflows.items.find((o) => o.lot.lotNumber === data.lotA && o.doses === 11);
+  expect(loss, "a perda de 11 doses do lote A").toBeDefined();
+  expect(loss!.cost).not.toBeNull();
+  expect(outflows.totals.find((t) => t.class === "loss")!.doses).toBeGreaterThanOrEqual(11);
+
+  // A central de reservas lê a agenda real: nenhum reservado sem dono.
+  const reservations = await a.get<StockReservationList>(`/stock/reservations?unitId=${unitId}`);
+  expect(reservations.mismatches).toEqual([]);
 });
