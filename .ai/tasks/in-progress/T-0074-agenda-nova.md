@@ -9,6 +9,7 @@ prompt: .ai/prompts/codex/T-0074-agenda-nova.md
 contrato: 0.49.0 (`appointments.ts`, seção M07c; `holidays.ts`)
 depende_de: []
 criada_em: 2026-12-08
+rodada_2: 2026-12-08 (Aplicar em atendimento e no painel; contraste do minicalendário — .ai/prompts/codex/T-0074-r2.md)
 ---
 
 # T-0074 — A tela nova da agenda
