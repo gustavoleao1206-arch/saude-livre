@@ -5,6 +5,7 @@ import {
   AppointmentDetailSchema,
   AppointmentNextAvailableSchema,
   AppointmentQueueSchema,
+  AppointmentVaccineOptionsSchema,
   addDays,
   holidaysOf,
   instantOf,
@@ -23,7 +24,7 @@ import {
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds } from '../support/admin.js';
 import { createOwnerClient } from '../support/db.js';
-import { adulto, type Familia, semearFamilia } from '../support/patients.js';
+import { adulto, chave, type Familia, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
 import { type Agenda, agendaDe, divergencias, GRADE, naUnidade, relogioDaAgenda, soUnidade } from './support.js';
 
@@ -462,5 +463,54 @@ describe('M07c: agenda automática, encaixe e fila (sl_test)', () => {
     );
     expect(proximo).toMatchObject({ openNow: true, first: { date: addDays(ag.hoje(), 1), time: '08:00' } });
     expect((await encaixar(recepcao, { patientId: ana, mode: 'walk_in' })).kind).toBe('walk_in');
+  });
+
+  it('(0.52.0) vacinas para agendar: todas as ativas do catálogo, com o preço da unidade ou sem preço', async () => {
+    const criar = async (path: string, body: object) => {
+      const res = await admin.post(path, body, chave());
+      expectStatus(res, 201);
+      return res.body as { id: string; version: number };
+    };
+    const semPreco = await criar('/vaccines', { name: 'Zeta Agenda Sem Preço', route: 'intramuscular' });
+    const daRede = await criar('/vaccines', { name: 'Alfa Agenda Preço da Rede', route: 'intramuscular' });
+    const inativa = await criar('/vaccines', { name: 'Beta Agenda Inativa', route: 'intramuscular' });
+    await criar('/sale-prices', { itemKind: 'vaccine', itemId: daRede.id, unitId: null, price: '150.00' });
+    await criar('/sale-prices', { itemKind: 'vaccine', itemId: sup.vacinaId, unitId: null, price: '90.00' });
+    t.clock.advance(MINUTO);
+    // O preço da unidade vence o da rede; o de outra unidade não conta.
+    await criar('/sale-prices', { itemKind: 'vaccine', itemId: sup.vacinaId, unitId: unidade, price: '80.50' });
+    const outra = net.units.find((u) => u.id !== unidade)!.id;
+    await criar('/sale-prices', { itemKind: 'vaccine', itemId: daRede.id, unitId: outra, price: '10.00' });
+    expectStatus(await admin.post(`/vaccines/${inativa.id}/deactivate`, { version: inativa.version }, chave()), 200);
+
+    const res = await recepcao.get(`/appointments/vaccine-options?unitId=${unidade}`, soUnidade(unidade));
+    expectStatus(res, 200);
+    const opcoes = AppointmentVaccineOptionsSchema.parse(res.body);
+    expect(opcoes.unitId).toBe(unidade);
+    const porId = new Map(opcoes.items.map((i) => [i.vaccineId, i]));
+    expect(porId.get(semPreco.id)).toEqual({ vaccineId: semPreco.id, name: 'Zeta Agenda Sem Preço', price: null });
+    expect(porId.get(daRede.id)).toMatchObject({ price: '150.00' });
+    expect(porId.get(sup.vacinaId)).toMatchObject({ name: sup.vacinaNome, price: '80.50' });
+    expect(porId.has(inativa.id)).toBe(false);
+    const nomes = opcoes.items.map((i) => i.name);
+    expect(nomes.indexOf('Alfa Agenda Preço da Rede')).toBeLessThan(nomes.indexOf('Zeta Agenda Sem Preço'));
+
+    // Quem não agenda (Aplicador) não lê; a Recepção não lê a unidade em que não agenda.
+    const papeis = await systemRoleIds(owner, net.tenantId);
+    const aplicador = (
+      await createUser(t, admin, { memberships: [{ roleId: papeis.vaccinator, unitId: unidade }] }, { login: true })
+    ).browser!;
+    expectProblem(
+      await aplicador.get(`/appointments/vaccine-options?unitId=${unidade}`, soUnidade(unidade)),
+      403,
+      'access.forbidden',
+    );
+    expect(
+      expectProblem(
+        await recepcao.get(`/appointments/vaccine-options?unitId=${outra}`, soUnidade(unidade)),
+        400,
+        'validation_failed',
+      ).errors?.[0]?.path,
+    ).toBe('unitId');
   });
 });

@@ -53,6 +53,10 @@ import {
   AppointmentSeriesCreateRequestSchema,
   type AppointmentSeriesPlan,
   AppointmentSeriesPlanSchema,
+  type AppointmentVaccineOptions,
+  type AppointmentVaccineOptionsQuery,
+  AppointmentVaccineOptionsQuerySchema,
+  AppointmentVaccineOptionsSchema,
   AppointmentVersionRequestSchema,
   UuidSchema,
 } from '@sl/contracts';
@@ -228,6 +232,22 @@ export class AppointmentsController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<AppointmentNextDoses> {
     return this.appointments.nextDoses(auth, meta.client, query);
+  }
+
+  @Get('vaccine-options')
+  @RequirePermission('appointments.manage')
+  @ApiOperation({
+    operationId: 'getAppointmentVaccineOptions',
+    summary:
+      'Vacinas para agendar: todas as ativas do catálogo, com o preço vigente na unidade (ou sem preço), para quem agenda sem ler o estoque',
+  })
+  @ResponseSchema(AppointmentVaccineOptionsSchema, { description: 'Vacinas ativas e o preço na unidade' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  vaccineOptions(
+    @Query({ schema: AppointmentVaccineOptionsQuerySchema }) query: AppointmentVaccineOptionsQuery,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<AppointmentVaccineOptions> {
+    return this.appointments.vaccineOptions(auth, query);
   }
 
   @Get('calendar')

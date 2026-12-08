@@ -38,6 +38,8 @@ import {
   type AppointmentSeriesCreated,
   type AppointmentSeriesCreateRequestSchema,
   type AppointmentSeriesPlan,
+  type AppointmentVaccineOptions,
+  type AppointmentVaccineOptionsQuery,
   problemCodeInfo,
   type AppointmentVersionRequestSchema,
   type AppointmentWarning,
@@ -58,6 +60,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { MESSAGING_PROVIDER, type MessagingProvider } from '../messaging/messaging-provider.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
+import { currentPrices, priceKey } from '../sales/sales-config.service.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { unitOf } from '../stock/stock-views.js';
 import {
@@ -245,6 +248,32 @@ export class AppointmentsService {
         items: status.items.map((i) => ({
           ...i,
           vaccineIds: vaccines.filter((v) => v.cardGroup === i.group).map((v) => v.id),
+        })),
+      };
+    });
+  }
+
+  /**
+   * (0.52.0) As vacinas que dá para agendar: todas as ativas do catálogo, pelo nome, com o preço vigente na unidade
+   * (o da unidade vence o da rede) ou `null` sem preço. Quem agenda nem sempre lê o catálogo do estoque (Recepção);
+   * o agendamento já aceita qualquer vacina ativa, e a falta de preço só pesa na venda, na chegada.
+   */
+  async vaccineOptions(auth: RequestAuth, query: AppointmentVaccineOptionsQuery): Promise<AppointmentVaccineOptions> {
+    const unit = requireUnit(auth, query.unitId, 'appointments.manage', 'agendar');
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const vaccines = await tx.vaccine.findMany({
+        where: { status: 'active' },
+        select: { id: true, name: true },
+        orderBy: [{ name: 'asc' }, { id: 'asc' }],
+      });
+      const prices = await currentPrices(tx, unit.id, now);
+      return {
+        unitId: unit.id,
+        items: vaccines.map((v) => ({
+          vaccineId: v.id,
+          name: v.name,
+          price: prices.get(priceKey('vaccine', v.id))?.price ?? null,
         })),
       };
     });
