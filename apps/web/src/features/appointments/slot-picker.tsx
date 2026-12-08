@@ -3,8 +3,8 @@ import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useAppointments, useLoad, Loading, selectClass, FieldError, NoSchedule } from "./shared";
-export type SlotChoice = { startsAt: string; overbookReason?: C.AppointmentOverbookReason };
+import { useAppointments, useLoad, Loading, FieldError } from "./shared";
+export type SlotChoice = { startsAt: string };
 export function SlotPicker({
   schedule,
   vaccineId,
@@ -22,16 +22,15 @@ export function SlotPicker({
 }) {
   const { api, unitId } = useAppointments();
   const today = C.localDateTimeOf(new Date(), schedule.timezone).date;
-  const [day, setDay] = useState(initialDate ?? today);
-  const [overbook, setOverbook] = useState(false);
-  const [reason, setReason] = useState<C.AppointmentOverbookReason | "">("");
+  const [day, setDay] = useState(
+    initialDate ?? (value.startsAt ? C.localDateTimeOf(new Date(value.startsAt), schedule.timezone).date : today),
+  );
   const availability = useLoad(
     useCallback(
       () => api.availability({ unitId, date: day, ...(vaccineId ? { vaccineId } : {}) }),
       [api, unitId, day, vaccineId],
     ),
   );
-  if (!schedule.configured) return <NoSchedule />;
   return (
     <section
       className="min-w-0 space-y-4 break-words [&_button]:h-auto [&_button]:min-h-10 [&_button]:whitespace-normal"
@@ -71,42 +70,12 @@ export function SlotPicker({
           {availability.data.closedReason && (
             <p role="status">
               {C.AVAILABILITY_CLOSED_REASON_LABELS[availability.data.closedReason]}
+              {availability.data.holiday &&
+                `: ${availability.data.holiday.name} (${C.HOLIDAY_SCOPE_LABELS[availability.data.holiday.scope]}) · ${availability.data.holiday.source}`}
               {availability.data.exceptionReason && `: ${availability.data.exceptionReason}`}
             </p>
           )}
           {availability.data.stock && <p role="status">{availability.data.stock.validDoses} doses que valem na data</p>}
-          <label className="flex min-h-11 items-center gap-2">
-            <input
-              type="checkbox"
-              checked={overbook}
-              onChange={(e) => {
-                setOverbook(e.target.checked);
-                onChange({ startsAt: "" });
-              }}
-            />
-            Encaixe
-          </label>
-          {overbook && (
-            <label className="block space-y-2 text-sm">
-              Motivo do encaixe
-              <select
-                className={selectClass}
-                value={reason}
-                onChange={(e) => {
-                  const r = e.target.value as typeof reason;
-                  setReason(r);
-                  onChange({ startsAt: "" });
-                }}
-              >
-                <option value="">Selecione o motivo</option>
-                {Object.entries(C.APPOINTMENT_OVERBOOK_REASON_LABELS).map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
           <div
             className="grid grid-cols-2 gap-2 sm:grid-cols-3"
             role="group"
@@ -119,16 +88,11 @@ export function SlotPicker({
                 type="button"
                 variant={value.startsAt === s.startsAt ? "default" : "outline"}
                 aria-pressed={value.startsAt === s.startsAt}
-                disabled={!s.bookable || (!s.available && (!overbook || !reason))}
-                onClick={() =>
-                  onChange(
-                    { startsAt: s.startsAt, ...(!s.available && reason ? { overbookReason: reason } : {}) },
-                    s.available,
-                  )
-                }
+                disabled={!s.bookable || !s.available}
+                onClick={() => onChange({ startsAt: s.startsAt }, s.available)}
               >
                 {s.time} · {s.available} de {s.capacity} livres
-                {!s.bookable ? " · fora da antecedência" : !s.available ? " · sem vaga" : ""}
+                {!s.bookable ? " · fora da antecedência" : !s.available ? " · Lotado" : ""}
               </Button>
             ))}
           </div>

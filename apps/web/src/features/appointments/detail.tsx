@@ -31,7 +31,7 @@ export function AppointmentWarnings({ appointment: a }: { appointment: C.Appoint
       {a.warnings.map((w, i) => (
         <p key={i} className="rounded-lg bg-warning-soft p-3 text-warning">
           {w.kind === "overbooked"
-            ? "Encaixe acima das vagas"
+            ? "Registro anterior com autorização de encaixe"
             : `A data fica antes do intervalo mínimo desta vacina (a partir de ${w.dueFrom ? date(w.dueFrom) : "data não informada"}). Quem decide é o profissional na triagem.`}
         </p>
       ))}
@@ -84,6 +84,20 @@ function Detail({ id }: { id: string }) {
               {a.unitName} · {date(a.date)} às {a.time}
             </h2>
             <AppointmentSummary appointment={a} />
+            <p>
+              Tipo: {a.kind === "fit_in" && !a.slotted ? "Encaixe extraordinário" : C.APPOINTMENT_KIND_LABELS[a.kind]}
+            </p>
+            {a.authorizedBy && <p>Autorizado por: {a.authorizedBy.name}</p>}
+            {a.serviceStarted && (
+              <p>
+                Início do atendimento: {dateTime(a.serviceStarted.at, unit.timezone)} · {a.serviceStarted.name}
+              </p>
+            )}
+            {a.left && (
+              <p>
+                Saiu às: {dateTime(a.left.at, unit.timezone)} · {a.left.name}
+              </p>
+            )}
             <AppointmentWarnings appointment={a} />
             {a.rescheduledFromId && (
               <Link className={linkClass} href={`/agendamentos/${a.rescheduledFromId}`}>

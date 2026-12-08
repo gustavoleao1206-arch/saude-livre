@@ -1,4 +1,7 @@
 "use client";
+import { ProblemError } from "@/lib/api/problem";
+import { NextAvailable } from "./agenda/next-available";
+import { AttendActions } from "./agenda/attend-actions";
 import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import Link from "next/link";
@@ -48,7 +51,7 @@ export function AppointmentActions({
   return (
     <div className="space-y-3">
       <div className="flex flex-wrap gap-2">
-        {!missed && (
+        {open && can("appointments.manage") && (
           <RecordControls
             label={label}
             variant={variant}
@@ -75,7 +78,7 @@ export function AppointmentActions({
         {missed && can("appointments.manage") && (
           <Link
             className={`${linkClass} max-w-full`}
-            href={`/agendamentos/novo?patientId=${a.patient.id}`}
+            href={`/agendamentos/novo?fromAppointmentId=${a.id}`}
             aria-label={`Agendar de novo · ${label}`}
           >
             Agendar de novo
@@ -114,6 +117,7 @@ export function AppointmentActions({
           </Button>
         )}
       </div>
+      <AttendActions entry={a} reload={reload} />
       <SupplyError error={action.error} reload={reload} />
       {result && (
         <p role="status" aria-live="polite">
@@ -139,7 +143,7 @@ export function AppointmentActions({
     </div>
   );
 }
-function ActionDialog({
+export function ActionDialog({
   kind,
   appointment: a,
   onClose,
@@ -270,6 +274,12 @@ function ActionDialog({
           </>
         )}
         <SupplyError error={action.error} reload={reload} />
+        {action.error instanceof ProblemError && action.error.code === "appointment.slot_full" && (
+          <>
+            <h3 className="font-semibold">Próximo horário disponível</h3>
+            <NextAvailable unitId={unitId} />
+          </>
+        )}
         <div className="flex flex-wrap gap-2">
           <Button type="button" variant="outline" disabled={action.busy} onClick={onClose}>
             Voltar

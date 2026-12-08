@@ -2,6 +2,7 @@ import { Body, Controller, Delete, Get, HttpCode, HttpStatus, Param, Post, Put, 
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   type ScheduleException,
+  AppointmentVersionRequestSchema,
   ScheduleExceptionCreateRequestSchema,
   type ScheduleExceptionList,
   type ScheduleExceptionListQuery,
@@ -39,7 +40,9 @@ export class ScheduleController {
   @Get(':unitId')
   @RequirePermission('appointments.read')
   @ApiOperation({ operationId: 'getUnitSchedule', summary: 'Grade de agendamento da unidade' })
-  @ResponseSchema(UnitScheduleSchema, { description: 'Grade (configured: false sem grade)' })
+  @ResponseSchema(UnitScheduleSchema, {
+    description: 'A grade que vale: a própria (configured: true) ou o horário padrão da rede (configured: false)',
+  })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
   get(
     @Param('unitId', { schema: UuidSchema }) unitId: string,
@@ -63,6 +66,24 @@ export class ScheduleController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<UnitSchedule> {
     return this.schedule.update(auth, meta.client, unitId, body);
+  }
+
+  @Post(':unitId/reset')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('appointments.settings')
+  @ApiOperation({
+    operationId: 'resetUnitSchedule',
+    summary: 'Volta a unidade ao horário padrão da rede (ADR-0044): apaga a grade própria; os agendamentos ficam',
+  })
+  @ResponseSchema(UnitScheduleSchema, { description: 'A grade que vale agora (o padrão da rede)' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.version_conflict')
+  reset(
+    @Param('unitId', { schema: UuidSchema }) unitId: string,
+    @Body({ schema: AppointmentVersionRequestSchema }) body: { version: number },
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<UnitSchedule> {
+    return this.schedule.reset(auth, meta.client, unitId, body.version);
   }
 
   @Get(':unitId/exceptions')

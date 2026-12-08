@@ -977,7 +977,7 @@ export class PatientsService {
     // M07a: o cadastro com horário ativo não é marcado como duplicado (o horário e as doses dele ficariam presos
     // num cadastro que sai de uso): cancele ou remarque no cadastro correto antes.
     const activeAppointments = await tx.appointment.count({
-      where: { patientId: row.id, status: { in: ['scheduled', 'confirmed', 'arrived'] } },
+      where: { patientId: row.id, status: { in: ['scheduled', 'confirmed', 'arrived', 'in_service'] } },
     });
     if (activeAppointments > 0) {
       throw new ProblemException('appointment.invalid_transition', {

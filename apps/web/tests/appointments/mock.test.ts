@@ -35,10 +35,31 @@ describe("Mock da agenda: regras e contratos", () => {
       (await api.availability({ unitId: a.unitId, date: a.date })).slots.find((s) => s.time === a.time)?.available,
     ).toBe(2);
   });
-  it("recusa sem grade, passado, pessoa inativa e dose de outra unidade", async () => {
-    db.schedules[0]!.configured = false;
-    await expect(api.create(input())).rejects.toMatchObject({ code: "appointment.schedule_not_configured" });
-    db.schedules[0]!.configured = true;
+  it("sem grade própria vale o padrão da rede; recusa domingo, feriado, passado, pessoa inativa e dose de outra unidade", async () => {
+    // (ADR-0044) Sem a grade própria: seg–sex 08–18 e sábado 08–12, 1 vaga; domingo e feriados fechados.
+    const own = db.schedules.splice(0, 1)[0]!;
+    expect(await api.schedule(own.unitId)).toMatchObject({ configured: false, capacityPerSlot: 1, version: 0 });
+    for (const date of ["2026-11-29", "2026-11-20", "2026-12-08"])
+      await expect(api.create(input("11:00", date))).rejects.toMatchObject({ code: "appointment.slot_unavailable" });
+    const sunday = await api.availability({ unitId: own.unitId, date: "2026-11-29" });
+    expect(sunday).toMatchObject({ closedReason: "sunday", holiday: null, slots: [] });
+    const holiday = await api.availability({ unitId: own.unitId, date: "2026-12-08" });
+    expect(holiday).toMatchObject({ closedReason: "holiday", holiday: { scope: "municipal" } });
+    const saturday = await api.availability({ unitId: own.unitId, date: "2026-11-28" });
+    expect(saturday.slots.map((x) => x.time)).toEqual([
+      "08:00",
+      "08:30",
+      "09:00",
+      "09:30",
+      "10:00",
+      "10:30",
+      "11:00",
+      "11:30",
+    ]);
+    const a = await api.create(input());
+    expect(a).toMatchObject({ kind: "scheduled", slotted: true, authorizedBy: null, serviceStarted: null, left: null });
+    await api.cancel(a.id, { version: 1, reason: "other" });
+    db.schedules.push(own);
     await expect(api.create(input("09:00"))).rejects.toMatchObject({ code: "appointment.slot_unavailable" });
     db.patients[0]!.active = false;
     await expect(api.create(input())).rejects.toMatchObject({ code: "appointment.patient_unavailable" });
@@ -46,14 +67,19 @@ describe("Mock da agenda: regras e contratos", () => {
     db.entitlements[0]!.soldUnitId = appointmentMockId(90);
     await expect(api.create(input())).rejects.toMatchObject({ code: "appointment.entitlement_unavailable" });
   });
-  it("exige encaixe quando lotado e gera os avisos sem bloquear", async () => {
+  it("não passa da vaga nem com motivo (0.49.0), recusa a pessoa duas vezes no horário e avisa sem bloquear", async () => {
     db.schedules[0]!.capacityPerSlot = 1;
     await api.create(input());
     const v = { ...input(), items: [{ vaccineId: db.vaccines[0]!.id }] };
     await expect(api.create(v)).rejects.toMatchObject({ code: "appointment.slot_full" });
+    await expect(api.create({ ...v, overbookReason: "family_group" })).rejects.toMatchObject({
+      code: "appointment.slot_full",
+    });
+    db.schedules[0]!.capacityPerSlot = 2;
+    await expect(api.create(v)).rejects.toMatchObject({ code: "appointment.patient_conflict" });
     db.patients[0]!.due[db.vaccines[0]!.id] = "2026-11-26";
-    const a = await api.create({ ...v, overbookReason: "family_group" });
-    expect(a.warnings.map((w) => w.kind)).toEqual(["overbooked", "before_due_date"]);
+    const a = await api.create({ ...v, startsAt: input("12:00").startsAt });
+    expect(a.warnings.map((w) => w.kind)).toEqual(["before_due_date"]);
     expect(a.items[0]!.toSell).toBe(true);
   });
   it("remarca com novo id, libera o antigo e protege a versão", async () => {
@@ -146,7 +172,7 @@ describe("Mock da agenda: regras e contratos", () => {
     expect(db.patients[0]!.contact!.whatsappOptedOut).toBe(true);
   });
   it("espera a janela de reserva e filtra unidade, tenant e permissões", async () => {
-    const a = await api.create(input("11:00", "2026-12-08"));
+    const a = await api.create(input("11:00", "2026-12-09"));
     expect(a.items[0]?.reservationState).toBe("waiting");
     const reader = createAppointmentsMock(
       { ...session, permissions: ["appointments.read"], networkPermissions: [] },
