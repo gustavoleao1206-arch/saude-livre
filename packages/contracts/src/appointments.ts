@@ -80,17 +80,29 @@ export function addDays(date: string, days: number): string {
 export const daysFrom = (from: string, to: string): number =>
   Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
 
+// Um formatador por fuso: criar o `Intl.DateTimeFormat` custa caro (~30 µs), e a agenda automática (M07c) calcula
+// milhares de horários por leitura. Os fusos vêm das unidades, então o mapa fica pequeno.
+const zonedFormatters = new Map<string, Intl.DateTimeFormat>();
+const zonedFormatter = (timezone: string): Intl.DateTimeFormat => {
+  let formatter = zonedFormatters.get(timezone);
+  if (!formatter) {
+    formatter = new Intl.DateTimeFormat('en-US', {
+      timeZone: timezone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    });
+    zonedFormatters.set(timezone, formatter);
+  }
+  return formatter;
+};
+
 const zonedParts = (instant: Date, timezone: string) => {
-  const parts = new Intl.DateTimeFormat('en-US', {
-    timeZone: timezone,
-    hourCycle: 'h23',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  }).formatToParts(instant);
+  const parts = zonedFormatter(timezone).formatToParts(instant);
   const get = (type: string) => Number(parts.find((p) => p.type === type)?.value ?? '0');
   return {
     year: get('year'),

@@ -41,6 +41,9 @@ ADR-0044. Migração `20261208100000_m07c_agenda_automatica` (colunas novas, sit
 - `APPOINTMENT_ACTIVE_STATUSES` e `APPOINTMENT_OCCUPYING_STATUSES` incluem `in_service` (e `left` ocupa).
 - O rótulo de `outside_schedule` vira "Unidade fechada ou fora do horário: remarcar".
 - A ocupação conta só quem ocupa horário (`slotted`).
+- `instantOf` e `localDateTimeOf` reaproveitam um `Intl.DateTimeFormat` por fuso, com o mesmo resultado. A agenda
+  calcula milhares de horários por leitura, e criar o formatador a cada chamada levava cerca de 1,6 s por leitura
+  com a grade de 5 em 5 minutos.
 
 ## 0.48.0 — 2026-12-06 (o cadastro autoriza a comunicação)
 
