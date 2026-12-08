@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { useStockLocation } from "./center/url";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFormContext, type FieldValues } from "react-hook-form";
 import { z } from "zod";
@@ -14,16 +15,33 @@ export const temperatureLabel = (n: number) =>
   new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
 export const doseLabel = (n: number) => `${new Intl.NumberFormat("pt-BR").format(n)} doses`;
 export const stockLinks = [
-  ["", "Visão geral"],
-  ["/recebimentos", "Recebimentos"],
-  ["/transferencias", "Transferências"],
-  ["/aprovacoes", "Aprovações"],
-  ["/bloqueios", "Bloqueios"],
-  ["/recolhimentos", "Recolhimentos"],
-  ["/inventarios", "Inventários"],
-  ["/saldo-inicial", "Saldo inicial"],
-  ["/minimos", "Mínimos"],
-  ["/cadeia-de-frio", "Cadeia de frio"],
+  {
+    label: "Visão",
+    links: [
+      ["", "Visão geral"],
+      ["/atual", "Estoque atual"],
+      ["/lotes", "Lotes e vencimentos"],
+    ],
+  },
+  {
+    label: "Entradas e saídas",
+    links: [
+      ["/recebimentos", "Recebimentos"],
+      ["/transferencias", "Transferências"],
+      ["/saldo-inicial", "Saldo inicial"],
+    ],
+  },
+  {
+    label: "Controle",
+    links: [
+      ["/aprovacoes", "Aprovações"],
+      ["/bloqueios", "Bloqueios"],
+      ["/recolhimentos", "Recolhimentos"],
+      ["/inventarios", "Inventários"],
+      ["/cadeia-de-frio", "Cadeia de frio"],
+    ],
+  },
+  { label: "Configurações", links: [["/minimos", "Mínimo, ideal e máximo"]] },
 ] as const;
 export function StockPage({
   title,
@@ -35,21 +53,36 @@ export function StockPage({
   permission?: C.PermissionCode;
 }) {
   const session = useSession();
+  const pathname = useStockLocation().pathname;
   const can = (code: C.PermissionCode) => session.permissions.includes(code);
   return (
     <SupplyPage title={title} permission={permission}>
-      <nav aria-label="Estoque" className="flex flex-wrap gap-2">
-        {stockLinks
-          .filter(([path]) => can(path === "/saldo-inicial" ? "stock.receive" : "stock.read"))
-          .map(([path, label]) => (
-            <Link
-              className="rounded-lg border px-3 py-2 text-sm font-medium hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-              key={path}
-              href={`/estoque${path}`}
-            >
-              {label}
-            </Link>
-          ))}
+      <nav
+        aria-label="Estoque"
+        className="flex max-w-full gap-4 overflow-x-auto rounded-xl border bg-card p-3 lg:flex-wrap"
+      >
+        {stockLinks.map((group) => (
+          <div key={group.label} className="shrink-0 space-y-2">
+            <p className="px-2 text-xs font-semibold text-muted-foreground">{group.label}</p>
+            <div className="flex gap-1">
+              {group.links
+                .filter(([path]) => can(path === "/saldo-inicial" ? "stock.receive" : "stock.read"))
+                .map(([path, label]) => {
+                  const current = pathname === `/estoque${path}`;
+                  return (
+                    <Link
+                      key={path}
+                      href={`/estoque${path}`}
+                      aria-current={current ? "page" : undefined}
+                      className={`whitespace-nowrap rounded-lg px-3 py-2 text-sm font-medium focus-visible:outline-2 focus-visible:outline-ring ${current ? "bg-primary text-primary-foreground" : "hover:bg-muted"}`}
+                    >
+                      {label}
+                    </Link>
+                  );
+                })}
+            </div>
+          </div>
+        ))}
       </nav>
       {children}
     </SupplyPage>

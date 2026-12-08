@@ -79,8 +79,15 @@ test("dashboard e shell sem dados fictícios: blocos honestos, sessão real, sin
 }) => {
   await page.goto("/dashboard");
   const main = page.getByRole("main");
-  for (const name of ["Vendas e caixa (M05)", "Registro de aplicações (M08)", "Estoque de vacinas (M04)"])
+  for (const name of ["Vendas e caixa (M05)", "Registro de aplicações (M08)"])
     await expect(main.getByText(`Disponível quando o módulo de ${name} for implantado.`)).toBeVisible();
+  // ADR-0045 (T-0075): o cartão do estoque mostra os lotes que vencem em 30 dias, com os números da API (aqui, da
+  // API fictícia), sem dinheiro.
+  await expect(main.getByRole("heading", { name: "Lotes vencendo em 30 dias", exact: true })).toBeVisible();
+  await expect(main.getByRole("link", { name: /doses.*Ver vencimentos/ })).toHaveAttribute(
+    "href",
+    /^\/estoque\/lotes\?faixa=d0_7,d8_15,d16_30&unidade=/,
+  );
   // M07a (T-0028): a agenda já está no painel, só com as contagens (sem nomes nem vacinas).
   for (const name of ["Agendamentos de hoje", "Próximos agendamentos"])
     await expect(main.getByRole("heading", { name, exact: true })).toBeVisible();
