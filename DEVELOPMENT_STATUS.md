@@ -7,7 +7,8 @@ _Atualizado em 09/12/2026 pelo Claude._
 O proprietário fez o backup e deu o OK ("Backup feito, publicar"). O envio foi às 13h44; de 13h51 a 14h01 o contêiner
 antigo e o novo atenderam juntos, e a partir de 14h02 ficou só o novo (build `ooKT3oE0`, antes `F9cuBJ5c`). A migração
 `20261209100000_estoque_etapa3_compras_e_margens` rodou na subida. Sem login, `GET /stock/minimums/suggestions`,
-`GET /purchase-quotes` e `GET /stock/profitability` passaram de 404 para 401.
+`GET /purchase-quotes` e `GET /stock/profitability` passaram de 404 para 401. O proprietário conferiu as telas no
+ccasaude.com ("Abriu certa").
 
 Etapa 3 do pedido do proprietário para o estoque (seções 23 a 34), aprovada com o "continue" depois da etapa 2. Tudo
 é leitura e sugestão: nenhuma compra, preço, transferência ou mínimo muda sem uma pessoa confirmar no formulário de

@@ -186,7 +186,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - `node-forge` 1.4.4 (GHSA-w73w-hhm4-q25p, aviso baixo), quando passar da idade mínima.
 - **Partes técnicas que faltam nos módulos:**
   - central do estoque (ADR-0045), etapas 3 a 5:
-    - 3: pronta (contratos 0.53.0, T-0078 e T-0079): a sugestão de compra corrigida (erro 7), as cotações, o comparativo de fornecedores, o mínimo sugerido, a ruptura, as sugestões de transferência, a rentabilidade com o simulador de preço, as margens por CNPJ e a curva ABC, sem compra, preço, transferência nem mínimo automáticos; no ar desde 09/12 às 14h02 (`producao` 5f6375cb), com a migração `20261209100000` aplicada;
+    - 3: pronta (contratos 0.53.0, T-0078 e T-0079): a sugestão de compra corrigida (erro 7), as cotações, o comparativo de fornecedores, o mínimo sugerido, a ruptura, as sugestões de transferência, a rentabilidade com o simulador de preço, as margens por CNPJ e a curva ABC, sem compra, preço, transferência nem mínimo automáticos; no ar desde 09/12 às 14h02 (`producao` 5f6375cb), com a migração `20261209100000` aplicada e conferida pelo proprietário ("Abriu certa");
     - 4: a cadeia de frio, a quarentena, a rastreabilidade, o recolhimento, as perdas e o descarte;
     - 5: as automações, os relatórios agendados e a auditoria final;
   - M06: o reparcelamento (decisão 33), o estorno da linha de ajuste da maquininha (D12), o cancelamento por origem no banco e o campo do limite da receita extra na tela;
