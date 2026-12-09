@@ -256,6 +256,8 @@ it("dialog de provável duplicidade omite a unidade, confirma ids e salva", asyn
   const dialog = await screen.findByRole("dialog", { name: "Provável duplicidade" });
   expect(dialog).toBeVisible();
   expect(within(dialog).getByText(patient.displayName)).toBeVisible();
+  expect(within(dialog).getByRole("link", { name: "Abrir" })).toHaveAttribute("href", `/pacientes/${patient.id}`);
+  expect(within(dialog).queryByRole("button", { name: /Agendar para esta pessoa/ })).not.toBeInTheDocument();
   expect(within(dialog).queryByText(patient.registeredUnitName!)).not.toBeInTheDocument();
   await user.click(screen.getByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }));
   await waitFor(() => expect(routing.push).toHaveBeenCalled());
@@ -791,4 +793,19 @@ it("ficha do paciente mostra cadastro sem seção ou ações de consentimentos",
   expect(screen.queryByText(/Consentimentos/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/Autorizar —/)).not.toBeInTheDocument();
   expect(screen.queryByRole("region", { name: /Consentimentos/i })).not.toBeInTheDocument();
+});
+
+it("T-0080 · página mantém papel, títulos, link Cancelar e navegação após criar", async () => {
+  mount(<PatientFormPage />);
+  const user = userEvent.setup();
+  expect(screen.getByLabelText("Papel da pessoa")).toHaveValue("patient");
+  expect(screen.getByRole("link", { name: "Cancelar" })).toHaveAttribute("href", "/pacientes");
+  for (const name of ["Comece pelo CPF", "Dados pessoais", "Endereço"]) {
+    expect(screen.getByRole("heading", { name, level: 2 })).toBeVisible();
+  }
+  await fillAdult(user);
+  await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(routing.push).toHaveBeenCalledTimes(1));
+  const created = getPatientStore().people.find((person) => person.fullName === "Pessoa Sintética Nova")!;
+  expect(routing.push).toHaveBeenCalledWith(`/pacientes/${created.id}`);
 });
