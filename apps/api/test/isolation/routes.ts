@@ -296,6 +296,53 @@ export async function acertoDe(m: Mundo, lado: Lado): Promise<string> {
     return criado.id;
   });
 }
+/**
+ * (ADR-0045 etapa 3) Uma cotação aberta em cada rede (a apresentação e o fornecedor da semente), gravada pelo dono antes
+ * das fotografias; nas provas, a chamada só lê. Devolve a cotação.
+ */
+export async function cotacaoDe(m: Mundo, lado: Lado): Promise<string> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const atual = await tx.purchaseQuote.findFirst({ where: { number: 1 }, select: { id: true } });
+    if (atual) return atual.id;
+    const unidade = await tx.unit.findUniqueOrThrow({ where: { id: lado.unitId }, select: { legalEntityId: true } });
+    const cotacao = await tx.purchaseQuote.create({
+      data: {
+        tenantId: lado.tenantId,
+        number: 1,
+        unitId: lado.unitId,
+        legalEntityId: unidade.legalEntityId,
+        title: `Cotação ${lado.nome}`,
+        createdBy: lado.adminId,
+      },
+      select: { id: true },
+    });
+    await tx.purchaseQuoteItem.create({
+      data: {
+        tenantId: lado.tenantId,
+        quoteId: cotacao.id,
+        position: 1,
+        productId: lado.suprimentos.apresentacaoId,
+        packs: 1,
+        dosesPerPack: 1,
+      },
+    });
+    await tx.purchaseQuoteSupplier.create({
+      data: { tenantId: lado.tenantId, quoteId: cotacao.id, supplierId: lado.suprimentos.fornecedorId },
+    });
+    return cotacao.id;
+  });
+}
+/** Item da cotação semeada (para as escolhas e os preços). */
+const itemDaCotacao = async (m: Mundo, lado: Lado): Promise<string> =>
+  runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const item = await tx.purchaseQuoteItem.findFirstOrThrow({
+      where: { quoteId: await cotacaoDe(m, lado) },
+      select: { id: true },
+    });
+    return item.id;
+  });
+const CUSTOS_LER = permissao('stock.costs.read');
+const MARGENS_LER = permissao(['stock.costs.read', 'sales.prices.manage']);
 const taxaDe = async (m: Mundo, lado: Lado): Promise<string | null> =>
   runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
     const row = await tx.intercompanySettings.findUnique({ where: { tenantId: lado.tenantId } });
@@ -469,6 +516,8 @@ async function cursorAlheio(
     vaccine_products: '/vaccine-products',
     suppliers: '/suppliers',
     purchase_orders: '/purchase-orders',
+    // (ADR-0045 etapa 3)
+    purchase_quotes: '/purchase-quotes',
     stock_balances: '/stock/balances',
     stock_movements: '/stock/movements',
     stock_receipts: '/stock/receipts',
@@ -1547,6 +1596,155 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/suppliers/${id}/reactivate`,
         vic.suprimentos.fornecedorId,
         { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0045 (0.53.0, etapa 3): cotações de compra.
+  'GET /purchase-quotes': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: '/purchase-quotes', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /purchase-quotes',
+        await atk.admin.get('/purchase-quotes?limit=100'),
+        atk,
+        vic,
+        'purchase_quotes',
+      );
+      vazia(
+        v,
+        'cotações filtradas pela unidade de outro tenant',
+        await atk.admin.get(`/purchase-quotes?unitId=${vic.unitId}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (cotações)',
+        atk,
+        vic,
+        'purchase_quotes',
+        await cotacaoDe(m, vic),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-quotes': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: '/purchase-quotes', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (o: { unitId?: string; supplierId?: string; productId?: string }) => ({
+        unitId: o.unitId ?? atk.unitId,
+        items: [{ productId: o.productId ?? atk.suprimentos.apresentacaoId, packs: 1 }],
+        supplierIds: [o.supplierId ?? atk.suprimentos.fornecedorId],
+      });
+      const casos: [string, string, (id: string) => object, string][] = [
+        ['cotação na unidade de outro tenant', 'unitId', (id) => corpo({ unitId: id }), vic.unitId],
+        [
+          'cotação com o fornecedor de outro tenant',
+          'supplierIds.0',
+          (id) => corpo({ supplierId: id }),
+          vic.suprimentos.fornecedorId,
+        ],
+        [
+          'cotação com a apresentação de outro tenant',
+          'items.0.productId',
+          (id) => corpo({ productId: id }),
+          vic.suprimentos.apresentacaoId,
+        ],
+      ];
+      for (const [contexto, campo, montar, idDaVitima] of casos) {
+        const alvo = await comoInexistente(
+          v,
+          contexto,
+          (id) => atk.admin.post('/purchase-quotes', montar(id), chave()),
+          idDaVitima,
+        );
+        v.problema(contexto, alvo, 'validation_failed', campo);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /purchase-quotes/{id}': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({ caminho: `/purchase-quotes/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /purchase-quotes/:id',
+        atk.admin,
+        'get',
+        (id) => `/purchase-quotes/${id}`,
+        await cotacaoDe(m, vic),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /purchase-quotes/{id}/responses/{supplierId}': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/purchase-quotes/${rnd()}/responses/${rnd()}`,
+      corpo: { version: 1, status: 'declined' },
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'PUT /purchase-quotes/:id/responses/:supplierId (cotação de outro tenant)',
+        atk.admin,
+        'put',
+        (id) => `/purchase-quotes/${id}/responses/${atk.suprimentos.fornecedorId}`,
+        await cotacaoDe(m, vic),
+        { version: 1, status: 'declined' },
+      );
+      // Na cotação do atacante, o fornecedor da outra rede não existe.
+      const propria = await cotacaoDe(m, atk);
+      const contexto = 'proposta do fornecedor de outro tenant na própria cotação';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.put(`/purchase-quotes/${propria}/responses/${id}`, { version: 1, status: 'declined' }),
+        vic.suprimentos.fornecedorId,
+      );
+      v.problema(contexto, alvo, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-quotes/{id}/orders': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/purchase-quotes/${rnd()}/orders`,
+      corpo: { version: 1, selections: [{ itemId: rnd(), supplierId: rnd() }] },
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-quotes/:id/orders',
+        atk.admin,
+        'post',
+        (id) => `/purchase-quotes/${id}/orders`,
+        await cotacaoDe(m, vic),
+        { version: 1, selections: [{ itemId: await itemDaCotacao(m, vic), supplierId: vic.suprimentos.fornecedorId }] },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /purchase-quotes/{id}/cancel': {
+    acesso: COMPRAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/purchase-quotes/${rnd()}/cancel`,
+      corpo: { version: 1, reason: 'Teste de isolamento' },
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /purchase-quotes/:id/cancel',
+        atk.admin,
+        'post',
+        (id) => `/purchase-quotes/${id}/cancel`,
+        await cotacaoDe(m, vic),
+        { version: 1, reason: 'Teste de isolamento' },
       ),
     contencao: na(SEM_ALVO),
   },
@@ -2769,6 +2967,119 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.suprimentos.vacinaId,
       );
       v.problema(contexto, alvo, 'validation_failed', 'minimums.0.vaccineId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0045 (0.53.0, etapa 3): inteligência comercial e financeira do estoque (só leitura, menos os parâmetros).
+  'GET /stock/minimums/suggestions': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/minimums/suggestions?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /stock/minimums/suggestions (própria unidade)',
+        await atk.admin.get(`/stock/minimums/suggestions?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/minimums/suggestions com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/minimums/suggestions?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/transfer-suggestions': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/transfer-suggestions', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/transfer-suggestions', await atk.admin.get('/stock/transfer-suggestions'), vic);
+      semIdsDe(
+        v,
+        'GET /stock/transfer-suggestions com a vacina de outro tenant',
+        await atk.admin.get(`/stock/transfer-suggestions?vaccineId=${vic.suprimentos.vacinaId}`),
+        vic,
+      );
+      const contexto = 'GET /stock/transfer-suggestions para a unidade de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.get(`/stock/transfer-suggestions?toUnitId=${id}`),
+        vic.unitId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'toUnitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/supplier-comparison': {
+    acesso: CUSTOS_LER,
+    inocua: () => ({ caminho: '/stock/supplier-comparison', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/supplier-comparison', await atk.admin.get('/stock/supplier-comparison'), vic);
+      semIdsDe(
+        v,
+        'GET /stock/supplier-comparison com a vacina de outro tenant',
+        await atk.admin.get(`/stock/supplier-comparison?vaccineId=${vic.suprimentos.vacinaId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/margin-settings': {
+    acesso: MARGENS_LER,
+    inocua: () => ({ caminho: '/stock/margin-settings', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/stock/margin-settings');
+      semIdsDe(v, 'GET /stock/margin-settings', res, vic);
+      if (JSON.stringify(res.body).includes(vic.legalEntityId)) {
+        v.falha('GET /stock/margin-settings', `a resposta traz o CNPJ do tenant ${vic.nome}`);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /stock/margin-settings/{legalEntityId}': {
+    acesso: PRECOS_GERIR,
+    inocua: () => ({ caminho: `/stock/margin-settings/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /stock/margin-settings/:legalEntityId',
+        atk.admin,
+        'put',
+        (id) => `/stock/margin-settings/${id}`,
+        vic.legalEntityId,
+        { taxPct: '10' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/profitability': {
+    acesso: CUSTOS_LER,
+    inocua: () => ({ caminho: `/stock/profitability?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/profitability (todas as unidades)', await atk.admin.get('/stock/profitability'), vic);
+      await unidadeAlheia(
+        v,
+        'GET /stock/profitability com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/profitability?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/abc': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/abc?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      for (const criterio of ['quantity', 'revenue', 'capital', 'applied']) {
+        semIdsDe(v, `GET /stock/abc (${criterio})`, await atk.admin.get(`/stock/abc?criterion=${criterio}`), vic);
+      }
+      await unidadeAlheia(
+        v,
+        'GET /stock/abc com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/abc?unitId=${unitId}`),
+        vic,
+      );
     },
     contencao: na(SEM_ALVO),
   },

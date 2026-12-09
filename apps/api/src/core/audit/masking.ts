@@ -415,7 +415,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // Listas mínimas declaradas na C-08; a C-09 e a C-10 ampliam ao gravar os eventos. Observações livres
   // (notes) nunca entram; motivos (reason) entram cortados pelo clip.
   'purchase_approval_limits.updated': ['limits.roleId', 'limits.maxTotal'],
-  'purchase_order.created': ['number', 'unitId', 'supplierId', 'total', 'itemCount'],
+  // (ADR-0045 etapa 3) `quoteId`: o pedido saiu de uma cotação.
+  'purchase_order.created': ['number', 'unitId', 'supplierId', 'total', 'itemCount', 'quoteId'],
   'purchase_order.updated': ['supplierId', 'total', 'expectedOn', 'itemCount'].flatMap((f) => [
     `before.${f}`,
     `after.${f}`,
@@ -479,6 +480,40 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'commercialUnitBefore',
   ],
   'stock.supplier_code_removed': ['supplierId', 'code', 'productId', 'commercialUnit'],
+  // (ADR-0045 etapa 3) Cotação e parâmetros de rentabilidade: dados comerciais do fornecedor e do CNPJ, sem dado pessoal.
+  'purchase_quote.created': ['number', 'unitId', 'items.productId', 'items.packs', 'supplierIds', 'respondBy'],
+  'purchase_quote.response_registered': [
+    'number',
+    'supplierId',
+    'status',
+    'prices.itemId',
+    'prices.packPrice',
+    'freight',
+    'leadTimeDays',
+    'paymentTerms',
+    'validUntil',
+    'before.status',
+    'before.prices.itemId',
+    'before.prices.packPrice',
+    'before.freight',
+  ],
+  'purchase_quote.ordered': [
+    'number',
+    'selections.itemId',
+    'selections.supplierId',
+    'orders.id',
+    'orders.number',
+    'orders.supplierId',
+    'orders.total',
+  ],
+  'purchase_quote.cancelled': ['number', 'reason'],
+  'stock.margin_settings_changed': [
+    'legalEntityId',
+    ...['taxPct', 'commissionPct', 'otherVariablePct', 'targetMarginPct', 'minimumMarginPct'].flatMap((f) => [
+      `before.${f}`,
+      `after.${f}`,
+    ]),
+  ],
   'cold_equipment.created': ['name', 'kind', 'minC', 'maxC'],
   'cold_equipment.updated': ['name', 'kind', 'minC', 'maxC'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'cold_equipment.deactivated': [],

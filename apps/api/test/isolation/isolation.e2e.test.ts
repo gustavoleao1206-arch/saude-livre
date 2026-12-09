@@ -20,6 +20,7 @@ import {
   dispositivoNovo,
   ehNa,
   PASSOS,
+  cotacaoDe,
   ROTAS,
   type Inocua,
   type Lado,
@@ -115,6 +116,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // (M10c, ADR-0030) A configuração do acerto e um fechamento em cada rede, antes de qualquer fotografia.
     await acertoDe(m, m.A);
     await acertoDe(m, m.B);
+    // (ADR-0045 etapa 3) Uma cotação aberta em cada rede.
+    await cotacaoDe(m, m.A);
+    await cotacaoDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

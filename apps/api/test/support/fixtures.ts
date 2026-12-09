@@ -43,6 +43,10 @@ export interface TenantFixture {
   stockBlockId: string;
   inventoryId: string;
   coldEquipmentId: string;
+  /** ADR-0045 etapa 3: cotação aberta com um item, a proposta do fornecedor e o preço; outra cotação aberta, vazia. */
+  quoteId: string;
+  quoteItemId: string;
+  emptyQuoteId: string;
   /**
    * M05/M06 (Etapa 4a): contas (banco, caixa, cofre), saldo inicial do cofre, sessão de caixa aberta,
    * venda confirmada (R$ 150: R$ 100 em dinheiro e R$ 50 no cartão) com direito de dose, pedido e
@@ -407,6 +411,32 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         confirmedBy: user.id,
         lastReceiptId: receipt.id,
       },
+    });
+    // ADR-0045 etapa 3: a cotação (aberta) com a proposta do fornecedor, uma vazia e os parâmetros de rentabilidade.
+    const quote = await tx.purchaseQuote.create({
+      data: { tenantId, number: 1, unitId: unit.id, legalEntityId: legalEntity.id, createdBy: user.id },
+    });
+    const quoteItem = await tx.purchaseQuoteItem.create({
+      data: { tenantId, quoteId: quote.id, position: 1, productId: product.id, packs: 1, dosesPerPack: 1 },
+    });
+    await tx.purchaseQuoteSupplier.create({
+      data: {
+        tenantId,
+        quoteId: quote.id,
+        supplierId: supplier.id,
+        status: 'responded',
+        respondedAt: new Date(),
+        respondedBy: user.id,
+      },
+    });
+    await tx.purchaseQuotePrice.create({
+      data: { tenantId, quoteId: quote.id, supplierId: supplier.id, itemId: quoteItem.id, packPrice: '10.0000' },
+    });
+    const emptyQuote = await tx.purchaseQuote.create({
+      data: { tenantId, number: 2, unitId: unit.id, legalEntityId: legalEntity.id, createdBy: user.id },
+    });
+    await tx.stockMarginSettings.create({
+      data: { tenantId, legalEntityId: legalEntity.id, taxPct: '10.00', updatedBy: user.id },
     });
     await postStock(tx, {
       unitId: unit.id,
@@ -858,6 +888,9 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
       productId: product.id,
       supplierId: supplier.id,
       purchaseOrderId: order.id,
+      quoteId: quote.id,
+      quoteItemId: quoteItem.id,
+      emptyQuoteId: emptyQuote.id,
       lotId: lot.id,
       recallId: recall.id,
       receiptId: receipt.id,

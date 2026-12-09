@@ -26,6 +26,7 @@ export * from './stock-transfers.js';
 // (0.50.0, ADR-0045) Central do estoque: painel, situação por unidade × vacina, validade e lotes.
 export * from './stock-center.js';
 export * from './stock-automation.js';
+export * from './stock-intelligence.js';
 export * from './gs1.js';
 export * from './finance.js';
 export * from './sales.js';
@@ -52,6 +53,7 @@ export * from './packages.js';
 export * from './reports.js';
 export * from './notifications.js';
 export * from './purchase-suggestions.js';
+export * from './purchase-quotes.js';
 export * from './dashboard-management.js';
 export * from './tenant-exports.js';
 export * from './tenant-brand.js';
