@@ -21,14 +21,21 @@ import {
 } from "../shared";
 import { CodeReader, readLotNumber } from "../scan/code-reader";
 import { AutomationState } from "../automation/common";
+import { transferPrefill } from "../replenishment/prefill";
 import { TransferForm, useTransfers, withTemperature } from "./shared";
-export function TransferCreatePage({ request = false }: { request?: boolean }) {
+export function TransferCreatePage({
+  request = false,
+  initialSearch = "",
+}: {
+  request?: boolean;
+  initialSearch?: string;
+}) {
   return (
     <StockPage
       title={request ? "Pedir vacinas" : "Enviar vacinas"}
       permission={request ? "stock.transfer.request" : "stock.transfer"}
     >
-      <TransferCreate request={request} />
+      <TransferCreate request={request} initialSearch={initialSearch} />
     </StockPage>
   );
 }
@@ -37,8 +44,10 @@ export function TransferCreate({
   transfer,
   onSaved,
   onReload,
+  initialSearch = "",
 }: {
   request?: boolean;
+  initialSearch?: string;
   transfer?: C.StockTransfer;
   onSaved?: (t: C.StockTransfer) => void;
   onReload?: () => void;
@@ -67,6 +76,8 @@ export function TransferCreate({
     else router.push(`/estoque/transferencias/${t.id}`);
   };
   const units = state.data?.units ?? [];
+  const [initialQuery] = useState(initialSearch);
+  const prefill = state.data && !transfer ? transferPrefill(initialQuery, request, unitId, state.data) : null;
   const dispatchSchema = z.preprocess((value) => {
     if (!value || typeof value !== "object") return value;
     const v = value as Record<string, unknown>;
@@ -100,11 +111,24 @@ export function TransferCreate({
   return (
     <>
       <LoadState state={state} />
+      {prefill?.ignored && (
+        <Notice>
+          Alguns valores da sugestão foram ignorados: unidade, apresentação ou lote não disponível, repetido ou
+          quantidade inválida. Confira o formulário.
+        </Notice>
+      )}
       {state.data &&
         (request ? (
           <TransferForm
             schema={C.StockTransferRequestCreateSchema}
-            defaults={{ fromUnitId: "", toUnitId: unitId, items: [{ productId: "", doses: null }], note: "" }}
+            defaults={{
+              fromUnitId: prefill?.unit ?? "",
+              toUnitId: unitId,
+              items: prefill?.lines.length
+                ? prefill.lines.map((l) => ({ productId: l.id, doses: l.doses }))
+                : [{ productId: "", doses: null }],
+              note: "",
+            }}
             label="Confirmar pedido"
             onSave={async (v) => done(await data.request(v))}
           >
@@ -123,8 +147,11 @@ export function TransferCreate({
             schema={schema}
             defaults={{
               fromUnitId: unitId,
-              toUnitId: transfer?.toUnit.id ?? "",
-              lines: initialLines(transfer, state.data.balances),
+              toUnitId: transfer?.toUnit.id ?? prefill?.unit ?? "",
+              lines:
+                !transfer && prefill?.lines.length
+                  ? prefill.lines.map((l) => ({ lotId: l.id, doses: l.doses }))
+                  : initialLines(transfer, state.data.balances),
               temperature: "",
               nfeKey: null,
               note: "",

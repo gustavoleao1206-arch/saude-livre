@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as C from "@sl/contracts";
 import { createCatalogData } from "@/features/catalog/data";
 import { createPurchasesData } from "@/features/purchases/data";
+import { createPurchaseQuotesData } from "@/features/purchases/quotes-data";
 import { createColdChainData } from "@/features/stock/cold-chain-data";
 import { createStockData } from "@/features/stock/data";
 import { createSuppliersData } from "@/features/suppliers/data";
@@ -18,6 +19,7 @@ import { getMockSession } from "@/mocks/session";
 vi.unmock("@/features/catalog/data");
 vi.unmock("@/features/suppliers/data");
 vi.unmock("@/features/purchases/data");
+vi.unmock("@/features/purchases/quotes-data");
 vi.unmock("@/features/stock/data");
 vi.unmock("@/features/stock/cold-chain-data");
 
@@ -34,6 +36,7 @@ const apis = () => ({
   catalog: createCatalogData(session),
   suppliers: createSuppliersData(session),
   purchases: createPurchasesData(session),
+  quotes: createPurchaseQuotesData(session),
   stock: createStockData(session),
   cold: createColdChainData(session),
 });
@@ -376,6 +379,95 @@ const CASES: readonly Case[] = [
     limit: "50",
   },
   // --- recebimento
+  // --- inteligência comercial e financeira (0.53.0, ADR-0045 etapa 3): só leitura, menos os parâmetros do CNPJ
+  {
+    name: "stock.minimumSuggestions",
+    call: (a) => a.stock.minimumSuggestions({ unitId, leadTimeDays: 7 }),
+    method: "GET",
+    path: "stock/minimums/suggestions",
+    // Os padrões do contrato (nível de serviço 95 %, ciclo de 30 dias) vão junto.
+    query: { unitId, serviceLevel: "95", cycleDays: "30", leadTimeDays: "7", leadTimeOverride: "false" },
+  },
+  {
+    name: "stock.transferSuggestions",
+    call: (a) => a.stock.transferSuggestions({ vaccineId: ID }),
+    method: "GET",
+    path: "stock/transfer-suggestions",
+    query: { horizonDays: "30", vaccineId: ID },
+  },
+  {
+    name: "stock.supplierComparison",
+    call: (a) => a.stock.supplierComparison({ months: 6 }),
+    method: "GET",
+    path: "stock/supplier-comparison",
+    query: { months: "6" },
+  },
+  { name: "stock.marginSettings", call: (a) => a.stock.marginSettings(), method: "GET", path: "stock/margin-settings" },
+  {
+    name: "stock.updateMarginSettings",
+    call: (a) => a.stock.updateMarginSettings(ID, { version: 1, taxPct: "10", targetMarginPct: "" }),
+    method: "PUT",
+    path: `stock/margin-settings/${ID}`,
+    // O campo vazio do formulário vira nulo; os padrões do contrato vão junto.
+    body: {
+      version: 1,
+      taxPct: "10",
+      commissionPct: "0",
+      otherVariablePct: "0",
+      targetMarginPct: null,
+      minimumMarginPct: null,
+      notes: null,
+    },
+  },
+  {
+    name: "stock.profitability",
+    call: (a) => a.stock.profitability({ unitId }),
+    method: "GET",
+    path: "stock/profitability",
+    query: { unitId, periodDays: C.STOCK_CENTER_DEFAULT_PERIOD },
+  },
+  {
+    name: "stock.abc",
+    call: (a) => a.stock.abc({ criterion: "capital" }),
+    method: "GET",
+    path: "stock/abc",
+    query: { periodDays: C.STOCK_CENTER_DEFAULT_PERIOD, criterion: "capital" },
+  },
+  // --- cotações de compra (0.53.0, ADR-0045 etapa 3)
+  {
+    name: "quotes.list",
+    call: (a) => a.quotes.list({ status: "open" }),
+    method: "GET",
+    path: "purchase-quotes",
+    query: { status: "open" },
+  },
+  { name: "quotes.get", call: (a) => a.quotes.get(ID), method: "GET", path: `purchase-quotes/${ID}` },
+  {
+    name: "quotes.create",
+    call: (a) => a.quotes.create({ unitId, items: [{ productId: ID, packs: 2 }], supplierIds: [ID2] }),
+    method: "POST",
+    path: "purchase-quotes",
+    creation: true,
+  },
+  {
+    name: "quotes.registerResponse",
+    call: (a) => a.quotes.registerResponse(ID, ID2, { version: 1, status: "declined" }),
+    method: "PUT",
+    path: `purchase-quotes/${ID}/responses/${ID2}`,
+  },
+  {
+    name: "quotes.placeOrders",
+    call: (a) => a.quotes.placeOrders(ID, { version: 2, selections: [{ itemId: ID2, supplierId: ID }] }),
+    method: "POST",
+    path: `purchase-quotes/${ID}/orders`,
+    body: { version: 2, selections: [{ itemId: ID2, supplierId: ID }] },
+  },
+  {
+    name: "quotes.cancel",
+    call: (a) => a.quotes.cancel(ID, { version: 2, ...reason }),
+    method: "POST",
+    path: `purchase-quotes/${ID}/cancel`,
+  },
   {
     name: "stock.receipts",
     call: (a) => a.stock.receipts({ withoutOrder: "true" }),
@@ -650,7 +742,7 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("fachadas de suprimentos e estoque (API real)", () => {
-  it("cobre exatamente as operações das cinco fachadas", () => {
+  it("cobre exatamente as operações das seis fachadas", () => {
     const operations = Object.entries(apis()).flatMap(([api, ops]) => Object.keys(ops).map((op) => `${api}.${op}`));
     expect(CASES.map((c) => c.name).sort()).toEqual(operations.sort());
   });

@@ -1,5 +1,64 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.53.0 — 2026-12-09 (estoque, etapa 3: inteligência comercial e financeira)
+
+Etapa 3 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 3"). Migração
+`20261209100000_estoque_etapa3_compras_e_margens`: as tabelas `purchase_quotes`, `purchase_quote_items`,
+`purchase_quote_suppliers`, `purchase_quote_prices` e `stock_margin_settings`, e a coluna `purchase_orders.quote_id`
+(aceita vazio). Nenhum saldo, preço ou mínimo muda. Tudo é leitura, menos as cotações e os parâmetros do CNPJ.
+
+### Alterado (`purchase-suggestions.ts`) — erro 7 corrigido
+- A sugestão de compra usa a **saída líquida** (aplicações menos estornos), a agenda **de hoje em diante** (sem os
+  agendamentos passados), só as doses vendidas **dentro do prazo de uso** e as doses que dá para **usar antes de
+  vencer** (o FEFO no ritmo da unidade); com histórico curto, a média usa os dias que existem.
+- `PurchaseSuggestion` ganha `outflow` (`d30`, `d60`, `d90`, `d365`), `historyDays`, `history` (`none` | `short` |
+  `ok`), `dailyAverage`, `lastYearSamePeriod`, `demand` (a maior entre média × cobertura e o comprometido),
+  `expiringBeforeUse`, `usable`, `transferable` (o que outras unidades podem mandar), `suggestedBeforeTransfers`,
+  `ruptureOn`, `ruptureRisk` (rompe antes do prazo de entrega), `buyBy`, `coverageAfterDays`, `supplier` (o do último
+  recebimento), `leadTime` (`LeadTime`: `days`, `samples`, `basis`), `lastCostPerDose` e `estimatedCost` (só com
+  `stock.costs.read`). `usedLast90Days` passa a ser líquido.
+- `PurchaseSuggestionList` ganha `today` e `financial`.
+
+### Acrescentado (`stock-intelligence.ts`, novo)
+- `STOCK_PLANNING_RULES` e as funções puras `demandOf`, `ruptureDateOf`, `stockLevelsOf` (segurança, ponto de pedido,
+  ideal e máximo com o limite da validade), `simulatePrice` (preço mínimo, recomendado por forma de pagamento, margem
+  atual, desconto máximo) e `abcOf` (A até 80 %, B até 95 %, C o resto).
+- **`GET /stock/minimums/suggestions?unitId&serviceLevel&cycleDays&leadTimeDays&leadTimeOverride`** (`stock.read`) →
+  `StockMinimumSuggestionList`: por vacina, o mínimo atual, a situação (`ok`, `insufficient_history`,
+  `lead_time_unknown`, `no_outflow`), as entradas da conta e a sugestão; não grava (aplicar é o `PUT /stock/minimums`
+  de sempre, `canApply`).
+- **`GET /stock/transfer-suggestions?horizonDays&vaccineId&toUnitId`** (`stock.read` nas unidades) →
+  `StockTransferSuggestionList`: falta × sobra por vacina, os lotes pelo FEFO, os motivos (`rupture`, `below_minimum`,
+  `expiry_risk`), se é entre CNPJs (só com o repasse ligado; `skippedCrossEntity`) e a compra evitada (só com
+  `stock.costs.read` nas duas unidades). Nada é solicitado.
+- **`GET /stock/supplier-comparison?vaccineId&months`** (`stock.costs.read`) → `StockSupplierComparison`: por vacina e
+  fornecedor, custo último/menor/maior/médio, evolução mensal, peso do frete, prazo de entrega real, validade na
+  chegada, prazo de pagamento, recusas, variações de preço, chegadas fora da faixa, devoluções e `bestIn` (o melhor em
+  cada critério, sem nota única).
+- **`GET /stock/margin-settings`** (`stock.costs.read` ou `sales.prices.manage`) e **`PUT
+  /stock/margin-settings/:legalEntityId`** (`sales.prices.manage` de rede; `version` para alterar; auditoria
+  `stock.margin_settings_changed`) → `StockMarginSettings`: tributos, comissões, outros variáveis, meta e mínima de
+  contribuição do CNPJ, com a configuração fiscal como referência.
+- **`GET /stock/profitability?unitId&periodDays`** (`stock.costs.read`) → `StockProfitability`: por vacina, o potencial
+  do estoque (preço, custo médio e último, capital, valor de venda, margem bruta, markup, contribuição, preço da meta,
+  situação e alertas) e o realizado nas vendas confirmadas (avulsas e doses de pacote, CMV, taxa real do cartão,
+  estimativas de tributos e comissões), mais os recortes por unidade, forma de pagamento, canal, mês e fabricante.
+- **`GET /stock/abc?unitId&periodDays&criterion`** (`stock.read`; os critérios em dinheiro pedem `stock.costs.read`) →
+  `StockAbc`.
+
+### Acrescentado (`purchase-quotes.ts`, novo)
+- **`GET/POST /purchase-quotes`**, **`GET /purchase-quotes/:id`**, **`PUT /purchase-quotes/:id/responses/:supplierId`**,
+  **`POST /purchase-quotes/:id/orders`** (gera os RASCUNHOS dos pedidos, um por fornecedor escolhido, e fecha a cotação)
+  e **`POST /purchase-quotes/:id/cancel`**, todas com `purchases.write` na unidade da cotação → `PurchaseQuote`,
+  `PurchaseQuotePage`, `PurchaseQuoteOrderResult`. A comparação traz o fornecedor completo mais barato e a melhor
+  combinação; a proposta vencida não entra.
+
+### Acrescentado (`audit.ts`, `problems.ts`)
+- Ações `purchase_quote.created`, `purchase_quote.response_registered`, `purchase_quote.ordered`,
+  `purchase_quote.cancelled` e `stock.margin_settings_changed`; entidades `purchase_quote` e `stock_margin_settings`;
+  `purchase_order.created` pode trazer `quoteId`.
+- Problema `purchase_quote.closed` (409).
+
 ## 0.52.0 — 2026-12-08 (agenda: escolher a vacina ao agendar)
 
 Pedido do proprietário de 08/12/2026: "No agendamento faltou incluir qual vacina ou vacinas o paciente vai tomar". A

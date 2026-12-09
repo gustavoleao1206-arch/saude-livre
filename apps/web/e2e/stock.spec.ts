@@ -396,6 +396,80 @@ for (const theme of ["light", "dark"])
             .getByRole("link", { name: "Códigos do fornecedor" }),
         ).toHaveCount(0);
       });
+      test("resultados: margens do CNPJ, rentabilidade, simulador de preço e curva ABC (ADR-0045, etapa 3)", async ({
+        page,
+        context,
+      }) => {
+        await useProfile(context, "admin");
+        // Sem margens cadastradas, a contribuição fica vazia ("—" com o motivo para leitor de tela), sem alargar a
+        // página.
+        await page.goto("/estoque/rentabilidade");
+        await settled(page);
+        await expect(page.getByRole("heading", { name: "Resumo do período", exact: true })).toBeVisible();
+        await axe(page);
+        // Margens e tributos: sem cadastro, a contribuição fica vazia; o cadastro não muda preço nenhum.
+        await page.goto("/estoque/margens");
+        await settled(page);
+        await expect(
+          page.getByText("Não cadastrado: a margem de contribuição fica vazia até cadastrar").first(),
+        ).toBeVisible();
+        await page.getByRole("button", { name: "Cadastrar · Saúde Livre Alagoas · CNPJ demo 01" }).click();
+        const form = page.getByRole("dialog");
+        await form.getByLabel("Tributos sobre a venda (%)", { exact: true }).fill("10");
+        await form.getByLabel("Comissões (%)", { exact: true }).fill("5");
+        await form.getByLabel("Meta de margem de contribuição (%)", { exact: true }).fill("40");
+        await form.getByLabel("Margem mínima (%)", { exact: true }).fill("30");
+        await axe(page);
+        await form.getByRole("button", { name: "Salvar", exact: true }).click();
+        await expect(page.getByText("Parâmetros salvos. Nenhum preço foi alterado.")).toBeVisible();
+        await expect(page.getByRole("button", { name: "Alterar · Saúde Livre Alagoas · CNPJ demo 01" })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("resultados-margens.png"), fullPage: true });
+        await axe(page);
+
+        // Rentabilidade: estimativas marcadas, tabela por vacina e o simulador (não grava preço).
+        await nav(page, "Rentabilidade");
+        await expect(page.getByRole("heading", { name: "Resumo do período", exact: true })).toBeVisible();
+        await expect(page.getByText("Estimativa").first()).toBeVisible();
+        await expect(page.getByRole("region", { name: "Rentabilidade por vacina" })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Alterar na tabela de preços" }).first()).toHaveAttribute(
+          "href",
+          "/vendas/precos",
+        );
+        await page.screenshot({ path: test.info().outputPath("resultados-rentabilidade.png"), fullPage: true });
+        await axe(page);
+        await page.getByRole("button", { name: "Simular preço · Influenza sintética" }).click();
+        const simulator = page.getByRole("dialog");
+        await expect(simulator.getByText("Simulação: não altera o preço")).toBeVisible();
+        const result = simulator.getByRole("region", { name: "Resultado da simulação" });
+        await expect(result).toBeVisible();
+        await expect(simulator.getByRole("combobox", { name: "Crédito parcelado", exact: true })).toHaveValue(
+          "installment_merchant",
+        );
+        await simulator.getByLabel("Desconto a simular (%)", { exact: true }).fill("10");
+        await expect(result.getByText("Preço com desconto")).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("resultados-simulador.png"), fullPage: true });
+        await axe(page);
+        await page.keyboard.press("Escape");
+        await expect(simulator).toHaveCount(0);
+
+        // Curva ABC: critério em dinheiro para quem vê custos; classes e a tabela do Pareto.
+        await nav(page, "Curva ABC");
+        await page.getByRole("combobox", { name: "Critério", exact: true }).selectOption("capital");
+        await expect(page.getByRole("table", { name: "Curva ABC por vacina" })).toBeVisible();
+        await expect(page.getByText("1 vacina", { exact: true }).first()).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("resultados-curva-abc.png"), fullPage: true });
+        await axe(page);
+
+        // O Aplicador não vê a rentabilidade nem as margens, e a curva dele só tem critérios em doses.
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/curva-abc");
+        await settled(page);
+        const nav2 = page.getByRole("navigation", { name: "Estoque", exact: true });
+        await expect(nav2.getByRole("link", { name: "Rentabilidade" })).toHaveCount(0);
+        await expect(nav2.getByRole("link", { name: "Margens e tributos" })).toHaveCount(0);
+        await expect(page.getByRole("option", { name: "Capital investido" })).toHaveCount(0);
+        await expect(page.locator("main")).not.toContainText("R$");
+      });
       test("subnavegação, estados e formulários", async ({ page, context }) => {
         await useProfile(context, "admin");
         await page.goto("/estoque");

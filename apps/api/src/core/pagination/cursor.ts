@@ -29,6 +29,8 @@ export type NameCursorList =
   | 'vaccine_products'
   | 'suppliers'
   | 'purchase_orders'
+  // (ADR-0045 etapa 3)
+  | 'purchase_quotes'
   | 'stock_balances'
   | 'stock_movements'
   | 'stock_receipts'

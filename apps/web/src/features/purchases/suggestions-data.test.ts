@@ -11,6 +11,8 @@ const session = { activeUnitId: UNIT } as unknown as SessionContext;
 
 const list: PurchaseSuggestionList = {
   coverageDays: 45,
+  today: "2026-12-09",
+  financial: false,
   items: [
     {
       vaccineId: VACCINE,
@@ -24,6 +26,24 @@ const list: PurchaseSuggestionList = {
       openOrders: 10,
       incomingTransfers: 0,
       suggestedDoses: 40,
+      outflow: { d30: 30, d60: 60, d90: 90, d365: 90 },
+      historyDays: 120,
+      history: "ok",
+      dailyAverage: 1,
+      lastYearSamePeriod: null,
+      demand: 45,
+      expiringBeforeUse: 0,
+      usable: 30,
+      transferable: 0,
+      suggestedBeforeTransfers: 40,
+      ruptureOn: null,
+      ruptureRisk: false,
+      buyBy: null,
+      coverageAfterDays: null,
+      supplier: null,
+      leadTime: null,
+      lastCostPerDose: null,
+      estimatedCost: null,
       products: [
         {
           id: PRODUCT,
