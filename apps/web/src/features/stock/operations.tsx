@@ -353,9 +353,9 @@ function Blocks() {
               }}
             />
           )}
-          {!b.canRelease && (
+          {(b.origin === "expired" || !b.canRelease) && (
             <p className="text-sm text-muted-foreground">
-              A liberação depende da permissão da origem
+              {b.origin === "expired" ? "Termina só pelo descarte" : "A liberação depende da permissão da origem"}
               {b.origin === "pending_loss" ? "; decida o pedido em Aprovações" : ""}.
             </p>
           )}

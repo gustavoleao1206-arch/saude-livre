@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { dateTime, SupplyBadge } from "../shared";
-import { day, money, number } from "./common";
+import { count, day, money, number } from "./common";
 const ledgerLabels: Record<keyof C.StockCenterLot["ledger"], string> = {
   received: "Recebido",
   applied: "Aplicado",
@@ -65,7 +65,7 @@ export function LotCard({
           .map(([label, value]) => (
             <div key={label}>
               <dt className="text-xs text-muted-foreground">{label}</dt>
-              <dd className="font-semibold tabular-nums">{number(value)} doses</dd>
+              <dd className="font-semibold tabular-nums">{count(value, "dose", "doses")}</dd>
             </div>
           ))}
       </dl>
@@ -100,7 +100,7 @@ export function LotCard({
             .map((k) => (
               <div key={k}>
                 <dt className="text-xs text-muted-foreground">{ledgerLabels[k]}</dt>
-                <dd>{number(ledger[k])} doses</dd>
+                <dd>{count(ledger[k], "dose", "doses")}</dd>
               </div>
             ))}
         </dl>

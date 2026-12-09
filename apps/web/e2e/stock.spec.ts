@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Locator } from "@playwright/test";
-import { nfeAccessKeyCheckDigit } from "@sl/contracts";
-import { useProfile } from "./support/env";
+import { CSRF_HEADER, CSRF_HEADER_VALUE, nfeAccessKeyCheckDigit } from "@sl/contracts";
+import { WEB_ORIGIN, useProfile } from "./support/env";
 test.use({ reducedMotion: "reduce" });
 async function axe(page: Page) {
   await page.mouse.move(0, 0);
@@ -236,7 +236,7 @@ for (const theme of ["light", "dark"])
           .getByLabel(/^DEMO-1 ·/)
           .check();
         await confirm(page);
-        await expect(page.getByText("1 lotes bloqueados por excursão", { exact: true })).toBeVisible();
+        await expect(page.getByText("1 lote bloqueado por excursão", { exact: true })).toBeVisible();
         await nav(page, "Bloqueios");
         await expect(page.locator("article").filter({ hasText: "DEMO-1" })).toContainText("Excursão de temperatura");
         await axe(page);
@@ -322,6 +322,80 @@ for (const theme of ["light", "dark"])
         await expect(page.getByRole("heading", { name: "Valores" })).toHaveCount(0);
         await expect(page.locator("main")).not.toContainText("R$");
       });
+      test("automação do estoque: consulta pelo leitor, reservas, saídas e códigos do fornecedor (ADR-0045, etapa 2)", async ({
+        page,
+        context,
+      }) => {
+        await useProfile(context, "admin");
+        // Uma perda pequena pela própria API (fora do limite de aprovação), para a tela de saídas ter um lançamento.
+        const headers = { [CSRF_HEADER]: CSRF_HEADER_VALUE, Origin: WEB_ORIGIN };
+        const me = await (await context.request.get("/api/v1/me", { headers })).json();
+        const unitId = me.activeUnitId as string;
+        const balances = await (
+          await context.request.get(`/api/v1/stock/balances?unitId=${unitId}`, { headers })
+        ).json();
+        const demo1 = (balances.items as { lot: { id: string; lotNumber: string }; available: number }[]).find(
+          (b) => b.lot.lotNumber === "DEMO-1" && b.available > 0,
+        )!;
+        const loss = await context.request.post("/api/v1/stock/losses", {
+          headers: { ...headers, "Idempotency-Key": `e2e-${test.info().testId}-${Date.now()}` },
+          data: { unitId, lotId: demo1.lot.id, doses: 1, reason: "broken" },
+        });
+        expect(loss.status()).toBe(201);
+
+        // A consulta pelo código na lista de lotes: o leitor digita e manda Enter; o código não vai para a URL.
+        await page.goto("/estoque/lotes");
+        await settled(page);
+        const reader = page.getByLabel("Código do frasco ou da caixa", { exact: true });
+        await reader.fill("DEMO-1");
+        await reader.press("Enter");
+        const result = page.getByLabel("Resultado da consulta pelo código", { exact: true });
+        await expect(result.getByRole("heading", { name: /Lote DEMO-1$/ }).first()).toBeVisible();
+        await expect(reader).toHaveValue("");
+        expect(page.url()).not.toContain("DEMO-1");
+        await page.screenshot({ path: test.info().outputPath("automacao-consulta.png"), fullPage: true });
+        await axe(page);
+
+        // Reservas: o resumo, os avisos e o link para a agenda (a reserva não é saída física).
+        await nav(page, "Reservas");
+        await expect(page.getByRole("heading", { name: "Reservas ativas", exact: true })).toBeVisible();
+        await expect(page.getByText("Maria Sintética da Silva")).toBeVisible();
+        await expect(page.getByRole("link", { name: "Abrir na agenda" }).first()).toHaveAttribute(
+          "href",
+          /^\/agendamentos\/[0-9a-f-]{36}$/,
+        );
+        await page.screenshot({ path: test.info().outputPath("automacao-reservas.png"), fullPage: true });
+        await axe(page);
+
+        // Saídas: o período padrão vai para a URL; a perda aparece com o motivo e o custo (o admin vê valores).
+        await nav(page, "Saídas");
+        await expect(page.getByLabel("De", { exact: true })).toHaveValue(/^\d{4}-\d{2}-\d{2}$/);
+        await expect(page.getByText(/^Estornos de aplicação:/)).toBeVisible();
+        await page.getByRole("combobox", { name: "Tipo", exact: true }).selectOption("loss");
+        await expect(page).toHaveURL(/tipo=loss/);
+        await expect(page.getByRole("heading", { name: /· Quebra/ }).first()).toBeVisible();
+        await expect(page.getByText(/Custo por dose:/).first()).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("automacao-saidas.png"), fullPage: true });
+        await axe(page);
+
+        // Códigos do fornecedor: só com a permissão de catálogo da rede.
+        await nav(page, "Códigos do fornecedor");
+        await expect(page.getByRole("heading", { name: "Vínculos memorizados", exact: true })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("automacao-codigos.png"), fullPage: true });
+        await axe(page);
+
+        // O aplicador não vê o link dos códigos nem valores nas saídas.
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/saidas");
+        await settled(page);
+        await expect(page.getByText(/^Estornos de aplicação:/)).toBeVisible();
+        await expect(page.locator("main")).not.toContainText("R$");
+        await expect(
+          page
+            .getByRole("navigation", { name: "Estoque", exact: true })
+            .getByRole("link", { name: "Códigos do fornecedor" }),
+        ).toHaveCount(0);
+      });
       test("subnavegação, estados e formulários", async ({ page, context }) => {
         await useProfile(context, "admin");
         await page.goto("/estoque");
@@ -331,12 +405,15 @@ for (const theme of ["light", "dark"])
           "Estoque atual",
           "Lotes e vencimentos",
           "Recebimentos",
+          "Saídas",
+          "Reservas",
           "Aprovações",
           "Bloqueios",
           "Recolhimentos",
           "Inventários",
           "Saldo inicial",
           "Mínimo, ideal e máximo",
+          "Códigos do fornecedor",
           "Cadeia de frio",
         ]) {
           await nav(page, label);

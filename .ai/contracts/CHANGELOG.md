@@ -1,5 +1,60 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.52.0 — 2026-12-08 (agenda: escolher a vacina ao agendar)
+
+Pedido do proprietário de 08/12/2026: "No agendamento faltou incluir qual vacina ou vacinas o paciente vai tomar". A
+tela de agendar só oferecia as doses compradas e as vacinas com preço vigente na unidade; sem uma nem outra, não havia o
+que escolher, e a Recepção (que agenda) não lê o catálogo do estoque (`GET /vaccines` pede `stock.read`). Sem migração.
+
+### Acrescentado (`appointments.ts`)
+- **`GET /appointments/vaccine-options?unitId`** (`appointments.manage` na unidade) → `AppointmentVaccineOptions`
+  (`unitId`, `items`): todas as vacinas ativas do catálogo da rede, pelo nome, cada uma com `price`, o preço vigente na
+  unidade (o da unidade vence o da rede, `"123.45"`), ou `null` quando não há preço. O agendamento já aceitava qualquer
+  vacina ativa; a falta de preço só pesa na venda, na chegada.
+- `AppointmentVaccineOptionsQuerySchema`, `AppointmentVaccineOptionSchema`, `AppointmentVaccineOptionsSchema`.
+
+## 0.51.0 — 2026-12-08 (estoque, etapa 2: automação operacional)
+
+Etapa 2 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 2"). Migração
+`20261208160000_estoque_etapa2_automacao`: colunas novas que aceitam vazio, a tabela `stock_supplier_codes`, a origem de
+bloqueio `expired` e a função `stock_block_move`. Nenhum saldo muda.
+
+### Acrescentado (`gs1.ts`, novo)
+- `parseGs1(texto, hoje?)` → `Gs1Reading` (`gtin` com 14 dígitos, `lot`, `expiresOn`, `producedOn`, `serial`,
+  `anvisaCode`, `format` e `problems`): GS1 DataMatrix e GS1-128 (com o separador GS ou os textos que os leitores usam no
+  lugar dele, e o prefixo de simbologia), a forma com parênteses, o GS1 Digital Link do QR e o EAN/GTIN simples.
+  Função pura, a mesma na tela e na API.
+- `gs1Date` (AAMMDD → AAAA-MM-DD, dia 00 = último dia do mês, século pela regra da GS1) e `gtin14`.
+
+### Acrescentado (`stock-automation.ts`, novo)
+- **`POST /stock/scan`** (`stock.read` na unidade) → `StockScanResult`: a leitura, as apresentações com o GTIN e os lotes
+  que conferem, com a situação na unidade (físico, disponível, reservado, bloqueado, vencido, dias para vencer, origens
+  dos bloqueios, validade divergente) e os avisos `STOCK_SCAN_WARNINGS` (`gtin_unknown`, `lot_not_found`,
+  `lot_not_in_unit`, `lot_expired`, `lot_blocked`, `expiry_mismatch`). Sem GS1 nem GTIN, o texto é o lote digitado.
+  Não lança nada.
+- **`POST /stock/receipts/match`** (`stock.receive` na unidade) → `StockReceiptMatch`: a apresentação de cada item da nota
+  pelo código memorizado do fornecedor, pelo GTIN ou pelo registro ANVISA (`STOCK_MATCH_METHODS`); dois métodos que
+  discordam não escolhem (`conflict`); o nome só sugere (`suggestions`).
+- **`GET /stock/supplier-codes`** e **`DELETE /stock/supplier-codes/:id`** (`stock.catalog.manage`, de rede) →
+  `StockSupplierCodeList` (até `STOCK_SUPPLIER_CODE_LIST_LIMIT`, 500). O vínculo nasce ou muda só no recebimento lançado.
+- **`GET /stock/reservations`** (`stock.read`) → `StockReservationList`: as reservas ativas da agenda, com os avisos
+  `STOCK_RESERVATION_ALERTS` (`past_appointment`, `appointment_inactive`, `expires_before_appointment`, `lot_blocked`),
+  o resumo, as doses por vacina (reservadas, disponíveis, próximos 7 dias) e o reservado sem dono (`mismatches`). O nome
+  do paciente só com `patients.read` na unidade. Até `STOCK_RESERVATION_ROWS_LIMIT` (500) linhas.
+- **`GET /stock/outflows`** (`stock.read`) → `StockOutflowPage`: as saídas do físico (`STOCK_OUTFLOW_CLASSES`:
+  aplicação, perda, ajuste, devolução, estorno de recebimento, transferência), com a origem, o custo (só com
+  `stock.costs.read` em todas as unidades), os totais do período por tipo e os estornos de aplicação. Período padrão de
+  30 dias; no máximo `STOCK_OUTFLOW_MAX_DAYS` (366).
+
+### Mudado (`stock.ts`, `nfe.ts`, `audit.ts`)
+- `STOCK_BLOCK_ORIGINS` ganha **`expired`** ("Vencido, aguardando descarte"): nasce quando a perda de um lote vencido é
+  recusada (erro 6); não se libera, só se descarta (perda com o bloqueio, `stock.loss`).
+- `StockReceiptLotRequest` ganha `holdReason` (retido na conferência: o lote entra bloqueado, origem `manual`).
+- `StockReceiptItemRequest` e `StockReceipt.items` ganham `supplierCode` (`SupplierProductCodeSchema`), `gtin` (guardado
+  com 14 dígitos), `ncm` e `cfop`, todos opcionais. `NfeDraftItem` ganha `supplierCode`, `ncm` e `cfop`.
+- Auditoria: `stock.supplier_code_learned`, `stock.supplier_code_changed`, `stock.supplier_code_removed` (entidade
+  `stock_supplier_code`); `stock.request_rejected` passa a registrar `expiredHold`.
+
 ## 0.50.0 — 2026-12-08 (central do estoque, etapa 1)
 
 O proprietário pediu em 08/12/2026 a central inteligente do estoque de vacinas. A decisão está no ADR-0045. A 0.49.0

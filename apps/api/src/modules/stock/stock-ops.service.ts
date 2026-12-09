@@ -43,7 +43,14 @@ import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { releaseForBlock, reReserve } from '../appointments/reservations.js';
 import { closeVialByLoss, vialForLoss } from './open-vials.js';
 import { ReceiptsService } from './receipts.service.js';
-import { activeRecallOf, byLotThenUnit, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
+import {
+  activeRecallOf,
+  byLotThenUnit,
+  holdForRecall,
+  lockLotNumber,
+  moveToNewBlock,
+  postStock,
+} from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
 
@@ -301,8 +308,9 @@ export class StockOpsService {
         kind === 'lot_expiry_correction' && req.lotId
           ? await tx.stockLot.findUnique({ where: { id: req.lotId }, select: { expiresOn: true } })
           : null;
+      let expiredHold = false;
       if (decision === 'approved') await this.execute(tx, auth, req, kind, lines);
-      else if (kind === 'loss') await this.releasePendingLoss(tx, auth, req.unitId, lines);
+      else if (kind === 'loss') expiredHold = await this.releasePendingLoss(tx, auth, req.unitId, req.id, lines);
       await tx.stockRequest.update({
         where: { id },
         data: { status: decision, decidedAt: this.clock.now(), decidedBy: auth.user.id, decisionReason: reason },
@@ -318,6 +326,7 @@ export class StockOpsService {
             kind,
             doses: lines.reduce((s, l) => s + l.doses, 0),
             reason,
+            ...(expiredHold ? { expiredHold } : {}),
             // Correção de validade: o lote e a validade antes e depois (a mudança vale para a rede).
             ...(expiry && req.newExpiresOn
               ? {
@@ -352,7 +361,8 @@ export class StockOpsService {
         const b = block as (typeof block & { unitId: string; lotId: string; endedAt: Date | null }) | null;
         if (!b || b.unitId !== unit.id || b.lotId !== lot.id || b.endedAt)
           throw fieldError('blockId', 'Escolha um bloqueio ativo deste lote');
-        this.assertBlockPermission(auth, unit.id, b.origin as StockBlockOrigin);
+        // (ADR-0045 etapa 2) O vencido não se libera; descarta quem registra perdas (`stock.loss`, já conferida).
+        if (b.origin !== 'expired') this.assertBlockPermission(auth, unit.id, b.origin as StockBlockOrigin);
         if (input.doses > b.dosesRemaining) throw new ProblemException('stock.insufficient_available');
       }
       const doses = input.doses;
@@ -1119,13 +1129,20 @@ export class StockOpsService {
     if (moved) throw new ProblemException('stock.opening_closed');
   }
 
-  /** Rejeição de perda: as doses voltam ao disponível (o bloqueio de perda pendente termina). */
+  /**
+   * Rejeição de perda: as doses voltam ao disponível (o bloqueio de perda pendente termina). Erro 6 (ADR-0045 etapa 2):
+   * lote vencido no dia da unidade (a mesma conta da `stock_post`) nunca volta ao disponível — as doses passam ao
+   * bloqueio "vencido, aguardando descarte" (ou ao do recolhimento ativo) pela `stock_block_move`. Devolve se isso
+   * aconteceu (vai para a auditoria).
+   */
   private async releasePendingLoss(
     tx: TenantTransactionClient,
     auth: RequestAuth,
     unitId: string,
+    requestId: string,
     lines: RequestLine[],
-  ) {
+  ): Promise<boolean> {
+    let expiredHold = false;
     for (const l of lines) {
       if (!l.blockId || !l.lotId) continue;
       const block = await tx.stockBlock.findUnique({
@@ -1133,6 +1150,26 @@ export class StockOpsService {
         select: { origin: true, dosesRemaining: true },
       });
       if (!block || block.origin !== 'pending_loss' || block.dosesRemaining === 0) continue;
+      const [lot] = await tx.$queryRaw<{ expired: boolean }[]>`
+        SELECT l.expires_on < (now() AT TIME ZONE u.timezone)::date AS expired
+          FROM stock_lots l, units u WHERE l.id = ${l.lotId}::uuid AND u.id = ${unitId}::uuid`;
+      if (lot?.expired) {
+        const recall = await activeRecallOf(tx, l.lotId);
+        await moveToNewBlock(tx, {
+          tenantId: auth.session.tenantId,
+          unitId,
+          lotId: l.lotId,
+          fromBlockId: l.blockId,
+          doses: block.dosesRemaining,
+          origin: recall ? 'recall' : 'expired',
+          reason: recall ? recall.reason : 'Lote vencido: a perda foi recusada; as doses aguardam o descarte',
+          recallId: recall?.id ?? null,
+          requestId,
+          recordedBy: auth.user.id,
+        });
+        expiredHold = true;
+        continue;
+      }
       await postStock(tx, {
         unitId,
         lotId: l.lotId,
@@ -1155,6 +1192,7 @@ export class StockOpsService {
         });
       }
     }
+    return expiredHold;
   }
 
   // ================================================================ apoio
@@ -1270,6 +1308,8 @@ export class StockOpsService {
   }
 
   private canRelease(auth: RequestAuth, unitId: string, origin: StockBlockOrigin): boolean {
+    // (ADR-0045 etapa 2) O vencido só se descarta: pode quem registra perdas na unidade.
+    if (origin === 'expired') return hasAt(auth.grants, unitId, 'stock.loss');
     try {
       this.assertBlockPermission(auth, unitId, origin);
       return true;

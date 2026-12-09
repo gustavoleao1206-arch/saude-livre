@@ -8,8 +8,9 @@
 //   limitado a 2 MB; XML malformado vira erro legível.
 // - Aceita `nfeProc` (nota autorizada, com protocolo) ou `NFe` sozinha; os elementos são lidos sem
 //   depender do prefixo do namespace.
-// - Grupos do item: `prod` (GTIN, descrição, unidade comercial, quantidade e valores), `rastro`
-//   (lote, quantidade, fabricação e validade — um ou mais por item) e `med` (código ANVISA).
+// - Grupos do item: `prod` (GTIN, descrição, unidade comercial, quantidade e valores; desde a 0.51.0
+//   também o código do produto no fornecedor `cProd`, o NCM e o CFOP), `rastro` (lote, quantidade,
+//   fabricação e validade — um ou mais por item) e `med` (código ANVISA).
 // - (4b) Duplicatas da cobrança: `cobr/dup` (número, vencimento e valor).
 // - Nenhum dado da nota vai para console, storage ou URL.
 import {
@@ -51,6 +52,18 @@ function gtinOf(prod: Element | null): string | null {
   }
   return null;
 }
+
+/** Código do produto no fornecedor (`cProd`): só o que o recebimento aceita (ASCII visível, até 60). */
+function supplierCodeOf(prod: Element | null): string | null {
+  const value = text(prod, "cProd")?.replace(/\s+/g, " ");
+  return value && value.length <= 60 && /^[\x21-\x7E]+(?: [\x21-\x7E]+)*$/.test(value) ? value : null;
+}
+
+/** Só dígitos, e só no tamanho certo (NCM 8, CFOP 4); fora disso, nulo. */
+const digitsOf = (prod: Element | null, tag: string, length: number): string | null => {
+  const value = text(prod, tag)?.replace(/\D/g, "") ?? "";
+  return value.length === length ? value : null;
+};
 
 /**
  * Lê o XML e devolve o rascunho da nota. Lança `NfeXmlError` (mensagem em pt-BR) quando o arquivo
@@ -103,6 +116,9 @@ export function readNfeXml(xml: string): NfeDraft {
     return {
       itemNumber,
       gtin: gtinOf(prod),
+      supplierCode: supplierCodeOf(prod),
+      ncm: digitsOf(prod, "NCM", 8),
+      cfop: digitsOf(prod, "CFOP", 4),
       description: text(prod, "xProd") ?? "",
       anvisaCode: text(med, "cProdANVISA"),
       commercialUnitText: text(prod, "uCom") ?? "",

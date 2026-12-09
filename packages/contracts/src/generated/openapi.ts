@@ -1615,6 +1615,108 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/scan': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Lê o código do frasco ou da caixa (GS1, GTIN ou o lote digitado) e confere com o cadastro e a unidade */
+    post: operations['scanStockCode'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/receipts/match': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Sugere a apresentação de cada item da nota: código do fornecedor, GTIN, registro ANVISA; o nome só sugere */
+    post: operations['matchStockReceiptItems'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/supplier-codes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Códigos do produto no fornecedor vinculados às apresentações (até 500) */
+    get: operations['listStockSupplierCodes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/supplier-codes/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    /** Desfaz o vínculo do código do fornecedor (o próximo recebimento pede a apresentação de novo) */
+    delete: operations['deleteStockSupplierCode'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/reservations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Central de reservas: doses reservadas pela agenda, avisos e o reservado sem dono */
+    get: operations['listStockReservations'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/outflows': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Saídas num lugar só: aplicações, perdas, ajustes, devoluções, estornos e transferências, com os totais */
+    get: operations['listStockOutflows'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/summary': {
     parameters: {
       query?: never;
@@ -5220,6 +5322,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/appointments/vaccine-options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Vacinas para agendar: todas as ativas do catálogo, com o preço vigente na unidade (ou sem preço), para quem agenda sem ler o estoque */
+    get: operations['getAppointmentVaccineOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/appointments/calendar': {
     parameters: {
       query?: never;
@@ -7695,6 +7814,9 @@ export interface components {
         | 'stock.inventory_cancelled'
         | 'stock.minimums_updated'
         | 'stock.ledger_divergence'
+        | 'stock.supplier_code_learned'
+        | 'stock.supplier_code_changed'
+        | 'stock.supplier_code_removed'
         | 'cold_equipment.created'
         | 'cold_equipment.updated'
         | 'cold_equipment.deactivated'
@@ -7902,6 +8024,7 @@ export interface components {
         | 'stock_recall'
         | 'stock_inventory'
         | 'stock_lot'
+        | 'stock_supplier_code'
         | 'cold_equipment'
         | 'sale_service'
         | 'sale_price'
@@ -8956,6 +9079,9 @@ export interface components {
     NfeDraftItem: {
       itemNumber: number;
       gtin: string | null;
+      supplierCode?: string | null;
+      ncm?: string | null;
+      cfop?: string | null;
       description: string;
       anvisaCode: string | null;
       commercialUnitText: string;
@@ -8981,23 +9107,61 @@ export interface components {
       usedThisMonth: number;
       estimatedCostUsd: string;
     };
-    StockSummaryList: {
-      items: components['schemas']['StockVaccineSummary'][];
-    };
-    StockVaccineSummary: {
+    StockScanRequest: {
       /** Format: uuid */
-      vaccineId: string;
-      vaccineName: string;
-      onHand: number;
-      reserved: number;
-      blocked: number;
-      available: number;
-      minimumDoses: number | null;
-      belowMinimum: boolean;
-      nextFefoLot: components['schemas']['StockLotRef'] | null;
+      unitId: string;
+      code: string;
+    };
+    StockScanResult: {
+      reading: components['schemas']['Gs1Reading'];
+      products: {
+        /** Format: uuid */
+        id: string;
+        tradeName: string;
+        manufacturer: string;
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+        gtin: string | null;
+        active: boolean;
+      }[];
+      lots: {
+        lot: components['schemas']['StockLotRef'];
+        onHand: number;
+        available: number;
+        reserved: number;
+        blocked: number;
+        expired: boolean;
+        daysToExpiry: number;
+        blockOrigins: (
+          | 'manual'
+          | 'arrival_temperature'
+          | 'quarantine'
+          | 'temperature_excursion'
+          | 'recall'
+          | 'pending_loss'
+          | 'expired'
+        )[];
+        expiryMismatch: boolean;
+      }[];
+      warnings: {
+        /** @enum {string} */
+        code: 'gtin_unknown' | 'lot_not_found' | 'lot_not_in_unit' | 'lot_expired' | 'lot_blocked' | 'expiry_mismatch';
+        message: string;
+      }[];
+    };
+    Gs1Reading: {
+      gtin: string | null;
+      lot: string | null;
       /** Format: date */
-      nearestExpiry: string | null;
-      expiredWithBalance: number;
+      expiresOn: string | null;
+      /** Format: date */
+      producedOn: string | null;
+      serial: string | null;
+      anvisaCode: string | null;
+      /** @enum {string} */
+      format: 'gs1' | 'digital_link' | 'gtin' | 'unknown';
+      problems: string[];
     };
     StockLotRef: {
       /** Format: uuid */
@@ -9017,6 +9181,194 @@ export interface components {
         vaccineName: string;
         dosesPerVial: number;
       };
+    };
+    StockReceiptMatchRequest: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: uuid */
+      supplierId: string;
+      items: {
+        /** @default null */
+        supplierCode: string | null;
+        /** @default null */
+        gtin: string | null;
+        /** @default null */
+        anvisaCode: string | null;
+        /** @default  */
+        description: string;
+      }[];
+    };
+    StockReceiptMatch: {
+      items: {
+        /** Format: uuid */
+        productId: string | null;
+        /** @enum {string|null} */
+        matchedBy: 'supplier_code' | 'gtin' | 'anvisa' | null;
+        /** @enum {string|null} */
+        commercialUnit: 'pack' | 'vial' | 'dose' | null;
+        conflict: boolean;
+        suggestions: {
+          /** Format: uuid */
+          id: string;
+          tradeName: string;
+          manufacturer: string;
+          vaccineName: string;
+        }[];
+      }[];
+    };
+    StockSupplierCodeList: {
+      items: components['schemas']['StockSupplierCode'][];
+    };
+    StockSupplierCode: {
+      /** Format: uuid */
+      id: string;
+      supplier: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      code: string;
+      product: {
+        /** Format: uuid */
+        id: string;
+        tradeName: string;
+        manufacturer: string;
+        vaccineName: string;
+      };
+      /** @enum {string} */
+      commercialUnit: 'pack' | 'vial' | 'dose';
+      confirmed: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      /** Format: uuid */
+      lastReceiptId: string | null;
+      /** Format: date-time */
+      lastUsedAt: string;
+    };
+    StockReservationList: {
+      /** Format: date-time */
+      generatedAt: string;
+      units: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      summary: {
+        reservations: number;
+        withAlerts: number;
+        byAlert: {
+          [key: string]: number;
+        };
+      };
+      byVaccine: {
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+        reserved: number;
+        available: number;
+        next7Days: number;
+      }[];
+      mismatches: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        lot: components['schemas']['StockLotRef'];
+        balanceReserved: number;
+        activeReservations: number;
+      }[];
+      rows: components['schemas']['StockReservationRow'][];
+      truncated: boolean;
+    };
+    StockReservationRow: {
+      /** Format: uuid */
+      reservationId: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** Format: uuid */
+      appointmentId: string;
+      /** Format: date-time */
+      startsAt: string;
+      appointmentStatus: string;
+      patientName: string | null;
+      fromPackage: boolean;
+      lot: components['schemas']['StockLotRef'];
+      /** Format: date-time */
+      reservedAt: string;
+      ageDays: number;
+      alerts: ('past_appointment' | 'appointment_inactive' | 'expires_before_appointment' | 'lot_blocked')[];
+    };
+    StockOutflowPage: {
+      items: components['schemas']['StockOutflow'][];
+      nextCursor: string | null;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      financial: boolean;
+      totals: {
+        /** @enum {string} */
+        class: 'application' | 'loss' | 'adjustment' | 'supplier_return' | 'receipt_reversal' | 'transfer';
+        movements: number;
+        doses: number;
+        cost: string | null;
+        dosesWithoutCost: number;
+      }[];
+      applicationReversals: {
+        movements: number;
+        doses: number;
+      };
+    };
+    StockOutflow: {
+      /** Format: uuid */
+      movementId: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** Format: date-time */
+      recordedAt: string;
+      /** @enum {string} */
+      class: 'application' | 'loss' | 'adjustment' | 'supplier_return' | 'receipt_reversal' | 'transfer';
+      /** @enum {string|null} */
+      lossReason:
+        'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other' | null;
+      lot: components['schemas']['StockLotRef'];
+      doses: number;
+      recordedBy: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      source: {
+        /** @enum {string} */
+        type: 'application' | 'inventory' | 'request' | 'transfer' | 'receipt';
+        /** Format: uuid */
+        id: string;
+      } | null;
+      unitCost: string | null;
+      cost: string | null;
+    };
+    StockSummaryList: {
+      items: components['schemas']['StockVaccineSummary'][];
+    };
+    StockVaccineSummary: {
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      onHand: number;
+      reserved: number;
+      blocked: number;
+      available: number;
+      minimumDoses: number | null;
+      belowMinimum: boolean;
+      nextFefoLot: components['schemas']['StockLotRef'] | null;
+      /** Format: date */
+      nearestExpiry: string | null;
+      expiredWithBalance: number;
     };
     StockBalancePage: {
       items: components['schemas']['StockBalance'][];
@@ -9214,6 +9566,10 @@ export interface components {
         /** Format: uuid */
         orderItemId: string | null;
         orderNumber: number | null;
+        supplierCode: string | null;
+        gtin: string | null;
+        ncm: string | null;
+        cfop: string | null;
         /** @enum {string} */
         commercialUnit: 'pack' | 'vial' | 'dose';
         quantity: number;
@@ -9299,6 +9655,10 @@ export interface components {
       items: {
         /** Format: uuid */
         productId: string;
+        supplierCode?: string | null;
+        gtin?: string | null;
+        ncm?: string | null;
+        cfop?: string | null;
         /**
          * Format: uuid
          * @default null
@@ -9359,6 +9719,7 @@ export interface components {
           /** Format: date */
           manufacturedOn?: string | null;
           doses: number;
+          holdReason?: string | null;
         }[];
         /** @default false */
         confirmShortExpiry: boolean;
@@ -9545,7 +9906,14 @@ export interface components {
       unitName: string;
       lot: components['schemas']['StockLotRef'];
       /** @enum {string} */
-      origin: 'manual' | 'arrival_temperature' | 'quarantine' | 'temperature_excursion' | 'recall' | 'pending_loss';
+      origin:
+        | 'manual'
+        | 'arrival_temperature'
+        | 'quarantine'
+        | 'temperature_excursion'
+        | 'recall'
+        | 'pending_loss'
+        | 'expired';
       reason: string;
       dosesInitial: number;
       dosesRemaining: number;
@@ -10330,7 +10698,13 @@ export interface components {
       quarantine: number;
       expired: number;
       blockOrigins: (
-        'manual' | 'arrival_temperature' | 'quarantine' | 'temperature_excursion' | 'recall' | 'pending_loss'
+        | 'manual'
+        | 'arrival_temperature'
+        | 'quarantine'
+        | 'temperature_excursion'
+        | 'recall'
+        | 'pending_loss'
+        | 'expired'
       )[];
       origin: {
         /** @enum {string} */
@@ -15250,6 +15624,17 @@ export interface components {
       note: string | null;
       vaccineIds: string[];
     };
+    AppointmentVaccineOptions: {
+      /** Format: uuid */
+      unitId: string;
+      items: components['schemas']['AppointmentVaccineOption'][];
+    };
+    AppointmentVaccineOption: {
+      /** Format: uuid */
+      vaccineId: string;
+      name: string;
+      price: string | null;
+    };
     AppointmentCalendar: {
       /** Format: uuid */
       unitId: string;
@@ -20094,6 +20479,9 @@ export interface operations {
           | 'stock.inventory_cancelled'
           | 'stock.minimums_updated'
           | 'stock.ledger_divergence'
+          | 'stock.supplier_code_learned'
+          | 'stock.supplier_code_changed'
+          | 'stock.supplier_code_removed'
           | 'cold_equipment.created'
           | 'cold_equipment.updated'
           | 'cold_equipment.deactivated'
@@ -20293,6 +20681,7 @@ export interface operations {
           | 'stock_recall'
           | 'stock_inventory'
           | 'stock_lot'
+          | 'stock_supplier_code'
           | 'cold_equipment'
           | 'sale_service'
           | 'sale_price'
@@ -23796,6 +24185,357 @@ export interface operations {
       };
     };
   };
+  scanStockCode: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockScanRequest'];
+      };
+    };
+    responses: {
+      /** @description O que o código diz e o que confere na unidade */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockScanResult'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  matchStockReceiptItems: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockReceiptMatchRequest'];
+      };
+    };
+    responses: {
+      /** @description A apresentação de cada item (ou as sugestões) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockReceiptMatch'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockSupplierCodes: {
+    parameters: {
+      query?: {
+        supplierId?: string;
+        productId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Vínculos */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockSupplierCodeList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  deleteStockSupplierCode: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Vínculo desfeito */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockReservations: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        vaccineId?: string;
+        alert?: 'past_appointment' | 'appointment_inactive' | 'expires_before_appointment' | 'lot_blocked';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Reservas ativas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockReservationList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockOutflows: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        from?: string;
+        to?: string;
+        class?: 'application' | 'loss' | 'adjustment' | 'supplier_return' | 'receipt_reversal' | 'transfer';
+        vaccineId?: string;
+        cursor?: string;
+        limit?: number;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de saídas, as mais recentes primeiro */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockOutflowPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   getStockSummary: {
     parameters: {
       query: {
@@ -24907,7 +25647,14 @@ export interface operations {
         limit?: number;
         unitId?: string;
         lotId?: string;
-        origin?: 'manual' | 'arrival_temperature' | 'quarantine' | 'temperature_excursion' | 'recall' | 'pending_loss';
+        origin?:
+          | 'manual'
+          | 'arrival_temperature'
+          | 'quarantine'
+          | 'temperature_excursion'
+          | 'recall'
+          | 'pending_loss'
+          | 'expired';
         active?: 'true' | 'false';
       };
       header?: {
@@ -41586,6 +42333,61 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getAppointmentVaccineOptions: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Vacinas ativas e o preço na unidade */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['AppointmentVaccineOptions'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

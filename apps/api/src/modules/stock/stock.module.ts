@@ -8,6 +8,8 @@ import { ReceiptsService } from './receipts.service.js';
 import { StockController } from './stock.controller.js';
 import { ColdEquipmentsController, StockInventoriesController } from './stock-more.controller.js';
 import { StockAlertsService } from './stock-alerts.service.js';
+import { StockAutomationController } from './stock-automation.controller.js';
+import { StockAutomationService } from './stock-automation.service.js';
 import { StockCenterController } from './stock-center.controller.js';
 import { StockCenterService } from './stock-center.service.js';
 import { StockOpsService } from './stock-ops.service.js';
@@ -25,6 +27,8 @@ import { StockTransfersService } from './stock-transfers.service.js';
   // A leitura da DANFE antes do StockController: `receipts/read-document` não pode cair em `receipts/:id`.
   controllers: [
     ReceiptDocumentReadingController,
+    // ADR-0045 (etapa 2): `receipts/match` também antes do StockController.
+    StockAutomationController,
     StockController,
     StockInventoriesController,
     ColdEquipmentsController,
@@ -43,6 +47,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockReconciliationService,
     StockTransfersService,
     StockCenterService,
+    StockAutomationService,
   ],
   // M14a (ADR-0025): a central de avisos lê os alertas do estoque.
   exports: [StockAlertsService],

@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
@@ -19,6 +19,8 @@ import {
   dateLabel,
   temperatureLabel,
 } from "../shared";
+import { CodeReader, readLotNumber } from "../scan/code-reader";
+import { AutomationState } from "../automation/common";
 import { TransferForm, useTransfers, withTemperature } from "./shared";
 export function TransferCreatePage({ request = false }: { request?: boolean }) {
   return (
@@ -49,7 +51,7 @@ export function TransferCreate({
     useCallback(
       async () => ({
         units: (await data.units()).items,
-        products: request ? await allPages((cursor) => catalog.listProducts({ status: "active", cursor })) : [],
+        products: await allPages((cursor) => catalog.listProducts({ status: "active", cursor })),
         balances: request
           ? []
           : (await allPages((cursor) => stock.balances({ unitId, cursor })))
@@ -140,6 +142,7 @@ export function TransferCreate({
             <DispatchFields
               units={units}
               balances={state.data.balances}
+              products={state.data.products}
               unitId={unitId}
               fixedDestination={transfer?.toUnit.id}
             />
@@ -227,17 +230,45 @@ function RequestLines({ products }: { products: C.VaccineProduct[] }) {
   );
 }
 function DispatchFields({
+  products,
   units,
   balances,
   unitId,
   fixedDestination,
 }: {
+  products: C.VaccineProduct[];
   units: C.StockTransferUnitOption[];
   balances: C.StockBalance[];
   unitId: string;
   fixedDestination?: string;
 }) {
-  const { control } = useFormContext();
+  const { control, setValue } = useFormContext();
+  const { stock } = useStock();
+  const [scanWarnings, setScanWarnings] = useState<string[]>([]);
+  const [scanError, setScanError] = useState<unknown>();
+  const [scanning, setScanning] = useState(false);
+  const lastCode = useRef("");
+  const generation = useRef(0);
+  async function diagnose(raw: string) {
+    lastCode.current = raw;
+    const current = ++generation.current;
+    setScanning(true);
+    setScanError(undefined);
+    setScanWarnings([]);
+    try {
+      const result = await stock.scan({ unitId, code: raw });
+      if (generation.current === current)
+        setScanWarnings(
+          result.warnings.length
+            ? result.warnings.map((w) => w.message)
+            : ["O lote não está entre os lotes disponíveis para transferência nesta unidade."],
+        );
+    } catch (e) {
+      if (generation.current === current) setScanError(e);
+    } finally {
+      if (generation.current === current) setScanning(false);
+    }
+  }
   const values = useWatch({ control });
   const { fields, append, remove } = useFieldArray({ control, name: "lines" });
   const from = units.find((u) => u.id === unitId),
@@ -255,6 +286,48 @@ function DispatchFields({
         )}
       />
       <Section title="Lotes em ordem de validade (FEFO)">
+        <CodeReader
+          onRead={(value) => {
+            generation.current++;
+            setScanning(false);
+            setScanError(undefined);
+            setScanWarnings([]);
+            const number = readLotNumber(value);
+            const matches = balances.filter(
+              (b) =>
+                C.normalizeLotNumber(b.lot.lotNumber) === C.normalizeLotNumber(number) &&
+                (!value.reading.gtin ||
+                  products.some((p) => p.id === b.lot.product.id && C.gtin14(p.gtin) === value.reading.gtin)),
+            );
+            if (matches.length > 1) {
+              setScanWarnings([
+                "Mais de uma apresentação tem esse lote. Leia o GTIN ou escolha a apresentação na lista.",
+              ]);
+              return;
+            }
+            const match = matches[0];
+            if (!match) {
+              void diagnose(value.raw);
+              return;
+            }
+            if (values.lines?.some((l: { lotId: string }) => l.lotId === match.lot.id)) {
+              setScanWarnings(["Este lote já está no envio. Confira as doses na linha."]);
+              return;
+            }
+            const empty = values.lines?.findIndex((l: { lotId: string }) => !l.lotId) ?? -1;
+            if (empty >= 0) setValue(`lines.${empty}.lotId`, match.lot.id, { shouldDirty: true });
+            else if (fields.length < C.STOCK_TRANSFER_MAX_LINES) append({ lotId: match.lot.id, doses: null });
+            else setScanWarnings(["Limite de lotes atingido neste envio."]);
+          }}
+        />
+        <AutomationState
+          state={{ loading: scanning, error: scanError, reload: () => void diagnose(lastCode.current) }}
+        />
+        <div aria-live="polite">
+          {scanWarnings.map((w) => (
+            <Notice key={w}>{w}</Notice>
+          ))}
+        </div>
         {!balances.length && <Notice>Nenhum lote disponível na origem.</Notice>}
         {fields.map((f, i) => {
           const b = balances.find((b) => b.lot.id === values.lines?.[i]?.lotId);

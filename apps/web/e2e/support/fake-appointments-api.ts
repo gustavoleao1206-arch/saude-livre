@@ -30,7 +30,7 @@ const route = (method: string, path: string, status: number, handler: Handler, i
   ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
 const IDEM = true;
 
-// As rotas fixas (`availability`, `follow-up`, `next-doses`, `attendance`, `occupancy`, `agenda`, `queue`,
+// As rotas fixas (`availability`, `follow-up`, `next-doses`, `vaccine-options`, `attendance`, `occupancy`, `agenda`, `queue`,
 // `next-available`, `fit-in`) vêm antes das com `:id`, como na API real.
 const ROUTES = [
   route("GET", "appointment-schedules/:id", 200, (a, [unit]) => a.schedule(unit!)),
@@ -43,6 +43,8 @@ const ROUTES = [
   route("GET", "appointments/availability", 200, (a, _i, q) => a.availability(q as never)),
   route("GET", "appointments/follow-up", 200, (a, _i, q) => a.followUp(q as never)),
   route("GET", "appointments/next-doses", 200, (a, _i, q) => a.nextDoses(q as never)),
+  // 0.52.0: as vacinas para agendar (todas as ativas, com o preço da unidade ou sem preço).
+  route("GET", "appointments/vaccine-options", 200, (a, _i, q) => a.vaccineOptions(q as never)),
   // A5 (0.46.0): as faltas da pessoa e a ocupação da grade.
   route("GET", "appointments/attendance", 200, (a, _i, q) => a.attendance(q as never)),
   route("GET", "appointments/occupancy", 200, (a, _i, q) => a.occupancy(q as never)),

@@ -2,10 +2,11 @@
 
 _Atualizado em 08/12/2026 pelo Claude._
 
-## Em desenvolvimento em 08/12/2026 (não publicado)
+## No ar desde 08/12/2026, 16h54 (`producao` cf39d19b, `main` 3e922bc4)
 
-- **M07c — agenda automática, encaixe e fila, fase 1** (ADR-0044, contratos 0.49.0), pronta na `develop`, **não publicada**:
-  - API, migração `20261208100000_m07c_agenda_automatica`, fachada, mocks e API fictícia dos E2E;
+- **M07c — agenda automática, encaixe e fila, fase 1** (ADR-0044, contratos 0.49.0). O proprietário fez o backup, deu o
+  OK e conferiu no ccasaude.com ("Abriu certa"). As 3 migrações rodaram na subida do contêiner (a da agenda,
+  `20261208100000_m07c_agenda_automatica`, e as duas da etapa 1 do estoque):
   - a tela nova (T-0074, Codex, com as rodadas 2 e 3): cinco visões (dia, semana, mês, lista e fila), indicadores,
     painel de ações, encaixe em três modos, "Próximo horário disponível", várias unidades e atualização a cada 20 s;
   - testes, já com a etapa 1 do estoque:
@@ -15,11 +16,28 @@ _Atualizado em 08/12/2026 pelo Claude._
     - E2E com mocks da agenda, do design system e do estoque: 104, com axe em 375, 768 e 1440 px, claro e escuro;
   - desempenho: o formatador de fuso passou a ser reaproveitado (12 mil horários em 0,07 s em vez de 0,8 s). Antes, a
     leitura da agenda levava de 1,6 a 2,8 s com a grade de 5 em 5 minutos dos E2E;
-  - a publicação espera o OK do proprietário e o backup antes da migração;
   - fases 2 a 5 do ADR-0044 (profissional, transferência, bloqueios, lista de espera, integrações no painel, lembretes
     pelo WhatsApp oficial e relatórios) ainda não começaram.
-- **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela: também na `develop` e fora
-  do ar, com o detalhe mais abaixo.
+- **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela, no ar junto, com o detalhe
+  mais abaixo.
+
+## Em desenvolvimento em 08/12/2026 (não publicado)
+
+- **Escolher a vacina ao agendar** (contratos 0.52.0, T-0077), na `feature/claude-agenda-vacinas`. O proprietário
+  escreveu: "No agendamento faltou incluir qual vacina ou vacinas o paciente vai tomar". A seção de doses só oferecia as
+  doses compradas e as vacinas com preço na unidade; sem preço cadastrado, não havia o que escolher. A Recepção, que
+  agenda, não lê o catálogo do estoque.
+  - **API:** `GET /appointments/vaccine-options` (`appointments.manage`), com todas as vacinas ativas e o preço da
+    unidade, ou sem preço. Tem teste da API e entrou na matriz de isolamento. Não há migração.
+  - **Tela:** "2. Qual vacina?", com o catálogo inteiro e busca, as sugeridas pelo cartão primeiro e o aviso de
+    cadastrar o preço antes da chegada (T-0077, Codex, aprovada na primeira rodada).
+  - **Testes:**
+    - API 1.656 (30 pulados), contratos 407 e telas 3.309;
+    - E2E de ponta a ponta: 94, com 4 pulados, já com a vacina sem preço agendada pela tela e conferida a 375 px;
+    - E2E com mocks: 358.
+- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da sessão paralela: na `develop`
+  e na `main` (64b9b154), fora do ar. A migração `20261208160000_estoque_etapa2_automacao` pede outro backup e o OK do
+  proprietário. O detalhe está mais abaixo.
 
 ## Situação em 05/12/2026
 
@@ -195,7 +213,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **CRM:** as listas partem das pessoas ativas; as oportunidades não dependem mais do termo; o menor é contatado pela
     mãe (responsável legal com contato).
   - **Telas:** T-0073 (Codex): sai a seção de consentimentos da ficha e os termos de Configurações.
-- **Central do estoque, etapa 1 (08/12/2026, contratos 0.50.0, ADR-0045, T-0075), no `develop`, fora do ar:**
+- **Central do estoque, etapa 1 (08/12/2026, contratos 0.50.0, ADR-0045, T-0075), no ar desde 08/12 (`producao` cf39d19b):**
   pedido do proprietário para o estoque de vacinas ("central inteligente de gestão de imunobiológicos"), em cinco
   etapas.
   - **A análise** (no ADR-0045) achou 8 erros no estoque. Os erros 1 a 5 e o 8 estão corrigidos, com testes que
@@ -221,6 +239,29 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **Decisão pendente do proprietário:** o custo do repasse entre CNPJs (ADR-0045, decisão 7).
   - **Relatório da etapa** (20 itens, com a conciliação dos saldos antes e depois das migrações):
     `.ai/reports/estoque-etapa1-relatorio.md`.
+- **Estoque, etapa 2 — automação operacional (08/12/2026, contratos 0.51.0, ADR-0045, T-0076), fora do ar:**
+  - **API:**
+    - `POST /stock/scan`: o leitor GS1 (GTIN, lote e validade do código do frasco ou da caixa);
+    - `POST /stock/receipts/match`: o casamento da nota pelo código do fornecedor, pelo GTIN ou pela ANVISA. O nome só
+      sugere;
+    - os códigos do fornecedor (`GET` e `DELETE /stock/supplier-codes`);
+    - `GET /stock/reservations`: a central de reservas;
+    - `GET /stock/outflows`: as saídas num lugar só;
+    - a retenção do lote na conferência do recebimento;
+    - o erro 6: o vencido recusado na perda fica bloqueado até o descarte, pela `stock_block_move`.
+  - **Migração `20261208160000_estoque_etapa2_automacao`:** aditiva. Precisa do backup do dono da VPS antes da produção.
+  - **Telas (T-0076, Codex, uma rodada, revisada pelo Claude; `.ai/reports/T-0076-review.md`):**
+    - a fila de vários XML;
+    - o leitor de código no recebimento, na aplicação, no inventário, na transferência e na consulta dos lotes;
+    - as telas de reservas, de saídas e de códigos do fornecedor.
+  - **Ajustes do Claude na verificação:**
+    - a validade divergente não marca o lote como conferido;
+    - com um XML só, lançar abre os detalhes do recebimento;
+    - as saídas não piscam os totais;
+    - o singular e o plural nas telas do estoque;
+    - no celular, a aba atual à vista e a lista vazia sem tabela solta;
+    - a limpeza do E2E de ponta a ponta inclui `stock_supplier_codes`.
+  - **Relatório da etapa** (20 itens, com a conciliação dos saldos): `.ai/reports/estoque-etapa2-relatorio.md`.
 - **Em aberto, técnico:**
   - a eliminação da rede encerrada (ADR-0034) está no ar desde 03/12. Antes do primeiro encerramento real: o ensaio
     numa cópia da maior rede e o `lock_timeout` do `sl_app`;

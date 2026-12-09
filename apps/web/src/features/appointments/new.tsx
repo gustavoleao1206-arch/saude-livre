@@ -89,10 +89,18 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
   const attendanceNote = attendance.data ? C.attendanceNote(attendance.data) : null;
   const [selection, setItems] = useState<SelectedDose[] | null>(null);
   const linked = entitlements.data?.find((d) => d.id === linkedDose && !d.package?.expired);
-  const items =
+  const items: SelectedDose[] =
     selection ??
     (linked
-      ? [{ key: linked.id, name: linked.vaccineName, vaccineId: linked.vaccineId, input: { entitlementId: linked.id } }]
+      ? [
+          {
+            kind: "purchased",
+            key: linked.id,
+            name: linked.vaccineName,
+            vaccineId: linked.vaccineId,
+            input: { entitlementId: linked.id },
+          },
+        ]
       : []);
   const vaccineIds = items
     .map((i) => i.vaccineId)
