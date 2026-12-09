@@ -4,6 +4,7 @@ import { render, screen, within, waitFor, fireEvent } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import * as C from "@sl/contracts";
+import { generatedCpf } from "@/mocks/patients/store";
 import { getMockSession } from "@/mocks/session";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
@@ -26,6 +27,10 @@ import { installBrowserMocks } from "../browser-mocks";
 const state = vi.hoisted(() => ({
   db: undefined as AppointmentsStore | undefined,
   query: "",
+  patientCreate: vi.fn<(input: C.PatientCreateRequest) => Promise<C.Patient>>(),
+  patientGet: vi.fn<(id: string) => Promise<C.Patient>>(),
+  duplicateCheck: vi.fn<(input: C.PatientDuplicateCheckRequest) => Promise<C.PatientDuplicateCheckResult>>(),
+  cpfLookup: vi.fn<(input: C.PatientCpfLookupRequest) => Promise<C.PatientCpfLookupResult>>(),
   list: vi.fn(),
   create: vi.fn(),
   fitIn: vi.fn(),
@@ -93,38 +98,105 @@ vi.mock("@/features/appointments/data", async () => {
 });
 vi.mock("@/features/patients/data", () => ({
   createPatientsData: () => ({
-    search: async () => ({
-      items: state.db!.patients.map((p) =>
-        C.PatientListItemSchema.parse({
-          id: p.id,
-          displayName: p.name,
-          birthDate: null,
-          age: p.age,
-          isMinor: p.isMinor,
-          isPatient: true,
-          cpfHint: null,
-          registeredUnitName: "Unidade exemplo",
-          status: p.active ? "active" : "inactive",
-          hasPendingIssues: false,
-        }),
-      ),
+    create: async (input: C.PatientCreateRequest) => {
+      const override = state.patientCreate(input);
+      if (override) return override;
+      const id = appointmentMockId(++state.db!.sequence);
+      const name = input.socialName || input.fullName;
+      const patient = C.PatientSchema.parse({
+        ...input,
+        id,
+        displayName: name,
+        birthDate: input.birthDate ?? null,
+        age: 34,
+        isMinor: false,
+        cpfHint: null,
+        registeredUnitName: "Unidade exemplo",
+        status: "active",
+        hasPendingIssues: false,
+        socialName: input.socialName ?? null,
+        motherName: input.motherName ?? null,
+        cnsHint: null,
+        foreignDocument: null,
+        email: input.email ?? null,
+        address: input.address
+          ? Object.fromEntries(
+              ["postalCode", "street", "number", "complement", "district", "city", "uf"].map((key) => [
+                key,
+                input.address?.[key as keyof C.AddressInput] ?? null,
+              ]),
+            )
+          : null,
+        notes: input.notes ?? null,
+        inactivation: null,
+        guardians: [],
+        dependents: [],
+        endedGuardians: [],
+        pendingIssues: [],
+        motherSuggestion: null,
+        version: 1,
+        createdAt: new Date().toISOString(),
+        createdBy: null,
+        updatedAt: new Date().toISOString(),
+        updatedBy: null,
+      });
+      state.db!.patients.push({
+        id,
+        name,
+        age: patient.age!,
+        birthDate: patient.birthDate,
+        isMinor: patient.isMinor,
+        active: true,
+        nextDoses: [],
+        due: {},
+        contact: { personId: id, name, relation: "self", phones: patient.phones, whatsappOptedOut: false },
+      });
+      return patient;
+    },
+    duplicateCheck: (input: C.PatientDuplicateCheckRequest) =>
+      state.duplicateCheck(input) ?? Promise.resolve({ exact: null, possible: [] }),
+    cpfLookup: (input: C.PatientCpfLookupRequest) =>
+      state.cpfLookup(input) ?? Promise.resolve({ matched: false, source: "simulated" }),
+    search: async ({ query = "", includeInactive }: C.PatientSearchRequest) => ({
+      items: state
+        .db!.patients.filter(
+          (p) =>
+            p.name.toLocaleLowerCase("pt-BR").includes(query.trim().toLocaleLowerCase("pt-BR")) &&
+            (includeInactive || p.active),
+        )
+        .map((p) =>
+          C.PatientListItemSchema.parse({
+            id: p.id,
+            displayName: p.name,
+            birthDate: null,
+            age: p.age,
+            isMinor: p.isMinor,
+            isPatient: true,
+            cpfHint: null,
+            registeredUnitName: "Unidade exemplo",
+            status: p.active ? "active" : "inactive",
+            hasPendingIssues: false,
+          }),
+        ),
       truncated: false,
     }),
-    get: async (id: string) => ({
-      id,
-      displayName: state.db!.patients.find((p) => p.id === id)?.name,
-      isMinor: false,
+    get: async (id: string) =>
+      state.patientGet(id) ?? {
+        id,
+        status: state.db!.patients.find((p) => p.id === id)?.active ? "active" : "inactive",
+        displayName: state.db!.patients.find((p) => p.id === id)?.name,
+        isMinor: false,
 
-      guardians: [
-        {
-          id: appointmentMockId(40),
-          guardian: { id: appointmentMockId(41), displayName: "Responsável Exemplo", status: "active" },
-          legalEffective: true,
-          isFinancial: true,
-          endedAt: null,
-        },
-      ],
-    }),
+        guardians: [
+          {
+            id: appointmentMockId(40),
+            guardian: { id: appointmentMockId(41), displayName: "Responsável Exemplo", status: "active" },
+            legalEffective: true,
+            isFinancial: true,
+            endedAt: null,
+          },
+        ],
+      },
   }),
 }));
 vi.mock("@/features/sales/data", () => ({
@@ -167,6 +239,10 @@ beforeEach(() => {
   db = makeAppointmentsStore(session);
   state.db = db;
   state.error = undefined;
+  state.patientCreate.mockReset();
+  state.patientGet.mockReset();
+  state.duplicateCheck.mockReset();
+  state.cpfLookup.mockReset();
   state.query = "";
   localStorage.clear();
   state.vaccineOptions.mockReset();
@@ -1526,5 +1602,211 @@ describe("T-0077 · escolher a vacina ao agendar", () => {
         items: [{ vaccineId: db.vaccines.find((v) => v.name === unpricedName)!.id }],
       }),
     );
+  });
+});
+
+describe("T-0080 · cadastro sem sair do agendamento", () => {
+  async function openNew(term = "Pessoa Sintética Nova") {
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />, getMockSession("recepcao"));
+    await user.type(await screen.findByLabelText("Buscar pessoa por nome"), term);
+    await user.click(screen.getByRole("button", { name: "Cadastrar nova pessoa" }));
+    return user;
+  }
+  async function fillAdult(user: ReturnType<typeof userEvent.setup>) {
+    fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1992-02-02" } });
+    await user.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
+    await user.type(screen.getByLabelText(/^CPF/), generatedCpf(900));
+    await user.type(screen.getByLabelText("Telefone"), "82999998888");
+  }
+  function duplicate(active = true, exact = false) {
+    db.patients[0]!.active = active;
+    const candidate = C.PatientDuplicateCandidateSchema.parse({
+      id: db.patients[0]!.id,
+      displayName: db.patients[0]!.name,
+      birthDate: "1996-01-01",
+      cpfHint: null,
+      registeredUnitName: "Unidade exemplo",
+      reason: exact ? "cpf" : "name_and_birth_date",
+      status: active ? "active" : "inactive",
+    });
+    state.duplicateCheck.mockResolvedValueOnce({ exact: exact ? candidate : null, possible: exact ? [] : [candidate] });
+  }
+  async function openFitIn() {
+    const user = userEvent.setup();
+    mount(<AgendaPage />, getMockSession("recepcao"));
+    const open = await screen.findByRole("button", { name: "+ Encaixe" });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    await user.click(screen.getByRole("button", { name: "Cadastrar nova pessoa" }));
+    return user;
+  }
+
+  it("mostra cadastro só com patients.write, inclusive com appointments.manage sem essa permissão", async () => {
+    const allowed = mount(<NewAppointmentPage />, getMockSession("recepcao"));
+    expect(await screen.findByRole("button", { name: "Cadastrar nova pessoa" })).toBeVisible();
+    allowed.unmount();
+    const session = getMockSession("recepcao");
+    mount(<NewAppointmentPage />, {
+      ...session,
+      permissions: session.permissions.filter((p) => p !== "patients.write"),
+    });
+    await screen.findByLabelText("Buscar pessoa por nome");
+    expect(screen.queryByRole("button", { name: "Cadastrar nova pessoa" })).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Buscar pessoa por nome"), "Inexistente");
+    expect(await screen.findByText('Nenhuma pessoa ativa encontrada para "Inexistente".')).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(screen.queryByText(/Se a pessoa ainda não tem cadastro/)).not.toBeInTheDocument();
+  });
+  it("informa o termo sem resultado e orienta cadastrar na mesma tela", async () => {
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    await user.type(await screen.findByLabelText("Buscar pessoa por nome"), "Inexistente");
+    expect(await screen.findByText('Nenhuma pessoa ativa encontrada para "Inexistente".')).toHaveAttribute(
+      "role",
+      "status",
+    );
+    expect(
+      screen.getByText("Se a pessoa ainda não tem cadastro, cadastre aqui mesmo, sem sair do agendamento."),
+    ).toBeVisible();
+  });
+  it("abre pelo teclado, preenche o nome, mantém títulos e devolve o foco e o termo ao cancelar", async () => {
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    const search = await screen.findByLabelText("Buscar pessoa por nome");
+    await user.type(search, "  Pessoa Sintética Nova  ");
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Cadastrar nova pessoa" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("heading", { name: "Cadastro novo", level: 3 })).toHaveFocus();
+    expect(screen.getByRole("heading", { name: "1. Pessoa", level: 2 })).toBeVisible();
+    for (const name of ["Comece pelo CPF", "Dados pessoais", "Endereço"])
+      expect(screen.getByRole("heading", { name, level: 3 })).toBeVisible();
+    expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Pessoa Sintética Nova");
+    expect(screen.queryByLabelText("Papel da pessoa")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("Buscar pessoa por nome")).not.toBeInTheDocument();
+    expect(state.push).not.toHaveBeenCalled();
+    await user.tab();
+    expect(screen.getByLabelText(/^CPF/)).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Cancelar" }));
+    expect(screen.getByLabelText("Buscar pessoa por nome")).toHaveValue("  Pessoa Sintética Nova  ");
+    expect(screen.getByRole("button", { name: "Cadastrar nova pessoa" })).toHaveFocus();
+  });
+  it.each(["Nome123", "12345678900", "Al", "A -"])("não usa %s como nome inicial", async (term) => {
+    await openNew(term);
+    expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("");
+  });
+  it("cria adulto como paciente e envia o id novo ao confirmar o agendamento", async () => {
+    const user = await openNew();
+    await fillAdult(user);
+    await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    expect(
+      await screen.findByText("Cadastro criado. Pessoa escolhida para o agendamento: Pessoa Sintética Nova."),
+    ).toHaveAttribute("role", "status");
+    expect(state.patientCreate).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ isPatient: true, fullName: "Pessoa Sintética Nova" }),
+    );
+    expect(screen.getByRole("heading", { name: "2. Qual vacina?" })).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Cadastro novo" })).not.toBeInTheDocument();
+    expect(state.push).not.toHaveBeenCalled();
+    const created = db.patients.find((p) => p.name === "Pessoa Sintética Nova")!;
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina de demonstração.*A vender/ }));
+    await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+    await screen.findByRole("heading", { name: "Agendamento criado" });
+    expect(state.create).toHaveBeenCalledWith(expect.objectContaining({ patientId: created.id }));
+  });
+  it.each([false, true])("escolhe duplicado ativo (identificador exato: %s) sem criar nem navegar", async (exact) => {
+    const user = await openNew();
+    await fillAdult(user);
+    duplicate(true, exact);
+    await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByRole("link", { name: "Abrir" })).not.toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Agendar para esta pessoa: Ana Exemplo" }));
+    expect(await screen.findByRole("heading", { name: "2. Qual vacina?" })).toBeVisible();
+    expect(screen.getByText("Pessoa escolhida para o agendamento: Ana Exemplo.")).toHaveAttribute("role", "status");
+    expect(state.patientGet).toHaveBeenCalledWith(db.patients[0]!.id);
+    expect(state.patientCreate).not.toHaveBeenCalled();
+    expect(state.push).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Trocar pessoa" }));
+    expect(screen.getByLabelText("Buscar pessoa por nome")).toHaveValue("");
+  });
+  it("mantém o formulário e alerta para duplicado inativo", async () => {
+    const user = await openNew();
+    await fillAdult(user);
+    duplicate(false);
+    await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    await user.click(await screen.findByRole("button", { name: "Agendar para esta pessoa: Ana Exemplo" }));
+    expect(
+      await screen.findByText("Este cadastro está inativo. Reative-o em Pacientes antes de agendar."),
+    ).toHaveAttribute("role", "alert");
+    expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Pessoa Sintética Nova");
+    expect(screen.queryByRole("heading", { name: "2. Qual vacina?" })).not.toBeInTheDocument();
+  });
+  it("permite tentar novamente ao falhar a leitura do duplicado", async () => {
+    const user = await openNew();
+    await fillAdult(user);
+    duplicate();
+    state.patientGet.mockRejectedValueOnce(new Error("Falha sintética"));
+    await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    await user.click(await screen.findByRole("button", { name: "Agendar para esta pessoa: Ana Exemplo" }));
+    expect(await screen.findByText("Não foi possível carregar os dados.")).toBeVisible();
+    expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Pessoa Sintética Nova");
+    await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    await screen.findByRole("heading", { name: "2. Qual vacina?" });
+    expect(state.patientGet).toHaveBeenCalledTimes(2);
+    expect(state.patientCreate).not.toHaveBeenCalled();
+  });
+  it("mantém a confirmação de outra pessoa e os ids reconhecidos", async () => {
+    const user = await openNew();
+    await fillAdult(user);
+    duplicate();
+    await user.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    await user.click(await screen.findByRole("button", { name: "É outra pessoa, cadastrar mesmo assim" }));
+    await screen.findByRole("heading", { name: "2. Qual vacina?" });
+    expect(state.patientCreate).toHaveBeenCalledWith(
+      expect.objectContaining({ acknowledgedDuplicateIds: [db.patients[0]!.id] }),
+    );
+  });
+  it("cadastra dentro do encaixe e entra na fila com a pessoa criada", async () => {
+    const user = await openFitIn();
+    const dialog = within(screen.getByRole("dialog", { name: "Encaixe na unidade ativa" }));
+    expect(dialog.getByRole("heading", { name: "Cadastro novo" })).toHaveFocus();
+    await user.type(dialog.getByLabelText(/^Nome civil/), "Pessoa do Encaixe Sintética");
+    await fillAdult(user);
+    await user.click(dialog.getByRole("button", { name: "Cadastrar pessoa" }));
+    expect(
+      await dialog.findByText("Cadastro criado. Pessoa escolhida para o agendamento: Pessoa do Encaixe Sintética."),
+    ).toHaveAttribute("role", "status");
+    await user.click(await dialog.findByRole("button", { name: /Adicionar Vacina de demonstração.*A vender/ }));
+    await user.click(dialog.getByRole("button", { name: "Entrar na fila" }));
+    await screen.findByText("Pessoa do Encaixe Sintética entrou na fila");
+    expect(state.fitIn).toHaveBeenCalledWith(
+      expect.objectContaining({ patientId: db.patients.find((p) => p.name === "Pessoa do Encaixe Sintética")!.id }),
+    );
+    expect(state.push).not.toHaveBeenCalled();
+  });
+  it("abre duplicidade sobre o encaixe, contém o foco e devolve ao formulário ao fechar", async () => {
+    const user = await openFitIn();
+    await user.type(screen.getByLabelText(/^Nome civil/), "Pessoa Sintética Nova");
+    await fillAdult(user);
+    duplicate();
+    const submit = screen.getByRole("button", { name: "Cadastrar pessoa" });
+    await user.click(submit);
+    const duplicateDialog = await screen.findByRole("dialog", { name: "Provável duplicidade" });
+    expect(duplicateDialog).toContainElement(document.activeElement as HTMLElement);
+    for (let i = 0; i < 6; i++) {
+      await user.tab();
+      expect(duplicateDialog).toContainElement(document.activeElement as HTMLElement);
+    }
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(screen.queryByRole("dialog", { name: "Provável duplicidade" })).not.toBeInTheDocument());
+    expect(screen.getByRole("dialog", { name: "Encaixe na unidade ativa" })).toBeVisible();
+    expect(submit).toHaveFocus();
+    expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Pessoa Sintética Nova");
   });
 });
