@@ -1,0 +1,27 @@
+{
+  "$comment": "T-0080 (cadastrar a pessoa sem sair do agendamento; sem contrato novo). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, src/lib/**, src/components/ui/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/features/patients/form.tsx",
+    "apps/web/src/features/patients/shared.tsx",
+    "apps/web/tests/appointments/**",
+    "apps/web/tests/patients/**",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/appointments/mock.test.ts",
+    "apps/web/tests/appointments/mock-m07c.test.ts",
+    "apps/web/tests/patients/data.test.ts",
+    "apps/web/tests/patients/consents-data.test.ts",
+    "apps/web/tests/patients/cpf-lookup-data.test.ts",
+    "apps/web/tests/patients/routes.test.ts",
+    "packages/**"
+  ]
+}
