@@ -2,25 +2,13 @@
 
 _Atualizado em 09/12/2026 pelo Claude._
 
-## Pronto para publicar: cadastrar a pessoa sem sair do agendamento (T-0080)
+## No ar desde 09/12/2026, 14h02 (`producao` 5f6375cb, `main` 833ee4f6): estoque, etapa 3 — inteligência comercial e financeira (ADR-0045, contratos 0.53.0)
 
-O proprietário mandou a captura de "Novo agendamento" › "1. Pessoa" e pediu: "Nesta tela crie um botao onde o
-atendente nao precisa sair da tela para cadastrar o paciente". Não há contrato novo nem migração: o cadastro usa
-`POST /patients` (`patients.write`), que já existia.
-
-- **Tela (T-0080, Codex, aprovada na primeira rodada):**
-  - a seção "1. Pessoa", em "Novo agendamento" e no "+ Encaixe", ganha "Cadastrar nova pessoa", só para quem tem
-    `patients.write` (Recepção, Gerente e administrador);
-  - o mesmo formulário de "Pacientes › Novo cadastro" abre ali mesmo, com o nome digitado na busca;
-  - ao salvar, a pessoa nova já fica escolhida, e o agendamento segue em "2. Qual vacina?";
-  - um CPF ou uma pessoa parecida que já existe oferece "Agendar para esta pessoa", sem sair da tela.
-  - Na revisão, o título "Comece pelo CPF" desce a `h3` no cadastro embutido.
-- **Testes:**
-  - telas: 3.325;
-  - E2E com mocks da agenda e de pacientes: 25, com axe e 375 px;
-  - E2E de ponta a ponta: 95, com 4 pulados, já com o cadastro feito na agenda e o agendamento da pessoa nova.
-
-## Pronto para publicar: estoque, etapa 3 — inteligência comercial e financeira (ADR-0045, contratos 0.53.0)
+O proprietário fez o backup e deu o OK ("Backup feito, publicar"). O envio foi às 13h44; de 13h51 a 14h01 o contêiner
+antigo e o novo atenderam juntos, e a partir de 14h02 ficou só o novo (build `ooKT3oE0`, antes `F9cuBJ5c`). A migração
+`20261209100000_estoque_etapa3_compras_e_margens` rodou na subida. Sem login, `GET /stock/minimums/suggestions`,
+`GET /purchase-quotes` e `GET /stock/profitability` passaram de 404 para 401. O proprietário conferiu as telas no
+ccasaude.com ("Abriu certa").
 
 Etapa 3 do pedido do proprietário para o estoque (seções 23 a 34), aprovada com o "continue" depois da etapa 2. Tudo
 é leitura e sugestão: nenhuma compra, preço, transferência ou mínimo muda sem uma pessoa confirmar no formulário de
@@ -55,6 +43,28 @@ sempre.
   - o singular e o plural na curva ABC.
 - **Testes:** os números estão na seção 13 do relatório.
 - **Relatório da etapa** (20 itens, com a conciliação): `.ai/reports/estoque-etapa3-relatorio.md`.
+
+## No ar desde 09/12/2026, 12h08 (`producao` c6e8bbee, `main` bf672f77): cadastrar a pessoa sem sair do agendamento (T-0080)
+
+O proprietário deu o OK ("Pode publicar"). O envio foi às 11h50, sem migração; de 11h58 a 12h07 o contêiner antigo
+e o novo atenderam juntos, e a partir de 12h08 ficou só o novo (build `F9cuBJ5c`, antes `KscbhfFp`). O proprietário
+conferiu no ccasaude.com ("Abriu certa").
+
+O proprietário mandou a captura de "Novo agendamento" › "1. Pessoa" e pediu: "Nesta tela crie um botao onde o
+atendente nao precisa sair da tela para cadastrar o paciente". Não há contrato novo nem migração: o cadastro usa
+`POST /patients` (`patients.write`), que já existia.
+
+- **Tela (T-0080, Codex, aprovada na primeira rodada):**
+  - a seção "1. Pessoa", em "Novo agendamento" e no "+ Encaixe", ganha "Cadastrar nova pessoa", só para quem tem
+    `patients.write` (Recepção, Gerente e administrador);
+  - o mesmo formulário de "Pacientes › Novo cadastro" abre ali mesmo, com o nome digitado na busca;
+  - ao salvar, a pessoa nova já fica escolhida, e o agendamento segue em "2. Qual vacina?";
+  - um CPF ou uma pessoa parecida que já existe oferece "Agendar para esta pessoa", sem sair da tela.
+  - Na revisão, o título "Comece pelo CPF" desce a `h3` no cadastro embutido.
+- **Testes:**
+  - telas: 3.325;
+  - E2E com mocks da agenda e de pacientes: 25, com axe e 375 px;
+  - E2E de ponta a ponta: 95, com 4 pulados, já com o cadastro feito na agenda e o agendamento da pessoa nova.
 
 ## No ar desde 09/12/2026, 01h32 (`producao` 2f6e202f, `main` fa7f7748)
 
