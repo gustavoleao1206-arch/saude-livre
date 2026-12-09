@@ -248,7 +248,9 @@ export function Table({ caption, labels, children }: { caption: string; labels: 
       role="region"
       aria-label={caption}
       tabIndex={0}
-      className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+      // "relative": os textos sr-only (posição absoluta) das células ficam presos à rolagem da tabela e não alargam a
+      // página (o "—" com o motivo da rentabilidade, por exemplo).
+      className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
     >
       <table className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>

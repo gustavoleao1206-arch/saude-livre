@@ -77,7 +77,7 @@ export function SuggestionsTable({
           <tbody key={item.vaccineId} role="rowgroup">
             <tr role="row" className="purchase-suggestions-metrics">
               <th scope="row" role="rowheader" className="text-left">
-                {item.vaccineName}
+                <span>{item.vaccineName}</span>
                 {item.history === "short" && (
                   <SupplyBadge warning>Histórico de {numberLabel(item.historyDays)} dias</SupplyBadge>
                 )}

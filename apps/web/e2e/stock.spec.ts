@@ -401,6 +401,12 @@ for (const theme of ["light", "dark"])
         context,
       }) => {
         await useProfile(context, "admin");
+        // Sem margens cadastradas, a contribuição fica vazia ("—" com o motivo para leitor de tela), sem alargar a
+        // página.
+        await page.goto("/estoque/rentabilidade");
+        await settled(page);
+        await expect(page.getByRole("heading", { name: "Resumo do período", exact: true })).toBeVisible();
+        await axe(page);
         // Margens e tributos: sem cadastro, a contribuição fica vazia; o cadastro não muda preço nenhum.
         await page.goto("/estoque/margens");
         await settled(page);

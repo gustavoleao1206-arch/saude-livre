@@ -6,10 +6,22 @@
 // - a vacina nova com o mínimo de 20 doses: a sugestão, a conta em texto e a embalagem sugerida;
 // - o rascunho do pedido com o fornecedor, a embalagem e o preço, conferido pela API (rascunho, sem aprovação);
 // - axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro.
+// Etapa 3 do estoque (ADR-0045, T-0078 e T-0079), no segundo teste:
+// - "Pedir cotação" na sugestão, a proposta do fornecedor e os rascunhos gerados pela cotação, conferidos pela API
+//   (cotação "ordered", pedido em rascunho, nada aprovado nem enviado);
+// - as telas novas (rentabilidade, margens, curva ABC, comparativo, sugestões de transferência e mínimos) lendo a
+//   API real sem estado de erro.
 import { randomInt, randomUUID } from "node:crypto";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
-import { CSRF_HEADER, CSRF_HEADER_VALUE, isValidCnpj, type PurchaseOrder, type SessionContext } from "@sl/contracts";
+import {
+  CSRF_HEADER,
+  CSRF_HEADER_VALUE,
+  isValidCnpj,
+  type PurchaseOrder,
+  type PurchaseQuote,
+  type SessionContext,
+} from "@sl/contracts";
 import { WEB_ORIGIN } from "./support/env";
 import { type FullstackAdminState, readAdminState, reserveAdminTotpStep } from "./support/fullstack-state";
 import { secondsLeftInStep, totpAtStep, totpStep } from "./support/totp";
@@ -220,4 +232,71 @@ test("a sugestão pelo mínimo da vacina, a conta em texto e o rascunho do pedid
   expect(order.status).toBe("draft");
   expect(order.items).toHaveLength(1);
   expect(order.items[0]).toMatchObject({ packs: 2 });
+});
+
+test("etapa 3: a cotação pela sugestão, os rascunhos pela cotação e as telas novas na API real", async () => {
+  test.setTimeout(300_000);
+  const me = await api("").get<SessionContext>("/me");
+  const fortaleza = me.units.find((u) => u.name.startsWith("Demo Fortaleza"))!;
+  const a = api(fortaleza.id);
+
+  // "Pedir cotação" só abre o diálogo preenchido; quem grava é "Criar cotação".
+  await admin.goto("/compras/sugestao");
+  await settled(admin);
+  const line = admin.getByRole("group", { name: data.product });
+  await line.getByLabel("Embalagens").fill("2");
+  await admin.getByRole("button", { name: "Pedir cotação", exact: true }).click();
+  const dialog = admin.getByRole("dialog");
+  await expect(dialog.getByLabel("Apresentação 1")).not.toHaveValue("");
+  await expect(dialog.getByLabel("Embalagens 1")).toHaveValue("2");
+  await dialog.getByLabel("Buscar fornecedor").fill(data.supplier);
+  await dialog.getByRole("checkbox", { name: data.supplier }).check();
+  await dialog.getByRole("button", { name: "Criar cotação", exact: true }).click();
+  await expect(admin).toHaveURL(/\/compras\/cotacoes\/[0-9a-f-]{36}$/);
+  const quoteId = new URL(admin.url()).pathname.split("/").pop()!;
+  await settled(admin);
+  expect((await a.get<PurchaseQuote>(`/purchase-quotes/${quoteId}`)).status).toBe("open");
+
+  // A proposta do fornecedor, digitada a partir do que ele respondeu por e-mail ou WhatsApp.
+  await admin.getByRole("button", { name: `Registrar proposta de ${data.supplier}` }).click();
+  const response = admin.getByRole("dialog");
+  await response.getByLabel(`${data.product} — preço da embalagem (R$)`).fill("45,00");
+  await response.getByLabel("Frete (R$)").fill("12,00");
+  await response.getByRole("button", { name: "Salvar proposta", exact: true }).click();
+  await expect(response).toHaveCount(0);
+  await settled(admin);
+  await visual(admin, "detalhe da cotação");
+
+  // Os rascunhos só depois da confirmação; a alçada é a de sempre e nada vai ao fornecedor.
+  await admin.getByRole("button", { name: "Menor preço de cada item", exact: true }).click();
+  await admin.getByRole("button", { name: "Gerar rascunhos dos pedidos", exact: true }).click();
+  const confirm = admin.getByRole("dialog");
+  await expect(confirm).toContainText("nada é enviado ao fornecedor");
+  await confirm.getByRole("button", { name: "Confirmar e gerar rascunhos", exact: true }).click();
+  await expect(admin.getByRole("heading", { name: "Pedidos gerados", exact: true })).toBeVisible();
+  const quote = await a.get<PurchaseQuote>(`/purchase-quotes/${quoteId}`);
+  expect(quote.status).toBe("ordered");
+  expect(quote.orders).toHaveLength(1);
+  const order = await a.get<PurchaseOrder>(`/purchase-orders/${quote.orders[0]!.id}`);
+  expect(order.status).toBe("draft");
+  expect(order.items).toHaveLength(1);
+  expect(order.items[0]).toMatchObject({ packs: 2 });
+
+  // As telas novas leem a API real sem estado de erro (o contrato das respostas confere na fachada).
+  for (const [url, title] of [
+    ["/compras/cotacoes", "Cotações"],
+    ["/compras/comparativo", "Comparativo de fornecedores"],
+    ["/estoque/transferencias/sugestoes", "Sugestões de transferência"],
+    ["/estoque/minimos", "Mínimo, ideal e máximo"],
+    ["/estoque/margens", "Margens e tributos"],
+    ["/estoque/curva-abc", "Curva ABC"],
+    ["/estoque/rentabilidade", "Rentabilidade"],
+  ] as const) {
+    await admin.goto(url);
+    await expect(admin.getByRole("heading", { name: title, exact: true })).toBeVisible();
+    await settled(admin);
+    await expect(admin.getByRole("button", { name: "Tentar novamente" }), url).toHaveCount(0);
+  }
+  await expect(admin.getByRole("heading", { name: "Resumo do período", exact: true })).toBeVisible();
+  await visual(admin, "rentabilidade");
 });
