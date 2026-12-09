@@ -114,7 +114,7 @@ function VaccineTable({ data, legalEntityId }: { data: C.StockProfitability; leg
         role="region"
         aria-label="Rentabilidade por vacina"
         tabIndex={0}
-        className="max-w-full overflow-x-auto rounded-lg border focus-visible:outline-2 focus-visible:outline-ring"
+        className="relative max-w-full overflow-x-auto rounded-lg border focus-visible:outline-2 focus-visible:outline-ring"
       >
         <table className="w-full text-left text-sm">
           <caption className="sr-only">

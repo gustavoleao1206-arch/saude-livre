@@ -176,8 +176,9 @@ export function Realized({ data, notes }: { data: C.StockRealized; notes: string
           <dd className="mt-2 text-lg font-semibold">
             <Value value={data[key]} kind={kind} reason={notes.join(" ")} />
           </dd>
+          {/* Dentro de <dl> o grupo só pode ter <dt> e <dd> (axe: definition-list). */}
           {["taxes", "commissions", "otherVariable"].includes(key) && (
-            <p className="mt-1 text-xs text-muted-foreground">Pelas alíquotas cadastradas do CNPJ.</p>
+            <dd className="mt-1 text-xs text-muted-foreground">Pelas alíquotas cadastradas do CNPJ.</dd>
           )}
         </div>
       ))}
