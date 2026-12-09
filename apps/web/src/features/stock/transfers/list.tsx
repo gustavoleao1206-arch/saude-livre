@@ -35,6 +35,9 @@ function TransfersList() {
   return (
     <>
       <div className="flex flex-wrap gap-3">
+        <Button asChild variant="outline">
+          <Link href="/estoque/transferencias/sugestoes">Sugestões de transferência</Link>
+        </Button>
         {can("stock.transfer.request") && (
           <Button asChild>
             <Link href="/estoque/transferencias/pedir">Pedir vacinas</Link>

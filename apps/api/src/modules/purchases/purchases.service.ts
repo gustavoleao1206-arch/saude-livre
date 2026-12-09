@@ -194,51 +194,69 @@ export class PurchasesService {
       throw fieldError('unitId', 'Selecione uma unidade em que você pode criar pedidos');
     }
     return this.db.run(async (tx) => {
-      await this.assertSupplierUsable(tx, input.supplierId);
-      const items = await this.priceItems(tx, input.items);
-      const total = items.reduce((sum, item) => sum + item.lineCents, 0n);
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:purchase-order-number:${auth.session.tenantId}`}))`;
-      const [next] = await tx.$queryRaw<
-        { n: number }[]
-      >`SELECT coalesce(max(number), 0)::int + 1 AS n FROM purchase_orders`;
-      const order = await tx.purchaseOrder.create({
-        data: {
-          tenantId: auth.session.tenantId,
-          number: next?.n ?? 1,
-          unitId: unit.id,
-          legalEntityId: unit.legalEntityId,
-          supplierId: input.supplierId,
-          total: centsToMoney(total),
-          notes: input.notes,
-          expectedOn: dateColumn(input.expectedOn),
-          createdBy: auth.user.id,
-        },
-        select: { id: true, number: true },
-      });
-      await tx.purchaseOrderItem.createMany({
-        data: items.map((item) => ({ tenantId: auth.session.tenantId, orderId: order.id, ...item.data })),
-      });
-      await this.audit.record(
-        {
-          ...actorOf(auth, client),
-          unitId: unit.id,
-          unitName: unit.name,
-          action: 'purchase_order.created',
-          entityType: 'purchase_order',
-          entityId: order.id,
-          entityLabel: `Pedido ${order.number}`,
-          changes: {
-            number: order.number,
-            unitId: unit.id,
-            supplierId: input.supplierId,
-            total: centsToMoney(total),
-            itemCount: items.length,
-          },
-        },
-        tx,
-      );
+      const order = await this.createIn(tx, auth, client, unit, input);
       return this.view(tx, auth, await this.requireVisible(tx, auth, order.id));
     });
+  }
+
+  /**
+   * Cria o pedido em rascunho dentro de uma transação aberta (também a da cotação, ADR-0045 etapa 3, que passa
+   * `quoteId`). Quem chama já conferiu `purchases.write` na unidade.
+   */
+  async createIn(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    unit: { id: string; name: string; legalEntityId: string },
+    input: PurchaseOrderCreateInput,
+    quoteId: string | null = null,
+  ): Promise<{ id: string; number: number; total: string }> {
+    await this.assertSupplierUsable(tx, input.supplierId);
+    const items = await this.priceItems(tx, input.items);
+    const total = items.reduce((sum, item) => sum + item.lineCents, 0n);
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:purchase-order-number:${auth.session.tenantId}`}))`;
+    const [next] = await tx.$queryRaw<
+      { n: number }[]
+    >`SELECT coalesce(max(number), 0)::int + 1 AS n FROM purchase_orders`;
+    const order = await tx.purchaseOrder.create({
+      data: {
+        tenantId: auth.session.tenantId,
+        number: next?.n ?? 1,
+        unitId: unit.id,
+        legalEntityId: unit.legalEntityId,
+        supplierId: input.supplierId,
+        total: centsToMoney(total),
+        notes: input.notes,
+        expectedOn: dateColumn(input.expectedOn),
+        createdBy: auth.user.id,
+        quoteId,
+      },
+      select: { id: true, number: true },
+    });
+    await tx.purchaseOrderItem.createMany({
+      data: items.map((item) => ({ tenantId: auth.session.tenantId, orderId: order.id, ...item.data })),
+    });
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        unitId: unit.id,
+        unitName: unit.name,
+        action: 'purchase_order.created',
+        entityType: 'purchase_order',
+        entityId: order.id,
+        entityLabel: `Pedido ${order.number}`,
+        changes: {
+          number: order.number,
+          unitId: unit.id,
+          supplierId: input.supplierId,
+          total: centsToMoney(total),
+          itemCount: items.length,
+          ...(quoteId ? { quoteId } : {}),
+        },
+      },
+      tx,
+    );
+    return { id: order.id, number: order.number, total: centsToMoney(total) };
   }
 
   async update(

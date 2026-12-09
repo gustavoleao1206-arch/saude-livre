@@ -6,6 +6,7 @@ import * as C from "@sl/contracts";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { MinimumSuggestions } from "./replenishment/minimums";
 import { LotActions } from "./lot-actions";
 import {
   StockPage,
@@ -603,12 +604,14 @@ function Minimums() {
             key={JSON.stringify(data.data.items)}
             schema={schema}
             defaults={{ minimums: data.data.items }}
+            label="Salvar"
             onSave={async (v) => {
               await stock.updateMinimums(v);
               setResult("Tabela de mínimos salva");
               data.reload();
             }}
           >
+            <MinimumSuggestions editable />
             <p className="text-sm text-muted-foreground">
               Deixe vazio para não definir mínimo. A tabela inteira será salva.
             </p>
@@ -654,23 +657,26 @@ function Minimums() {
             ))}
           </StockForm>
         ) : (
-          <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo", "Ideal", "Máximo", "Ações"]}>
-            {data.data.items.map((m) => (
-              <tr key={m.vaccineId}>
-                <td>{m.vaccineName}</td>
-                <td>{m.minDoses === null ? "—" : doseLabel(m.minDoses)}</td>
-                <td>{m.idealDoses === null ? "—" : doseLabel(m.idealDoses)}</td>
-                <td>{m.maxDoses === null ? "—" : doseLabel(m.maxDoses)}</td>
-                <td>
-                  <RecordControls
-                    label={m.vaccineName}
-                    edit={{ onSelect: () => {}, disabledReason: "Sem permissão para gerir mínimos." }}
-                    remove={{ onSelect: () => {}, disabledReason: "Sem permissão para gerir mínimos." }}
-                  />
-                </td>
-              </tr>
-            ))}
-          </Table>
+          <>
+            <MinimumSuggestions />
+            <Table caption="Mínimos por vacina" labels={["Vacina", "Mínimo", "Ideal", "Máximo", "Ações"]}>
+              {data.data.items.map((m) => (
+                <tr key={m.vaccineId}>
+                  <td>{m.vaccineName}</td>
+                  <td>{m.minDoses === null ? "—" : doseLabel(m.minDoses)}</td>
+                  <td>{m.idealDoses === null ? "—" : doseLabel(m.idealDoses)}</td>
+                  <td>{m.maxDoses === null ? "—" : doseLabel(m.maxDoses)}</td>
+                  <td>
+                    <RecordControls
+                      label={m.vaccineName}
+                      edit={{ onSelect: () => {}, disabledReason: "Sem permissão para gerir mínimos." }}
+                      remove={{ onSelect: () => {}, disabledReason: "Sem permissão para gerir mínimos." }}
+                    />
+                  </td>
+                </tr>
+              ))}
+            </Table>
+          </>
         ))}
     </Section>
   );

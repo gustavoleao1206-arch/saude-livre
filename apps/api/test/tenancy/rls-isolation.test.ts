@@ -243,6 +243,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_open_vials',
       // ADR-0045 etapa 2: o código do fornecedor muda só o vínculo (privilégio por coluna); quem gere o catálogo apaga.
       'stock_supplier_codes',
+      // ADR-0045 etapa 3: a cotação, os itens, as propostas e os parâmetros de rentabilidade mudam só as colunas deles
+      // (privilégio por coluna) e não se apagam; os preços da proposta são trocados (exclusão e inclusão).
+      'purchase_quotes',
+      'purchase_quote_items',
+      'purchase_quote_suppliers',
+      'purchase_quote_prices',
+      'stock_margin_settings',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -252,6 +259,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
           t !== 'company_contract_prices' &&
           // ADR-0045 etapa 2: o vínculo do código do fornecedor se desfaz (DELETE auditado).
           t !== 'stock_supplier_codes' &&
+          // ADR-0045 etapa 3: registrar a proposta de novo troca os preços dela.
+          t !== 'purchase_quote_prices' &&
           // M07a: os horários e as exceções da grade se apagam (a grade é trocada inteira; a exceção é removida).
           t !== 'unit_opening_hours' &&
           t !== 'unit_schedule_exceptions' &&
@@ -369,6 +378,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_receipt_item_lots: 1,
         stock_receipt_refusals: 1,
         stock_supplier_codes: 1,
+        // ADR-0045 etapa 3: a cotação com a proposta e a cotação vazia; os parâmetros de rentabilidade do CNPJ
+        purchase_quotes: 2,
+        purchase_quote_items: 1,
+        purchase_quote_suppliers: 1,
+        purchase_quote_prices: 1,
+        stock_margin_settings: 1,
         stock_requests: 1,
         stock_blocks: 1,
         // mais o do lote do M10a na unidade do segundo CNPJ (M10c)
@@ -728,6 +743,43 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.supplierId,
         t.productId,
+        t.userId,
+      ],
+      purchase_quotes: (t) => [
+        `INSERT INTO purchase_quotes (tenant_id, number, unit_id, legal_entity_id, created_by)
+         VALUES ($1::uuid, 3, $2::uuid, $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      purchase_quote_items: (t) => [
+        `INSERT INTO purchase_quote_items (tenant_id, quote_id, position, product_id, packs, doses_per_pack)
+         VALUES ($1::uuid, $2::uuid, 1, $3::uuid, 1, 1)`,
+        t.tenantId,
+        t.emptyQuoteId,
+        t.productId,
+      ],
+      purchase_quote_suppliers: (t) => [
+        `INSERT INTO purchase_quote_suppliers (tenant_id, quote_id, supplier_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.emptyQuoteId,
+        t.supplierId,
+      ],
+      // O controle cria antes o item e a proposta na cotação vazia (desfeitos com o resto).
+      purchase_quote_prices: (t) => [
+        `INSERT INTO purchase_quote_prices (tenant_id, quote_id, supplier_id, item_id, pack_price)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 10)`,
+        t.tenantId,
+        t.emptyQuoteId,
+        t.supplierId,
+        t.quoteItemId,
+      ],
+      stock_margin_settings: (t) => [
+        `INSERT INTO stock_margin_settings (tenant_id, legal_entity_id, tax_pct, updated_by)
+         VALUES ($1::uuid, $2::uuid, 10, $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
         t.userId,
       ],
       stock_requests: (t) => [
@@ -1385,8 +1437,26 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               );
               params[1] = version!.id;
             }
-            // A configuração fiscal é uma por CNPJ: o controle usa um CNPJ novo (desfeito com o resto).
-            if (table === 'fiscal_settings') {
+            // ADR-0045 etapa 3: o preço precisa do item e da proposta na mesma cotação (a vazia do fixture).
+            if (table === 'purchase_quote_prices') {
+              const [item] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `INSERT INTO purchase_quote_items (tenant_id, quote_id, position, product_id, packs, doses_per_pack)
+                 VALUES ($1::uuid, $2::uuid, 1, $3::uuid, 1, 1) RETURNING id`,
+                b.tenantId,
+                b.emptyQuoteId,
+                b.productId,
+              );
+              await tx.$executeRawUnsafe(
+                `INSERT INTO purchase_quote_suppliers (tenant_id, quote_id, supplier_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+                b.tenantId,
+                b.emptyQuoteId,
+                b.supplierId,
+              );
+              params[3] = item!.id;
+            }
+            // A configuração fiscal e os parâmetros de rentabilidade são um por CNPJ: o controle usa um CNPJ novo
+            // (desfeito com o resto).
+            if (table === 'fiscal_settings' || table === 'stock_margin_settings') {
               const [entity] = await tx.$queryRawUnsafe<{ id: string }[]>(
                 `INSERT INTO legal_entities (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, $2, 'CNPJ de controle')
                  RETURNING id`,

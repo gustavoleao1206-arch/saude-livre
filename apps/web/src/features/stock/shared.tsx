@@ -44,6 +44,14 @@ export const stockLinks = [
     ],
   },
   {
+    label: "Resultados",
+    links: [
+      ["/rentabilidade", "Rentabilidade"],
+      ["/curva-abc", "Curva ABC"],
+      ["/margens", "Margens e tributos"],
+    ],
+  },
+  {
     label: "Configurações",
     links: [
       ["/minimos", "Mínimo, ideal e máximo"],
@@ -88,9 +96,13 @@ export function StockPage({
             <div className="flex gap-1">
               {group.links
                 .filter(([path]) =>
-                  path === "/codigos-do-fornecedor"
-                    ? session.networkPermissions.includes("stock.catalog.manage")
-                    : can(path === "/saldo-inicial" ? "stock.receive" : "stock.read"),
+                  path === "/rentabilidade"
+                    ? can("stock.costs.read")
+                    : path === "/margens"
+                      ? can("stock.costs.read") || session.networkPermissions.includes("sales.prices.manage")
+                      : path === "/codigos-do-fornecedor"
+                        ? session.networkPermissions.includes("stock.catalog.manage")
+                        : can(path === "/saldo-inicial" ? "stock.receive" : "stock.read"),
                 )
                 .map(([path, label]) => {
                   const current = pathname === `/estoque${path}`;
@@ -236,7 +248,9 @@ export function Table({ caption, labels, children }: { caption: string; labels: 
       role="region"
       aria-label={caption}
       tabIndex={0}
-      className="overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
+      // "relative": os textos sr-only (posição absoluta) das células ficam presos à rolagem da tabela e não alargam a
+      // página (o "—" com o motivo da rentabilidade, por exemplo).
+      className="relative overflow-x-auto focus-visible:outline-2 focus-visible:outline-ring"
     >
       <table className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>

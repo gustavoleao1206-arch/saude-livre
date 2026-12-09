@@ -24,6 +24,11 @@ vi.mock("@/features/suppliers/data", async () => ({
 vi.mock("@/features/purchases/data", async () => ({
   createPurchasesData: (await import("@/mocks/supplies/purchases")).createPurchasesMock,
 }));
+// Cotações de compra (ADR-0045, etapa 3): a API fictícia das cotações; a exportação (CSV) fica a de verdade.
+vi.mock("@/features/purchases/quotes-data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/purchases/quotes-data")>()),
+  createPurchaseQuotesData: (await import("@/mocks/supplies/purchase-quotes")).createPurchaseQuotesMock,
+}));
 // O estoque também tem funções puras (os arquivos e os avisos da leitura da DANFE): ficam as de verdade.
 vi.mock("@/features/stock/data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/stock/data")>()),

@@ -26,6 +26,7 @@ import { mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts"
 import { createColdChainMock } from "./cold-chain";
 import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
+import { createStockIntelligenceMock } from "./stock-intelligence";
 
 export function createStockMock(session: C.SessionContext): StockData {
   const supplies = getSuppliesStore(session),
@@ -252,6 +253,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     ...createStockCenterMock(session, db, supplies),
     // ADR-0045 etapa 2 (0.51.0): leitura do código, casamento da nota, códigos do fornecedor, reservas e saídas.
     ...createStockAutomationMock(session, db, supplies),
+    ...createStockIntelligenceMock(session, db, supplies),
     async summary(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
