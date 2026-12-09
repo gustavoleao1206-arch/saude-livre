@@ -12,8 +12,10 @@ import { problemFieldErrors, problemMessage } from "@/lib/api/problem";
 import { createPurchasesData } from "@/features/purchases/data";
 import { createSuppliersData } from "@/features/suppliers/data";
 import { createPurchaseSuggestionsData, draftDoses, suggestionDraft } from "@/features/purchases/suggestions-data";
-import { allPages, selectClass, SupplyPage, useDebounced, useLoad } from "@/features/purchases/shared";
+import { allPages, Modal, selectClass, SupplyPage, useDebounced, useLoad } from "@/features/purchases/shared";
 import { parseBrazilianMoney } from "@/features/purchases/money";
+import { QuoteCreateForm } from "../quotes/create";
+import { ResourceState } from "../quotes/common";
 import { defaultFields, FieldError, numberLabel, SuggestionsTable, type DraftFields, type Product } from "./table";
 
 export function PurchaseSuggestionsPage() {
@@ -35,6 +37,7 @@ function SuggestionsForm() {
     }),
     [session],
   );
+  const [quoting, setQuoting] = useState(false);
   const [coverage, setCoverage] = useState(String(C.PURCHASE_SUGGESTION_DEFAULT_COVERAGE_DAYS));
   const validation = C.PurchaseSuggestionQuerySchema.safeParse({
     unitId: session.activeUnitId,
@@ -231,12 +234,7 @@ function SuggestionsForm() {
             </div>
           </div>
           <div className="min-h-96 min-w-0" aria-busy={list.loading}>
-            {list.error ? <LoadError error={list.error} retry={list.reload} /> : null}
-            {list.loading && (
-              <p role="status" className="rounded-xl border bg-muted p-6">
-                Carregando sugestões…
-              </p>
-            )}
+            <ResourceState state={list} />
             {!list.loading && !list.error && list.data?.items.length === 0 && (
               <p role="status" className="rounded-xl border p-6">
                 Ainda não há dados para sugerir compras nesta unidade
@@ -246,6 +244,7 @@ function SuggestionsForm() {
               <SuggestionsTable
                 items={items}
                 coverageDays={list.data!.coverageDays}
+                financial={list.data!.financial}
                 edits={edits}
                 errors={errors}
                 onEdit={edit}
@@ -346,9 +345,24 @@ function SuggestionsForm() {
             <Button type="submit" loading={saving} disabled={!ready} className="h-auto min-h-11 whitespace-normal">
               Criar rascunho do pedido
             </Button>
+            <Button type="button" variant="outline" disabled={!ready} onClick={() => setQuoting(true)}>
+              Pedir cotação
+            </Button>
+            <p className="text-sm text-muted-foreground">
+              Para cotar, entram as linhas com embalagens preenchidas; o preço não é necessário.
+            </p>
           </section>
         </fieldset>
       </form>
+      {quoting && (
+        <Modal title="Pedir cotação" onClose={() => setQuoting(false)}>
+          <QuoteCreateForm
+            initialItems={products
+              .filter((p) => Number((edits[p.id] ?? defaultFields(p)).packs) > 0)
+              .map((p) => ({ productId: p.id, packs: Number((edits[p.id] ?? defaultFields(p)).packs) }))}
+          />
+        </Modal>
+      )}
     </>
   );
 }

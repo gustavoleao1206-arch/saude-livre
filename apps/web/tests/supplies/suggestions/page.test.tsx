@@ -112,7 +112,12 @@ const submit = () => fireEvent.click(screen.getByRole("button", { name: "Criar r
 beforeEach(() => {
   vi.clearAllMocks();
   resetSuppliesStore();
-  mocks.list.mockReset().mockImplementation(async ({ coverageDays }) => ({ coverageDays, items: [zero, suggestion] }));
+  mocks.list.mockReset().mockImplementation(async ({ coverageDays }) => ({
+    coverageDays,
+    today: "2026-12-09",
+    financial: false,
+    items: [zero, suggestion],
+  }));
   mocks.create.mockReset().mockResolvedValue({ id: supplyId(999) });
   mocks.suppliers.mockReset().mockImplementation(async () => ({ items: [seller()], nextCursor: null }));
   mocks.orders.mockReset().mockResolvedValue({ items: [], nextCursor: null });
@@ -179,18 +184,7 @@ it("exibe caption, números, zeros no fim e conta expansível com foco acessíve
   const headers = within(table)
     .getAllByRole("columnheader")
     .map((node) => node.textContent);
-  expect(headers).toEqual([
-    "Vacina",
-    "Usadas (90 dias)",
-    "Necessidade na cobertura",
-    "Agendadas",
-    "Vendidas sem agendamento",
-    "Mínimo",
-    "Disponível",
-    "Pedidos em aberto",
-    "Transferências a chegar",
-    "Sugestão (doses)",
-  ]);
+  expect(headers).toEqual(["Vacina", "Disponíveis usáveis", "Demanda", "Sugestão (doses)", "Ruptura", "Pedir até"]);
   expect(
     within(table)
       .getAllByRole("rowheader")
@@ -201,7 +195,7 @@ it("exibe caption, números, zeros no fim e conta expansível com foco acessíve
     within(row)
       .getAllByRole("cell")
       .map((node) => node.lastChild?.textContent),
-  ).toEqual(["135", "45", "10", "5", "20", "30", "10", "0", "40"]);
+  ).toEqual(["30", "45", "40", "Não informada", "Não informada"]);
   const summary = within(row.closest("tbody")!).getByText("Como calculamos", { selector: "summary", exact: false });
   summary.focus();
   expect(summary).toHaveFocus();
@@ -209,11 +203,11 @@ it("exibe caption, números, zeros no fim e conta expansível com foco acessíve
   await userEvent.setup().click(summary);
   expect(summary.closest("details")).toHaveAttribute("open");
   expect(
-    screen.getByText(
-      "Necessidade na cobertura (45) + agendadas (10) + vendidas sem agendamento (5) + mínimo (20) − disponível (30) − pedidos em aberto (10) − transferências a chegar (0) = 40 doses.",
+    within(row.closest("tbody")!).getByText(
+      "Demanda (45) + mínimo (20) − usáveis (30) − pedidos em aberto (10) − transferências a caminho (0) = 40 doses antes das transferências possíveis, limitado a zero.",
     ),
   ).toBeVisible();
-  expect(within(row.closest("tbody")!).getByText(/135 ÷ 90 × 30 = 45 doses após arredondar/)).toBeVisible();
+  expect(within(row.closest("tbody")!).getByText(/A demanda é a maior entre a média/)).toBeVisible();
 });
 
 it("cria só linhas com embalagem e preço, mostra alçadas e navega para o detalhe", async () => {
@@ -332,11 +326,11 @@ it("carrega, exibe erro com nova tentativa e estado vazio", async () => {
     }),
   );
   mount();
-  expect(screen.getByText("Carregando sugestões…")).toBeVisible();
+  expect(screen.getByRole("status", { name: "Carregando dados" })).toBeVisible();
   await act(async () => reject(failure()));
   expect(screen.getByRole("alert")).toBeVisible();
   mocks.list.mockResolvedValueOnce({ coverageDays: 30, items: [] });
-  fireEvent.click(screen.getByRole("button", { name: "Tentar de novo" }));
+  fireEvent.click(screen.getByRole("button", { name: "Tentar novamente" }));
   expect(await screen.findByText("Ainda não há dados para sugerir compras nesta unidade")).toBeVisible();
 });
 
@@ -423,4 +417,70 @@ it("bloqueia envios repetidos enquanto cria o rascunho", async () => {
   expect(product().getByLabelText("Embalagens")).toBeDisabled();
   await act(async () => resolve({ id: supplyId(999) }));
   expect(mocks.push).toHaveBeenCalledOnce();
+});
+it.each([true, false])(
+  "mostra histórico, risco, conta ampliada, transferência e custo conforme financial=%s",
+  async (financial) => {
+    mocks.list.mockResolvedValue({
+      coverageDays: 30,
+      today: "2026-12-09",
+      financial,
+      items: [
+        {
+          ...suggestion,
+          history: "short",
+          historyDays: 20,
+          ruptureRisk: true,
+          ruptureOn: "2026-12-15",
+          buyBy: "2026-12-09",
+          transferable: 5,
+          expiringBeforeUse: 4,
+          supplier: { id: seller().id, name: "Fornecedor histórico" },
+          leadTime: { days: 7, samples: 3, basis: "supplier_vaccine" },
+          lastYearSamePeriod: 28,
+          lastCostPerDose: "2.1234",
+          estimatedCost: "84.94",
+        },
+        { ...zero, history: "none" },
+      ],
+    });
+    mount();
+    await screen.findByText("Histórico de 20 dias");
+    expect(screen.getByText("Sem saída em 90 dias")).toBeVisible();
+    expect(screen.getByText("Risco de falta antes de chegar")).toBeVisible();
+    const row = screen.getByText("Histórico de 20 dias").closest("tbody")!;
+    fireEvent.click(within(row).getByText(/Como calculamos/, { selector: "summary" }));
+    expect(within(row).getByText("Saída líquida em 365 dias")).toBeVisible();
+    expect(within(row).getByText("Vencem antes do uso")).toBeVisible();
+    expect(within(row).getByText(/≈ 7 dias \(3 pedidos\)/)).toBeVisible();
+    expect(within(row).getByText(/Mesmo período do ano passado: 28/)).toBeVisible();
+    expect(screen.getByRole("link", { name: "Ver sugestão de transferência" })).toHaveAttribute(
+      "href",
+      `/estoque/transferencias/sugestoes?vaccineId=${suggestion.vaccineId}`,
+    );
+    if (financial) expect(within(row).getByText("Último custo por dose: R$ 2,1234")).toBeVisible();
+    else expect(screen.queryByText(/Último custo por dose/)).not.toBeInTheDocument();
+  },
+);
+it("Pedir cotação preenche apresentações e embalagens sem exigir preço e abre o detalhe após confirmar", async () => {
+  const p = getSuppliesStore(session).products.find((p) => p.status === "active")!;
+  mocks.list.mockResolvedValue({
+    coverageDays: 30,
+    today: "2026-12-09",
+    financial: false,
+    items: [{ ...suggestion, products: [{ ...p, suggestedPacks: 4 }] }],
+  });
+  mount();
+  await screen.findByRole("table");
+  fireEvent.change(screen.getByLabelText("Embalagens"), { target: { value: "6" } });
+  fireEvent.click(screen.getByRole("button", { name: "Pedir cotação" }));
+  const dialog = screen.getByRole("dialog");
+  await within(dialog).findByLabelText("Apresentação 1");
+  expect(within(dialog).getByLabelText("Apresentação 1")).toHaveValue(p.id);
+  expect(within(dialog).getByLabelText("Embalagens 1")).toHaveValue(6);
+  expect(mocks.push).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByLabelText(seller().tradeName ?? seller().corporateName));
+  fireEvent.click(within(dialog).getByRole("button", { name: "Criar cotação" }));
+  await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(expect.stringMatching(/^\/compras\/cotacoes\//)));
+  expect(mocks.create).not.toHaveBeenCalled();
 });
