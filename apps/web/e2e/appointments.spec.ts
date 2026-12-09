@@ -167,6 +167,28 @@ test("o Próximo horário disponível leva ao novo agendamento com o horário es
   await expect(page.getByLabel("Buscar pessoa por nome")).toBeVisible();
 });
 
+// T-0080: a Recepção cadastra a pessoa na própria tela do agendamento. O cadastro inteiro, com a pessoa escolhida e o
+// agendamento em seguida, está no E2E de ponta a ponta (appointments-real.spec.ts); aqui, o formulário embutido abre
+// sem navegar, passa no axe e cabe em 375 px.
+test("a Recepção abre o cadastro de pessoa sem sair do novo agendamento", async ({ page, context }) => {
+  await useProfile(context, "recepcao");
+  await page.goto("/agendamentos/novo");
+  await settled(page);
+  const term = "Pessoa Sem Cadastro";
+  await page.getByLabel("Buscar pessoa por nome").fill(term);
+  await expect(page.getByText(`Nenhuma pessoa ativa encontrada para "${term}".`)).toBeVisible();
+  await page.getByRole("button", { name: "Cadastrar nova pessoa" }).click();
+  await expect(page.getByRole("heading", { level: 3, name: "Cadastro novo" })).toBeFocused();
+  await expect(page.getByLabel(/^Nome civil/)).toHaveValue(term);
+  await expect(page).toHaveURL(/\/agendamentos\/novo$/);
+  await axe(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await noHorizontalScroll(page);
+  await page.getByRole("button", { name: "Cancelar" }).click();
+  await expect(page.getByRole("button", { name: "Cadastrar nova pessoa" })).toBeFocused();
+  await expect(page.getByLabel("Buscar pessoa por nome")).toHaveValue(term);
+});
+
 test("a lista de pendências avisa que o envio é simulado", async ({ page, context }) => {
   await useProfile(context, "recepcao");
   await page.goto("/agendamentos/pendencias");
