@@ -41,7 +41,8 @@ sempre.
 ## No ar desde 09/12/2026, 12h08 (`producao` c6e8bbee, `main` bf672f77): cadastrar a pessoa sem sair do agendamento (T-0080)
 
 O proprietário deu o OK ("Pode publicar"). O envio foi às 11h50, sem migração; de 11h58 a 12h07 o contêiner antigo
-e o novo atenderam juntos, e a partir de 12h08 ficou só o novo (build `F9cuBJ5c`, antes `KscbhfFp`).
+e o novo atenderam juntos, e a partir de 12h08 ficou só o novo (build `F9cuBJ5c`, antes `KscbhfFp`). O proprietário
+conferiu no ccasaude.com ("Abriu certa").
 
 O proprietário mandou a captura de "Novo agendamento" › "1. Pessoa" e pediu: "Nesta tela crie um botao onde o
 atendente nao precisa sair da tela para cadastrar o paciente". Não há contrato novo nem migração: o cadastro usa
