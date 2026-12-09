@@ -857,6 +857,40 @@ export const PROBLEM_CODES = [
     message: 'O horário da medição deve estar nas últimas 24 horas e não pode ser no futuro.',
     field: 'measuredAt',
   },
+  // (0.54.0, ADR-0045 etapa 4) Gestão sanitária.
+  {
+    code: 'stock.evaluation_required',
+    status: 409,
+    message:
+      'Este bloqueio é de qualidade: ele termina só pela avaliação técnica (liberar ou descartar, com a justificativa e o documento).',
+  },
+  {
+    code: 'stock.disposal_invalid',
+    status: 422,
+    message: 'Escolha perdas físicas desta unidade que ainda não têm descarte registrado.',
+    field: 'movementIds',
+  },
+  {
+    code: 'stock.disposal_cancelled',
+    status: 409,
+    message: 'Este descarte já foi cancelado. Recarregue a página.',
+  },
+  {
+    code: 'stock.attachment_invalid',
+    status: 422,
+    message: 'Envie um PDF ou uma imagem (JPEG, PNG ou WebP) de até 5 MB.',
+  },
+  {
+    code: 'stock.attachment_limit',
+    status: 409,
+    message: 'Este registro já tem 5 arquivos.',
+  },
+  {
+    code: 'stock.event_out_of_window',
+    status: 422,
+    message: 'O início da ocorrência deve estar nos últimos 30 dias e não pode ser no futuro.',
+    field: 'startedAt',
+  },
 
   // ------------------------------------------------------------------ vendas e caixa (M05, 0.5.0)
   {

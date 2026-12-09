@@ -1,6 +1,7 @@
 import { randomUUIDv7 } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
+  isEvaluatedBlockOrigin,
   type StockBlock,
   type StockBlockCreateRequest,
   type StockBlockListQueryParsed,
@@ -10,6 +11,7 @@ import {
   STOCK_LOSS_AUTO_LIMIT_DOSES,
   type StockLossCreateRequest,
   type StockLossReason,
+  type StockQuarantineReason,
   type StockLossResult,
   type StockRecall,
   type StockRecallCreateRequest,
@@ -348,8 +350,24 @@ export class StockOpsService {
 
   async recordLoss(auth: RequestAuth, client: ClientInfo, input: StockLossCreateRequest): Promise<StockLossResult> {
     const unit = requireUnit(auth, input.unitId, 'stock.loss', 'registrar perdas');
+    return this.db.run((tx) => this.lossInTransaction(tx, auth, client, unit, input, { evaluation: false }));
+  }
+
+  /**
+   * A perda dentro de uma transação aberta: pela tela de perdas ou (ADR-0045 etapa 4) pelo descarte da avaliação
+   * técnica, que já conferiu `stock.quality.release` e grava a avaliação na mesma transação. O bloqueio de qualidade só
+   * se descarta pela avaliação.
+   */
+  async lossInTransaction(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    unit: { id: string; name: string; timezone: string },
+    input: StockLossCreateRequest,
+    options: { evaluation: boolean },
+  ): Promise<StockLossResult> {
     const reason = input.reason;
-    return this.db.run(async (tx) => {
+    {
       const lot = await tx.stockLot.findUnique({ where: { id: input.lotId }, select: LOT_SELECT });
       if (!lot) throw fieldError('lotId', 'Selecione um lote desta unidade');
       let block: { id: string; origin: string; dosesRemaining: number } | null = null;
@@ -361,8 +379,12 @@ export class StockOpsService {
         const b = block as (typeof block & { unitId: string; lotId: string; endedAt: Date | null }) | null;
         if (!b || b.unitId !== unit.id || b.lotId !== lot.id || b.endedAt)
           throw fieldError('blockId', 'Escolha um bloqueio ativo deste lote');
+        const origin = b.origin as StockBlockOrigin;
+        // (ADR-0045 etapa 4) A quarentena e os bloqueios de temperatura terminam só pela avaliação técnica.
+        if (isEvaluatedBlockOrigin(origin) && !options.evaluation)
+          throw new ProblemException('stock.evaluation_required');
         // (ADR-0045 etapa 2) O vencido não se libera; descarta quem registra perdas (`stock.loss`, já conferida).
-        if (b.origin !== 'expired') this.assertBlockPermission(auth, unit.id, b.origin as StockBlockOrigin);
+        if (origin !== 'expired') this.assertBlockPermission(auth, unit.id, origin);
         if (input.doses > b.dosesRemaining) throw new ProblemException('stock.insufficient_available');
       }
       const doses = input.doses;
@@ -490,7 +512,7 @@ export class StockOpsService {
       }
       const fresh = await tx.stockRequest.findUniqueOrThrow({ where: { id: request.id } });
       return { outcome: 'pending_approval', movementId: null, request: await this.requestView(tx, auth, fresh) };
-    });
+    }
   }
 
   // ================================================================ bloqueios (2.4.9)
@@ -519,21 +541,44 @@ export class StockOpsService {
         tx,
         page.items.flatMap((b) => [b.createdBy, b.endedBy]),
       );
-      return { items: page.items.map((b) => this.blockView(auth, b, names)), nextCursor: page.nextCursor };
+      const affected = await affectedCounts(
+        tx,
+        page.items.map((b) => b.id),
+      );
+      return {
+        items: page.items.map((b) => this.blockView(auth, b, names, affected.get(b.id) ?? 0)),
+        nextCursor: page.nextCursor,
+      };
     });
   }
 
   async createBlock(auth: RequestAuth, client: ClientInfo, input: StockBlockCreateRequest): Promise<StockBlock> {
     const origin = input.origin ?? 'manual';
-    const unit = requireUnit(
-      auth,
-      input.unitId,
-      origin === 'manual' ? 'stock.block' : 'stock.quality.release',
-      'bloquear doses',
-    );
+    // (ADR-0045 etapa 4) Bloquear é fácil: quem bloqueia (`stock.block`) põe em quarentena na hora; quem libera pela
+    // qualidade também bloqueia. Liberar a quarentena e a excursão é só pela avaliação técnica.
+    const unit =
+      origin === 'manual' || !hasAt(auth.grants, input.unitId, 'stock.quality.release')
+        ? requireUnit(auth, input.unitId, 'stock.block', 'bloquear doses')
+        : requireUnit(auth, input.unitId, 'stock.quality.release', 'bloquear doses');
+    const quarantineReason: StockQuarantineReason | null = origin === 'quarantine' ? input.quarantineReason! : null;
     return this.db.run(async (tx) => {
       const lot = await tx.stockLot.findUnique({ where: { id: input.lotId }, select: { id: true, lotNumber: true } });
       if (!lot) throw fieldError('lotId', 'Selecione um lote desta unidade');
+      const equipmentId = input.equipmentId ?? null;
+      const readingId = input.readingId ?? null;
+      if (equipmentId) {
+        const equipment = await tx.coldEquipment.findUnique({ where: { id: equipmentId }, select: { unitId: true } });
+        if (!equipment || equipment.unitId !== unit.id)
+          throw fieldError('equipmentId', 'Selecione um equipamento desta unidade');
+      }
+      if (readingId) {
+        const reading = await tx.temperatureReading.findUnique({
+          where: { id: readingId },
+          select: { equipmentId: true },
+        });
+        if (!reading || reading.equipmentId !== equipmentId)
+          throw fieldError('readingId', 'Selecione uma leitura deste equipamento');
+      }
       // M07a (regra 7): o bloqueio prevalece sobre a reserva da agenda: libera as reservas que faltam para caber (a
       // `stock_post` confere de novo, sob a trava do saldo).
       const [balance] = await tx.$queryRaw<{ free: number; reserved: number }[]>`
@@ -559,6 +604,9 @@ export class StockOpsService {
           origin,
           reason: input.reason,
           dosesInitial: input.doses,
+          quarantineReason,
+          equipmentId,
+          readingId,
           createdBy: auth.user.id,
         },
         select: { id: true },
@@ -573,6 +621,7 @@ export class StockOpsService {
         note: input.reason,
         recordedBy: auth.user.id,
       });
+      await recordAffectedItems(tx, auth.session.tenantId, block.id, releasedItems);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -596,6 +645,9 @@ export class StockOpsService {
       const block = await tx.stockBlock.findUnique({ where: { id }, select: BLOCK_SELECT });
       if (!block || !hasAt(auth.grants, block.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
       this.assertBlockPermission(auth, block.unitId, block.origin as StockBlockOrigin);
+      // (ADR-0045 etapa 4, seção 38) A quarentena e os bloqueios de temperatura voltam ao uso só pela avaliação técnica.
+      if (isEvaluatedBlockOrigin(block.origin as StockBlockOrigin))
+        throw new ProblemException('stock.evaluation_required');
       if (block.endedAt || input.doses > block.dosesRemaining)
         throw new ProblemException('stock.insufficient_available');
       // Lote em recolhimento ativo: nenhuma dose volta ao disponível (nem as do próprio recolhimento,
@@ -705,16 +757,17 @@ export class StockOpsService {
       const releasedItems: string[] = [];
       for (const b of [...balances].sort(byLotThenUnit)) {
         let reserved = b.reserved;
+        let balanceItems: string[] = [];
         if (reserved > 0) {
-          const items = await releaseForBlock(tx, {
+          balanceItems = await releaseForBlock(tx, {
             unitId: b.unitId,
             lotId: b.lotId,
             doses: 'all',
             recordedBy: auth.user.id,
             now: this.clock.now(),
           });
-          releasedItems.push(...items);
-          reserved -= items.length;
+          releasedItems.push(...balanceItems);
+          reserved -= balanceItems.length;
         }
         const free = b.onHand - reserved - b.blocked;
         if (free <= 0) continue;
@@ -742,6 +795,8 @@ export class StockOpsService {
           note: input.reason,
           recordedBy: auth.user.id,
         });
+        // (ADR-0045 etapa 4) Os agendamentos que perderam a reserva, para o relatório do recolhimento.
+        await recordAffectedItems(tx, auth.session.tenantId, block.id, balanceItems);
         affected += 1;
       }
       await this.audit.record(
@@ -1322,7 +1377,9 @@ export class StockOpsService {
     auth: RequestAuth,
     b: Prisma.StockBlockGetPayload<{ select: typeof BLOCK_SELECT }>,
     names: ReadonlyMap<string, string>,
+    affectedAppointments: number,
   ): StockBlock {
+    const origin = b.origin as StockBlockOrigin;
     return {
       id: b.id,
       scope: b.scope as 'unit' | 'network',
@@ -1335,15 +1392,26 @@ export class StockOpsService {
       dosesRemaining: b.dosesRemaining,
       recallId: b.recallId,
       receiptId: b.receiptId,
+      quarantineReason: (b.quarantineReason as StockQuarantineReason | null) ?? null,
+      equipmentId: b.equipmentId,
+      readingId: b.readingId,
+      awaitingEvaluation: b.endedAt === null && b.dosesRemaining > 0 && isEvaluatedBlockOrigin(origin),
+      affectedAppointments,
       created: stampOf(names, b.createdAt, b.createdBy)!,
       ended: stampOf(names, b.endedAt, b.endedBy),
-      canRelease: b.endedAt === null && this.canRelease(auth, b.unitId, b.origin as StockBlockOrigin),
+      canRelease: b.endedAt === null && this.canRelease(auth, b.unitId, origin),
     };
   }
 
   private async blockById(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<StockBlock> {
     const b = await tx.stockBlock.findUniqueOrThrow({ where: { id }, select: BLOCK_SELECT });
-    return this.blockView(auth, b, await userNames(tx, [b.createdBy, b.endedBy]));
+    const affected = await affectedCounts(tx, [id]);
+    return this.blockView(auth, b, await userNames(tx, [b.createdBy, b.endedBy]), affected.get(id) ?? 0);
+  }
+
+  /** O bloqueio na forma da API (o detalhe do ADR-0045 etapa 4 parte daqui). */
+  async blockInTransaction(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<StockBlock> {
+    return this.blockById(tx, auth, id);
   }
 
   private async recallById(tx: TenantTransactionClient, id: string): Promise<StockRecall> {
@@ -1429,12 +1497,41 @@ const BLOCK_SELECT = {
   dosesRemaining: true,
   recallId: true,
   receiptId: true,
+  quarantineReason: true,
+  equipmentId: true,
+  readingId: true,
   createdAt: true,
   createdBy: true,
   endedAt: true,
   endedBy: true,
   lot: { select: LOT_SELECT },
 } as const satisfies Prisma.StockBlockSelect;
+
+/** (ADR-0045 etapa 4) Guarda os itens de agendamento cujas reservas o bloqueio liberou. */
+export async function recordAffectedItems(
+  tx: TenantTransactionClient,
+  tenantId: string,
+  blockId: string,
+  itemIds: readonly string[],
+): Promise<void> {
+  if (itemIds.length === 0) return;
+  await tx.stockBlockAppointmentItem.createMany({
+    data: itemIds.map((itemId) => ({ tenantId, blockId, itemId })),
+    skipDuplicates: true,
+  });
+}
+
+/** Quantos agendamentos (distintos) cada bloqueio afetou. */
+async function affectedCounts(tx: TenantTransactionClient, blockIds: readonly string[]): Promise<Map<string, number>> {
+  if (blockIds.length === 0) return new Map();
+  const rows = await tx.$queryRaw<{ blockId: string; n: number }[]>`
+    SELECT b.block_id AS "blockId", count(DISTINCT i.appointment_id)::int AS n
+      FROM stock_block_appointment_items b
+      JOIN appointment_items i ON i.tenant_id = b.tenant_id AND i.id = b.item_id
+     WHERE b.block_id = ANY(${[...blockIds]}::uuid[])
+     GROUP BY b.block_id`;
+  return new Map(rows.map((r) => [r.blockId, r.n]));
+}
 
 const RECALL_SELECT = {
   id: true,

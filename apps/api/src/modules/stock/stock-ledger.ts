@@ -19,7 +19,8 @@ export interface StockPost {
   inventoryId?: string | null;
   requestId?: string | null;
   reversesId?: string | null;
-  recordedBy: string;
+  /** Vazio só nas rotinas do sistema (a quarentena do vencido, ADR-0045 etapa 4): `recorded_by` aceita vazio. */
+  recordedBy: string | null;
 }
 
 /** Recusas da `stock_post` → Problem (o código vem no início da mensagem do banco). */

@@ -4,9 +4,10 @@
   - **Etapa 1:** pronta e no `develop` (relatório em `.ai/reports/estoque-etapa1-relatorio.md`).
   - **Etapa 2 (automação operacional, contratos 0.51.0, T-0076):** pronta e no `develop` (relatório em
     `.ai/reports/estoque-etapa2-relatorio.md`).
-  - **Etapa 3 (inteligência comercial e financeira, contratos 0.53.0, T-0078 e T-0079):** em andamento desde
-    09/12/2026.
-  - **Etapas 4 e 5:** no plano abaixo, cada uma com o OK do proprietário.
+  - **Etapa 3 (inteligência comercial e financeira, contratos 0.53.0, T-0078 e T-0079):** no ar desde 09/12/2026,
+    14h02 (relatório em `.ai/reports/estoque-etapa3-relatorio.md`).
+  - **Etapa 4 (gestão sanitária, contratos 0.54.0, T-0081 e T-0082):** em andamento desde 09/12/2026.
+  - **Etapa 5:** no plano abaixo, com o OK do proprietário.
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
@@ -258,6 +259,101 @@ formulários de sempre (pedido de compra com alçada, pedido de transferência, 
      relevância operacional (doses aplicadas). Os critérios em dinheiro pedem `stock.costs.read`.
    - **Classes:** A até 80 % acumulado, B até 95 % e C o resto, com participação individual, acumulada e o Pareto.
    - **Filtros:** unidade e período.
+
+## Decisão (etapa 4: gestão sanitária, contratos 0.54.0)
+
+Pedido do proprietário em 09/12/2026 ("continue", depois do aviso de que as etapas 4 e 5 esperavam o OK), seções 10,
+36 a 39 e os relatórios sanitários da seção 43. O que já funcionava continua: equipamentos e leituras de temperatura com
+a faixa travada na primeira leitura, o bloqueio manual e o de qualidade, o recolhimento em toda a rede, a perda com
+pedido acima de 10 doses, o rastreio das pessoas vacinadas por lote e o relatório de perdas. Princípio da etapa:
+**bloquear é fácil e liberar é difícil**. Quem está no estoque bloqueia na hora; só o profissional autorizado
+(`stock.quality.release`) libera, com avaliação técnica registrada; o sistema nunca decide sozinho que uma dose
+continua boa (seção 38) e nunca descarta sozinho (seção 10).
+
+1. **Quarentena automática do vencido** (seção 10): uma rotina de hora em hora (primeira passada 15 minutos depois de
+   subir, como a conferência diária) põe num bloqueio `expired` as doses ainda livres ou reservadas de todo lote vencido
+   no dia da unidade (a mesma regra do `stock_post`).
+   - As reservas da agenda nesse lote saem e a agenda tenta outro lote pelo FEFO, como em qualquer bloqueio.
+   - O bloqueio nasce sem autor (`created_by` vazio, "Sistema") e fica na auditoria (`stock.expired_quarantined`, só
+     contagens).
+   - **Pendência administrativa:** o bloqueio vencido aparece em "Aguardando descarte" até a perda ser registrada. O
+     físico continua contado até lá. Nada é descartado pela rotina.
+2. **Quarentena sanitária** (seção 38): a origem `quarantine` volta a ser usada, sempre com o motivo:
+   - motivos: alteração de temperatura, suspeita de comprometimento, avaria, problema de transporte, divergência de
+     recebimento, suspeita de irregularidade, determinação do responsável técnico e outro (com texto);
+   - **quem bloqueia:** quem tem `stock.block` (ou `stock.quality.release`) na unidade (proteção imediata);
+   - **quem libera:** só `stock.quality.release`, com a **avaliação técnica**: decisão (liberar ou descartar), doses,
+     justificativa, a referência do documento que a sustenta (laudo, parecer do fabricante, estudo de estabilidade) e,
+     se houver, o arquivo. A mesma avaliação passa a valer para as origens de qualidade que já existiam (temperatura na
+     chegada e excursão de temperatura);
+   - **liberar pela avaliação** lança o `unblock` no livro, e a avaliação guarda esse movimento (o banco exige). Lote
+     vencido ou em recolhimento nunca é liberado (`stock.lot_expired`, `stock.lot_recalled`);
+   - **descartar pela avaliação** registra a perda com o bloqueio (a regra de 10 doses continua);
+   - a liberação simples (`POST /stock/blocks/:id/release`) e a perda direta com um bloqueio dessas origens respondem
+     `stock.evaluation_required`;
+   - a quarentena pode apontar o equipamento e a leitura que a causaram (para o relatório de ocorrências).
+3. **Impacto do bloqueio** (seções 10 e 38): cada bloqueio guarda os itens de agendamento cujas reservas ele liberou
+   (`stock_block_appointment_items`); se o item ganhou outra reserva depois da nova tentativa pelo FEFO é lido na hora
+   (a reserva ativa de agora), nunca gravado. O detalhe do
+   bloqueio mostra os agendamentos afetados (data, horário, situação, vacina, "reservado em outro lote" ou "sem dose").
+   O nome da pessoa só aparece para quem tem `patients.read` na unidade. Vale para o bloqueio manual, a quarentena, o
+   recolhimento e o vencido. Alerta novo: quarentena aguardando avaliação técnica.
+4. **Rede de frio** (seção 37):
+   - **cadastro do equipamento:** fabricante, modelo, número de série, capacidade (litros), localização, data de
+     instalação, responsável técnico (texto), energia de reserva (nenhuma, nobreak, gerador, bateria, outra) e plano de
+     contingência (texto). Todos opcionais;
+   - **ocorrências do equipamento** (`cold_equipment_events`, só inclusão): manutenção, calibração, falha de energia,
+     abertura de porta, transferência emergencial, verificação da bateria e outra ocorrência, com início, fim, descrição,
+     próxima data (manutenção e calibração), certificado e arquivo. Alerta novo: calibração ou manutenção vencida;
+   - **lote no equipamento** (`stock_lot_locations`, um por unidade × lote): nasce do equipamento informado no
+     recebimento e muda por quem registra temperatura, com auditoria. Numa leitura fora da faixa, a tela oferece pôr em
+     quarentena os lotes daquele equipamento, já marcados; a pessoa confirma;
+   - **gráfico** das leituras do período (atual, mínima e máxima com a faixa);
+   - **sem sensor, sem "tempo real":** a tela diz "registro manual" e a data e a hora da última medição. Sensores
+     continuam na decisão 3 do proprietário.
+5. **Perdas e descartes** (seção 36):
+   - **motivos novos:** avaria, falha de conservação, falha de transporte, extravio, perda técnica e descarte autorizado
+     (os de antes continuam). A divergência de inventário vem dos ajustes negativos do inventário aprovado (não é
+     lançada como perda);
+   - **rótulo da quebra:** `broken` passa de "Quebra ou avaria" a "Quebra". O código não muda, então as perdas antigas
+     com esse motivo passam a aparecer como "Quebra" (não dá para separar, nelas, a quebra da avaria);
+   - **destinação** (`stock_disposals`): cada perda física (não o extravio nem a divergência) fica "aguardando
+     destinação" até entrar num registro de descarte da unidade: destino (coleta de resíduos de serviço de saúde por
+     empresa licenciada, devolução ao fabricante ou fornecedor, entrega à vigilância sanitária, outro), empresa e CNPJ,
+     número do manifesto ou certificado, data e arquivos. Uma perda entra em um descarte só. Cancelar um descarte pede
+     `stock.adjust` e o motivo, e as perdas voltam a aguardar;
+   - **central de perdas** (`GET /stock/losses/summary`): perdas do período por mês, ano, vacina, unidade, motivo e
+     fornecedor (quando o lote tem recebimento; senão "não atribuível"), o valor pelo custo do lote (só com
+     `stock.costs.read`) e o percentual (perdas ÷ (aplicações + perdas));
+   - **compras:** a sugestão de compra mostra a perda por vencimento dos últimos 90 dias de cada vacina e avisa quando
+     passa de 10 % do uso. É informação; a conta não muda sozinha.
+6. **Arquivos** (`stock_attachments`): PDF, JPEG, PNG ou WebP de até 5 MB, conferidos pelo conteúdo (não pelo nome),
+   guardados no banco como o logo da marca, presos a um descarte, uma avaliação técnica ou uma ocorrência do
+   equipamento (até 5 por registro). Quem envia precisa da permissão de criar aquele registro; quem baixa, de
+   `stock.read` na unidade (com o cabeçalho anti-CSRF). A resposta sai como anexo, nunca exibida pelo navegador. Na
+   exportação completa da rede (M15) sai a linha do arquivo (nome, tipo, tamanho e SHA-256), não o conteúdo, como o
+   logotipo da marca.
+7. **Rastreabilidade** (seção 39, `GET /stock/lots/:id/trace`): o lote da compra ao destino, nas unidades em que a pessoa
+   lê o estoque: fabricante, fornecedores e notas, recebimentos, unidades, transferências, físico, disponível,
+   reservado, bloqueado, aplicado, perdido por motivo, descartado (com o destino), bloqueios com as avaliações e
+   recolhimentos. As pessoas vacinadas (nome, data e profissional) só para quem tem `applications.read` na unidade, com
+   auditoria (`stock.lot_traced`), até 2.000 por consulta.
+8. **Recolhimento** (seção 39, `GET /stock/recalls/:id/report`): as unidades afetadas, as doses bloqueadas, os
+   agendamentos que perderam a reserva e as aplicações anteriores, por unidade; a lista das pessoas (nome, telefone,
+   data, profissional) só com `applications.read` e `patients.read` na unidade, com auditoria. É o relatório para o
+   responsável técnico, para impressão. **O aviso automático aos pacientes não existe** enquanto o canal não for
+   decidido (decisão 2): o contato é feito pela equipe.
+9. **Relatórios sanitários** (seção 43), no catálogo de relatórios (categoria "Regulatório", com impressão e
+   exportação): mapa de temperatura (equipamento × dia), ocorrências de conservação, quarentena (com a avaliação),
+   descartes (com o destino) e perdas também por fornecedor.
+10. **Fora desta etapa:** o inventário por equipamento (seção 35) depende do lote no equipamento e fica para depois;
+    sensores (decisão 3); aviso aos pacientes por mensagem (decisão 2).
+
+Migração `20261209180000_estoque_etapa4_gestao_sanitaria`, aditiva: 7 tabelas novas com RLS forçada
+(`stock_block_evaluations`, `stock_block_appointment_items`, `cold_equipment_events`, `stock_lot_locations`,
+`stock_disposals`, `stock_disposal_items`, `stock_attachments`), colunas novas que aceitam vazio em `cold_equipments` e
+`stock_blocks`, e o CHECK dos motivos de perda ampliado. Nenhum saldo muda na migração; a primeira passada da rotina do
+vencido (`StockExpiryService`) muda o bloqueado (não o físico), e a conciliação confere isso.
 
 ## O que pede decisão do proprietário
 

@@ -37,6 +37,8 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'fiscal_certificates.password_sealed': 'senha do certificado A1',
   'outbound_message_events.recipient_phone_hash': 'resumo técnico do número que recebeu a mensagem',
   'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
+  // ADR-0045 etapa 4: o conteúdo do arquivo do descarte, da avaliação técnica e da ocorrência do equipamento.
+  'stock_attachments.data': 'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
 };
 
 /**

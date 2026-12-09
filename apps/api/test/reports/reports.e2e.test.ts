@@ -123,7 +123,7 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     const res = await gerente.get('/reports/catalog', na());
     expectStatus(res, 200);
     const catalogo = ReportCatalogSchema.parse(res.body);
-    expect(catalogo.items).toHaveLength(9);
+    expect(catalogo.items).toHaveLength(13); // 9 + os 4 sanitários da etapa 4 (ADR-0045)
     for (const item of catalogo.items) {
       expect([...item.unitIds].sort()).toEqual([...net.manager.unitIds].sort());
       expect([...item.exportUnitIds].sort()).toEqual([...net.manager.unitIds].sort());
@@ -201,14 +201,14 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
   it('perdas: por motivo, com o filtro e a comparação; a validade é uma foto sem período', async () => {
     const perdas = await tabela(admin, `losses?unitIds=${mcz}&${periodo()}`);
     // A semente deixa um pedido de perda de 11 doses esperando a aprovação (acima do limite).
-    expect(linha(perdas, 'reason', 'Quebra ou avaria')).toMatchObject({ approvedDoses: 1, pendingDoses: 11 });
+    expect(linha(perdas, 'reason', 'Quebra')).toMatchObject({ approvedDoses: 1, pendingDoses: 11 });
     const porLote = await tabela(admin, `losses?unitIds=${mcz}&groupBy=lot&${periodo()}`);
     expect(porLote.rows.find((row) => row.key === `${mcz}:${sup.loteId}`)?.values).toMatchObject({
       approvedDoses: 1,
       pendingDoses: 11,
     });
     const filtrado = await tabela(admin, `losses?unitIds=${mcz}&lossReason=expired&${periodo()}`);
-    expect(filtrado.rows.some((row) => row.values.reason === 'Quebra ou avaria')).toBe(false);
+    expect(filtrado.rows.some((row) => row.values.reason === 'Quebra')).toBe(false);
     const comparado = await tabela(admin, `losses?unitIds=${mcz}&compare=previous_year&groupBy=vaccine&${periodo()}`);
     expect(linha(comparado, 'vaccine', sup.vacinaNome)).toMatchObject({ approvedDoses: 1, approvedDosesPrevious: 0 });
 

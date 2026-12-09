@@ -97,9 +97,20 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['purchase_quote_prices'],
   ['purchase_quote_items', 'purchase_quote_suppliers'],
   ['stock_margin_settings'],
+  // ADR-0045 etapa 4: os arquivos, a avaliação, os itens afetados, as ocorrências, o lote no equipamento e o item do
+  // descarte apontam o bloqueio, o movimento, o pedido, o item do agendamento, o lote e o equipamento; o descarte sai
+  // depois dos itens.
+  [
+    'stock_attachments',
+    'stock_block_appointment_items',
+    'stock_block_evaluations',
+    'stock_disposal_items',
+    'cold_equipment_events',
+    'stock_lot_locations',
+  ],
+  ['stock_disposals'],
   ['stock_transfer_items'],
   ['stock_transfer_movements'],
-  ['temperature_readings'],
   ['tenant_brands'],
   ['tenant_domains'],
   ['tenant_export_chunks'],
@@ -143,6 +154,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['finance_categories'],
   ['sale_items'],
   ['stock_blocks'],
+  // ADR-0045 etapa 4: a quarentena aponta a leitura que a motivou.
+  ['temperature_readings'],
   ['stock_inventories'],
   ['stock_receipt_item_lots'],
   ['package_terms'],

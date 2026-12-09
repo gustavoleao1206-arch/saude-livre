@@ -1,0 +1,41 @@
+{
+  "$comment": "T-0082 (estoque, etapa 4: perdas, descartes, arquivos, rastreio do lote e relatório do recolhimento; contratos 0.54.0, ADR-0045). As fachadas (features/*/data.ts e cold-chain-data.ts), os mocks, e2e/**, tests/api/**, os testes de mock e de fachada, src/lib/**, components/ui/**, public/** e os contratos são do Claude. Quarentena, avaliação, bloqueios, recolhimentos (lista) e cadeia de frio são da T-0081, que corre ao mesmo tempo.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/perdas/page.tsx",
+    "apps/web/src/app/(app)/estoque/descartes/page.tsx",
+    "apps/web/src/app/(app)/estoque/lotes/[id]/rastreio/page.tsx",
+    "apps/web/src/app/(app)/estoque/recolhimentos/[id]/relatorio/page.tsx",
+    "apps/web/src/features/stock/sanitary/**",
+    "apps/web/src/features/stock/attachments/**",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/stock/center/lots.tsx",
+    "apps/web/src/features/purchases/suggestions/table.tsx",
+    "apps/web/tests/stock/sanitary-*.test.tsx",
+    "apps/web/tests/stock/attachments-*.test.tsx",
+    "apps/web/tests/stock/center-screens.test.tsx",
+    "apps/web/tests/supplies/suggestions/expiry-loss.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/stock/cold-chain-data.ts",
+    "apps/web/src/features/stock/operations.tsx",
+    "apps/web/src/features/stock/cold-chain.tsx",
+    "apps/web/src/features/stock/cold-chain/**",
+    "apps/web/src/features/stock/quality/**",
+    "apps/web/src/features/stock/center/alert-href.ts",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/test/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*-mock.test.ts",
+    "apps/web/tests/stock/screens.test.tsx",
+    "apps/web/tests/stock/record-actions.test.tsx",
+    "packages/**"
+  ]
+}
