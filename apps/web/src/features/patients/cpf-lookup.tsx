@@ -8,7 +8,17 @@ import { problemMessage } from "@/lib/api/problem";
 import { CheckField, TextField } from "./fields";
 import { PatientDialog, usePatients } from "./shared";
 
-export function CpfLookupSection({ minor, birthRequired }: { minor: boolean; birthRequired: boolean }) {
+export function CpfLookupSection({
+  minor,
+  birthRequired,
+  headingLevel = 2,
+}: {
+  minor: boolean;
+  birthRequired: boolean;
+  /** (T-0080) 3 dentro do cadastro embutido no agendamento, que fica sob o `h2` "1. Pessoa". */
+  headingLevel?: 2 | 3;
+}) {
+  const Heading = headingLevel === 3 ? "h3" : "h2";
   const form = useFormContext<C.PatientCreateRequest>();
   const api = usePatients();
   const [cpf, birthDate, cpfPending, foreignDocument] = useWatch({
@@ -82,9 +92,9 @@ export function CpfLookupSection({ minor, birthRequired }: { minor: boolean; bir
   }
   return (
     <section aria-labelledby="cpf-lookup-title" className="surface space-y-5 p-4 sm:p-6">
-      <h2 id="cpf-lookup-title" className="text-lg font-semibold">
+      <Heading id="cpf-lookup-title" className="text-lg font-semibold">
         Comece pelo CPF
-      </h2>
+      </Heading>
       {error && (
         <div role="alert" className="rounded-lg bg-warning-soft p-4 text-sm text-warning">
           <p>{error}</p>

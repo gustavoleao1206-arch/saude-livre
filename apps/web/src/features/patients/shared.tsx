@@ -286,6 +286,7 @@ export function DuplicateDialog({
   onClose,
   onConfirm,
   onUse,
+  onUsePerson,
 }: {
   candidates: DuplicateChoice[];
   exact: boolean;
@@ -293,29 +294,45 @@ export function DuplicateDialog({
   onClose: () => void;
   onConfirm: () => void;
   onUse?: (candidate: DuplicateChoice) => void;
+  onUsePerson?: (candidate: DuplicateChoice) => void;
 }) {
   return (
     <PatientDialog
       title={exact ? "Identificador já cadastrado" : "Provável duplicidade"}
       description={
         exact
-          ? "Abra o cadastro existente para continuar o atendimento."
+          ? onUsePerson
+            ? "Escolha o cadastro existente para continuar o agendamento."
+            : "Abra o cadastro existente para continuar o atendimento."
           : "Confira os candidatos antes de criar outra pessoa."
       }
       onClose={onClose}
     >
       <ul className="space-y-3">
-        {candidates.map((p) => (
-          <li key={p.id} className="rounded-lg border p-3 text-sm">
+        {candidates.map((p, index) => (
+          <li key={p.id} className="min-w-0 break-words rounded-lg border p-3 text-sm">
             <p className="font-semibold">{p.displayName}</p>
             {p.birthDate !== undefined && (
               <p>
                 {dateLabel(p.birthDate)} · {p.cpfHint ?? "Sem CPF"}
               </p>
             )}
-            <Link href={`/pacientes/${p.id}`} className="inline-block py-2 text-link underline">
-              Abrir
-            </Link>
+            {onUsePerson ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={busy}
+                onClick={() => onUsePerson(p)}
+                aria-label={`Agendar para esta pessoa: ${p.displayName}${candidates.length > 1 ? ` · opção ${index + 1}` : ""}`}
+                className="h-auto min-h-11 max-w-full whitespace-normal"
+              >
+                Agendar para esta pessoa
+              </Button>
+            ) : (
+              <Link href={`/pacientes/${p.id}`} className="inline-block py-2 text-link underline">
+                Abrir
+              </Link>
+            )}
             {onUse && (
               <Button
                 type="button"

@@ -13,7 +13,9 @@
 // 4. Com a unidade fechada hoje (domingo ou feriado da cidade, ADR-0044): a agenda mostra o motivo, o encaixe fica
 //    desligado e o próximo horário cai no próximo dia aberto.
 // 5. (0.52.0) Uma vacina sem preço na unidade aparece na busca de "Qual vacina?" e se agenda.
-// 6. Nenhum nome nem CPF das pessoas em URL.
+// 6. (T-0080) A pessoa sem cadastro é cadastrada na própria tela de "Novo agendamento" e já fica escolhida; um CPF
+//    que já existe oferece agendar para a pessoa existente, sem sair da tela.
+// 7. Nenhum nome nem CPF das pessoas em URL.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
 import {
@@ -64,6 +66,9 @@ const WALK_IN_CPF = fictitiousCpf();
 /** (0.52.0) A pessoa que agenda uma vacina sem preço na unidade. */
 const NO_PRICE_PERSON = `Pessoa Sem Preço ${tag}`;
 const NO_PRICE_CPF = fictitiousCpf();
+/** (T-0080) A pessoa cadastrada na própria tela do agendamento. */
+const NEW_PERSON = `Pessoa Cadastrada na Agenda ${tag}`;
+const NEW_PERSON_CPF = fictitiousCpf();
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 let account: FullstackAdminState;
@@ -509,11 +514,98 @@ test("0.52.0: uma vacina sem preço na unidade aparece na busca e se agenda", as
   }
 });
 
+// T-0080: o proprietário pediu para cadastrar a pessoa sem sair do agendamento. A busca não acha, "Cadastrar nova
+// pessoa" abre o mesmo formulário de "Pacientes" na própria tela, e a pessoa salva já fica escolhida. Um CPF que já
+// existe oferece "Agendar para esta pessoa", também sem sair da tela.
+test("T-0080: cadastra a pessoa sem sair do agendamento e agenda em seguida", async () => {
+  test.setTimeout(120_000);
+  skipLateNight();
+  const a = api();
+  let appointment: { id: string; version: number } | null = null;
+  try {
+    await page.goto("/agendamentos");
+    await expect(page.getByText(/Carregando/)).toHaveCount(0);
+    await page.getByRole("button", { name: "Próximo horário disponível" }).click();
+    await page
+      .getByRole("dialog", { name: "Próximo horário disponível" })
+      .getByRole("link", { name: /^Agendar neste horário/ })
+      .first()
+      .click();
+    await expect(page.getByRole("heading", { level: 1, name: "Novo agendamento" })).toBeVisible();
+    const startPath = new URL(page.url()).pathname;
+    await page.getByLabel("Buscar pessoa por nome").fill(NEW_PERSON);
+    await expect(page.getByText(`Nenhuma pessoa ativa encontrada para "${NEW_PERSON}".`)).toBeVisible();
+
+    // Um CPF já cadastrado: o diálogo oferece agendar para quem já existe, sem sair da tela.
+    await page.getByRole("button", { name: "Cadastrar nova pessoa" }).click();
+    await expect(page.getByRole("heading", { level: 3, name: "Cadastro novo" })).toBeFocused();
+    await expect(page.getByLabel(/^Nome civil/)).toHaveValue(NEW_PERSON);
+    await expect(page.getByLabel("Papel da pessoa")).toHaveCount(0);
+    await page.getByLabel(/^Data de nascimento/).fill("1990-04-12");
+    await page.getByLabel(/^Sexo/).selectOption("female");
+    await page.getByLabel(/^CPF/).fill(NO_PRICE_CPF);
+    await page.getByLabel("Telefone", { exact: true }).fill("82987654321");
+    await page.getByRole("button", { name: "Cadastrar pessoa" }).click();
+    const exact = page.getByRole("dialog", { name: "Identificador já cadastrado" });
+    await expect(exact).toBeVisible();
+    await exact.getByRole("button", { name: "Agendar para esta pessoa" }).click();
+    await expect(page.getByText(NO_PRICE_PERSON, { exact: true })).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === startPath);
+
+    // A pessoa nova: cadastrada na própria tela, já fica escolhida para o agendamento.
+    await page.getByRole("button", { name: "Trocar pessoa" }).click();
+    await page.getByLabel("Buscar pessoa por nome").fill(NEW_PERSON);
+    await expect(page.getByText(`Nenhuma pessoa ativa encontrada para "${NEW_PERSON}".`)).toBeVisible();
+    await page.getByRole("button", { name: "Cadastrar nova pessoa" }).click();
+    await expect(page.getByLabel(/^Nome civil/)).toHaveValue(NEW_PERSON);
+    await page.getByLabel(/^Data de nascimento/).fill("1990-04-12");
+    await page.getByLabel(/^Sexo/).selectOption("female");
+    await page.getByLabel(/^CPF/).fill(NEW_PERSON_CPF);
+    await page.getByLabel("Telefone", { exact: true }).fill("82987654321");
+    // No celular (375 px), o formulário cabe sem rolagem lateral da página.
+    const desktop = page.viewportSize()!;
+    await page.setViewportSize({ width: 375, height: 812 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.setViewportSize(desktop);
+    const registered = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/patients") && r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Cadastrar pessoa" }).click();
+    const response = await registered;
+    expect(response.status()).toBe(201);
+    const person = (await response.json()) as { id: string; isPatient: boolean };
+    expect(person.isPatient).toBe(true);
+    await expect(page.getByText(`Cadastro criado. Pessoa escolhida para o agendamento: ${NEW_PERSON}.`)).toBeVisible();
+    await expect(page).toHaveURL((url) => url.pathname === startPath);
+    await expect(page.getByRole("heading", { name: "2. Qual vacina?" })).toBeVisible();
+
+    await page.getByLabel("Buscar vacina").fill(vaccineName);
+    await page
+      .getByRole("button", { name: new RegExp(`^Adicionar ${escape(vaccineName)} · .+ · A vender$`) })
+      .first()
+      .click();
+    await page.getByRole("group", { name: "Horários disponíveis" }).locator("button:not([disabled])").first().click();
+    const created = page.waitForResponse(
+      (r) => r.url().endsWith("/api/v1/appointments") && r.request().method() === "POST",
+    );
+    await page.getByRole("button", { name: "Confirmar agendamento" }).click();
+    const booked = await created;
+    expect(booked.status()).toBe(201);
+    appointment = (await booked.json()) as { id: string; version: number };
+    expect(JSON.parse(booked.request().postData() ?? "{}").patientId).toBe(person.id);
+    await expect(page.getByRole("heading", { name: "Agendamento criado" })).toBeVisible();
+  } finally {
+    if (appointment) {
+      await a.act(`/appointments/${appointment.id}/cancel`, { version: appointment.version, reason: "other" });
+    }
+  }
+});
+
 test("nenhum nome nem CPF das pessoas em URL", () => {
   const leaks = urls.filter(
     (u) =>
-      [PERSON, WALK_IN, NO_PRICE_PERSON].some((n) => u.includes(n) || u.includes(n.replaceAll(" ", "+"))) ||
-      [CPF, WALK_IN_CPF, NO_PRICE_CPF].some((c) => u.includes(c) || u.includes(formatCpf(c))),
+      [PERSON, WALK_IN, NO_PRICE_PERSON, NEW_PERSON].some((n) => u.includes(n) || u.includes(n.replaceAll(" ", "+"))) ||
+      [CPF, WALK_IN_CPF, NO_PRICE_CPF, NEW_PERSON_CPF].some((c) => u.includes(c) || u.includes(formatCpf(c))),
   );
   expect(leaks).toEqual([]);
 });
