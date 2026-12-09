@@ -55,7 +55,23 @@ function defaults(p?: C.Patient): Values {
       }
     : { fullName: "", isPatient: true, motherUndeclared: false, cpfPending: false, phones: [], guardians: [] };
 }
-export function PatientForm({ patient, onReload }: { patient?: C.Patient; onReload?: () => void }) {
+type EmbeddedPatientForm = {
+  initialName?: string;
+  onCreated: (patient: C.Patient) => void;
+  onCancel: () => void;
+  onUseExisting: (id: string) => void;
+};
+export function PatientForm({
+  patient,
+  onReload,
+  embedded: embeddedProp,
+}: {
+  patient?: C.Patient;
+  onReload?: () => void;
+  embedded?: EmbeddedPatientForm;
+}) {
+  const embedded = patient ? undefined : embeddedProp;
+  const Heading = embedded ? "h3" : "h2";
   const api = usePatients(),
     session = useSession(),
     router = useRouter();
@@ -68,7 +84,7 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
       if (patient && !input.guardians?.length) delete input.guardians;
       return contractResolver(input, context, options);
     },
-    defaultValues: defaults(patient),
+    defaultValues: { ...defaults(patient), ...(!patient && embedded ? { fullName: embedded.initialName ?? "" } : {}) },
   });
   const cepLookup = useCepLookup(form, "address.");
   const birthDate = useWatch({ control: form.control, name: "birthDate" });
@@ -187,7 +203,8 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
       }
       setPending(undefined);
       form.reset();
-      router.push(`/pacientes/${saved.id}`);
+      if (embedded) embedded.onCreated(saved);
+      else router.push(`/pacientes/${saved.id}`);
     } catch (e) {
       await showError(e, { ...values, acknowledgedDuplicateIds: acknowledged });
     } finally {
@@ -254,28 +271,36 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
       <form method="post" noValidate autoComplete="off" className="space-y-6" onSubmit={form.handleSubmit(check)}>
         {patient && <PendingIssues issues={patient.pendingIssues} />}
         <p className="text-sm text-muted-foreground">Campos com * são obrigatórios. Use apenas dados cadastrais.</p>
-        {!patient && <CpfLookupSection minor={minor} birthRequired={!!isPatient || role === "guardian"} />}
+        {!patient && (
+          <CpfLookupSection
+            minor={minor}
+            birthRequired={!!isPatient || role === "guardian"}
+            headingLevel={embedded ? 3 : 2}
+          />
+        )}
         <section className="surface space-y-5 p-4 sm:p-6">
-          <h2 className="text-lg font-semibold">Dados pessoais</h2>
-          <label className="block space-y-2 text-sm">
-            Papel da pessoa
-            <select
-              className={selectClass}
-              value={isPatient ? "patient" : role === "payer" ? "payer" : "guardian"}
-              onChange={(e) => {
-                setRole(e.target.value);
-                form.setValue("isPatient", e.target.value === "patient", { shouldDirty: true });
-              }}
-            >
-              <option value="patient">Paciente</option>
-              <option value="guardian">Responsável</option>
-              <option value="payer">Só pagador</option>
-            </select>
-          </label>
+          <Heading className="text-lg font-semibold">Dados pessoais</Heading>
+          {!embedded && (
+            <label className="block space-y-2 text-sm">
+              Papel da pessoa
+              <select
+                className={selectClass}
+                value={isPatient ? "patient" : role === "payer" ? "payer" : "guardian"}
+                onChange={(e) => {
+                  setRole(e.target.value);
+                  form.setValue("isPatient", e.target.value === "patient", { shouldDirty: true });
+                }}
+              >
+                <option value="patient">Paciente</option>
+                <option value="guardian">Responsável</option>
+                <option value="payer">Só pagador</option>
+              </select>
+            </label>
+          )}
           <PersonFields editing={patient} legal={role === "guardian"} cpfFirst={!patient} />
         </section>
         <section className="surface space-y-4 p-4 sm:p-6">
-          <h2 className="text-lg font-semibold">Endereço</h2>
+          <Heading className="text-lg font-semibold">Endereço</Heading>
           <div className="grid min-w-0 gap-4 sm:grid-cols-2">
             <CepLookupField form={form} lookup={cepLookup} />
             <TextField name="address.street" label="Logradouro" />
@@ -300,9 +325,9 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
         </p>
         {(needsGuardian || guardians.length > 0) && (
           <section className="surface space-y-5 p-4 sm:p-6">
-            <h2 className="text-lg font-semibold">
+            <Heading className="text-lg font-semibold">
               {needsGuardian ? "Responsável legal obrigatório" : "Novos responsáveis"}
-            </h2>
+            </Heading>
             <p className="text-sm text-muted-foreground">
               O vínculo e a pessoa nova serão salvos junto com este cadastro.
             </p>
@@ -362,9 +387,15 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
           <Button type="submit" loading={busy || form.formState.isSubmitting}>
             {patient ? "Salvar alterações" : "Cadastrar pessoa"}
           </Button>
-          <Button asChild variant="outline">
-            <Link href={patient ? `/pacientes/${patient.id}` : "/pacientes"}>Cancelar</Link>
-          </Button>
+          {embedded ? (
+            <Button type="button" variant="outline" onClick={embedded.onCancel}>
+              Cancelar
+            </Button>
+          ) : (
+            <Button asChild variant="outline">
+              <Link href={patient ? `/pacientes/${patient.id}` : "/pacientes"}>Cancelar</Link>
+            </Button>
+          )}
         </div>
       </form>
       {pending && (
@@ -375,6 +406,14 @@ export function PatientForm({ patient, onReload }: { patient?: C.Patient; onRelo
           onClose={() => {
             if (!busy) setPending(undefined);
           }}
+          onUsePerson={
+            embedded && pending.guardianIndex === undefined
+              ? (candidate) => {
+                  setPending(undefined);
+                  embedded.onUseExisting(candidate.id);
+                }
+              : undefined
+          }
           onUse={
             pending.guardianIndex === undefined
               ? undefined
