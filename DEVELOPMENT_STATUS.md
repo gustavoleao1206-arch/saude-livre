@@ -1,6 +1,27 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 08/12/2026 pelo Claude._
+_Atualizado em 09/12/2026 pelo Claude._
+
+## No ar desde 09/12/2026, 01h32 (`producao` 2f6e202f, `main` fa7f7748)
+
+O proprietário fez o backup e deu o OK ("Backup feito publicar"). O envio foi às 01h16, depois da janela de 00h55 a
+01h15. De 01h25 a 01h31 o contêiner antigo e o novo atenderam juntos; a partir de 01h32 ficou só o novo (build
+`KscbhfFp`, antes `XHfMTNCw`). A migração `20261208160000_estoque_etapa2_automacao` rodou na subida. Sem login,
+`POST /stock/scan`, `GET /stock/reservations` e `GET /stock/supplier-codes` passaram de 404 para 401.
+
+- **Escolher a vacina ao agendar** (contratos 0.52.0, T-0077). O proprietário escreveu: "No agendamento faltou incluir
+  qual vacina ou vacinas o paciente vai tomar". A seção de doses só oferecia as doses compradas e as vacinas com preço
+  na unidade; sem preço cadastrado, não havia o que escolher. A Recepção, que agenda, não lê o catálogo do estoque.
+  - **API:** `GET /appointments/vaccine-options` (`appointments.manage`), com todas as vacinas ativas e o preço da
+    unidade, ou sem preço. Tem teste da API e entrou na matriz de isolamento. Não há migração.
+  - **Tela:** "2. Qual vacina?", com o catálogo inteiro e busca, as sugeridas pelo cartão primeiro e o aviso de
+    cadastrar o preço antes da chegada (T-0077, Codex, aprovada na primeira rodada).
+  - **Testes:**
+    - API 1.656 (30 pulados), contratos 407 e telas 3.309;
+    - E2E de ponta a ponta: 94, com 4 pulados, já com a vacina sem preço agendada pela tela e conferida a 375 px;
+    - E2E com mocks: 358.
+- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da sessão paralela, no ar junto,
+  com o detalhe mais abaixo.
 
 ## No ar desde 08/12/2026, 16h54 (`producao` cf39d19b, `main` 3e922bc4)
 
@@ -20,24 +41,6 @@ _Atualizado em 08/12/2026 pelo Claude._
     pelo WhatsApp oficial e relatórios) ainda não começaram.
 - **Central do estoque, etapa 1** (ADR-0045, contratos 0.50.0, T-0075), da sessão paralela, no ar junto, com o detalhe
   mais abaixo.
-
-## Em desenvolvimento em 08/12/2026 (não publicado)
-
-- **Escolher a vacina ao agendar** (contratos 0.52.0, T-0077), na `feature/claude-agenda-vacinas`. O proprietário
-  escreveu: "No agendamento faltou incluir qual vacina ou vacinas o paciente vai tomar". A seção de doses só oferecia as
-  doses compradas e as vacinas com preço na unidade; sem preço cadastrado, não havia o que escolher. A Recepção, que
-  agenda, não lê o catálogo do estoque.
-  - **API:** `GET /appointments/vaccine-options` (`appointments.manage`), com todas as vacinas ativas e o preço da
-    unidade, ou sem preço. Tem teste da API e entrou na matriz de isolamento. Não há migração.
-  - **Tela:** "2. Qual vacina?", com o catálogo inteiro e busca, as sugeridas pelo cartão primeiro e o aviso de
-    cadastrar o preço antes da chegada (T-0077, Codex, aprovada na primeira rodada).
-  - **Testes:**
-    - API 1.656 (30 pulados), contratos 407 e telas 3.309;
-    - E2E de ponta a ponta: 94, com 4 pulados, já com a vacina sem preço agendada pela tela e conferida a 375 px;
-    - E2E com mocks: 358.
-- **Estoque, etapa 2 — automação operacional** (ADR-0045, contratos 0.51.0, T-0076), da sessão paralela: na `develop`
-  e na `main` (64b9b154), fora do ar. A migração `20261208160000_estoque_etapa2_automacao` pede outro backup e o OK do
-  proprietário. O detalhe está mais abaixo.
 
 ## Situação em 05/12/2026
 
@@ -239,7 +242,8 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **Decisão pendente do proprietário:** o custo do repasse entre CNPJs (ADR-0045, decisão 7).
   - **Relatório da etapa** (20 itens, com a conciliação dos saldos antes e depois das migrações):
     `.ai/reports/estoque-etapa1-relatorio.md`.
-- **Estoque, etapa 2 — automação operacional (08/12/2026, contratos 0.51.0, ADR-0045, T-0076), fora do ar:**
+- **Estoque, etapa 2 — automação operacional (08/12/2026, contratos 0.51.0, ADR-0045, T-0076), no ar desde 09/12 às
+  01h32 (`producao` 2f6e202f):**
   - **API:**
     - `POST /stock/scan`: o leitor GS1 (GTIN, lote e validade do código do frasco ou da caixa);
     - `POST /stock/receipts/match`: o casamento da nota pelo código do fornecedor, pelo GTIN ou pela ANVISA. O nome só
