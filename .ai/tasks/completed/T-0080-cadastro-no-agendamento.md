@@ -9,6 +9,7 @@ prompt: .ai/prompts/codex/T-0080-cadastro-no-agendamento.md
 contrato: nenhum novo (POST /patients, `patients.write`, já existente)
 depende_de: [T-0077]
 criada_em: 2026-12-09
+concluida_em: 2026-12-09 (aprovada na primeira rodada; parecer em .ai/reports/T-0080-review.md)
 ---
 
 # T-0080 — Cadastrar a pessoa sem sair do agendamento
@@ -41,3 +42,5 @@ Os caminhos `allowed` de `.ai/scope/T-0080.json`.
 ## Histórico
 
 - 09/12/2026: criada pelo Claude na `feature/claude-agenda-cadastro`.
+- 09/12/2026: entregue pelo Codex e aprovada pelo Claude na primeira rodada (commit 2b21ff0e), com o título da
+  consulta do CPF ajustado na revisão.
