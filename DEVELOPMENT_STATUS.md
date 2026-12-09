@@ -20,6 +20,42 @@ atendente nao precisa sair da tela para cadastrar o paciente". Não há contrato
   - E2E com mocks da agenda e de pacientes: 25, com axe e 375 px;
   - E2E de ponta a ponta: 95, com 4 pulados, já com o cadastro feito na agenda e o agendamento da pessoa nova.
 
+## Pronto para publicar: estoque, etapa 3 — inteligência comercial e financeira (ADR-0045, contratos 0.53.0)
+
+Etapa 3 do pedido do proprietário para o estoque (seções 23 a 34), aprovada com o "continue" depois da etapa 2. Tudo
+é leitura e sugestão: nenhuma compra, preço, transferência ou mínimo muda sem uma pessoa confirmar no formulário de
+sempre.
+
+- **API:**
+  - a sugestão de compra corrigida (erro 7). A demanda é a maior entre a média e o comprometido; os usáveis não contam
+    o que vence antes do uso; os pedidos ficam à parte do físico. A tela mostra ainda o que dá para transferir, a
+    ruptura, o "pedir até" e o prazo do fornecedor;
+  - `GET /stock/minimums/suggestions`: o mínimo, o ideal e o máximo sugeridos, pelo nível de serviço, pelo ciclo e
+    pelo prazo de entrega;
+  - `GET /stock/transfer-suggestions`: a sobra e o vencimento de uma unidade contra a falta de outra, com os lotes
+    FEFO;
+  - `GET /stock/supplier-comparison`: o custo por dose de cada fornecedor nos recebimentos;
+  - as cotações (`/purchase-quotes`): os itens, até 10 fornecedores, as propostas e os rascunhos dos pedidos (um por
+    fornecedor, com a alçada de sempre);
+  - `GET` e `PUT /stock/margin-settings`: os percentuais por CNPJ, com versão;
+  - `GET /stock/profitability`: o realizado, o potencial por vacina e os recortes;
+  - `GET /stock/abc`: a curva ABC.
+- **Migração `20261209100000_estoque_etapa3_compras_e_margens`:** aditiva (5 tabelas e `purchase_orders.quote_id`).
+  A conciliação antes e depois não achou diferença. Precisa do backup do dono da VPS antes da produção.
+- **Telas** (Codex, uma rodada cada, revisadas pelo Claude; pareceres em `.ai/reports/T-0078-review.md` e
+  `T-0079-review.md`):
+  - **T-0078:** a sugestão de compra, as cotações, o comparativo de fornecedores, a sugestão de mínimos e as sugestões
+    de transferência;
+  - **T-0079:** o grupo "Resultados" (rentabilidade com o simulador de preço, margens e tributos, curva ABC).
+- **Ajustes do Claude na revisão:**
+  - o crédito parcelado do simulador usa as regras do parcelado (pela clínica ou pelo emissor), e não as do crédito à
+    vista;
+  - os textos para leitor de tela não alargam mais a página nas tabelas do estoque;
+  - a lista de definições do realizado ficou válida;
+  - o singular e o plural na curva ABC.
+- **Testes:** os números estão na seção 13 do relatório.
+- **Relatório da etapa** (20 itens, com a conciliação): `.ai/reports/estoque-etapa3-relatorio.md`.
+
 ## No ar desde 09/12/2026, 01h32 (`producao` 2f6e202f, `main` fa7f7748)
 
 O proprietário fez o backup e deu o OK ("Backup feito publicar"). O envio foi às 01h16, depois da janela de 00h55 a

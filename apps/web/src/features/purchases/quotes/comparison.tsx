@@ -76,7 +76,8 @@ export function QuoteComparison({ quote }: { quote: C.PurchaseQuote }) {
                   <p>Frete: {formatMoney(s.freight)}</p>
                   <p>Total: {formatMoney(s.total)}</p>
                   <p>
-                    Cotou {number(s.quotedItems)} de {number(quote.items.length)} itens
+                    Cotou {number(s.quotedItems)} de {number(quote.items.length)}{" "}
+                    {quote.items.length === 1 ? "item" : "itens"}
                   </p>
                 </td>
               ))}

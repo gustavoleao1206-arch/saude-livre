@@ -299,11 +299,14 @@ function QuoteView({
             onSave={(v) => mutate(() => api.placeOrders(quote.id, v))}
           >
             <p>
-              Serão criados {number(chosenSuppliers.length)} pedidos para:{" "}
-              {chosenSuppliers.map((s) => s.supplierName).join(", ")}.
+              {chosenSuppliers.length === 1
+                ? "Será criado 1 pedido"
+                : `Serão criados ${number(chosenSuppliers.length)} pedidos`}{" "}
+              para: {chosenSuppliers.map((s) => s.supplierName).join(", ")}.
             </p>
             <p>
-              {number(selections.length)} de {number(quote.items.length)} itens selecionados.
+              {number(selections.length)} de {number(quote.items.length)}{" "}
+              {quote.items.length === 1 ? "item selecionado" : "itens selecionados"}.
             </p>
             <p>
               Os pedidos seguem a alçada de aprovação de sempre e nada é enviado ao fornecedor. Pedidos não são estoque
