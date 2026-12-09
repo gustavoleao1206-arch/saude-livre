@@ -57,6 +57,8 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - Escolher a vacina ao agendar (contratos 0.52.0, T-0077), no ar desde 09/12 às 01h32 (`producao` 2f6e202f): o
     catálogo inteiro, com ou sem preço na unidade, também para a Recepção; conferida pelo proprietário
     ("Abriu certa").
+  - Cadastrar a pessoa sem sair do agendamento (T-0080, sem contrato novo): "Cadastrar nova pessoa" em "1. Pessoa",
+    com o formulário de Pacientes na própria tela e a pessoa salva já escolhida. Pronto para publicar.
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".
