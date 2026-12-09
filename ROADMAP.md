@@ -55,7 +55,8 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - Fases 2 a 5 no ADR-0044 (profissional, transferência, prioridade legal, integrações, lembretes com o WhatsApp
     oficial e relatórios).
   - Escolher a vacina ao agendar (contratos 0.52.0, T-0077), no ar desde 09/12 às 01h32 (`producao` 2f6e202f): o
-    catálogo inteiro, com ou sem preço na unidade, também para a Recepção.
+    catálogo inteiro, com ou sem preço na unidade, também para a Recepção; conferida pelo proprietário
+    ("Abriu certa").
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".

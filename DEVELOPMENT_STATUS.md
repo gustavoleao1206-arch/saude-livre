@@ -15,7 +15,8 @@ O proprietário fez o backup e deu o OK ("Backup feito publicar"). O envio foi �
   - **API:** `GET /appointments/vaccine-options` (`appointments.manage`), com todas as vacinas ativas e o preço da
     unidade, ou sem preço. Tem teste da API e entrou na matriz de isolamento. Não há migração.
   - **Tela:** "2. Qual vacina?", com o catálogo inteiro e busca, as sugeridas pelo cartão primeiro e o aviso de
-    cadastrar o preço antes da chegada (T-0077, Codex, aprovada na primeira rodada).
+    cadastrar o preço antes da chegada (T-0077, Codex, aprovada na primeira rodada). O proprietário conferiu no
+    ccasaude.com em 09/12 ("Abriu certa").
   - **Testes:**
     - API 1.656 (30 pulados), contratos 407 e telas 3.309;
     - E2E de ponta a ponta: 94, com 4 pulados, já com a vacina sem preço agendada pela tela e conferida a 375 px;
