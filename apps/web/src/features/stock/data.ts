@@ -22,6 +22,10 @@
 //
 // (ADR-0045, etapa 2; 0.51.0) Automação: leitura do código (GS1), casamento dos itens da nota, códigos do fornecedor,
 // central de reservas e saídas. O código lido vai no CORPO do POST (pode ter o separador GS), nunca na URL.
+//
+// (ADR-0045, etapa 3; 0.53.0) Inteligência comercial e financeira: mínimo sugerido, sugestão de transferência,
+// comparativo de fornecedores, parâmetros de margem do CNPJ, rentabilidade e curva ABC. Tudo é LEITURA, menos os
+// parâmetros do CNPJ: nenhuma rota daqui muda mínimo, preço de venda, pedido ou transferência.
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
@@ -90,6 +94,53 @@ export interface StockData {
    * (`validation_failed` em `from`).
    */
   outflows(query: C.StockOutflowsQuery): Promise<C.StockOutflowPage>;
+
+  // --- Inteligência comercial e financeira (ADR-0045, etapa 3; 0.53.0) ---
+  /**
+   * `GET /stock/minimums/suggestions` (`stock.read` na unidade): o mínimo, o ideal e o máximo SUGERIDOS por vacina, com
+   * a metodologia (nível de serviço, z, ciclo) e as entradas da conta. `state` diferente de `ok` = sem sugestão (mostre
+   * o motivo, nunca um número). Não grava: "Aplicar" chama `updateMinimums` com o que a pessoa confirmou, e só aparece
+   * com `canApply`. `leadTimeDays` é o prazo informado na tela (vale quando não há prazo medido, ou com
+   * `leadTimeOverride`).
+   */
+  minimumSuggestions(query: C.StockMinimumSuggestionQuery): Promise<C.StockMinimumSuggestionList>;
+  /**
+   * `GET /stock/transfer-suggestions` (`stock.read` nas unidades): falta × sobra entre as unidades que a pessoa lê, com
+   * os lotes pelo FEFO e os motivos. Nada é solicitado: "Pedir transferência" abre o pedido de sempre, preenchido, e só
+   * aparece com `canRequest` (o envio direto, com `canDispatch`). `avoidedPurchase` nulo = sem `stock.costs.read`
+   * nas duas unidades (não mostre valor).
+   */
+  transferSuggestions(query: C.StockTransferSuggestionQuery): Promise<C.StockTransferSuggestionList>;
+  /**
+   * `GET /stock/supplier-comparison` (`stock.costs.read`): o histórico dos recebimentos por vacina e fornecedor.
+   * Mostre o aviso fixo "valores históricos dos recebimentos, não são cotações" e o melhor em cada critério
+   * (`bestIn`); sem nota única.
+   */
+  supplierComparison(query: C.StockSupplierComparisonQuery): Promise<C.StockSupplierComparison>;
+  /**
+   * `GET /stock/margin-settings` (`stock.costs.read` ou `sales.prices.manage`): os parâmetros de cada CNPJ (`settings`
+   * nulo = ainda não cadastrados) e a configuração fiscal como referência. Editar só com `canManage`.
+   */
+  marginSettings(): Promise<C.StockMarginSettingsList>;
+  /**
+   * `PUT /stock/margin-settings/:legalEntityId` (`sales.prices.manage` de rede): grava os parâmetros do CNPJ (sem
+   * `version` na primeira vez; depois, a versão lida, ou `resource.version_conflict`). Auditado. Não muda preço.
+   */
+  updateMarginSettings(
+    legalEntityId: string,
+    input: C.StockMarginSettingsUpdateRequest,
+  ): Promise<C.StockMarginSettings>;
+  /**
+   * `GET /stock/profitability` (`stock.costs.read`): margens do estoque (potencial) e das vendas do período
+   * (realizado). `targetPrice` é SUGESTÃO; o preço muda só na tela de preços. `notes` traz os avisos (estimativas,
+   * CNPJ sem parâmetros, custo ausente): mostre todos.
+   */
+  profitability(query: C.StockProfitabilityQuery): Promise<C.StockProfitability>;
+  /**
+   * `GET /stock/abc` (`stock.read`; os critérios em dinheiro pedem `stock.costs.read`): a curva ABC pelo critério
+   * escolhido. `money` diz se `value`/`total` são reais ("123.45") ou doses.
+   */
+  abc(query: C.StockAbcQuery): Promise<C.StockAbc>;
 
   // --- Recebimento (2.4.5) ---
   /** `GET /stock/receipts` (cursor). */
@@ -269,6 +320,54 @@ export function createStockData(session: C.SessionContext): StockData {
         C.StockOutflowPageSchema,
         await browserApi.GET("/api/v1/stock/outflows", {
           params: { query: queryOf(C.StockOutflowsQuerySchema, query), header },
+        }),
+      ),
+    minimumSuggestions: async (query) =>
+      parseData(
+        C.StockMinimumSuggestionListSchema,
+        await browserApi.GET("/api/v1/stock/minimums/suggestions", {
+          params: { query: queryOf(C.StockMinimumSuggestionQuerySchema, query), header },
+        }),
+      ),
+    transferSuggestions: async (query) =>
+      parseData(
+        C.StockTransferSuggestionListSchema,
+        await browserApi.GET("/api/v1/stock/transfer-suggestions", {
+          params: { query: queryOf(C.StockTransferSuggestionQuerySchema, query), header },
+        }),
+      ),
+    supplierComparison: async (query) =>
+      parseData(
+        C.StockSupplierComparisonSchema,
+        await browserApi.GET("/api/v1/stock/supplier-comparison", {
+          params: { query: queryOf(C.StockSupplierComparisonQuerySchema, query), header },
+        }),
+      ),
+    marginSettings: async () =>
+      parseData(
+        C.StockMarginSettingsListSchema,
+        await browserApi.GET("/api/v1/stock/margin-settings", { params: { header } }),
+      ),
+    updateMarginSettings: async (legalEntityId, input) =>
+      parseData(
+        C.StockMarginSettingsSchema,
+        await browserApi.PUT("/api/v1/stock/margin-settings/{legalEntityId}", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+          body: parseInput(C.StockMarginSettingsUpdateRequestSchema, input),
+        }),
+      ),
+    profitability: async (query) =>
+      parseData(
+        C.StockProfitabilitySchema,
+        await browserApi.GET("/api/v1/stock/profitability", {
+          params: { query: queryOf(C.StockProfitabilityQuerySchema, query), header },
+        }),
+      ),
+    abc: async (query) =>
+      parseData(
+        C.StockAbcSchema,
+        await browserApi.GET("/api/v1/stock/abc", {
+          params: { query: queryOf(C.StockAbcQuerySchema, query), header },
         }),
       ),
 

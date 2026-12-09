@@ -76,7 +76,15 @@ function PurchaseList() {
             <Button asChild variant="outline">
               <Link href="/compras/sugestao">Sugestão de compra</Link>
             </Button>
+            <Button asChild variant="outline">
+              <Link href="/compras/cotacoes">Cotações</Link>
+            </Button>
           </>
+        )}
+        {session.permissions.includes("stock.costs.read") && (
+          <Button asChild variant="outline">
+            <Link href="/compras/comparativo">Comparativo de fornecedores</Link>
+          </Button>
         )}
         {session.networkPermissions.includes("admin.settings.manage") && (
           <Button asChild variant="outline">

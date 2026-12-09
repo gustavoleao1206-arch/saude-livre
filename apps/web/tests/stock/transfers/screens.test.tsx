@@ -401,3 +401,34 @@ it("auditoria apresenta campos novos e resolve nomes das unidades", async () => 
   expect(rows).toContainEqual({ label: "Temperatura da caixa (°C)", value: "4,5" });
   expect(rows.find((r) => r.label === "Lotes")?.value).toContain("Destino da diferença: Perda em trânsito");
 });
+it("preenche pedido da sugestão, ignora ids ausentes e não grava antes da confirmação", async () => {
+  mount(<TransferCreatePage request initialSearch={`de=${units[1]!.id}&itens=${id(20)}:12,${id(999)}:2`} />);
+  await screen.findByLabelText("Apresentação 1");
+  expect(screen.getByLabelText("Origem")).toHaveValue(units[1]!.id);
+  expect(screen.getByLabelText("Apresentação 1")).toHaveValue(id(20));
+  expect(screen.getByLabelText("Doses 1")).toHaveValue(12);
+  expect(screen.getByText(/Alguns valores da sugestão foram ignorados/)).toBeVisible();
+  expect(calls.request).not.toHaveBeenCalled();
+});
+it("preenche lotes e destino do envio e preserva edição após mudança de parâmetros", async () => {
+  const context = session();
+  const view = mount(
+    <TransferCreatePage
+      initialSearch={`para=${units[1]!.id}&lotes=${balances[0]!.lot.id}:15,${balances[1]!.lot.id}:20`}
+    />,
+    context,
+  );
+  await screen.findByLabelText("Doses do lote 1");
+  expect(screen.getByLabelText("Destino")).toHaveValue(units[1]!.id);
+  expect(screen.getByLabelText("Lote 1")).toHaveValue(balances[0]!.lot.id);
+  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(15);
+  expect(screen.getByLabelText("Doses do lote 2")).toHaveValue(20);
+  change("Doses do lote 1", "7");
+  view.rerender(
+    <SessionProvider session={context}>
+      <TransferCreatePage initialSearch={`para=${units[2]!.id}&lotes=${balances[0]!.lot.id}:40`} />
+    </SessionProvider>,
+  );
+  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(7);
+  expect(calls.dispatchDirect).not.toHaveBeenCalled();
+});

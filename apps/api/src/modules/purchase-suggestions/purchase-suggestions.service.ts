@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
-  PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS,
+  centsToMoney,
+  ticksToUnitPrice,
+  type PurchaseSuggestion,
   type PurchaseSuggestionList,
   type PurchaseSuggestionQueryParsed,
 } from '@sl/contracts';
@@ -8,25 +10,27 @@ import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { intercompanyConfig } from '../finance/intercompany-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
-import { dateColumn, todayIn } from '../stock/stock-views.js';
+import {
+  lastReceipts,
+  leadTimeOf,
+  leadTimeSamples,
+  loadPlanning,
+  planOf,
+  transferPlan,
+} from '../stock/stock-planning.js';
+import { daysBetween, todayIn } from '../stock/stock-views.js';
 
-interface Row {
-  vaccineId: string;
-  vaccineName: string;
-  used: number;
-  free: number;
-  scheduled: number;
-  pending: number;
-  minimum: number;
-  orders: number;
-  incoming: number;
-}
+const DAY_MS = 86_400_000;
+const addDays = (date: string, days: number): string =>
+  new Date(Date.parse(`${date}T00:00:00Z`) + days * DAY_MS).toISOString().slice(0, 10);
 
 /**
- * Sugestão de compra (M14b, decisão M14-2), sem IA: por vacina, a necessidade da cobertura pelo consumo médio de 90 dias,
- * mais o agendado, o vendido sem agendamento e o mínimo, menos o disponível, os pedidos em aberto e as transferências
- * a chegar. Só leitura: o rascunho do pedido é criado pela tela, com a rota de pedidos de sempre.
+ * Sugestão de compra (M14b, decisão M14-2; ADR-0045, etapa 3), sem IA: por vacina, a demanda da cobertura (a maior entre
+ * a saída média líquida × dias e o comprometido — agenda de hoje em diante e vendidas dentro do prazo), mais o mínimo,
+ * menos as doses que dá para usar antes de vencer, os pedidos em aberto, as transferências a chegar e o que outras
+ * unidades podem mandar. Só leitura: o rascunho do pedido é criado pela tela, com a rota de pedidos de sempre.
  */
 @Injectable()
 export class PurchaseSuggestionsService {
@@ -43,121 +47,121 @@ export class PurchaseSuggestionsService {
       });
     }
     const now = this.clock.now();
-    const today = dateColumn(todayIn(unit.timezone, now));
-    const until = new Date(now.getTime() + query.coverageDays * 86_400_000);
-    const since = new Date(now.getTime() - PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS * 86_400_000);
+    const today = todayIn(unit.timezone, now);
+    const financial = hasAt(auth.grants, unit.id, 'stock.costs.read');
+    const coverage = query.coverageDays;
+    // A transferência possível olha as unidades em que o usuário lê o estoque (a própria sempre entra).
+    const readable = auth.units.filter((u) => u.id === unit.id || hasAt(auth.grants, u.id, 'stock.read'));
     return this.db.run(async (tx) => {
-      const rows = await tx.$queryRaw<Row[]>`
-        WITH used AS (
-          SELECT p.vaccine_id, sum(-m.on_hand_delta)::int AS n
-            FROM stock_movements m
-            JOIN stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
-            JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
-           WHERE m.unit_id = ${unit.id}::uuid AND m.kind = 'consume' AND m.recorded_at >= ${since}
-           GROUP BY 1),
-        stock AS (
-          SELECT p.vaccine_id, sum(b.on_hand - b.blocked)::int AS n
-            FROM stock_balances b
-            JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
-            JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
-           WHERE b.unit_id = ${unit.id}::uuid AND l.expires_on >= ${today}
-           GROUP BY 1),
-        sched AS (
-          SELECT i.vaccine_id, count(*)::int AS n
-            FROM appointment_items i
-            JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
-           WHERE a.unit_id = ${unit.id}::uuid AND a.status IN ('scheduled', 'confirmed', 'arrived', 'in_service') AND i.status = 'open'
-             AND a.starts_at < ${until}
-           GROUP BY 1),
-        pend AS (
-          SELECT e.vaccine_id, count(*)::int AS n
-            FROM dose_entitlements e
-           WHERE e.sold_unit_id = ${unit.id}::uuid AND e.status = 'pending'
-           GROUP BY 1),
-        mins AS (SELECT vaccine_id, min_doses AS n FROM stock_minimums WHERE unit_id = ${unit.id}::uuid),
-        received AS (
-          SELECT ri.order_item_id, sum(ri.doses)::int AS n
-            FROM stock_receipt_items ri
-            JOIN stock_receipts r ON r.tenant_id = ri.tenant_id AND r.id = ri.receipt_id
-           WHERE ri.order_item_id IS NOT NULL AND r.reversed_at IS NULL
-           GROUP BY 1),
-        orders AS (
-          SELECT p.vaccine_id, sum(greatest(oi.doses - coalesce(rc.n, 0), 0))::int AS n
-            FROM purchase_order_items oi
-            JOIN purchase_orders o ON o.tenant_id = oi.tenant_id AND o.id = oi.order_id
-            JOIN vaccine_products p ON p.tenant_id = oi.tenant_id AND p.id = oi.product_id
-            LEFT JOIN received rc ON rc.order_item_id = oi.id
-           WHERE o.unit_id = ${unit.id}::uuid AND o.status IN ('submitted', 'approved', 'sent', 'partially_received')
-           GROUP BY 1),
-        incoming AS (
-          SELECT p.vaccine_id, sum(tl.doses_sent)::int AS n
-            FROM stock_transfer_lines tl
-            JOIN stock_transfers t ON t.tenant_id = tl.tenant_id AND t.id = tl.transfer_id
-            JOIN stock_lots l ON l.tenant_id = tl.tenant_id AND l.id = tl.lot_id
-            JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
-           WHERE t.to_unit_id = ${unit.id}::uuid AND t.status = 'in_transit'
-           GROUP BY 1)
-        SELECT v.id AS "vaccineId", v.name AS "vaccineName",
-               coalesce(used.n, 0) AS used, coalesce(stock.n, 0) AS free, coalesce(sched.n, 0) AS scheduled,
-               coalesce(pend.n, 0) AS pending, coalesce(mins.n, 0) AS minimum, coalesce(orders.n, 0) AS orders,
-               coalesce(incoming.n, 0) AS incoming
-          FROM vaccines v
-          LEFT JOIN used ON used.vaccine_id = v.id
-          LEFT JOIN stock ON stock.vaccine_id = v.id
-          LEFT JOIN sched ON sched.vaccine_id = v.id
-          LEFT JOIN pend ON pend.vaccine_id = v.id
-          LEFT JOIN mins ON mins.vaccine_id = v.id
-          LEFT JOIN orders ON orders.vaccine_id = v.id
-          LEFT JOIN incoming ON incoming.vaccine_id = v.id
-         WHERE v.status = 'active'
-           AND (used.n > 0 OR stock.n > 0 OR sched.n > 0 OR pend.n > 0 OR mins.n > 0 OR orders.n > 0 OR incoming.n > 0)
-         ORDER BY v.name, v.id`;
-      const products = await tx.vaccineProduct.findMany({
-        where: { vaccineId: { in: rows.map((r) => r.vaccineId) }, status: 'active' },
-        select: {
-          id: true,
-          vaccineId: true,
-          tradeName: true,
-          manufacturer: true,
-          dosesPerVial: true,
-          vialsPerPack: true,
-        },
-        orderBy: [{ tradeName: 'asc' }, { id: 'asc' }],
+      const raw = await loadPlanning(tx, readable, now, coverage);
+      const plans = [...raw.values()].map((r) => {
+        const u = readable.find((x) => x.id === r.unitId)!;
+        return planOf(r, todayIn(u.timezone, now), coverage);
       });
-      const items = rows.map((r) => {
-        const coverageNeed = Math.ceil((r.used / PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS) * query.coverageDays);
-        const suggestedDoses = Math.max(
-          0,
-          coverageNeed + r.scheduled + r.pending + r.minimum - r.free - r.orders - r.incoming,
-        );
+      const entityOf = new Map(readable.map((u) => [u.id, u.legalEntityId]));
+      const cross = (await intercompanyConfig(tx)).enabled;
+      const transfers = transferPlan(plans, entityOf, cross).items.filter((t) => t.to.unitId === unit.id);
+      const transferable = new Map<string, number>();
+      for (const t of transfers) transferable.set(t.vaccineId, (transferable.get(t.vaccineId) ?? 0) + t.doses);
+
+      const mine = plans.filter(
+        (p) =>
+          p.unitId === unit.id &&
+          (p.d90 > 0 ||
+            p.available > 0 ||
+            p.scheduled > 0 ||
+            p.pending > 0 ||
+            p.minimum > 0 ||
+            p.onOrder > 0 ||
+            p.incoming > 0),
+      );
+      const vaccineIds = mine.map((p) => p.vaccineId);
+      const [products, last, samples] = await Promise.all([
+        tx.vaccineProduct.findMany({
+          where: { vaccineId: { in: vaccineIds }, status: 'active' },
+          select: {
+            id: true,
+            vaccineId: true,
+            tradeName: true,
+            manufacturer: true,
+            dosesPerVial: true,
+            vialsPerPack: true,
+          },
+          orderBy: [{ tradeName: 'asc' }, { id: 'asc' }],
+        }),
+        lastReceipts(tx, vaccineIds),
+        leadTimeSamples(tx, now),
+      ]);
+      const items: PurchaseSuggestion[] = mine.map((p) => {
+        const coverageNeed = p.dailyAverage > 0 ? Math.ceil(p.dailyAverage * coverage - 1e-9) : 0;
+        const before = Math.max(0, p.demand + p.minimum - p.usable - p.onOrder - p.incoming);
+        const canTransfer = Math.min(before, transferable.get(p.vaccineId) ?? 0);
+        const suggestedDoses = Math.max(0, before - canTransfer);
+        const lr = last.get(p.vaccineId) ?? null;
+        const lead = leadTimeOf(samples, lr?.supplierId ?? null, p.vaccineId);
+        const leadDays = lead ? Math.ceil(lead.days) : null;
+        const ruptureRisk = p.ruptureOn !== null && leadDays !== null && daysBetween(today, p.ruptureOn) < leadDays;
+        const buyBy =
+          p.ruptureOn !== null && leadDays !== null
+            ? (() => {
+                const d = addDays(p.ruptureOn, -leadDays);
+                return d < today ? today : d;
+              })()
+            : null;
+        const coverageAfterDays =
+          p.rate > 0 ? Math.floor((p.usable + p.incoming + p.onOrder + canTransfer + suggestedDoses) / p.rate) : null;
+        const ticks = financial && lr ? lr.ticks : null;
         return {
-          vaccineId: r.vaccineId,
-          vaccineName: r.vaccineName,
-          usedLast90Days: r.used,
+          vaccineId: p.vaccineId,
+          vaccineName: p.vaccineName,
+          usedLast90Days: p.d90,
+          outflow: { d30: p.d30, d60: p.d60, d90: p.d90, d365: p.d365 },
+          historyDays: p.historyDays,
+          history: p.history,
+          dailyAverage: p.dailyAverage,
+          lastYearSamePeriod: p.lastYearSamePeriod,
           coverageNeed,
-          scheduled: r.scheduled,
-          pendingDoses: r.pending,
-          minimum: r.minimum,
-          available: Math.max(0, r.free),
-          openOrders: r.orders,
-          incomingTransfers: r.incoming,
+          scheduled: p.scheduled,
+          pendingDoses: p.pending,
+          demand: p.demand,
+          minimum: p.minimum,
+          available: p.available,
+          expiringBeforeUse: p.expiringBeforeUse,
+          usable: p.usable,
+          openOrders: p.onOrder,
+          incomingTransfers: p.incoming,
+          transferable: canTransfer,
+          suggestedBeforeTransfers: before,
           suggestedDoses,
+          ruptureOn: p.ruptureOn,
+          ruptureRisk,
+          buyBy,
+          coverageAfterDays,
+          supplier: lr ? { id: lr.supplierId, name: lr.supplierName } : null,
+          leadTime: lead ? { days: lead.days, samples: lead.samples, basis: lead.basis } : null,
+          lastCostPerDose: ticks !== null ? ticksToUnitPrice(ticks) : null,
+          estimatedCost: ticks !== null ? centsToMoney((BigInt(suggestedDoses) * ticks + 50n) / 100n) : null,
           products: products
-            .filter((p) => p.vaccineId === r.vaccineId)
-            .map((p) => {
-              const dosesPerPack = p.dosesPerVial * p.vialsPerPack;
+            .filter((x) => x.vaccineId === p.vaccineId)
+            .map((x) => {
+              const dosesPerPack = x.dosesPerVial * x.vialsPerPack;
               return {
-                id: p.id,
-                tradeName: p.tradeName,
-                manufacturer: p.manufacturer,
+                id: x.id,
+                tradeName: x.tradeName,
+                manufacturer: x.manufacturer,
                 dosesPerPack,
                 suggestedPacks: Math.ceil(suggestedDoses / dosesPerPack),
               };
             }),
         };
       });
-      items.sort((a, b) => b.suggestedDoses - a.suggestedDoses || a.vaccineName.localeCompare(b.vaccineName));
-      return { coverageDays: query.coverageDays, items };
+      items.sort(
+        (a, b) =>
+          Number(b.ruptureRisk) - Number(a.ruptureRisk) ||
+          b.suggestedDoses - a.suggestedDoses ||
+          a.vaccineName.localeCompare(b.vaccineName),
+      );
+      return { coverageDays: coverage, today, financial, items };
     });
   }
 }

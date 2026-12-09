@@ -4,7 +4,9 @@
   - **Etapa 1:** pronta e no `develop` (relatório em `.ai/reports/estoque-etapa1-relatorio.md`).
   - **Etapa 2 (automação operacional, contratos 0.51.0, T-0076):** pronta e no `develop` (relatório em
     `.ai/reports/estoque-etapa2-relatorio.md`).
-  - **Etapas 3 a 5:** no plano abaixo, cada uma com o OK do proprietário.
+  - **Etapa 3 (inteligência comercial e financeira, contratos 0.53.0, T-0078 e T-0079):** em andamento desde
+    09/12/2026.
+  - **Etapas 4 e 5:** no plano abaixo, cada uma com o OK do proprietário.
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
@@ -147,6 +149,115 @@ inventário cego. A etapa 2 acrescenta:
    pendente para um bloqueio `expired` (ou do recolhimento, se houver), **sem passar pelo disponível**, pela função nova
    `stock_block_move` (SECURITY DEFINER: dois lançamentos, `unblock` e `block`, físico e saldo iguais). A regra "vencido
    nunca volta ao disponível" fica como estava.
+
+## Decisão (etapa 3: inteligência comercial e financeira, contratos 0.53.0)
+
+Pedido do proprietário em 09/12/2026 ("continue", depois do aviso de que as etapas 3 a 5 dependiam do OK). Tudo é
+leitura e sugestão. Nenhuma compra, preço, transferência ou mínimo muda sem uma pessoa: as telas preenchem os
+formulários de sempre (pedido de compra com alçada, pedido de transferência, mínimos, preços).
+
+1. **Sugestão de compra corrigida (erro 7) e ampliada** (`GET /purchase-suggestions`, `purchases.write`):
+   - **saída líquida:** consumo menos estorno de aplicação;
+   - **agenda:** só os agendamentos de hoje em diante (no dia da unidade);
+   - **pacotes:** só as doses pendentes ainda dentro do prazo de uso (`usable_until`);
+   - **lotes:** só contam as doses que dá para usar antes de vencer (FEFO, `expiryRiskOf`).
+   - **Sem contar duas vezes:** a demanda da cobertura é a maior entre a média (saída × dias) e o comprometido
+     (agenda + pendentes). O comprometido é piso, não soma.
+   - **Histórico:** saídas de 30, 60, 90 e 365 dias. Com menos de 90 dias, a média usa os dias que existem e o
+     histórico curto é avisado. Sem saída, "sem histórico".
+   - **Sazonalidade:** a saída do mesmo período no ano anterior, só quando há 1 ano de histórico; é informação, não
+     entra na conta.
+   - **Prazo de entrega real:** média dos dias entre a aprovação do pedido e o primeiro recebimento (último ano), por
+     fornecedor e vacina.
+   - **Fornecedor sugerido:** o do último recebimento (sem bonificação).
+   - **Custo estimado** pelo último custo efetivo por dose (não é cotação).
+   - **Ruptura:** data em que o usável acaba; risco quando a ruptura vem antes do prazo de entrega. Também a data
+     recomendada para comprar (ruptura − prazo, nunca antes de hoje) e a cobertura depois da compra.
+   - **Transferência primeiro:** as doses que outras unidades podem mandar (item 3) aparecem e saem da quantidade a
+     comprar.
+2. **Mínimo, ponto de reposição, ideal e máximo sugeridos** (`GET /stock/minimums/suggestions`, `stock.read`; aplicar
+   continua no `PUT /stock/minimums`, `stock.settings.manage`):
+   - **Entradas:** saída diária líquida dos últimos 90 dias (média μ e desvio σ) e prazo de entrega L (com desvio σL),
+     do histórico ou informado na tela.
+   - **Nível de serviço:** 90 %, 95 % (padrão) ou 99 % (z = 1,28; 1,65; 2,33).
+   - **Fórmulas:**
+     - estoque de segurança = z × √(L × σ² + μ² × σL²);
+     - **mínimo sugerido** = ponto de reposição = μ × L + segurança;
+     - **ideal** = segurança + μ × ciclo (30 dias);
+     - **máximo** = ponto de reposição + μ × ciclo.
+   - **Limite da validade:** o máximo não passa do que se usa antes de vencer (a validade média na chegada, menos 30
+     dias).
+   - **Sem sugestão** com menos de 30 dias de histórico ou menos de 5 dias com saída.
+   - **Na tela:** a metodologia e os números de entrada. A agenda acima da média gera aviso. A capacidade da geladeira
+     não está cadastrada (aviso). O cálculo é refeito a cada leitura.
+3. **Sugestão de transferência** (`GET /stock/transfer-suggestions`, `stock.read` nas duas unidades):
+   - **Necessidade:** por vacina e unidade, no horizonte (30 dias por padrão), a demanda (maior entre média e
+     comprometido) mais o mínimo, contra o usável, o reservado e o que chega.
+   - **Sobra:** só doses disponíveis (nunca reservadas nem bloqueadas). As doses que venceriam na origem antes do uso
+     vêm primeiro.
+   - **Lotes sugeridos:** FEFO, com mais de 2 dias de validade (regra do envio) e que o destino usa antes de vencer.
+   - **Entre CNPJs:** marcado, com a regra do repasse e a NF-e. Só aparece se o repasse estiver habilitado.
+   - **Na tela:** a compra evitada (doses × último custo, só com `stock.costs.read`). "Pedir transferência" abre o
+     pedido de sempre, preenchido.
+4. **Comparativo de fornecedores** (`GET /stock/supplier-comparison`, `stock.costs.read`; só recebimentos das unidades
+   em que a pessoa tem a permissão). Por vacina e fornecedor:
+   - custo efetivo por dose: último, menor, maior e médio ponderado (o custo do recebimento já soma frete, seguro,
+     outras despesas, IPI e ICMS-ST e desconta o desconto);
+   - evolução mensal do custo (12 meses) e o peso do frete;
+   - prazo de entrega real e validade média na chegada;
+   - prazo médio de pagamento (dos títulos do recebimento);
+   - recusas na porta, variação de preço acima de 5 %, chegada fora da faixa, devoluções e bonificações.
+   - **Sem nota única nem pesos inventados:** a tela mostra o melhor em cada critério.
+   - **Aviso fixo:** "valores históricos dos recebimentos, não são cotações". Sem cadastro novo de fornecedor.
+5. **Cotações** (tabelas novas `purchase_quotes`, `purchase_quote_items`, `purchase_quote_suppliers` — que guarda a
+   resposta de cada fornecedor — e `purchase_quote_prices`; `purchases.write` na unidade; fechada, a cotação não muda,
+   nem pelo banco):
+   - **Pedir:** a partir da sugestão ou à mão (vacinas, embalagens e fornecedores), com o prazo para resposta.
+   - **Exportar:** planilha CSV (abre no Excel) e versão para imprimir ou salvar em PDF. O envio pelos canais
+     integrados fica para quando houver canal (decisão E3); hoje o arquivo é compartilhado à mão.
+   - **Propostas:** registradas por fornecedor (preço por embalagem ou "não cotou", frete, prazo de entrega,
+     condições de pagamento, validade da proposta), auditadas.
+   - **Comparação e escolha:** total por fornecedor com o frete. Escolher o fornecedor de cada item gera o **rascunho
+     do pedido de compra** (um por fornecedor), com os preços da proposta e a coluna nova `purchase_orders.quote_id`.
+   - **O pedido segue a alçada de sempre:** fica pendente até o recebimento e não conta como estoque.
+6. **Rentabilidade** (`GET /stock/profitability`, `stock.costs.read`):
+   - **Parâmetros por CNPJ** (tabela nova `stock_margin_settings`, `sales.prices.manage` da rede):
+     - a carga de tributos sobre a venda (%), informada pelo gestor ou pelo contador. A configuração fiscal aparece
+       como referência; não é somada sozinha, porque a CBS e o IBS de 2026 são alíquotas de teste, compensadas, e a
+       carga do regime (por exemplo, o DAS) não está lá;
+     - as comissões (%) e os outros custos variáveis (%);
+     - a meta e a margem mínima de contribuição (%).
+   - **Contas:**
+     - margem bruta = (preço − custo) ÷ preço;
+     - markup = preço ÷ custo − 1;
+     - margem de contribuição = preço − custo − tributos − taxa do cartão − comissões − outros variáveis.
+     - Sem a carga de tributos cadastrada, a margem de contribuição fica vazia, com o motivo.
+   - **Por vacina:** o potencial (preço vigente, custo médio e último custo, estoque, capital, receita e contribuição
+     potenciais) e o realizado no período.
+     - **Receita:** a venda confirmada líquida de desconto e de devolução; a dose de pacote pela parte alocada.
+     - **CMV:** doses vendidas × custo médio.
+     - **Taxa do cartão:** a real, dos títulos.
+     - **Tributos, comissões e variáveis:** pelas alíquotas cadastradas, marcados como estimativa.
+   - **Recortes:** consolidado (ponderado pela receita), unidade, fabricante, pacote, forma de pagamento e mês.
+   - **Meta e alertas:**
+     - quem ajuda ou atrapalha a meta;
+     - o preço que atinge a meta, como sugestão; o preço muda só na tela de preços;
+     - alertas de margem abaixo da mínima e de último custo que derruba a margem.
+7. **Simulador de preço** (função pura `simulatePrice` no contrato, igual na tela e na API):
+   - **Entradas:** custo, margem desejada, desconto, tributos, comissões, variáveis e a taxa do cartão (das regras
+     cadastradas, por modalidade e parcelas).
+   - **Conta:** preço = custo ÷ (1 − tributos − taxa − comissões − variáveis − margem).
+   - **Saídas:**
+     - preço mínimo (margem zero) e preço recomendado;
+     - preços para PIX/dinheiro, débito, crédito e parcelado;
+     - desconto máximo que mantém a margem mínima e margem resultante.
+   - **Percentuais que somam 100 % ou mais:** "impossível com esses percentuais".
+   - **Valores digitados:** quando não vêm do cadastro, a simulação diz que é estimativa.
+8. **Curva ABC** (`GET /stock/abc`):
+   - **Critérios:** faturamento, quantidade vendida, margem de contribuição, capital investido, valor de estoque e
+     relevância operacional (doses aplicadas). Os critérios em dinheiro pedem `stock.costs.read`.
+   - **Classes:** A até 80 % acumulado, B até 95 % e C o resto, com participação individual, acumulada e o Pareto.
+   - **Filtros:** unidade e período.
 
 ## O que pede decisão do proprietário
 

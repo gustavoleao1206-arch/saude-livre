@@ -956,6 +956,8 @@ model PurchaseOrder {
   closeReason      String?   @map("close_reason")
   version          Int       @default(1)
   updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  /// ADR-0045 etapa 3: a cotação que gerou o rascunho (gravada na criação; não muda).
+  quoteId          String?   @map("quote_id") @db.Uuid
 
   supplier Supplier            @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   items    PurchaseOrderItem[]
@@ -1117,6 +1119,115 @@ model StockReceiptItem {
 }
 
 /// ADR-0045 etapa 2: código do produto no fornecedor (cProd) → apresentação, vinculado por uma pessoa no recebimento.
+/// ADR-0045 etapa 3: cotação de compra. Pedir, registrar as propostas, comparar e escolher; a escolha gera rascunhos de
+/// pedido (`purchase_orders.quote_id`), que seguem a alçada de sempre.
+model PurchaseQuote {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  number        Int
+  unitId        String    @map("unit_id") @db.Uuid
+  legalEntityId String    @map("legal_entity_id") @db.Uuid
+  /// open | ordered | cancelled
+  status        String    @default("open")
+  title         String?
+  notes         String?
+  respondBy     DateTime? @map("respond_by") @db.Date
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String    @map("created_by") @db.Uuid
+  orderedAt     DateTime? @map("ordered_at") @db.Timestamptz(6)
+  orderedBy     String?   @map("ordered_by") @db.Uuid
+  cancelledAt   DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy   String?   @map("cancelled_by") @db.Uuid
+  cancelReason  String?   @map("cancel_reason")
+  version       Int       @default(1)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  items     PurchaseQuoteItem[]
+  suppliers PurchaseQuoteSupplier[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number])
+  @@index([tenantId, unitId, status, createdAt(sort: Desc)], map: "purchase_quotes_unit_idx")
+  @@map("purchase_quotes")
+}
+
+model PurchaseQuoteItem {
+  tenantId           String  @map("tenant_id") @db.Uuid
+  id                 String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  quoteId            String  @map("quote_id") @db.Uuid
+  position           Int
+  productId          String  @map("product_id") @db.Uuid
+  packs              Int
+  dosesPerPack       Int     @map("doses_per_pack")
+  selectedSupplierId String? @map("selected_supplier_id") @db.Uuid
+
+  quote  PurchaseQuote        @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  prices PurchaseQuotePrice[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, quoteId, productId], map: "purchase_quote_items_quote_product_key")
+  @@unique([tenantId, quoteId, position], map: "purchase_quote_items_quote_position_key")
+  @@index([tenantId, productId], map: "purchase_quote_items_product_idx")
+  @@index([tenantId, selectedSupplierId], map: "purchase_quote_items_selected_supplier_idx")
+  @@map("purchase_quote_items")
+}
+
+/// A proposta de cada fornecedor convidado: waiting | responded | declined.
+model PurchaseQuoteSupplier {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  quoteId      String    @map("quote_id") @db.Uuid
+  supplierId   String    @map("supplier_id") @db.Uuid
+  status       String    @default("waiting")
+  freight      Decimal   @default(0) @db.Decimal(14, 2)
+  leadTimeDays Int?      @map("lead_time_days")
+  paymentTerms String?   @map("payment_terms")
+  validUntil   DateTime? @map("valid_until") @db.Date
+  notes        String?
+  respondedAt  DateTime? @map("responded_at") @db.Timestamptz(6)
+  respondedBy  String?   @map("responded_by") @db.Uuid
+
+  quote  PurchaseQuote        @relation(fields: [tenantId, quoteId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  prices PurchaseQuotePrice[]
+
+  @@id([tenantId, quoteId, supplierId])
+  @@index([tenantId, supplierId], map: "purchase_quote_suppliers_supplier_idx")
+  @@map("purchase_quote_suppliers")
+}
+
+model PurchaseQuotePrice {
+  tenantId   String  @map("tenant_id") @db.Uuid
+  quoteId    String  @map("quote_id") @db.Uuid
+  supplierId String  @map("supplier_id") @db.Uuid
+  itemId     String  @map("item_id") @db.Uuid
+  packPrice  Decimal @map("pack_price") @db.Decimal(14, 4)
+
+  offer PurchaseQuoteSupplier @relation(fields: [tenantId, quoteId, supplierId], references: [tenantId, quoteId, supplierId], onDelete: Restrict, onUpdate: Restrict)
+  item  PurchaseQuoteItem     @relation(fields: [tenantId, itemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, quoteId, supplierId, itemId])
+  @@index([tenantId, itemId], map: "purchase_quote_prices_item_idx")
+  @@map("purchase_quote_prices")
+}
+
+/// ADR-0045 etapa 3 (decisão 5 do proprietário): tributos, comissões e custos variáveis (% do preço) e as metas de margem
+/// de contribuição por CNPJ, informados pelo gestor. Sem a linha, a margem de contribuição fica vazia.
+model StockMarginSettings {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  legalEntityId    String   @map("legal_entity_id") @db.Uuid
+  taxPct           Decimal  @map("tax_pct") @db.Decimal(5, 2)
+  commissionPct    Decimal  @default(0) @map("commission_pct") @db.Decimal(5, 2)
+  otherVariablePct Decimal  @default(0) @map("other_variable_pct") @db.Decimal(5, 2)
+  targetMarginPct  Decimal? @map("target_margin_pct") @db.Decimal(5, 2)
+  minimumMarginPct Decimal? @map("minimum_margin_pct") @db.Decimal(5, 2)
+  notes            String?
+  version          Int      @default(1)
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy        String   @map("updated_by") @db.Uuid
+
+  @@id([tenantId, legalEntityId])
+  @@map("stock_margin_settings")
+}
+
 model StockSupplierCode {
   tenantId       String   @map("tenant_id") @db.Uuid
   id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid

@@ -1,37 +1,54 @@
 import type { PurchaseSuggestion } from "@sl/contracts";
-import { PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS } from "@sl/contracts";
+import { LEAD_TIME_BASE_LABELS } from "@sl/contracts";
+import Link from "next/link";
+import { dateLabel, SupplyBadge } from "../shared";
+import { formatMoney } from "../money";
 import { Input } from "@/components/ui/input";
 import { draftDoses } from "@/features/purchases/suggestions-data";
 import "./suggestions-table.css";
 
 export type DraftFields = { packs: string; packPrice: string };
 export type Product = PurchaseSuggestion["products"][number];
-export const numberLabel = (value: number) => new Intl.NumberFormat("pt-BR").format(value);
+export const numberLabel = (value: number) =>
+  new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2 }).format(value);
 export const defaultFields = (product: Product): DraftFields => ({
   packs: String(product.suggestedPacks),
   packPrice: "",
 });
 const columns = [
-  ["usedLast90Days", `Usadas (${PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS} dias)`],
-  ["coverageNeed", "Necessidade na cobertura"],
+  ["usable", "Disponíveis usáveis"],
+  ["demand", "Demanda"],
+  ["suggestedDoses", "Sugestão (doses)"],
+] as const;
+const calculation = [
+  ["dailyAverage", "Média diária"],
+  ["coverageNeed", "Necessidade pela média"],
   ["scheduled", "Agendadas"],
   ["pendingDoses", "Vendidas sem agendamento"],
+  ["demand", "Demanda: a maior entre a média e o comprometido"],
   ["minimum", "Mínimo"],
-  ["available", "Disponível"],
+  ["available", "Disponíveis"],
+  ["expiringBeforeUse", "Vencem antes do uso"],
+  ["usable", "Usáveis"],
   ["openOrders", "Pedidos em aberto"],
-  ["incomingTransfers", "Transferências a chegar"],
-  ["suggestedDoses", "Sugestão (doses)"],
+  ["incomingTransfers", "Transferências a caminho"],
+  ["transferable", "Transferível de outras unidades"],
+  ["suggestedBeforeTransfers", "Sugestão antes da transferência"],
+  ["suggestedDoses", "Sugestão depois da transferência"],
+  ["coverageAfterDays", "Cobertura depois da compra (dias)"],
 ] as const;
 
 export function SuggestionsTable({
   items,
   coverageDays,
+  financial,
   edits,
   errors,
   onEdit,
 }: {
   items: PurchaseSuggestion[];
   coverageDays: number;
+  financial: boolean;
   edits: Record<string, DraftFields>;
   errors: Record<string, string>;
   onEdit: (product: Product, value: Partial<DraftFields>) => void;
@@ -52,13 +69,19 @@ export function SuggestionsTable({
                 {label}
               </th>
             ))}
+            <th scope="col">Ruptura</th>
+            <th scope="col">Pedir até</th>
           </tr>
         </thead>
         {items.map((item) => (
           <tbody key={item.vaccineId} role="rowgroup">
             <tr role="row" className="purchase-suggestions-metrics">
               <th scope="row" role="rowheader" className="text-left">
-                {item.vaccineName}
+                <span>{item.vaccineName}</span>
+                {item.history === "short" && (
+                  <SupplyBadge warning>Histórico de {numberLabel(item.historyDays)} dias</SupplyBadge>
+                )}
+                {item.history === "none" && <SupplyBadge warning>Sem saída em 90 dias</SupplyBadge>}
                 {item.suggestedDoses === 0 && (
                   <p className="mt-2 text-sm font-normal text-muted-foreground">Sem compra nesta cobertura</p>
                 )}
@@ -71,29 +94,85 @@ export function SuggestionsTable({
                   <span className="tabular-nums">{numberLabel(item[key])}</span>
                 </td>
               ))}
+              <td>
+                <span className="purchase-suggestions-label">Ruptura</span>
+                {dateLabel(item.ruptureOn)}
+                {item.ruptureRisk && <SupplyBadge warning>Risco de falta antes de chegar</SupplyBadge>}
+              </td>
+              <td>
+                <span className="purchase-suggestions-label">Pedir até</span>
+                {dateLabel(item.buyBy)}
+              </td>
             </tr>
             <tr role="row" className="purchase-suggestions-details">
-              <td role="cell" colSpan={10}>
+              <td role="cell" colSpan={6}>
                 <details className="rounded-lg border p-3 text-sm">
                   <summary className="min-h-6 cursor-pointer font-medium text-link focus-visible:outline-2 focus-visible:outline-ring">
                     Como calculamos<span className="sr-only">: {item.vaccineName}</span>
                   </summary>
                   <div className="mt-3 space-y-2">
                     <p>
-                      Necessidade na cobertura ({numberLabel(item.coverageNeed)}) + agendadas (
-                      {numberLabel(item.scheduled)}) + vendidas sem agendamento ({numberLabel(item.pendingDoses)}) +
-                      mínimo ({numberLabel(item.minimum)}) − disponível ({numberLabel(item.available)}) − pedidos em
-                      aberto ({numberLabel(item.openOrders)}) − transferências a chegar (
-                      {numberLabel(item.incomingTransfers)}) = {numberLabel(item.suggestedDoses)} doses
-                      {item.suggestedDoses === 0 ? " (aplicado o mínimo de zero)" : ""}.
+                      Demanda ({numberLabel(item.demand)}) + mínimo ({numberLabel(item.minimum)}) − usáveis (
+                      {numberLabel(item.usable)}) − pedidos em aberto ({numberLabel(item.openOrders)}) − transferências
+                      a caminho ({numberLabel(item.incomingTransfers)}) = {numberLabel(item.suggestedBeforeTransfers)}{" "}
+                      doses antes das transferências possíveis, limitado a zero.
                     </p>
                     <p>
-                      A necessidade é o consumo médio por dia dos últimos {PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS} dias ×
-                      a cobertura, arredondado para cima: {numberLabel(item.usedLast90Days)} ÷{" "}
-                      {PURCHASE_SUGGESTION_USAGE_WINDOW_DAYS} × {numberLabel(coverageDays)} ={" "}
-                      {numberLabel(item.coverageNeed)} doses após arredondar. A sugestão nunca fica negativa: se o saldo
-                      da conta for menor que zero, sugerimos zero doses.
+                      Sugestão antes da transferência ({numberLabel(item.suggestedBeforeTransfers)}) − transferível (
+                      {numberLabel(item.transferable)}) = {numberLabel(item.suggestedDoses)} doses a comprar, limitado a
+                      zero.
                     </p>
+                    <p>
+                      A demanda é a maior entre a média na cobertura e agendadas + vendidas sem agendamento. Pedidos não
+                      são estoque físico disponível.
+                    </p>
+                    <dl className="grid gap-2 sm:grid-cols-2">
+                      {([30, 60, 90, 365] as const).map((days) => (
+                        <div key={days}>
+                          <dt>Saída líquida em {days} dias</dt>
+                          <dd>{numberLabel(item.outflow[`d${days}`])}</dd>
+                        </div>
+                      ))}
+                      {calculation.map(([key, label]) => (
+                        <div key={key}>
+                          <dt>{label}</dt>
+                          <dd>{item[key] === null ? "Não informada" : numberLabel(item[key])}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {item.lastYearSamePeriod !== null && (
+                      <p>
+                        Mesmo período do ano passado: {numberLabel(item.lastYearSamePeriod)} doses (informação; fora da
+                        conta).
+                      </p>
+                    )}
+                    <p>Fornecedor do último recebimento: {item.supplier?.name ?? "Não informado"}</p>
+                    <p>
+                      {item.leadTime
+                        ? `Prazo de entrega: ≈ ${numberLabel(item.leadTime.days)} dias (${numberLabel(item.leadTime.samples)} pedidos), ${LEAD_TIME_BASE_LABELS[item.leadTime.basis]}`
+                        : "Prazo de entrega desconhecido"}
+                    </p>
+                    {financial && (
+                      <div>
+                        <p>
+                          Último custo por dose:{" "}
+                          {item.lastCostPerDose === null ? "Não informado" : formatMoney(item.lastCostPerDose, 4)}
+                        </p>
+                        <p>
+                          Custo estimado:{" "}
+                          {item.estimatedCost === null ? "Não informado" : formatMoney(item.estimatedCost)}
+                        </p>
+                        <p>Pelo último recebimento; não é cotação.</p>
+                      </div>
+                    )}
+                    {item.transferable > 0 && (
+                      <Link
+                        className="text-link underline"
+                        href={`/estoque/transferencias/sugestoes?vaccineId=${item.vaccineId}`}
+                      >
+                        Ver sugestão de transferência
+                      </Link>
+                    )}
                   </div>
                 </details>
                 {item.suggestedDoses > 0 && (

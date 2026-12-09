@@ -92,6 +92,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['stock_receipt_refusals'],
   // ADR-0045 etapa 2: aponta o fornecedor, a apresentação e o último recebimento.
   ['stock_supplier_codes'],
+  // ADR-0045 etapa 3: o preço aponta a proposta e o item; a proposta e o item apontam a cotação, o fornecedor e a
+  // apresentação; a cotação sai depois dos pedidos que a apontam.
+  ['purchase_quote_prices'],
+  ['purchase_quote_items', 'purchase_quote_suppliers'],
+  ['stock_margin_settings'],
   ['stock_transfer_items'],
   ['stock_transfer_movements'],
   ['temperature_readings'],
@@ -154,6 +159,7 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['client_companies'],
   ['cold_equipments'],
   ['purchase_orders'],
+  ['purchase_quotes'],
   ['stock_lots'],
   ['suppliers'],
   ['units'],

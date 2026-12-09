@@ -1,0 +1,35 @@
+{
+  "$comment": "T-0079 (estoque, etapa 3: rentabilidade, margens, simulador de preço e curva ABC; contratos 0.53.0, ADR-0045). As fachadas (features/*/data.ts), os mocks, e2e/**, tests/api/**, os testes de mock e de fachada, src/lib/**, components/ui/**, public/** e os contratos são do Claude. Compras, cotações, mínimos e transferências são da T-0078, que corre ao mesmo tempo.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/rentabilidade/page.tsx",
+    "apps/web/src/app/(app)/estoque/curva-abc/page.tsx",
+    "apps/web/src/app/(app)/estoque/margens/page.tsx",
+    "apps/web/src/features/stock/profitability/**",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/tests/stock/profitability-*.test.tsx",
+    "apps/web/tests/stock/screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/purchases/**",
+    "apps/web/src/features/stock/operations.tsx",
+    "apps/web/src/features/stock/replenishment/**",
+    "apps/web/src/features/stock/transfers/**",
+    "apps/web/src/features/stock/lot-actions.tsx",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/test/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*-mock.test.ts",
+    "apps/web/tests/stock/replenishment-*.test.tsx",
+    "apps/web/tests/stock/minimums.test.tsx",
+    "apps/web/tests/supplies/**",
+    "packages/**"
+  ]
+}

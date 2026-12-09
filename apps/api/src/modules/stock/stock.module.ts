@@ -11,6 +11,8 @@ import { StockAlertsService } from './stock-alerts.service.js';
 import { StockAutomationController } from './stock-automation.controller.js';
 import { StockAutomationService } from './stock-automation.service.js';
 import { StockCenterController } from './stock-center.controller.js';
+import { StockIntelligenceController } from './stock-intelligence.controller.js';
+import { StockIntelligenceService } from './stock-intelligence.service.js';
 import { StockCenterService } from './stock-center.service.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { StockReadsService } from './stock-reads.service.js';
@@ -35,6 +37,8 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockTransfersController,
     // ADR-0045 (etapa 1): central do estoque.
     StockCenterController,
+    // ADR-0045 (etapa 3): inteligência comercial e financeira.
+    StockIntelligenceController,
   ],
   providers: [
     StockReadsService,
@@ -48,6 +52,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockTransfersService,
     StockCenterService,
     StockAutomationService,
+    StockIntelligenceService,
   ],
   // M14a (ADR-0025): a central de avisos lê os alertas do estoque.
   exports: [StockAlertsService],

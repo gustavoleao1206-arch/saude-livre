@@ -16,12 +16,14 @@ import { randomUUID } from "node:crypto";
 import type { SessionContext } from "@sl/contracts";
 import type { CatalogData } from "../../src/features/catalog/data";
 import type { PurchasesData } from "../../src/features/purchases/data";
+import type { PurchaseQuotesData } from "../../src/features/purchases/quotes-data";
 import type { ColdChainData } from "../../src/features/stock/cold-chain-data";
 import type { StockData } from "../../src/features/stock/data";
 import type { SuppliersData } from "../../src/features/suppliers/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCatalogMock } from "../../src/mocks/supplies/catalog";
 import { createColdChainMock } from "../../src/mocks/supplies/cold-chain";
+import { createPurchaseQuotesMock } from "../../src/mocks/supplies/purchase-quotes";
 import { createPurchasesMock } from "../../src/mocks/supplies/purchases";
 import { createStockMock } from "../../src/mocks/supplies/stock";
 import { suppliesMockControls } from "../../src/mocks/supplies/store";
@@ -31,6 +33,7 @@ interface Apis {
   catalog: CatalogData;
   suppliers: SuppliersData;
   purchases: PurchasesData;
+  quotes: PurchaseQuotesData;
   stock: StockData;
   cold: ColdChainData;
 }
@@ -79,6 +82,15 @@ const ROUTES = [
   route("POST", "purchase-orders/:id/send", 200, (a, [id], _q, b) => a.purchases.send(id!, b)),
   route("POST", "purchase-orders/:id/cancel", 200, (a, [id], _q, b) => a.purchases.cancel(id!, b)),
   route("POST", "purchase-orders/:id/close", 200, (a, [id], _q, b) => a.purchases.close(id!, b)),
+  // ADR-0045 etapa 3 (0.53.0): cotações de compra.
+  route("GET", "purchase-quotes", 200, (a, _i, q) => a.quotes.list(q)),
+  route("POST", "purchase-quotes", 201, (a, _i, _q, b) => a.quotes.create(b), true),
+  route("GET", "purchase-quotes/:id", 200, (a, [id]) => a.quotes.get(id!)),
+  route("PUT", "purchase-quotes/:id/responses/:id", 200, (a, [id, supplierId], _q, b) =>
+    a.quotes.registerResponse(id!, supplierId!, b),
+  ),
+  route("POST", "purchase-quotes/:id/orders", 200, (a, [id], _q, b) => a.quotes.placeOrders(id!, b)),
+  route("POST", "purchase-quotes/:id/cancel", 200, (a, [id], _q, b) => a.quotes.cancel(id!, b)),
   route("GET", "settings/purchase-approval-limits", 200, (a) => a.purchases.approvalLimits()),
   route("PUT", "settings/purchase-approval-limits", 200, (a, _i, _q, b) => a.purchases.updateApprovalLimits(b)),
   // --- estoque (4.3)
@@ -97,6 +109,14 @@ const ROUTES = [
   route("DELETE", "stock/supplier-codes/:id", 204, (a, [id]) => a.stock.removeSupplierCode(id!)),
   route("GET", "stock/reservations", 200, (a, _i, q) => a.stock.reservations(q)),
   route("GET", "stock/outflows", 200, (a, _i, q) => a.stock.outflows(q)),
+  // ADR-0045 etapa 3 (0.53.0): inteligência comercial e financeira.
+  route("GET", "stock/minimums/suggestions", 200, (a, _i, q) => a.stock.minimumSuggestions(q as never)),
+  route("GET", "stock/transfer-suggestions", 200, (a, _i, q) => a.stock.transferSuggestions(q)),
+  route("GET", "stock/supplier-comparison", 200, (a, _i, q) => a.stock.supplierComparison(q)),
+  route("GET", "stock/margin-settings", 200, (a) => a.stock.marginSettings()),
+  route("PUT", "stock/margin-settings/:id", 200, (a, [id], _q, b) => a.stock.updateMarginSettings(id!, b)),
+  route("GET", "stock/profitability", 200, (a, _i, q) => a.stock.profitability(q)),
+  route("GET", "stock/abc", 200, (a, _i, q) => a.stock.abc(q)),
   route("GET", "stock/receipts", 200, (a, _i, q) => a.stock.receipts(q)),
   route("POST", "stock/receipts", 201, (a, _i, _q, b) => a.stock.createReceipt(b), true),
   // (ADR-0037, etapa 2) O corpo é o próprio arquivo: o servidor fictício o entrega como `{ bytes, type }`.
@@ -209,6 +229,7 @@ export function createFakeSuppliesApi() {
       catalog: createCatalogMock(scoped),
       suppliers: createSuppliersMock(scoped),
       purchases: createPurchasesMock(scoped),
+      quotes: createPurchaseQuotesMock(scoped),
       stock: createStockMock(scoped),
       cold: createColdChainMock(scoped),
     };

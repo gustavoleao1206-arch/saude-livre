@@ -668,6 +668,12 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'A quantidade passa do saldo a receber do item do pedido.',
   },
+  // (0.53.0, ADR-0045 etapa 3) Cotação de compra.
+  {
+    code: 'purchase_quote.closed',
+    status: 409,
+    message: 'Esta cotação já gerou os pedidos ou foi cancelada e não muda mais. Recarregue a página.',
+  },
 
   // ------------------------------------------------------------------ estoque (0.4.0)
   {

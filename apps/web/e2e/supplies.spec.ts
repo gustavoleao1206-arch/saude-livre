@@ -154,3 +154,101 @@ for (const theme of ["light", "dark"]) {
     await axe(page);
   });
 }
+
+// Etapa 3 do estoque (ADR-0045, T-0078): compras e reposição. Nada é gravado sem a confirmação da pessoa.
+async function loaded(page: Page) {
+  await expect(page.getByText(/Carregando/)).toHaveCount(0);
+}
+for (const theme of ["light", "dark"])
+  for (const width of [375, 768, 1440]) {
+    test(`etapa 3: compras e reposição — axe e responsividade em ${width}px ${theme}`, async ({ page, context }) => {
+      test.setTimeout(120_000);
+      await useProfile(context, "admin");
+      await page.setViewportSize({ width, height: 1000 });
+      await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
+      for (const [url, title] of [
+        ["/compras/cotacoes", "Cotações"],
+        ["/compras/cotacoes/nova", "Nova cotação"],
+        ["/compras/comparativo", "Comparativo de fornecedores"],
+        ["/estoque/transferencias/sugestoes", "Sugestões de transferência"],
+        ["/estoque/minimos", "Mínimo, ideal e máximo"],
+      ]) {
+        await page.goto(url!);
+        await expect(page.getByRole("heading", { name: title!, exact: true })).toBeVisible();
+        await loaded(page);
+        // A tela carregou os dados de verdade (nenhum estado de erro com "Tentar novamente").
+        await expect(page.getByRole("button", { name: "Tentar novamente" })).toHaveCount(0);
+        await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+        await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+        await axe(page);
+        await page.screenshot({
+          path: test.info().outputPath(`etapa3-${url!.replaceAll("/", "_")}.png`),
+          fullPage: true,
+        });
+      }
+      // Mínimos: a sugestão só copia os números para o formulário; quem grava é o Salvar.
+      await expect(page.getByRole("heading", { name: "Sugestão do sistema", exact: true })).toBeVisible();
+      await page.getByLabel("Prazo de entrega informado (dias, opcional)").fill("7");
+      await page.getByLabel("Usar este prazo para todas as vacinas").check();
+      const use = page.getByRole("button", { name: "Usar a sugestão de Hepatite B sintética" });
+      await expect(use).toBeVisible();
+      await use.click();
+      await expect(page.getByLabel("Hepatite B sintética — mínimo em doses")).not.toHaveValue("");
+      await expect(page.getByRole("button", { name: "Salvar", exact: true })).toBeVisible();
+      await axe(page);
+    });
+  }
+for (const width of [375, 1440])
+  test(`etapa 3: da cotação aos rascunhos dos pedidos em ${width}px`, async ({ page, context }) => {
+    test.setTimeout(120_000);
+    await useProfile(context, "admin");
+    await page.setViewportSize({ width, height: 1000 });
+    // A sugestão de compra não tem rota na API fictícia: o "Pedir cotação" dela é coberto pelo E2E completo.
+    await page.goto("/compras/cotacoes/nova");
+    await expect(page.getByRole("heading", { name: "Nova cotação", exact: true })).toBeVisible();
+    await loaded(page);
+    const create = page.locator("main");
+    const product = create.getByRole("combobox", { name: "Apresentação 1", exact: true });
+    await product.selectOption({ index: 1 });
+    await expect(product).not.toHaveValue("");
+    await create.getByLabel("Embalagens 1", { exact: true }).fill("2");
+    await create.getByRole("checkbox").first().check();
+    await axe(page);
+    await create.getByRole("button", { name: "Criar cotação", exact: true }).click();
+    await expect(page).toHaveURL(/\/compras\/cotacoes\/[0-9a-f-]{36}$/);
+    await expect(page.getByRole("heading", { name: "Detalhes da cotação", exact: true })).toBeVisible();
+    await loaded(page);
+    await expect(
+      page.getByText("O envio aos fornecedores é feito por você (e-mail ou WhatsApp): o sistema não envia."),
+    ).toBeVisible();
+    await axe(page);
+
+    await page
+      .getByRole("button", { name: /^Registrar proposta de / })
+      .first()
+      .click();
+    const response = page.getByRole("dialog");
+    const prices = response.getByLabel(/— preço da embalagem \(R\$\)$/);
+    for (let i = 0; i < (await prices.count()); i++) await prices.nth(i).fill("45,00");
+    await axe(page);
+    await response.getByRole("button", { name: "Salvar proposta", exact: true }).click();
+    await expect(response).toHaveCount(0);
+
+    await page.getByRole("button", { name: "Menor preço de cada item", exact: true }).click();
+    await page.getByRole("button", { name: "Gerar rascunhos dos pedidos", exact: true }).click();
+    const confirm = page.getByRole("dialog");
+    await expect(confirm).toContainText("nada é enviado ao fornecedor");
+    await axe(page);
+    await page.screenshot({ path: test.info().outputPath("etapa3-cotacao-confirmacao.png"), fullPage: true });
+    await confirm.getByRole("button", { name: "Confirmar e gerar rascunhos", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Pedidos gerados", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Gerar rascunhos dos pedidos" })).toHaveCount(0);
+    await axe(page);
+    await page.screenshot({ path: test.info().outputPath("etapa3-cotacao-pedidos.png"), fullPage: true });
+    await page
+      .getByRole("link", { name: /^Pedido #\d+$/ })
+      .first()
+      .click();
+    await expect(page).toHaveURL(/\/compras\/[0-9a-f-]{36}$/);
+    await expect(page.getByText("Rascunho", { exact: true }).first()).toBeVisible();
+  });

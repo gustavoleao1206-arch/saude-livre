@@ -1,0 +1,44 @@
+.quote-supplier-label {
+  display: none;
+}
+@media (max-width: 639px) {
+  .quote-grid table,
+  .quote-grid tbody,
+  .quote-grid tfoot,
+  .quote-grid tr,
+  .quote-grid th,
+  .quote-grid td {
+    display: block;
+    width: 100%;
+    overflow-wrap: anywhere;
+  }
+  .quote-grid thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .quote-grid tr {
+    border-bottom: 1px solid var(--border);
+  }
+  .quote-supplier-label {
+    display: block;
+    margin-bottom: 0.5rem;
+  }
+}
+@media print {
+  body:has(.quote-print) header,
+  body:has(.quote-print) aside,
+  body:has(.quote-print) nav {
+    display: none !important;
+  }
+  .quote-screen {
+    display: none !important;
+  }
+  .quote-print {
+    display: block !important;
+    color: #000;
+    background: #fff;
+  }
+}
