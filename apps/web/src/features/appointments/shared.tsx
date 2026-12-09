@@ -125,7 +125,17 @@ export function Back() {
     </Link>
   );
 }
-export function Loading({ loading, error, reload }: { loading: boolean; error?: unknown; reload: () => void }) {
+export function Loading({
+  loading,
+  error,
+  reload,
+  retryLabel = "Recarregar",
+}: {
+  loading: boolean;
+  error?: unknown;
+  reload: () => void;
+  retryLabel?: string;
+}) {
   return (
     <>
       {loading && <p role="status">Carregando…</p>}
@@ -136,8 +146,8 @@ export function Loading({ loading, error, reload }: { loading: boolean; error?: 
               ? (error.problem.detail ?? C.problemCodeInfo(error.code).message)
               : "Não foi possível carregar os dados."}
           </p>
-          <Button variant="outline" onClick={reload}>
-            Recarregar
+          <Button type="button" variant="outline" onClick={reload}>
+            {retryLabel}
           </Button>
         </div>
       )}

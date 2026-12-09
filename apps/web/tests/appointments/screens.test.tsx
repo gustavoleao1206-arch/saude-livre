@@ -32,6 +32,7 @@ const state = vi.hoisted(() => ({
   cancel: vi.fn(),
   record: vi.fn(),
   getVaccine: vi.fn(),
+  vaccineOptions: vi.fn<(q: C.AppointmentVaccineOptionsQuery) => Promise<C.AppointmentVaccineOptions>>(),
   nextDoses: vi.fn<(q: C.AppointmentNextDosesQuery) => Promise<C.AppointmentNextDoses>>(),
   attendance: vi.fn<(q: C.AppointmentAttendanceQuery) => Promise<C.AppointmentPatientAttendance>>(),
   seriesPlan: vi.fn<(id: string) => Promise<C.AppointmentSeriesPlan>>(),
@@ -52,6 +53,7 @@ vi.mock("@/features/appointments/data", async () => {
       const api = createAppointmentsMock(session, state.db);
       return {
         ...api,
+        vaccineOptions: (q: C.AppointmentVaccineOptionsQuery) => state.vaccineOptions(q) ?? api.vaccineOptions(q),
         nextDoses: (q: C.AppointmentNextDosesQuery) => state.nextDoses(q) ?? api.nextDoses(q),
         attendance: (q: C.AppointmentAttendanceQuery) => state.attendance(q) ?? api.attendance(q),
         seriesPlan: (id: string) => state.seriesPlan(id) ?? api.seriesPlan(id),
@@ -134,10 +136,6 @@ vi.mock("@/features/sales/data", () => ({
         nextCursor: null,
       };
     },
-    currentPrices: async () => ({
-      items: state.db!.vaccines.map((v) => ({ itemKind: "vaccine", itemId: v.id, itemName: v.name, price: "150.00" })),
-      discountLimitPercent: "0.00",
-    }),
     create: async (v: C.SaleCreateRequest) => {
       state.sale(v);
       return { id: appointmentMockId(50) };
@@ -171,6 +169,7 @@ beforeEach(() => {
   state.error = undefined;
   state.query = "";
   localStorage.clear();
+  state.vaccineOptions.mockReset();
   state.nextDoses.mockReset();
   state.attendance.mockReset();
   state.seriesPlan.mockReset();
@@ -305,7 +304,11 @@ describe("Telas da agenda", () => {
     mount(<NewAppointmentPage />);
     await choosePatient(user);
     await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
-    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
+    expect(
+      within(screen.getByRole("button", { name: "Remover dose 1" }).closest("li")!).getByText(
+        "Pelo cartão: a partir de 26/11/2026",
+      ),
+    ).toBeVisible();
     await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
     await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
     expect(await screen.findByRole("heading", { name: "Agendamento criado" })).toBeVisible();
@@ -332,9 +335,13 @@ describe("Telas da agenda", () => {
     mount(<NewAppointmentPage />, getMockSession("recepcao"));
     await choosePatient(user);
     await user.click(
-      await screen.findByRole("button", { name: /Adicionar Vacina de demonstração · R\$ 150,00 · A vender/ }),
+      await screen.findByRole("button", { name: /Adicionar Vacina de demonstração · R\$ 120,00 · A vender/ }),
     );
-    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
+    expect(
+      within(screen.getByRole("button", { name: "Remover dose 1" }).closest("li")!).getByText(
+        "Pelo cartão: a partir de 26/11/2026",
+      ),
+    ).toBeVisible();
     fireEvent.change(screen.getByLabelText("Dia"), { target: { value: "2026-11-25" } });
     expect(await screen.findByText(/A unidade está fechada nesta data: Feriado exemplo/)).toBeVisible();
     fireEvent.change(screen.getByLabelText("Dia"), { target: { value: "2026-11-24" } });
@@ -359,9 +366,17 @@ describe("Telas da agenda", () => {
     expect(state.nextDoses).not.toHaveBeenCalled();
     await choosePatient(user);
     await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
-    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
+    expect(
+      within(screen.getByRole("button", { name: "Remover dose 1" }).closest("li")!).getByText(
+        "Pelo cartão: a partir de 26/11/2026",
+      ),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: /Adicionar Vacina anual.*A vender/ }));
-    expect(screen.getByText("Pelo cartão: já pode tomar")).toBeVisible();
+    expect(
+      within(screen.getByRole("button", { name: "Remover dose 2" }).closest("li")!).getByText(
+        "Pelo cartão: já pode tomar",
+      ),
+    ).toBeVisible();
     const summary = screen.getByText("Próximas doses pelo cartão de vacinas");
     const details = summary.closest("details")!;
     expect(details).not.toHaveAttribute("open");
@@ -407,7 +422,9 @@ describe("Telas da agenda", () => {
     await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
     await user.click(await screen.findByText("Próximas doses pelo cartão de vacinas"));
     expect(screen.getByText(/Hepatite B.*a partir de 26/)).toBeVisible();
-    expect(screen.queryByText(/Pelo cartão:/)).not.toBeInTheDocument();
+    expect(
+      within(screen.getByRole("button", { name: "Remover dose 1" }).closest("li")!).queryByText(/Pelo cartão:/),
+    ).not.toBeInTheDocument();
   });
   it("carrega sugestões sem bloquear a criação do agendamento", async () => {
     state.nextDoses.mockReturnValueOnce(new Promise(() => {}));
@@ -444,7 +461,11 @@ describe("Telas da agenda", () => {
     mount(<NewAppointmentPage />);
     await choosePatient(user);
     await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
-    expect(await screen.findByText("Pelo cartão: a partir de 26/11/2026")).toBeVisible();
+    expect(
+      within(screen.getByRole("button", { name: "Remover dose 1" }).closest("li")!).getByText(
+        "Pelo cartão: a partir de 26/11/2026",
+      ),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Trocar pessoa" }));
     await user.type(screen.getByLabelText("Buscar pessoa por nome"), "Bia");
     await user.click(await screen.findByRole("button", { name: "Bia Exemplo · 30 anos" }));
@@ -900,7 +921,9 @@ describe("Próximas doses do esquema (A2)", () => {
   async function createFromScreen(user: ReturnType<typeof userEvent.setup>) {
     state.query = `patientId=${db.patients[0]!.id}`;
     mount(<NewAppointmentPage />);
-    await user.click(await screen.findByRole("button", { name: `Adicionar ${vaccineName} · R$ 150,00 · A vender` }));
+    await user.click(
+      await screen.findByRole("button", { name: `Adicionar ${vaccineName} · sem preço na unidade · A vender` }),
+    );
     await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
     await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
     await screen.findByRole("heading", { name: "Agendamento criado" });
@@ -1312,5 +1335,196 @@ describe("M07c · encaixe e horário padrão", () => {
     expect(await screen.findByLabelText("Vagas por horário")).toHaveValue(1);
     fireEvent.change(holidays.getByLabelText("Ano"), { target: { value: "2027" } });
     expect(holidays.getByText(/08\/12\/2027 · Nossa Senhora da Conceição/)).toBeVisible();
+  });
+});
+
+describe("T-0077 · escolher a vacina ao agendar", () => {
+  const unpricedName = "Vacina de esquema de demonstração";
+  const unpricedButton = `Adicionar ${unpricedName} · sem preço na unidade · A vender`;
+  const warning = "Sem preço nesta unidade: cadastre o preço antes da chegada, senão a venda não fecha.";
+  const catalog = () => within(screen.getByRole("list", { name: "Vacinas do catálogo" }));
+  const selected = (n = 1) => within(screen.getByRole("button", { name: `Remover dose ${n}` }).closest("li")!);
+  async function openNew() {
+    const user = userEvent.setup();
+    state.query = `patientId=${db.patients[0]!.id}`;
+    mount(<NewAppointmentPage />, getMockSession("recepcao"));
+    await screen.findByRole("button", { name: unpricedButton });
+    return user;
+  }
+
+  it("lista o catálogo completo, preços e situação textual para a Recepção", async () => {
+    const user = await openNew();
+    expect(screen.getByRole("heading", { name: "2. Qual vacina?" })).toBeVisible();
+    expect(screen.getByText("Escolha até 10 doses (0/10).")).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Doses já compradas" })).toBeVisible();
+    expect(catalog().getAllByRole("button")).toHaveLength(3);
+    expect(
+      catalog().getByRole("button", { name: "Adicionar Vacina de demonstração · R$ 120,00 · A vender" }),
+    ).toBeVisible();
+    const annual = catalog().getByRole("button", {
+      name: "Adicionar Vacina anual de demonstração · R$ 95,00 · A vender",
+    });
+    expect(annual).toBeVisible();
+    expect(catalog().getByRole("button", { name: unpricedButton })).toBeEnabled();
+    expect(screen.getByText("3 vacinas")).toHaveAttribute("aria-live", "polite");
+    expect(state.vaccineOptions).toHaveBeenCalledExactlyOnceWith({ unitId: session.activeUnitId });
+    await user.click(annual);
+    expect(selected().getByText("Vacina anual de demonstração · A vender · R$ 95,00")).toBeVisible();
+    expect(selected().queryByText(warning)).not.toBeInTheDocument();
+  });
+
+  it("busca sem diferença de caixa ou acentos, anuncia a contagem e recupera a lista ao limpar", async () => {
+    const user = await openNew();
+    const search = screen.getByRole("searchbox", { name: "Buscar vacina" });
+    expect(screen.getByText("Buscar vacina", { selector: "label" })).toBeVisible();
+    for (const [term, expected] of [
+      ["ANUAL", "Vacina anual de demonstração"],
+      ["ESQUEMA", unpricedName],
+    ]) {
+      await user.clear(search);
+      await user.type(search, term!);
+      expect(catalog().getAllByRole("button")).toHaveLength(1);
+      expect(catalog().getByRole("button")).toHaveTextContent(expected!);
+      expect(screen.getByText("1 vacina")).toHaveAttribute("aria-live", "polite");
+    }
+    await user.clear(search);
+    await user.type(search, "DEMONSTRACAO");
+    expect(catalog().getAllByRole("button")).toHaveLength(3);
+    await user.clear(search);
+    await user.type(search, "inexistente");
+    expect(screen.getByText('Nenhuma vacina encontrada para "inexistente".')).toBeVisible();
+    expect(screen.getByText("0 vacinas")).toHaveAttribute("aria-live", "polite");
+    expect(screen.queryByRole("list", { name: "Vacinas do catálogo" })).not.toBeInTheDocument();
+    await user.clear(search);
+    expect(catalog().getAllByRole("button")).toHaveLength(3);
+    expect(screen.getByText("3 vacinas")).toBeVisible();
+  });
+
+  it("agenda sem preços ou doses compradas, avisa e envia somente vaccineId", async () => {
+    db.vaccinePrices = {};
+    db.entitlements = [];
+    const user = await openNew();
+    expect(screen.getByText("Nenhuma dose comprada pendente.")).toBeVisible();
+    expect(catalog().getAllByRole("button", { name: /sem preço na unidade · A vender$/ })).toHaveLength(3);
+    await user.click(catalog().getByRole("button", { name: unpricedButton }));
+    expect(selected().getByText(`${unpricedName} · A vender · sem preço na unidade`)).toBeVisible();
+    expect(selected().getByText(warning)).toBeVisible();
+    expect(selected().queryByText(/Dose comprada/)).not.toBeInTheDocument();
+    await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+    await user.click(screen.getByRole("button", { name: "Confirmar agendamento" }));
+    expect(await screen.findByRole("heading", { name: "Agendamento criado" })).toBeVisible();
+    expect(state.create).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        items: [{ vaccineId: db.vaccines.find((v) => v.name === unpricedName)!.id }],
+      }),
+    );
+    expect(state.sale).not.toHaveBeenCalled();
+  });
+
+  it.each(["2026-11-24", "2026-11-26"])(
+    "prioriza a vacina sugerida em %s e mantém a ordem das demais",
+    async (dueFrom) => {
+      db.patients[0]!.nextDoses = [{ group: "hpv", dose: "D1", dueFrom, note: null }];
+      const user = await openNew();
+      const buttons = catalog().getAllByRole("button");
+      expect(buttons.map((b) => b.textContent)).toEqual([
+        unpricedButton,
+        "Adicionar Vacina anual de demonstração · R$ 95,00 · A vender",
+        "Adicionar Vacina de demonstração · R$ 120,00 · A vender",
+      ]);
+      const label = dueFrom === "2026-11-24" ? "Pelo cartão: já pode tomar" : "Pelo cartão: a partir de 26/11/2026";
+      expect(within(buttons[0]!.closest("li")!).getByText(label)).toBeVisible();
+      await user.click(buttons[0]!);
+      expect(selected().getByText(label)).toBeVisible();
+    },
+  );
+
+  it.each(["vazio", "inativas"])("mostra catálogo %s sem confundir com busca sem resultado", async (kind) => {
+    if (kind === "vazio") db.vaccines = [];
+    else
+      db.vaccines.forEach((v) => {
+        v.active = false;
+      });
+    state.query = `patientId=${db.patients[0]!.id}`;
+    mount(<NewAppointmentPage />);
+    expect(
+      await screen.findByText("Nenhuma vacina ativa no catálogo da rede. Peça ao administrador para cadastrar."),
+    ).toBeVisible();
+    expect(screen.getByText("0 vacinas")).toBeVisible();
+    expect(screen.queryByText(/Nenhuma vacina encontrada/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /· A vender$/ })).not.toBeInTheDocument();
+  });
+
+  it("mostra carregamento e permite tentar novamente sem enviar o formulário", async () => {
+    let resolveOptions!: (value: C.AppointmentVaccineOptions) => void;
+    state.vaccineOptions.mockRejectedValueOnce(new Error("Falha sintética"));
+    state.vaccineOptions.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveOptions = resolve;
+      }),
+    );
+    state.query = `patientId=${db.patients[0]!.id}`;
+    const user = userEvent.setup();
+    mount(<NewAppointmentPage />);
+    expect(await screen.findByText("Não foi possível carregar os dados.")).toBeVisible();
+    await user.click(await screen.findByRole("button", { name: /Adicionar Vacina.*Dose 1/ }));
+    await user.click(await screen.findByRole("button", { name: "11:00 · 3 de 3 livres" }));
+    expect(screen.getByRole("button", { name: "Confirmar agendamento" })).toBeEnabled();
+    await user.click(screen.getByRole("button", { name: "Tentar novamente" }));
+    expect(await screen.findByText("Carregando…")).toHaveAttribute("role", "status");
+    expect(state.create).not.toHaveBeenCalled();
+    resolveOptions(await api().vaccineOptions({ unitId: session.activeUnitId! }));
+    expect(await screen.findByRole("button", { name: unpricedButton })).toBeVisible();
+    expect(state.vaccineOptions).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole("button", { name: "Tentar novamente" })).not.toBeInTheDocument();
+  });
+
+  it("permite navegar da busca à lista e adicionar pelo teclado", async () => {
+    const user = await openNew();
+    await user.click(screen.getByRole("searchbox", { name: "Buscar vacina" }));
+    await user.tab();
+    expect(screen.getByRole("list", { name: "Vacinas do catálogo" })).toHaveFocus();
+    await user.tab();
+    expect(catalog().getAllByRole("button")[0]).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: "Remover dose 1" })).toBeVisible();
+    expect(state.create).not.toHaveBeenCalled();
+  });
+
+  it("desabilita todos os botões de adicionar em 10 doses e libera após remover", async () => {
+    const user = await openNew();
+    const purchased = screen.getByRole("button", { name: /Adicionar Vacina.*Dose 1/ });
+    await user.click(purchased);
+    expect(purchased).toBeDisabled();
+    expect(selected().getByText("Vacina de demonstração · Dose comprada")).toBeVisible();
+    const add = catalog().getByRole("button", { name: unpricedButton });
+    for (let n = 0; n < 9; n++) await user.click(add);
+    expect(screen.getByText("Escolha até 10 doses (10/10).")).toBeVisible();
+    for (const button of screen.getAllByRole("button", { name: /^Adicionar / })) expect(button).toBeDisabled();
+    expect(screen.getAllByRole("button", { name: /^Remover dose \d+$/ })).toHaveLength(10);
+    await user.click(screen.getByRole("button", { name: "Remover dose 1" }));
+    expect(screen.getByText("Escolha até 10 doses (9/10).")).toBeVisible();
+    for (const button of screen.getAllByRole("button", { name: /^Adicionar / })) expect(button).toBeEnabled();
+  });
+
+  it("o + Encaixe também lista, seleciona e envia a vacina sem preço", async () => {
+    const user = userEvent.setup();
+    mount(<AgendaPage />, getMockSession("recepcao"));
+    const open = await screen.findByRole("button", { name: "+ Encaixe" });
+    await waitFor(() => expect(open).toBeEnabled());
+    await user.click(open);
+    await choosePatient(user);
+    const dialog = within(screen.getByRole("dialog", { name: "Encaixe na unidade ativa" }));
+    expect(dialog.getByRole("searchbox", { name: "Buscar vacina" })).toBeVisible();
+    await user.click(await dialog.findByRole("button", { name: unpricedButton }));
+    expect(dialog.getByText(`${unpricedName} · A vender · sem preço na unidade`)).toBeVisible();
+    expect(dialog.getByText(warning)).toBeVisible();
+    await user.click(dialog.getByRole("button", { name: "Entrar na fila" }));
+    expect(await screen.findByText("Ana Exemplo entrou na fila")).toBeVisible();
+    expect(state.fitIn).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        items: [{ vaccineId: db.vaccines.find((v) => v.name === unpricedName)!.id }],
+      }),
+    );
   });
 });

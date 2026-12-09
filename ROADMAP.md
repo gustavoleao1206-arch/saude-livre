@@ -46,14 +46,17 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
     calendário ou pelo pacote, e a marcação de todas de uma vez.
 - **O cadastro autoriza a comunicação (06/12, ADR-0043, contratos 0.48.0, T-0073):** sem consentimento na ficha nem
   termos em Configurações; as listas do CRM valem pelo cadastro, e só sai quem pediu para não receber.
-- **Agenda automática, encaixe e fila (M07c, 08/12, ADR-0044, contratos 0.49.0, T-0074), fase 1 pronta na `develop`,
-  não publicada:**
+- **Agenda automática, encaixe e fila (M07c, 08/12, ADR-0044, contratos 0.49.0, T-0074), fase 1 no ar desde 08/12 às
+  16h54 (`producao` cf39d19b):**
   - horário padrão da rede sem cadastro (seg–sex 08–18, sáb 08–12, 30 min, 1 vaga) e a grade própria como exceção;
   - domingo e feriados (nacionais, de Alagoas e de Maceió, com a lei) sempre fechados;
   - encaixe no horário livre, extraordinário com autorização e demanda espontânea; fila com "em atendimento" e "saiu";
   - "Próximo horário disponível", indicadores do dia e a tela nova no estilo do Google Agenda (Codex, T-0074).
   - Fases 2 a 5 no ADR-0044 (profissional, transferência, prioridade legal, integrações, lembretes com o WhatsApp
     oficial e relatórios).
+  - Escolher a vacina ao agendar (contratos 0.52.0, T-0077), no ar desde 09/12 às 01h32 (`producao` 2f6e202f): o
+    catálogo inteiro, com ou sem preço na unidade, também para a Recepção; conferida pelo proprietário
+    ("Abriu certa").
 - **Carga inicial da rede real (03/12):** a unidade Ponta Verde (MCZ-02), os 4 fornecedores e 2.364 pacientes, pela
   tela de importação.
 - **Roteiros de homologação:** 12 roteiros em [`docs/homologacao/`](docs/homologacao/README.md), com a preparação do ambiente local, a ordem sugerida e como registrar o "homologado".
@@ -84,7 +87,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 | M01 Núcleo administrativo | 1 | 1 | ✅ 12/11. Acréscimos esperando homologação: o mesmo e-mail em várias redes (M15b, roteiro 10), a redefinição de senha por e-mail (ADR-0035, roteiro 12) e o login sem MFA no Firefox (04/12) |
 | M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF simulada (ADR-0012, roteiro 02; a real depende do Serpro), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
 | M03 Fornecedores e compras | 1 | 1 | ✅ 13/11. Acréscimos esperando: a planilha de fornecedores (roteiro 11) e a sugestão de compra (roteiro 08) |
-| M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038), o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) e a central do estoque, etapas 1 e 2 de 5 (ADR-0045, T-0075 e T-0076; as duas no `develop` e fora do ar) |
+| M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038), o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) e a central do estoque, etapas 1 e 2 de 5 (ADR-0045, T-0075 e T-0076; no ar, a 1ª desde 08/12 e a 2ª desde 09/12) |
 | M05 Vendas e caixa | 1 | 1 | ✅ 14/11 (Etapa 4a) |
 | M06 Financeiro | 0,95 | 0 | 🔨 4b e a revisão (caixa, receitas, despesas, despesa fixa, estornos, "Alterar" e "Excluir") e a leitura de contas em Contas a pagar (ADR-0037); roteiro 01. Faltam: o reparcelamento (decisão 33), o estorno da linha de ajuste da maquininha (D12), o cancelamento por origem no banco e o campo do limite da receita extra na tela |
 | M07 Agendamentos | 0,7 | 0 | 🔨 M07a, o calendário do mês e o link `.ics`; roteiro 03. ⏳ M07b (domicílio, espera o RT) e o WhatsApp oficial |

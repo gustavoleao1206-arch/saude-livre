@@ -1,5 +1,18 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.52.0 — 2026-12-08 (agenda: escolher a vacina ao agendar)
+
+Pedido do proprietário de 08/12/2026: "No agendamento faltou incluir qual vacina ou vacinas o paciente vai tomar". A
+tela de agendar só oferecia as doses compradas e as vacinas com preço vigente na unidade; sem uma nem outra, não havia o
+que escolher, e a Recepção (que agenda) não lê o catálogo do estoque (`GET /vaccines` pede `stock.read`). Sem migração.
+
+### Acrescentado (`appointments.ts`)
+- **`GET /appointments/vaccine-options?unitId`** (`appointments.manage` na unidade) → `AppointmentVaccineOptions`
+  (`unitId`, `items`): todas as vacinas ativas do catálogo da rede, pelo nome, cada uma com `price`, o preço vigente na
+  unidade (o da unidade vence o da rede, `"123.45"`), ou `null` quando não há preço. O agendamento já aceitava qualquer
+  vacina ativa; a falta de preço só pesa na venda, na chegada.
+- `AppointmentVaccineOptionsQuerySchema`, `AppointmentVaccineOptionSchema`, `AppointmentVaccineOptionsSchema`.
+
 ## 0.51.0 — 2026-12-08 (estoque, etapa 2: automação operacional)
 
 Etapa 2 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 2"). Migração

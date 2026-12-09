@@ -5543,6 +5543,13 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // (0.52.0) As vacinas para agendar: o catálogo e os preços da própria rede, nunca os da outra.
+  'GET /appointments/vaccine-options': {
+    acesso: AG_GERIR,
+    inocua: () => ({ caminho: `/appointments/vaccine-options?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /appointments/vaccine-options', (u) => `/appointments/vaccine-options?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
   // (0.46.0, A5) As faltas da pessoa: como as próximas doses, a pessoa da outra rede responde como inexistente.
   'GET /appointments/attendance': {
     acesso: AG_GERIR,

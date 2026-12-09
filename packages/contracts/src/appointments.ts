@@ -5,6 +5,7 @@ import { CrmContactRelationSchema } from './crm.js';
 import { PhoneSchema } from './patients.js';
 import { ApplicationDoseSchema } from './applications.js';
 import { VaccineCardGroupSchema } from './catalog.js';
+import { MoneyValueSchema } from './money.js';
 import { VaccinationStatusKindSchema } from './vaccination-schedule.js';
 import { type Holiday, type HolidayPlace, HolidaySchema, holidayOn } from './holidays.js';
 
@@ -1187,6 +1188,37 @@ export const AppointmentNextDosesSchema = z
   })
   .meta({ id: 'AppointmentNextDoses' });
 export type AppointmentNextDoses = z.infer<typeof AppointmentNextDosesSchema>;
+
+// ---------------------------------------------------------------- vacinas para agendar (0.52.0)
+
+/**
+ * `GET /appointments/vaccine-options?unitId` (`appointments.manage`): as vacinas ativas do catálogo, para quem agenda
+ * dizer qual vacina a pessoa vai tomar, com o preço vigente na unidade (o da unidade ou, sem ele, o da rede).
+ * - **Sem preço:** `price` vem `null`. Dá para agendar, e a venda na chegada pede o preço cadastrado.
+ * - **Por que a rota:** a Recepção agenda, mas não lê o catálogo (`stock.read`). Antes, a tela só oferecia as doses
+ *   compradas e as vacinas com preço; sem nenhuma das duas, não havia vacina para escolher (proprietário, 08/12/2026).
+ */
+export const AppointmentVaccineOptionsQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
+export type AppointmentVaccineOptionsQuery = z.input<typeof AppointmentVaccineOptionsQuerySchema>;
+
+export const AppointmentVaccineOptionSchema = z
+  .object({
+    vaccineId: UuidSchema,
+    name: z.string(),
+    /** Preço vigente na unidade (`"123.45"`), ou `null` quando não há preço cadastrado. */
+    price: MoneyValueSchema.nullable(),
+  })
+  .meta({ id: 'AppointmentVaccineOption' });
+export type AppointmentVaccineOption = z.infer<typeof AppointmentVaccineOptionSchema>;
+
+export const AppointmentVaccineOptionsSchema = z
+  .object({
+    unitId: UuidSchema,
+    /** Todas as vacinas ativas do catálogo, pelo nome. */
+    items: z.array(AppointmentVaccineOptionSchema),
+  })
+  .meta({ id: 'AppointmentVaccineOptions' });
+export type AppointmentVaccineOptions = z.infer<typeof AppointmentVaccineOptionsSchema>;
 
 // ---------------------------------------------------------------- o esquema inteiro (0.47.0, melhoria A2)
 
