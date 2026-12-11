@@ -250,6 +250,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'purchase_quote_suppliers',
       'purchase_quote_prices',
       'stock_margin_settings',
+      // ADR-0045 etapa 4: a avaliação, os itens afetados, as ocorrências e os arquivos são só de inclusão; o lote no
+      // equipamento, o descarte e o item do descarte mudam só as colunas deles (privilégio por coluna); nada se apaga.
+      'stock_block_evaluations',
+      'stock_block_appointment_items',
+      'cold_equipment_events',
+      'stock_lot_locations',
+      'stock_disposals',
+      'stock_disposal_items',
+      'stock_attachments',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -384,13 +393,22 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         purchase_quote_suppliers: 1,
         purchase_quote_prices: 1,
         stock_margin_settings: 1,
+        // ADR-0045 etapa 4
+        stock_block_evaluations: 1,
+        stock_block_appointment_items: 1,
+        cold_equipment_events: 1,
+        stock_lot_locations: 1,
+        stock_disposals: 1,
+        stock_disposal_items: 1,
+        stock_attachments: 1,
         stock_requests: 1,
         stock_blocks: 1,
         // mais o do lote do M10a na unidade do segundo CNPJ (M10c)
         stock_balances: 4,
         // entrada, saldo inicial e bloqueio; o saldo inicial e o consumo do lote do M08; o saldo inicial e a reserva
-        // do M07a; o saldo inicial e a saída da transferência do M10a; a saída e a entrada da transferência do M10c
-        stock_movements: 11,
+        // do M07a; o saldo inicial e a saída da transferência do M10a; a saída e a entrada da transferência do M10c;
+        // a liberação da avaliação técnica (ADR-0045 etapa 4)
+        stock_movements: 12,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -780,6 +798,64 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 10, $3::uuid)`,
         t.tenantId,
         t.legalEntityId,
+        t.userId,
+      ],
+      // ADR-0045 etapa 4.
+      stock_block_evaluations: (t) => [
+        `INSERT INTO stock_block_evaluations (tenant_id, block_id, unit_id, decision, doses, justification, evidence,
+           movement_id, evaluated_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'release', 1, 'Justificativa de teste', 'Laudo 1', $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.stockBlockId,
+        t.unitId,
+        t.consumeMovementId,
+        t.userId,
+      ],
+      stock_block_appointment_items: (t) => [
+        `INSERT INTO stock_block_appointment_items (tenant_id, block_id, item_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.stockBlockId,
+        t.spareAppointmentItemId,
+      ],
+      cold_equipment_events: (t) => [
+        `INSERT INTO cold_equipment_events (tenant_id, equipment_id, unit_id, kind, started_at, description, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'door_opening', now(), 'Teste', $4::uuid)`,
+        t.tenantId,
+        t.coldEquipmentId,
+        t.unitId,
+        t.userId,
+      ],
+      stock_lot_locations: (t) => [
+        `INSERT INTO stock_lot_locations (tenant_id, unit_id, lot_id, equipment_id, updated_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.applicationLotId,
+        t.coldEquipmentId,
+        t.userId,
+      ],
+      stock_disposals: (t) => [
+        `INSERT INTO stock_disposals (tenant_id, unit_id, destination, disposed_on, created_by)
+         VALUES ($1::uuid, $2::uuid, 'return_to_manufacturer', current_date, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
+      // O controle aponta uma perda nova (cada perda entra em um descarte ativo só).
+      stock_disposal_items: (t) => [
+        `INSERT INTO stock_disposal_items (tenant_id, disposal_id, movement_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.disposalId,
+        t.consumeMovementId,
+      ],
+      stock_attachments: (t) => [
+        `INSERT INTO stock_attachments (tenant_id, unit_id, owner_type, owner_id, file_name, content_type, size_bytes,
+           sha256, data, created_by)
+         VALUES ($1::uuid, $2::uuid, 'disposal', $3::uuid, 'teste.pdf', 'application/pdf', 4, repeat('0', 64),
+           '\\x25504446', $4::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.disposalId,
         t.userId,
       ],
       stock_requests: (t) => [
@@ -1474,6 +1550,17 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 b.legalEntityId,
               );
               params[1] = unit!.id;
+            }
+            // ADR-0045 etapa 4: cada perda entra em um descarte ativo só (o controle lança um movimento novo).
+            if (table === 'stock_disposal_items') {
+              params[2] = await postStock(tx, {
+                unitId: b.unitId,
+                lotId: b.applicationLotId,
+                kind: 'opening',
+                onHand: 1,
+                requestId: b.stockRequestId,
+                recordedBy: b.userId,
+              });
             }
             // A reserva aponta uma dose reservada agora no lote (cada reserva, o seu movimento).
             if (table === 'appointment_reservations') {

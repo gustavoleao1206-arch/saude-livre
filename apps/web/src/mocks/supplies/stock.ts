@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import type { z } from "zod";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import type { StockData } from "@/features/stock/data";
 import { receiptDocumentFileProblem } from "@/features/stock/receipt-files";
@@ -6,6 +7,7 @@ import { authorize, fail, getSuppliesStore, now, paginate, parse, today, version
 import {
   atomic,
   balance,
+  committedOn,
   balances,
   dateInUnit,
   ensureLot,
@@ -27,6 +29,7 @@ import { createColdChainMock } from "./cold-chain";
 import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
 import { createStockIntelligenceMock } from "./stock-intelligence";
+import { createStockSanitaryMock } from "./stock-sanitary";
 
 export function createStockMock(session: C.SessionContext): StockData {
   const supplies = getSuppliesStore(session),
@@ -86,6 +89,9 @@ export function createStockMock(session: C.SessionContext): StockData {
         b.origin === "expired"
           ? b.dosesRemaining > 0 && hasAt(session, b.unitId, "stock.loss")
           : mayRelease(session, b),
+      // ADR-0045 etapa 4: a quarentena e os bloqueios de temperatura terminam só pela avaliação técnica.
+      awaitingEvaluation: b.ended === null && b.dosesRemaining > 0 && C.isEvaluatedBlockOrigin(b.origin),
+      affectedAppointments: new Set(db.blockItems.filter((i) => i.blockId === b.id).map((i) => i.appointmentId)).size,
     });
   /** ADR-0038: os lotes que movimentaram o físico na unidade no dia da conferência, mais os de frasco aberto. */
   function dayLotsOf(r: C.StockInventory) {
@@ -178,12 +184,20 @@ export function createStockMock(session: C.SessionContext): StockData {
   function line(l: C.StockLotRef, doses: number, blockId: string | null = null): C.StockRequest["lines"][number] {
     return { lot: l, productId: l.product.id, lotNumber: l.lotNumber, expiresOn: l.expiresOn, doses, blockId };
   }
-  function source(unitId: string, l: C.StockLotRef, doses: number, blockId: string | null, allowExpired = false) {
+  function source(
+    unitId: string,
+    l: C.StockLotRef,
+    doses: number,
+    blockId: string | null,
+    allowExpired = false,
+    /** Na aprovação, o próprio pedido não conta como comprometido. */
+    requestId: string | null = null,
+  ) {
     if (blockId) {
       const b =
         db.blocks.find((b) => b.id === blockId && b.unitId === unitId && b.lot.id === l.id) ??
         fail("resource.not_found");
-      if (b.dosesRemaining < doses) fail("stock.insufficient_available", "doses");
+      if (b.dosesRemaining - committedOn(db, b.id, requestId) < doses) fail("stock.insufficient_available", "doses");
       return b;
     }
     const b = balance(db, session, unitId, l);
@@ -197,10 +211,10 @@ export function createStockMock(session: C.SessionContext): StockData {
     doses: number,
     origin: C.StockBlockOrigin,
     reason: string,
-    recallId?: string,
+    refs: Parameters<typeof newBlock>[7] = {},
   ) {
     source(unitId, l, doses, null, true);
-    const created = newBlock(db, session, unitId, l, doses, origin, reason, { recallId });
+    const created = newBlock(db, session, unitId, l, doses, origin, reason, refs);
     post(db, session, {
       unitId,
       lot: l,
@@ -214,7 +228,7 @@ export function createStockMock(session: C.SessionContext): StockData {
   }
   function remove(r: C.StockRequest, l: C.StockRequest["lines"][number], kind: "loss" | "return_to_supplier") {
     const ref = lot(db, l.lot!.id);
-    source(r.unitId, ref, l.doses, l.blockId, kind === "loss");
+    source(r.unitId, ref, l.doses, l.blockId, kind === "loss", r.id);
     post(db, session, {
       unitId: r.unitId,
       lot: ref,
@@ -224,7 +238,8 @@ export function createStockMock(session: C.SessionContext): StockData {
       blockId: l.blockId,
       requestId: r.id,
       receiptId: r.receiptId,
-      reason: r.reason,
+      // Como a API: na perda, o motivo do catálogo no razão e o texto como observação.
+      ...(kind === "loss" ? { reason: r.lossReason ?? "other", note: r.reason } : { reason: r.reason }),
     });
   }
   function summary(unitId: string): C.StockVaccineSummary[] {
@@ -248,12 +263,71 @@ export function createStockMock(session: C.SessionContext): StockData {
       };
     });
   }
+  /**
+   * A perda dentro de uma transação aberta (a `lossInTransaction` da API): pela tela de perdas ou (ADR-0045 etapa 4)
+   * pelo descarte da avaliação técnica, que já conferiu `stock.quality.release`. Até o limite do dia, lança a perda;
+   * acima, vira o pedido de perda com as doses bloqueadas.
+   */
+  function loss(data: z.output<typeof C.StockLossCreateRequestSchema>, options: { evaluation: boolean }) {
+    const l = lot(db, data.lotId),
+      b = source(data.unitId, l, data.doses, data.blockId, true);
+    // ADR-0045 etapa 4: a quarentena e os bloqueios de temperatura terminam só pela avaliação técnica.
+    if (b && C.isEvaluatedBlockOrigin(b.origin) && !options.evaluation) fail("stock.evaluation_required");
+    // ADR-0045 etapa 2: o bloqueio "vencido" não se libera, mas se descarta com `stock.loss`.
+    if (b && b.origin !== "expired" && !mayRelease(session, b)) fail("stock.block_origin_forbidden", "blockId");
+    const used = db.movements
+      .filter(
+        (m) =>
+          m.unitId === data.unitId &&
+          m.lot.id === data.lotId &&
+          ["loss", "return_to_supplier", "reversal"].includes(m.kind) &&
+          dateInUnit(session, m.recorded.at, data.unitId) === today(session, data.unitId),
+      )
+      .reduce((n, m) => n - m.onHandDelta, 0);
+    const reason = data.note ?? C.STOCK_LOSS_REASON_LABELS[data.reason];
+    // ADR-0038: o frasco informado (aberto, deste lote e desta unidade) ou, pelo motivo, o vencido mais antigo.
+    const vial = data.openVialId
+      ? (db.openVials.find(
+          (v) => v.id === data.openVialId && v.unitId === data.unitId && v.lot.id === l.id && v.status === "open",
+        ) ?? fail("validation_failed", "openVialId"))
+      : data.reason === "opened_vial_expired"
+        ? db.openVials
+            .filter((v) => v.unitId === data.unitId && v.lot.id === l.id && vialExpired(v))
+            .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt) || a.id.localeCompare(b.id))[0]
+        : undefined;
+    const closeVial = () => {
+      if (!vial) return;
+      vial.status = "discarded";
+      vial.closedAt = now();
+      vial.closeReason = "loss";
+    };
+    if (used + data.doses > C.STOCK_LOSS_AUTO_LIMIT_DOSES) {
+      const held = b ?? block(data.unitId, l, data.doses, "pending_loss", reason);
+      const r = request("loss", data.unitId, reason, [line(l, data.doses, held.id)], { lossReason: data.reason });
+      closeVial();
+      return C.StockLossResultSchema.parse({ outcome: "pending_approval", movementId: null, request: r });
+    }
+    const m = post(db, session, {
+      unitId: data.unitId,
+      lot: l,
+      kind: "loss",
+      onHandDelta: -data.doses,
+      blockedDelta: b ? -data.doses : 0,
+      blockId: b?.id ?? null,
+      reason: data.reason,
+      note: data.note,
+    });
+    closeVial();
+    return C.StockLossResultSchema.parse({ outcome: "posted", movementId: m.id, request: null });
+  }
   return {
     // ADR-0045 (0.50.0): a central do estoque, calculada do mesmo estado.
     ...createStockCenterMock(session, db, supplies),
     // ADR-0045 etapa 2 (0.51.0): leitura do código, casamento da nota, códigos do fornecedor, reservas e saídas.
     ...createStockAutomationMock(session, db, supplies),
     ...createStockIntelligenceMock(session, db, supplies),
+    // ADR-0045 etapa 4 (0.54.0): gestão sanitária (avaliação, descartes, central de perdas, rastreio e arquivos).
+    ...createStockSanitaryMock(session, db, supplies, { blockView, loss }),
     async summary(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
@@ -671,7 +745,7 @@ export function createStockMock(session: C.SessionContext): StockData {
                   requestId: r.id,
                   reason: data.reason,
                 });
-                block(b.unitId, l, v.doses, "recall", recall.reason, recall.id);
+                block(b.unitId, l, v.doses, "recall", recall.reason, { recallId: recall.id });
               } else
                 post(db, session, {
                   unitId: b.unitId,
@@ -695,63 +769,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       await write("stock.loss");
       const data = parse(C.StockLossCreateRequestSchema, input);
       inputUnit(data.unitId, "stock.loss");
-      return tx(() => {
-        const l = lot(db, data.lotId),
-          b = source(data.unitId, l, data.doses, data.blockId, true);
-        // ADR-0045 etapa 2: o bloqueio "vencido" não se libera, mas se descarta com `stock.loss`.
-        if (b && b.origin !== "expired" && !mayRelease(session, b)) fail("stock.block_origin_forbidden", "blockId");
-        if (
-          b &&
-          db.requests.some(
-            (r) => r.status === "pending" && r.kind === "loss" && r.lines.some((v) => v.blockId === b.id),
-          )
-        )
-          fail("stock.request_decided");
-        const used = db.movements
-          .filter(
-            (m) =>
-              m.unitId === data.unitId &&
-              m.lot.id === data.lotId &&
-              ["loss", "return_to_supplier", "reversal"].includes(m.kind) &&
-              dateInUnit(session, m.recorded.at, data.unitId) === today(session, data.unitId),
-          )
-          .reduce((n, m) => n - m.onHandDelta, 0);
-        const reason = data.note ?? C.STOCK_LOSS_REASON_LABELS[data.reason];
-        // ADR-0038: o frasco informado (aberto, deste lote e desta unidade) ou, pelo motivo, o vencido mais antigo.
-        const vial = data.openVialId
-          ? (db.openVials.find(
-              (v) => v.id === data.openVialId && v.unitId === data.unitId && v.lot.id === l.id && v.status === "open",
-            ) ?? fail("validation_failed", "openVialId"))
-          : data.reason === "opened_vial_expired"
-            ? db.openVials
-                .filter((v) => v.unitId === data.unitId && v.lot.id === l.id && vialExpired(v))
-                .sort((a, b) => a.expiresAt.localeCompare(b.expiresAt) || a.id.localeCompare(b.id))[0]
-            : undefined;
-        const closeVial = () => {
-          if (!vial) return;
-          vial.status = "discarded";
-          vial.closedAt = now();
-          vial.closeReason = "loss";
-        };
-        if (used + data.doses > C.STOCK_LOSS_AUTO_LIMIT_DOSES) {
-          const held = b ?? block(data.unitId, l, data.doses, "pending_loss", reason);
-          const r = request("loss", data.unitId, reason, [line(l, data.doses, held.id)], { lossReason: data.reason });
-          closeVial();
-          return C.StockLossResultSchema.parse({ outcome: "pending_approval", movementId: null, request: r });
-        }
-        const m = post(db, session, {
-          unitId: data.unitId,
-          lot: l,
-          kind: "loss",
-          onHandDelta: -data.doses,
-          blockedDelta: b ? -data.doses : 0,
-          blockId: b?.id ?? null,
-          reason: data.reason,
-          note: data.note,
-        });
-        closeVial();
-        return C.StockLossResultSchema.parse({ outcome: "posted", movementId: m.id, request: null });
-      });
+      return tx(() => loss(data, { evaluation: false }));
     },
     async blocks(input) {
       await read();
@@ -774,10 +792,67 @@ export function createStockMock(session: C.SessionContext): StockData {
     },
     async createBlock(input) {
       const data = parse(C.StockBlockCreateRequestSchema, input);
-      const permission = data.origin === "manual" ? "stock.block" : "stock.quality.release";
+      // ADR-0045 etapa 4: bloquear é fácil. Quem bloqueia (`stock.block`) põe em quarentena (ou marca a excursão) na
+      // hora; quem libera pela qualidade também bloqueia. Liberar é só pela avaliação técnica.
+      const permission: C.PermissionCode =
+        data.origin === "manual" || !hasAt(session, data.unitId, "stock.quality.release")
+          ? "stock.block"
+          : "stock.quality.release";
       await write(permission);
-      inputUnit(data.unitId, permission);
-      return tx(() => blockView(block(data.unitId, lot(db, data.lotId), data.doses, data.origin, data.reason)));
+      const u = inputUnit(data.unitId, permission);
+      return tx(() => {
+        const l = lot(db, data.lotId);
+        const equipmentId = data.equipmentId ?? null,
+          readingId = data.readingId ?? null;
+        if (equipmentId && !db.equipments.some((e) => e.id === equipmentId && e.unitId === u.id))
+          fail("validation_failed", "equipmentId");
+        if (readingId && !db.readings.some((r) => r.id === readingId && r.equipmentId === equipmentId))
+          fail("validation_failed", "readingId");
+        // M07a (regra 7): o bloqueio prevalece sobre a reserva da agenda: solta as reservas que faltam para caber
+        // (as de horário mais distante primeiro) e tenta outro lote pelo FEFO para cada uma.
+        const before = balance(db, session, u.id, l);
+        const short = Math.min(before.reserved, data.doses - (before.onHand - before.reserved - before.blocked));
+        const released =
+          short > 0
+            ? db.reservations
+                .filter((r) => r.unitId === u.id && r.lotId === l.id)
+                .sort((a, b) => b.startsAt.localeCompare(a.startsAt) || b.id.localeCompare(a.id))
+                .slice(0, short)
+            : [];
+        for (const r of released) {
+          post(db, session, { unitId: u.id, lot: l, kind: "release", onHandDelta: 0, reservedDelta: -1 });
+          db.reservations.splice(db.reservations.indexOf(r), 1);
+        }
+        const created = block(u.id, l, data.doses, data.origin, data.reason, {
+          quarantineReason: data.origin === "quarantine" ? data.quarantineReason : null,
+          equipmentId,
+          readingId,
+        });
+        for (const r of released) {
+          const next = balances(db, session, u.id).find(
+            (b) =>
+              b.lot.id !== l.id &&
+              b.lot.product.vaccineId === r.vaccineId &&
+              b.available > 0 &&
+              !b.recallActive &&
+              b.lot.expiresOn >= dateInUnit(session, r.startsAt, u.id),
+          );
+          if (next) {
+            post(db, session, { unitId: u.id, lot: next.lot, kind: "reserve", onHandDelta: 0, reservedDelta: 1 });
+            db.reservations.push({ ...r, lotId: next.lot.id });
+          }
+          db.blockItems.push({
+            blockId: created.id,
+            itemId: r.id,
+            appointmentId: r.appointmentId,
+            startsAt: r.startsAt,
+            appointmentStatus: r.appointmentStatus,
+            vaccineName: supplies.vaccines.find((v) => v.id === r.vaccineId)?.name ?? l.product.vaccineName,
+            patientName: r.patientName,
+          });
+        }
+        return blockView(created);
+      });
     },
     async releaseBlock(id, input) {
       await read();
@@ -786,15 +861,18 @@ export function createStockMock(session: C.SessionContext): StockData {
       unit(session, b.unitId);
       return tx(() => {
         const l = lot(db, b.lot.id);
-        if (recallFor(db, l)) fail("stock.lot_recalled");
-        if (!mayRelease(session, b)) fail("stock.block_origin_forbidden");
+        // Como a API: a permissão da origem, a avaliação técnica (ADR-0045 etapa 4), o saldo e o recolhimento.
+        const code = C.STOCK_BLOCK_RELEASE_PERMISSION[b.origin] as C.PermissionCode | null;
         if (
-          db.requests.some(
-            (r) => r.status === "pending" && r.kind === "loss" && r.lines.some((v) => v.blockId === b.id),
-          )
+          code === null ||
+          !(b.origin === "recall" ? session.networkPermissions.includes(code) : hasAt(session, b.unitId, code))
         )
-          fail("stock.request_decided");
-
+          fail("stock.block_origin_forbidden");
+        if (C.isEvaluatedBlockOrigin(b.origin)) fail("stock.evaluation_required");
+        // As doses de um pedido pendente sobre o bloqueio ficam nele até a decisão (como a API).
+        if (b.ended || data.doses > b.dosesRemaining - committedOn(db, b.id))
+          fail("stock.insufficient_available", "doses");
+        if (recallFor(db, l)) fail("stock.lot_recalled");
         post(db, session, {
           unitId: b.unitId,
           lot: l,
@@ -865,7 +943,7 @@ export function createStockMock(session: C.SessionContext): StockData {
             const b = balance(db, session, unitId, l),
               doses = b.onHand - b.blocked - b.reserved;
             if (doses) {
-              block(unitId, l, doses, "recall", r.reason, r.id);
+              block(unitId, l, doses, "recall", r.reason, { recallId: r.id });
               r.affectedBalances++;
             }
           }
@@ -1280,7 +1358,35 @@ export function createStockMock(session: C.SessionContext): StockData {
                 ? `${e.name}: última leitura fora da faixa`
                 : `${e.name}: correção de leitura fora da faixa aguardando a confirmação de outra pessoa`,
             );
+          // ADR-0045 etapa 4: a calibração ou a manutenção com a próxima data já passada (pela última ocorrência).
+          for (const [due, what, on] of [
+            [e.calibrationDue, "calibração", e.nextCalibrationOn],
+            [e.maintenanceDue, "manutenção", e.nextMaintenanceOn],
+          ] as const)
+            if (due && on)
+              add(
+                "equipment_service_due",
+                "cold_equipment",
+                e.id,
+                u.id,
+                "warning",
+                on,
+                `${e.name}: ${what} prevista para ${on.split("-").reverse().join("/")} sem registro`,
+              );
         }
+        // ADR-0045 etapa 4: quarentena e bloqueios de temperatura esperando a avaliação técnica.
+        for (const b of db.blocks
+          .filter((b) => b.unitId === u.id && !b.ended && b.dosesRemaining > 0 && C.isEvaluatedBlockOrigin(b.origin))
+          .sort((a, b) => a.created.at.localeCompare(b.created.at) || a.id.localeCompare(b.id)))
+          add(
+            "quarantine_awaiting_evaluation",
+            "stock_block",
+            b.id,
+            u.id,
+            "critical",
+            null,
+            `Lote ${b.lot.lotNumber}: ${b.dosesRemaining} doses em quarentena aguardando a avaliação técnica`,
+          );
         // ADR-0038: a conferência do estoque físico (como a API, sem as rotinas da central).
         if (hasAt(session, u.id, "stock.adjust"))
           for (const r of db.inventories.filter(

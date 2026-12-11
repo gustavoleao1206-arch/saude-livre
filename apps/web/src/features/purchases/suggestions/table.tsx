@@ -106,6 +106,17 @@ export function SuggestionsTable({
             </tr>
             <tr role="row" className="purchase-suggestions-details">
               <td role="cell" colSpan={6}>
+                <div className="mb-3 flex flex-wrap items-center gap-2">
+                  <p className="text-sm font-normal text-muted-foreground">
+                    {numberLabel(item.expiryLoss.doses)}{" "}
+                    {item.expiryLoss.doses === 1 ? "dose vencida" : "doses vencidas"} (
+                    {item.expiryLoss.percent === null
+                      ? "—"
+                      : `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(item.expiryLoss.percent)} %`}
+                    ) em 90 dias
+                  </p>
+                  {item.expiryLoss.warning && <SupplyBadge warning>Atenção: perda por vencimento</SupplyBadge>}
+                </div>
                 <details className="rounded-lg border p-3 text-sm">
                   <summary className="min-h-6 cursor-pointer font-medium text-link focus-visible:outline-2 focus-visible:outline-ring">
                     Como calculamos<span className="sr-only">: {item.vaccineName}</span>

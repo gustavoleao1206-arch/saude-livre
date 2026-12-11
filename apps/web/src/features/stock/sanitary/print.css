@@ -1,0 +1,17 @@
+@media print {
+  .sanitary-report > div > :first-child,
+  .sanitary-report nav {
+    display: none !important;
+  }
+  .sanitary-report [role="region"] {
+    overflow: visible !important;
+    max-width: none !important;
+  }
+  .sanitary-report .report-print section {
+    box-shadow: none !important;
+  }
+  .sanitary-report .report-print h2,
+  .sanitary-report .report-print h3 {
+    break-after: avoid;
+  }
+}

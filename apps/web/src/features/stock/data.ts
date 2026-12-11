@@ -26,6 +26,14 @@
 // (ADR-0045, etapa 3; 0.53.0) Inteligência comercial e financeira: mínimo sugerido, sugestão de transferência,
 // comparativo de fornecedores, parâmetros de margem do CNPJ, rentabilidade e curva ABC. Tudo é LEITURA, menos os
 // parâmetros do CNPJ: nenhuma rota daqui muda mínimo, preço de venda, pedido ou transferência.
+//
+// (ADR-0045, etapa 4; 0.54.0) Gestão sanitária. Bloquear é fácil e liberar é difícil: a quarentena (`createBlock` com
+// `origin: "quarantine"` e o motivo) e os bloqueios de temperatura terminam só pela avaliação técnica (`evaluateBlock`,
+// `stock.quality.release`, com justificativa e documento); `releaseBlock` e `recordLoss` com o bloqueio respondem
+// `stock.evaluation_required`. Descarte formal das perdas físicas (`createDisposal`; o extravio não entra), central de
+// perdas, rastreabilidade do lote, relatório do recolhimento e arquivos (PDF ou imagem até 5 MB, conferidos pelo
+// conteúdo na API). Os arquivos vão como os próprios bytes e voltam como `Blob`; o conteúdo nunca vai para console,
+// storage ou URL. As pessoas vacinadas só vêm para quem tem a permissão, e a consulta é auditada na API.
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
@@ -184,13 +192,24 @@ export interface StockData {
   rejectRequest(id: string, input: C.StockRequestRejectRequest): Promise<C.StockRequest>;
 
   // --- Perdas, bloqueios e recolhimentos (2.4.8, 2.4.9) ---
-  /** `POST /stock/losses`: lançada até o limite do dia; acima, vira pedido de perda (doses bloqueadas). */
+  /**
+   * `POST /stock/losses`: lançada até o limite do dia; acima, vira pedido de perda (doses bloqueadas). Com um bloqueio de
+   * quarentena ou de temperatura (ADR-0045 etapa 4): `stock.evaluation_required` (o descarte é pela `evaluateBlock`).
+   */
   recordLoss(input: C.StockLossCreateRequest): Promise<C.StockLossResult>;
   /** `GET /stock/blocks` (cursor). */
   blocks(query: C.StockBlockListQuery): Promise<C.StockBlockPage>;
-  /** `POST /stock/blocks`: bloqueio manual (`stock.block`) ou por excursão (`stock.quality.release`). */
+  /**
+   * `POST /stock/blocks`: bloquear é fácil (ADR-0045 etapa 4). Quem tem `stock.block` bloqueia em qualquer origem
+   * (manual, quarentena com `quarantineReason`, excursão com `equipmentId`/`readingId`); quem só tem
+   * `stock.quality.release` bloqueia as de qualidade. As reservas da agenda que não cabem saem do lote (as de horário
+   * mais distante primeiro) e vão para outro pelo FEFO, quando há (`affectedAppointments`).
+   */
   createBlock(input: C.StockBlockCreateRequest): Promise<C.StockBlock>;
-  /** `POST /stock/blocks/:id/release` (`Idempotency-Key`): devolve doses ao disponível (permissão da origem). */
+  /**
+   * `POST /stock/blocks/:id/release` (`Idempotency-Key`): devolve doses ao disponível (permissão da origem). Quarentena
+   * e temperatura: `stock.evaluation_required` (terminam só pela `evaluateBlock`).
+   */
   releaseBlock(id: string, input: C.StockBlockReleaseRequest): Promise<C.StockBlock>;
   /** `GET /stock/recalls` (cursor). */
   recalls(query: C.StockRecallListQuery): Promise<C.StockRecallPage>;
@@ -228,6 +247,84 @@ export interface StockData {
    * mínimo ≤ ideal ≤ máximo (`validation_failed` em `minimums.N.idealDoses` ou `minimums.N.maxDoses`).
    */
   updateMinimums(input: C.StockMinimumsUpdateRequest): Promise<C.StockMinimumList>;
+
+  // --- Gestão sanitária (ADR-0045, etapa 4; 0.54.0) ---
+  /**
+   * `GET /stock/blocks/:id` (`stock.read` na unidade do bloqueio): o bloqueio, as avaliações técnicas, os agendamentos
+   * cujas reservas ele liberou (com a reserva que cada item tem agora, ou `null` = "sem dose"; `patientName` só com
+   * `patients.read` na unidade), o equipamento que o motivou e `canEvaluate`. Erros: `resource.not_found`.
+   */
+  blockDetail(id: string): Promise<C.StockBlockDetail>;
+  /**
+   * `POST /stock/blocks/:id/evaluations` → 201 (`stock.quality.release` na unidade do bloqueio; `Idempotency-Key`): a
+   * avaliação técnica da quarentena e dos bloqueios de temperatura. `release` devolve as doses ao disponível;
+   * `discard` registra a perda com o bloqueio (`lossReason` obrigatório; acima do limite do dia vira o pedido de perda
+   * em `loss.request`). Erros: `stock.block_origin_forbidden` (origem que não se avalia), `stock.insufficient_available`
+   * (bloqueio encerrado ou doses demais), `stock.lot_expired` e `stock.lot_recalled` (liberar), `access.forbidden`,
+   * `resource.not_found`, `validation_failed` (justificativa de 10 a 2.000 caracteres, documento de 3 a 300).
+   */
+  evaluateBlock(id: string, input: C.StockBlockEvaluationRequest): Promise<C.StockBlockEvaluationResult>;
+  /**
+   * `PUT /stock/lot-locations` (`stock.temperature.record` na unidade): o equipamento em que o lote fica guardado
+   * (repetir o mesmo não muda nada). Erros: `validation_failed` em `equipmentId` (equipamento inativo ou de outra
+   * unidade) ou `lotId` (lote sem estoque na unidade).
+   */
+  setLotLocation(input: C.StockLotLocationRequest): Promise<C.StockLotLocation>;
+  /**
+   * `GET /stock/losses/summary` (`stock.read` nas unidades; sem `unitId`, todas as que a pessoa lê): a central de
+   * perdas do período por mês, ano, vacina, unidade, motivo e fornecedor, com as divergências negativas do inventário
+   * aprovado. Custos `null` sem `stock.costs.read` em todas as unidades (`financial: false`): esconda, nunca mostre
+   * zero. `awaitingDisposal` conta todas as perdas físicas sem descarte. Erros: `validation_failed` (`to` antes de
+   * `from`, unidade sem leitura).
+   */
+  lossSummary(query: C.StockLossSummaryQuery): Promise<C.StockLossSummary>;
+  /**
+   * `GET /stock/disposals/pending?unitId&days` (`stock.read`; 180 dias por padrão): as perdas físicas da unidade ainda
+   * sem descarte registrado, da mais nova para a mais antiga (o extravio não entra).
+   */
+  pendingDisposals(query: C.StockPendingDisposalQuery): Promise<C.StockPendingDisposalList>;
+  /** `GET /stock/disposals` (cursor; `stock.read`; filtros `unitId`, `from` e `to` pela data do descarte). */
+  disposals(query: C.StockDisposalListQuery): Promise<C.StockDisposalPage>;
+  /**
+   * `POST /stock/disposals` → 201 (`stock.loss` na unidade; `Idempotency-Key`): o destino das perdas físicas escolhidas
+   * (coleta com a empresa, devolução ao fabricante, vigilância sanitária ou outro com a descrição). Erros:
+   * `stock.disposal_invalid` (422, `movementIds`: perda de outra unidade, extravio ou já descartada),
+   * `validation_failed` (`disposedOn` no futuro ou antes da perda; empresa ou descrição faltando).
+   */
+  createDisposal(input: C.StockDisposalCreateRequest): Promise<C.StockDisposal>;
+  /**
+   * `POST /stock/disposals/:id/cancel` → 200 (`stock.adjust` na unidade; `Idempotency-Key`): o registro fica, com o
+   * motivo, e as perdas voltam a aguardar destinação. Erros: `stock.disposal_cancelled` (409), `access.forbidden`.
+   */
+  cancelDisposal(id: string, input: C.StockDisposalCancelRequest): Promise<C.StockDisposal>;
+  /**
+   * `GET /stock/lots/:id/trace` (`stock.read`; auditada): por onde o lote passou nas unidades que a pessoa lê
+   * (recebimentos, saldos, transferências, bloqueios e avaliações, recolhimentos, descartes e aplicações por unidade).
+   * `people` só nas unidades com `applications.read` (`peopleRestricted` = faltou a permissão em alguma).
+   */
+  lotTrace(lotId: string): Promise<C.StockLotTrace>;
+  /**
+   * `GET /stock/recalls/:id/report` (`stock.read`; auditado): o relatório do recolhimento para o responsável técnico.
+   * As pessoas vacinadas antes do recolhimento só com `applications.read` e `patients.read` na unidade; o aviso é feito
+   * pela equipe (não há envio automático).
+   */
+  recallReport(recallId: string): Promise<C.StockRecallReport>;
+  /** `GET /stock/attachments?ownerType&ownerId` (`stock.read` na unidade do registro): os arquivos, na ordem de envio. */
+  attachments(query: C.StockAttachmentListQuery): Promise<C.StockAttachmentList>;
+  /**
+   * `POST /stock/attachments?ownerType&ownerId&fileName` → 201 (`Idempotency-Key`): o arquivo de um descarte
+   * (`stock.loss`), de uma avaliação técnica (`stock.quality.release`) ou de uma ocorrência do equipamento
+   * (`stock.temperature.record`). O corpo são os próprios bytes, com o `Content-Type` do arquivo; o nome vai sem o
+   * caminho. PDF, JPEG, PNG ou WebP até 5 MB: fora disso, `stock.attachment_invalid` antes da rede (a API confere de
+   * novo pelo conteúdo). Erros: `stock.attachment_limit` (409, 5 por registro), `stock.disposal_cancelled` (409),
+   * `access.forbidden`, `resource.not_found`.
+   */
+  uploadAttachment(query: C.StockAttachmentListQuery, file: File): Promise<C.StockAttachment>;
+  /**
+   * `GET /stock/attachments/:id/file` (`stock.read` na unidade do registro; CSRF também na leitura): o arquivo e o nome
+   * dado pela API (sempre como anexo). Salve com um link `download`; nunca abra o conteúdo na página.
+   */
+  downloadAttachment(id: string): Promise<{ blob: Blob; fileName: string }>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -604,7 +701,141 @@ export function createStockData(session: C.SessionContext): StockData {
           body: parseInput(C.StockMinimumsUpdateRequestSchema, input),
         }),
       ),
+
+    blockDetail: async (id) =>
+      parseData(C.StockBlockDetailSchema, await browserApi.GET("/api/v1/stock/blocks/{id}", { params: byId(id) })),
+    evaluateBlock: async (id, input) =>
+      parseData(
+        C.StockBlockEvaluationResultSchema,
+        await browserApi.POST("/api/v1/stock/blocks/{id}/evaluations", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.StockBlockEvaluationRequestSchema, input),
+        }),
+      ),
+    setLotLocation: async (input) =>
+      parseData(
+        C.StockLotLocationSchema,
+        await browserApi.PUT("/api/v1/stock/lot-locations", {
+          params: { header },
+          body: parseInput(C.StockLotLocationRequestSchema, input),
+        }),
+      ),
+    lossSummary: async (query) =>
+      parseData(
+        C.StockLossSummarySchema,
+        await browserApi.GET("/api/v1/stock/losses/summary", {
+          params: { query: queryOf(C.StockLossSummaryQuerySchema, query), header },
+        }),
+      ),
+    pendingDisposals: async (query) =>
+      parseData(
+        C.StockPendingDisposalListSchema,
+        await browserApi.GET("/api/v1/stock/disposals/pending", {
+          params: { query: queryOf(C.StockPendingDisposalQuerySchema, query), header },
+        }),
+      ),
+    disposals: async (query) =>
+      parseData(
+        C.StockDisposalPageSchema,
+        await browserApi.GET("/api/v1/stock/disposals", {
+          params: { query: queryOf(C.StockDisposalListQuerySchema, query), header },
+        }),
+      ),
+    createDisposal: async (input) =>
+      parseData(
+        C.StockDisposalSchema,
+        await browserApi.POST("/api/v1/stock/disposals", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockDisposalCreateRequestSchema, input),
+        }),
+      ),
+    cancelDisposal: async (id, input) =>
+      parseData(
+        C.StockDisposalSchema,
+        await browserApi.POST("/api/v1/stock/disposals/{id}/cancel", {
+          // Cancelar duas vezes numa repetição de rede devolve o mesmo resultado.
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.StockDisposalCancelRequestSchema, input),
+        }),
+      ),
+    lotTrace: async (lotId) =>
+      parseData(C.StockLotTraceSchema, await browserApi.GET("/api/v1/stock/lots/{id}/trace", { params: byId(lotId) })),
+    recallReport: async (recallId) =>
+      parseData(
+        C.StockRecallReportSchema,
+        await browserApi.GET("/api/v1/stock/recalls/{id}/report", { params: byId(recallId) }),
+      ),
+    attachments: async (query) =>
+      parseData(
+        C.StockAttachmentListSchema,
+        await browserApi.GET("/api/v1/stock/attachments", {
+          params: { query: queryOf(C.StockAttachmentListQuerySchema, query), header },
+        }),
+      ),
+    uploadAttachment: async (query, file) => {
+      const type = stockAttachmentType(file);
+      if (!type) throw new ProblemError(problemFromCode("stock.attachment_invalid", { detail: ATTACHMENT_RULE }));
+      const params = queryOf(C.StockAttachmentUploadQuerySchema, { ...query, fileName: attachmentName(file.name) });
+      const { "Idempotency-Key": key } = creationHeaders(session);
+      return parseData(
+        C.StockAttachmentSchema,
+        await browserApi.POST("/api/v1/stock/attachments", {
+          params: { query: params, header: { ...header, "Content-Type": type } as never },
+          // O corpo vai como os próprios bytes do arquivo.
+          body: file as never,
+          bodySerializer: (body: unknown) => body as Blob,
+          // A chave entra DEPOIS do middleware da intenção (que refaz a requisição com o corpo lido como texto e
+          // estragaria os bytes): a repetição de rede é reconhecida na API pela chave e pelo resumo do conteúdo.
+          middleware: [
+            {
+              onRequest({ request }) {
+                request.headers.set("Idempotency-Key", key);
+                return request;
+              },
+            },
+          ],
+        }),
+      );
+    },
+    downloadAttachment: async (id) => {
+      const result = await browserApi.GET("/api/v1/stock/attachments/{id}/file", { params: byId(id), parseAs: "blob" });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      return { blob: result.data, fileName: attachmentFileName(result.response.headers.get("content-disposition")) };
+    },
   };
+}
+
+// ---------------------------------------------------------------- arquivos da gestão sanitária (ADR-0045, etapa 4)
+
+const ATTACHMENT_RULE = "Envie um PDF ou uma imagem (JPG, PNG ou WebP) de até 5 MB.";
+
+/** O tipo aceito do arquivo (pelo tipo do navegador) e o tamanho entre 1 byte e 5 MB; nulo = não aceito. */
+function stockAttachmentType(file: File): C.StockAttachmentType | null {
+  if (!(C.STOCK_ATTACHMENT_TYPES as readonly string[]).includes(file.type)) return null;
+  if (file.size < 1 || file.size > C.STOCK_ATTACHMENT_MAX_BYTES) return null;
+  return file.type as C.StockAttachmentType;
+}
+
+/** O nome sem o caminho, até 120 caracteres (guardando a extensão). */
+function attachmentName(name: string): string {
+  const base = (name.split(/[\\/]/).pop() ?? "").trim() || "arquivo";
+  if (base.length <= 120) return base;
+  const dot = base.lastIndexOf(".");
+  const extension = dot > 0 && base.length - dot <= 10 ? base.slice(dot) : "";
+  return base.slice(0, 120 - extension.length) + extension;
+}
+
+/** O nome do arquivo baixado: `filename*` (UTF-8) quando houver, senão `filename`. */
+function attachmentFileName(disposition: string | null): string {
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition ?? "")?.[1];
+  if (encoded) {
+    try {
+      return decodeURIComponent(encoded);
+    } catch {
+      // Codificação inválida: fica o nome simples.
+    }
+  }
+  return /filename="([^"]+)"/i.exec(disposition ?? "")?.[1] ?? "arquivo";
 }
 
 // ---------------------------------------------------------------- leitura da DANFE (ADR-0037, etapa 2)

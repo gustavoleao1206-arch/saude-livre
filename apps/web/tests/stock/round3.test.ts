@@ -23,14 +23,26 @@ afterEach(() => {
       expect(b.onHand).toBeGreaterThanOrEqual(b.blocked + b.reserved);
     }
 });
-it("Aplicador não pode criar bloqueio por excursão", async () => {
+// ADR-0045 etapa 4: bloquear é fácil (o Aplicador marca a excursão na hora); liberar é só pela avaliação técnica.
+it("Aplicador bloqueia por excursão, mas não libera nem avalia", async () => {
+  const nurse = createStockMock(getMockSession("aplicador"));
+  const b = await nurse.createBlock({
+    unitId,
+    lotId: getStockState(admin()).lots[0]!.id,
+    doses: 1,
+    origin: "temperature_excursion",
+    reason: "Excursão",
+  });
+  expect(b).toMatchObject({ origin: "temperature_excursion", awaitingEvaluation: true, canRelease: false });
+  await expect(nurse.releaseBlock(b.id, { doses: 1, note: "Teste" })).rejects.toMatchObject({
+    code: "stock.block_origin_forbidden",
+  });
   await expect(
-    createStockMock(getMockSession("aplicador")).createBlock({
-      unitId,
-      lotId: getStockState(admin()).lots[0]!.id,
+    nurse.evaluateBlock(b.id, {
+      decision: "release",
       doses: 1,
-      origin: "temperature_excursion",
-      reason: "Excursão",
+      justification: "Leitura dentro da faixa segundo o laudo",
+      evidence: "Laudo sintético",
     }),
   ).rejects.toMatchObject({ code: "access.forbidden" });
 });
@@ -166,10 +178,19 @@ it.each(["manual", "temperature_excursion", "recall"] as const)(
         : null;
     const r = await api.createRecall({ vaccineId: l.product.vaccineId, lotNumber: l.lotNumber, reason: "Alerta" });
     const id = b?.id ?? db.blocks.find((b) => b.recallId === r.id && b.unitId === unitId)!.id;
+    // ADR-0045 etapa 4: a excursão termina só pela avaliação técnica, que também respeita o recolhimento.
+    const evaluated = origin === "temperature_excursion";
     await expect(api.releaseBlock(id, { doses: 1, note: "Teste" })).rejects.toMatchObject({
-      code: "stock.lot_recalled",
+      code: evaluated ? "stock.evaluation_required" : "stock.lot_recalled",
     });
-    await api.recordLoss({ unitId, lotId: l.id, doses: 1, blockId: id, reason: "broken" });
+    const decision = { doses: 1, justification: "Conferência do recolhimento", evidence: "Alerta sintético" };
+    if (!evaluated) await api.recordLoss({ unitId, lotId: l.id, doses: 1, blockId: id, reason: "broken" });
+    else {
+      await expect(api.evaluateBlock(id, { ...decision, decision: "release" })).rejects.toMatchObject({
+        code: "stock.lot_recalled",
+      });
+      await api.evaluateBlock(id, { ...decision, decision: "discard", lossReason: "broken" });
+    }
   },
 );
 it("perda rejeitada e sobra geram novos bloqueios do recolhimento, liberados no encerramento", async () => {

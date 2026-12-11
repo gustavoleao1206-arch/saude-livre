@@ -9,6 +9,8 @@ import {
   DATA_IMPORT_MAX_BYTES,
   DOCUMENT_READING_FILE_TYPES,
   DOCUMENT_READING_MAX_BYTES,
+  STOCK_ATTACHMENT_MAX_BYTES,
+  STOCK_ATTACHMENT_TYPES,
 } from '@sl/contracts';
 import { Logger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
@@ -60,6 +62,13 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   app.use(
     ['/api/v1/finance/titles/read-document', '/api/v1/stock/receipts/read-document'],
     express.raw({ type: [...DOCUMENT_READING_FILE_TYPES], limit: DOCUMENT_READING_MAX_BYTES }),
+  );
+  // (ADR-0045 etapa 4) Os arquivos do estoque (laudo, manifesto, certificado) chegam como o próprio arquivo, só nesta rota
+  // e só nos tipos aceitos: até 5 MB (acima, 413). O serviço confere a assinatura do conteúdo; o corpo nunca vai para o
+  // log.
+  app.use(
+    '/api/v1/stock/attachments',
+    express.raw({ type: [...STOCK_ATTACHMENT_TYPES], limit: STOCK_ATTACHMENT_MAX_BYTES }),
   );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });

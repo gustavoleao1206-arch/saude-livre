@@ -1228,6 +1228,138 @@ model StockMarginSettings {
   @@map("stock_margin_settings")
 }
 
+// ---------------------------------------------------------------- ADR-0045 etapa 4: gestão sanitária
+
+/// Avaliação técnica de um bloqueio de qualidade (só inclusão).
+model StockBlockEvaluation {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  blockId       String   @map("block_id") @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  /// release | discard
+  decision      String
+  doses         Int
+  justification String
+  evidence      String
+  lossReason    String?  @map("loss_reason")
+  movementId    String?  @map("movement_id") @db.Uuid
+  requestId     String?  @map("request_id") @db.Uuid
+  evaluatedAt   DateTime @default(now()) @map("evaluated_at") @db.Timestamptz(6)
+  evaluatedBy   String   @map("evaluated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, blockId, evaluatedAt], map: "stock_block_evaluations_block_idx")
+  @@index([tenantId, unitId, evaluatedAt], map: "stock_block_evaluations_unit_idx")
+  @@index([tenantId, movementId], map: "stock_block_evaluations_movement_idx")
+  @@index([tenantId, requestId], map: "stock_block_evaluations_request_idx")
+  @@map("stock_block_evaluations")
+}
+
+/// Itens de agendamento cujas reservas o bloqueio liberou (só inclusão).
+model StockBlockAppointmentItem {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  blockId   String   @map("block_id") @db.Uuid
+  itemId    String   @map("item_id") @db.Uuid
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@id([tenantId, blockId, itemId])
+  @@index([tenantId, itemId], map: "stock_block_appointment_items_item_idx")
+  @@map("stock_block_appointment_items")
+}
+
+/// Ocorrência do equipamento de conservação (só inclusão).
+model ColdEquipmentEvent {
+  tenantId    String    @map("tenant_id") @db.Uuid
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  equipmentId String    @map("equipment_id") @db.Uuid
+  unitId      String    @map("unit_id") @db.Uuid
+  /// maintenance | calibration | power_failure | door_opening | emergency_transfer | battery_check | occurrence
+  kind        String
+  startedAt   DateTime  @map("started_at") @db.Timestamptz(6)
+  endedAt     DateTime? @map("ended_at") @db.Timestamptz(6)
+  description String
+  nextDueOn   DateTime? @map("next_due_on") @db.Date
+  reference   String?
+  recordedAt  DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy  String    @map("recorded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, equipmentId, startedAt(sort: Desc)], map: "cold_equipment_events_equipment_idx")
+  @@index([tenantId, unitId, startedAt], map: "cold_equipment_events_unit_idx")
+  @@map("cold_equipment_events")
+}
+
+/// Equipamento onde o lote fica guardado na unidade.
+model StockLotLocation {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  unitId      String   @map("unit_id") @db.Uuid
+  lotId       String   @map("lot_id") @db.Uuid
+  equipmentId String   @map("equipment_id") @db.Uuid
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String   @map("updated_by") @db.Uuid
+
+  @@id([tenantId, unitId, lotId])
+  @@index([tenantId, equipmentId], map: "stock_lot_locations_equipment_idx")
+  @@index([tenantId, lotId], map: "stock_lot_locations_lot_idx")
+  @@map("stock_lot_locations")
+}
+
+/// Destinação final das perdas físicas (só se cancela).
+model StockDisposal {
+  tenantId        String    @map("tenant_id") @db.Uuid
+  id              String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId          String    @map("unit_id") @db.Uuid
+  /// healthcare_waste_collection | return_to_manufacturer | health_authority | other
+  destination     String
+  companyName     String?   @map("company_name")
+  companyDocument String?   @map("company_document")
+  manifestNumber  String?   @map("manifest_number")
+  disposedOn      DateTime  @map("disposed_on") @db.Date
+  note            String?
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy       String    @map("created_by") @db.Uuid
+  cancelledAt     DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy     String?   @map("cancelled_by") @db.Uuid
+  cancelReason    String?   @map("cancel_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, disposedOn(sort: Desc)], map: "stock_disposals_unit_idx")
+  @@map("stock_disposals")
+}
+
+/// Perdas (movimentos) de cada descarte; o item só se desliga quando o descarte é cancelado.
+model StockDisposalItem {
+  tenantId   String  @map("tenant_id") @db.Uuid
+  disposalId String  @map("disposal_id") @db.Uuid
+  movementId String  @map("movement_id") @db.Uuid
+  active     Boolean @default(true)
+
+  @@id([tenantId, disposalId, movementId])
+  @@index([tenantId, movementId], map: "stock_disposal_items_movement_idx")
+  @@map("stock_disposal_items")
+}
+
+/// Arquivo do descarte, da avaliação técnica ou da ocorrência do equipamento (só inclusão).
+model StockAttachment {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId      String   @map("unit_id") @db.Uuid
+  /// disposal | block_evaluation | equipment_event
+  ownerType   String   @map("owner_type")
+  ownerId     String   @map("owner_id") @db.Uuid
+  fileName    String   @map("file_name")
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  sha256      String   @db.Char(64)
+  data        Bytes
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, ownerType, ownerId], map: "stock_attachments_owner_idx")
+  @@map("stock_attachments")
+}
+
 model StockSupplierCode {
   tenantId       String   @map("tenant_id") @db.Uuid
   id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
@@ -1326,7 +1458,7 @@ model StockBlock {
   scope          String
   unitId         String    @map("unit_id") @db.Uuid
   lotId          String    @map("lot_id") @db.Uuid
-  /// manual | arrival_temperature | quarantine | temperature_excursion | recall | pending_loss
+  /// manual | arrival_temperature | quarantine | temperature_excursion | recall | pending_loss | expired
   origin         String
   reason         String
   dosesInitial   Int       @map("doses_initial")
@@ -1338,6 +1470,10 @@ model StockBlock {
   createdBy      String?   @map("created_by") @db.Uuid
   endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
   endedBy        String?   @map("ended_by") @db.Uuid
+  // (ADR-0045 etapa 4) Quarentena sanitária: o motivo, o equipamento e a leitura que a motivaram.
+  quarantineReason String? @map("quarantine_reason")
+  equipmentId      String? @map("equipment_id") @db.Uuid
+  readingId        String? @map("reading_id") @db.Uuid
 
   lot       StockLot        @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   recall    StockRecall?    @relation(fields: [tenantId, recallId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1522,6 +1658,17 @@ model ColdEquipment {
   createdBy      String?   @map("created_by") @db.Uuid
   updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy      String?   @map("updated_by") @db.Uuid
+  // (ADR-0045 etapa 4) Cadastro completo do equipamento.
+  manufacturer         String?
+  model                String?
+  serialNumber         String?   @map("serial_number")
+  capacityLiters       Decimal?  @map("capacity_liters") @db.Decimal(6, 1)
+  location             String?
+  installedOn          DateTime? @map("installed_on") @db.Date
+  technicalResponsible String?   @map("technical_responsible")
+  /// none | ups | generator | battery | other
+  backupPower          String?   @map("backup_power")
+  contingencyPlan      String?   @map("contingency_plan")
 
   readings TemperatureReading[]
   receipts StockReceipt[]

@@ -1,8 +1,31 @@
 import * as C from "@sl/contracts";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import type { ColdChainData } from "@/features/stock/cold-chain-data";
-import { authorize, fail, now, paginate, parse, version } from "./store";
-import { getStockState, inPeriod, stamp, stockId, unit } from "./stock-state";
+import { authorize, fail, now, paginate, parse, today, version } from "./store";
+import { attachmentsOf, getStockState, inPeriod, lotLocations, stamp, stockId, unit } from "./stock-state";
+
+/** (ADR-0045 etapa 4) Os campos do cadastro completo do equipamento: vazio vira `null`. */
+const REGISTER_KEYS = [
+  "manufacturer",
+  "model",
+  "serialNumber",
+  "capacityLiters",
+  "location",
+  "installedOn",
+  "technicalResponsible",
+  "backupPower",
+  "contingencyPlan",
+] as const;
+/** O cadastro do pedido como a API guarda (a capacidade sem zeros à direita: "280.50" → "280.5"). */
+function register(data: Partial<Record<(typeof REGISTER_KEYS)[number], string | null>>) {
+  const out: Partial<Record<(typeof REGISTER_KEYS)[number], string | null>> = {};
+  for (const key of REGISTER_KEYS) {
+    const value = data[key];
+    if (value === undefined) continue;
+    out[key] = key === "capacityLiters" && value !== null ? String(Number(value)) : value;
+  }
+  return out;
+}
 
 export function createColdChainMock(session: C.SessionContext): ColdChainData {
   const db = getStockState(session);
@@ -18,12 +41,29 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
         .filter((r) => r.equipmentId === e.id && !r.correctedById)
         .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt) || b.recorded.at.localeCompare(a.recorded.at))[0] ??
       null;
+    // (ADR-0045 etapa 4) A próxima calibração e a próxima manutenção: a última ocorrência de cada tipo com data.
+    const next = (kind: C.ColdEquipmentEventKind) =>
+      db.equipmentEvents
+        .filter((v) => v.equipmentId === e.id && v.kind === kind && v.nextDueOn)
+        .sort((a, b) => b.startedAt.localeCompare(a.startedAt) || b.id.localeCompare(a.id))[0]?.nextDueOn ?? null;
+    const nextCalibrationOn = next("calibration"),
+      nextMaintenanceOn = next("maintenance"),
+      day = today(session, e.unitId);
     return C.ColdEquipmentSchema.parse({
       ...e,
       lastReading,
       readingLate: !lastReading || Date.parse(now()) - Date.parse(lastReading.measuredAt) > 12 * 3600000,
+      nextCalibrationOn,
+      nextMaintenanceOn,
+      calibrationDue: e.status === "active" && nextCalibrationOn !== null && nextCalibrationOn < day,
+      maintenanceDue: e.status === "active" && nextMaintenanceOn !== null && nextMaintenanceOn < day,
+      lotsStored: lotLocations(db, session, { unitIds: [e.unitId], equipmentId: e.id }).length,
+      monitoring: "manual",
     });
   }
+  // O esquema do contrato descarta a unidade (só da loja fictícia).
+  const eventView = (v: (typeof db.equipmentEvents)[number]) =>
+    C.ColdEquipmentEventSchema.parse({ ...v, attachments: attachmentsOf(db, "equipment_event", v.id) });
   async function status(id: string, input: C.VersionedRequest, state: "active" | "inactive") {
     await read();
     await authorize(session, "stock.settings.manage");
@@ -95,6 +135,8 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
       const u = unit(session, data.unitId, "stock.settings.manage");
       const e = C.ColdEquipmentSchema.parse({
         ...data,
+        ...Object.fromEntries(REGISTER_KEYS.map((k) => [k, null])),
+        ...register(data),
         id: stockId(db),
         unitName: u.name,
         locked: false,
@@ -102,6 +144,12 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
         lastReading: null,
         readingLate: true,
         version: 1,
+        nextCalibrationOn: null,
+        nextMaintenanceOn: null,
+        calibrationDue: false,
+        maintenanceDue: false,
+        lotsStored: 0,
+        monitoring: "manual",
       });
       db.equipments.push(e);
       return view(e);
@@ -119,7 +167,10 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
       )
         fail("stock.equipment_locked", "minC");
       if ((data.minC ?? e.minC) >= (data.maxC ?? e.maxC)) fail("validation_failed", "maxC");
-      Object.assign(e, data, { version: e.version + 1 });
+      const basic = Object.fromEntries(
+        Object.entries(data).filter(([k, v]) => v !== undefined && !(REGISTER_KEYS as readonly string[]).includes(k)),
+      );
+      Object.assign(e, basic, register(data), { version: e.version + 1 });
       return view(e);
     },
     deactivateEquipment: (id, input) => status(id, input, "inactive"),
@@ -160,6 +211,67 @@ export function createColdChainMock(session: C.SessionContext): ColdChainData {
       r.awaitingConfirmation = false;
       r.confirmed = stamp(session);
       return C.TemperatureReadingSchema.parse(r);
+    },
+    // ADR-0045 etapa 4 (0.54.0): ocorrências (só inclusão) e os lotes guardados no equipamento.
+    async events(id, input) {
+      await read();
+      const q = parse(C.ColdEquipmentEventListQuerySchema, input);
+      find(id);
+      return C.ColdEquipmentEventPageSchema.parse(
+        paginate(
+          db.equipmentEvents
+            .filter((v) => v.equipmentId === id && (!q.kind || v.kind === q.kind))
+            .sort((a, b) => b.id.localeCompare(a.id))
+            .map(eventView),
+          q,
+        ),
+      );
+    },
+    async recordEvent(id, input) {
+      await read();
+      await authorize(session, "stock.temperature.record");
+      const e = find(id);
+      unit(session, e.unitId, "stock.temperature.record");
+      const data = parse(C.ColdEquipmentEventCreateRequestSchema, input);
+      const at = Date.parse(now()),
+        started = Date.parse(data.startedAt);
+      if (started > at + 5 * 60000 || at - started > C.COLD_EQUIPMENT_EVENT_MAX_DELAY_DAYS * 86400000)
+        fail("stock.event_out_of_window", "startedAt");
+      if (data.endedAt && Date.parse(data.endedAt) > at + 5 * 60000) fail("validation_failed", "endedAt");
+      const v = {
+        id: stockId(db),
+        equipmentId: id,
+        unitId: e.unitId,
+        kind: data.kind,
+        startedAt: new Date(started).toISOString(),
+        endedAt: data.endedAt ? new Date(data.endedAt).toISOString() : null,
+        description: data.description,
+        nextDueOn: data.nextDueOn,
+        reference: data.reference,
+        recorded: stamp(session),
+      };
+      db.equipmentEvents.push(v);
+      return eventView(structuredClone(v));
+    },
+    async equipmentLots(id) {
+      await read();
+      const e = find(id),
+        day = today(session, e.unitId);
+      return C.ColdEquipmentLotListSchema.parse({
+        items: lotLocations(db, session, { unitIds: [e.unitId], equipmentId: id })
+          .map(({ balance: b, source }) => ({
+            lot: b.lot,
+            vaccineName: b.lot.product.vaccineName,
+            onHand: b.onHand,
+            available: Math.max(0, b.onHand - b.reserved - b.blocked),
+            blocked: b.blocked,
+            expired: b.lot.expiresOn < day,
+            source,
+          }))
+          .sort(
+            (a, b) => a.lot.expiresOn.localeCompare(b.lot.expiresOn) || a.lot.lotNumber.localeCompare(b.lot.lotNumber),
+          ),
+      });
     },
   };
 }

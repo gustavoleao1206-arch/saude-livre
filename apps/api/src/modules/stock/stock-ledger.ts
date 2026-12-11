@@ -19,6 +19,7 @@ export interface StockPost {
   inventoryId?: string | null;
   requestId?: string | null;
   reversesId?: string | null;
+  /** Quem lança. A rotina do sistema (a quarentena do vencido, ADR-0045 etapa 4) usa `postStockBySystem`. */
   recordedBy: string;
 }
 
@@ -36,6 +37,22 @@ const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
  * vários lotes numa transação lança em ordem crescente de (lot_id, unit_id) — ordem global do ADR-0010.
  */
 export async function postStock(tx: TenantTransactionClient, a: StockPost): Promise<string> {
+  return post(tx, a, a.recordedBy);
+}
+
+/** O lançamento de uma rotina do sistema, sem autor (`recorded_by` vazio; ADR-0045 etapa 4, a quarentena do vencido). */
+export async function postStockBySystem(
+  tx: TenantTransactionClient,
+  a: Omit<StockPost, 'recordedBy'>,
+): Promise<string> {
+  return post(tx, a, null);
+}
+
+async function post(
+  tx: TenantTransactionClient,
+  a: Omit<StockPost, 'recordedBy'>,
+  recordedBy: string | null,
+): Promise<string> {
   try {
     const [row] = await tx.$queryRaw<{ id: string }[]>`
       SELECT stock_post(
@@ -43,7 +60,7 @@ export async function postStock(tx: TenantTransactionClient, a: StockPost): Prom
         ${a.onHand ?? 0}::int, ${a.reserved ?? 0}::int, ${a.blocked ?? 0}::int,
         ${a.blockId ?? null}::uuid, ${a.reason ?? null}::text, ${a.note ?? null}::text,
         ${a.receiptId ?? null}::uuid, ${a.receiptItemLotId ?? null}::uuid, ${a.inventoryId ?? null}::uuid,
-        ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${a.recordedBy}::uuid
+        ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${recordedBy}::uuid
       )::text AS id`;
     return row!.id;
   } catch (error) {
@@ -64,6 +81,25 @@ export const byLotThenUnit = <T extends { lotId: string; unitId: string }>(a: T,
  */
 export async function lockLotNumber(tx: TenantTransactionClient, tenantId: string, lotNumber: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:lot-number:${tenantId}:${lotNumber}`}))`;
+}
+
+/**
+ * (ADR-0045 etapa 4, §52) Trava o bloqueio até o fim da transação e devolve as doses dele já comprometidas com pedidos
+ * pendentes (perda acima do limite ou devolução ao fornecedor), que ficam no próprio bloqueio até a decisão. Essas
+ * doses não se liberam, não se avaliam e não entram em outra perda ou devolução: o disponível do bloqueio é
+ * `dosesRemaining` menos este número.
+ */
+export async function lockBlockCommitted(
+  tx: TenantTransactionClient,
+  tenantId: string,
+  blockId: string,
+): Promise<number> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:block:${tenantId}:${blockId}`}))`;
+  const rows = await tx.$queryRaw<{ n: number }[]>`
+    SELECT coalesce(sum((l ->> 'doses')::int), 0)::int AS n
+      FROM stock_requests r, jsonb_array_elements(r.lines) l
+     WHERE r.status = 'pending' AND l ->> 'blockId' = ${blockId}`;
+  return rows[0]?.n ?? 0;
 }
 
 /**
