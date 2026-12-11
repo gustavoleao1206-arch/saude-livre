@@ -39,6 +39,8 @@ export const stockLinks = [
       ["/aprovacoes", "Aprovações"],
       ["/bloqueios", "Bloqueios"],
       ["/recolhimentos", "Recolhimentos"],
+      ["/perdas", "Perdas"],
+      ["/descartes", "Descartes"],
       ["/inventarios", "Inventários"],
       ["/cadeia-de-frio", "Cadeia de frio"],
     ],

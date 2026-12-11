@@ -1,4 +1,5 @@
 "use client";
+import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import * as C from "@sl/contracts";
 import { StockPage, Filter, allPages, useLoad } from "../shared";
@@ -145,6 +146,13 @@ function StockLots() {
                 financial={financial}
                 timezone={session.units.find((u) => u.id === item.unitId)?.timezone ?? timezone}
               >
+                <Link
+                  className={`inline-flex min-h-11 items-center text-sm text-link underline ${focusClass}`}
+                  href={`/estoque/lotes/${item.lot.id}/rastreio`}
+                  aria-label={`Rastrear lote ${item.lot.lotNumber}`}
+                >
+                  Rastrear
+                </Link>
                 {balance && <LotActions balance={balance} onDone={done} />}
                 {item.unitId !== activeUnitId && (
                   <p className="border-t pt-3 text-xs text-muted-foreground">
