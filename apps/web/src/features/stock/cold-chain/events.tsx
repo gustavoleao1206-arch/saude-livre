@@ -18,6 +18,7 @@ import {
   dateLabel,
   Stamp,
 } from "../shared";
+import { StockAttachmentsToggle } from "../attachments";
 import { QualityListState } from "../quality/states";
 import { localMeasurement, measurementIso } from "./time";
 export function EquipmentEvents({ id, onDone }: { id: string; onDone: () => void }) {
@@ -72,6 +73,12 @@ export function EquipmentEvents({ id, onDone }: { id: string; onDone: () => void
           <p>
             Registrada por <Stamp value={v.recorded} />
           </p>
+          <StockAttachmentsToggle
+            ownerType="equipment_event"
+            ownerId={v.id}
+            canUpload={can("stock.temperature.record")}
+            label={`${C.COLD_EQUIPMENT_EVENT_KIND_LABELS[v.kind]} de ${dateTime(v.startedAt, timezone)}`}
+          />
         </article>
       ))}
       {editing && (

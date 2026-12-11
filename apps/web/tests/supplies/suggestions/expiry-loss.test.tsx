@@ -38,14 +38,14 @@ const item: PurchaseSuggestion = {
 it("exibe perdas e selo sem modificar a sugestão, e preserva percentual nulo", () => {
   const props = { coverageDays: 30, financial: false, edits: {}, errors: {}, onEdit: vi.fn() };
   const view = render(<SuggestionsTable items={[item]} {...props} />);
-  expect(screen.getByText("20 doses (20,5 %) vencidas em 90 dias")).toBeVisible();
+  expect(screen.getByText("20 doses vencidas (20,5 %) em 90 dias")).toBeVisible();
   expect(screen.getByText("Atenção: perda por vencimento")).toBeVisible();
   const row = screen.getByRole("rowheader", { name: /Vacina sintética/ }).closest("tr")!;
   expect(row.querySelectorAll("td")[2]).toHaveTextContent("10");
   view.rerender(
     <SuggestionsTable items={[{ ...item, expiryLoss: { doses: 0, percent: null, warning: false } }]} {...props} />,
   );
-  expect(screen.getByText("0 doses (—) vencidas em 90 dias")).toBeVisible();
+  expect(screen.getByText("0 doses vencidas (—) em 90 dias")).toBeVisible();
   expect(screen.queryByText("Atenção: perda por vencimento")).not.toBeInTheDocument();
   expect(props.onEdit).not.toHaveBeenCalled();
 });

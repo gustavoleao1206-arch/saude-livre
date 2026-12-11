@@ -17,6 +17,33 @@ export type StockAttachmentsProps = {
 export function StockAttachments(props: StockAttachmentsProps) {
   return <Attachments key={`${props.ownerType}:${props.ownerId}`} {...props} />;
 }
+/**
+ * (Revisão do Claude, etapa 4) Os arquivos de um item de uma lista (avaliação técnica, ocorrência do equipamento): a
+ * lista e o envio só montam ao abrir, para a página não consultar os arquivos de cada item de uma vez.
+ */
+export function StockAttachmentsToggle(props: StockAttachmentsProps & { label: string }) {
+  const [open, setOpen] = useState(false);
+  const regionId = useId();
+  const { label, ...attachments } = props;
+  return (
+    <div className="min-w-0 space-y-3">
+      <Button
+        variant="outline"
+        aria-expanded={open}
+        aria-controls={open ? regionId : undefined}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {open ? "Fechar os arquivos" : "Arquivos"}
+        <span className="sr-only"> de {label}</span>
+      </Button>
+      {open && (
+        <div id={regionId}>
+          <StockAttachments {...attachments} />
+        </div>
+      )}
+    </div>
+  );
+}
 const typeLabels: Record<C.StockAttachmentType, string> = {
   "application/pdf": "PDF",
   "image/jpeg": "JPEG",

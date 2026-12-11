@@ -364,7 +364,9 @@ function Blocks() {
           <p>{doseLabel(b.dosesInitial)} iniciais</p>
           {b.quarantineReason && <p>{C.STOCK_QUARANTINE_REASON_LABELS[b.quarantineReason]}</p>}
           {b.awaitingEvaluation && <SupplyBadge warning>Aguardando avaliação técnica</SupplyBadge>}
-          <p>{b.affectedAppointments} agendamentos afetados</p>
+          <p>
+            {b.affectedAppointments === 1 ? "1 agendamento afetado" : `${b.affectedAppointments} agendamentos afetados`}
+          </p>
           {C.isEvaluatedBlockOrigin(b.origin) && can("stock.quality.release") && (
             <Link href={`/estoque/bloqueios/${b.id}`} className="underline">
               Avaliar

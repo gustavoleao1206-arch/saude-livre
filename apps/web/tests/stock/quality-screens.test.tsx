@@ -140,7 +140,8 @@ it("detalhe mostra nomes somente como recebidos, reserva atual, sem dose e hist�
   vi.spyOn(stockData, "createStockData").mockReturnValue(api);
   mount(<BlockDetailPage id={b.id} />);
   expect(await screen.findByText("Pessoa sintética")).toBeVisible();
-  expect(screen.getByLabelText("sem permissão para ver o nome")).toHaveTextContent("—");
+  // O "—" fica escondido do leitor de tela, que lê o motivo (revisão do Claude: sem aria-label num span).
+  expect(screen.getByText("sem permissão para ver o nome").parentElement).toHaveTextContent("—");
   expect(screen.getByText("Reservado no lote RESERVA-2")).toBeVisible();
   expect(screen.getByText("Sem dose reservada")).toBeVisible();
   expect(screen.getByText("Documento: Laudo 42")).toBeVisible();

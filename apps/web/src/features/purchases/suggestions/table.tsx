@@ -108,11 +108,12 @@ export function SuggestionsTable({
               <td role="cell" colSpan={6}>
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   <p className="text-sm font-normal text-muted-foreground">
-                    {numberLabel(item.expiryLoss.doses)} doses (
+                    {numberLabel(item.expiryLoss.doses)}{" "}
+                    {item.expiryLoss.doses === 1 ? "dose vencida" : "doses vencidas"} (
                     {item.expiryLoss.percent === null
                       ? "—"
                       : `${new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(item.expiryLoss.percent)} %`}
-                    ) vencidas em 90 dias
+                    ) em 90 dias
                   </p>
                   {item.expiryLoss.warning && <SupplyBadge warning>Atenção: perda por vencimento</SupplyBadge>}
                 </div>

@@ -21,6 +21,7 @@ import {
   Notice,
   Result,
 } from "../shared";
+import { StockAttachmentsToggle } from "../attachments";
 import { QualityLoadState } from "./states";
 
 export function BlockDetailPage({ id }: { id: string }) {
@@ -31,7 +32,7 @@ export function BlockDetailPage({ id }: { id: string }) {
   );
 }
 function BlockDetail({ id }: { id: string }) {
-  const { stock, timezone, session } = useStock();
+  const { stock, timezone, session, can } = useStock();
   const data = useLoad(useCallback(() => stock.blockDetail(id), [stock, id]));
   const [editing, setEditing] = useState(false),
     [result, setResult] = useState("");
@@ -91,8 +92,9 @@ function BlockDetail({ id }: { id: string }) {
                     <td>{a.vaccineName}</td>
                     <td>
                       {a.patientName ?? (
-                        <span aria-label="sem permissão para ver o nome" title="sem permissão para ver o nome">
-                          —<span className="sr-only"> sem permissão para ver o nome</span>
+                        <span title="sem permissão para ver o nome">
+                          <span aria-hidden="true">—</span>
+                          <span className="sr-only">sem permissão para ver o nome</span>
                         </span>
                       )}
                     </td>
@@ -126,6 +128,12 @@ function BlockDetail({ id }: { id: string }) {
                 <p>
                   {v.evaluated.name} · {dateTime(v.evaluated.at, zone)}
                 </p>
+                <StockAttachmentsToggle
+                  ownerType="block_evaluation"
+                  ownerId={v.id}
+                  canUpload={can("stock.quality.release")}
+                  label={`avaliação de ${dateTime(v.evaluated.at, zone)}`}
+                />
               </article>
             ))}
           </Section>

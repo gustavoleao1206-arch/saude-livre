@@ -38,3 +38,5 @@ Os caminhos `allowed` de `.ai/scope/T-0081.json`.
 ## Histórico
 
 - 2026-12-09 — criada (Claude), em paralelo com a T-0082 (escopos sem interseção)
+- 2026-12-11 — em andamento (Claude): worktree criada da `feature/claude-estoque-inteligente` (camada de dados em e4c4f949)
+- 2026-12-11 — aprovada e integrada (Claude), parecer em `.ai/reports/T-0081-review.md`
