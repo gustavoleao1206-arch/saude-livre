@@ -116,15 +116,26 @@ it("Gerente recupera excursão pelo histórico após remontar a página e bloque
   const cold = createColdChainMock(getMockSession("aplicador"));
   const eq = (await cold.equipments({ unitId })).items[1]!;
   await cold.recordReading(eq.id, { currentC: 9, minC: 3, maxC: 10, measuredAt: "2026-11-13T14:00:00Z" });
-  const first = mount(<ReadingsPage id={eq.id} />, getMockSession("aplicador"));
+  await createStockMock(admin()).setLotLocation({
+    unitId,
+    lotId: getStockState(admin()).lots[0]!.id,
+    equipmentId: eq.id,
+  });
+  const reader = getMockSession("aplicador");
+  reader.permissions = reader.permissions.filter((p) => p !== "stock.block" && p !== "stock.quality.release");
+  const first = mount(<ReadingsPage id={eq.id} />, reader);
   await screen.findByText("Fora da faixa");
-  expect(screen.queryByRole("button", { name: "Bloquear lotes por excursão" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Pôr em quarentena os lotes deste equipamento" }),
+  ).not.toBeInTheDocument();
   first.unmount();
   mount(<ReadingsPage id={eq.id} />, manager());
-  await userEvent.setup().click(await screen.findByRole("button", { name: "Bloquear lotes por excursão" }));
-  await userEvent.setup().click(await screen.findByLabelText(/^DEMO-1 ·/));
-  await confirm();
-  expect(await screen.findByText("1 lote bloqueado por excursão")).toBeVisible();
+  await userEvent
+    .setup()
+    .click(await screen.findByRole("button", { name: "Pôr em quarentena os lotes deste equipamento" }));
+  expect(await screen.findByLabelText(/^DEMO-1 ·/)).toBeChecked();
+  await confirm("Confirmar quarentena");
+  expect(await screen.findByText("1 lote posto em quarentena. Aguardando avaliação técnica.")).toBeVisible();
   const db = getStockState(admin()),
     lot = db.lots.find((l) => l.lotNumber === "DEMO-1")!;
   expect(balance(db, admin(), unitId, lot)).toMatchObject({ blocked: 100, available: 0 });
@@ -150,7 +161,9 @@ it("correção tardia fixa horário exato e remove oferta da leitura corrigida",
   await confirm();
   await screen.findByRole("link", { name: "Leitura corrigida — ver correção" });
   expect(getStockState(admin()).readings.find((r) => r.correctsId === old.id)!.measuredAt).toBe(old.measuredAt);
-  expect(screen.queryByRole("button", { name: "Bloquear lotes por excursão" })).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Pôr em quarentena os lotes deste equipamento" }),
+  ).not.toBeInTheDocument();
 });
 it("recolhimento esconde liberação, mantém descarte e exibe erro se iniciado após abrir diálogo", async () => {
   const api = createStockMock(admin()),
