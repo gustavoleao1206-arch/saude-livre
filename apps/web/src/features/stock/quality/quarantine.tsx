@@ -50,7 +50,7 @@ export function QuarantineForm({ balances, onDone }: { balances: C.StockBalance[
             .filter((b) => b.onHand > 0)
             .map((b) => [
               b.lot.id,
-              `${b.lot.lotNumber} · ${b.lot.product.vaccineName} · ${doseLabel(b.available)} disponíveis`,
+              `${b.lot.lotNumber} · ${b.lot.product.vaccineName} · ${doseLabel(b.available)} ${b.available === 1 ? "disponível" : "disponíveis"}`,
             ]),
         )}
       />

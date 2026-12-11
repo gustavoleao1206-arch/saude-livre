@@ -93,6 +93,7 @@ function Losses() {
                       {key === "byMonth" && (
                         <div
                           className="h-64 min-w-0"
+                          role="img"
                           aria-label="Gráfico de doses perdidas por mês; valores na tabela abaixo"
                         >
                           <ResponsiveContainer width="100%" height="100%">

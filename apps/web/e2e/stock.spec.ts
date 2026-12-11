@@ -220,26 +220,84 @@ for (const theme of ["light", "dark"])
         await page.screenshot({ path: test.info().outputPath("frascos-abertos.png"), fullPage: true });
         await axe(page);
       });
-      test("leitura fora da faixa e bloqueio por excursão", async ({ page, context }) => {
+      test("leitura fora da faixa: os lotes do equipamento em quarentena e a avaliação técnica com o laudo (ADR-0045, etapa 4)", async ({
+        page,
+        context,
+      }) => {
         await useProfile(context, "gerente");
         await page.goto("/estoque/cadeia-de-frio");
         await page.getByRole("link", { name: "Câmara sintética 2", exact: true }).click();
+        // Sem sensor: o registro é manual, e a tela diz isso (seção 37).
+        await expect(page.getByText(/^Registro manual — /).first()).toBeVisible();
+        await expect(page.locator("main")).not.toContainText(/tempo real/i);
+        // O DEMO-1 passa a ficar neste equipamento.
+        await page.getByRole("button", { name: "Guardar lote neste equipamento", exact: true }).click();
+        const where = page.getByRole("dialog").getByLabel("Lote com saldo na unidade", { exact: true });
+        const demo1 = await where
+          .locator("option")
+          .filter({ hasText: /^DEMO-1 · / })
+          .getAttribute("value");
+        await where.selectOption(demo1!);
+        await confirm(page, "Guardar lote");
+        await expect(page.getByText("Localização do lote registrada", { exact: true })).toBeVisible();
+
         await page.getByRole("button", { name: "Registrar leitura", exact: true }).click();
         await page.getByLabel("Temperatura atual (°C)", { exact: true }).fill("9");
         await page.getByLabel("Temperatura mínima (°C)", { exact: true }).fill("3");
         await page.getByLabel("Temperatura máxima (°C)", { exact: true }).fill("10");
         await confirm(page);
         await expect(page.getByText("Leitura registrada fora da faixa", { exact: true })).toBeVisible();
-        await page.reload();
-        await page.locator("article").getByRole("button", { name: "Bloquear lotes por excursão", exact: true }).click();
+        // A tela oferece a quarentena com os lotes do equipamento já marcados; nada é bloqueado antes de confirmar.
         await page
-          .getByRole("dialog")
-          .getByLabel(/^DEMO-1 ·/)
-          .check();
-        await confirm(page);
-        await expect(page.getByText("1 lote bloqueado por excursão", { exact: true })).toBeVisible();
+          .getByRole("button", { name: "Pôr em quarentena os lotes deste equipamento", exact: true })
+          .first()
+          .click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByLabel(/^DEMO-1 · /)).toBeChecked();
+        await confirm(page, "Confirmar quarentena");
+        await expect(
+          page.getByText("1 lote posto em quarentena. Aguardando avaliação técnica.", { exact: true }),
+        ).toBeVisible();
+
         await nav(page, "Bloqueios");
-        await expect(page.locator("article").filter({ hasText: "DEMO-1" })).toContainText("Excursão de temperatura");
+        const card = page
+          .locator("article")
+          .filter({ hasText: "Excursão de temperatura" })
+          .filter({ hasText: "DEMO-1" });
+        await expect(card).toContainText("Aguardando avaliação técnica");
+        // Nas origens de qualidade, nada de liberação simples nem de perda direta: só a avaliação.
+        await expect(card.getByRole("button", { name: /^Ações: / })).toHaveCount(0);
+        await axe(page);
+        await card.getByRole("link", { name: "Avaliar", exact: true }).click();
+        await expect(page.getByRole("heading", { name: "Detalhe do bloqueio", level: 1 })).toBeVisible();
+        await settled(page);
+        await page.getByRole("button", { name: "Avaliar", exact: true }).click();
+        // A decisão não vem marcada; liberar pede o aceite próprio.
+        await expect(dialog.getByLabel("Decisão técnica", { exact: true })).toHaveValue("");
+        await dialog.getByLabel("Decisão técnica", { exact: true }).selectOption("release");
+        await dialog.getByLabel("Doses avaliadas", { exact: true }).fill("1");
+        await dialog
+          .getByLabel("Justificativa técnica", { exact: true })
+          .fill("Estabilidade confirmada pelo fabricante para a excursão registrada.");
+        await dialog.getByLabel("Documento que sustenta a decisão", { exact: true }).fill("Parecer sintético 42");
+        await dialog
+          .getByLabel(
+            "A liberação é uma decisão técnica sua, registrada com a sua justificativa. O sistema não avalia a dose.",
+            { exact: true },
+          )
+          .check();
+        await confirm(page, "Registrar avaliação");
+        await expect(page.getByText("Avaliação técnica registrada", { exact: true })).toBeVisible();
+        const evaluation = page.locator("article").filter({ hasText: "Parecer sintético 42" });
+        await expect(evaluation).toContainText("Liberar para uso");
+        // O laudo vai como arquivo da avaliação (os bytes; o tipo é conferido pelo conteúdo).
+        await evaluation.getByRole("button", { name: /^Arquivos/ }).click();
+        await evaluation
+          .getByLabel("Escolher comprovante ou documento", { exact: true })
+          .setInputFiles({ name: "parecer.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 parecer") });
+        await evaluation.getByRole("button", { name: "Enviar arquivo", exact: true }).click();
+        await expect(evaluation.getByText("Arquivo enviado.", { exact: true })).toBeVisible();
+        await expect(evaluation.getByRole("cell", { name: "parecer.pdf", exact: true })).toBeVisible();
         await axe(page);
       });
       test("Aplicador corrige leitura fora da faixa e Gerente confirma a correção", async ({ page, context }) => {
@@ -471,6 +529,79 @@ for (const theme of ["light", "dark"])
         await expect(page.getByRole("option", { name: "Capital investido" })).toHaveCount(0);
         await expect(page.locator("main")).not.toContainText("R$");
       });
+      test("gestão sanitária: perdas, descarte com o comprovante, rastreio do lote e relatório do recolhimento (ADR-0045, etapa 4)", async ({
+        page,
+        context,
+      }) => {
+        await useProfile(context, "admin");
+        await page.goto("/estoque");
+        await settled(page);
+        await nav(page, "Perdas");
+        await expect(page.getByRole("heading", { name: "Resumo das perdas" })).toBeVisible();
+        await axe(page);
+
+        // A quebra de 2 doses do DEMO-6 espera a destinação; o descarte só existe depois de registrado.
+        await nav(page, "Descartes");
+        await page.getByLabel("Selecionar perda do lote DEMO-6", { exact: true }).check();
+        await expect(page.getByText("1 perda selecionada · 2 doses", { exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Registrar descarte", exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        await dialog.getByLabel("Destino", { exact: true }).selectOption("healthcare_waste_collection");
+        await dialog.getByLabel("Empresa", { exact: true }).fill("Coleta Sintética Ltda");
+        await dialog.getByLabel("Número do manifesto ou certificado", { exact: true }).fill("MTR-0001");
+        await confirm(page, "Confirmar descarte");
+        await expect(
+          page.getByText("Descarte registrado. Anexe o comprovante nos arquivos do detalhe.", { exact: true }),
+        ).toBeVisible();
+        await dialog
+          .getByLabel("Escolher comprovante ou documento", { exact: true })
+          .setInputFiles({ name: "manifesto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 mtr") });
+        await dialog.getByRole("button", { name: "Enviar arquivo", exact: true }).click();
+        await expect(dialog.getByText("Arquivo enviado.", { exact: true })).toBeVisible();
+        await expect(dialog.getByRole("cell", { name: "manifesto.pdf", exact: true })).toBeVisible();
+        await axe(page);
+        await page.keyboard.press("Escape");
+        await expect(page.getByText("Nenhuma perda aguardando destinação.", { exact: true })).toBeVisible();
+
+        // Rastreio do lote: da compra ao destino.
+        await page.goto("/estoque/lotes");
+        await settled(page);
+        await page.getByRole("link", { name: "Rastrear lote DEMO-6", exact: true }).click();
+        await expect(page.getByRole("heading", { name: /^Lote DEMO-6 · / })).toBeVisible();
+        await expect(page.getByText("Esta consulta fica registrada na auditoria.", { exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Imprimir", exact: true })).toBeVisible();
+        await axe(page);
+
+        // Recolhimento (pela API fictícia) e o relatório para o responsável técnico; o aviso é da equipe.
+        const headers = { [CSRF_HEADER]: CSRF_HEADER_VALUE, Origin: WEB_ORIGIN };
+        const me = await (await context.request.get("/api/v1/me", { headers })).json();
+        const balances = await (
+          await context.request.get(`/api/v1/stock/balances?unitId=${me.activeUnitId as string}`, { headers })
+        ).json();
+        const demo2 = (balances.items as { lot: { lotNumber: string; product: { vaccineId: string } } }[]).find(
+          (b) => b.lot.lotNumber === "DEMO-2",
+        )!;
+        const recall = await context.request.post("/api/v1/stock/recalls", {
+          headers: { ...headers, "Idempotency-Key": `e2e-${test.info().testId}-${Date.now()}` },
+          data: {
+            vaccineId: demo2.lot.product.vaccineId,
+            lotNumber: "DEMO-2",
+            reason: "Alerta sintético do fabricante",
+          },
+        });
+        expect(recall.status()).toBe(201);
+        await nav(page, "Recolhimentos");
+        await page
+          .locator("article")
+          .filter({ hasText: "Alerta sintético do fabricante" })
+          .getByRole("link", { name: "Relatório", exact: true })
+          .click();
+        await expect(page.getByRole("heading", { name: "Relatório do recolhimento", level: 1 })).toBeVisible();
+        await expect(
+          page.getByText("O aviso aos pacientes é feito pela equipe. O sistema não envia mensagens.", { exact: true }),
+        ).toBeVisible();
+        await axe(page);
+      });
       test("subnavegação, estados e formulários", async ({ page, context }) => {
         await useProfile(context, "admin");
         await page.goto("/estoque");
@@ -485,6 +616,8 @@ for (const theme of ["light", "dark"])
           "Aprovações",
           "Bloqueios",
           "Recolhimentos",
+          "Perdas",
+          "Descartes",
           "Inventários",
           "Saldo inicial",
           "Mínimo, ideal e máximo",

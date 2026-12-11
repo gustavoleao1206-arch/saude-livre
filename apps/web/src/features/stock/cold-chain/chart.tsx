@@ -53,6 +53,7 @@ export function ReadingsChart({
               <ChartContainer
                 config={{ currentC: { label: "Atual" }, minC: { label: "Mínima" }, maxC: { label: "Máxima" } }}
                 className="h-72 w-full min-w-0"
+                role="img"
                 aria-label="Gráfico das temperaturas; valores na tabela abaixo"
               >
                 <LineChart data={readings} accessibilityLayer margin={{ left: 0, right: 12 }}>

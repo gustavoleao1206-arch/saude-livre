@@ -98,10 +98,7 @@ function Disposals() {
             )}
             {can("stock.loss") && (
               <div className="flex flex-wrap items-center gap-3">
-                <p role="status">
-                  {number(chosen.length)} perdas selecionadas · {number(chosen.reduce((sum, p) => sum + p.doses, 0))}{" "}
-                  doses
-                </p>
+                <p role="status">{lossesAndDoses(chosen, "selecionada", "selecionadas")}</p>
                 <Button disabled={!chosen.length} onClick={() => setCreating(true)}>
                   Registrar descarte
                 </Button>
@@ -170,9 +167,7 @@ function Disposals() {
           description="Confirme as perdas selecionadas e sua destinação formal."
           onClose={() => setCreating(false)}
         >
-          <p>
-            {number(chosen.length)} perdas · {number(chosen.reduce((n, p) => n + p.doses, 0))} doses
-          </p>
+          <p>{lossesAndDoses(chosen)}</p>
           <StockForm
             schema={C.StockDisposalCreateRequestSchema.refine((v) => v.disposedOn <= todayIn(timezone), {
               path: ["disposedOn"],
@@ -312,6 +307,13 @@ function DisposalSelection({ items }: { items: C.StockPendingDisposal[] }) {
       )}
     </div>
   );
+}
+/** "1 perda selecionada · 2 doses" (revisão do Claude: o singular e o plural). */
+function lossesAndDoses(items: { doses: number }[], one = "", many = "") {
+  const doses = items.reduce((n, p) => n + p.doses, 0);
+  const losses =
+    items.length === 1 ? `1 perda${one ? ` ${one}` : ""}` : `${number(items.length)} perdas${many ? ` ${many}` : ""}`;
+  return `${losses} · ${doses === 1 ? "1 dose" : `${number(doses)} doses`}`;
 }
 function DisposalFields() {
   const destination = useWatch({ name: "destination" });
