@@ -1,7 +1,7 @@
 {
   "$comment": "T-0081 (estoque, etapa 4: quarentena, avaliação técnica e rede de frio; contratos 0.54.0, ADR-0045). As fachadas (features/*/data.ts e cold-chain-data.ts), os mocks, e2e/**, tests/api/**, os testes de mock e de fachada, src/lib/**, components/ui/**, public/** e os contratos são do Claude. Perdas, descartes, arquivos, rastreio, recolhimento e a navegação são da T-0082, que corre ao mesmo tempo.",
   "allowed": [
-    "apps/web/src/app/(app)/estoque/bloqueios/[id]/page.tsx",
+    "apps/web/src/app/(app)/estoque/bloqueios/[[]id[]]/page.tsx",
     "apps/web/src/features/stock/quality/**",
     "apps/web/src/features/stock/operations.tsx",
     "apps/web/src/features/stock/cold-chain.tsx",

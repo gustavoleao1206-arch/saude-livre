@@ -3,8 +3,8 @@
   "allowed": [
     "apps/web/src/app/(app)/estoque/perdas/page.tsx",
     "apps/web/src/app/(app)/estoque/descartes/page.tsx",
-    "apps/web/src/app/(app)/estoque/lotes/[id]/rastreio/page.tsx",
-    "apps/web/src/app/(app)/estoque/recolhimentos/[id]/relatorio/page.tsx",
+    "apps/web/src/app/(app)/estoque/lotes/[[]id[]]/rastreio/page.tsx",
+    "apps/web/src/app/(app)/estoque/recolhimentos/[[]id[]]/relatorio/page.tsx",
     "apps/web/src/features/stock/sanitary/**",
     "apps/web/src/features/stock/attachments/**",
     "apps/web/src/features/stock/shared.tsx",
