@@ -276,6 +276,72 @@ describe('ADR-0045 etapa 4: gestão sanitária (sl_test)', () => {
       expect(await divergences()).toEqual([]);
     });
 
+    it('o descarte acima do limite fica no bloqueio até a aprovação: essas doses não se liberam nem entram em outra perda', async () => {
+      await receive([
+        { lotNumber: 'Q-9', days: 200, doses: 20 },
+        { lotNumber: 'Q-10', days: 200, doses: 15 },
+      ]);
+      const lotId = await lotIdOf('Q-9');
+      const block = await quarantine(lotId, 20);
+      const pending = StockBlockEvaluationResultSchema.parse(
+        (await evaluate(block.id, { decision: 'discard', doses: 12, lossReason: 'damage' })).body,
+      );
+      expect(pending.loss?.outcome).toBe('pending_approval');
+      // As 12 doses continuam no bloqueio, presas ao pedido de perda: só as outras 8 se avaliam.
+      expect(pending.block.dosesRemaining).toBe(20);
+      expectProblem(await evaluate(block.id, { decision: 'release', doses: 9 }), 409, 'stock.insufficient_available');
+      expectProblem(
+        await evaluate(block.id, { decision: 'discard', doses: 9, lossReason: 'damage' }),
+        409,
+        'stock.insufficient_available',
+      );
+      expectStatus(await evaluate(block.id, { decision: 'release', doses: 8 }), 201);
+      expect(await balanceOf(lotId)).toMatchObject({ onHand: 20, blocked: 12, available: 8 });
+      expectProblem(await evaluate(block.id, { decision: 'release', doses: 1 }), 409, 'stock.insufficient_available');
+
+      // O mesmo vale para o bloqueio manual com uma perda pendente: nem a liberação simples nem outra perda.
+      const other = await lotIdOf('Q-10');
+      const manual = StockBlockSchema.parse(
+        (
+          await admin.post(
+            '/stock/blocks',
+            { unitId, lotId: other, doses: 15, origin: 'manual', reason: 'Conferir a embalagem' },
+            chave(),
+          )
+        ).body,
+      );
+      const asked = StockLossResultSchema.parse(
+        (
+          await admin.post(
+            '/stock/losses',
+            { unitId, lotId: other, doses: 12, reason: 'broken', blockId: manual.id },
+            chave(),
+          )
+        ).body,
+      );
+      expect(asked.outcome).toBe('pending_approval');
+      expectProblem(
+        await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 4, note: 'Conferida' }, chave()),
+        409,
+        'stock.insufficient_available',
+      );
+      expectProblem(
+        await admin.post(
+          '/stock/losses',
+          { unitId, lotId: other, doses: 4, reason: 'broken', blockId: manual.id },
+          chave(),
+        ),
+        409,
+        'stock.insufficient_available',
+      );
+      expectStatus(
+        await admin.post(`/stock/blocks/${manual.id}/release`, { doses: 3, note: 'Conferida' }, chave()),
+        200,
+      );
+      expect(await balanceOf(other)).toMatchObject({ onHand: 15, blocked: 12, available: 3 });
+      expect(await divergences()).toEqual([]);
+    });
+
     it('a avaliação não libera lote vencido nem lote em recolhimento (o descarte continua possível)', async () => {
       await receive([
         { lotNumber: 'Q-2', days: 200, doses: 5 },

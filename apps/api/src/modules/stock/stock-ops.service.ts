@@ -49,6 +49,7 @@ import {
   activeRecallOf,
   byLotThenUnit,
   holdForRecall,
+  lockBlockCommitted,
   lockLotNumber,
   moveToNewBlock,
   postStock,
@@ -156,7 +157,7 @@ export class StockOpsService {
           throw fieldError('receiptId', 'Escolha um recebimento deste fornecedor nesta unidade');
         }
       }
-      const lines = await this.linesFromLots(tx, unit.id, input.lines, 'lines');
+      const lines = await this.linesFromLots(tx, auth.session.tenantId, unit.id, input.lines, 'lines');
       return this.createRequest(tx, auth, client, unit.id, 'supplier_return', lines, input.reason, {
         supplierId: supplier.id,
         receiptId: input.receiptId,
@@ -385,7 +386,9 @@ export class StockOpsService {
           throw new ProblemException('stock.evaluation_required');
         // (ADR-0045 etapa 2) O vencido não se libera; descarta quem registra perdas (`stock.loss`, já conferida).
         if (origin !== 'expired') this.assertBlockPermission(auth, unit.id, origin);
-        if (input.doses > b.dosesRemaining) throw new ProblemException('stock.insufficient_available');
+        // As doses de um pedido pendente (perda ou devolução) sobre o mesmo bloqueio não entram em outra perda.
+        const committed = await lockBlockCommitted(tx, auth.session.tenantId, b.id);
+        if (input.doses > b.dosesRemaining - committed) throw new ProblemException('stock.insufficient_available');
       }
       const doses = input.doses;
       const now = this.clock.now();
@@ -648,7 +651,9 @@ export class StockOpsService {
       // (ADR-0045 etapa 4, seção 38) A quarentena e os bloqueios de temperatura voltam ao uso só pela avaliação técnica.
       if (isEvaluatedBlockOrigin(block.origin as StockBlockOrigin))
         throw new ProblemException('stock.evaluation_required');
-      if (block.endedAt || input.doses > block.dosesRemaining)
+      // As doses de um pedido pendente (perda ou devolução) sobre o bloqueio ficam nele até a decisão.
+      const committed = await lockBlockCommitted(tx, auth.session.tenantId, block.id);
+      if (block.endedAt || input.doses > block.dosesRemaining - committed)
         throw new ProblemException('stock.insufficient_available');
       // Lote em recolhimento ativo: nenhuma dose volta ao disponível (nem as do próprio recolhimento,
       // que saem quando ele termina); o descarte continua pela perda.
@@ -1322,6 +1327,7 @@ export class StockOpsService {
   /** Linhas de devolução: lote com saldo na unidade; do bloqueio indicado, ele precisa ser do lote. */
   private async linesFromLots(
     tx: TenantTransactionClient,
+    tenantId: string,
     unitId: string,
     input: { lotId: string; doses: number; blockId?: string | null }[],
     path: string,
@@ -1334,11 +1340,14 @@ export class StockOpsService {
       if (blockId) {
         const b = await tx.stockBlock.findUnique({
           where: { id: blockId },
-          select: { unitId: true, lotId: true, endedAt: true },
+          select: { unitId: true, lotId: true, endedAt: true, dosesRemaining: true },
         });
         if (!b || b.unitId !== unitId || b.lotId !== lot.id || b.endedAt) {
           throw fieldError(`${path}.${String(i)}.blockId`, 'Escolha um bloqueio ativo deste lote');
         }
+        // (ADR-0045 etapa 4) As doses já comprometidas com outro pedido pendente sobre o bloqueio não entram de novo.
+        const committed = await lockBlockCommitted(tx, tenantId, blockId);
+        if (l.doses > b.dosesRemaining - committed) throw new ProblemException('stock.insufficient_available');
       }
       out.push({
         lotId: lot.id,

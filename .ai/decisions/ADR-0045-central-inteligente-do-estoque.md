@@ -289,6 +289,10 @@ continua boa (seção 38) e nunca descarta sozinho (seção 10).
    - **liberar pela avaliação** lança o `unblock` no livro, e a avaliação guarda esse movimento (o banco exige). Lote
      vencido ou em recolhimento nunca é liberado (`stock.lot_expired`, `stock.lot_recalled`);
    - **descartar pela avaliação** registra a perda com o bloqueio (a regra de 10 doses continua);
+   - **doses comprometidas** (§52): acima de 10 doses, o descarte vira pedido de perda e as doses ficam no próprio
+     bloqueio até a decisão. Elas não se liberam, não se avaliam de novo e não entram em outra perda ou devolução: em
+     todo bloqueio, o disponível é o que resta menos os pedidos pendentes que o apontam (`stock.insufficient_available`).
+     Vale também para a liberação simples, a perda e a devolução ao fornecedor com bloqueio, que antes não conferiam;
    - a liberação simples (`POST /stock/blocks/:id/release`) e a perda direta com um bloqueio dessas origens respondem
      `stock.evaluation_required`;
    - a quarentena pode apontar o equipamento e a leitura que a causaram (para o relatório de ocorrências).

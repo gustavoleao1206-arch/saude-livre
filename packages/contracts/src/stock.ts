@@ -896,8 +896,9 @@ export const StockBlockPageSchema = pageOf(StockBlockSchema).meta({ id: 'StockBl
 export type StockBlockPage = z.infer<typeof StockBlockPageSchema>;
 
 /**
- * `POST /stock/blocks`: bloqueio manual (`stock.block`), quarentena sanitária (0.54.0, `stock.block`, com o motivo) ou
- * excursão de temperatura (`stock.quality.release`). Bloquear é proteção: a quarentena não exige quem libera.
+ * `POST /stock/blocks`: bloqueio manual, quarentena sanitária (0.54.0, com o motivo) ou excursão de temperatura, por
+ * quem tem `stock.block` ou `stock.quality.release` na unidade. Bloquear é proteção: quem libera (pela avaliação técnica,
+ * nas origens de qualidade) é só `stock.quality.release`.
  */
 export const StockBlockCreateRequestSchema = z
   .object({

@@ -68,6 +68,25 @@ export async function lockLotNumber(tx: TenantTransactionClient, tenantId: strin
 }
 
 /**
+ * (ADR-0045 etapa 4, §52) Trava o bloqueio até o fim da transação e devolve as doses dele já comprometidas com pedidos
+ * pendentes (perda acima do limite ou devolução ao fornecedor), que ficam no próprio bloqueio até a decisão. Essas
+ * doses não se liberam, não se avaliam e não entram em outra perda ou devolução: o disponível do bloqueio é
+ * `dosesRemaining` menos este número.
+ */
+export async function lockBlockCommitted(
+  tx: TenantTransactionClient,
+  tenantId: string,
+  blockId: string,
+): Promise<number> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:block:${tenantId}:${blockId}`}))`;
+  const rows = await tx.$queryRaw<{ n: number }[]>`
+    SELECT coalesce(sum((l ->> 'doses')::int), 0)::int AS n
+      FROM stock_requests r, jsonb_array_elements(r.lines) l
+     WHERE r.status = 'pending' AND l ->> 'blockId' = ${blockId}`;
+  return rows[0]?.n ?? 0;
+}
+
+/**
  * Recolhimento ativo que atinge o lote (mesmo número, da vacina ou do fabricante, sem diferenciar
  * maiúsculas; 2.4.9). Usado para que nenhuma dose de lote recolhido volte ao disponível.
  */

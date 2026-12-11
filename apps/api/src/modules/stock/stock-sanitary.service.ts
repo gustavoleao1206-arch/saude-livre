@@ -39,7 +39,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { attachmentsOf, attachmentTypeOf, sha256Of } from './stock-attachments.js';
-import { activeRecallOf, lockLotNumber, postStock } from './stock-ledger.js';
+import { activeRecallOf, lockBlockCommitted, lockLotNumber, postStock } from './stock-ledger.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
@@ -130,8 +130,9 @@ export class StockSanitaryService {
       if (!found || !hasAt(auth.grants, found.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
       if (!hasAt(auth.grants, found.unitId, 'stock.quality.release')) throw new ProblemException('access.forbidden');
       const unit = unitOf(auth, found.unitId)!;
-      // Duas avaliações do mesmo bloqueio não leem o mesmo saldo do bloqueio.
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:block-evaluation:${auth.session.tenantId}:${id}`}))`;
+      // Duas avaliações (ou uma avaliação e uma perda) do mesmo bloqueio não leem o mesmo saldo do bloqueio; as doses de
+      // um pedido de perda pendente (descarte acima do limite) ficam no bloqueio e não se avaliam de novo.
+      const committed = await lockBlockCommitted(tx, auth.session.tenantId, id);
       const block = await tx.stockBlock.findUniqueOrThrow({
         where: { id },
         select: {
@@ -145,7 +146,7 @@ export class StockSanitaryService {
       });
       const origin = block.origin as StockBlockOrigin;
       if (!isEvaluatedBlockOrigin(origin)) throw new ProblemException('stock.block_origin_forbidden');
-      if (block.endedAt || input.doses > block.dosesRemaining)
+      if (block.endedAt || input.doses > block.dosesRemaining - committed)
         throw new ProblemException('stock.insufficient_available');
       const now = this.clock.now();
       let movementId: string | null = null;

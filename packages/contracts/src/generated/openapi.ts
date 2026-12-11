@@ -26925,7 +26925,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.insufficient_available` */
       409: {
         headers: {
           [name: string]: unknown;

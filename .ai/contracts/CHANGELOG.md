@@ -12,6 +12,9 @@ bloqueado (nunca o físico) e não descarta nada.
 ### Alterado (`stock.ts`)
 - Motivos de perda novos: `damage`, `conservation_failure`, `transport_failure`, `missing` (extravio, sem descarte:
   `STOCK_LOSS_REASONS_WITHOUT_DISPOSAL`), `technical_loss` e `authorized_disposal`.
+- **Doses comprometidas:** num bloqueio com pedido pendente (perda acima do limite ou devolução ao fornecedor), as
+  doses do pedido ficam presas a ele. A avaliação, a liberação simples (`POST /stock/blocks/:id/release`), a perda e a
+  devolução com esse bloqueio só usam o resto; acima disso, `409 stock.insufficient_available`.
 - **Rótulo:** `broken` passa de "Quebra ou avaria" a "Quebra", porque a avaria (`damage`) agora é um motivo à parte. O
   código não muda; as perdas registradas antes como "Quebra ou avaria" passam a aparecer como "Quebra" (também no
   estorno da aplicação e no relatório de perdas).

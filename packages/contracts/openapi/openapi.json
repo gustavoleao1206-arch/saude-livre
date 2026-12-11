@@ -14230,7 +14230,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `conflict.idempotency`",
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `stock.insufficient_available`",
             "content": {
               "application/problem+json": {
                 "schema": {

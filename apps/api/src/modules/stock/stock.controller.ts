@@ -227,7 +227,7 @@ export class StockController {
     summary: 'Pede a devolução ao fornecedor (outra pessoa aprova)',
   })
   @ResponseSchema(StockRequestSchema, { status: HttpStatus.CREATED, description: 'Pedido de devolução' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'stock.insufficient_available')
   returns(
     @Body({ schema: StockSupplierReturnRequestSchema }) body: z.output<typeof StockSupplierReturnRequestSchema>,
     @CurrentAuth() auth: RequestAuth,
