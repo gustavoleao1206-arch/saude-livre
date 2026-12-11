@@ -64,7 +64,10 @@ export type NameCursorList =
   | 'official_records'
   // M10c (ADR-0030): o extrato e os fechamentos do acerto entre CNPJs.
   | 'intercompany_entries'
-  | 'intercompany_closings';
+  | 'intercompany_closings'
+  // ADR-0045 etapa 4: as ocorrências do equipamento e os descartes.
+  | 'cold_equipment_events'
+  | 'stock_disposals';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

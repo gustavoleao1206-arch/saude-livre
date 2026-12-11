@@ -92,6 +92,15 @@ export const PurchaseSuggestionSchema = z
     expiringBeforeUse: z.number().int().min(0),
     /** Disponíveis que dá para usar: `available − expiringBeforeUse`. */
     usable: z.number().int().min(0),
+    /**
+     * (0.54.0) Doses perdidas por vencimento na unidade nos últimos 90 dias, a participação delas no uso (perdas ÷
+     * (saída + perdas), %, 1 casa; nula sem saída nem perda) e o aviso acima de 10 %. É informação: a conta não muda.
+     */
+    expiryLoss: z.object({
+      doses: z.number().int().min(0),
+      percent: z.number().nullable(),
+      warning: z.boolean(),
+    }),
     /** Doses dos pedidos de compra em aberto (enviados, aprovados ou em recebimento) que ainda não chegaram. */
     openOrders: z.number().int().min(0),
     /** Doses das transferências em trânsito para a unidade (M10). */

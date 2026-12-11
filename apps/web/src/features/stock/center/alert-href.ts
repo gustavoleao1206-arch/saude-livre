@@ -1,5 +1,6 @@
 import type * as C from "@sl/contracts";
 export function alertHref(a: C.StockAlert) {
+  if (a.entityType === "stock_block") return `/estoque/bloqueios/${a.entityId}`;
   if (a.entityType === "unit") return "/estoque/inventarios";
   if (a.entityType === "stock_open_vial") return "/estoque/lotes#frascos-abertos";
   if (a.entityType === "vaccine") return `/estoque/atual?vacina=${a.entityId}`;

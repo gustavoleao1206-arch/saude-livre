@@ -174,6 +174,10 @@ it("lotes filtram faixas e risco, exibem origem, razão, custos ausentes e frasc
   const title = `${risky.lot.product.vaccineName} · ${risky.lot.lotNumber}`;
   const article = (await screen.findByRole("heading", { name: title, level: 3 })).closest("article")!;
   expect(article).toHaveAttribute("id", risky.lot.id);
+  expect(within(article).getByRole("link", { name: `Rastrear lote ${risky.lot.lotNumber}` })).toHaveAttribute(
+    "href",
+    `/estoque/lotes/${risky.lot.id}/rastreio`,
+  );
   expect(article).toHaveTextContent(`${number(risky.riskDoses)} doses podem vencer antes do uso`);
   expect(article).toHaveTextContent("Saldo inicial");
   expect(article).toHaveTextContent("Razão do lote");

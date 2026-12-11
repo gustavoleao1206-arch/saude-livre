@@ -195,7 +195,21 @@ const lossGroups = (time: Sql, reason: Sql, unitColumn: Sql): Partial<Record<Rep
   lot: LOT_GROUP(unitColumn),
   unit: UNIT_GROUP,
   month: timeGroups(time).month,
+  // (ADR-0045 etapa 4) O fornecedor do primeiro recebimento do lote; sem recebimento, "Não atribuível".
+  supplier: { key: sql`coalesce(sup.id::text, 'none')`, dims: [sql`coalesce(sup.name, 'Não atribuível')`] },
 });
+
+/** O fornecedor do primeiro recebimento (não estornado) do lote `l`. */
+const SUPPLIER_JOIN = sql`
+  LEFT JOIN LATERAL (
+    SELECT su.id, coalesce(su.trade_name, su.corporate_name) AS name
+      FROM stock_receipt_item_lots il
+      JOIN stock_receipt_items ri ON ri.tenant_id = il.tenant_id AND ri.id = il.receipt_item_id
+      JOIN stock_receipts rc ON rc.tenant_id = ri.tenant_id AND rc.id = ri.receipt_id
+      JOIN suppliers su ON su.tenant_id = rc.tenant_id AND su.id = rc.supplier_id
+     WHERE il.tenant_id = l.tenant_id AND il.lot_id = l.id AND rc.reversed_at IS NULL
+     ORDER BY rc.received_at, rc.id
+     LIMIT 1) sup ON true`;
 
 const reasonFilter = (reason: Sql, lossReason: string | null) =>
   sql`(${lossReason}::text IS NULL OR ${reasonOf(reason)} = ${lossReason}::text)`;
@@ -221,6 +235,7 @@ export const lossesReport: ReportRunner = {
         FROM stock_movements m
         JOIN s ON s.unit_id = m.unit_id AND m.recorded_at >= s.start_at AND m.recorded_at < s.end_at
         ${LOT_JOINS(sql`m`, sql`m.lot_id`)}
+        ${SUPPLIER_JOIN}
         LEFT JOIN c ON c.lot_id = m.lot_id
        WHERE m.kind = 'loss' AND ${vaccineFilter(query.vaccineId)} AND ${reasonFilter(sql`m.reason`, query.lossReason)}
        ${GROUP_BY}
@@ -233,6 +248,7 @@ export const lossesReport: ReportRunner = {
         JOIN s ON s.unit_id = r.unit_id AND r.requested_at >= s.start_at AND r.requested_at < s.end_at
         CROSS JOIN LATERAL jsonb_array_elements(r.lines) AS ln
         ${LOT_JOINS(sql`r`, sql`(ln ->> 'lotId')::uuid`)}
+        ${SUPPLIER_JOIN}
        WHERE r.kind = 'loss' AND r.status = 'pending' AND ${vaccineFilter(query.vaccineId)}
          AND ${reasonFilter(sql`r.loss_reason`, query.lossReason)}
        ${GROUP_BY}

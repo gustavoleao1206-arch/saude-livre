@@ -77,6 +77,26 @@ describe('Sugestão de compra (M14b)', () => {
     expect(depois.suggestedDoses).toBe(Math.max(0, 6 - doses));
   });
 
+  it('(ADR-0045 etapa 4) a perda por vencimento dos últimos 90 dias aparece como informação; outras perdas não contam', async () => {
+    const antes = await sugestao();
+    expect(antes.expiryLoss).toMatchObject({ doses: 0, warning: false });
+    const perda = async (reason: string, doses: number) =>
+      expectStatus(
+        await admin.post(
+          '/stock/losses',
+          { unitId: mcz, lotId: sup.loteId, doses, reason },
+          { headers: { ...chave().headers, 'X-Unit-Id': mcz } },
+        ),
+        201,
+      );
+    await perda('expired', 2);
+    await perda('broken', 1);
+    const depois = await sugestao();
+    const usado = depois.outflow.d90;
+    const percent = Math.round((2 / (2 + usado)) * 1000) / 10;
+    expect(depois.expiryLoss).toEqual({ doses: 2, percent, warning: percent > 10 });
+  });
+
   it('cobertura fora da faixa e quem não faz pedidos são recusados', async () => {
     expectProblem(
       await admin.get(`/purchase-suggestions?unitId=${mcz}&coverageDays=5`, { headers: { 'X-Unit-Id': mcz } }),

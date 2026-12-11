@@ -6,6 +6,8 @@ import * as C from "@sl/contracts";
 import { useFieldArray, useFormContext } from "react-hook-form";
 import { z } from "zod";
 import { Button } from "@/components/ui/button";
+import { QuarantineForm } from "./quality/quarantine";
+import { QualityLoadState, QualityListState } from "./quality/states";
 import { MinimumSuggestions } from "./replenishment/minimums";
 import { LotActions } from "./lot-actions";
 import {
@@ -288,7 +290,8 @@ export function BlocksPage() {
   );
 }
 function Blocks() {
-  const { stock, unitId } = useStock();
+  const { stock, unitId, can } = useStock();
+  const [quarantine, setQuarantine] = useState(false);
   const [origin, setOrigin] = useState("");
   const [result, setResult] = useState<{ text: string; id?: string }>();
   const list = useCursor(
@@ -323,27 +326,59 @@ function Blocks() {
           </>
         )}
       </Result>
+      {(can("stock.block") || can("stock.quality.release")) && (
+        <Button onClick={() => setQuarantine(true)}>Pôr em quarentena</Button>
+      )}
+      {quarantine && (
+        <Modal title="Pôr em quarentena" onClose={() => setQuarantine(false)}>
+          <QualityLoadState state={bs} />
+          {bs.data && !bs.loading && !bs.error && (
+            <QuarantineForm
+              balances={bs.data}
+              onDone={() => {
+                setQuarantine(false);
+                setResult({ text: "Quarentena registrada. Aguardando avaliação técnica." });
+                list.reload();
+                bs.reload();
+              }}
+            />
+          )}
+        </Modal>
+      )}
       <Filter
         label="Origem do bloqueio"
         value={origin}
         onChange={setOrigin}
         options={{ "": "Todas", ...C.STOCK_BLOCK_ORIGIN_LABELS }}
       />
-      <ListState list={list} />
-      <LoadState state={bs} />
+      <QualityListState list={list} />
+      <QualityLoadState state={bs} />
       {list.items.map((b) => (
-        <article key={b.id} className="surface space-y-3 p-5">
+        <article key={b.id} className="surface min-w-0 space-y-3 break-words p-5">
           <h2 className="font-semibold">
-            {b.lot.product.vaccineName} · {b.lot.lotNumber}
+            <Link href={`/estoque/bloqueios/${b.id}`} className="underline">
+              {b.lot.product.vaccineName} · {b.lot.lotNumber}
+            </Link>
           </h2>
           <SupplyBadge warning>{C.STOCK_BLOCK_ORIGIN_LABELS[b.origin]}</SupplyBadge>
+          <p>{doseLabel(b.dosesInitial)} iniciais</p>
+          {b.quarantineReason && <p>{C.STOCK_QUARANTINE_REASON_LABELS[b.quarantineReason]}</p>}
+          {b.awaitingEvaluation && <SupplyBadge warning>Aguardando avaliação técnica</SupplyBadge>}
+          <p>
+            {b.affectedAppointments === 1 ? "1 agendamento afetado" : `${b.affectedAppointments} agendamentos afetados`}
+          </p>
+          {C.isEvaluatedBlockOrigin(b.origin) && can("stock.quality.release") && (
+            <Link href={`/estoque/bloqueios/${b.id}`} className="underline">
+              Avaliar
+            </Link>
+          )}
           <p>
             {doseLabel(b.dosesRemaining)} restantes · {b.reason}
           </p>
           <p>
             <Stamp value={b.created} />
           </p>
-          {bs.data?.find((v) => v.lot.id === b.lot.id) && (
+          {!C.isEvaluatedBlockOrigin(b.origin) && bs.data?.find((v) => v.lot.id === b.lot.id) && (
             <LotActions
               balance={bs.data.find((v) => v.lot.id === b.lot.id)!}
               block={b}
@@ -354,7 +389,7 @@ function Blocks() {
               }}
             />
           )}
-          {(b.origin === "expired" || !b.canRelease) && (
+          {!C.isEvaluatedBlockOrigin(b.origin) && (b.origin === "expired" || !b.canRelease) && (
             <p className="text-sm text-muted-foreground">
               {b.origin === "expired" ? "Termina só pelo descarte" : "A liberação depende da permissão da origem"}
               {b.origin === "pending_loss" ? "; decida o pedido em Aprovações" : ""}.
@@ -373,7 +408,7 @@ export function RecallsPage() {
   );
 }
 function Recalls() {
-  const { stock, session } = useStock(),
+  const { stock, session, can: canUnit } = useStock(),
     { catalog } = useSupplies();
   const can = session.networkPermissions.includes("stock.recall.manage");
   const [edit, setEdit] = useState<C.StockRecall | "new" | null>(null),
@@ -393,6 +428,11 @@ function Recalls() {
           <p>{r.reason}</p>
           <SupplyBadge warning={r.active}>{r.active ? "Ativo" : "Encerrado"}</SupplyBadge>
           <p>{r.affectedBalances} saldos afetados</p>
+          {canUnit("stock.read") && (
+            <Link className="underline" href={`/estoque/recolhimentos/${r.id}/relatorio`}>
+              Relatório
+            </Link>
+          )}
           <Stamp value={r.created} />
           <RecordControls
             label={`Recolhimento ${r.lotNumber}`}

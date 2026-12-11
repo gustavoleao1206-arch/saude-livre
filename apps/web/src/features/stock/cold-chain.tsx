@@ -1,8 +1,7 @@
 "use client";
 import { RecordControls } from "@/components/ds/record-controls";
 import Link from "next/link";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { useFormContext } from "react-hook-form";
+import { useCallback, useState } from "react";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -10,11 +9,10 @@ import {
   StockPage,
   useStock,
   useLoad,
-  LoadState,
   useCursor,
-  ListState,
   Section,
   Field,
+  Filter,
   StockForm,
   Modal,
   Notice,
@@ -22,34 +20,22 @@ import {
   SupplyBadge,
   Stamp,
   dateTime,
-  Check,
-  allPages,
-  doseLabel,
   temperatureLabel,
 } from "./shared";
-import { count as quantity } from "./center/common";
-export function localMeasurement(iso: string, timeZone: string) {
-  const parts = new Intl.DateTimeFormat("sv-SE", {
-    timeZone,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).format(new Date(iso));
-  return parts.replace(" ", "T");
-}
-export function measurementIso(local: string, timeZone: string) {
-  const base = Date.parse(`${local}:00Z`);
-  if (!Number.isFinite(base)) return "";
-  let utc = base;
-  for (let i = 0; i < 3; i++) {
-    const shown = Date.parse(`${localMeasurement(new Date(utc).toISOString(), timeZone)}:00Z`);
-    utc += base - shown;
-  }
-  return new Date(utc).toISOString();
-}
+import { localMeasurement, measurementIso } from "./cold-chain/time";
+import {
+  EquipmentFields,
+  EquipmentSummary,
+  EquipmentDates,
+  ManualReading,
+  equipmentFields,
+} from "./cold-chain/equipment";
+import { EquipmentEvents } from "./cold-chain/events";
+import { EquipmentLots } from "./cold-chain/lots";
+import { ExcursionDialog } from "./cold-chain/quarantine";
+import { ReadingsChart } from "./cold-chain/chart";
+import { QualityLoadState as LoadState, QualityListState as ListState } from "./quality/states";
+export { localMeasurement, measurementIso } from "./cold-chain/time";
 export function ColdChainPage() {
   return (
     <StockPage title="Cadeia de frio">
@@ -70,7 +56,7 @@ function Equipments() {
       <LoadState state={data} />
       <div className="grid gap-4 lg:grid-cols-2">
         {data.data?.items.map((e) => (
-          <article key={e.id} className="surface space-y-3 p-5">
+          <article key={e.id} className="surface min-w-0 space-y-3 break-words p-5">
             <h2 className="font-semibold">
               <Link href={`/estoque/cadeia-de-frio/${e.id}`} className="underline">
                 {e.name}
@@ -89,6 +75,8 @@ function Equipments() {
                 ? `Última leitura: ${temperatureLabel(e.lastReading.currentC)} °C · ${dateTime(e.lastReading.measuredAt, timezone)}`
                 : "Nenhuma leitura registrada"}
             </p>
+            <ManualReading equipment={e} />
+            <EquipmentDates equipment={e} />
             <EquipmentControls
               equipment={e}
               onEdit={() => setEditing(e)}
@@ -149,24 +137,30 @@ export function ReadingsPage({ id }: { id: string }) {
   );
 }
 function Readings({ id }: { id: string }) {
-  const { cold, stock, unitId, can, timezone, session } = useStock();
+  const { cold, unitId, can, timezone, session } = useStock();
+  const [revision, setRevision] = useState(0);
+  const [from, setFrom] = useState(""),
+    [to, setTo] = useState("");
   const [editEquipment, setEditEquipment] = useState(false);
   const [out, setOut] = useState(false),
     [editing, setEditing] = useState<C.TemperatureReading | "new" | null>(null),
     [confirming, setConfirming] = useState<C.TemperatureReading | null>(null),
-    [excursion, setExcursion] = useState(false),
-    [offer, setOffer] = useState(false),
+    [excursion, setExcursion] = useState<C.TemperatureReading | null>(null),
+    [offer, setOffer] = useState<C.TemperatureReading | null>(null),
     [result, setResult] = useState("");
   const equipment = useLoad(useCallback(() => cold.equipments({ unitId }), [cold, unitId]));
   const e = equipment.data?.items.find((e) => e.id === id);
   const list = useCursor(
     useCallback(
-      (cursor?: string) => cold.readings(id, { cursor, outOfRange: out ? "true" : undefined }),
-      [cold, id, out],
+      (cursor?: string) =>
+        cold.readings(id, {
+          cursor,
+          from: from || undefined,
+          to: to || undefined,
+          outOfRange: out ? "true" : undefined,
+        }),
+      [cold, id, out, from, to],
     ),
-  );
-  const balances = useLoad(
-    useCallback(() => allPages((cursor) => stock.balances({ unitId, cursor })), [stock, unitId]),
   );
   const schema = z
     .object({
@@ -189,6 +183,9 @@ function Readings({ id }: { id: string }) {
     <>
       <Result focusKey={result}>{result}</Result>
       <LoadState state={equipment} />
+      {!equipment.loading && !equipment.error && equipment.data && !e && (
+        <Notice>Equipamento não encontrado nesta unidade.</Notice>
+      )}
       {e && (
         <Section title={e.name}>
           <EquipmentControls
@@ -212,6 +209,7 @@ function Readings({ id }: { id: string }) {
               />
             </Modal>
           )}
+          <EquipmentSummary equipment={e} />
           <p>
             Faixa: {temperatureLabel(e.minC)} a {temperatureLabel(e.maxC)} °C · Horários em {timezone}
           </p>
@@ -220,13 +218,27 @@ function Readings({ id }: { id: string }) {
           )}
         </Section>
       )}
+      {e && (
+        <>
+          <EquipmentEvents id={id} onDone={equipment.reload} />
+          <EquipmentLots id={id} revision={revision} onDone={equipment.reload} />
+        </>
+      )}
+      <div className="grid gap-3 sm:grid-cols-2">
+        <Filter label="Leituras desde" value={from} onChange={setFrom} type="date" />
+        <Filter label="Leituras até" value={to} onChange={setTo} type="date" />
+      </div>
+      {from && to && from > to && <Notice>A data final deve ser igual ou posterior à inicial.</Notice>}
+      {e && (!from || !to || from <= to) && (
+        <ReadingsChart equipment={e} from={from} to={to} out={out} revision={revision} />
+      )}
       <label className="flex gap-2">
         <input type="checkbox" checked={out} onChange={(ev) => setOut(ev.target.checked)} />
         Somente fora da faixa
       </label>
       <ListState list={list} />
       {list.items.map((r) => (
-        <article id={r.id} key={r.id} className="surface space-y-3 p-5">
+        <article id={r.id} key={r.id} className="surface min-w-0 space-y-3 break-words p-5">
           <h2 className="font-semibold">{dateTime(r.measuredAt, timezone)}</h2>
           <div className={r.correctedById ? "line-through" : ""}>
             <p>
@@ -277,9 +289,13 @@ function Readings({ id }: { id: string }) {
               Confirmada por <Stamp value={r.confirmed} />
             </p>
           )}
-          {r.outOfRange && !r.correctedById && can("stock.quality.release") && (
-            <Button variant="outline" onClick={() => setExcursion(true)}>
-              Bloquear lotes por excursão
+          {r.outOfRange && !r.correctedById && (can("stock.block") || can("stock.quality.release")) && (
+            <Button
+              className="h-auto max-w-full whitespace-normal text-left"
+              variant="outline"
+              onClick={() => setExcursion(r)}
+            >
+              Pôr em quarentena os lotes deste equipamento
             </Button>
           )}
           <RecordControls
@@ -295,11 +311,15 @@ function Readings({ id }: { id: string }) {
           />
         </article>
       ))}
-      {offer && can("stock.quality.release") && (
+      {offer && (can("stock.block") || can("stock.quality.release")) && (
         <Notice>
           Leitura fora da faixa.{" "}
-          <Button variant="outline" onClick={() => setExcursion(true)}>
-            Bloquear lotes da unidade por excursão
+          <Button
+            className="h-auto max-w-full whitespace-normal text-left"
+            variant="outline"
+            onClick={() => setExcursion(offer)}
+          >
+            Pôr em quarentena os lotes deste equipamento
           </Button>
         </Notice>
       )}
@@ -325,7 +345,8 @@ function Readings({ id }: { id: string }) {
                   : await cold.correctReading(id, editing.id, v as C.TemperatureReadingCorrectionRequest);
               setEditing(null);
               setResult(r.outOfRange ? "Leitura registrada fora da faixa" : "Leitura registrada");
-              setOffer(r.outOfRange);
+              setOffer(r.outOfRange ? r : null);
+              setRevision((v) => v + 1);
               list.reload();
               equipment.reload();
             }}
@@ -377,86 +398,19 @@ function Readings({ id }: { id: string }) {
         </Modal>
       )}
       {excursion && (
-        <Modal title="Bloquear lotes por excursão" onClose={() => setExcursion(false)}>
-          <LoadState state={balances} />
-          <StockForm
-            schema={z
-              .object({ selected: z.record(z.string(), z.boolean()), reason: C.cleanMultilineText(3, 500) })
-              .refine((v) => Object.values(v.selected).some(Boolean), {
-                path: ["selected"],
-                message: "Marque ao menos um lote",
-              })}
-            defaults={{ selected: {}, reason: "Excursão de temperatura" }}
-            onSave={async (v) => {
-              // A fachada é por lote: sucesso parcial é informado e a recarga impede repetir os já bloqueados.
-              let count = 0;
-              try {
-                for (const b of balances.data ?? [])
-                  if (v.selected[b.lot.id] && b.available > 0) {
-                    await stock.createBlock({
-                      unitId,
-                      lotId: b.lot.id,
-                      doses: b.available,
-                      origin: "temperature_excursion",
-                      reason: v.reason,
-                    });
-                    count++;
-                  }
-                setExcursion(false);
-                setOffer(false);
-                setResult(`${quantity(count, "lote bloqueado", "lotes bloqueados")} por excursão`);
-              } catch (error) {
-                setResult(
-                  `${quantity(count, "lote bloqueado", "lotes bloqueados")} antes da interrupção. Confira o saldo atualizado antes de tentar novamente.`,
-                );
-                throw error;
-              } finally {
-                balances.reload();
-              }
-            }}
-          >
-            <ExcursionLots>
-              {balances.data
-                ?.filter((b) => b.available > 0)
-                .map((b) => (
-                  <Check
-                    key={b.lot.id}
-                    name={`selected.${b.lot.id}`}
-                    label={`${b.lot.lotNumber} · ${b.lot.product.vaccineName} · ${doseLabel(b.available)}`}
-                  />
-                ))}
-            </ExcursionLots>
-            <Field name="reason" label="Motivo do bloqueio" type="textarea" />
-          </StockForm>
-        </Modal>
+        <ExcursionDialog
+          reading={excursion}
+          onClose={() => setExcursion(null)}
+          onDone={(message) => {
+            setExcursion(null);
+            setOffer(null);
+            setResult(message);
+            setRevision((v) => v + 1);
+            equipment.reload();
+          }}
+        />
       )}
     </>
-  );
-}
-
-function ExcursionLots({ children }: { children: React.ReactNode }) {
-  const { getFieldState, formState } = useFormContext();
-  const error = getFieldState("selected", formState).error;
-  const ref = useRef<HTMLFieldSetElement>(null);
-  useEffect(() => {
-    if (error) ref.current?.focus();
-  }, [error]);
-  return (
-    <fieldset
-      ref={ref}
-      tabIndex={-1}
-      aria-invalid={!!error}
-      aria-describedby={error ? "excursion-lots-error" : undefined}
-      className="space-y-3 focus-visible:outline-2 focus-visible:outline-ring"
-    >
-      <legend>Lotes para bloqueio</legend>
-      {children}
-      {error && (
-        <p id="excursion-lots-error" role="alert" className="text-sm text-danger">
-          {error.message}
-        </p>
-      )}
-    </fieldset>
   );
 }
 
@@ -501,7 +455,15 @@ function EquipmentForm({ equipment, onDone }: { equipment?: C.ColdEquipment; onD
   const editing = equipment ?? "new";
   return (
     <StockForm
-      schema={editing === "new" ? C.ColdEquipmentCreateRequestSchema : C.ColdEquipmentUpdateRequestSchema}
+      schema={z.preprocess(
+        (value) => {
+          const v = { ...(value as Record<string, unknown>) };
+          for (const field of Object.keys(equipmentFields))
+            if (v[field] === "" || v[field] === undefined) v[field] = null;
+          return v;
+        },
+        editing === "new" ? C.ColdEquipmentCreateRequestSchema : C.ColdEquipmentUpdateRequestSchema,
+      )}
       defaults={editing === "new" ? { unitId, name: "", kind: "refrigerator", minC: 2, maxC: 8 } : editing}
       onSave={async (v) => {
         if (editing === "new") await cold.createEquipment(v as C.ColdEquipmentCreateRequest);
@@ -510,6 +472,7 @@ function EquipmentForm({ equipment, onDone }: { equipment?: C.ColdEquipment; onD
       }}
     >
       <Field name="name" label="Nome do equipamento" />
+      <EquipmentFields />
       <Field name="kind" label="Tipo de equipamento" options={C.COLD_EQUIPMENT_KIND_LABELS} />
       {editing !== "new" && editing.locked && (
         <Notice>Faixa travada pela primeira leitura. Cadastre outro equipamento para mudar a faixa.</Notice>

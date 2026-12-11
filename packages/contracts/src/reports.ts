@@ -48,6 +48,11 @@ export const REPORT_CODES = [
   'package-demand',
   // (0.21.0, ADR-0022) Gerencial: o cadastro das empresas (cartão CNPJ) e das unidades.
   'registry',
+  // (0.54.0, ADR-0045 etapa 4) Regulatórios: os relatórios sanitários.
+  'temperature-log',
+  'conservation-occurrences',
+  'quarantine',
+  'disposals',
 ] as const;
 export const ReportCodeSchema = z.enum(REPORT_CODES, { error: 'Relatório desconhecido' });
 export type ReportCode = z.infer<typeof ReportCodeSchema>;
@@ -67,6 +72,11 @@ export const REPORT_GROUPS = [
   'operator',
   'package',
   'legal_entity',
+  // (0.54.0) Relatórios sanitários e perdas por fornecedor.
+  'equipment',
+  'equipment_day',
+  'supplier',
+  'destination',
 ] as const;
 export const ReportGroupSchema = z.enum(REPORT_GROUPS, { error: 'Selecione o agrupamento' });
 export type ReportGroup = z.infer<typeof ReportGroupSchema>;
@@ -85,9 +95,13 @@ export const REPORT_GROUP_LABELS: Record<ReportGroup, string> = {
   operator: 'Por operador',
   package: 'Por pacote',
   legal_entity: 'Por CNPJ',
+  equipment: 'Por equipamento',
+  equipment_day: 'Por equipamento e dia',
+  supplier: 'Por fornecedor',
+  destination: 'Por destino',
 };
 /** Agrupamentos de tempo: não aceitam comparação (os períodos não se alinham dia a dia). */
-export const REPORT_TIME_GROUPS: readonly ReportGroup[] = ['day', 'week', 'month'];
+export const REPORT_TIME_GROUPS: readonly ReportGroup[] = ['day', 'week', 'month', 'equipment_day'];
 
 export const REPORT_COMPARES = ['none', 'previous_period', 'previous_year'] as const;
 export const ReportCompareSchema = z.enum(REPORT_COMPARES, { error: 'Selecione a comparação' });
@@ -191,6 +205,10 @@ export const REPORT_GROUP_COLUMNS: Record<ReportGroup, readonly ReportColumnDefi
   operator: [col('operator', 'Operador')],
   package: [col('package', 'Pacote')],
   legal_entity: [col('cnpj', 'CNPJ'), col('corporateName', 'Razão social')],
+  equipment: [UNIT, col('equipment', 'Equipamento')],
+  equipment_day: [UNIT, col('equipment', 'Equipamento'), col('date', 'Dia', 'date')],
+  supplier: [col('supplier', 'Fornecedor')],
+  destination: [col('destination', 'Destino')],
 };
 
 const m = (
@@ -281,7 +299,7 @@ export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
     description: 'Perdas aprovadas no período, em doses e em custo, e as pedidas que ainda esperam aprovação.',
     period: 'range',
     units: 'multi',
-    groups: ['reason', 'vaccine', 'lot', 'unit', 'month'],
+    groups: ['reason', 'vaccine', 'lot', 'unit', 'month', 'supplier'],
     filters: ['vaccineId', 'lossReason'],
     compare: true,
     measures: [
@@ -428,6 +446,105 @@ export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
         m('status', 'Situação no sistema', 'text'),
       ],
     },
+  },
+  // (0.54.0, ADR-0045 etapa 4) Relatórios sanitários.
+  'temperature-log': {
+    code: 'temperature-log',
+    slug: 'mapa-de-temperatura',
+    category: 'regulatory',
+    title: 'Mapa de temperatura',
+    description:
+      'As leituras registradas de cada equipamento de conservação: a menor e a maior temperatura, as leituras fora da faixa e os dias sem leitura. Registro manual da equipe.',
+    period: 'range',
+    units: 'multi',
+    groups: ['equipment_day', 'equipment', 'month'],
+    filters: [],
+    compare: false,
+    measures: [
+      m('readings', 'Leituras'),
+      m('lowestC', 'Menor temperatura (°C)', 'text'),
+      m('highestC', 'Maior temperatura (°C)', 'text'),
+      m('outOfRange', 'Fora da faixa'),
+      m('range', 'Faixa (°C)', 'text'),
+      m('recordedBy', 'Registrado por', 'text'),
+    ],
+    measuresByGroup: {
+      equipment: [
+        m('readings', 'Leituras'),
+        m('daysWithoutReading', 'Dias sem leitura'),
+        m('lowestC', 'Menor temperatura (°C)', 'text'),
+        m('highestC', 'Maior temperatura (°C)', 'text'),
+        m('outOfRange', 'Fora da faixa'),
+        m('range', 'Faixa (°C)', 'text'),
+      ],
+      month: [
+        m('readings', 'Leituras'),
+        m('lowestC', 'Menor temperatura (°C)', 'text'),
+        m('highestC', 'Maior temperatura (°C)', 'text'),
+        m('outOfRange', 'Fora da faixa'),
+      ],
+    },
+  },
+  'conservation-occurrences': {
+    code: 'conservation-occurrences',
+    slug: 'ocorrencias-de-conservacao',
+    category: 'regulatory',
+    title: 'Ocorrências de conservação',
+    description:
+      'Leituras fora da faixa, falhas de energia, portas abertas, transferências emergenciais, manutenções, calibrações e as doses postas em quarentena por equipamento.',
+    period: 'range',
+    units: 'multi',
+    groups: ['equipment', 'month'],
+    filters: [],
+    compare: false,
+    measures: [
+      m('outOfRange', 'Leituras fora da faixa'),
+      m('powerFailures', 'Falhas de energia'),
+      m('doorOpenings', 'Portas abertas'),
+      m('emergencyTransfers', 'Transferências emergenciais'),
+      m('maintenances', 'Manutenções'),
+      m('calibrations', 'Calibrações'),
+      m('otherOccurrences', 'Outras ocorrências'),
+      m('quarantinedDoses', 'Doses em quarentena'),
+    ],
+  },
+  quarantine: {
+    code: 'quarantine',
+    slug: 'quarentena',
+    category: 'regulatory',
+    title: 'Quarentena',
+    description:
+      'Doses postas em quarentena sanitária ou bloqueadas por temperatura no período e o resultado da avaliação técnica: liberadas, descartadas e ainda em avaliação.',
+    period: 'range',
+    units: 'multi',
+    groups: ['reason', 'vaccine', 'lot', 'unit', 'month'],
+    filters: ['vaccineId'],
+    compare: false,
+    measures: [
+      m('blocks', 'Bloqueios'),
+      m('quarantined', 'Doses bloqueadas'),
+      m('released', 'Liberadas pela avaliação'),
+      m('discarded', 'Descartadas pela avaliação'),
+      m('awaiting', 'Aguardando avaliação'),
+    ],
+  },
+  disposals: {
+    code: 'disposals',
+    slug: 'descartes',
+    category: 'regulatory',
+    title: 'Descartes',
+    description:
+      'Doses descartadas no período com o destino registrado (empresa, manifesto ou certificado) e o custo, e as perdas que ainda aguardam destinação.',
+    period: 'range',
+    units: 'multi',
+    groups: ['destination', 'vaccine', 'lot', 'unit', 'month'],
+    filters: ['vaccineId'],
+    compare: false,
+    measures: [
+      m('disposals', 'Registros de descarte'),
+      m('disposedDoses', 'Doses descartadas'),
+      m('disposedCost', 'Custo', 'money'),
+    ],
   },
 };
 

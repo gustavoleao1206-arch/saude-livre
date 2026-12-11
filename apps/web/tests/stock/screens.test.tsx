@@ -278,6 +278,11 @@ it("pedido próprio aparece para Aplicador e explica o controle duplo", async ()
 });
 it("registra excursão, oferece bloqueio e mostra a leitura corrigida sem apagar", async () => {
   const e = getStockState(admin()).equipments[1]!;
+  await createStockMock(admin()).setLotLocation({
+    unitId,
+    lotId: getStockState(admin()).lots[0]!.id,
+    equipmentId: e.id,
+  });
   mount(<ReadingsPage id={e.id} />);
   const user = userEvent.setup();
   await user.click(await screen.findByRole("button", { name: "Registrar leitura" }));
@@ -287,10 +292,10 @@ it("registra excursão, oferece bloqueio e mostra a leitura corrigida sem apagar
   change("Horário da medição", "2026-11-13T11:00");
   await confirm();
   await screen.findByText("Leitura registrada fora da faixa");
-  await user.click(screen.getByRole("button", { name: "Bloquear lotes da unidade por excursão" }));
-  await user.click(await screen.findByLabelText(/^DEMO-1 ·/));
-  await confirm();
-  expect(await screen.findByText("1 lote bloqueado por excursão")).toBeVisible();
+  await user.click(screen.getAllByRole("button", { name: "Pôr em quarentena os lotes deste equipamento" })[0]!);
+  expect(await screen.findByLabelText(/^DEMO-1 ·/)).toBeChecked();
+  await confirm("Confirmar quarentena");
+  expect(await screen.findByText("1 lote posto em quarentena. Aguardando avaliação técnica.")).toBeVisible();
   expect(
     getStockState(admin()).blocks.some((b) => b.origin === "temperature_excursion" && b.lot.lotNumber === "DEMO-1"),
   ).toBe(true);
@@ -432,6 +437,11 @@ it("inventário de outra unidade carrega saldos dela e fica somente leitura", as
 });
 it("erro de seleção na excursão pertence ao grupo e recebe foco", async () => {
   const e = getStockState(admin()).equipments[0]!;
+  await createStockMock(admin()).setLotLocation({
+    unitId,
+    lotId: getStockState(admin()).lots[0]!.id,
+    equipmentId: e.id,
+  });
   mount(<ReadingsPage id={e.id} />);
   await userEvent.setup().click(await screen.findByRole("button", { name: "Registrar leitura" }));
   change("Temperatura atual (°C)", "9");
@@ -440,9 +450,13 @@ it("erro de seleção na excursão pertence ao grupo e recebe foco", async () =>
   change("Horário da medição", "2026-11-13T11:00");
   await confirm();
   await screen.findByText("Leitura registrada fora da faixa");
-  await userEvent.setup().click(await screen.findByRole("button", { name: "Bloquear lotes da unidade por excursão" }));
-  await confirm();
-  const group = screen.getByRole("group", { name: "Lotes para bloqueio" });
+  await userEvent
+    .setup()
+    .click((await screen.findAllByRole("button", { name: "Pôr em quarentena os lotes deste equipamento" }))[0]!);
+  const group = await screen.findByRole("group", { name: "Lotes para bloqueio" });
+  for (const checkbox of within(group).getAllByRole("checkbox"))
+    if ((checkbox as HTMLInputElement).checked) await userEvent.click(checkbox);
+  await confirm("Confirmar quarentena");
   await waitFor(() => expect(group).toHaveFocus());
   expect(group).toHaveAccessibleDescription("Marque ao menos um lote");
   expect(screen.getByLabelText("Motivo do bloqueio")).toHaveAttribute("aria-invalid", "false");

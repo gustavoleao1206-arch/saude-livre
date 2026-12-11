@@ -291,7 +291,7 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       vaccinator.responses.forEach((r) => admin.responses.push(r));
     });
 
-    it('chegada fora da faixa entra bloqueada; a qualidade libera parte', async () => {
+    it('chegada fora da faixa entra bloqueada; a qualidade libera parte pela avaliação técnica', async () => {
       const receipt = await receive({ arrivalTemperatureC: 12.5 });
       expect(receipt.arrivalOutOfRange).toBe(true);
       expect(receipt.items[0]?.lots[0]?.blockedDoses).toBe(10);
@@ -300,15 +300,24 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
         (await admin.get(`/stock/blocks?unitId=${unitId}&active=true`)).body,
       ).items;
       expect(blocks.map((b) => b.origin)).toEqual(['arrival_temperature', 'arrival_temperature']);
+      expect(blocks.every((b) => b.awaitingEvaluation)).toBe(true);
+      // Etapa 4 (ADR-0045): a temperatura na chegada só termina pela avaliação técnica registrada.
+      expectProblem(
+        await admin.post(`/stock/blocks/${blocks[0]!.id}/release`, { doses: 4, note: 'Sem avaliação' }, chave()),
+        409,
+        'stock.evaluation_required',
+      );
       const res = await admin.post(
-        `/stock/blocks/${blocks[0]!.id}/release`,
+        `/stock/blocks/${blocks[0]!.id}/evaluations`,
         {
+          decision: 'release',
           doses: 4,
-          note: 'Estabilidade confirmada pelo fabricante',
+          justification: 'Estabilidade confirmada pelo fabricante',
+          evidence: 'Parecer técnico do fabricante nº 123',
         },
         chave(),
       );
-      expectStatus(res, 200);
+      expectStatus(res, 201);
       expect((await balances()).find((b) => b.lot.id === blocks[0]!.lot.id)?.available).toBe(4);
       expect(await divergences()).toEqual([]);
     });

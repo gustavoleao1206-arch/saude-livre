@@ -1,8 +1,60 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 09/12/2026 pelo Claude._
+_Atualizado em 11/12/2026 pelo Claude._
 
-## Pronto para publicar: estoque, etapa 3 — inteligência comercial e financeira (ADR-0045, contratos 0.53.0)
+## Na `main` em 11/12/2026, esperando o OK para publicar: estoque, etapa 4 — gestão sanitária (ADR-0045, contratos 0.54.0)
+
+Na `develop` pelo merge `--no-ff` da `feature/claude-estoque-inteligente` e na `main` pelo release, com a CI verde.
+**Não está em produção:** publicar precisa do OK do proprietário e de um backup novo antes da migração
+`20261209180000_estoque_etapa4_gestao_sanitaria`.
+
+Etapa 4 do pedido do proprietário para o estoque (seções 10 e 36 a 39, e os relatórios sanitários da 43). **Regra:**
+bloquear é fácil e liberar é difícil. Quem está no estoque bloqueia na hora; só quem tem `stock.quality.release`
+libera, com a avaliação técnica registrada. O sistema nunca decide sozinho que uma dose continua boa e nunca descarta
+sozinho.
+
+- **API:**
+  - a quarentena com o motivo, e a avaliação técnica (`POST /stock/blocks/:id/evaluations`): liberar ou descartar,
+    com a justificativa e o documento. Os bloqueios de temperatura também só terminam por ela
+    (`stock.evaluation_required`);
+  - o detalhe do bloqueio, com os agendamentos afetados (o nome só com `patients.read`);
+  - a rotina do vencido (de hora em hora): bloqueia as doses livres ou reservadas dos lotes vencidos, sem descartar;
+  - a rede de frio: o cadastro completo do equipamento, as ocorrências e o lote no equipamento;
+  - a central de perdas, os descartes (com o cancelamento), o rastreio do lote e o relatório do recolhimento (as
+    pessoas só com as permissões, com auditoria);
+  - os arquivos (PDF, JPEG, PNG, WebP, até 5 MB), baixados sempre como anexo;
+  - dois alertas, quatro relatórios sanitários e a perda por vencimento na sugestão de compra;
+  - **doses comprometidas (§52):** as doses de um pedido pendente ficam presas a ele; a avaliação, a liberação, a perda
+    e a devolução com o mesmo bloqueio só usam o resto.
+- **Migração `20261209180000_estoque_etapa4_gestao_sanitaria`:** aditiva (7 tabelas e colunas que aceitam vazio). A
+  conciliação antes e depois está no relatório.
+- **Telas** (Codex, uma rodada cada, revisadas pelo Claude; pareceres em `.ai/reports/T-0081-review.md` e
+  `T-0082-review.md`):
+  - **T-0081:** a quarentena, o detalhe do bloqueio com a avaliação técnica, e a rede de frio (equipamento,
+    ocorrências, lotes, gráfico e a quarentena depois da leitura fora da faixa);
+  - **T-0082:** perdas, descartes, o rastreio do lote, o relatório do recolhimento, os arquivos e a perda por
+    vencimento na sugestão de compra.
+- **Ajustes do Claude na revisão:**
+  - os arquivos da avaliação e da ocorrência abrem por um botão, sem carregar todos de uma vez;
+  - o texto para leitor de tela de quem não pode ver o nome do paciente;
+  - o singular e o plural (agendamentos afetados, perdas selecionadas, doses vencidas, doses disponíveis);
+  - os gráficos da temperatura e das perdas com o papel de imagem (o axe recusava o rótulo sem papel).
+- **Fora do estoque, no mesmo envio:** o teste `finance-titles.e2e.test.ts` vencia em 11/12 (data fixa); corrigido
+  só no teste, com o OK da sessão principal. A lista das outras datas fixas que podem vencer está na seção 16 do
+  relatório.
+- **Testes:** contratos 434; API 1.722 (30 ignorados) e o teste novo da perda por vencimento; web 3.492; E2E com a API
+  fictícia 375 de 379 (uma falha de carga e a do cartão CNPJ, fora do estoque); E2E de ponta a ponta 97 (4 pulados);
+  conciliação sem diferença. Detalhes na seção 13 do relatório.
+- **Relatório da etapa** (20 itens, com a conciliação): `.ai/reports/estoque-etapa4-relatorio.md`.
+- **Etapa 5** (automações, relatórios agendados e auditoria final): só com um novo OK do proprietário.
+
+## No ar desde 09/12/2026, 14h02 (`producao` 5f6375cb, `main` 833ee4f6): estoque, etapa 3 — inteligência comercial e financeira (ADR-0045, contratos 0.53.0)
+
+O proprietário fez o backup e deu o OK ("Backup feito, publicar"). O envio foi às 13h44; de 13h51 a 14h01 o contêiner
+antigo e o novo atenderam juntos, e a partir de 14h02 ficou só o novo (build `ooKT3oE0`, antes `F9cuBJ5c`). A migração
+`20261209100000_estoque_etapa3_compras_e_margens` rodou na subida. Sem login, `GET /stock/minimums/suggestions`,
+`GET /purchase-quotes` e `GET /stock/profitability` passaram de 404 para 401. O proprietário conferiu as telas no
+ccasaude.com ("Abriu certa").
 
 Etapa 3 do pedido do proprietário para o estoque (seções 23 a 34), aprovada com o "continue" depois da etapa 2. Tudo
 é leitura e sugestão: nenhuma compra, preço, transferência ou mínimo muda sem uma pessoa confirmar no formulário de
@@ -41,7 +93,8 @@ sempre.
 ## No ar desde 09/12/2026, 12h08 (`producao` c6e8bbee, `main` bf672f77): cadastrar a pessoa sem sair do agendamento (T-0080)
 
 O proprietário deu o OK ("Pode publicar"). O envio foi às 11h50, sem migração; de 11h58 a 12h07 o contêiner antigo
-e o novo atenderam juntos, e a partir de 12h08 ficou só o novo (build `F9cuBJ5c`, antes `KscbhfFp`).
+e o novo atenderam juntos, e a partir de 12h08 ficou só o novo (build `F9cuBJ5c`, antes `KscbhfFp`). O proprietário
+conferiu no ccasaude.com ("Abriu certa").
 
 O proprietário mandou a captura de "Novo agendamento" › "1. Pessoa" e pediu: "Nesta tela crie um botao onde o
 atendente nao precisa sair da tela para cadastrar o paciente". Não há contrato novo nem migração: o cadastro usa

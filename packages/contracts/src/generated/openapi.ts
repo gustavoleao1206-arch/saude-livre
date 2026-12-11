@@ -2626,6 +2626,236 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/blocks/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Bloqueio com as avaliações técnicas e os agendamentos que perderam a reserva */
+    get: operations['getStockBlock'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/blocks/{id}/evaluations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Avaliação técnica da quarentena ou da temperatura: liberar (com documento) ou descartar
+     * @description Só quem tem `stock.quality.release` na unidade do bloqueio. O sistema nunca decide sozinho que a dose continua boa: liberar exige a justificativa e a referência do documento; lote vencido ou em recolhimento não se libera. Descartar registra a perda com o bloqueio (acima de 10 doses no dia, vira o pedido que outra pessoa aprova).
+     */
+    post: operations['evaluateStockBlock'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/lot-locations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Marca o equipamento em que o lote fica guardado na unidade (auditado) */
+    put: operations['setStockLotLocation'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/losses/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Central de perdas do período (mês, ano, vacina, unidade, motivo e fornecedor) */
+    get: operations['getStockLossSummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/disposals/pending': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Perdas físicas da unidade ainda sem descarte registrado (o extravio não entra) */
+    get: operations['listStockPendingDisposals'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/disposals': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Descartes registrados */
+    get: operations['listStockDisposals'];
+    put?: never;
+    /** Registra o descarte (destino, empresa, manifesto, data) das perdas físicas escolhidas */
+    post: operations['registerStockDisposal'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/disposals/{id}/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cancela o descarte (o registro fica; as perdas voltam a aguardar destinação) */
+    post: operations['cancelStockDisposal'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/lots/{id}/trace': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Rastreabilidade do lote: da compra ao destino (as pessoas só com `applications.read`, auditado) */
+    get: operations['traceStockLot'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/recalls/{id}/report': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatório do recolhimento para o responsável técnico (as pessoas só com `applications.read` e `patients.read`, auditado; sem aviso automático) */
+    get: operations['getStockRecallReport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/attachments': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Arquivos de um descarte, avaliação ou ocorrência */
+    get: operations['listStockAttachments'];
+    put?: never;
+    /**
+     * Envia um arquivo (o corpo é o próprio PDF ou imagem, até 5 MB) para um registro sanitário
+     * @description O tipo é conferido pelo conteúdo, não pelo nome. Quem envia precisa da permissão de criar o registro: descarte (`stock.loss`), avaliação técnica (`stock.quality.release`) ou ocorrência do equipamento (`stock.temperature.record`). Até 5 por registro; só inclusão. Acima de 5 MB, 413.
+     */
+    post: operations['uploadStockAttachment'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/attachments/{id}/file': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Baixa o arquivo (sempre como anexo, `no-store`) */
+    get: operations['downloadStockAttachment'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/cold-equipments/{id}/events': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Ocorrências do equipamento (mais recentes antes) */
+    get: operations['listColdEquipmentEvents'];
+    put?: never;
+    /** Registra uma ocorrência (manutenção, calibração, falha de energia…; até 30 dias depois do início) */
+    post: operations['recordColdEquipmentEvent'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/cold-equipments/{id}/lots': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lotes com doses guardados no equipamento (o marcado ou o do recebimento) */
+    get: operations['listColdEquipmentLots'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/accounts': {
     parameters: {
       query?: never;
@@ -6701,6 +6931,12 @@ export interface components {
         | 'stock.transfer_resolution_invalid'
         | 'stock.equipment_locked'
         | 'stock.reading_out_of_window'
+        | 'stock.evaluation_required'
+        | 'stock.disposal_invalid'
+        | 'stock.disposal_cancelled'
+        | 'stock.attachment_invalid'
+        | 'stock.attachment_limit'
+        | 'stock.event_out_of_window'
         | 'sale.invalid_transition'
         | 'sale.request_pending'
         | 'sale.entitlement_not_cancellable'
@@ -8028,6 +8264,15 @@ export interface components {
         | 'purchase_quote.ordered'
         | 'purchase_quote.cancelled'
         | 'stock.margin_settings_changed'
+        | 'stock.expired_quarantined'
+        | 'stock.block_evaluated'
+        | 'stock.lot_location_set'
+        | 'stock.disposal_registered'
+        | 'stock.disposal_cancelled'
+        | 'stock.attachment_added'
+        | 'stock.lot_traced'
+        | 'stock.recall_report_viewed'
+        | 'cold_equipment.event_recorded'
         | 'cold_equipment.created'
         | 'cold_equipment.updated'
         | 'cold_equipment.deactivated'
@@ -8238,6 +8483,8 @@ export interface components {
         | 'stock_supplier_code'
         | 'purchase_quote'
         | 'stock_margin_settings'
+        | 'stock_disposal'
+        | 'stock_attachment'
         | 'cold_equipment'
         | 'sale_service'
         | 'sale_price'
@@ -9108,7 +9355,9 @@ export interface components {
             | 'inventory_awaiting_approval'
             | 'daily_check_pending'
             | 'inventory_overdue'
-            | 'open_vial_expired';
+            | 'open_vial_expired'
+            | 'quarantine_awaiting_evaluation'
+            | 'equipment_service_due';
           /** @enum {string} */
           entityType:
             | 'lot'
@@ -9123,7 +9372,8 @@ export interface components {
             | 'stock_transfer'
             | 'stock_inventory'
             | 'stock_open_vial'
-            | 'unit';
+            | 'unit'
+            | 'stock_block';
           key: string;
           /** @enum {string} */
           severity: 'info' | 'warning' | 'critical';
@@ -9548,7 +9798,19 @@ export interface components {
       class: 'application' | 'loss' | 'adjustment' | 'supplier_return' | 'receipt_reversal' | 'transfer';
       /** @enum {string|null} */
       lossReason:
-        'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other' | null;
+        | 'expired'
+        | 'broken'
+        | 'temperature_excursion'
+        | 'opened_vial_expired'
+        | 'quality_deviation'
+        | 'other'
+        | 'damage'
+        | 'conservation_failure'
+        | 'transport_failure'
+        | 'missing'
+        | 'technical_loss'
+        | 'authorized_disposal'
+        | null;
       lot: components['schemas']['StockLotRef'];
       doses: number;
       recordedBy: {
@@ -9987,7 +10249,19 @@ export interface components {
       reason: string;
       /** @enum {string|null} */
       lossReason:
-        'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other' | null;
+        | 'expired'
+        | 'broken'
+        | 'temperature_excursion'
+        | 'opened_vial_expired'
+        | 'quality_deviation'
+        | 'other'
+        | 'damage'
+        | 'conservation_failure'
+        | 'transport_failure'
+        | 'missing'
+        | 'technical_loss'
+        | 'authorized_disposal'
+        | null;
       /** Format: uuid */
       receiptId: string | null;
       supplier: {
@@ -10085,7 +10359,19 @@ export interface components {
       lotId: string;
       doses: number;
       /** @enum {string} */
-      reason: 'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+      reason:
+        | 'expired'
+        | 'broken'
+        | 'temperature_excursion'
+        | 'opened_vial_expired'
+        | 'quality_deviation'
+        | 'other'
+        | 'damage'
+        | 'conservation_failure'
+        | 'transport_failure'
+        | 'missing'
+        | 'technical_loss'
+        | 'authorized_disposal';
       note?: string | null;
       /**
        * Format: uuid
@@ -10134,6 +10420,23 @@ export interface components {
       recallId: string | null;
       /** Format: uuid */
       receiptId: string | null;
+      /** @enum {string|null} */
+      quarantineReason:
+        | 'temperature_excursion'
+        | 'suspected_compromise'
+        | 'damage'
+        | 'transport_problem'
+        | 'receipt_divergence'
+        | 'suspected_irregularity'
+        | 'technical_determination'
+        | 'other'
+        | null;
+      /** Format: uuid */
+      equipmentId: string | null;
+      /** Format: uuid */
+      readingId: string | null;
+      awaitingEvaluation: boolean;
+      affectedAppointments: number;
       created: {
         /** Format: date-time */
         at: string;
@@ -10160,8 +10463,22 @@ export interface components {
        * @default manual
        * @enum {string}
        */
-      origin: 'manual' | 'temperature_excursion';
+      origin: 'manual' | 'temperature_excursion' | 'quarantine';
       reason: string;
+      /** @enum {string} */
+      quarantineReason?:
+        | 'temperature_excursion'
+        | 'suspected_compromise'
+        | 'damage'
+        | 'transport_problem'
+        | 'receipt_divergence'
+        | 'suspected_irregularity'
+        | 'technical_determination'
+        | 'other';
+      /** Format: uuid */
+      equipmentId?: string;
+      /** Format: uuid */
+      readingId?: string;
     };
     StockBlockReleaseRequest: {
       doses: number;
@@ -10234,7 +10551,9 @@ export interface components {
         | 'inventory_awaiting_approval'
         | 'daily_check_pending'
         | 'inventory_overdue'
-        | 'open_vial_expired';
+        | 'open_vial_expired'
+        | 'quarantine_awaiting_evaluation'
+        | 'equipment_service_due';
       /** @enum {string} */
       severity: 'info' | 'warning' | 'critical';
       /** Format: uuid */
@@ -10255,7 +10574,8 @@ export interface components {
         | 'stock_transfer'
         | 'stock_inventory'
         | 'stock_open_vial'
-        | 'unit';
+        | 'unit'
+        | 'stock_block';
       /** Format: uuid */
       entityId: string;
       /** Format: date */
@@ -10482,6 +10802,26 @@ export interface components {
       lastReading: components['schemas']['TemperatureReading'] | null;
       readingLate: boolean;
       version: number;
+      manufacturer: string | null;
+      model: string | null;
+      serialNumber: string | null;
+      capacityLiters: string | null;
+      location: string | null;
+      /** Format: date */
+      installedOn: string | null;
+      technicalResponsible: string | null;
+      /** @enum {string|null} */
+      backupPower: 'none' | 'ups' | 'generator' | 'battery' | 'other' | null;
+      contingencyPlan: string | null;
+      /** Format: date */
+      nextCalibrationOn: string | null;
+      /** Format: date */
+      nextMaintenanceOn: string | null;
+      calibrationDue: boolean;
+      maintenanceDue: boolean;
+      lotsStored: number;
+      /** @enum {string} */
+      monitoring: 'manual';
     };
     TemperatureReading: {
       /** Format: uuid */
@@ -10527,6 +10867,17 @@ export interface components {
       minC: number;
       /** @default 8 */
       maxC: number;
+      manufacturer?: string | null;
+      model?: string | null;
+      serialNumber?: string | null;
+      capacityLiters?: string | null;
+      location?: string | null;
+      /** Format: date */
+      installedOn?: string | null;
+      technicalResponsible?: string | null;
+      /** @enum {string|null} */
+      backupPower?: 'none' | 'ups' | 'generator' | 'battery' | 'other' | null;
+      contingencyPlan?: string | null;
     };
     ColdEquipmentUpdateRequest: {
       version: number;
@@ -10535,6 +10886,17 @@ export interface components {
       kind?: 'refrigerator' | 'freezer' | 'cold_box' | 'other';
       minC?: number;
       maxC?: number;
+      manufacturer?: string | null;
+      model?: string | null;
+      serialNumber?: string | null;
+      capacityLiters?: string | null;
+      location?: string | null;
+      /** Format: date */
+      installedOn?: string | null;
+      technicalResponsible?: string | null;
+      /** @enum {string|null} */
+      backupPower?: 'none' | 'ups' | 'generator' | 'battery' | 'other' | null;
+      contingencyPlan?: string | null;
     };
     TemperatureReadingPage: {
       items: components['schemas']['TemperatureReading'][];
@@ -11334,6 +11696,516 @@ export interface components {
       /** @enum {string} */
       abcClass: 'A' | 'B' | 'C';
       rank: number;
+    };
+    StockBlockDetail: {
+      block: components['schemas']['StockBlock'];
+      evaluations: components['schemas']['StockBlockEvaluation'][];
+      appointments: components['schemas']['StockBlockAppointment'][];
+      equipmentName: string | null;
+      canEvaluate: boolean;
+    };
+    StockBlockEvaluation: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      blockId: string;
+      /** @enum {string} */
+      decision: 'release' | 'discard';
+      doses: number;
+      justification: string;
+      evidence: string;
+      /** @enum {string|null} */
+      lossReason:
+        | 'expired'
+        | 'broken'
+        | 'temperature_excursion'
+        | 'opened_vial_expired'
+        | 'quality_deviation'
+        | 'other'
+        | 'damage'
+        | 'conservation_failure'
+        | 'transport_failure'
+        | 'missing'
+        | 'technical_loss'
+        | 'authorized_disposal'
+        | null;
+      /** Format: uuid */
+      lossRequestId: string | null;
+      evaluated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      attachments: components['schemas']['StockAttachment'][];
+    };
+    StockAttachment: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      ownerType: 'disposal' | 'block_evaluation' | 'equipment_event';
+      /** Format: uuid */
+      ownerId: string;
+      fileName: string;
+      /** @enum {string} */
+      contentType: 'application/pdf' | 'image/jpeg' | 'image/png' | 'image/webp';
+      sizeBytes: number;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    StockBlockAppointment: {
+      /** Format: uuid */
+      appointmentId: string;
+      /** Format: uuid */
+      itemId: string;
+      /** Format: date-time */
+      startsAt: string;
+      appointmentStatus: string;
+      vaccineName: string;
+      patientName: string | null;
+      nowReserved: {
+        /** Format: uuid */
+        lotId: string;
+        lotNumber: string;
+      } | null;
+    };
+    StockBlockEvaluationRequest: {
+      /** @enum {string} */
+      decision: 'release' | 'discard';
+      doses: number;
+      justification: string;
+      evidence: string;
+      /** @enum {string} */
+      lossReason?:
+        | 'expired'
+        | 'broken'
+        | 'temperature_excursion'
+        | 'opened_vial_expired'
+        | 'quality_deviation'
+        | 'other'
+        | 'damage'
+        | 'conservation_failure'
+        | 'transport_failure'
+        | 'missing'
+        | 'technical_loss'
+        | 'authorized_disposal';
+    };
+    StockBlockEvaluationResult: {
+      evaluation: components['schemas']['StockBlockEvaluation'];
+      block: components['schemas']['StockBlock'];
+      loss: components['schemas']['StockLossResult'] | null;
+    };
+    StockLotLocationRequest: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: uuid */
+      lotId: string;
+      /** Format: uuid */
+      equipmentId: string;
+    };
+    StockLotLocation: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: uuid */
+      lotId: string;
+      /** Format: uuid */
+      equipmentId: string;
+      equipmentName: string;
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    StockLossSummary: {
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      unitIds: string[];
+      financial: boolean;
+      totals: {
+        doses: number;
+        applied: number;
+        lossRate: number | null;
+        cost: string | null;
+        noCostDoses: number;
+        awaitingDisposal: number;
+      };
+      byMonth: components['schemas']['StockLossSummaryRow'][];
+      byYear: components['schemas']['StockLossSummaryRow'][];
+      byVaccine: components['schemas']['StockLossSummaryRow'][];
+      byUnit: components['schemas']['StockLossSummaryRow'][];
+      byReason: components['schemas']['StockLossSummaryRow'][];
+      bySupplier: components['schemas']['StockLossSummaryRow'][];
+    };
+    StockLossSummaryRow: {
+      key: string;
+      label: string;
+      doses: number;
+      cost: string | null;
+      noCostDoses: number;
+      share: number;
+    };
+    StockPendingDisposalList: {
+      items: components['schemas']['StockPendingDisposal'][];
+    };
+    StockPendingDisposal: {
+      /** Format: uuid */
+      movementId: string;
+      /** Format: date-time */
+      recordedAt: string;
+      lot: components['schemas']['StockLotRef'];
+      vaccineName: string;
+      doses: number;
+      /** @enum {string} */
+      reason:
+        | 'expired'
+        | 'broken'
+        | 'temperature_excursion'
+        | 'opened_vial_expired'
+        | 'quality_deviation'
+        | 'other'
+        | 'damage'
+        | 'conservation_failure'
+        | 'transport_failure'
+        | 'missing'
+        | 'technical_loss'
+        | 'authorized_disposal';
+      recorded: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    StockDisposalPage: {
+      items: components['schemas']['StockDisposal'][];
+      nextCursor: string | null;
+    };
+    StockDisposal: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** @enum {string} */
+      destination: 'healthcare_waste_collection' | 'return_to_manufacturer' | 'health_authority' | 'other';
+      companyName: string | null;
+      companyDocument: string | null;
+      manifestNumber: string | null;
+      /** Format: date */
+      disposedOn: string;
+      note: string | null;
+      doses: number;
+      items: components['schemas']['StockPendingDisposal'][];
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      cancelled: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+      attachments: components['schemas']['StockAttachment'][];
+    };
+    StockDisposalCreateRequest: {
+      /** Format: uuid */
+      unitId: string;
+      /** @enum {string} */
+      destination: 'healthcare_waste_collection' | 'return_to_manufacturer' | 'health_authority' | 'other';
+      companyName?: string | null;
+      /**
+       * @description CNPJ numérico ou alfanumérico, com ou sem máscara
+       * @example 11.222.333/0001-81
+       */
+      companyDocument?: string | null;
+      manifestNumber?: string | null;
+      /** Format: date */
+      disposedOn: string;
+      note?: string | null;
+      movementIds: string[];
+    };
+    StockDisposalCancelRequest: {
+      reason: string;
+    };
+    StockLotTrace: {
+      lot: components['schemas']['StockLotRef'];
+      vaccineName: string;
+      presentationName: string;
+      manufacturer: string | null;
+      receipts: {
+        /** Format: uuid */
+        receiptId: string;
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        supplierName: string | null;
+        invoiceNumber: string | null;
+        invoiceKey: string | null;
+        /** Format: date-time */
+        receivedAt: string;
+        doses: number;
+        bonus: boolean;
+      }[];
+      units: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        onHand: number;
+        available: number;
+        reserved: number;
+        blocked: number;
+        expired: number;
+        received: number;
+        transferredIn: number;
+        transferredOut: number;
+        applied: number;
+        lost: number;
+        lostByReason: {
+          /** @enum {string} */
+          reason:
+            | 'expired'
+            | 'broken'
+            | 'temperature_excursion'
+            | 'opened_vial_expired'
+            | 'quality_deviation'
+            | 'other'
+            | 'damage'
+            | 'conservation_failure'
+            | 'transport_failure'
+            | 'missing'
+            | 'technical_loss'
+            | 'authorized_disposal';
+          doses: number;
+        }[];
+        disposed: number;
+        adjusted: number;
+        equipmentName: string | null;
+      }[];
+      transfers: {
+        /** Format: uuid */
+        transferId: string;
+        fromUnitName: string;
+        toUnitName: string;
+        doses: number;
+        status: string;
+        /** Format: date-time */
+        sentAt: string | null;
+        /** Format: date-time */
+        receivedAt: string | null;
+      }[];
+      blocks: {
+        /** Format: uuid */
+        id: string;
+        unitName: string;
+        origin: string;
+        /** @enum {string|null} */
+        quarantineReason:
+          | 'temperature_excursion'
+          | 'suspected_compromise'
+          | 'damage'
+          | 'transport_problem'
+          | 'receipt_divergence'
+          | 'suspected_irregularity'
+          | 'technical_determination'
+          | 'other'
+          | null;
+        reason: string;
+        dosesInitial: number;
+        dosesRemaining: number;
+        /** Format: date-time */
+        createdAt: string;
+        /** Format: date-time */
+        endedAt: string | null;
+        evaluations: {
+          /** @enum {string} */
+          decision: 'release' | 'discard';
+          doses: number;
+          /** Format: date-time */
+          at: string;
+        }[];
+      }[];
+      recalls: {
+        /** Format: uuid */
+        id: string;
+        reason: string;
+        active: boolean;
+        /** Format: date-time */
+        createdAt: string;
+      }[];
+      disposals: {
+        /** Format: uuid */
+        disposalId: string;
+        unitName: string;
+        /** @enum {string} */
+        destination: 'healthcare_waste_collection' | 'return_to_manufacturer' | 'health_authority' | 'other';
+        /** Format: date */
+        disposedOn: string;
+        doses: number;
+      }[];
+      applicationsByUnit: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        doses: number;
+      }[];
+      people: {
+        /** Format: uuid */
+        applicationId: string;
+        /** Format: uuid */
+        patientId: string;
+        patientName: string;
+        /** Format: date-time */
+        appliedAt: string;
+        unitName: string;
+        professionalName: string | null;
+      }[];
+      peopleRestricted: boolean;
+      peopleTruncated: boolean;
+    };
+    StockRecallReport: {
+      recall: {
+        /** Format: uuid */
+        id: string;
+        lotNumber: string;
+        vaccineName: string | null;
+        manufacturer: string | null;
+        reason: string;
+        active: boolean;
+        created: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+        ended: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+          reason: string;
+        } | null;
+      };
+      /** Format: date-time */
+      generatedAt: string;
+      units: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        lotIds: string[];
+        onHand: number;
+        blocked: number;
+        appointmentsAffected: number;
+        appointmentsWithoutDose: number;
+        appliedBefore: number;
+      }[];
+      people: {
+        /** Format: uuid */
+        patientId: string;
+        patientName: string;
+        phone: string | null;
+        /** Format: date-time */
+        appliedAt: string;
+        unitName: string;
+        professionalName: string | null;
+      }[];
+      peopleRestricted: boolean;
+      peopleTruncated: boolean;
+    };
+    StockAttachmentList: {
+      items: components['schemas']['StockAttachment'][];
+    };
+    ColdEquipmentEventPage: {
+      items: components['schemas']['ColdEquipmentEvent'][];
+      nextCursor: string | null;
+    };
+    ColdEquipmentEvent: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      equipmentId: string;
+      /** @enum {string} */
+      kind:
+        | 'maintenance'
+        | 'calibration'
+        | 'power_failure'
+        | 'door_opening'
+        | 'emergency_transfer'
+        | 'battery_check'
+        | 'occurrence';
+      /** Format: date-time */
+      startedAt: string;
+      /** Format: date-time */
+      endedAt: string | null;
+      description: string;
+      /** Format: date */
+      nextDueOn: string | null;
+      reference: string | null;
+      recorded: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      attachments: components['schemas']['StockAttachment'][];
+    };
+    ColdEquipmentEventCreateRequest: {
+      /** @enum {string} */
+      kind:
+        | 'maintenance'
+        | 'calibration'
+        | 'power_failure'
+        | 'door_opening'
+        | 'emergency_transfer'
+        | 'battery_check'
+        | 'occurrence';
+      /** Format: date-time */
+      startedAt: string;
+      /**
+       * Format: date-time
+       * @default null
+       */
+      endedAt: string | null;
+      description: string;
+      /**
+       * Format: date
+       * @default null
+       */
+      nextDueOn: string | null;
+      reference?: string | null;
+    };
+    ColdEquipmentLotList: {
+      items: components['schemas']['ColdEquipmentLot'][];
+    };
+    ColdEquipmentLot: {
+      lot: components['schemas']['StockLotRef'];
+      vaccineName: string;
+      onHand: number;
+      available: number;
+      blocked: number;
+      expired: boolean;
+      /** @enum {string} */
+      source: 'set' | 'receipt';
     };
     FinanceAccountList: {
       items: components['schemas']['FinanceAccount'][];
@@ -13605,6 +14477,11 @@ export interface components {
       available: number;
       expiringBeforeUse: number;
       usable: number;
+      expiryLoss: {
+        doses: number;
+        percent: number | null;
+        warning: boolean;
+      };
       openOrders: number;
       incomingTransfers: number;
       transferable: number;
@@ -14587,7 +15464,18 @@ export interface components {
       reason: string;
       /** @enum {string} */
       lossReason?:
-        'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+        | 'expired'
+        | 'broken'
+        | 'temperature_excursion'
+        | 'opened_vial_expired'
+        | 'quality_deviation'
+        | 'other'
+        | 'damage'
+        | 'conservation_failure'
+        | 'transport_failure'
+        | 'missing'
+        | 'technical_loss'
+        | 'authorized_disposal';
     };
     ApplicationLotPatientList: {
       lot: {
@@ -15715,7 +16603,11 @@ export interface components {
         | 'cash-sessions'
         | 'packages'
         | 'package-demand'
-        | 'registry';
+        | 'registry'
+        | 'temperature-log'
+        | 'conservation-occurrences'
+        | 'quarantine'
+        | 'disposals';
       unitIds: string[];
       exportUnitIds: string[];
     };
@@ -15742,7 +16634,11 @@ export interface components {
         | 'cash-sessions'
         | 'packages'
         | 'package-demand'
-        | 'registry';
+        | 'registry'
+        | 'temperature-log'
+        | 'conservation-occurrences'
+        | 'quarantine'
+        | 'disposals';
       title: string;
       /** Format: date-time */
       generatedAt: string;
@@ -15767,7 +16663,11 @@ export interface components {
           | 'session'
           | 'operator'
           | 'package'
-          | 'legal_entity';
+          | 'legal_entity'
+          | 'equipment'
+          | 'equipment_day'
+          | 'supplier'
+          | 'destination';
         /** @enum {string} */
         compare: 'none' | 'previous_period' | 'previous_year';
         /** Format: date */
@@ -15780,7 +16680,19 @@ export interface components {
         packageId: string | null;
         /** @enum {string|null} */
         lossReason:
-          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other' | null;
+          | 'expired'
+          | 'broken'
+          | 'temperature_excursion'
+          | 'opened_vial_expired'
+          | 'quality_deviation'
+          | 'other'
+          | 'damage'
+          | 'conservation_failure'
+          | 'transport_failure'
+          | 'missing'
+          | 'technical_loss'
+          | 'authorized_disposal'
+          | null;
       };
       units: {
         /** Format: uuid */
@@ -21311,6 +22223,15 @@ export interface operations {
           | 'purchase_quote.ordered'
           | 'purchase_quote.cancelled'
           | 'stock.margin_settings_changed'
+          | 'stock.expired_quarantined'
+          | 'stock.block_evaluated'
+          | 'stock.lot_location_set'
+          | 'stock.disposal_registered'
+          | 'stock.disposal_cancelled'
+          | 'stock.attachment_added'
+          | 'stock.lot_traced'
+          | 'stock.recall_report_viewed'
+          | 'cold_equipment.event_recorded'
           | 'cold_equipment.created'
           | 'cold_equipment.updated'
           | 'cold_equipment.deactivated'
@@ -21513,6 +22434,8 @@ export interface operations {
           | 'stock_supplier_code'
           | 'purchase_quote'
           | 'stock_margin_settings'
+          | 'stock_disposal'
+          | 'stock_attachment'
           | 'cold_equipment'
           | 'sale_service'
           | 'sale_price'
@@ -26002,7 +26925,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.insufficient_available` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -26459,7 +27382,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `conflict.idempotency` */
+      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `conflict.idempotency`, `stock.evaluation_required` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -26676,7 +27599,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `conflict.idempotency`, `stock.lot_recalled` */
+      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `conflict.idempotency`, `stock.lot_recalled`, `stock.evaluation_required` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -29585,6 +30508,1141 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockBlock: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Bloqueio */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockBlockDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  evaluateStockBlock: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockBlockEvaluationRequest'];
+      };
+    };
+    responses: {
+      /** @description Avaliação registrada */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockBlockEvaluationResult'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `stock.block_origin_forbidden` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `conflict.idempotency`, `stock.lot_recalled` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  setStockLotLocation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockLotLocationRequest'];
+      };
+    };
+    responses: {
+      /** @description Lote no equipamento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockLotLocation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockLossSummary: {
+    parameters: {
+      query: {
+        unitId?: string;
+        from: string;
+        to: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Central de perdas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockLossSummary'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockPendingDisposals: {
+    parameters: {
+      query: {
+        unitId: string;
+        days?: number;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Perdas aguardando destinação */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockPendingDisposalList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockDisposals: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        from?: string;
+        to?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de descartes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockDisposalPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  registerStockDisposal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockDisposalCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Descarte registrado */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockDisposal'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.disposal_invalid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  cancelStockDisposal: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockDisposalCancelRequest'];
+      };
+    };
+    responses: {
+      /** @description Descarte cancelado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockDisposal'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.disposal_cancelled` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  traceStockLot: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Rastreabilidade do lote */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockLotTrace'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockRecallReport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Relatório do recolhimento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockRecallReport'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockAttachments: {
+    parameters: {
+      query: {
+        ownerType: 'disposal' | 'block_evaluation' | 'equipment_event';
+        ownerId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Arquivos */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockAttachmentList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  uploadStockAttachment: {
+    parameters: {
+      query: {
+        ownerType: 'disposal' | 'block_evaluation' | 'equipment_event';
+        ownerId: string;
+        fileName: string;
+      };
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/pdf': string;
+        'image/jpeg': string;
+        'image/png': string;
+        'image/webp': string;
+      };
+    };
+    responses: {
+      /** @description Arquivo guardado */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockAttachment'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.attachment_limit`, `stock.disposal_cancelled` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.attachment_invalid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  downloadStockAttachment: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description O arquivo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': string;
+          'image/jpeg': string;
+          'image/png': string;
+          'image/webp': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/pdf': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/png': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listColdEquipmentEvents: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        kind?:
+          | 'maintenance'
+          | 'calibration'
+          | 'power_failure'
+          | 'door_opening'
+          | 'emergency_transfer'
+          | 'battery_check'
+          | 'occurrence';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de ocorrências */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ColdEquipmentEventPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  recordColdEquipmentEvent: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['ColdEquipmentEventCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Ocorrência registrada */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ColdEquipmentEvent'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.event_out_of_window` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listColdEquipmentLots: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lotes no equipamento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ColdEquipmentLotList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -42744,12 +44802,27 @@ export interface operations {
           | 'session'
           | 'operator'
           | 'package'
-          | 'legal_entity';
+          | 'legal_entity'
+          | 'equipment'
+          | 'equipment_day'
+          | 'supplier'
+          | 'destination';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;
         lossReason?:
-          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+          | 'expired'
+          | 'broken'
+          | 'temperature_excursion'
+          | 'opened_vial_expired'
+          | 'quality_deviation'
+          | 'other'
+          | 'damage'
+          | 'conservation_failure'
+          | 'transport_failure'
+          | 'missing'
+          | 'technical_loss'
+          | 'authorized_disposal';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -42834,12 +44907,27 @@ export interface operations {
           | 'session'
           | 'operator'
           | 'package'
-          | 'legal_entity';
+          | 'legal_entity'
+          | 'equipment'
+          | 'equipment_day'
+          | 'supplier'
+          | 'destination';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;
         lossReason?:
-          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+          | 'expired'
+          | 'broken'
+          | 'temperature_excursion'
+          | 'opened_vial_expired'
+          | 'quality_deviation'
+          | 'other'
+          | 'damage'
+          | 'conservation_failure'
+          | 'transport_failure'
+          | 'missing'
+          | 'technical_loss'
+          | 'authorized_disposal';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -42934,12 +45022,27 @@ export interface operations {
           | 'session'
           | 'operator'
           | 'package'
-          | 'legal_entity';
+          | 'legal_entity'
+          | 'equipment'
+          | 'equipment_day'
+          | 'supplier'
+          | 'destination';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;
         lossReason?:
-          'expired' | 'broken' | 'temperature_excursion' | 'opened_vial_expired' | 'quality_deviation' | 'other';
+          | 'expired'
+          | 'broken'
+          | 'temperature_excursion'
+          | 'opened_vial_expired'
+          | 'quality_deviation'
+          | 'other'
+          | 'damage'
+          | 'conservation_failure'
+          | 'transport_failure'
+          | 'missing'
+          | 'technical_loss'
+          | 'authorized_disposal';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */

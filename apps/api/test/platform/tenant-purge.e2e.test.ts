@@ -335,9 +335,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     const names = readdirSync(dir)
       .filter((n) => n > '20261202110000_m15_encerramento_e_eliminacao' && !n.endsWith('.toml'))
       .sort();
-    // 70: a do M07c (20261208100000) e as quatro do ADR-0045 (20261208120000, 20261208130000, 20261208160000 e
-    // 20261209100000), que só mexem em estrutura (colunas, tabelas, restrições e funções).
-    expect(names.length).toBe(70);
+    // 71: a do M07c (20261208100000) e as cinco do ADR-0045 (20261208120000, 20261208130000, 20261208160000,
+    // 20261209100000 e 20261209180000), que só mexem em estrutura (colunas, tabelas, restrições e funções).
+    expect(names.length).toBe(71);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

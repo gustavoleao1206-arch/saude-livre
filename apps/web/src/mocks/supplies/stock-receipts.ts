@@ -170,6 +170,8 @@ export function receive(
     pendingRequestId: null,
   });
   db.receipts.push(r);
+  // ADR-0045 etapa 4: o equipamento do recebimento é onde o lote fica, até alguém marcar outro.
+  if (data.storageEquipmentId) db.receiptEquipment[r.id] = data.storageEquipmentId;
   learnSupplierCodes(db, s, supplier.id, r.id, data.items);
   return r;
 }

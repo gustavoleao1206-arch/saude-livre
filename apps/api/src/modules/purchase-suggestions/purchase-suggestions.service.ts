@@ -5,6 +5,7 @@ import {
   type PurchaseSuggestion,
   type PurchaseSuggestionList,
   type PurchaseSuggestionQueryParsed,
+  STOCK_EXPIRY_LOSS_WARNING_PERCENT,
 } from '@sl/contracts';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
@@ -76,6 +77,20 @@ export class PurchaseSuggestionsService {
             p.incoming > 0),
       );
       const vaccineIds = mine.map((p) => p.vaccineId);
+      // (ADR-0045 etapa 4) A perda por vencimento dos últimos 90 dias na unidade, por vacina (só informação).
+      const since = new Date(now.getTime() - 90 * 86_400_000);
+      const expiryLosses = new Map(
+        (
+          await tx.$queryRaw<{ vaccineId: string; doses: number }[]>`
+            SELECT p.vaccine_id AS "vaccineId", (-sum(m.on_hand_delta))::int AS doses
+              FROM stock_movements m
+              JOIN stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
+              JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+             WHERE m.unit_id = ${unit.id}::uuid AND m.kind = 'loss' AND m.reason = 'expired'
+               AND m.recorded_at >= ${since}
+             GROUP BY p.vaccine_id`
+        ).map((r) => [r.vaccineId, Math.max(0, r.doses)]),
+      );
       const [products, last, samples] = await Promise.all([
         tx.vaccineProduct.findMany({
           where: { vaccineId: { in: vaccineIds }, status: 'active' },
@@ -111,6 +126,8 @@ export class PurchaseSuggestionsService {
         const coverageAfterDays =
           p.rate > 0 ? Math.floor((p.usable + p.incoming + p.onOrder + canTransfer + suggestedDoses) / p.rate) : null;
         const ticks = financial && lr ? lr.ticks : null;
+        const lost = expiryLosses.get(p.vaccineId) ?? 0;
+        const lossPercent = lost + p.d90 > 0 ? Math.round((lost / (lost + p.d90)) * 1000) / 10 : null;
         return {
           vaccineId: p.vaccineId,
           vaccineName: p.vaccineName,
@@ -130,6 +147,11 @@ export class PurchaseSuggestionsService {
           usable: p.usable,
           openOrders: p.onOrder,
           incomingTransfers: p.incoming,
+          expiryLoss: {
+            doses: lost,
+            percent: lossPercent,
+            warning: lossPercent !== null && lossPercent > STOCK_EXPIRY_LOSS_WARNING_PERCENT,
+          },
           transferable: canTransfer,
           suggestedBeforeTransfers: before,
           suggestedDoses,

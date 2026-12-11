@@ -27,6 +27,16 @@ const PRODUCT_FIELDS = [
   'storageMaxC',
 ];
 const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName'];
+/** (ADR-0045 etapa 4) Cadastro do equipamento de conservação, sem o responsável técnico nem o plano (texto livre). */
+const COLD_EQUIPMENT_REGISTER_FIELDS = [
+  'manufacturer',
+  'model',
+  'serialNumber',
+  'capacityLiters',
+  'location',
+  'installedOn',
+  'backupPower',
+];
 /** Empresa cliente (4b): dados da empresa; o contato só como lista dos campos alterados. */
 const COMPANY_FIELDS = ['corporateName', 'tradeName', 'stateRegistration', 'municipalRegistration', 'billingEmail'];
 /** Termos do contrato (as notas livres ficam de fora). */
@@ -514,8 +524,43 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
       `after.${f}`,
     ]),
   ],
-  'cold_equipment.created': ['name', 'kind', 'minC', 'maxC'],
-  'cold_equipment.updated': ['name', 'kind', 'minC', 'maxC'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  // (ADR-0045 etapa 4) O cadastro do equipamento; o responsável técnico e o plano de contingência ficam ocultos (nome
+  // de pessoa e texto livre).
+  'cold_equipment.created': ['name', 'kind', 'minC', 'maxC', ...COLD_EQUIPMENT_REGISTER_FIELDS],
+  'cold_equipment.updated': ['name', 'kind', 'minC', 'maxC', ...COLD_EQUIPMENT_REGISTER_FIELDS].flatMap((f) => [
+    `before.${f}`,
+    `after.${f}`,
+  ]),
+  'cold_equipment.event_recorded': ['equipmentId', 'kind', 'startedAt', 'endedAt', 'nextDueOn', 'reference'],
+  // (ADR-0045 etapa 4) Gestão sanitária: contagens, ids, decisões e o destino; a justificativa e as notas (texto
+  // livre) ficam ocultas, e as pessoas da rastreabilidade e do recolhimento entram só como contagem.
+  'stock.expired_quarantined': ['units', 'lots', 'doses', 'appointmentItems'],
+  'stock.block_evaluated': [
+    'blockId',
+    'lotId',
+    'origin',
+    'decision',
+    'doses',
+    'lossReason',
+    'evidence',
+    'movementId',
+    'lossRequestId',
+  ],
+  'stock.lot_location_set': ['unitId', 'lotId', 'equipmentId', 'before.equipmentId'],
+  'stock.disposal_registered': [
+    'unitId',
+    'destination',
+    'companyName',
+    'companyDocument',
+    'manifestNumber',
+    'disposedOn',
+    'movementIds',
+    'doses',
+  ],
+  'stock.disposal_cancelled': ['movementIds', 'doses'],
+  'stock.attachment_added': ['ownerType', 'ownerId', 'contentType', 'sizeBytes', 'sha256'],
+  'stock.lot_traced': ['lotNumber', 'units', 'people', 'peopleRestricted'],
+  'stock.recall_report_viewed': ['lotNumber', 'units', 'people', 'peopleRestricted'],
   'cold_equipment.deactivated': [],
   'cold_equipment.reactivated': [],
   'cold_chain.reading_out_of_range': [

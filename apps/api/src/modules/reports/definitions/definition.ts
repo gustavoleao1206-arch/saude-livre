@@ -7,6 +7,7 @@ import {
   type ReportCode,
   type ReportGroup,
   type ReportQueryParsed,
+  STOCK_DISPOSAL_DESTINATION_LABELS,
   STOCK_LOSS_REASON_LABELS,
 } from '@sl/contracts';
 import type { RequestAuth } from '../../../core/auth/request-auth.js';
@@ -68,6 +69,8 @@ const LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   origin: REPORT_DOSE_ORIGIN_LABELS,
   reason: STOCK_LOSS_REASON_LABELS,
   status: CASH_SESSION_STATUS_LABELS,
+  // (ADR-0045 etapa 4) O destino do descarte.
+  destination: STOCK_DISPOSAL_DESTINATION_LABELS,
 };
 
 /** As colunas de rótulo do agrupamento, com o rótulo pt-BR dos códigos (dose, origem, motivo, situação). */
