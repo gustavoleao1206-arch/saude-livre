@@ -6,7 +6,7 @@ import type { Env } from '../../core/config/env.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { releaseForBlock, reReserve } from '../appointments/reservations.js';
-import { postStock } from './stock-ledger.js';
+import { postStockBySystem } from './stock-ledger.js';
 import { recordAffectedItems } from './stock-ops.service.js';
 
 /** Intervalo da rotina (1 hora): o vencimento vira à meia-noite de cada fuso. */
@@ -114,14 +114,13 @@ export class StockExpiryService implements OnApplicationBootstrap, OnModuleDestr
                 },
                 select: { id: true },
               });
-              await postStock(tx, {
+              await postStockBySystem(tx, {
                 unitId: c.unitId,
                 lotId: c.lotId,
                 kind: 'block',
                 blocked: free,
                 blockId: block.id,
                 reason: 'expired',
-                recordedBy: null,
               });
               await recordAffectedItems(tx, tenantId, block.id, items);
               const unit = byUnit.get(c.unitId) ?? { lots: 0, doses: 0, items: 0 };

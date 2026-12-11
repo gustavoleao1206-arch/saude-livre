@@ -19,8 +19,8 @@ export interface StockPost {
   inventoryId?: string | null;
   requestId?: string | null;
   reversesId?: string | null;
-  /** Vazio só nas rotinas do sistema (a quarentena do vencido, ADR-0045 etapa 4): `recorded_by` aceita vazio. */
-  recordedBy: string | null;
+  /** Quem lança. A rotina do sistema (a quarentena do vencido, ADR-0045 etapa 4) usa `postStockBySystem`. */
+  recordedBy: string;
 }
 
 /** Recusas da `stock_post` → Problem (o código vem no início da mensagem do banco). */
@@ -37,6 +37,22 @@ const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
  * vários lotes numa transação lança em ordem crescente de (lot_id, unit_id) — ordem global do ADR-0010.
  */
 export async function postStock(tx: TenantTransactionClient, a: StockPost): Promise<string> {
+  return post(tx, a, a.recordedBy);
+}
+
+/** O lançamento de uma rotina do sistema, sem autor (`recorded_by` vazio; ADR-0045 etapa 4, a quarentena do vencido). */
+export async function postStockBySystem(
+  tx: TenantTransactionClient,
+  a: Omit<StockPost, 'recordedBy'>,
+): Promise<string> {
+  return post(tx, a, null);
+}
+
+async function post(
+  tx: TenantTransactionClient,
+  a: Omit<StockPost, 'recordedBy'>,
+  recordedBy: string | null,
+): Promise<string> {
   try {
     const [row] = await tx.$queryRaw<{ id: string }[]>`
       SELECT stock_post(
@@ -44,7 +60,7 @@ export async function postStock(tx: TenantTransactionClient, a: StockPost): Prom
         ${a.onHand ?? 0}::int, ${a.reserved ?? 0}::int, ${a.blocked ?? 0}::int,
         ${a.blockId ?? null}::uuid, ${a.reason ?? null}::text, ${a.note ?? null}::text,
         ${a.receiptId ?? null}::uuid, ${a.receiptItemLotId ?? null}::uuid, ${a.inventoryId ?? null}::uuid,
-        ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${a.recordedBy}::uuid
+        ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${recordedBy}::uuid
       )::text AS id`;
     return row!.id;
   } catch (error) {
