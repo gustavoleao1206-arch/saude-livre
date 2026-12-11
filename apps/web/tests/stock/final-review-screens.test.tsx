@@ -83,7 +83,7 @@ it("fila mostra os dados específicos dos cinco tipos; validade não mostra dose
     ),
   ).toBeVisible();
   expect(await ret.findByText(`Fornecedor: ${received.supplier.name}`)).toBeVisible();
-  expect((await article("loss")).getByText("Motivo da perda: Quebra ou avaria")).toBeVisible();
+  expect((await article("loss")).getByText("Motivo da perda: Quebra")).toBeVisible();
   const reversal = await article("receipt_reversal");
   expect(await reversal.findByRole("link", { name: "NF 9001 — ver recebimento" })).toHaveAttribute(
     "href",

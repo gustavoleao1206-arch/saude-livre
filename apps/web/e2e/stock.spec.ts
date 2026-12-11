@@ -162,9 +162,10 @@ for (const theme of ["light", "dark"])
         for (let i = 0; i < (await counts.count()); i++) {
           const name = await counts.nth(i).getAttribute("id");
           expect(name).toBeTruthy();
-          // Sementes: lotes DEMO têm 100 doses; recebimentos NF-DEMO têm 10.
+          // Sementes: lotes DEMO têm 100 doses (o DEMO-6, 98: a quebra de 2 doses da etapa 4 do ADR-0045);
+          // recebimentos NF-DEMO têm 10.
           const label = await page.locator(`label[for="${name}"]`).textContent();
-          await counts.nth(i).fill(label?.includes("NF-DEMO") ? "10" : "100");
+          await counts.nth(i).fill(label?.includes("NF-DEMO") ? "10" : label?.includes("Lote DEMO-6 ") ? "98" : "100");
         }
         await expect(page.getByRole("columnheader", { name: /Esperado|Diferença/ })).toHaveCount(0);
         await confirm(page, "Salvar contagem parcial", page);

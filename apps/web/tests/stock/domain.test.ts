@@ -398,9 +398,13 @@ describe("controle duplo e saídas", () => {
     await expect(nurse.releaseBlock(b.id, { doses: 1, note: "Teste" })).rejects.toMatchObject({
       code: "stock.block_origin_forbidden",
     });
+    // ADR-0045 etapa 4: o descarte do bloqueio de temperatura é só pela avaliação técnica (nem quem libera usa a perda).
     await expect(
       nurse.recordLoss({ unitId, lotId: b.lot.id, blockId: b.id, doses: 1, reason: "broken" }),
-    ).rejects.toMatchObject({ code: "stock.block_origin_forbidden" });
+    ).rejects.toMatchObject({ code: "stock.evaluation_required" });
+    await expect(
+      api.recordLoss({ unitId, lotId: b.lot.id, blockId: b.id, doses: 1, reason: "broken" }),
+    ).rejects.toMatchObject({ code: "stock.evaluation_required" });
     const p = await api.recordLoss({ unitId, lotId: firstLot().id, doses: 11, reason: "broken" });
     await expect(api.releaseBlock(p.request!.lines[0]!.blockId!, { doses: 1, note: "Teste" })).rejects.toMatchObject({
       code: "stock.block_origin_forbidden",

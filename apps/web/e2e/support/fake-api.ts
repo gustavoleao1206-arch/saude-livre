@@ -528,7 +528,16 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         body,
         unitHeader: header(req, UNIT_HEADER),
         idempotencyKey: header(req, "idempotency-key"),
+        csrfHeader: header(req, CSRF_HEADER),
       });
+      // (ADR-0045 etapa 4) O download do arquivo sanitário: os bytes, como anexo.
+      if (result && "contentType" in result) {
+        res.statusCode = result.status;
+        res.setHeader("cache-control", "no-store");
+        res.setHeader("content-type", result.contentType);
+        for (const [name, value] of Object.entries(result.headers)) res.setHeader(name, value);
+        return void res.end(result.body);
+      }
       if (result) return send(res, result.status, result.body);
     }
     if (commerce.matches(path)) {
@@ -684,7 +693,11 @@ function readCookie(req: IncomingMessage, name: string): string | null {
 }
 
 /** (ADR-0037, etapa 2) Rotas cujo corpo é o próprio arquivo (como o `express.raw` da API real). */
-const RAW_BODY_PATHS = new Set(["/api/v1/stock/receipts/read-document"]);
+const RAW_BODY_PATHS = new Set([
+  "/api/v1/stock/receipts/read-document",
+  // (ADR-0045 etapa 4) O arquivo do descarte, da avaliação técnica ou da ocorrência do equipamento.
+  "/api/v1/stock/attachments",
+]);
 
 async function readRaw(req: IncomingMessage): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string }> {
   const chunks: Buffer[] = [];

@@ -22,6 +22,58 @@ export interface StockState {
   supplierCodes: MockSupplierCode[];
   /** ADR-0045 etapa 2: reservas ativas da agenda (cada uma com o seu lançamento `reserve` de 1 dose). */
   reservations: MockReservation[];
+  // ADR-0045 etapa 4 (0.54.0): gestão sanitária.
+  /** Avaliações técnicas dos bloqueios de qualidade (só inclusão). */
+  evaluations: MockEvaluation[];
+  /** Itens da agenda cujas reservas um bloqueio liberou (a `stock_block_appointment_items` da API). */
+  blockItems: MockBlockItem[];
+  /** Descartes formais das perdas físicas (o cancelado fica, e as perdas voltam a aguardar). */
+  disposals: MockDisposal[];
+  /** Arquivos dos descartes, avaliações e ocorrências (o conteúdo só sai no download). */
+  attachments: MockAttachment[];
+  /** Ocorrências dos equipamentos da rede de frio (só inclusão). */
+  equipmentEvents: MockEquipmentEvent[];
+  /** Equipamento em que o lote fica guardado na unidade (marcado por uma pessoa). */
+  lotLocations: MockLotLocation[];
+  /** Equipamento informado no recebimento (o `storageEquipmentId`, que não volta no recebimento). */
+  receiptEquipment: Record<string, string>;
+}
+/** ADR-0045 etapa 4: a avaliação técnica de um bloqueio (os arquivos saem na leitura). */
+export type MockEvaluation = Omit<C.StockBlockEvaluation, "attachments"> & {
+  unitId: string;
+  movementId: string | null;
+};
+export interface MockBlockItem {
+  blockId: string;
+  /** A reserva da agenda (o item); se ela não existe mais, o item ficou "sem dose". */
+  itemId: string;
+  appointmentId: string;
+  startsAt: string;
+  appointmentStatus: C.AppointmentStatus;
+  vaccineName: string;
+  patientName: string;
+}
+export interface MockDisposal {
+  id: string;
+  unitId: string;
+  destination: C.StockDisposalDestination;
+  companyName: string | null;
+  companyDocument: string | null;
+  manifestNumber: string | null;
+  disposedOn: string;
+  note: string | null;
+  /** As perdas (movimentos `loss`); ativas enquanto o descarte não for cancelado. */
+  movementIds: string[];
+  created: C.PersonStamp;
+  cancelled: C.ReasonStamp | null;
+}
+export type MockAttachment = C.StockAttachment & { unitId: string; bytes: Uint8Array<ArrayBuffer> };
+export type MockEquipmentEvent = Omit<C.ColdEquipmentEvent, "attachments"> & { unitId: string };
+export interface MockLotLocation {
+  unitId: string;
+  lotId: string;
+  equipmentId: string;
+  updated: C.PersonStamp;
 }
 export interface MockSupplierCode {
   id: string;
@@ -94,6 +146,17 @@ export function ensureLot(
   db.lots.push(created);
   return created;
 }
+/**
+ * (ADR-0045 etapa 4, como a API) Doses do bloqueio já comprometidas com pedidos pendentes (perda acima do limite ou
+ * devolução): ficam nele até a decisão e não se liberam, não se avaliam nem entram em outra perda ou devolução.
+ */
+export function committedOn(db: StockState, blockId: string, exceptRequestId: string | null = null): number {
+  return db.requests
+    .filter((r) => r.status === "pending" && r.id !== exceptRequestId)
+    .flatMap((r) => r.lines)
+    .filter((v) => v.blockId === blockId)
+    .reduce((sum, v) => sum + v.doses, 0);
+}
 export function recallFor(db: StockState, l: C.StockLotRef) {
   return db.recalls.find(
     (r) =>
@@ -141,6 +204,49 @@ export function mayRelease(s: C.SessionContext, b: C.StockBlock) {
     (b.origin === "recall" ? s.networkPermissions.includes(permission) : hasAt(s, b.unitId, permission))
   );
 }
+/** ADR-0045 etapa 4: os arquivos de um registro (sem o conteúdo), na ordem de envio. */
+export function attachmentsOf(db: StockState, ownerType: C.StockAttachmentOwner, ownerId: string): C.StockAttachment[] {
+  return db.attachments
+    .filter((a) => a.ownerType === ownerType && a.ownerId === ownerId)
+    .sort((a, b) => a.id.localeCompare(b.id))
+    .map(({ id, ownerType, ownerId, fileName, contentType, sizeBytes, created }) =>
+      C.StockAttachmentSchema.parse({ id, ownerType, ownerId, fileName, contentType, sizeBytes, created }),
+    );
+}
+/** O equipamento do recebimento mais recente (não estornado) do lote na unidade. */
+function receiptEquipmentOf(db: StockState, unitId: string, lotId: string) {
+  return (
+    db.receipts
+      .filter(
+        (r) =>
+          r.unitId === unitId &&
+          !r.reversed &&
+          db.receiptEquipment[r.id] &&
+          r.items.some((i) => i.lots.some((l) => l.lot.id === lotId)),
+      )
+      .sort((a, b) => b.received.at.localeCompare(a.received.at) || b.id.localeCompare(a.id))
+      .map((r) => db.receiptEquipment[r.id]!)[0] ?? null
+  );
+}
+/**
+ * ADR-0045 etapa 4 (a `lotLocations` da API): onde ficam os lotes com doses em mãos. O vínculo marcado (`set`) ou, sem
+ * ele, o equipamento do recebimento mais recente do lote na unidade (`receipt`); sem nenhum dos dois, o lote não entra.
+ */
+export function lotLocations(
+  db: StockState,
+  s: C.SessionContext,
+  filter: { unitIds: readonly string[]; equipmentId?: string; lotId?: string },
+) {
+  return filter.unitIds.flatMap((unitId) =>
+    balances(db, s, unitId).flatMap((b) => {
+      if (b.onHand <= 0 || (filter.lotId && b.lot.id !== filter.lotId)) return [];
+      const set = db.lotLocations.find((l) => l.unitId === unitId && l.lotId === b.lot.id);
+      const equipmentId = set?.equipmentId ?? receiptEquipmentOf(db, unitId, b.lot.id);
+      if (!equipmentId || (filter.equipmentId && equipmentId !== filter.equipmentId)) return [];
+      return [{ unitId, equipmentId, source: set ? ("set" as const) : ("receipt" as const), balance: b }];
+    }),
+  );
+}
 export function newBlock(
   db: StockState,
   s: C.SessionContext,
@@ -149,7 +255,13 @@ export function newBlock(
   doses: number,
   origin: C.StockBlockOrigin,
   reason: string,
-  refs: { receiptId?: string; recallId?: string } = {},
+  refs: {
+    receiptId?: string;
+    recallId?: string;
+    quarantineReason?: C.StockQuarantineReason | null;
+    equipmentId?: string | null;
+    readingId?: string | null;
+  } = {},
 ) {
   const b = C.StockBlockSchema.parse({
     id: stockId(db),
@@ -163,6 +275,12 @@ export function newBlock(
     dosesRemaining: 0,
     recallId: refs.recallId ?? null,
     receiptId: refs.receiptId ?? null,
+    quarantineReason: refs.quarantineReason ?? null,
+    equipmentId: refs.equipmentId ?? null,
+    readingId: refs.readingId ?? null,
+    // Calculados na leitura (`blockView`).
+    awaitingEvaluation: false,
+    affectedAppointments: 0,
     created: stamp(s),
     ended: null,
     canRelease: false,
@@ -301,6 +419,13 @@ export function getStockState(s: C.SessionContext): StockState {
     readings: [],
     supplierCodes: [],
     reservations: [],
+    evaluations: [],
+    blockItems: [],
+    disposals: [],
+    attachments: [],
+    equipmentEvents: [],
+    lotLocations: [],
+    receiptEquipment: {},
   };
   supplies.stock = db;
   const date = (days: number) => new Date(Date.parse(today(s)) + days * 86400000).toISOString().slice(0, 10);
@@ -447,6 +572,40 @@ export function getStockState(s: C.SessionContext): StockState {
       createdAt: new Date(Date.parse(now()) - (i + 1) * 24 * hour).toISOString(),
     });
   });
+  // ADR-0045 etapa 4: no DEMO-6 (o lote com problema: excursão de temperatura), uma quarentena de 10 doses esperando a
+  // avaliação técnica e uma quebra de 2 doses de dois dias atrás esperando o descarte formal (fora do limite de perdas
+  // do dia). Fica no DEMO-6 porque os testes antigos leem o DEMO-7 com 100 doses e só o pedido de perda.
+  const sanitary = db.lots.find((v) => v.lotNumber === "DEMO-6");
+  if (sanitary) {
+    const q = newBlock(
+      db,
+      s,
+      s.activeUnitId!,
+      sanitary,
+      10,
+      "quarantine",
+      "Lacre da caixa diferente do informado na conferência (sintético)",
+      { quarantineReason: "receipt_divergence" },
+    );
+    post(db, s, {
+      unitId: q.unitId,
+      lot: sanitary,
+      kind: "block",
+      onHandDelta: 0,
+      blockedDelta: 10,
+      blockId: q.id,
+      reason: q.reason,
+    });
+    post(db, s, {
+      unitId: s.activeUnitId!,
+      lot: sanitary,
+      kind: "loss",
+      onHandDelta: -2,
+      reason: "broken",
+      note: "Frasco quebrado ao guardar na câmara (sintético)",
+      recorded: { ...stamp(s), at: new Date(Date.parse(now()) - 2 * 24 * hour).toISOString() },
+    });
+  }
   db.minimums[s.activeUnitId!] = supplies.vaccines.map((v) => ({
     vaccineId: v.id,
     vaccineName: v.name,
@@ -469,6 +628,22 @@ export function getStockState(s: C.SessionContext): StockState {
       lastReading: null,
       readingLate: i === 1,
       version: 1,
+      // ADR-0045 etapa 4: o cadastro completo (fictício) e os campos calculados na leitura.
+      manufacturer: "Fabricante Frio Sintético",
+      model: `CF-${280 + i * 120}`,
+      serialNumber: `SN-SINT-${i + 1}`,
+      capacityLiters: String(280 + i * 120),
+      location: "Sala de vacinas",
+      installedOn: date(-400 - i * 200),
+      technicalResponsible: "Responsável Técnico Fictício",
+      backupPower: i === 0 ? "ups" : "none",
+      contingencyPlan: i === 0 ? "Levar as vacinas para a caixa térmica da sala 2." : null,
+      nextCalibrationOn: null,
+      nextMaintenanceOn: null,
+      calibrationDue: false,
+      maintenanceDue: false,
+      lotsStored: 0,
+      monitoring: "manual",
     };
     if (!i) {
       const r: C.TemperatureReading = {
@@ -490,6 +665,20 @@ export function getStockState(s: C.SessionContext): StockState {
       };
       db.readings.push(r);
       e.lastReading = r;
+      // ADR-0045 etapa 4: a manutenção preventiva de 10 dias atrás, com a próxima em 170 dias (em dia).
+      const startedAt = new Date(Date.parse(now()) - 10 * 24 * hour).toISOString();
+      db.equipmentEvents.push({
+        id: stockId(db),
+        equipmentId: e.id,
+        unitId: e.unitId,
+        kind: "maintenance",
+        startedAt,
+        endedAt: new Date(Date.parse(startedAt) + 2 * hour).toISOString(),
+        description: "Manutenção preventiva sintética: limpeza do condensador e troca da borracha da porta.",
+        nextDueOn: date(170),
+        reference: "OS-SINT-0001",
+        recorded: { ...stamp(s), at: startedAt },
+      });
     }
     db.equipments.push(e);
   }

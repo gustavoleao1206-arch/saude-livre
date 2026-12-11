@@ -11,9 +11,11 @@
 // Como a API real:
 // - `X-Unit-Id` precisa ser uma unidade da sessão (`access.unit_not_allowed`) e vira a unidade da
 //   requisição;
-// - `Idempotency-Key` é obrigatório nas criações (`validation_failed`); a repetição não é simulada.
+// - `Idempotency-Key` é obrigatório nas criações (`validation_failed`); a repetição não é simulada;
+// - (ADR-0045 etapa 4) o download do arquivo sanitário pede o cabeçalho CSRF também na leitura e volta como anexo
+//   (`Content-Disposition: attachment`, `nosniff`, `no-store`).
 import { randomUUID } from "node:crypto";
-import type { SessionContext } from "@sl/contracts";
+import { CSRF_HEADER_VALUE, type SessionContext } from "@sl/contracts";
 import type { CatalogData } from "../../src/features/catalog/data";
 import type { PurchasesData } from "../../src/features/purchases/data";
 import type { PurchaseQuotesData } from "../../src/features/purchases/quotes-data";
@@ -44,10 +46,42 @@ export interface RawBody {
   readonly type: string;
 }
 type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
+/** O arquivo que a rota devolve como binário (o download do arquivo sanitário). */
+interface FileResult {
+  readonly blob: Blob;
+  readonly fileName: string;
+}
+/** A resposta binária: o servidor fictício escreve os bytes com o tipo e os cabeçalhos dados. */
+export interface BinaryResult {
+  readonly status: number;
+  readonly body: Uint8Array;
+  readonly contentType: string;
+  readonly headers: Record<string, string>;
+}
 
 const ID = "([0-9a-fA-F-]{36})";
-const route = (method: string, path: string, status: number, handler: Handler, idempotent = false) =>
-  ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
+const route = (
+  method: string,
+  path: string,
+  status: number,
+  handler: Handler,
+  idempotent = false,
+  options: { binary?: boolean } = {},
+) =>
+  ({
+    method,
+    pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`),
+    status,
+    handler,
+    idempotent,
+    binary: options.binary ?? false,
+  }) as const;
+
+/** O `Content-Disposition` da API real (`attachmentDisposition`): o nome ASCII e o nome completo em UTF-8. */
+function attachmentDisposition(fileName: string): string {
+  const ascii = fileName.replace(/[^\w. -]/g, "_").slice(0, 120) || "arquivo";
+  return `attachment; filename="${ascii}"; filename*=UTF-8''${encodeURIComponent(fileName)}`;
+}
 
 const ROUTES = [
   // --- catálogo (4.1)
@@ -143,6 +177,34 @@ const ROUTES = [
   route("GET", "stock/blocks", 200, (a, _i, q) => a.stock.blocks(q)),
   route("POST", "stock/blocks", 201, (a, _i, _q, b) => a.stock.createBlock(b), true),
   route("POST", "stock/blocks/:id/release", 200, (a, [id], _q, b) => a.stock.releaseBlock(id!, b), true),
+  // --- gestão sanitária (ADR-0045 etapa 4, 0.54.0)
+  route("GET", "stock/blocks/:id", 200, (a, [id]) => a.stock.blockDetail(id!)),
+  route("POST", "stock/blocks/:id/evaluations", 201, (a, [id], _q, b) => a.stock.evaluateBlock(id!, b), true),
+  route("PUT", "stock/lot-locations", 200, (a, _i, _q, b) => a.stock.setLotLocation(b)),
+  route("GET", "stock/losses/summary", 200, (a, _i, q) => a.stock.lossSummary(q as never)),
+  // `disposals/pending` vem antes de `disposals` (como na API real).
+  route("GET", "stock/disposals/pending", 200, (a, _i, q) => a.stock.pendingDisposals(q as never)),
+  route("GET", "stock/disposals", 200, (a, _i, q) => a.stock.disposals(q)),
+  route("POST", "stock/disposals", 201, (a, _i, _q, b) => a.stock.createDisposal(b), true),
+  route("POST", "stock/disposals/:id/cancel", 200, (a, [id], _q, b) => a.stock.cancelDisposal(id!, b), true),
+  route("GET", "stock/lots/:id/trace", 200, (a, [id]) => a.stock.lotTrace(id!)),
+  route("GET", "stock/recalls/:id/report", 200, (a, [id]) => a.stock.recallReport(id!)),
+  route("GET", "stock/attachments", 200, (a, _i, q) => a.stock.attachments(q as never)),
+  // O corpo é o próprio arquivo (`RAW_BODY_PATHS` em fake-api.ts); o nome vem na consulta.
+  route(
+    "POST",
+    "stock/attachments",
+    201,
+    (a, _i, q, b: RawBody) =>
+      a.stock.uploadAttachment(
+        { ownerType: q.ownerType as never, ownerId: q.ownerId ?? "" },
+        new File([b.bytes], q.fileName ?? "", { type: b.type }),
+      ),
+    true,
+  ),
+  route("GET", "stock/attachments/:id/file", 200, (a, [id]) => a.stock.downloadAttachment(id!), false, {
+    binary: true,
+  }),
   route("GET", "stock/recalls", 200, (a, _i, q) => a.stock.recalls(q)),
   route("POST", "stock/recalls", 201, (a, _i, _q, b) => a.stock.createRecall(b), true),
   route("POST", "stock/recalls/:id/end", 200, (a, [id], _q, b) => a.stock.endRecall(id!, b)),
@@ -171,6 +233,10 @@ const ROUTES = [
     (a, [id, reading], _q, b) => a.cold.correctReading(id!, reading!, b),
     true,
   ),
+  // (ADR-0045 etapa 4) Ocorrências do equipamento e os lotes guardados nele.
+  route("GET", "cold-equipments/:id/events", 200, (a, [id], q) => a.cold.events(id!, q)),
+  route("POST", "cold-equipments/:id/events", 201, (a, [id], _q, b) => a.cold.recordEvent(id!, b), true),
+  route("GET", "cold-equipments/:id/lots", 200, (a, [id]) => a.cold.equipmentLots(id!)),
   route("POST", "cold-equipments/:id/readings/:id/confirm", 200, (a, [id, reading]) =>
     a.cold.confirmCorrection(id!, reading!),
   ),
@@ -186,6 +252,8 @@ export interface SuppliesRequest {
   body: unknown;
   unitHeader: string | null;
   idempotencyKey: string | null;
+  /** O cabeçalho CSRF (o download do arquivo pede também na leitura). */
+  csrfHeader: string | null;
 }
 
 export function createFakeSuppliesApi() {
@@ -206,7 +274,7 @@ export function createFakeSuppliesApi() {
     world: string,
     session: SessionContext,
     request: SuppliesRequest,
-  ): Promise<{ status: number; body: unknown } | null> {
+  ): Promise<{ status: number; body: unknown } | BinaryResult | null> {
     // `receipts/options` vem antes de `receipts/:id` na tabela (como na API real).
     const found = ROUTES.map((r) => ({ r, match: r.pattern.exec(request.path) })).find(
       ({ r, match }) => r.method === request.method && match,
@@ -217,6 +285,8 @@ export function createFakeSuppliesApi() {
       if (!session.units.some((u) => u.id === unit)) throw new ProblemError(problemFromCode("access.unit_not_allowed"));
       session = { ...session, activeUnitId: unit };
     }
+    if (found.r.binary && request.csrfHeader !== CSRF_HEADER_VALUE)
+      throw new ProblemError(problemFromCode("auth.csrf_failed"));
     if (found.r.idempotent && (request.idempotencyKey === null || !IDEMPOTENCY_KEY.test(request.idempotencyKey))) {
       throw new ProblemError(
         problemFromCode("validation_failed", {
@@ -236,6 +306,18 @@ export function createFakeSuppliesApi() {
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);
     const result = await found.r.handler(apis, ids, query, request.body as never);
+    if (found.r.binary) {
+      const file = result as FileResult;
+      return {
+        status: found.r.status,
+        body: new Uint8Array(await file.blob.arrayBuffer()),
+        contentType: file.blob.type,
+        headers: {
+          "content-disposition": attachmentDisposition(file.fileName),
+          "x-content-type-options": "nosniff",
+        },
+      };
+    }
     return { status: found.r.status, body: result };
   }
 

@@ -80,7 +80,17 @@ it.each(["arrival_temperature", "quarantine", "none"] as const)(
     if (quality !== "none") {
       const held = db.blocks.find((b) => b.lot.id === l.id && b.dosesRemaining > 0)!;
       expect(held).toMatchObject({ origin: quality, receiptId: received.id, recallId: null });
-      await createStockMock(manager()).releaseBlock(held.id, { doses: 10, note: "Qualidade conferida" });
+      // ADR-0045 etapa 4: o bloqueio de qualidade termina só pela avaliação técnica (com a justificativa e o documento).
+      const reviewer = createStockMock(manager());
+      await expect(reviewer.releaseBlock(held.id, { doses: 10, note: "Qualidade conferida" })).rejects.toMatchObject({
+        code: "stock.evaluation_required",
+      });
+      await reviewer.evaluateBlock(held.id, {
+        decision: "release",
+        doses: 10,
+        justification: "Qualidade conferida pelo responsável técnico",
+        evidence: "Laudo sintético",
+      });
       expect(balance(db, admin(), unitId, l).available).toBe(10);
     }
   },
