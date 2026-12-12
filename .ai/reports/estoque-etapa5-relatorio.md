@@ -19,8 +19,11 @@ detalhe; custo e margem só com `stock.costs.read`; a previsão marcada como est
 fechada, sem texto livre, sem provedor, com a fonte, o período e a unidade, sem nome de paciente, sem ação e com o
 aviso da decisão 4. Tudo foi feito assim.
 
-**Onde está:** `feature/claude-estoque-inteligente` → `develop` (merge `--no-ff`) → `main` (release), cada passo só
-com a CI verde; o teste da quarentena (`1f1e08d7`) vai junto. **Não publicado:** publicar é com a sessão principal, com o OK do
+**Onde está:**
+- **`develop` 1818200b:** o merge da etapa é 28d4662d; depois veio a correção do teste da rede de frio (`5c90084e`).
+  A CI 48987621467 ficou verde na segunda tentativa, em 45 min.
+- **`main` 187f64d8:** o release, com a mesma árvore da `develop` 1818200b. CI 48998574920 verde, em 44 min.
+- **Vão juntos:** o teste da quarentena (`1f1e08d7`) e o da rede de frio (`5c90084e`). **Não publicado:** publicar é com a sessão principal, com o OK do
 proprietário e um backup (há migração).
 
 ## 1. Funcionalidades que já existiam
@@ -279,6 +282,13 @@ Todos foram executados em 12/12/2026 com dados sintéticos. O banco era o de tes
 6. **Clique do preço de aquisição:** ia para recebimentos sem o mês; agora abre as entradas daquele mês no histórico.
 7. **Cenário de ponta a ponta:** o teste da regra usava um alerta que não tem limite; passou a usar a previsão de
    ruptura, que tem.
+8. **Teste da rede de frio (etapa 4) na CI:** na primeira CI da `develop` (run 48986734500), a tela da ocorrência
+   ainda não tinha recarregado a lista quando o teste procurou "Referência: OS-42". O teste passou a esperar a lista
+   (`5c90084e`); a tela não mudou.
+9. **Limite de 60 minutos da CI:** a segunda CI (run 48987621467) passou em todos os testes da API e da web, mas o E2E
+   não coube no tempo que sobrou. A máquina da CI estava mais lenta por inteiro: os testes de outros módulos, que não
+   mudaram, também demoraram cerca de 1,5 vez mais (isolamento 136 → 214 s; usuários 31 → 50 s). Os arquivos de
+   teste da etapa 5 somam cerca de 30 s. A mesma CI rodou de novo.
 
 ## 14. Limitações
 

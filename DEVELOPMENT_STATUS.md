@@ -4,10 +4,10 @@ _Atualizado em 12/12/2026 pelo Claude._
 
 ## Na `develop` e na `main`, ainda não publicada: estoque, etapa 5 — inteligência gerencial (ADR-0045, contratos 0.55.0)
 
-Vai da `feature/claude-estoque-inteligente` à `develop` (merge `--no-ff`) e à `main` (release), cada passo só com a CI
-verde. Publicar é com a sessão principal, com o OK do proprietário e um backup: há a migração
-`20261212100000_estoque_etapa5_inteligencia_gerencial` (aditiva, três tabelas). Vai junto a correção do teste da
-quarentena (`1f1e08d7`, só teste).
+Na `develop` 1818200b (merge 28d4662d; CI 48987621467 verde) e na `main` 187f64d8 (release; CI 48998574920
+verde). Publicar é com a sessão principal, com o OK do proprietário e um backup: há a migração
+`20261212100000_estoque_etapa5_inteligencia_gerencial` (aditiva, três tabelas). Vão juntas as correções dos testes da
+quarentena (`1f1e08d7`) e da rede de frio (`5c90084e`), só testes.
 
 Etapa 5 do pedido do proprietário para o estoque (seções 40, 41, 43 — os relatórios programados —, 44, 45, 47 e 51),
 aprovada em 12/12/2026 ("Sim, começar a etapa 5"); os gráficos e o assistente entraram no mesmo dia ("1 e 2"). **Regra:**
