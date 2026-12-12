@@ -371,6 +371,18 @@ export interface StockData {
   auditMovements(query: C.StockAuditMovementQuery): Promise<C.StockAuditMovementPage>;
   /** `GET /stock/audit/movements/export` (`reports.export`; até 20 mil linhas; auditado e limitado): o CSV. */
   exportAuditMovements(query: C.StockAuditMovementQuery): Promise<{ blob: Blob; fileName: string }>;
+  /**
+   * `GET /stock/insights` (`stock.read`; 6, 12 ou 24 meses; uma vacina ou todas): entradas e saídas, físico, valor e
+   * custo médio no fim do mês, preço de aquisição, vendas por mês e a previsão de 30 dias (estimativa, com o método).
+   * Valores de custo nulos sem `stock.costs.read` em todas as unidades (`financial`). Erros: `validation_failed`.
+   */
+  insights(query: C.StockInsightsQuery): Promise<C.StockInsights>;
+  /**
+   * `GET /stock/assistant/:question` (`stock.read`; as de custo, `stock.costs.read`): a resposta de uma pergunta da
+   * lista fechada, com a fonte, o método, o período, as unidades e a tela de origem. Só informa. Erros:
+   * `access.forbidden` (pergunta de custo sem custos), `validation_failed`.
+   */
+  assistantAnswer(question: C.StockAssistantQuestion, query: C.StockAssistantQuery): Promise<C.StockAssistantAnswer>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -916,6 +928,24 @@ export function createStockData(session: C.SessionContext): StockData {
       if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
       return { blob: result.data, fileName: attachmentFileName(result.response.headers.get("content-disposition")) };
     },
+    insights: async (query) =>
+      parseData(
+        C.StockInsightsSchema,
+        await browserApi.GET("/api/v1/stock/insights", {
+          params: { query: queryOf(C.StockInsightsQuerySchema, query), header },
+        }),
+      ),
+    assistantAnswer: async (question, query) =>
+      parseData(
+        C.StockAssistantAnswerSchema,
+        await browserApi.GET("/api/v1/stock/assistant/{question}", {
+          params: {
+            path: { question: C.StockAssistantQuestionSchema.parse(question) },
+            query: queryOf(C.StockAssistantQuerySchema, query),
+            header,
+          },
+        }),
+      ),
   };
 }
 

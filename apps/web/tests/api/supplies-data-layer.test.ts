@@ -796,6 +796,20 @@ const CASES: readonly Case[] = [
     binary: true,
   },
   {
+    name: "stock.insights",
+    call: (a) => a.stock.insights({ unitId, months: "6" }),
+    method: "GET",
+    path: "stock/insights",
+    query: { unitId, months: "6" },
+  },
+  {
+    name: "stock.assistantAnswer",
+    call: (a) => a.stock.assistantAnswer("near_expiry", { unitId }),
+    method: "GET",
+    path: "stock/assistant/near_expiry",
+    query: { unitId },
+  },
+  {
     name: "stock.recalls",
     call: (a) => a.stock.recalls({ active: "true" }),
     method: "GET",

@@ -222,6 +222,11 @@ const ROUTES = [
   route("GET", "stock/audit/movements/export", 200, (a, _i, q) => a.stock.exportAuditMovements(q as never), false, {
     binary: true,
   }),
+  // Gráficos e assistente sem IA (seções 44 e 45); a pergunta vai no caminho.
+  route("GET", "stock/insights", 200, (a, _i, q) => a.stock.insights(q as never)),
+  route("GET", "stock/assistant/([a-z0-9_]+)", 200, (a, [question], q) =>
+    a.stock.assistantAnswer(question as never, q),
+  ),
   route("GET", "stock/recalls", 200, (a, _i, q) => a.stock.recalls(q)),
   route("POST", "stock/recalls", 201, (a, _i, _q, b) => a.stock.createRecall(b), true),
   route("POST", "stock/recalls/:id/end", 200, (a, [id], _q, b) => a.stock.endRecall(id!, b)),

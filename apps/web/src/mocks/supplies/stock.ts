@@ -30,6 +30,7 @@ import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
 import { createStockIntelligenceMock } from "./stock-intelligence";
 import { createStockSanitaryMock } from "./stock-sanitary";
+import { createStockInsightsMock } from "./stock-insights";
 import { applyAlertRules, createStockManagementMock } from "./stock-management";
 
 export function createStockMock(session: C.SessionContext): StockData {
@@ -331,6 +332,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     ...createStockSanitaryMock(session, db, supplies, { blockView, loss }),
     // ADR-0045 etapa 5 (0.55.0): regras dos alertas, rotinas, resumo do dia, relatórios programados e histórico.
     ...createStockManagementMock(session, db, supplies),
+    ...createStockInsightsMock(session, db, supplies),
     async summary(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
