@@ -83,7 +83,9 @@ describe('central de alertas (ADR-0045, etapa 5)', () => {
     expect(StockAlertRuleUpdateSchema.safeParse({ enabled: true, priority: 'urgent', threshold: null }).success).toBe(
       false,
     );
-    expect(StockAlertRuleUpdateSchema.safeParse({ enabled: true, priority: 'high', threshold: 1.5 }).success).toBe(false);
+    expect(StockAlertRuleUpdateSchema.safeParse({ enabled: true, priority: 'high', threshold: 1.5 }).success).toBe(
+      false,
+    );
   });
 });
 

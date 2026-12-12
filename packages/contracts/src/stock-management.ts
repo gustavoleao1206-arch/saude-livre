@@ -158,7 +158,8 @@ export type StockAlertRuleUpdate = z.infer<typeof StockAlertRuleUpdateSchema>;
 /** Confere o limite contra o catálogo (a API e o formulário usam a mesma regra). */
 export function stockAlertRuleProblem(kind: StockAlertKind, input: StockAlertRuleUpdate): string | null {
   const def = STOCK_ALERT_RULE_CATALOG[kind];
-  if (def.locked && (!input.enabled || input.priority !== null)) return 'Este alerta não pode ser desligado nem mudar de prioridade.';
+  if (def.locked && (!input.enabled || input.priority !== null))
+    return 'Este alerta não pode ser desligado nem mudar de prioridade.';
   if (def.notificationRoutine && !input.enabled) return 'Ligue e desligue este alerta em Configurações › Avisos.';
   if (input.threshold === null) return null;
   if (!def.threshold) return 'Este alerta não tem limite.';
@@ -167,7 +168,6 @@ export function stockAlertRuleProblem(kind: StockAlertKind, input: StockAlertRul
   }
   return null;
 }
-
 
 // ---------------------------------------------------------------- relatórios programados (seções 41 e 43)
 
@@ -471,9 +471,7 @@ export const StockRoutineRunSchema = z
     requestedBy: z.string().nullable(),
     /** Contagens das unidades que a pessoa lê (somadas em `totals`). */
     totals: StockRoutineCountsSchema.nullable(),
-    units: z
-      .array(z.object({ unitId: UuidSchema, unitName: z.string(), counts: StockRoutineCountsSchema }))
-      .nullable(),
+    units: z.array(z.object({ unitId: UuidSchema, unitName: z.string(), counts: StockRoutineCountsSchema })).nullable(),
     /** O relatório gravado (rotinas de relatório). */
     reportId: UuidSchema.nullable(),
   })
@@ -636,9 +634,7 @@ export const StockAuditMovementSchema = z
     before: BalanceSnapshotSchema,
     after: BalanceSnapshotSchema,
     /** O documento ligado (sem o nome da pessoa vacinada). */
-    document: z
-      .object({ type: StockAuditDocumentTypeSchema, id: UuidSchema, label: z.string() })
-      .nullable(),
+    document: z.object({ type: StockAuditDocumentTypeSchema, id: UuidSchema, label: z.string() }).nullable(),
     reason: z.string().nullable(),
     note: z.string().nullable(),
     /** Quem registrou; vazio = rotina do sistema. */
