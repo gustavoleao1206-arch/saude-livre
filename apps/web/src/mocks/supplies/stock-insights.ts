@@ -388,7 +388,12 @@ export function createStockInsightsMock(
               col("doses", "Doses no físico", "integer"),
               col("value", "Valor de custo", "money", true),
             ],
-            rows: list.map((g) => ({ vaccine: g.vaccine, unit: g.unit, doses: g.doses, value: money(g.cents) })),
+            rows: list.map((g) => ({
+              vaccine: g.vaccine,
+              unit: g.unit,
+              doses: g.doses,
+              value: g.noCost === g.doses ? null : money(g.cents),
+            })),
             notes: noCost > 0 ? [`${plural(noCost, "dose", "doses")} de lotes sem custo ficaram fora do valor.`] : [],
           };
           break;

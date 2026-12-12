@@ -649,6 +649,62 @@ for (const theme of ["light", "dark"])
         await expect(page.getByRole("button", { name: /^(Estornar|Excluir|Ajustar)/ })).toHaveCount(0);
         await axe(page);
       });
+      test("gráficos gerenciais e assistente sem IA (ADR-0045, etapa 5, seções 44 e 45)", async ({ page, context }) => {
+        await useProfile(context, "admin");
+        await page.goto("/estoque");
+        await settled(page);
+
+        // Gráficos: cada um com a tabela e o papel de imagem rotulado; a previsão é uma estimativa com o método.
+        await nav(page, "Gráficos");
+        await expect(page.getByRole("heading", { name: "Gráficos do estoque", level: 1 })).toBeVisible();
+        await expect(page.getByRole("table", { name: "Entradas e saídas por mês" })).toBeVisible();
+        await expect(page.getByRole("img", { name: /^Entradas e saídas por mês, / })).toBeVisible();
+        await expect(page.getByRole("table", { name: "Valor do estoque e custo médio" })).toBeVisible();
+        await expect(
+          page.getByRole("heading", { name: /^Previsão para os próximos \d+ dias — estimativa$/ }),
+        ).toBeVisible();
+        await expect(page.getByText(/Estimativa, não número certo\./).first()).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("graficos.png"), fullPage: true });
+        await axe(page);
+        // O clique na linha leva ao detalhe do mês (o histórico com o período na URL).
+        await page.getByRole("table", { name: "Entradas e saídas por mês" }).getByRole("link").last().click();
+        await expect(page).toHaveURL(/\/estoque\/historico\?unitId=[^&]+&from=\d{4}-\d{2}-01&to=\d{4}-\d{2}-\d{2}/);
+        await expect(page.getByRole("heading", { name: "Histórico das movimentações", level: 1 })).toBeVisible();
+
+        // Assistente: lista fechada, sem campo de texto; a resposta mostra a fonte, o período e a unidade e só leva à
+        // tela de origem.
+        await page.goto("/estoque/assistente");
+        await expect(page.getByRole("heading", { name: "Assistente do estoque", level: 1 })).toBeVisible();
+        await expect(page.getByText(/depende de uma decisão do proprietário \(decisão 4\)/)).toBeVisible();
+        await expect(page.getByRole("textbox")).toHaveCount(0);
+        const questions = page.getByRole("group", { name: "Perguntas do estoque", exact: true });
+        await expect(questions.getByRole("button")).toHaveCount(14);
+        await questions
+          .getByRole("button", { name: "Quanto dinheiro tenho investido em estoque?", exact: true })
+          .click();
+        await expect(page).toHaveURL(/pergunta=stock_investment/);
+        await expect(page.getByText(/investidos em estoque, em .* doses no físico\./)).toBeVisible();
+        await expect(page.getByText("Fonte:", { exact: true })).toBeVisible();
+        await expect(page.getByText("Período:", { exact: true })).toBeVisible();
+        await expect(page.getByText("Unidades:", { exact: true })).toBeVisible();
+        await expect(page.getByRole("link", { name: "Abrir Central do estoque", exact: true })).toBeVisible();
+        await expect(page.getByRole("button", { name: /^(Comprar|Transferir|Ajustar|Descartar|Enviar)/ })).toHaveCount(
+          0,
+        );
+        await page.screenshot({ path: test.info().outputPath("assistente.png"), fullPage: true });
+        await axe(page);
+
+        // Sem custos (Aplicador): as perguntas de custo somem e os gráficos não mostram reais.
+        await useProfile(context, "aplicador");
+        await page.goto("/estoque/assistente");
+        await expect(page.getByRole("heading", { name: "Assistente do estoque", level: 1 })).toBeVisible();
+        await expect(page.getByRole("button", { name: "Quanto dinheiro tenho investido em estoque?" })).toHaveCount(0);
+        await expect(page.getByText("As perguntas sobre custo aparecem só para quem vê os custos.")).toBeVisible();
+        await page.goto("/estoque/graficos");
+        await expect(page.getByRole("table", { name: "Entradas e saídas por mês" })).toBeVisible();
+        await expect(page.getByRole("table", { name: "Valor do estoque e custo médio" })).not.toContainText("R$");
+        await axe(page);
+      });
       test("subnavegação, estados e formulários", async ({ page, context }) => {
         await useProfile(context, "admin");
         await page.goto("/estoque");

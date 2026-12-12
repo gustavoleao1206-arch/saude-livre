@@ -479,7 +479,8 @@ export class StockInsightsService {
             vaccine: g.vaccine,
             unit: g.unit,
             doses: g.doses,
-            value: centsToMoney(centsOfTicks(g.ticks)),
+            // Sem nenhuma dose com custo, o valor fica vazio ("—"), não zero.
+            value: g.noCost === g.doses ? null : centsToMoney(centsOfTicks(g.ticks)),
           })),
           notes: noCost > 0 ? [`${plural(noCost, 'dose', 'doses')} de lotes sem custo ficaram fora do valor.`] : [],
         };

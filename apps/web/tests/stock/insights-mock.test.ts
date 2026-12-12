@@ -92,6 +92,12 @@ describe("assistente sem IA", () => {
     expect(a.answer).toBe("Há R$ 300,00 investidos em estoque, em 718 doses no físico.");
     expect(a.notes).toEqual(["698 doses de lotes sem custo ficaram fora do valor."]);
     expect(a.columns.find((c) => c.key === "value")).toMatchObject({ type: "money", cost: true });
+    // A vacina sem nenhuma dose com custo fica com o valor vazio, não com zero.
+    expect(a.rows.map((r) => [r.doses, r.value])).toEqual([
+      [320, "300.00"],
+      [200, null],
+      [198, null],
+    ]);
   });
 
   it("pergunta de custo sem stock.costs.read é recusada; fora da lista também", async () => {
