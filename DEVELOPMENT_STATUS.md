@@ -2,11 +2,17 @@
 
 _Atualizado em 11/12/2026 pelo Claude._
 
-## Na `main` em 11/12/2026, esperando o OK para publicar: estoque, etapa 4 — gestão sanitária (ADR-0045, contratos 0.54.0)
+## No ar desde 11/12/2026, 21h45 (`producao` 8f269dcf, `main` a723262f): estoque, etapa 4 — gestão sanitária (ADR-0045, contratos 0.54.0)
 
-Na `develop` pelo merge `--no-ff` da `feature/claude-estoque-inteligente` e na `main` pelo release, com a CI verde.
-**Não está em produção:** publicar precisa do OK do proprietário e de um backup novo antes da migração
-`20261209180000_estoque_etapa4_gestao_sanitaria`.
+Na `develop` pelo merge `--no-ff` da `feature/claude-estoque-inteligente` (d7614360) e na `main` pelo release, com a CI
+verde. O proprietário fez o backup e deu o OK ("Backup feito, publicar"). O envio foi às 21h29 (deploy 113); de 21h35 a
+21h44 o contêiner antigo e o novo atenderam juntos, e a partir de 21h45 ficou só o novo (build `Oi6i5qKy`, antes
+`ooKT3oE0`). A migração `20261209180000_estoque_etapa4_gestao_sanitaria` rodou na subida (o `start.sh` só sobe o
+contêiner depois do `prisma migrate deploy`, e ele ficou saudável). Sem login, `GET /stock/losses/summary`,
+`GET /stock/disposals/pending`, `GET /stock/disposals` e `GET /stock/attachments` passaram de 404 para 401. A primeira
+passada da rotina do vencido (uns 15 minutos depois da subida) só mexe no bloqueado; a Ponta Verde ainda não tinha o
+saldo inicial do estoque. A correção do teste da quarentena (`1f1e08d7`, só teste) está na `develop` e vai no próximo
+release. O proprietário conferiu as telas no ccasaude.com ("Abriu certa").
 
 Etapa 4 do pedido do proprietário para o estoque (seções 10 e 36 a 39, e os relatórios sanitários da 43). **Regra:**
 bloquear é fácil e liberar é difícil. Quem está no estoque bloqueia na hora; só quem tem `stock.quality.release`
