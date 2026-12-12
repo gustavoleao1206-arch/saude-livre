@@ -325,6 +325,64 @@ export interface StockData {
    * dado pela API (sempre como anexo). Salve com um link `download`; nunca abra o conteúdo na página.
    */
   downloadAttachment(id: string): Promise<{ blob: Blob; fileName: string }>;
+
+  // ---------------------------------------------------------------- inteligência gerencial (ADR-0045, etapa 5)
+
+  /**
+   * `GET /stock/alert-rules` (`stock.read`): a regra de cada tipo de alerta, na ordem do catálogo (os de custo só com
+   * `stock.costs.read`). `canManage` = a pessoa muda as regras (`stock.settings.manage` na rede toda).
+   */
+  alertRules(): Promise<C.StockAlertRuleList>;
+  /**
+   * `PUT /stock/alert-rules/:kind` (gestor da rede; auditado): ligado, prioridade (`null` = a padrão) e limite (`null` =
+   * o padrão). Erros: `stock.alert_rule_locked` (409, os de segurança), `validation_failed` (`threshold` fora da faixa;
+   * `enabled` nos alertas da rotina dos avisos), `access.forbidden`.
+   */
+  updateAlertRule(kind: C.StockAlertKind, input: C.StockAlertRuleUpdate): Promise<C.StockAlertRule>;
+  /** `GET /stock/routines` (`stock.read`): as 12 rotinas, o período atual, a última execução e se dá para reprocessar. */
+  routines(): Promise<C.StockRoutineList>;
+  /** `GET /stock/routines/runs` (cursor; `stock.read`; filtro `routine`): as execuções, as mais novas primeiro. */
+  routineRuns(query: C.StockRoutineRunListQuery): Promise<C.StockRoutineRunPage>;
+  /**
+   * `POST /stock/routines/:routine/run` → 200 (gestor da rede; auditado): roda o período atual na hora e devolve a
+   * execução terminada (concluída ou falha, com o código). Erros (409): `stock.routine_not_due`, `stock.routine_done`,
+   * `stock.routine_running`; `access.forbidden`.
+   */
+  runRoutine(routine: C.StockRoutine): Promise<C.StockRoutineRun>;
+  /**
+   * `GET /stock/daily-summary?unitId` (`stock.read`): o resumo do dia pelas rotinas concluídas hoje (`missing` = as que
+   * ainda não rodaram; `date` nulo = nada ainda). Sem `unitId`, todas as unidades que a pessoa lê.
+   */
+  dailySummary(query: C.StockDailySummaryQuery): Promise<C.StockDailySummary>;
+  /** `GET /stock/scheduled-reports` (cursor; `stock.read`; filtro `kind`): rentabilidade e fornecedores só com custos. */
+  scheduledReports(query: C.StockScheduledReportListQuery): Promise<C.StockScheduledReportPage>;
+  /**
+   * `GET /stock/scheduled-reports/:id` (`stock.read`): as linhas das unidades que a pessoa lê (`unitsHidden`), sem as
+   * colunas de custo sem `stock.costs.read` (`costsHidden`). Erros: `resource.not_found`.
+   */
+  scheduledReport(id: string): Promise<C.StockScheduledReport>;
+  /** `GET /stock/scheduled-reports/:id/export` (`reports.export`; auditado e limitado por hora): o CSV. */
+  exportScheduledReport(id: string): Promise<{ blob: Blob; fileName: string }>;
+  /**
+   * `GET /stock/audit/movements` (cursor; `stock.read`; últimos 30 dias por padrão, até 366): cada movimento com o
+   * saldo do lote antes e depois, o documento, quem registrou e quem autorizou. Erros: `validation_failed` (`from`
+   * depois de `to`, período longo demais, unidade sem leitura).
+   */
+  auditMovements(query: C.StockAuditMovementQuery): Promise<C.StockAuditMovementPage>;
+  /** `GET /stock/audit/movements/export` (`reports.export`; até 20 mil linhas; auditado e limitado): o CSV. */
+  exportAuditMovements(query: C.StockAuditMovementQuery): Promise<{ blob: Blob; fileName: string }>;
+  /**
+   * `GET /stock/insights` (`stock.read`; 6, 12 ou 24 meses; uma vacina ou todas): entradas e saídas, físico, valor e
+   * custo médio no fim do mês, preço de aquisição, vendas por mês e a previsão de 30 dias (estimativa, com o método).
+   * Valores de custo nulos sem `stock.costs.read` em todas as unidades (`financial`). Erros: `validation_failed`.
+   */
+  insights(query: C.StockInsightsQuery): Promise<C.StockInsights>;
+  /**
+   * `GET /stock/assistant/:question` (`stock.read`; as de custo, `stock.costs.read`): a resposta de uma pergunta da
+   * lista fechada, com a fonte, o método, o período, as unidades e a tela de origem. Só informa. Erros:
+   * `access.forbidden` (pergunta de custo sem custos), `validation_failed`.
+   */
+  assistantAnswer(question: C.StockAssistantQuestion, query: C.StockAssistantQuery): Promise<C.StockAssistantAnswer>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -802,6 +860,92 @@ export function createStockData(session: C.SessionContext): StockData {
       if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
       return { blob: result.data, fileName: attachmentFileName(result.response.headers.get("content-disposition")) };
     },
+    alertRules: async () =>
+      parseData(C.StockAlertRuleListSchema, await browserApi.GET("/api/v1/stock/alert-rules", { params: { header } })),
+    updateAlertRule: async (kind, input) =>
+      parseData(
+        C.StockAlertRuleSchema,
+        await browserApi.PUT("/api/v1/stock/alert-rules/{kind}", {
+          params: { path: { kind: C.StockAlertKindSchema.parse(kind) }, header },
+          body: parseInput(C.StockAlertRuleUpdateSchema, input),
+        }),
+      ),
+    routines: async () =>
+      parseData(C.StockRoutineListSchema, await browserApi.GET("/api/v1/stock/routines", { params: { header } })),
+    routineRuns: async (query) =>
+      parseData(
+        C.StockRoutineRunPageSchema,
+        await browserApi.GET("/api/v1/stock/routines/runs", {
+          params: { query: queryOf(C.StockRoutineRunListQuerySchema, query), header },
+        }),
+      ),
+    runRoutine: async (routine) =>
+      parseData(
+        C.StockRoutineRunSchema,
+        await browserApi.POST("/api/v1/stock/routines/{routine}/run", {
+          params: { path: { routine: C.StockRoutineSchema.parse(routine) }, header },
+        }),
+      ),
+    dailySummary: async (query) =>
+      parseData(
+        C.StockDailySummarySchema,
+        await browserApi.GET("/api/v1/stock/daily-summary", {
+          params: { query: queryOf(C.StockDailySummaryQuerySchema, query), header },
+        }),
+      ),
+    scheduledReports: async (query) =>
+      parseData(
+        C.StockScheduledReportPageSchema,
+        await browserApi.GET("/api/v1/stock/scheduled-reports", {
+          params: { query: queryOf(C.StockScheduledReportListQuerySchema, query), header },
+        }),
+      ),
+    scheduledReport: async (id) =>
+      parseData(
+        C.StockScheduledReportSchema,
+        await browserApi.GET("/api/v1/stock/scheduled-reports/{id}", { params: byId(id) }),
+      ),
+    exportScheduledReport: async (id) => {
+      const result = await browserApi.GET("/api/v1/stock/scheduled-reports/{id}/export", {
+        params: byId(id),
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      return { blob: result.data, fileName: attachmentFileName(result.response.headers.get("content-disposition")) };
+    },
+    auditMovements: async (query) =>
+      parseData(
+        C.StockAuditMovementPageSchema,
+        await browserApi.GET("/api/v1/stock/audit/movements", {
+          params: { query: queryOf(C.StockAuditMovementQuerySchema, query), header },
+        }),
+      ),
+    exportAuditMovements: async (query) => {
+      const result = await browserApi.GET("/api/v1/stock/audit/movements/export", {
+        params: { query: queryOf(C.StockAuditMovementQuerySchema, query), header },
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      return { blob: result.data, fileName: attachmentFileName(result.response.headers.get("content-disposition")) };
+    },
+    insights: async (query) =>
+      parseData(
+        C.StockInsightsSchema,
+        await browserApi.GET("/api/v1/stock/insights", {
+          params: { query: queryOf(C.StockInsightsQuerySchema, query), header },
+        }),
+      ),
+    assistantAnswer: async (question, query) =>
+      parseData(
+        C.StockAssistantAnswerSchema,
+        await browserApi.GET("/api/v1/stock/assistant/{question}", {
+          params: {
+            path: { question: C.StockAssistantQuestionSchema.parse(question) },
+            query: queryOf(C.StockAssistantQuerySchema, query),
+            header,
+          },
+        }),
+      ),
   };
 }
 

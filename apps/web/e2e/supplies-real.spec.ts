@@ -27,6 +27,9 @@
 // 10. Gestão sanitária (ADR-0045, etapa 4): a quarentena pela tela, a liberação simples recusada, o descarte pela
 //    avaliação técnica com o laudo, o registro do descarte com o manifesto, o rastreio do lote, o relatório do
 //    recolhimento e a central de perdas, conferidos pela API (o arquivo sai como anexo).
+// 11. Inteligência gerencial (ADR-0045, etapa 5): a regra do alerta muda e volta (a travada e a do Gerente recusadas),
+//    a rotina roda pelo botão uma vez por período, o relatório semanal sai em CSV, o histórico do lote B fecha o saldo
+//    antes e depois com o razão, e os gráficos e o assistente batem com o saldo, sem mexer no estoque.
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import {
@@ -49,6 +52,15 @@ import {
   type StockReservationList,
   type StockScanResult,
   type StockSupplierCodeList,
+  STOCK_ASSISTANT_CATALOG,
+  STOCK_ASSISTANT_QUESTIONS,
+  type StockAlertRuleList,
+  type StockAssistantAnswer,
+  type StockAuditMovementPage,
+  type StockInsights,
+  type StockRoutineRun,
+  type StockRoutineRunPage,
+  type StockScheduledReportPage,
 } from "@sl/contracts";
 import { syntheticPdf } from "./support/documents";
 import { WEB_ORIGIN } from "./support/env";
@@ -792,4 +804,119 @@ test("gestão sanitária: quarentena, avaliação técnica com o laudo, descarte
   const summary = await a.get<StockLossSummary>(`/stock/losses/summary?unitId=${unitId}&from=${today}&to=${today}`);
   expect(summary.totals.doses).toBeGreaterThanOrEqual(14);
   expect(summary.byReason.map((r) => r.key)).toContain("damage");
+});
+
+test("inteligência gerencial: regras dos alertas, rotinas, relatório programado, histórico, gráficos e assistente", async () => {
+  test.setTimeout(180_000);
+  const a = api(adminContext);
+  const headers = (extra: Record<string, string> = {}) => ({
+    [CSRF_HEADER]: CSRF_HEADER_VALUE,
+    Origin: WEB_ORIGIN,
+    "X-Unit-Id": unitId,
+    ...extra,
+  });
+  const lotB = await lotBalance(data.lotB);
+  const vaccineId = lotB.lot.product.vaccineId;
+
+  // Regras dos alertas: o gestor da rede muda a prioridade e o limite e volta ao padrão; a travada e o Gerente, não.
+  const put = (ctx: BrowserContext, kind: string, body: object) =>
+    ctx.request.put(`/api/v1/stock/alert-rules/${kind}`, { headers: headers(), data: body });
+  let res = await put(adminContext, "rupture_forecast", { enabled: true, priority: "critical", threshold: 10 });
+  expect(res.status(), await res.text()).toBe(200);
+  let rules = await a.get<StockAlertRuleList>("/stock/alert-rules");
+  expect(rules.items.find((r) => r.kind === "rupture_forecast")).toMatchObject({
+    priority: "critical",
+    customPriority: true,
+    threshold: 10,
+  });
+  res = await put(adminContext, "rupture_forecast", { enabled: true, priority: null, threshold: null });
+  expect(res.status()).toBe(200);
+  rules = await a.get<StockAlertRuleList>("/stock/alert-rules");
+  expect(rules.items.find((r) => r.kind === "rupture_forecast")).toMatchObject({ customPriority: false, threshold: 7 });
+  res = await put(adminContext, "ledger_divergence", { enabled: false, priority: null, threshold: null });
+  expect(res.status()).toBe(409);
+  expect(((await res.json()) as { code: string }).code).toBe("stock.alert_rule_locked");
+  res = await put(managerContext, "lot_expiring", { enabled: false, priority: null, threshold: null });
+  expect(res.status()).toBe(403);
+
+  // Rotinas: uma execução por período; a segunda é recusada. Rodar não envia nada nem movimenta o estoque.
+  const ledgerBefore = await a.get<StockAuditMovementPage>(`/stock/audit/movements?unitId=${unitId}&limit=100`);
+  const run = async (routine: string) => {
+    const r = await adminContext.request.post(`/api/v1/stock/routines/${routine}/run`, { headers: headers() });
+    if (r.status() === 200) return { ok: true as const, run: (await r.json()) as StockRoutineRun };
+    expect(r.status(), await r.text()).toBe(409);
+    const code = ((await r.json()) as { code: string }).code;
+    // Fora do horário (antes das 6h) ou já rodada pelo agendador do próprio sistema (a cada 15 minutos).
+    expect(["stock.routine_not_due", "stock.routine_done", "stock.routine_running"]).toContain(code);
+    return { ok: false as const, code };
+  };
+  const expiry = await run("daily_expiry");
+  if (expiry.ok) {
+    expect(expiry.run).toMatchObject({ routine: "daily_expiry", status: "succeeded" });
+    expect((await run("daily_expiry")).ok).toBe(false);
+  }
+  const runs = await a.get<StockRoutineRunPage>("/stock/routines/runs?routine=daily_expiry&limit=10");
+  if (expiry.ok || (!expiry.ok && expiry.code === "stock.routine_done"))
+    expect(runs.items.some((r) => r.status === "succeeded")).toBe(true);
+
+  // Relatório semanal: sai da rotina e baixa em CSV (anexo, com o BOM e o separador do Excel brasileiro).
+  const weekly = await run("weekly_stock_report");
+  if (weekly.ok || (!weekly.ok && weekly.code === "stock.routine_done")) {
+    const reports = await a.get<StockScheduledReportPage>("/stock/scheduled-reports?kind=weekly_stock&limit=5");
+    expect(reports.items.length).toBeGreaterThan(0);
+    const csv = await adminContext.request.get(`/api/v1/stock/scheduled-reports/${reports.items[0]!.id}/export`, {
+      headers: headers(),
+    });
+    expect(csv.status()).toBe(200);
+    expect(csv.headers()["content-type"]).toMatch(/^text\/csv/);
+    expect(csv.headers()["content-disposition"]).toMatch(/^attachment;/);
+  }
+  const ledgerAfter = await a.get<StockAuditMovementPage>(`/stock/audit/movements?unitId=${unitId}&limit=100`);
+  expect(ledgerAfter.items.length).toBe(ledgerBefore.items.length);
+
+  // Histórico do lote B: cada movimento fecha o saldo antes e depois, em cadeia, até o saldo atual.
+  const history = await a.get<StockAuditMovementPage>(
+    `/stock/audit/movements?unitId=${unitId}&lotId=${lotB.lot.id}&limit=100`,
+  );
+  expect(history.items.length).toBeGreaterThan(1);
+  expect(history.items[0]!.after.onHand).toBe((await lotBalance(data.lotB)).onHand);
+  history.items.forEach((m, i) => {
+    expect(m.after.onHand - m.before.onHand, `movimento ${m.id}`).toBe(m.onHandDelta);
+    expect(m.after.blocked - m.before.blocked).toBe(m.blockedDelta);
+    const older = history.items[i + 1];
+    if (older) expect(older.after).toEqual(m.before);
+  });
+  expect(history.items.at(-1)!.before).toMatchObject({ onHand: 0, reserved: 0, blocked: 0 });
+  await admin.goto(`/estoque/historico?unitId=${unitId}&lotId=${lotB.lot.id}`);
+  await settled(admin);
+  await expect(admin.getByRole("heading", { name: "Histórico das movimentações", level: 1 })).toBeVisible();
+  await expect(admin.getByText(new RegExp(data.lotB)).filter({ visible: true }).first()).toBeVisible();
+
+  // Gráficos: o físico do fim do mês atual é o saldo de hoje da vacina; a previsão vem como estimativa.
+  const balances = await a.get<StockBalancePage>(`/stock/balances?unitId=${unitId}&includeEmpty=true`);
+  const onHand = balances.items
+    .filter((b) => b.lot.product.vaccineId === vaccineId)
+    .reduce((sum, b) => sum + b.onHand, 0);
+  const insights = await a.get<StockInsights>(`/stock/insights?unitId=${unitId}&months=6&vaccineId=${vaccineId}`);
+  expect(insights).toMatchObject({ financial: true, consolidated: false, vaccine: { id: vaccineId } });
+  expect(insights.stock.at(-1)!.doses).toBe(onHand);
+  expect(insights.stock.at(-1)!.value).not.toBeNull();
+  expect(insights.flows.at(-1)!.entries).toBeGreaterThan(0);
+  expect(insights.forecast.method).toMatch(/^Estimativa, não número certo\./);
+
+  // Assistente: as 14 perguntas respondem com a fonte e a tela de origem; nenhuma movimenta o estoque.
+  for (const q of STOCK_ASSISTANT_QUESTIONS) {
+    const answer = await a.get<StockAssistantAnswer>(`/stock/assistant/${q}?unitId=${unitId}`);
+    expect(answer).toMatchObject({
+      question: q,
+      source: STOCK_ASSISTANT_CATALOG[q].source,
+      href: STOCK_ASSISTANT_CATALOG[q].href,
+      units: [{ id: unitId }],
+    });
+  }
+  const invested = await a.get<StockAssistantAnswer>(`/stock/assistant/stock_investment?unitId=${unitId}`);
+  expect(invested.answer).toMatch(/^Há R\$ [\d.,]+ investidos em estoque, em [\d.]+ doses? no físico\.$/);
+  expect((await a.get<StockAuditMovementPage>(`/stock/audit/movements?unitId=${unitId}&limit=100`)).items.length).toBe(
+    ledgerBefore.items.length,
+  );
 });

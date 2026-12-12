@@ -65,6 +65,7 @@ import { semearMarca } from '../support/brand.js';
 import { semearImportacao } from '../support/data-imports.js';
 import { semearSuprimentos } from '../support/supplies.js';
 import { semearSanitario } from '../support/sanitary-api.js';
+import { seedStockManagement } from '../support/stock-management.js';
 
 /**
  * SUÍTE DE ISOLAMENTO E CONTENÇÃO DO M01 (seção 3.6) — escrita por um autor independente da API.
@@ -822,6 +823,14 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // doses do lote não mudam o que as sementes anteriores usam).
   const sanitarioA = await semearSanitario(admin, un.MCZ, suprimentosA, t.clock.now());
   const sanitarioB = await semearSanitario(adminB, redeB.unidades.BEL, suprimentosB, t.clock.now());
+  // (ADR-0045 etapa 5) Regra do alerta, execução da rotina semanal e o relatório dela, gravados como a rotina grava
+  // (no banco: a rotina não tem rota de inclusão). Limites diferentes, para a prova ver de qual rede é a regra.
+  const gestaoDe = async (tenantId: string, userId: string, unitId: string, limiteSemMovimento: number) => {
+    const ids = await seedStockManagement(owner, { tenantId, userId, unitId, noMovementDays: limiteSemMovimento });
+    return { execucaoId: ids.routineRunId, relatorioId: ids.scheduledReportId, limiteSemMovimento };
+  };
+  const gestaoA = await gestaoDe(tenantA, net.admin.id, un.MCZ, 121);
+  const gestaoB = await gestaoDe(redeB.tenantId, redeB.admin.id, redeB.unidades.BEL, 151);
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -850,6 +859,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     familia: familiaA,
     suprimentos: suprimentosA,
     sanitario: sanitarioA,
+    gestao: gestaoA,
     comercial: comercialA,
     agenda: agendaA,
     pacotes: pacotesA,
@@ -881,6 +891,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     familia: familiaB,
     suprimentos: suprimentosB,
     sanitario: sanitarioB,
+    gestao: gestaoB,
     comercial: comercialB,
     agenda: agendaB,
     pacotes: pacotesB,

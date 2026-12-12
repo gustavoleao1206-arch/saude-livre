@@ -43,7 +43,8 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
 
 /**
  * Nomes que parecem de segredo mas não são: chaves normalizadas de busca, chaves de acesso de notas fiscais (públicas
- * na Receita), datas e marcas da troca de senha e a contagem de tokens da leitura por IA.
+ * na Receita), datas e marcas da troca de senha, a contagem de tokens da leitura por IA e o período das rotinas do
+ * estoque (`2026-12-15`, `2026-W51`).
  */
 export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'card_acquirers.name_key',
@@ -62,6 +63,8 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'sale_services.name_key',
   'stock_receipts.invoice_key',
   'stock_requests.return_invoice_key',
+  'stock_routine_runs.period_key',
+  'stock_scheduled_reports.period_key',
   'stock_transfers.nfe_key',
   'users.must_change_password',
   'users.password_changed_at',

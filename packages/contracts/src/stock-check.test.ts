@@ -47,6 +47,9 @@ describe('conferência do estoque físico (0.40.0)', () => {
         StockAlertSchema.safeParse({
           kind: 'daily_check_pending',
           severity: 'info',
+          // (0.55.0) A prioridade e a chave passaram a ser obrigatórias.
+          priority: 'info',
+          key: `daily_check_pending:${uuid(1)}:${uuid(2)}`,
           unitId: uuid(1),
           unitName: 'Unidade Fictícia',
           message: 'Conferência do estoque de hoje pendente',

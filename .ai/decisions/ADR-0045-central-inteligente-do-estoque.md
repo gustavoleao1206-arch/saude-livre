@@ -6,8 +6,11 @@
     `.ai/reports/estoque-etapa2-relatorio.md`).
   - **Etapa 3 (inteligência comercial e financeira, contratos 0.53.0, T-0078 e T-0079):** no ar desde 09/12/2026,
     14h02 (relatório em `.ai/reports/estoque-etapa3-relatorio.md`).
-  - **Etapa 4 (gestão sanitária, contratos 0.54.0, T-0081 e T-0082):** em andamento desde 09/12/2026.
-  - **Etapa 5:** no plano abaixo, com o OK do proprietário.
+  - **Etapa 4 (gestão sanitária, contratos 0.54.0, T-0081 e T-0082):** no ar desde 11/12/2026, 21h45 (relatório em
+    `.ai/reports/estoque-etapa4-relatorio.md`).
+  - **Etapa 5 (inteligência gerencial, contratos 0.55.0, T-0083 a T-0085):** aprovada em 12/12/2026 ("Sim, começar a
+    etapa 5"; os gráficos e o assistente, "1 e 2", no mesmo dia); pronta e na `main`, esperando a publicação (relatório
+    em `.ai/reports/estoque-etapa5-relatorio.md`).
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
@@ -359,6 +362,85 @@ Migração `20261209180000_estoque_etapa4_gestao_sanitaria`, aditiva: 7 tabelas 
 `stock_blocks`, e o CHECK dos motivos de perda ampliado. Nenhum saldo muda na migração; a primeira passada da rotina do
 vencido (`StockExpiryService`) muda o bloqueado (não o físico), e a conciliação confere isso.
 
+## Decisão (etapa 5: inteligência gerencial, contratos 0.55.0)
+
+Pedido do proprietário em 12/12/2026 ("Sim, começar a etapa 5"), seções 40, 41, 43 (relatórios programados), 47 e 51.
+Escopo combinado com a sessão principal: **automações, relatórios programados e auditoria final**. Os gráficos (seção 44)
+e o assistente (seção 45) entraram depois, aprovados no mesmo dia ("1 e 2, pode incluir os dois"; item 5). Princípio da etapa:
+**a automação avisa, conta e guarda; quem decide é uma pessoa**. Nenhuma rotina movimenta estoque, compra, muda preço
+ou descarta. Nada sai do servidor: sem e-mail, WhatsApp, SMS, agendador externo ou pacote novo (o canal dos relatórios
+é a decisão 6 do proprietário). Tudo vem dos dados do sistema.
+
+1. **Central de alertas com regras** (seção 40):
+   - **Quatro prioridades:** crítico, alto, médio e informativo (`priority`). A gravidade antiga (`severity`) continua
+     nos contratos e passa a ser derivada da prioridade (crítico → crítico, alto e médio → aviso, informativo →
+     informativo), para a central de avisos (M14) não mudar.
+   - **Nove tipos novos**, calculados na leitura como os outros: estoque zerado, previsão de ruptura (no horizonte da
+     regra, 7 dias por padrão, pela mesma conta da etapa 3), estoque acima do máximo, pacotes sem cobertura (doses de
+     pacote pendentes que o usável, o que chega e os pedidos não cobrem depois da agenda), compra atrasada (pedido a
+     receber com a data prevista vencida no dia da unidade), aumento do custo de compra (o último recebimento acima da
+     média dos anteriores pelo percentual da regra; só com `stock.costs.read`), margem abaixo da meta (só quando o CNPJ
+     tem meta e só com `stock.costs.read`), produto sem movimentação (saldo sem saída há N dias, 90 por padrão) e
+     reservas inconsistentes (`appointment_reservation_divergences()`, que antes só ia para o log).
+   - **Sem duplicata:** cada alerta tem uma chave (tipo, unidade e registro); a lista guarda um só por chave.
+   - **Regras configuráveis** (`stock_alert_rules`, rede): ligar ou desligar, a prioridade e o limite (dias ou
+     percentual) dos tipos que têm limite. Quem muda: `stock.settings.manage`, com auditoria.
+     - **Travados** (não desligam nem baixam de crítico): vencido com saldo, recolhimento, temperatura fora da faixa,
+       quarentena aguardando avaliação, divergência do razão e reservas inconsistentes.
+     - Os tipos que já têm o interruptor na central de avisos (conferência do dia, inventário atrasado, frasco aberto)
+       continuam lá; a tela das regras mostra o link.
+   - Cada alerta leva à tela que resolve (como na etapa 1).
+2. **Rotinas automáticas com registro** (seção 41): um serviço da API (como as rotinas das etapas anteriores, sem
+   agendador externo) roda a cada 15 minutos e executa o que estiver devido em cada rede:
+   - **Diárias** (a partir das 6h no fuso da primeira unidade da rede): vencimentos, estoque crítico, reservas,
+     agendamentos futuros, previsão de ruptura, sugestões de transferência, sugestões de compra e a conferência de
+     integridade do estoque;
+   - **Semanal** (segunda-feira, a partir das 6h): o retrato do estoque no começo da semana (chave ISO, `2026-W51`);
+   - **Mensais** (dia 1, o mês anterior): relatórios de perdas, de rentabilidade e de fornecedores.
+   - **Registro de cada execução** (`stock_routine_runs`): período, tentativa, situação (rodando, concluída, falhou),
+     início, fim, o código do erro (nunca dado pessoal) e o resumo só com contagens por unidade.
+   - **Falha:** nova tentativa automática em 15 min, 1 h e 4 h (três no máximo); depois, "Reprocessar" na tela
+     (`stock.settings.manage`, auditado). Uma execução concluída por período, no máximo (índice único).
+   - As telas continuam calculando na hora (previsão, sugestões, alertas). A rotina guarda o retrato do dia, que alimenta
+     o **resumo gerencial diário** ("Estoque Saúde Livre: 5 vacinas com estoque crítico, 18 doses vencem em 30 dias, 3
+     compras recomendadas e 2 transferências pendentes"), filtrado pelas unidades que a pessoa lê.
+3. **Relatórios programados** (seções 41 e 43): a rotina semanal ou mensal grava o relatório pronto
+   (`stock_scheduled_reports`, um por tipo e período, só INSERT, sem dado de paciente). A pessoa vê na tela, imprime
+   (PDF pelo navegador) ou baixa em CSV (abre no Excel), como os relatórios do M12. As colunas de custo só aparecem com
+   `stock.costs.read`; rentabilidade e fornecedores, só com essa permissão. Baixar usa `reports.export` e fica na
+   auditoria. Excel nativo (.xlsx) pediria um pacote novo: fica para decisão.
+4. **Auditoria final** (seções 47 e 51):
+   - **Histórico das movimentações** com data e hora, unidade, tipo, vacina, lote, quantidades, **saldo anterior e
+     posterior** (soma do razão por unidade e lote até o movimento, na ordem `recorded_at, id`; exata porque o saldo é a
+     soma do razão, conferida todo dia), documento ligado (nota, transferência, inventário, bloqueio, pedido, descarte ou
+     aplicação, sem o nome da pessoa vacinada), justificativa, quem registrou ("Sistema" nas rotinas), quem autorizou
+     (pedido, inventário ou avaliação técnica) e o estorno nos dois sentidos. Leitura com `stock.read` na unidade; baixar
+     em CSV com `reports.export`, auditado. O `stock_post` e o razão não mudam.
+   - **Conferência de integridade diária** (uma das rotinas): divergências do razão, reservado × reservas da agenda,
+     bloqueado × bloqueios abertos e lotes vencidos com dose livre, em contagens. Diferente de zero vira alerta crítico.
+   - **Testes do pedido** (seção 51): o relatório da etapa traz a matriz item a item com o teste automatizado que cobre
+     cada um; o que faltar ganha teste nesta etapa.
+
+5. **Gráficos gerenciais e assistente sem IA** (seções 44 e 45; aprovados em 12/12/2026, com condições):
+   - **Gráficos** (`GET /stock/insights`, `stock.read`; tela `/estoque/graficos`, T-0085): entradas e saídas por mês (o
+     razão), físico, valor e custo médio no fim de cada mês (custo do lote, a mesma conta da central), preço médio de
+     aquisição (recebimentos não estornados, sem bonificação), vendas por mês (só com `sales.read`) e a previsão de saída
+     e de compra para 30 dias (a mesma conta da sugestão de compra, `purchaseNeeds`), sempre com a palavra estimativa, a
+     janela e o método. Margens, curva ABC, perdas, validade, unidades e fornecedores reaproveitam as rotas das etapas 1
+     a 4. Cada gráfico tem a tabela, o rótulo para leitor de tela e o clique para o detalhe; nenhum pacote novo
+     (`recharts`, como na etapa 4). Os valores de custo só vêm quando todas as unidades da consulta têm
+     `stock.costs.read` (`financial`).
+   - **Assistente sem IA** (`GET /stock/assistant/:question`, `stock.read`; as seis de custo, `stock.costs.read`; tela
+     `/estoque/assistente`, T-0085): as 14 perguntas da seção 45 numa lista fechada (`STOCK_ASSISTANT_QUESTIONS`), sem
+     texto livre. Cada resposta é uma conta feita no servidor, pelas regras das telas de origem (sugestão de compra,
+     previsão, central, rentabilidade, comparativo, alertas), com a fonte, o método, o período, as unidades, até 20
+     linhas e o link da tela de origem. Nada vai a um provedor; nenhum nome de paciente; nenhuma ação. A pergunta livre
+     com IA continua sendo a decisão 4; a tela diz isso sem botão nem promessa.
+
+Migração `20261212100000_estoque_etapa5_inteligencia_gerencial`, aditiva: três tabelas novas com RLS forçada
+(`stock_alert_rules`, `stock_routine_runs`, `stock_scheduled_reports`). O histórico usa o índice do razão que já
+existe (unidade, lote e data). Nenhum saldo muda; a conciliação antes e depois confere os mesmos totais.
+
 ## O que pede decisão do proprietário
 
 1. **Consulta automática das NF-e na SEFAZ (DF-e, seção 15)**: exige o certificado digital A1 de cada CNPJ instalado no
@@ -382,7 +464,7 @@ vencido (`StockExpiryService`) muda o bloqueado (não o físico), e a conciliaç
 | 2 — Automação operacional | Leitor GS1 (GTIN, lote e validade do código do frasco) no recebimento e na aplicação; código do produto no fornecedor; central de reservas; saídas num lugar só; erro 6. |
 | 3 — Inteligência comercial e financeira | Sugestão de transferência entre unidades; mínimo sugerido pelo consumo; correção da sugestão de compra (erro 7) e prazo de entrega; comparativo de fornecedores e cotação registrada; margem de contribuição, simulador de preços e curva ABC (com a decisão 5). |
 | 4 — Gestão sanitária | Quarentena automática do vencido, descartes com destino e comprovante, relatórios sanitários, recolhimento com aviso aos pacientes (com a decisão 2). |
-| 5 — Inteligência gerencial | Central de alertas com regras configuráveis, relatórios programados (decisão 6), gráficos, assistente (decisão 4), auditoria final e testes completos. |
+| 5 — Inteligência gerencial | Central de alertas com regras configuráveis, rotinas com registro, relatórios programados guardados no sistema (o envio é a decisão 6), gráficos, assistente sem IA com lista fechada (a pergunta livre é a decisão 4), auditoria final e testes completos (T-0083 a T-0085). |
 
 Cada etapa preserva as anteriores e passa pela CI completa (API, contratos, E2E) antes de ir para `develop`.
 

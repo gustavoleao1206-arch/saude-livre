@@ -6,10 +6,16 @@ import {
   localDateTimeOf,
   NOTIFICATION_ROUTINE_CATALOG,
   PRICE_VARIANCE_ALERT_PERCENT,
+  STOCK_ALERT_RULE_CATALOG,
   STOCK_EVALUATED_BLOCK_ORIGINS,
   STOCK_EXPIRY_ALERT_DAYS,
+  stockAlertKeyOf,
+  stockAlertSeverityOf,
+  stockAlertThresholdOf,
   type StockAlert,
+  type StockAlertKind,
   type StockAlertList,
+  type StockAlertPriority,
 } from '@sl/contracts';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
@@ -17,6 +23,15 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { hasAt, startOfDayIn, unitsWith } from '../purchases/purchase-rules.js';
 import { READING_LATE_HOURS } from './cold-chain.service.js';
 import { unitDayAlertId } from './open-vials.js';
+import { StockIntelligenceService } from './stock-intelligence.service.js';
+import {
+  costIncreases,
+  loadPlans,
+  noMovementRows,
+  overduePurchases,
+  reservationDivergences,
+  stockLevelOf,
+} from './stock-signals.js';
 import { dateColumn, dateOf, daysBetween, todayIn, unitOf } from './stock-views.js';
 
 const DAY_MS = 86_400_000;
@@ -24,24 +39,81 @@ const DAY_MS = 86_400_000;
 const DAILY_CHECK_LOOKBACK_DAYS = 7;
 const brDate = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}/${iso.slice(0, 4)}`;
 const plural = (n: number, one: string, many: string) => `${String(n)} ${n === 1 ? one : many}`;
+const PRIORITY_RANK: Record<StockAlertPriority, number> = { critical: 0, high: 1, medium: 2, info: 3 };
+
+/** A regra da rede para um tipo (ADR-0045 etapa 5); sem linha, o catálogo. */
+export interface AlertRuleRow {
+  kind: string;
+  enabled: boolean;
+  priority: string | null;
+  threshold: number | null;
+}
+
+/**
+ * A prioridade em vigor: a regra da rede substitui a do nível normal do tipo (a padrão do catálogo); o aviso antecipado
+ * (informativo, abaixo da padrão) e o agravado (crítico, acima dela) ficam como calculados. Tipo travado não muda.
+ */
+export function alertPriorityOf(
+  kind: StockAlertKind,
+  computed: StockAlertPriority,
+  rule: AlertRuleRow | undefined,
+): StockAlertPriority {
+  const def = STOCK_ALERT_RULE_CATALOG[kind];
+  if (def.locked || !rule?.priority || computed !== def.defaultPriority) return computed;
+  return rule.priority as StockAlertPriority;
+}
+
+/** Ligado pela regra (travado e da central de avisos sempre ligados aqui; o interruptor deles é outro). */
+export function alertEnabled(kind: StockAlertKind, rule: AlertRuleRow | undefined): boolean {
+  const def = STOCK_ALERT_RULE_CATALOG[kind];
+  return def.locked || def.notificationRoutine !== null || (rule?.enabled ?? true);
+}
 
 /**
  * Alertas do estoque (M04 2.1.13), calculados na hora para as unidades em que o usuário lê o estoque e
  * filtrados pelas permissões (fila de compras só com `purchases.approve`; pedidos do estoque e recebimentos fora do comum só com `stock.adjust`). Sem dado pessoal nas mensagens.
+ * (ADR-0045 etapa 5) Com prioridade e chave, uma só por chave, pelas regras da rede (`stock_alert_rules`), mais os
+ * tipos da inteligência gerencial. Só avisa: nenhum alerta movimenta, compra ou muda preço.
  */
 @Injectable()
 export class StockAlertsService {
   constructor(
     private readonly db: TenantDb,
     private readonly clock: ClockService,
+    private readonly intelligence: StockIntelligenceService,
   ) {}
 
   async list(auth: RequestAuth, unitId?: string): Promise<StockAlertList> {
     const readable = unitsWith(auth.grants, auth.units, 'stock.read').filter((id) => !unitId || id === unitId);
     const now = this.clock.now();
-    const items: StockAlert[] = [];
+    const byKey = new Map<string, StockAlert>();
     const discrepancies = new Set<string>();
     await this.db.run(async (tx) => {
+      const rules = new Map(
+        (
+          await tx.stockAlertRule.findMany({ select: { kind: true, enabled: true, priority: true, threshold: true } })
+        ).map((r) => [r.kind, r]),
+      );
+      const on = (kind: StockAlertKind) => alertEnabled(kind, rules.get(kind));
+      const limit = (kind: StockAlertKind) => stockAlertThresholdOf(kind, rules.get(kind)?.threshold)!;
+      // As leituras da etapa 5, uma vez para as unidades (cada uma só nas unidades da permissão dela).
+      const units = readable.map((id) => unitOf(auth, id)!);
+      const costUnits = units.filter((u) => hasAt(auth.grants, u.id, 'stock.costs.read'));
+      const purchaseUnits = units.filter((u) => hasAt(auth.grants, u.id, 'purchases.read'));
+      const plans = await loadPlans(tx, units, now);
+      const idle = on('no_movement') ? await noMovementRows(tx, readable, now, limit('no_movement')) : [];
+      const reservationIssues = await reservationDivergences(tx, readable);
+      const lateOrders = on('purchase_overdue')
+        ? await overduePurchases(tx, purchaseUnits, now, limit('purchase_overdue'))
+        : [];
+      const costUps = on('acquisition_cost_increase')
+        ? await costIncreases(
+            tx,
+            costUnits.map((u) => u.id),
+            now,
+            limit('acquisition_cost_increase'),
+          )
+        : [];
       // ADR-0038: as rotinas da rede ligam e desligam os avisos da conferência e dão o prazo do inventário completo.
       const routines = new Map(
         (
@@ -58,13 +130,35 @@ export class StockAlertsService {
         const unit = unitOf(auth, uid)!;
         const today = todayIn(unit.timezone, now);
         const at = (
-          kind: StockAlert['kind'],
-          severity: StockAlert['severity'],
+          kind: StockAlertKind,
+          computed: StockAlertPriority,
           message: string,
           entityType: StockAlert['entityType'],
           entityId: string,
           dueOn: string | null = null,
-        ) => items.push({ kind, severity, unitId: uid, unitName: unit.name, message, entityType, entityId, dueOn });
+          vaccineId: string | null = null,
+        ) => {
+          if (!on(kind)) return;
+          const key = stockAlertKeyOf(kind, uid, entityId);
+          if (byKey.has(key)) return;
+          const priority = alertPriorityOf(kind, computed, rules.get(kind));
+          byKey.set(key, {
+            kind,
+            severity: stockAlertSeverityOf(priority),
+            priority,
+            key,
+            unitId: uid,
+            unitName: unit.name,
+            message,
+            entityType,
+            entityId,
+            dueOn,
+            ...(vaccineId ? { vaccineId } : {}),
+          });
+        };
+        const levels = new Map(
+          plans.filter((p) => p.unitId === uid).map((p) => [p.vaccineId, { plan: p, level: stockLevelOf(p) }]),
+        );
 
         // Validade (30/60/90 dias) e vencidos com saldo.
         const horizon = new Date(dateColumn(today).getTime() + Math.max(...STOCK_EXPIRY_ALERT_DAYS) * DAY_MS);
@@ -91,7 +185,7 @@ export class StockAlertsService {
           else
             at(
               'lot_expiring',
-              days <= 30 ? 'warning' : 'info',
+              days <= 30 ? 'high' : 'info',
               `${label}: vence em ${String(days)} dias (${String(b.onHand)} doses)`,
               'lot',
               b.lot.id,
@@ -110,12 +204,15 @@ export class StockAlertsService {
             select: { onHand: true, reserved: true, blocked: true },
           });
           const available = balances.reduce((s, b) => s + Math.max(0, b.onHand - b.reserved - b.blocked), 0);
-          if (available < m.minDoses) {
+          // (etapa 5) Zerado é o alerta crítico abaixo; o abaixo do mínimo não se repete para a mesma vacina.
+          if (available < m.minDoses && !levels.get(m.vaccineId)?.level.outOfStock) {
             at(
               'below_minimum',
-              'warning',
+              'high',
               `${m.vaccine.name}: ${String(available)} doses disponíveis (mínimo ${String(m.minDoses)})`,
               'vaccine',
+              m.vaccineId,
+              null,
               m.vaccineId,
             );
           }
@@ -172,7 +269,7 @@ export class StockAlertsService {
           if (!last || now.getTime() - last.measuredAt.getTime() > READING_LATE_HOURS * 3_600_000) {
             at(
               'temperature_reading_late',
-              'warning',
+              'high',
               `${eq.name}: sem registro de temperatura há mais de ${String(READING_LATE_HOURS)} horas`,
               'cold_equipment',
               eq.id,
@@ -189,7 +286,7 @@ export class StockAlertsService {
             if (dueOn >= today) continue;
             at(
               'equipment_service_due',
-              'warning',
+              'high',
               `${eq.name}: ${d.kind === 'calibration' ? 'calibração' : 'manutenção'} prevista para ${brDate(dueOn)} sem registro`,
               'cold_equipment',
               eq.id,
@@ -246,7 +343,7 @@ export class StockAlertsService {
           for (const p of priced) {
             at(
               'receipt_price_above_order',
-              'warning',
+              'high',
               `NF ${String(p.receipt.invoiceNumber)}: preço ${String(p.priceVariancePct)}% acima do pedido`,
               'receipt',
               p.receiptId,
@@ -261,7 +358,7 @@ export class StockAlertsService {
             select: { id: true },
           });
           for (const p of pending)
-            at('stock_request_pending', 'warning', 'Pedido do estoque aguardando sua aprovação', 'stock_request', p.id);
+            at('stock_request_pending', 'high', 'Pedido do estoque aguardando sua aprovação', 'stock_request', p.id);
         }
         if (hasAt(auth.grants, uid, 'purchases.approve')) {
           const orders = await tx.purchaseOrder.findMany({
@@ -305,11 +402,12 @@ export class StockAlertsService {
         for (const u of unreserved) {
           at(
             'appointment_doses_unreserved',
-            'warning',
+            'high',
             `${u.name}: ${String(u.n)} ${u.n === 1 ? 'dose agendada' : 'doses agendadas'} nos próximos 7 dias sem estoque para reservar`,
             'vaccine',
             u.vaccine_id,
             localDateTimeOf(u.first, unit.timezone).date,
+            u.vaccine_id,
           );
         }
 
@@ -323,7 +421,7 @@ export class StockAlertsService {
           for (const t of incoming) {
             at(
               'transfer_to_receive',
-              'warning',
+              'high',
               `Transferência nº ${String(t.number)} a receber`,
               'stock_transfer',
               t.id,
@@ -343,7 +441,7 @@ export class StockAlertsService {
             discrepancies.add(t.id);
             at(
               'transfer_discrepancy',
-              'warning',
+              'high',
               `Transferência nº ${String(t.number)} com diferença a resolver`,
               'stock_transfer',
               t.id,
@@ -374,7 +472,7 @@ export class StockAlertsService {
             const what = w.scope === 'daily' ? 'Conferência do dia' : 'Inventário';
             at(
               'inventory_awaiting_approval',
-              lots > 0 ? 'critical' : 'warning',
+              lots > 0 ? 'critical' : 'high',
               lots > 0
                 ? `${what} com diferença em ${plural(lots, 'lote', 'lotes')}, aguardando sua aprovação`
                 : `${what} aguardando sua aprovação`,
@@ -406,7 +504,7 @@ export class StockAlertsService {
             const day = localDateTimeOf(before, unit.timezone).date;
             at(
               'daily_check_pending',
-              'warning',
+              'high',
               `A conferência do estoque de ${brDate(day)} não foi feita: faça a de hoje`,
               'unit',
               unitDayAlertId('daily_check_pending', uid, day),
@@ -445,7 +543,7 @@ export class StockAlertsService {
             if (today >= due) {
               at(
                 'inventory_overdue',
-                'warning',
+                'high',
                 lastFull
                   ? `Inventário completo atrasado: o último foi aprovado em ${brDate(baseDay)}`
                   : `Nenhum inventário completo aprovado desde ${brDate(baseDay)}`,
@@ -496,10 +594,112 @@ export class StockAlertsService {
             }
           }
         }
+
+        // ---- (ADR-0045 etapa 5) Inteligência gerencial: só avisa; nenhum alerta movimenta, compra ou muda preço.
+        for (const { plan: p, level } of levels.values()) {
+          if (level.outOfStock) {
+            at(
+              'out_of_stock',
+              'critical',
+              `${p.vaccineName}: estoque zerado${p.committed > 0 ? ` com ${plural(p.committed, 'dose comprometida', 'doses comprometidas')}` : ''}`,
+              'vaccine',
+              p.vaccineId,
+              null,
+              p.vaccineId,
+            );
+          } else if (level.ruptureInDays !== null && level.ruptureInDays <= limit('rupture_forecast')) {
+            at(
+              'rupture_forecast',
+              'high',
+              `${p.vaccineName}: pode faltar em ${plural(level.ruptureInDays, 'dia', 'dias')} (${brDate(p.ruptureOn!)}), pela saída média e pelas doses comprometidas`,
+              'vaccine',
+              p.vaccineId,
+              p.ruptureOn,
+              p.vaccineId,
+            );
+          }
+          if (level.aboveMaximum) {
+            at(
+              'above_maximum',
+              'medium',
+              `${p.vaccineName}: ${plural(p.available, 'dose utilizável', 'doses utilizáveis')}, acima do máximo (${String(p.maximum)})`,
+              'vaccine',
+              p.vaccineId,
+              null,
+              p.vaccineId,
+            );
+          }
+          if (level.coverageGap > 0) {
+            at(
+              'package_coverage_gap',
+              'high',
+              `${p.vaccineName}: ${plural(level.coverageGap, 'dose de pacote vendido', 'doses de pacotes vendidos')} sem estoque, entrega ou pedido para cobrir`,
+              'vaccine',
+              p.vaccineId,
+              null,
+              p.vaccineId,
+            );
+          }
+        }
+        for (const r of idle.filter((x) => x.unitId === uid)) {
+          at(
+            'no_movement',
+            'info',
+            `${r.vaccineName}: ${plural(r.onHand, 'dose', 'doses')} sem saída há ${String(r.idleDays)} dias`,
+            'vaccine',
+            r.vaccineId,
+            null,
+            r.vaccineId,
+          );
+        }
+        for (const r of reservationIssues.filter((x) => x.unitId === uid)) {
+          at(
+            'reservation_inconsistent',
+            'critical',
+            `Lote ${r.lotNumber}: ${plural(r.reserved, 'dose reservada', 'doses reservadas')} no saldo e ${String(r.openReservations)} na agenda (avise o suporte)`,
+            'balance',
+            r.lotId,
+          );
+        }
+        for (const o of lateOrders.filter((x) => x.unitId === uid)) {
+          at(
+            'purchase_overdue',
+            'medium',
+            `Pedido de compra ${String(o.number)}: entrega prevista para ${brDate(o.expectedOn)}${o.partial ? ', recebido em parte' : ' e não recebido'}`,
+            'purchase_order',
+            o.orderId,
+            o.expectedOn,
+          );
+        }
+        for (const c of costUps.filter((x) => x.unitId === uid)) {
+          at(
+            'acquisition_cost_increase',
+            'medium',
+            `NF ${c.invoiceNumber}: custo por dose de ${c.vaccineName} ${String(c.increasePct).replace('.', ',')}% acima da compra anterior`,
+            'receipt',
+            c.receiptId,
+            c.receivedOn,
+          );
+        }
+        if (on('margin_below_target') && costUnits.some((u) => u.id === uid)) {
+          for (const r of await this.intelligence.marginRows(tx, unit, now)) {
+            if (r.status !== 'below_minimum' && r.status !== 'below_target') continue;
+            at(
+              'margin_below_target',
+              r.status === 'below_minimum' ? 'high' : 'medium',
+              `${r.vaccineName}: margem de contribuição de ${String(r.contributionMarginPct).replace('.', ',')}%, abaixo da ${r.status === 'below_minimum' ? 'mínima' : 'alvo'} do CNPJ`,
+              'vaccine',
+              r.vaccineId,
+              null,
+              r.vaccineId,
+            );
+          }
+        }
       }
     });
-    const rank = { critical: 0, warning: 1, info: 2 } as const;
-    items.sort((a, b) => rank[a.severity] - rank[b.severity] || (a.dueOn ?? '9').localeCompare(b.dueOn ?? '9'));
+    const items = [...byKey.values()].sort(
+      (a, b) => PRIORITY_RANK[a.priority] - PRIORITY_RANK[b.priority] || (a.dueOn ?? '9').localeCompare(b.dueOn ?? '9'),
+    );
     return { items };
   }
 }

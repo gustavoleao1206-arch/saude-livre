@@ -24,6 +24,8 @@ function transferAlert(kind: "transfer_to_receive" | "transfer_discrepancy"): C.
   return C.StockAlertSchema.parse({
     kind,
     severity: "warning",
+    priority: "high",
+    key: C.stockAlertKeyOf(kind, unitId, supplyId(4701)),
     unitId,
     unitName: "Unidade sintética",
     message: C.STOCK_ALERT_KIND_LABELS[kind],
@@ -56,6 +58,11 @@ it("lista o alerta de transferência a receber com a mensagem e o link para o de
   const section = screen.getByRole("heading", { name: "Alertas" }).closest("section")!;
   const link = await within(section).findByRole("link", { name: "Transferência a receber" });
   expect(link).toBeVisible();
+  expect(within(section).getByText("Alto")).toBeVisible();
+  expect(within(section).getByRole("link", { name: "Ver todos os alertas" })).toHaveAttribute(
+    "href",
+    "/estoque/alertas",
+  );
   expect(link).toHaveAttribute("href", `/estoque/transferencias/${alert.entityId}`);
   await waitFor(() => expect(screen.queryAllByText(/Carregando (dados|registros)…/)).toHaveLength(0));
 });
