@@ -23,8 +23,9 @@ aviso da decisão 4. Tudo foi feito assim.
 - **`develop` 1818200b:** o merge da etapa é 28d4662d; depois veio a correção do teste da rede de frio (`5c90084e`).
   A CI 48987621467 ficou verde na segunda tentativa, em 45 min.
 - **`main` 187f64d8:** o release, com a mesma árvore da `develop` 1818200b. CI 48998574920 verde, em 44 min.
-- **Vão juntos:** o teste da quarentena (`1f1e08d7`) e o da rede de frio (`5c90084e`). **Não publicado:** publicar é com a sessão principal, com o OK do
-proprietário e um backup (há migração).
+- **Vão juntos:** o teste da quarentena (`1f1e08d7`) e o da rede de frio (`5c90084e`).
+- **No ar desde 12/12/2026, 15h33** (`producao` be7938bb, deploy 114, build `1ilAjoCZ`), com o backup e o OK do
+  proprietário; a migração rodou na subida do contêiner, que ficou saudável.
 
 ## 1. Funcionalidades que já existiam
 
@@ -159,7 +160,8 @@ Três tabelas novas, com `tenant_id`, RLS forçada, na purga da rede e na matriz
   bloqueio, pedido nem reserva, e não cria nenhuma linha.
 - **Depois de subir:** a primeira passada das rotinas é 20 minutos depois; as diárias rodam se já passou das 6h, e a
   semanal e as mensais rodam o período atual (a semana corrente e o mês anterior). Só gravam contagens e relatórios.
-- **Produção:** precisa do backup do dono da VPS. A migração da etapa 4 (`20261209180000`) está no ar desde 11/12.
+- **Produção:** aplicada em 12/12/2026 na subida do contêiner (deploy 114, no ar às 15h33), depois do backup do
+  proprietário. A da etapa 4 (`20261209180000`) está no ar desde 11/12.
 
 ## 9. APIs
 

@@ -2,12 +2,19 @@
 
 _Atualizado em 12/12/2026 pelo Claude._
 
-## Na `develop` e na `main`, ainda não publicada: estoque, etapa 5 — inteligência gerencial (ADR-0045, contratos 0.55.0)
+## No ar desde 12/12/2026, 15h33 (`producao` be7938bb, `main` 187f64d8): estoque, etapa 5 — inteligência gerencial (ADR-0045, contratos 0.55.0)
 
 Na `develop` 1818200b (merge 28d4662d; CI 48987621467 verde) e na `main` 187f64d8 (release; CI 48998574920
-verde). Publicar é com a sessão principal, com o OK do proprietário e um backup: há a migração
-`20261212100000_estoque_etapa5_inteligencia_gerencial` (aditiva, três tabelas). Vão juntas as correções dos testes da
-quarentena (`1f1e08d7`) e da rede de frio (`5c90084e`), só testes.
+verde). Vão juntas as correções dos testes da quarentena (`1f1e08d7`) e da rede de frio (`5c90084e`), só testes.
+
+**Publicação:** o proprietário fez o backup e deu o OK ("Backup feito"). O envio foi às 15h17 (deploy 114); de 15h23 a
+15h33 o contêiner antigo e o novo atenderam juntos, e a partir de 15h33 ficou só o novo (build `1ilAjoCZ`, antes
+`Oi6i5qKy`; contêiner saudável com o commit be7938bb). A migração
+`20261212100000_estoque_etapa5_inteligencia_gerencial` (aditiva, três tabelas) rodou na subida: o `start.sh` só sobe o
+contêiner depois do `prisma migrate deploy`. Sem login, as rotas novas (`/api/v1/stock/alert-rules`, `routines`,
+`routines/runs`, `daily-summary`, `scheduled-reports`, `audit/movements`, `insights` e `assistant/:question`)
+respondem 401, e uma rota que não existe responde 404. A primeira passada das rotinas é 20 minutos depois da subida e
+só grava contagens e relatórios; nenhuma muda saldo.
 
 Etapa 5 do pedido do proprietário para o estoque (seções 40, 41, 43 — os relatórios programados —, 44, 45, 47 e 51),
 aprovada em 12/12/2026 ("Sim, começar a etapa 5"); os gráficos e o assistente entraram no mesmo dia ("1 e 2"). **Regra:**
