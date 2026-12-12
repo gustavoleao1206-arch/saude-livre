@@ -2,9 +2,11 @@
 import Link from "next/link";
 import { useCallback } from "react";
 import * as C from "@sl/contracts";
-import { Section, useLoad, dateLabel, SupplyBadge } from "../shared";
+import { Section, useLoad, dateLabel } from "../shared";
 import { CenterFilters, CenterState, Metric, count, money, number, percent, useCenter, useAutoRefresh } from "./common";
 import { CenterCharts } from "./charts";
+import { DailySummary } from "../management/daily-summary";
+import { PriorityBadge } from "../management/common";
 import { alertHref } from "./alert-href";
 
 export function StockDashboard() {
@@ -13,13 +15,16 @@ export function StockDashboard() {
   const alerts = useLoad(
     useCallback(() => stock.alerts({ unitId: unitId ?? activeUnitId }), [stock, unitId, activeUnitId]),
   );
+  const summary = useLoad(useCallback(() => stock.dailySummary({ unitId }), [stock, unitId]));
+  const { reload: reloadSummary } = summary;
   const { reload: reloadData } = data;
   const { reload: reloadAlerts } = alerts;
   useAutoRefresh(
     useCallback(() => {
       reloadData();
       reloadAlerts();
-    }, [reloadData, reloadAlerts]),
+      reloadSummary();
+    }, [reloadData, reloadAlerts, reloadSummary]),
   );
   const result = data.data;
   const q = result?.kpis.quantity;
@@ -43,7 +48,17 @@ export function StockDashboard() {
   ];
   return (
     <>
-      <CenterFilters center={center} onRefresh={alerts.reload} />
+      <CenterFilters
+        center={center}
+        onRefresh={() => {
+          alerts.reload();
+          summary.reload();
+        }}
+      />
+      <DailySummary
+        state={summary}
+        timezone={center.session.units.find((u) => u.id === unitId)?.timezone ?? center.timezone}
+      />
       <CenterState state={data} />
       {q && (
         <Section title="Quantidades">
@@ -161,6 +176,9 @@ export function StockDashboard() {
       )}
       {result && <CenterCharts data={result} href={href} />}
       <Section title="Alertas">
+        <Link className="underline" href="/estoque/alertas">
+          Ver todos os alertas
+        </Link>
         {!unitId && (
           <p className="text-sm text-muted-foreground">
             Alertas da unidade ativa: {center.session.units.find((u) => u.id === activeUnitId)?.name}.
@@ -168,11 +186,9 @@ export function StockDashboard() {
         )}
         <CenterState state={alerts} />
         <ul className="divide-y">
-          {alerts.data?.items.map((a, i) => (
-            <li key={`${a.kind}:${a.entityId}:${i}`} className="flex flex-wrap gap-3 py-3">
-              <SupplyBadge warning={a.severity !== "info"}>
-                {{ critical: "Crítico", warning: "Atenção", info: "Informação" }[a.severity]}
-              </SupplyBadge>
+          {alerts.data?.items.map((a) => (
+            <li key={a.key} className="flex flex-wrap gap-3 py-3">
+              <PriorityBadge priority={a.priority} />
               <Link className="underline focus-visible:outline-2 focus-visible:outline-ring" href={alertHref(a)}>
                 {a.message}
                 {a.dueOn ? ` · ${dateLabel(a.dueOn)}` : ""}

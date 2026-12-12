@@ -891,6 +891,27 @@ export const PROBLEM_CODES = [
     message: 'O início da ocorrência deve estar nos últimos 30 dias e não pode ser no futuro.',
     field: 'startedAt',
   },
+  // (0.55.0, ADR-0045 etapa 5) Regras dos alertas e rotinas.
+  {
+    code: 'stock.alert_rule_locked',
+    status: 409,
+    message: 'Este alerta é de segurança: ele fica sempre ligado, com a prioridade e o limite padrão.',
+  },
+  {
+    code: 'stock.routine_not_due',
+    status: 409,
+    message: 'O período desta rotina ainda não começou (ela roda a partir das 6h). Tente mais tarde.',
+  },
+  {
+    code: 'stock.routine_done',
+    status: 409,
+    message: 'Esta rotina já foi concluída no período atual. Recarregue a página.',
+  },
+  {
+    code: 'stock.routine_running',
+    status: 409,
+    message: 'Esta rotina está rodando agora. Aguarde alguns minutos e recarregue a página.',
+  },
 
   // ------------------------------------------------------------------ vendas e caixa (M05, 0.5.0)
   {

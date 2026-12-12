@@ -76,15 +76,18 @@ it("aplicador não vê grupo Valores, moedas ou custos nos gráficos", async () 
 });
 it("período e unidade consultam a fachada e ficam no link; voltar restaura os filtros", async () => {
   const api = createStockMock(admin()),
-    spy = vi.spyOn(api, "center");
+    spy = vi.spyOn(api, "center"),
+    summarySpy = vi.spyOn(api, "dailySummary");
   mount(<OverviewPage />, admin(), api);
   await screen.findByRole("heading", { name: "Quantidades" });
+  await waitFor(() => expect(summarySpy).toHaveBeenLastCalledWith({ unitId }));
   await userEvent.selectOptions(screen.getByLabelText("Período"), "180");
   await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ unitId, periodDays: "180" }));
   expect(window.location.search).toContain("periodo=180");
   await userEvent.selectOptions(screen.getByLabelText("Unidade"), "0");
   await screen.findByRole("heading", { name: "Comparativo de unidades" });
   await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ unitId: undefined, periodDays: "180" }));
+  await waitFor(() => expect(summarySpy).toHaveBeenLastCalledWith({ unitId: undefined }));
   act(() => {
     window.history.replaceState(null, "", `/estoque?periodo=30&unidade=${unitId}`);
     window.dispatchEvent(new PopStateEvent("popstate"));

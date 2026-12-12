@@ -1,0 +1,28 @@
+{
+  "$comment": "T-0084 (estoque, etapa 5: histórico das movimentações com saldo anterior e posterior; contratos 0.55.0, ADR-0045). A navegação (features/stock/shared.tsx) é da T-0083, que corre ao mesmo tempo e põe o link \"Histórico\" para /estoque/historico. As fachadas, os mocks, e2e/**, tests/api/**, src/lib/**, components/ui/**, public/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/historico/page.tsx",
+    "apps/web/src/features/stock/audit/**",
+    "apps/web/tests/stock/audit-*.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/stock/management/**",
+    "apps/web/src/features/stock/center/**",
+    "apps/web/src/features/notifications/**",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/test/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*-mock.test.ts",
+    "apps/web/tests/stock/management-*.test.tsx",
+    "packages/**"
+  ]
+}

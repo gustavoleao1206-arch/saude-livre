@@ -1360,6 +1360,70 @@ model StockAttachment {
   @@map("stock_attachments")
 }
 
+/// ADR-0045 etapa 5: regra da rede para um tipo de alerta do estoque (ligado, prioridade, limite).
+model StockAlertRule {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  kind      String
+  enabled   Boolean  @default(true)
+  /// critical | high | medium | info; vazio = a padrão do catálogo.
+  priority  String?
+  threshold Int?
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String   @map("updated_by") @db.Uuid
+
+  @@id([tenantId, kind])
+  @@map("stock_alert_rules")
+}
+
+/// ADR-0045 etapa 5: execução de rotina automática do estoque. Só muda enquanto roda (gatilho).
+model StockRoutineRun {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  routine       String
+  periodKey     String    @map("period_key")
+  periodFrom    DateTime  @map("period_from") @db.Date
+  periodTo      DateTime  @map("period_to") @db.Date
+  attempt       Int       @db.SmallInt
+  /// running | succeeded | failed
+  status        String    @default("running")
+  startedAt     DateTime  @default(now()) @map("started_at") @db.Timestamptz(6)
+  finishedAt    DateTime? @map("finished_at") @db.Timestamptz(6)
+  nextAttemptAt DateTime? @map("next_attempt_at") @db.Timestamptz(6)
+  errorCode     String?   @map("error_code")
+  /// Só contagens por unidade; nunca dado pessoal.
+  summary       Json?
+  requestedBy   String?   @map("requested_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, routine, periodKey, attempt], map: "stock_routine_runs_attempt_key")
+  @@index([tenantId, routine, startedAt(sort: Desc)], map: "stock_routine_runs_recent_idx")
+  @@index([tenantId, startedAt(sort: Desc), id(sort: Desc)], map: "stock_routine_runs_started_idx")
+  @@map("stock_routine_runs")
+}
+
+/// ADR-0045 etapa 5: relatório programado gravado pela rotina (só inclusão; sem dado de paciente).
+model StockScheduledReport {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  kind        String
+  periodKey   String   @map("period_key")
+  periodFrom  DateTime @map("period_from") @db.Date
+  periodTo    DateTime @map("period_to") @db.Date
+  generatedAt DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  runId       String   @map("run_id") @db.Uuid
+  rowCount    Int      @map("row_count")
+  columns     Json
+  rows        Json
+  totals      Json?
+  notes       Json     @default("[]")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, kind, periodKey], map: "stock_scheduled_reports_period_key")
+  @@index([tenantId, generatedAt(sort: Desc), id(sort: Desc)], map: "stock_scheduled_reports_recent_idx")
+  @@index([tenantId, runId], map: "stock_scheduled_reports_run_idx")
+  @@map("stock_scheduled_reports")
+}
+
 model StockSupplierCode {
   tenantId       String   @map("tenant_id") @db.Uuid
   id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid

@@ -1,0 +1,33 @@
+{
+  "$comment": "T-0085 (estoque, etapa 5: gráficos gerenciais e assistente sem IA, seções 44 e 45; contratos 0.55.0, ADR-0045; aprovados em 12/12/2026). A fachada, os mocks, e2e/**, tests/api/**, os testes de mock, src/lib/**, components/ui/**, public/** e os contratos são do Claude. A navegação (shared.tsx) entra só para os dois links novos em \"Resultados\".",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/graficos/page.tsx",
+    "apps/web/src/app/(app)/estoque/assistente/page.tsx",
+    "apps/web/src/features/stock/insights/**",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/tests/stock/insights-*.test.tsx",
+    "apps/web/tests/stock/assistant-*.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/stock/management/**",
+    "apps/web/src/features/stock/center/**",
+    "apps/web/src/features/stock/profitability/**",
+    "apps/web/src/features/stock/audit/**",
+    "apps/web/src/features/notifications/**",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/features/purchases/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/src/test/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*-mock.test.ts",
+    "packages/**"
+  ]
+}

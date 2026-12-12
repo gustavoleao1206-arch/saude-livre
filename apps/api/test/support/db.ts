@@ -54,6 +54,10 @@ export const TENANT_TABLES = [
   'stock_disposals',
   'stock_disposal_items',
   'stock_attachments',
+  // ADR-0045 etapa 5: inteligência gerencial (o relatório aponta a execução).
+  'stock_alert_rules',
+  'stock_scheduled_reports',
+  'stock_routine_runs',
   'stock_requests',
   'stock_blocks',
   'stock_balances',

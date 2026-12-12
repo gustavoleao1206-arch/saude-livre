@@ -109,6 +109,9 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
     'stock_lot_locations',
   ],
   ['stock_disposals'],
+  // ADR-0045 etapa 5: o relatório programado aponta a execução da rotina; a regra do alerta não aponta nada.
+  ['stock_alert_rules', 'stock_scheduled_reports'],
+  ['stock_routine_runs'],
   ['stock_transfer_items'],
   ['stock_transfer_movements'],
   ['tenant_brands'],

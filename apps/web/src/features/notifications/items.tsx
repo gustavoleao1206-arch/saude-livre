@@ -9,13 +9,8 @@ export function notificationHref(item: C.Notification): string {
     if (!item.refId) return "/estoque";
     return alertHref({
       kind: item.kind,
-      severity: item.severity,
       entityType: item.entityType,
       entityId: item.refId,
-      unitId: item.unitId,
-      unitName: item.unitName,
-      message: item.message,
-      dueOn: null,
     });
   }
   if (item.source === "finance") return "/financeiro";
