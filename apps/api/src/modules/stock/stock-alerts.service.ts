@@ -6,6 +6,7 @@ import {
   localDateTimeOf,
   NOTIFICATION_ROUTINE_CATALOG,
   PRICE_VARIANCE_ALERT_PERCENT,
+  STOCK_EVALUATED_BLOCK_ORIGINS,
   STOCK_EXPIRY_ALERT_DAYS,
   type StockAlert,
   type StockAlertList,
@@ -177,6 +178,45 @@ export class StockAlertsService {
               eq.id,
             );
           }
+          // (ADR-0045 etapa 4) A calibração ou a manutenção com a data da próxima já passada (pela última ocorrência).
+          const due = await tx.$queryRaw<{ kind: string; nextDueOn: Date }[]>`
+            SELECT DISTINCT ON (kind) kind, next_due_on AS "nextDueOn"
+              FROM cold_equipment_events
+             WHERE equipment_id = ${eq.id}::uuid AND kind IN ('calibration', 'maintenance') AND next_due_on IS NOT NULL
+             ORDER BY kind, started_at DESC, id DESC`;
+          for (const d of due) {
+            const dueOn = dateOf(d.nextDueOn);
+            if (dueOn >= today) continue;
+            at(
+              'equipment_service_due',
+              'warning',
+              `${eq.name}: ${d.kind === 'calibration' ? 'calibração' : 'manutenção'} prevista para ${brDate(dueOn)} sem registro`,
+              'cold_equipment',
+              eq.id,
+              dueOn,
+            );
+          }
+        }
+
+        // (ADR-0045 etapa 4, seção 38) Quarentena e bloqueios de temperatura esperando a avaliação técnica.
+        const awaiting = await tx.stockBlock.findMany({
+          where: {
+            unitId: uid,
+            endedAt: null,
+            dosesRemaining: { gt: 0 },
+            origin: { in: [...STOCK_EVALUATED_BLOCK_ORIGINS] },
+          },
+          select: { id: true, dosesRemaining: true, createdAt: true, lot: { select: { lotNumber: true } } },
+          orderBy: { createdAt: 'asc' },
+        });
+        for (const b of awaiting) {
+          at(
+            'quarantine_awaiting_evaluation',
+            'critical',
+            `Lote ${b.lot.lotNumber}: ${String(b.dosesRemaining)} doses em quarentena aguardando a avaliação técnica`,
+            'stock_block',
+            b.id,
+          );
         }
 
         // Recebimentos sem pedido ou com bonificação (7 dias) e com preço acima do pedido (30 dias): para

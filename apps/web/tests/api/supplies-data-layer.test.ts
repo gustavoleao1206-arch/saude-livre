@@ -85,6 +85,8 @@ interface Case {
   readonly noContent?: true;
   /** O `limit` padrão quando o contrato da lista não usa o de 25. */
   readonly limit?: string;
+  /** Resposta binária (o download do arquivo): a fachada entrega o arquivo, sem validar pelo contrato. */
+  readonly binary?: true;
 }
 
 const reason = { reason: "Motivo sintético" };
@@ -591,6 +593,133 @@ const CASES: readonly Case[] = [
     path: `stock/blocks/${ID}/release`,
     creation: true,
   },
+  // --- gestão sanitária (ADR-0045 etapa 4, 0.54.0)
+  {
+    name: "stock.blockDetail",
+    call: (a) => a.stock.blockDetail(ID),
+    method: "GET",
+    path: `stock/blocks/${ID}`,
+  },
+  {
+    name: "stock.evaluateBlock",
+    call: (a) =>
+      a.stock.evaluateBlock(ID, {
+        decision: "discard",
+        doses: 2,
+        justification: "  Excursão longa demais para o laudo  ",
+        evidence: "Laudo sintético 12",
+        lossReason: "temperature_excursion",
+      }),
+    method: "POST",
+    path: `stock/blocks/${ID}/evaluations`,
+    creation: true,
+    body: {
+      decision: "discard",
+      doses: 2,
+      justification: "Excursão longa demais para o laudo",
+      evidence: "Laudo sintético 12",
+      lossReason: "temperature_excursion",
+    },
+  },
+  {
+    name: "stock.setLotLocation",
+    call: (a) => a.stock.setLotLocation({ unitId, lotId: ID, equipmentId: ID2 }),
+    method: "PUT",
+    path: "stock/lot-locations",
+    body: { unitId, lotId: ID, equipmentId: ID2 },
+  },
+  {
+    name: "stock.lossSummary",
+    call: (a) => a.stock.lossSummary({ unitId, from: "2026-01-01", to: "2026-11-13" }),
+    method: "GET",
+    path: "stock/losses/summary",
+    query: { unitId, from: "2026-01-01", to: "2026-11-13" },
+  },
+  {
+    name: "stock.pendingDisposals",
+    call: (a) => a.stock.pendingDisposals({ unitId }),
+    method: "GET",
+    path: "stock/disposals/pending",
+    query: { unitId, days: "180" },
+  },
+  {
+    name: "stock.disposals",
+    call: (a) => a.stock.disposals({ unitId, from: "2026-11-01" }),
+    method: "GET",
+    path: "stock/disposals",
+    query: { unitId, from: "2026-11-01" },
+  },
+  {
+    name: "stock.createDisposal",
+    call: (a) =>
+      a.stock.createDisposal({
+        unitId,
+        destination: "healthcare_waste_collection",
+        companyName: "Coleta Fictícia Ltda",
+        companyDocument: "11.444.777/0001-61",
+        disposedOn: "2026-11-13",
+        movementIds: [ID],
+      }),
+    method: "POST",
+    path: "stock/disposals",
+    creation: true,
+    body: {
+      unitId,
+      destination: "healthcare_waste_collection",
+      companyName: "Coleta Fictícia Ltda",
+      companyDocument: SUPPLIER_CNPJ,
+      manifestNumber: null,
+      disposedOn: "2026-11-13",
+      note: null,
+      movementIds: [ID],
+    },
+  },
+  {
+    name: "stock.cancelDisposal",
+    call: (a) => a.stock.cancelDisposal(ID, reason),
+    method: "POST",
+    path: `stock/disposals/${ID}/cancel`,
+    creation: true,
+    body: reason,
+  },
+  {
+    name: "stock.lotTrace",
+    call: (a) => a.stock.lotTrace(ID),
+    method: "GET",
+    path: `stock/lots/${ID}/trace`,
+  },
+  {
+    name: "stock.recallReport",
+    call: (a) => a.stock.recallReport(ID),
+    method: "GET",
+    path: `stock/recalls/${ID}/report`,
+  },
+  {
+    name: "stock.attachments",
+    call: (a) => a.stock.attachments({ ownerType: "disposal", ownerId: ID }),
+    method: "GET",
+    path: "stock/attachments",
+    query: { ownerType: "disposal", ownerId: ID },
+  },
+  {
+    name: "stock.uploadAttachment",
+    call: (a) =>
+      a.stock.uploadAttachment(
+        { ownerType: "block_evaluation", ownerId: ID },
+        new File(["%PDF-1.4 laudo sintético"], "laudo.pdf", { type: "application/pdf" }),
+      ),
+    method: "POST",
+    path: "stock/attachments",
+    query: { ownerType: "block_evaluation", ownerId: ID, fileName: "laudo.pdf" },
+    creation: true,
+  },
+  {
+    name: "stock.downloadAttachment",
+    call: (a) => a.stock.downloadAttachment(ID),
+    method: "GET",
+    path: `stock/attachments/${ID}/file`,
+    binary: true,
+  },
   {
     name: "stock.recalls",
     call: (a) => a.stock.recalls({ active: "true" }),
@@ -727,6 +856,42 @@ const CASES: readonly Case[] = [
     path: `cold-equipments/${ID}/readings/${ID2}/correction`,
     creation: true,
   },
+  // (ADR-0045 etapa 4) ocorrências do equipamento e os lotes guardados nele
+  {
+    name: "cold.events",
+    call: (a) => a.cold.events(ID, { kind: "maintenance" }),
+    method: "GET",
+    path: `cold-equipments/${ID}/events`,
+    query: { kind: "maintenance" },
+  },
+  {
+    name: "cold.recordEvent",
+    call: (a) =>
+      a.cold.recordEvent(ID, {
+        kind: "calibration",
+        startedAt: "2026-11-13T08:00:00.000Z",
+        description: "Calibração anual sintética",
+        nextDueOn: "2027-11-13",
+        reference: "",
+      }),
+    method: "POST",
+    path: `cold-equipments/${ID}/events`,
+    creation: true,
+    body: {
+      kind: "calibration",
+      startedAt: "2026-11-13T08:00:00.000Z",
+      endedAt: null,
+      description: "Calibração anual sintética",
+      nextDueOn: "2027-11-13",
+      reference: null,
+    },
+  },
+  {
+    name: "cold.equipmentLots",
+    call: (a) => a.cold.equipmentLots(ID),
+    method: "GET",
+    path: `cold-equipments/${ID}/lots`,
+  },
   {
     name: "cold.confirmCorrection",
     call: (a) => a.cold.confirmCorrection(ID, ID2),
@@ -751,6 +916,10 @@ describe("fachadas de suprimentos e estoque (API real)", () => {
     if (c.noContent) {
       fetchMock.mockImplementation(async () => new Response(null, { status: 204 }));
       await expect(c.call(apis())).resolves.toBeUndefined();
+    } else if (c.binary) {
+      // O arquivo não passa pelo contrato: sem `Content-Disposition`, o nome padrão.
+      fetchMock.mockImplementation(async () => new Response(new Uint8Array([1, 2, 3]), { status: 200 }));
+      await expect(c.call(apis())).resolves.toMatchObject({ fileName: "arquivo" });
     } else {
       // Resposta fora do contrato: a fachada recusa (`internal_error`), mas a requisição já saiu.
       fetchMock.mockImplementation(async () => Response.json({ inesperado: true }, { status: c.creation ? 201 : 200 }));
@@ -829,6 +998,62 @@ describe("fachadas de suprimentos e estoque (API real)", () => {
     );
     await expect(apis().stock.releaseBlock(ID, { doses: 1, note: "Conferida" })).rejects.toMatchObject({
       problem: { code: "stock.lot_recalled" },
+    });
+  });
+
+  // ADR-0045 etapa 4: o arquivo sanitário vai como os próprios bytes e volta como anexo.
+  it("arquivo: envia os bytes intactos com o tipo, a chave e o nome sem caminho; recusa o tipo errado sem rede", async () => {
+    const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0xff, 0xfe, 0x80]);
+    const seen: Request[] = [];
+    vi.stubGlobal("fetch", async (input: Request) => {
+      seen.push(input.clone());
+      return Response.json({ inesperado: true }, { status: 201 });
+    });
+    const file = new File([bytes], "C:\\fotos\\termômetro.png", { type: "image/png" });
+    await expect(
+      apis().stock.uploadAttachment({ ownerType: "equipment_event", ownerId: ID }, file),
+    ).rejects.toMatchObject({ problem: { code: "internal_error" } });
+    const request = seen[0]!;
+    expect(request.headers.get("content-type")).toBe("image/png");
+    expect(request.headers.get("idempotency-key")).toMatch(uuid);
+    expect(request.headers.get(C.UNIT_HEADER)).toBe(unitId);
+    expect(new URL(request.url).searchParams.get("fileName")).toBe("termômetro.png");
+    expect(Array.from(new Uint8Array(await request.arrayBuffer()))).toEqual(Array.from(bytes));
+    for (const wrong of [
+      new File(["<svg/>"], "foto.svg", { type: "image/svg+xml" }),
+      new File([], "vazio.pdf", { type: "application/pdf" }),
+    ])
+      await expect(apis().stock.uploadAttachment({ ownerType: "disposal", ownerId: ID }, wrong)).rejects.toMatchObject({
+        problem: { code: "stock.attachment_invalid" },
+      });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("arquivo: o download entrega os bytes e o nome do Content-Disposition (UTF-8 primeiro)", async () => {
+    const pdf = new TextEncoder().encode("%PDF-1.4 sintético");
+    fetchMock.mockResolvedValueOnce(
+      new Response(pdf, {
+        headers: {
+          "content-type": "application/pdf",
+          "content-disposition": `attachment; filename="laudo_t_rmico.pdf"; filename*=UTF-8''${encodeURIComponent("laudo térmico.pdf")}`,
+        },
+      }),
+    );
+    const file = await apis().stock.downloadAttachment(ID);
+    expect(file.fileName).toBe("laudo térmico.pdf");
+    expect(new TextDecoder().decode(await file.blob.arrayBuffer())).toBe("%PDF-1.4 sintético");
+    fetchMock.mockResolvedValueOnce(
+      new Response(pdf, { headers: { "content-disposition": 'attachment; filename="laudo.pdf"' } }),
+    );
+    expect((await apis().stock.downloadAttachment(ID)).fileName).toBe("laudo.pdf");
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        { type: "about:blank", title: "Não encontrado", status: 404, code: "resource.not_found" },
+        { status: 404, headers: { "content-type": "application/problem+json" } },
+      ),
+    );
+    await expect(apis().stock.downloadAttachment(ID)).rejects.toMatchObject({
+      problem: { code: "resource.not_found" },
     });
   });
 });

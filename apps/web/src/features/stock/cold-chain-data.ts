@@ -15,6 +15,12 @@
 // UUID viram `resource.not_found` sem chamar a API. Nos testes de componente, `src/test/setup.ts`
 // troca esta fachada pela API fictícia em memória `@/mocks/supplies/*`; nos E2E com mocks, a mesma
 // API fictícia responde por HTTP (`e2e/support/fake-supplies-api.ts`).
+//
+// (ADR-0045, etapa 4; 0.54.0) Gestão sanitária: o cadastro completo do equipamento (fabricante, série, capacidade,
+// energia de reserva, plano de contingência, opcionais) e os campos calculados (`nextCalibrationOn`,
+// `nextMaintenanceOn`, `calibrationDue`, `maintenanceDue`, `lotsStored`; `monitoring` é sempre `manual`: nunca
+// "tempo real"). As ocorrências (`events`, `recordEvent`) são só inclusão; o lote guardado no equipamento se marca
+// pela fachada do estoque (`stock.setLotLocation`) e se lê aqui (`equipmentLots`).
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
@@ -47,6 +53,27 @@ export interface ColdChainData {
    * (`stock.self_approval`). Enquanto não for confirmada, o alerta de temperatura continua.
    */
   confirmCorrection(equipmentId: string, readingId: string): Promise<C.TemperatureReading>;
+
+  // --- Ocorrências e lotes do equipamento (ADR-0045, etapa 4; 0.54.0) ---
+  /**
+   * `GET /cold-equipments/:id/events` (cursor; `stock.read` na unidade do equipamento; filtro `kind`): manutenções,
+   * calibrações, falhas de energia, portas abertas e as outras ocorrências, da mais nova para a mais antiga. Os arquivos
+   * de cada uma vêm em `attachments`. Erros: `resource.not_found` (equipamento de outra unidade ou inexistente).
+   */
+  events(equipmentId: string, query: C.ColdEquipmentEventListQuery): Promise<C.ColdEquipmentEventPage>;
+  /**
+   * `POST /cold-equipments/:id/events` → 201 (`stock.temperature.record` na unidade; `Idempotency-Key`): só inclusão (o
+   * registro errado fica, e a correção é outra ocorrência). `nextDueOn` só na manutenção e na calibração (é dela que
+   * saem `nextMaintenanceOn`/`nextCalibrationOn` e o alerta `equipment_service_due`). Erros:
+   * `stock.event_out_of_window` (422, `startedAt` mais de 30 dias antes ou no futuro), `validation_failed` (`endedAt`
+   * antes do início ou no futuro; `nextDueOn` em outro tipo), `access.forbidden`, `resource.not_found`.
+   */
+  recordEvent(equipmentId: string, input: C.ColdEquipmentEventCreateRequest): Promise<C.ColdEquipmentEvent>;
+  /**
+   * `GET /cold-equipments/:id/lots` (`stock.read`): os lotes com doses em mãos guardados no equipamento, em FEFO.
+   * `source`: `set` = marcado por uma pessoa (`stock.setLotLocation`); `receipt` = o equipamento do recebimento.
+   */
+  equipmentLots(equipmentId: string): Promise<C.ColdEquipmentLotList>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -129,6 +156,30 @@ export function createColdChainData(session: C.SessionContext): ColdChainData {
         await browserApi.POST("/api/v1/cold-equipments/{id}/readings/{readingId}/confirm", {
           params: { path: { id: pathId(equipmentId), readingId: pathId(readingId) }, header },
         }),
+      ),
+    events: async (equipmentId, query) =>
+      parseData(
+        C.ColdEquipmentEventPageSchema,
+        await browserApi.GET("/api/v1/cold-equipments/{id}/events", {
+          params: {
+            path: { id: pathId(equipmentId) },
+            query: queryOf(C.ColdEquipmentEventListQuerySchema, query),
+            header,
+          },
+        }),
+      ),
+    recordEvent: async (equipmentId, input) =>
+      parseData(
+        C.ColdEquipmentEventSchema,
+        await browserApi.POST("/api/v1/cold-equipments/{id}/events", {
+          params: { path: { id: pathId(equipmentId) }, header: creationHeaders(session) },
+          body: parseInput(C.ColdEquipmentEventCreateRequestSchema, input),
+        }),
+      ),
+    equipmentLots: async (equipmentId) =>
+      parseData(
+        C.ColdEquipmentLotListSchema,
+        await browserApi.GET("/api/v1/cold-equipments/{id}/lots", { params: byId(equipmentId) }),
       ),
   };
 }

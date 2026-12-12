@@ -24,6 +24,9 @@
 // 9. Automação do estoque (ADR-0045, etapa 2): o código do produto no fornecedor (`cProd` do XML) ficou vinculado no
 //    recebimento; a nota seguinte é casada por ele; a leitura do código do frasco acha o lote; as saídas mostram a perda
 //    aprovada com o custo; e a central de reservas não acha reservado sem dono.
+// 10. Gestão sanitária (ADR-0045, etapa 4): a quarentena pela tela, a liberação simples recusada, o descarte pela
+//    avaliação técnica com o laudo, o registro do descarte com o manifesto, o rastreio do lote, o relatório do
+//    recolhimento e a central de perdas, conferidos pela API (o arquivo sai como anexo).
 import { randomInt, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Locator, type Page } from "@playwright/test";
 import {
@@ -35,7 +38,11 @@ import {
   type RoleList,
   type SessionContext,
   type StockBalancePage,
+  type StockAttachmentList,
   type StockBlockPage,
+  type StockDisposalPage,
+  type StockLossSummary,
+  type StockLotTrace,
   type StockOutflowPage,
   type StockReceipt,
   type StockReceiptMatch,
@@ -645,4 +652,144 @@ test("automação do estoque: o código do fornecedor aprendido, a leitura do fr
   // A central de reservas lê a agenda real: nenhum reservado sem dono.
   const reservations = await a.get<StockReservationList>(`/stock/reservations?unitId=${unitId}`);
   expect(reservations.mismatches).toEqual([]);
+});
+
+test("gestão sanitária: quarentena, avaliação técnica com o laudo, descarte com o manifesto, rastreio e recolhimento", async () => {
+  test.setTimeout(180_000);
+  const a = api(adminContext);
+  const before = await lotBalance(data.lotB);
+
+  // A quarentena pela tela, com o motivo (quem está no estoque bloqueia na hora).
+  await admin.goto("/estoque/bloqueios");
+  await settled(admin);
+  await admin.getByRole("button", { name: "Pôr em quarentena", exact: true }).click();
+  const dialog = admin.getByRole("dialog");
+  const lot = dialog.getByLabel("Lote", { exact: true });
+  await lot.selectOption(
+    (await lot
+      .locator("option")
+      .filter({ hasText: new RegExp(`^${data.lotB} · `) })
+      .getAttribute("value"))!,
+  );
+  await dialog.getByLabel("Quantidade de doses", { exact: true }).fill("3");
+  await dialog.getByLabel("Motivo da quarentena", { exact: true }).selectOption("damage");
+  await confirm(admin, "Pôr em quarentena");
+  await expect(admin.getByText("Quarentena registrada. Aguardando avaliação técnica.", { exact: true })).toBeVisible();
+  expect(await lotBalance(data.lotB)).toMatchObject({ onHand: before.onHand, blocked: before.blocked + 3 });
+  const blocks = await a.get<StockBlockPage>(`/stock/blocks?unitId=${unitId}&active=true`);
+  const quarantine = blocks.items.find((b) => b.lot.lotNumber === data.lotB && b.origin === "quarantine")!;
+  expect(quarantine).toMatchObject({ quarantineReason: "damage", awaitingEvaluation: true, dosesRemaining: 3 });
+
+  // A liberação simples não termina a quarentena (seção 38).
+  const refused = await a.post(
+    `/stock/blocks/${quarantine.id}/release`,
+    { doses: 1, note: "Tentativa simples" },
+    { "Idempotency-Key": randomUUID() },
+  );
+  expect(refused.status()).toBe(409);
+  expect(((await refused.json()) as { code: string }).code).toBe("stock.evaluation_required");
+
+  // A avaliação técnica: descartar as 3 doses, com a justificativa e o documento, e o laudo em arquivo.
+  await admin
+    .locator("article")
+    .filter({ hasText: data.lotB })
+    .filter({ hasText: "Aguardando avaliação técnica" })
+    .getByRole("link", { name: "Avaliar", exact: true })
+    .click();
+  await expect(admin.getByRole("heading", { name: "Detalhe do bloqueio", level: 1 })).toBeVisible();
+  await settled(admin);
+  await admin.getByRole("button", { name: "Avaliar", exact: true }).click();
+  await expect(dialog.getByLabel("Decisão técnica", { exact: true })).toHaveValue("");
+  await dialog.getByLabel("Decisão técnica", { exact: true }).selectOption("discard");
+  await dialog.getByLabel("Doses avaliadas", { exact: true }).fill("3");
+  await dialog
+    .getByLabel("Justificativa técnica", { exact: true })
+    .fill("Caixa amassada com frascos trincados; sem condição de uso.");
+  await dialog.getByLabel("Documento que sustenta a decisão", { exact: true }).fill("Laudo sintético de avaria 7");
+  await dialog.getByLabel("Motivo da perda", { exact: true }).selectOption("damage");
+  await confirm(admin, "Registrar avaliação");
+  await expect(admin.getByText("Avaliação técnica registrada", { exact: true })).toBeVisible();
+  expect(await lotBalance(data.lotB)).toMatchObject({ onHand: before.onHand - 3, blocked: before.blocked });
+  const evaluation = admin.locator("article").filter({ hasText: "Laudo sintético de avaria 7" });
+  await evaluation.getByRole("button", { name: /^Arquivos/ }).click();
+  await evaluation.getByLabel("Escolher comprovante ou documento", { exact: true }).setInputFiles({
+    name: "laudo-avaria.pdf",
+    mimeType: "application/pdf",
+    buffer: syntheticPdf(["Laudo sintético de avaria"]),
+  });
+  await evaluation.getByRole("button", { name: "Enviar arquivo", exact: true }).click();
+  await expect(evaluation.getByText("Arquivo enviado.", { exact: true })).toBeVisible();
+
+  // O descarte formal das 3 doses, com o manifesto em arquivo (seção 36); nada é descartado sozinho.
+  await admin.goto("/estoque/descartes");
+  await settled(admin);
+  await admin.getByLabel(`Selecionar perda do lote ${data.lotB}`, { exact: true }).check();
+  await admin.getByRole("button", { name: "Registrar descarte", exact: true }).click();
+  await dialog.getByLabel("Destino", { exact: true }).selectOption("healthcare_waste_collection");
+  await dialog.getByLabel("Empresa", { exact: true }).fill(`Coleta Sintética ${tag} Ltda`);
+  await dialog.getByLabel("Número do manifesto ou certificado", { exact: true }).fill(`MTR-${tag}`);
+  await confirm(admin, "Confirmar descarte");
+  await expect(
+    admin.getByText("Descarte registrado. Anexe o comprovante nos arquivos do detalhe.", { exact: true }),
+  ).toBeVisible();
+  await dialog.getByLabel("Escolher comprovante ou documento", { exact: true }).setInputFiles({
+    name: "manifesto.pdf",
+    mimeType: "application/pdf",
+    buffer: syntheticPdf([`Manifesto MTR-${tag}`]),
+  });
+  await dialog.getByRole("button", { name: "Enviar arquivo", exact: true }).click();
+  await expect(dialog.getByText("Arquivo enviado.", { exact: true })).toBeVisible();
+  const disposals = await a.get<StockDisposalPage>(`/stock/disposals?unitId=${unitId}`);
+  const disposal = disposals.items.find((d) => d.manifestNumber === `MTR-${tag}`)!;
+  expect(disposal).toMatchObject({ destination: "healthcare_waste_collection", doses: 3, cancelled: null });
+  expect(disposal.attachments.map((f) => [f.fileName, f.contentType])).toEqual([["manifesto.pdf", "application/pdf"]]);
+
+  // O arquivo sai como anexo, nunca exibido pelo navegador.
+  const file = await adminContext.request.get(`/api/v1/stock/attachments/${disposal.attachments[0]!.id}/file`, {
+    headers: { [CSRF_HEADER]: CSRF_HEADER_VALUE, Origin: WEB_ORIGIN, "X-Unit-Id": unitId },
+  });
+  expect(file.status()).toBe(200);
+  expect(file.headers()["content-disposition"]).toMatch(/^attachment;/);
+  expect(file.headers()["x-content-type-options"]).toBe("nosniff");
+  const evaluationFiles = await a.get<StockAttachmentList>(
+    `/stock/attachments?ownerType=block_evaluation&ownerId=${
+      (await a.get<{ evaluations: { id: string }[] }>(`/stock/blocks/${quarantine.id}`)).evaluations[0]!.id
+    }`,
+  );
+  expect(evaluationFiles.items.map((f) => f.fileName)).toEqual(["laudo-avaria.pdf"]);
+
+  // O rastreio do lote: da compra ao destino, pela tela e pela API.
+  await admin.goto("/estoque/lotes");
+  await settled(admin);
+  await admin.getByRole("link", { name: `Rastrear lote ${data.lotB}`, exact: true }).click();
+  await expect(admin.getByRole("heading", { name: `Lote ${data.lotB} · ${data.vaccine}` })).toBeVisible();
+  await expect(admin.getByText("Esta consulta fica registrada na auditoria.", { exact: true })).toBeVisible();
+  const trace = await a.get<StockLotTrace>(`/stock/lots/${before.lot.id}/trace`);
+  expect(trace.disposals.map((d) => [d.destination, d.doses])).toContainEqual(["healthcare_waste_collection", 3]);
+  expect(trace.blocks.find((b) => b.id === quarantine.id)?.evaluations.map((e) => [e.decision, e.doses])).toEqual([
+    ["discard", 3],
+  ]);
+  expect(trace.recalls.map((r) => r.active)).toEqual([false]);
+
+  // O relatório do recolhimento (o do item 7): o aviso aos pacientes é da equipe.
+  await admin.goto("/estoque/recolhimentos");
+  await settled(admin);
+  await admin
+    .locator("article")
+    .filter({ hasText: data.lotB })
+    .getByRole("link", { name: "Relatório", exact: true })
+    .click();
+  await expect(admin.getByRole("heading", { name: "Relatório do recolhimento", level: 1 })).toBeVisible();
+  await expect(
+    admin.getByText("O aviso aos pacientes é feito pela equipe. O sistema não envia mensagens.", { exact: true }),
+  ).toBeVisible();
+
+  // A central de perdas: a avaria das 3 doses e a perda aprovada do lote A, por motivo.
+  await admin.goto("/estoque/perdas");
+  await settled(admin);
+  await expect(admin.getByRole("heading", { name: "Resumo das perdas" })).toBeVisible();
+  const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Recife" });
+  const summary = await a.get<StockLossSummary>(`/stock/losses/summary?unitId=${unitId}&from=${today}&to=${today}`);
+  expect(summary.totals.doses).toBeGreaterThanOrEqual(14);
+  expect(summary.byReason.map((r) => r.key)).toContain("damage");
 });

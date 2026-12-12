@@ -64,6 +64,7 @@ import { semearExportacao } from '../support/tenant-exports.js';
 import { semearMarca } from '../support/brand.js';
 import { semearImportacao } from '../support/data-imports.js';
 import { semearSuprimentos } from '../support/supplies.js';
+import { semearSanitario } from '../support/sanitary-api.js';
 
 /**
  * SUÍTE DE ISOLAMENTO E CONTENÇÃO DO M01 (seção 3.6) — escrita por um autor independente da API.
@@ -817,6 +818,10 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // (ADR-0033) Uma importação de fornecedores com a prévia pronta em cada rede (só na memória da API).
   const importacaoA = await semearImportacao(admin, 'A');
   const importacaoB = await semearImportacao(adminB, 'B');
+  // (ADR-0045 etapa 4) Quarentena avaliada, descarte com arquivo e ocorrência do equipamento, pela API (no fim: as
+  // doses do lote não mudam o que as sementes anteriores usam).
+  const sanitarioA = await semearSanitario(admin, un.MCZ, suprimentosA, t.clock.now());
+  const sanitarioB = await semearSanitario(adminB, redeB.unidades.BEL, suprimentosB, t.clock.now());
   const adminANome = (
     await inTenant(owner, tenantA, (tx) => tx.user.findFirstOrThrow({ where: { tenantId: tenantA, id: net.admin.id } }))
   ).name;
@@ -844,6 +849,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     ...(await rastrosDe(owner, tenantA, net.admin.id)),
     familia: familiaA,
     suprimentos: suprimentosA,
+    sanitario: sanitarioA,
     comercial: comercialA,
     agenda: agendaA,
     pacotes: pacotesA,
@@ -874,6 +880,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     ...(await rastrosDe(owner, redeB.tenantId, redeB.admin.id)),
     familia: familiaB,
     suprimentos: suprimentosB,
+    sanitario: sanitarioB,
     comercial: comercialB,
     agenda: agendaB,
     pacotes: pacotesB,

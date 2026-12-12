@@ -1,3 +1,9 @@
+import {
+  conservationOccurrencesReport,
+  disposalsReport,
+  quarantineReport,
+  temperatureLogReport,
+} from './definitions/sanitary-reports.js';
 import { Injectable } from '@nestjs/common';
 import {
   applyReportQueryRules,
@@ -69,6 +75,11 @@ export class ReportsService {
       packages: packagesReport(packageReports),
       'package-demand': packageDemandReport(packageReports),
       registry: registryReport,
+      // (ADR-0045 etapa 4) Relatórios sanitários.
+      'temperature-log': temperatureLogReport,
+      'conservation-occurrences': conservationOccurrencesReport,
+      quarantine: quarantineReport,
+      disposals: disposalsReport,
     };
   }
 

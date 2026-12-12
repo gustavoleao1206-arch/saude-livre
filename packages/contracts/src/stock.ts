@@ -111,8 +111,11 @@ export type StockBlockOrigin = z.infer<typeof StockBlockOriginSchema>;
 export const STOCK_BLOCK_ORIGIN_LABELS: Record<StockBlockOrigin, string> = {
   manual: 'Bloqueio manual',
   arrival_temperature: 'Chegou fora da faixa de temperatura',
-  /** Histórico (decisão 5, revogada em 23/11/2026): nenhuma entrada nova recebe esta origem. */
-  quarantine: 'Quarentena (licença do fornecedor)',
+  /**
+   * (0.54.0, ADR-0045 etapa 4) Quarentena sanitária, sempre com o motivo (`quarantineReason`); libera só a avaliação
+   * técnica. Antes (decisão 5, revogada em 23/11/2026) era a quarentena da licença do fornecedor, sem motivo.
+   */
+  quarantine: 'Quarentena sanitária',
   temperature_excursion: 'Excursão de temperatura',
   recall: 'Recolhimento',
   pending_loss: 'Perda aguardando aprovação',
@@ -132,6 +135,38 @@ export const STOCK_BLOCK_RELEASE_PERMISSION: Record<StockBlockOrigin, string | n
   expired: null,
 };
 
+/**
+ * (0.54.0, ADR-0045 etapa 4) Origens de qualidade: terminam só pela avaliação técnica (`POST /stock/blocks/:id/evaluations`,
+ * `stock.quality.release`), nunca pela liberação simples. O sistema não decide sozinho que a dose continua boa.
+ */
+export const STOCK_EVALUATED_BLOCK_ORIGINS = ['quarantine', 'arrival_temperature', 'temperature_excursion'] as const;
+export const isEvaluatedBlockOrigin = (origin: StockBlockOrigin): boolean =>
+  (STOCK_EVALUATED_BLOCK_ORIGINS as readonly string[]).includes(origin);
+
+/** (0.54.0, ADR-0045 etapa 4, seção 38) Motivo da quarentena sanitária. */
+export const STOCK_QUARANTINE_REASONS = [
+  'temperature_excursion',
+  'suspected_compromise',
+  'damage',
+  'transport_problem',
+  'receipt_divergence',
+  'suspected_irregularity',
+  'technical_determination',
+  'other',
+] as const;
+export const StockQuarantineReasonSchema = z.enum(STOCK_QUARANTINE_REASONS, { error: 'Selecione o motivo' });
+export type StockQuarantineReason = z.infer<typeof StockQuarantineReasonSchema>;
+export const STOCK_QUARANTINE_REASON_LABELS: Record<StockQuarantineReason, string> = {
+  temperature_excursion: 'Alteração de temperatura',
+  suspected_compromise: 'Suspeita de comprometimento da vacina',
+  damage: 'Avaria',
+  transport_problem: 'Problema de transporte',
+  receipt_divergence: 'Divergência de recebimento',
+  suspected_irregularity: 'Suspeita de irregularidade',
+  technical_determination: 'Determinação do responsável técnico',
+  other: 'Outro motivo',
+};
+
 export const STOCK_LOSS_REASONS = [
   'expired',
   'broken',
@@ -139,17 +174,32 @@ export const STOCK_LOSS_REASONS = [
   'opened_vial_expired',
   'quality_deviation',
   'other',
+  // (0.54.0, ADR-0045 etapa 4, seção 36)
+  'damage',
+  'conservation_failure',
+  'transport_failure',
+  'missing',
+  'technical_loss',
+  'authorized_disposal',
 ] as const;
 export const StockLossReasonSchema = z.enum(STOCK_LOSS_REASONS, { error: 'Selecione o motivo' });
 export type StockLossReason = z.infer<typeof StockLossReasonSchema>;
 export const STOCK_LOSS_REASON_LABELS: Record<StockLossReason, string> = {
   expired: 'Vencimento',
-  broken: 'Quebra ou avaria',
-  temperature_excursion: 'Excursão de temperatura',
-  opened_vial_expired: 'Frasco aberto vencido',
+  broken: 'Quebra',
+  temperature_excursion: 'Alteração de temperatura',
+  opened_vial_expired: 'Frasco aberto vencido (perda técnica)',
   quality_deviation: 'Desvio de qualidade',
-  other: 'Outro',
+  other: 'Outro motivo',
+  damage: 'Avaria',
+  conservation_failure: 'Falha de conservação',
+  transport_failure: 'Falha de transporte',
+  missing: 'Extravio',
+  technical_loss: 'Perda técnica',
+  authorized_disposal: 'Descarte autorizado',
 };
+/** (0.54.0) Perdas sem nada físico para destinar: não entram em descarte. */
+export const STOCK_LOSS_REASONS_WITHOUT_DISPOSAL: readonly StockLossReason[] = ['missing'];
 
 export const STOCK_REFUSAL_REASONS = ['damaged', 'temperature', 'divergence', 'expired', 'other'] as const;
 export const StockRefusalReasonSchema = z.enum(STOCK_REFUSAL_REASONS, { error: 'Selecione o motivo' });
@@ -816,9 +866,19 @@ export const StockBlockSchema = z
     dosesRemaining: z.number().int().min(0),
     recallId: UuidSchema.nullable(),
     receiptId: UuidSchema.nullable(),
+    /** (0.54.0) Motivo da quarentena sanitária (`origin = quarantine`); vazio nas outras origens e nas antigas. */
+    quarantineReason: StockQuarantineReasonSchema.nullable(),
+    /** (0.54.0) Equipamento e leitura de temperatura que causaram o bloqueio, quando informados. */
+    equipmentId: UuidSchema.nullable(),
+    readingId: UuidSchema.nullable(),
+    /** (0.54.0) Bloqueio de qualidade ativo: termina só pela avaliação técnica. */
+    awaitingEvaluation: z.boolean(),
+    /** (0.54.0) Agendamentos cujas reservas este bloqueio liberou (detalhe em `GET /stock/blocks/:id`). */
+    affectedAppointments: z.number().int().min(0),
+    /** Criado pela rotina do vencido: `created.userId` vazio e o nome "Sistema". */
     created: PersonStampSchema,
     ended: PersonStampSchema.nullable(),
-    /** O usuário atual pode liberar ou descartar (permissão da origem). */
+    /** O usuário atual pode liberar ou descartar (permissão da origem; nas de qualidade, pela avaliação). */
     canRelease: z.boolean(),
   })
   .meta({ id: 'StockBlock' });
@@ -835,14 +895,33 @@ export type StockBlockListQueryParsed = z.output<typeof StockBlockListQuerySchem
 export const StockBlockPageSchema = pageOf(StockBlockSchema).meta({ id: 'StockBlockPage' });
 export type StockBlockPage = z.infer<typeof StockBlockPageSchema>;
 
-/** `POST /stock/blocks` (`stock.block`): bloqueio manual ou por excursão (`stock.quality.release`). */
+/**
+ * `POST /stock/blocks`: bloqueio manual, quarentena sanitária (0.54.0, com o motivo) ou excursão de temperatura, por
+ * quem tem `stock.block` ou `stock.quality.release` na unidade. Bloquear é proteção: quem libera (pela avaliação técnica,
+ * nas origens de qualidade) é só `stock.quality.release`.
+ */
 export const StockBlockCreateRequestSchema = z
   .object({
     unitId: z.uuid({ error: 'Selecione a unidade' }),
     lotId: z.uuid({ error: 'Selecione o lote' }),
     doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
-    origin: z.enum(['manual', 'temperature_excursion']).default('manual'),
+    origin: z.enum(['manual', 'temperature_excursion', 'quarantine']).default('manual'),
     reason: ReasonSchema,
+    quarantineReason: StockQuarantineReasonSchema.optional(),
+    /** Equipamento (e leitura fora da faixa) que motivou o bloqueio: os dois da mesma unidade. */
+    equipmentId: z.uuid({ error: 'Equipamento inválido' }).optional(),
+    readingId: z.uuid({ error: 'Leitura inválida' }).optional(),
+  })
+  .superRefine((v, ctx) => {
+    if (v.origin === 'quarantine' && !v.quarantineReason) {
+      ctx.addIssue({ code: 'custom', path: ['quarantineReason'], message: 'Selecione o motivo da quarentena' });
+    }
+    if (v.origin !== 'quarantine' && v.quarantineReason) {
+      ctx.addIssue({ code: 'custom', path: ['quarantineReason'], message: 'O motivo é só da quarentena' });
+    }
+    if (v.readingId && !v.equipmentId) {
+      ctx.addIssue({ code: 'custom', path: ['equipmentId'], message: 'Informe o equipamento da leitura' });
+    }
   })
   .meta({ id: 'StockBlockCreateRequest' });
 export type StockBlockCreateRequest = z.input<typeof StockBlockCreateRequestSchema>;
@@ -1079,6 +1158,20 @@ export const COLD_EQUIPMENT_KIND_LABELS: Record<ColdEquipmentKind, string> = {
   other: 'Outro',
 };
 
+/** (0.54.0, ADR-0045 etapa 4, seção 37) Energia de reserva do equipamento. */
+export const COLD_EQUIPMENT_BACKUP_POWER = ['none', 'ups', 'generator', 'battery', 'other'] as const;
+export const ColdEquipmentBackupPowerSchema = z.enum(COLD_EQUIPMENT_BACKUP_POWER, {
+  error: 'Selecione a energia de reserva',
+});
+export type ColdEquipmentBackupPower = z.infer<typeof ColdEquipmentBackupPowerSchema>;
+export const COLD_EQUIPMENT_BACKUP_POWER_LABELS: Record<ColdEquipmentBackupPower, string> = {
+  none: 'Nenhuma',
+  ups: 'Nobreak',
+  generator: 'Gerador',
+  battery: 'Bateria própria',
+  other: 'Outra',
+};
+
 /** Decisão 3: leitura no início e no fim do expediente (horários a confirmar pelo responsável técnico). */
 export const COLD_CHAIN_READING_SLOTS = ['start_of_day', 'end_of_day'] as const;
 /** Uma leitura pode ser registrada até 24 h depois da medição. */
@@ -1128,6 +1221,26 @@ export const ColdEquipmentSchema = z
     /** Sem leitura no horário esperado (decisão 3). */
     readingLate: z.boolean(),
     version: z.number().int().min(1),
+    // (0.54.0, ADR-0045 etapa 4, seção 37) Cadastro completo; todos opcionais.
+    manufacturer: z.string().nullable(),
+    model: z.string().nullable(),
+    serialNumber: z.string().nullable(),
+    /** Capacidade em litros, texto decimal ("280" ou "280.5"). */
+    capacityLiters: z.string().nullable(),
+    location: z.string().nullable(),
+    installedOn: IsoDateSchema.nullable(),
+    technicalResponsible: z.string().nullable(),
+    backupPower: ColdEquipmentBackupPowerSchema.nullable(),
+    contingencyPlan: z.string().nullable(),
+    /** Próximas datas pelas últimas ocorrências de calibração e manutenção; vencidas geram alerta. */
+    nextCalibrationOn: IsoDateSchema.nullable(),
+    nextMaintenanceOn: IsoDateSchema.nullable(),
+    calibrationDue: z.boolean(),
+    maintenanceDue: z.boolean(),
+    /** Lotes guardados neste equipamento com doses em mãos. */
+    lotsStored: z.number().int().min(0),
+    /** Sem sensor ligado: as leituras são registradas pela equipe (nunca "tempo real"). */
+    monitoring: z.literal('manual'),
   })
   .meta({ id: 'ColdEquipment' });
 export type ColdEquipment = z.infer<typeof ColdEquipmentSchema>;
@@ -1146,6 +1259,24 @@ const checkRange = (v: { minC?: number; maxC?: number }, ctx: z.RefinementCtx) =
   }
 };
 
+/** Capacidade em litros (até 99.999,9). */
+const CapacitySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{1,5}(\.\d)?$/, { error: 'Capacidade em litros, como 280 ou 280.5' });
+/** (0.54.0) Campos do cadastro completo do equipamento: no formulário, vazio vira `null`. */
+const equipmentRegisterShape = {
+  manufacturer: nullableFormField(cleanText(2, 80)).optional(),
+  model: nullableFormField(cleanText(1, 80)).optional(),
+  serialNumber: nullableFormField(cleanText(1, 60)).optional(),
+  capacityLiters: nullableFormField(CapacitySchema).optional(),
+  location: nullableFormField(cleanText(2, 120)).optional(),
+  installedOn: IsoDateSchema.nullable().optional(),
+  technicalResponsible: nullableFormField(cleanText(2, 120)).optional(),
+  backupPower: ColdEquipmentBackupPowerSchema.nullable().optional(),
+  contingencyPlan: nullableFormField(cleanMultilineText(3, 2000)).optional(),
+};
+
 export const ColdEquipmentCreateRequestSchema = z
   .object({
     unitId: z.uuid({ error: 'Selecione a unidade' }),
@@ -1153,6 +1284,7 @@ export const ColdEquipmentCreateRequestSchema = z
     kind: ColdEquipmentKindSchema,
     minC: TemperatureSchema.default(2),
     maxC: TemperatureSchema.default(8),
+    ...equipmentRegisterShape,
   })
   .superRefine(checkRange)
   .meta({ id: 'ColdEquipmentCreateRequest' });
@@ -1165,6 +1297,7 @@ export const ColdEquipmentUpdateRequestSchema = z
     kind: ColdEquipmentKindSchema.optional(),
     minC: TemperatureSchema.optional(),
     maxC: TemperatureSchema.optional(),
+    ...equipmentRegisterShape,
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .superRefine(checkRange)
@@ -1234,6 +1367,9 @@ export const STOCK_ALERT_KINDS = [
   'daily_check_pending',
   'inventory_overdue',
   'open_vial_expired',
+  // (0.54.0, ADR-0045 etapa 4) Gestão sanitária.
+  'quarantine_awaiting_evaluation',
+  'equipment_service_due',
 ] as const;
 export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
 export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
@@ -1256,6 +1392,8 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   daily_check_pending: 'Conferência do estoque do dia pendente',
   inventory_overdue: 'Inventário completo atrasado',
   open_vial_expired: 'Frasco multidose aberto vencido',
+  quarantine_awaiting_evaluation: 'Quarentena aguardando avaliação técnica',
+  equipment_service_due: 'Calibração ou manutenção do equipamento vencida',
 };
 
 export const StockAlertSchema = z
@@ -1281,6 +1419,8 @@ export const StockAlertSchema = z
       'stock_inventory',
       'stock_open_vial',
       'unit',
+      // (0.54.0) O bloqueio em quarentena.
+      'stock_block',
     ]),
     entityId: UuidSchema,
     dueOn: IsoDateSchema.nullable(),

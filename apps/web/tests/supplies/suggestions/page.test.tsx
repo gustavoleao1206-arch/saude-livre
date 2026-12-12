@@ -42,6 +42,8 @@ const suggestion: C.PurchaseSuggestion = {
   available: 30,
   openOrders: 10,
   incomingTransfers: 0,
+  // (0.54.0) A perda por vencimento dos últimos 90 dias (só informação).
+  expiryLoss: { doses: 0, percent: 0, warning: false },
   suggestedDoses: 40,
   outflow: { d30: 30, d60: 60, d90: 90, d365: 90 },
   historyDays: 120,

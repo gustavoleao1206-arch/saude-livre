@@ -53,7 +53,8 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
         counterparty: { kind: 'supplier', supplierId },
         categoryId: expenseId,
         description: 'Conta de energia de novembro',
-        dueOn: '2026-12-10',
+        // Bem no futuro: o vencido é pelo now() do banco (dia da unidade), não pelo relógio do teste.
+        dueOn: '2099-12-10',
         amount: '100.00',
         ...body,
       },
@@ -97,9 +98,9 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
     const titles = await manual({ installments: 3 });
     expect(titles.map((x) => [x.installment, x.installments, x.amount, x.dueOn, x.status, x.approvalRequired])).toEqual(
       [
-        [1, 3, '33.34', '2026-12-10', 'open', true],
-        [2, 3, '33.33', '2027-01-10', 'open', true],
-        [3, 3, '33.33', '2027-02-10', 'open', true],
+        [1, 3, '33.34', '2099-12-10', 'open', true],
+        [2, 3, '33.33', '2100-01-10', 'open', true],
+        [3, 3, '33.33', '2100-02-10', 'open', true],
       ],
     );
     expect(titles[0]).toMatchObject({
@@ -155,7 +156,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
           counterparty: { kind: 'other', name: 'Fornecedor X' },
           categoryId: expenseId,
           description: 'Teste',
-          dueOn: '2026-12-10',
+          dueOn: '2099-12-10',
           amount: '1.00',
         },
         chave(),
@@ -172,7 +173,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
         counterparty: { kind: 'other', name: 'Fornecedor X' },
         categoryId: incomeId,
         description: 'Teste',
-        dueOn: '2026-12-10',
+        dueOn: '2099-12-10',
         amount: '1.00',
       },
       chave(),
@@ -195,12 +196,12 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
     expect(title).toMatchObject({ approvalRequired: false, counterparty: { kind: 'company', id: companyId } });
     const edited = await admin.patch(`/finance/titles/${title!.id}`, {
       version: 1,
-      dueOn: '2026-12-20',
+      dueOn: '2099-12-20',
       documentNumber: 'REC-1',
     });
     expect(FinanceTitleSchema.parse(edited.body)).toMatchObject({
       version: 2,
-      dueOn: '2026-12-20',
+      dueOn: '2099-12-20',
       documentNumber: 'REC-1',
     });
     expectProblem(
@@ -209,7 +210,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
       'finance.invalid_transition',
     );
     expectProblem(
-      await admin.patch(`/finance/titles/${title!.id}`, { version: 2, dueOn: '2026-12-20' }),
+      await admin.patch(`/finance/titles/${title!.id}`, { version: 2, dueOn: '2099-12-20' }),
       400,
       'validation_failed',
     );
@@ -283,7 +284,7 @@ describe('Etapa 4b: títulos a receber e a pagar (sl_test)', () => {
     });
     expect(JSON.stringify(invoice)).not.toContain('Influenza');
     expectProblem(
-      await finance.patch(`/finance/titles/${invoice.id}`, { version: 1, dueOn: '2027-01-01' }),
+      await finance.patch(`/finance/titles/${invoice.id}`, { version: 1, dueOn: '2100-01-01' }),
       409,
       'finance.invalid_transition',
     );

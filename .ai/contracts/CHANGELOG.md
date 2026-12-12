@@ -1,5 +1,70 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.54.0 — 2026-12-09 (estoque, etapa 4: gestão sanitária)
+
+Etapa 4 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 4"). Migração
+`20261209180000_estoque_etapa4_gestao_sanitaria`, aditiva: sete tabelas novas com RLS forçada
+(`stock_block_evaluations`, `stock_block_appointment_items`, `cold_equipment_events`, `stock_lot_locations`,
+`stock_disposals`, `stock_disposal_items`, `stock_attachments`), colunas novas que aceitam vazio em `cold_equipments` e
+`stock_blocks`, e o CHECK dos motivos de perda ampliado. Nenhum saldo muda na migração. A rotina do vencido muda o
+bloqueado (nunca o físico) e não descarta nada.
+
+### Alterado (`stock.ts`)
+- Motivos de perda novos: `damage`, `conservation_failure`, `transport_failure`, `missing` (extravio, sem descarte:
+  `STOCK_LOSS_REASONS_WITHOUT_DISPOSAL`), `technical_loss` e `authorized_disposal`.
+- **Doses comprometidas:** num bloqueio com pedido pendente (perda acima do limite ou devolução ao fornecedor), as
+  doses do pedido ficam presas a ele. A avaliação, a liberação simples (`POST /stock/blocks/:id/release`), a perda e a
+  devolução com esse bloqueio só usam o resto; acima disso, `409 stock.insufficient_available`.
+- **Rótulo:** `broken` passa de "Quebra ou avaria" a "Quebra", porque a avaria (`damage`) agora é um motivo à parte. O
+  código não muda; as perdas registradas antes como "Quebra ou avaria" passam a aparecer como "Quebra" (também no
+  estorno da aplicação e no relatório de perdas).
+- Quarentena com motivo (`STOCK_QUARANTINE_REASONS`): `POST /stock/blocks` aceita `origin: 'quarantine'` com
+  `quarantineReason` e, se houver, `equipmentId` e `readingId`. Quem bloqueia: `stock.block` (ou
+  `stock.quality.release`).
+- `STOCK_EVALUATED_BLOCK_ORIGINS` (`quarantine`, `arrival_temperature`, `temperature_excursion`) e
+  `isEvaluatedBlockOrigin`: esses bloqueios terminam só pela avaliação técnica. `POST /stock/blocks/:id/release` e
+  `POST /stock/losses` com um deles respondem `409 stock.evaluation_required`.
+- `StockBlock` ganha `quarantineReason`, `equipmentId`, `readingId`, `awaitingEvaluation` e `affectedAppointments`.
+- `ColdEquipment` ganha o cadastro completo (`manufacturer`, `model`, `serialNumber`, `capacityLiters`, `location`,
+  `installedOn`, `technicalResponsible`, `backupPower`, `contingencyPlan`; todos opcionais, também no cadastro e na
+  alteração), `nextCalibrationOn`, `nextMaintenanceOn`, `calibrationDue`, `maintenanceDue`, `lotsStored` e
+  `monitoring: 'manual'` (sem sensor, sem "tempo real").
+- Alertas novos: `quarantine_awaiting_evaluation` (entidade `stock_block`) e `equipment_service_due`.
+
+### Acrescentado (`stock-sanitary.ts`, novo)
+- **`GET /stock/blocks/:id`** (`stock.read`) → `StockBlockDetail`: o bloqueio, as avaliações, os agendamentos que
+  perderam a reserva (a reserva de agora, calculada na leitura; o nome da pessoa só com `patients.read`) e `canEvaluate`.
+- **`POST /stock/blocks/:id/evaluations`** (`stock.quality.release`; idempotente) → `StockBlockEvaluationResult`:
+  liberar (nunca lote vencido ou em recolhimento) ou descartar (a perda com o bloqueio; acima de 10 doses no dia, o
+  pedido de perda), sempre com justificativa e a referência do documento.
+- **`GET/POST /cold-equipments/:id/events`** (`stock.read` / `stock.temperature.record`; só inclusão; até 30 dias depois
+  do início, senão `422 stock.event_out_of_window`) e **`GET /cold-equipments/:id/lots`** (lotes guardados no
+  equipamento).
+- **`PUT /stock/lot-locations`** (`stock.temperature.record`; auditado) → `StockLotLocation`.
+- **`GET /stock/disposals/pending?unitId&days`**, **`GET /stock/disposals`**, **`POST /stock/disposals`**
+  (`stock.loss`; idempotente; `422 stock.disposal_invalid`) e **`POST /stock/disposals/:id/cancel`** (`stock.adjust`;
+  `409 stock.disposal_cancelled`).
+- **`GET /stock/losses/summary?unitId&from&to`** → `StockLossSummary` (mês, ano, vacina, unidade, motivo e fornecedor;
+  custo só com `stock.costs.read`; perdas ÷ (aplicações + perdas)).
+- **`GET /stock/lots/:id/trace`** → `StockLotTrace` (as pessoas só com `applications.read`, auditado
+  `stock.lot_traced`, até 2.000) e **`GET /stock/recalls/:id/report`** → `StockRecallReport` (as pessoas com telefone
+  só com `applications.read` e `patients.read`, auditado `stock.recall_report_viewed`; sem aviso automático).
+- **`POST /stock/attachments?ownerType&ownerId&fileName`** (o corpo é o próprio PDF, JPEG, PNG ou WebP, até 5 MB,
+  conferido pela assinatura; até 5 por registro; `422 stock.attachment_invalid`, `409 stock.attachment_limit`),
+  **`GET /stock/attachments?ownerType&ownerId`** e **`GET /stock/attachments/:id/file`** (sempre como anexo, com o
+  cabeçalho CSRF).
+
+### Alterado (`reports.ts`, `purchase-suggestions.ts`, `audit.ts`, `problems.ts`)
+- Relatórios regulatórios novos: `temperature-log` (mapa de temperatura, equipamento × dia),
+  `conservation-occurrences`, `quarantine` e `disposals`; o relatório de perdas agrupa também por `supplier`.
+- `PurchaseSuggestion.expiryLoss` (`doses`, `percent`, `warning` acima de 10 %): a perda por vencimento dos últimos 90
+  dias. É informação; a conta não muda.
+- Auditoria: `stock.expired_quarantined`, `stock.block_evaluated`, `stock.lot_location_set`,
+  `stock.disposal_registered`, `stock.disposal_cancelled`, `stock.attachment_added`, `stock.lot_traced`,
+  `stock.recall_report_viewed` e `cold_equipment.event_recorded`; entidades `stock_disposal` e `stock_attachment`.
+- Problemas: `stock.evaluation_required`, `stock.disposal_invalid`, `stock.disposal_cancelled`,
+  `stock.attachment_invalid`, `stock.attachment_limit` e `stock.event_out_of_window`.
+
 ## 0.53.0 — 2026-12-09 (estoque, etapa 3: inteligência comercial e financeira)
 
 Etapa 3 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 3"). Migração

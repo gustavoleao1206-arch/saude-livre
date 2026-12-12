@@ -61,7 +61,10 @@ import { ReceiptsService } from './receipts.service.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { StockReadsService } from './stock-reads.service.js';
 
-const LEDGER_PROBLEMS = ['stock.insufficient_available', 'stock.lot_expired'] as const satisfies readonly ProblemCode[];
+export const LEDGER_PROBLEMS = [
+  'stock.insufficient_available',
+  'stock.lot_expired',
+] as const satisfies readonly ProblemCode[];
 const CREATE = { statusCode: 201, storeResponse: true, required: true } as const;
 
 /**
@@ -224,7 +227,7 @@ export class StockController {
     summary: 'Pede a devolução ao fornecedor (outra pessoa aprova)',
   })
   @ResponseSchema(StockRequestSchema, { status: HttpStatus.CREATED, description: 'Pedido de devolução' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'conflict.idempotency', 'stock.insufficient_available')
   returns(
     @Body({ schema: StockSupplierReturnRequestSchema }) body: z.output<typeof StockSupplierReturnRequestSchema>,
     @CurrentAuth() auth: RequestAuth,
@@ -339,7 +342,14 @@ export class StockController {
     status: HttpStatus.CREATED,
     description: 'Perda lançada ou pedido de perda',
   })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, ...LEDGER_PROBLEMS, 'conflict.idempotency', 'stock.block_origin_forbidden')
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    ...LEDGER_PROBLEMS,
+    'conflict.idempotency',
+    'stock.block_origin_forbidden',
+    // (ADR-0045 etapa 4) A quarentena e a temperatura se descartam pela avaliação técnica.
+    'stock.evaluation_required',
+  )
   losses(
     @Body({ schema: StockLossCreateRequestSchema }) body: StockLossCreateRequest,
     @CurrentAuth() auth: RequestAuth,
@@ -393,6 +403,8 @@ export class StockController {
     'resource.not_found',
     'stock.block_origin_forbidden',
     'stock.lot_recalled',
+    // (ADR-0045 etapa 4) A quarentena e a temperatura voltam ao uso só pela avaliação técnica.
+    'stock.evaluation_required',
   )
   release(
     @Param('id', { schema: UuidSchema }) id: string,
