@@ -610,10 +610,12 @@ for (const theme of ["light", "dark"])
         await page.goto("/estoque");
         await settled(page);
         await expect(page.getByRole("heading", { name: "Resumo do dia", exact: true })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("resumo-do-dia.png"), fullPage: true });
 
         await nav(page, "Alertas");
         await expect(page.getByRole("heading", { name: "Central de alertas", exact: true })).toBeVisible();
         await expect(page.getByLabel("Contadores por prioridade", { exact: true })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("alertas.png"), fullPage: true });
         await axe(page);
 
         // Regras: a de segurança fica travada; a editável abre o formulário (sem salvar: só leitura neste teste).
@@ -622,6 +624,7 @@ for (const theme of ["light", "dark"])
         await page.getByRole("button", { name: "Editar Lote perto do vencimento", exact: true }).click();
         const dialog = page.getByRole("dialog");
         await expect(dialog.getByText("A regra vale para toda a rede.", { exact: true })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("regra.png"), fullPage: true });
         await axe(page);
         await page.keyboard.press("Escape");
         await expect(dialog).toHaveCount(0);
@@ -631,10 +634,12 @@ for (const theme of ["light", "dark"])
         await expect(page.getByRole("heading", { name: "Rotinas automáticas", exact: true })).toBeVisible();
         await expect(page.getByText(/não enviam nada/)).toBeVisible();
         await expect(page.getByRole("button", { name: /^enviar/i })).toHaveCount(0);
+        await page.screenshot({ path: test.info().outputPath("rotinas.png"), fullPage: true });
         await axe(page);
 
         await nav(page, "Relatórios programados");
         await expect(page.getByRole("heading", { name: "Relatórios programados", exact: true })).toBeVisible();
+        await page.screenshot({ path: test.info().outputPath("relatorios-programados.png"), fullPage: true });
         await axe(page);
 
         // Histórico: só leitura, com o saldo antes e depois; o filtro do tipo vai para a URL.
@@ -647,6 +652,7 @@ for (const theme of ["light", "dark"])
             .first(),
         ).toBeVisible();
         await expect(page.getByRole("button", { name: /^(Estornar|Excluir|Ajustar)/ })).toHaveCount(0);
+        await page.screenshot({ path: test.info().outputPath("historico.png"), fullPage: true });
         await axe(page);
       });
       test("gráficos gerenciais e assistente sem IA (ADR-0045, etapa 5, seções 44 e 45)", async ({ page, context }) => {
