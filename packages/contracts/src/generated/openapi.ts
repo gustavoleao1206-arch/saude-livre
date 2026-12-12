@@ -3014,6 +3014,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/insights': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Gráficos do estoque: entradas e saídas, valor e custo médio, preço de aquisição, vendas por mês e previsão (estimativa) */
+    get: operations['getStockInsights'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/assistant/{question}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Assistente do estoque: a resposta de uma pergunta da lista fechada, com a fonte, o período e a unidade */
+    get: operations['answerStockAssistantQuestion'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/cold-equipments/{id}/events': {
     parameters: {
       query?: never;
@@ -12701,6 +12735,122 @@ export interface components {
       reversesId: string | null;
       /** Format: uuid */
       reversedById: string | null;
+    };
+    StockInsights: {
+      units: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      consolidated: boolean;
+      months: number;
+      /** Format: date */
+      from: string;
+      /** Format: date */
+      to: string;
+      monthKeys: string[];
+      vaccine: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      financial: boolean;
+      flows: {
+        month: string;
+        entries: number;
+        outflows: number;
+        byKind: {
+          [key: string]: number;
+        };
+      }[];
+      stock: {
+        month: string;
+        doses: number;
+        value: string | null;
+        averageCost: string | null;
+        dosesWithoutCost: number;
+      }[];
+      acquisition: {
+        month: string;
+        receipts: number;
+        doses: number;
+        averageCostPerDose: string | null;
+      }[];
+      sales: {
+        available: boolean;
+        rows: {
+          month: string;
+          doses: number;
+          singleDoses: number;
+          packageDoses: number;
+        }[];
+      };
+      forecast: {
+        horizonDays: number;
+        method: string;
+        rows: {
+          /** Format: uuid */
+          vaccineId: string;
+          vaccineName: string;
+          dailyAverage: number;
+          committed: number;
+          demand: number;
+          usable: number;
+          purchaseNeed: number;
+          /** @enum {string} */
+          history: 'none' | 'short' | 'ok';
+        }[];
+      };
+      notes: string[];
+    };
+    StockAssistantAnswer: {
+      /** @enum {string} */
+      question:
+        | 'buy_this_week'
+        | 'rupture_7d'
+        | 'stock_investment'
+        | 'top_margin'
+        | 'near_expiry'
+        | 'expiry_loss_30d'
+        | 'cheapest_supplier'
+        | 'excess_stock'
+        | 'transfer_options'
+        | 'package_doses_needed'
+        | 'best_turnover_unit'
+        | 'cost_increase'
+        | 'price_review'
+        | 'no_movement';
+      label: string;
+      answer: string;
+      source: string;
+      method: string;
+      period: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+        label: string;
+      };
+      units: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      /** Format: date-time */
+      generatedAt: string;
+      href: string;
+      columns: {
+        key: string;
+        label: string;
+        /** @enum {string} */
+        type: 'text' | 'integer' | 'money' | 'percent' | 'date';
+        cost: boolean;
+      }[];
+      rows: {
+        [key: string]: string | number | null;
+      }[];
+      truncated: boolean;
+      notes: string[];
     };
     ColdEquipmentEventPage: {
       items: components['schemas']['ColdEquipmentEvent'][];
@@ -32738,6 +32888,134 @@ export interface operations {
         };
         content: {
           'text/csv': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockInsights: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        months?: '6' | '12' | '24';
+        vaccineId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Séries mensais e previsão */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockInsights'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  answerStockAssistantQuestion: {
+    parameters: {
+      query?: {
+        unitId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        question:
+          | 'buy_this_week'
+          | 'rupture_7d'
+          | 'stock_investment'
+          | 'top_margin'
+          | 'near_expiry'
+          | 'expiry_loss_30d'
+          | 'cheapest_supplier'
+          | 'excess_stock'
+          | 'transfer_options'
+          | 'package_doses_needed'
+          | 'best_turnover_unit'
+          | 'cost_increase'
+          | 'price_review'
+          | 'no_movement';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Resposta */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockAssistantAnswer'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
         };
       };
     };

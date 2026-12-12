@@ -18,6 +18,7 @@ import {
   MotherLinkPreviewSchema,
   type TenantLimits,
   type SessionContext,
+  STOCK_ASSISTANT_QUESTIONS,
   UNIT_HEADER,
 } from '@sl/contracts';
 import type request from 'supertest';
@@ -2815,6 +2816,43 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         v,
         'resumo do dia com a unidade de outro tenant',
         (unitId) => atk.admin.get(`/stock/daily-summary?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0045, etapa 5: gráficos e assistente sem IA (só leitura, unidades e vacina pela sessão).
+  'GET /stock/insights': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/insights', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/insights', await atk.admin.get('/stock/insights?months=24'), vic);
+      await unidadeAlheia(
+        v,
+        'gráficos com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/insights?unitId=${unitId}`),
+        vic,
+      );
+      v.problema(
+        'gráficos com a vacina de outro tenant',
+        await atk.admin.get(`/stock/insights?vaccineId=${vic.suprimentos.vacinaId}`),
+        'validation_failed',
+        'vaccineId',
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/assistant/{question}': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/assistant/rupture_7d', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      for (const q of STOCK_ASSISTANT_QUESTIONS) {
+        semIdsDe(v, `GET /stock/assistant/${q}`, await atk.admin.get(`/stock/assistant/${q}`), vic);
+      }
+      await unidadeAlheia(
+        v,
+        'assistente com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/assistant/near_expiry?unitId=${unitId}`),
         vic,
       );
     },

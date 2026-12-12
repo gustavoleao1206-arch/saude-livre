@@ -20,7 +20,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { intercompanyConfig } from '../finance/intercompany-ledger.js';
 import { LOT_COST_SQL } from './lot-cost.js';
 import type { StockIntelligenceService } from './stock-intelligence.service.js';
-import { transferPlan } from './stock-planning.js';
+import { transferPlan, type UnitVaccinePlan } from './stock-planning.js';
 import { expiryCounts, loadPlans, reservationDivergences, stockLevelOf } from './stock-signals.js';
 
 /*
@@ -200,6 +200,31 @@ function perUnit(units: readonly AccessibleUnit[], routine: StockRoutine) {
 
 const unitIdsOf = (units: readonly AccessibleUnit[]) => units.map((u) => u.id);
 
+/**
+ * A conta da sugestão de compra (cobertura do horizonte dos planos), menos o que outras unidades podem mandar:
+ * `unidade:vacina` → doses. A mesma para a rotina diária, os gráficos e o assistente (ADR-0045, etapa 5).
+ */
+export async function purchaseNeeds(
+  tx: TenantTransactionClient,
+  units: readonly AccessibleUnit[],
+  plans: readonly UnitVaccinePlan[],
+): Promise<Map<string, number>> {
+  const entityOf = new Map(units.map((u) => [u.id, u.legalEntityId]));
+  const transfers = transferPlan(plans, entityOf, (await intercompanyConfig(tx)).enabled).items;
+  const transferable = new Map<string, number>();
+  for (const t of transfers) {
+    const k = `${t.to.unitId}:${t.vaccineId}`;
+    transferable.set(k, (transferable.get(k) ?? 0) + t.doses);
+  }
+  const out = new Map<string, number>();
+  for (const p of plans) {
+    const k = `${p.unitId}:${p.vaccineId}`;
+    const before = Math.max(0, p.demand + p.minimum - p.usable - p.onOrder - p.incoming);
+    out.set(k, Math.max(0, before - Math.min(before, transferable.get(k) ?? 0)));
+  }
+  return out;
+}
+
 export async function runRoutineWork(routine: StockRoutine, ctx: RoutineContext): Promise<RoutineOutput> {
   const { tx, units, now } = ctx;
   const { out, add } = perUnit(units, routine);
@@ -280,18 +305,10 @@ export async function runRoutineWork(routine: StockRoutine, ctx: RoutineContext)
       return { units: out, report: null };
     }
     case 'daily_purchase_suggestions': {
-      // A conta da sugestão de compra (cobertura padrão de 30 dias), menos o que outras unidades podem mandar.
       const plans = await loadPlans(tx, units, now);
-      const entityOf = new Map(units.map((u) => [u.id, u.legalEntityId]));
-      const transfers = transferPlan(plans, entityOf, (await intercompanyConfig(tx)).enabled).items;
-      const transferable = new Map<string, number>();
-      for (const t of transfers) {
-        const k = `${t.to.unitId}:${t.vaccineId}`;
-        transferable.set(k, (transferable.get(k) ?? 0) + t.doses);
-      }
+      const needs = await purchaseNeeds(tx, units, plans);
       for (const p of plans) {
-        const before = Math.max(0, p.demand + p.minimum - p.usable - p.onOrder - p.incoming);
-        const suggested = Math.max(0, before - Math.min(before, transferable.get(`${p.unitId}:${p.vaccineId}`) ?? 0));
+        const suggested = needs.get(`${p.unitId}:${p.vaccineId}`) ?? 0;
         if (suggested <= 0) continue;
         add(p.unitId, 'purchaseRecommended');
         add(p.unitId, 'purchaseRecommendedDoses', suggested);

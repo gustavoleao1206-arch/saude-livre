@@ -34,6 +34,19 @@ Nenhuma rotina movimenta estoque, compra, muda preço ou descarta; nada sai do s
   documento, justificativa, quem registrou e quem autorizou, estorno) e `GET /stock/audit/movements/export` (CSV;
   `reports.export`, auditado).
 
+### Acrescentado (`stock-insights.ts`, seções 44 e 45; aprovados em 12/12/2026)
+- **Gráficos gerenciais:** `GET /stock/insights` (`stock.read`; `StockInsights`): entradas × saídas por mês (o razão,
+  com o saldo por tipo de movimento), físico, valor e custo médio no fim de cada mês (custo do lote: `LOT_COST_SQL`),
+  preço médio de aquisição por mês, doses vendidas por mês (só nas unidades com `sales.read`) e previsão de saída e
+  de compra para 30 dias (`STOCK_INSIGHT_FORECAST_METHOD`, marcada como estimativa). 6, 12 ou 24 meses; uma vacina
+  ou todas. Valores de custo só com `stock.costs.read` em todas as unidades da consulta (`financial`). Margens, curva
+  ABC e comparativo de fornecedores continuam nas rotas da etapa 3.
+- **Assistente sem IA:** `STOCK_ASSISTANT_QUESTIONS` (as 14 perguntas da seção 45, lista fechada, sem texto livre) e
+  `STOCK_ASSISTANT_CATALOG` (fonte, tela de origem e se precisa de custos); `GET /stock/assistant/:question`
+  (`stock.read`; as seis de custo, `stock.costs.read`; `StockAssistantAnswer`: resposta em uma frase, fonte, método,
+  período, unidades, colunas e até 20 linhas). Só informa e leva à tela de origem: não compra, não transfere, não
+  ajusta. Nada sai do servidor e nada vai a um provedor. A pergunta livre com IA é a decisão 4 do proprietário.
+
 ## 0.54.0 — 2026-12-09 (estoque, etapa 4: gestão sanitária)
 
 Etapa 4 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 4"). Migração
