@@ -385,7 +385,7 @@ ou descarta. Nada sai do servidor: sem e-mail, WhatsApp, SMS, agendador externo 
    - **Regras configuráveis** (`stock_alert_rules`, rede): ligar ou desligar, a prioridade e o limite (dias ou
      percentual) dos tipos que têm limite. Quem muda: `stock.settings.manage`, com auditoria.
      - **Travados** (não desligam nem baixam de crítico): vencido com saldo, recolhimento, temperatura fora da faixa,
-       quarentena aguardando avaliação, divergência do razão, frasco aberto vencido e reservas inconsistentes.
+       quarentena aguardando avaliação, divergência do razão e reservas inconsistentes.
      - Os tipos que já têm o interruptor na central de avisos (conferência do dia, inventário atrasado, frasco aberto)
        continuam lá; a tela das regras mostra o link.
    - Cada alerta leva à tela que resolve (como na etapa 1).
