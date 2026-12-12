@@ -25,7 +25,8 @@ aviso da decisão 4. Tudo foi feito assim.
 - **`main` 187f64d8:** o release, com a mesma árvore da `develop` 1818200b. CI 48998574920 verde, em 44 min.
 - **Vão juntos:** o teste da quarentena (`1f1e08d7`) e o da rede de frio (`5c90084e`).
 - **No ar desde 12/12/2026, 15h33** (`producao` be7938bb, deploy 114, build `1ilAjoCZ`), com o backup e o OK do
-  proprietário; a migração rodou na subida do contêiner, que ficou saudável.
+  proprietário; a migração rodou na subida do contêiner, que ficou saudável. O proprietário conferiu as telas no
+  ccasaude.com ("Abriu certa").
 
 ## 1. Funcionalidades que já existiam
 

@@ -14,7 +14,7 @@ verde). Vão juntas as correções dos testes da quarentena (`1f1e08d7`) e da re
 contêiner depois do `prisma migrate deploy`. Sem login, as rotas novas (`/api/v1/stock/alert-rules`, `routines`,
 `routines/runs`, `daily-summary`, `scheduled-reports`, `audit/movements`, `insights` e `assistant/:question`)
 respondem 401, e uma rota que não existe responde 404. A primeira passada das rotinas é 20 minutos depois da subida e
-só grava contagens e relatórios; nenhuma muda saldo.
+só grava contagens e relatórios; nenhuma muda saldo. O proprietário conferiu as telas no ccasaude.com ("Abriu certa").
 
 Etapa 5 do pedido do proprietário para o estoque (seções 40, 41, 43 — os relatórios programados —, 44, 45, 47 e 51),
 aprovada em 12/12/2026 ("Sim, começar a etapa 5"); os gráficos e o assistente entraram no mesmo dia ("1 e 2"). **Regra:**
