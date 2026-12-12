@@ -12,7 +12,7 @@ contêiner depois do `prisma migrate deploy`, e ele ficou saudável). Sem login,
 `GET /stock/disposals/pending`, `GET /stock/disposals` e `GET /stock/attachments` passaram de 404 para 401. A primeira
 passada da rotina do vencido (uns 15 minutos depois da subida) só mexe no bloqueado; a Ponta Verde ainda não tinha o
 saldo inicial do estoque. A correção do teste da quarentena (`1f1e08d7`, só teste) está na `develop` e vai no próximo
-release.
+release. O proprietário conferiu as telas no ccasaude.com ("Abriu certa").
 
 Etapa 4 do pedido do proprietário para o estoque (seções 10 e 36 a 39, e os relatórios sanitários da 43). **Regra:**
 bloquear é fácil e liberar é difícil. Quem está no estoque bloqueia na hora; só quem tem `stock.quality.release`
