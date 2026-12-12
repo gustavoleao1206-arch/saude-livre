@@ -27,6 +27,7 @@ export * from './stock-transfers.js';
 export * from './stock-center.js';
 export * from './stock-automation.js';
 export * from './stock-intelligence.js';
+export * from './stock-management.js';
 export * from './stock-sanitary.js';
 export * from './gs1.js';
 export * from './finance.js';

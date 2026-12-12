@@ -1370,6 +1370,16 @@ export const STOCK_ALERT_KINDS = [
   // (0.54.0, ADR-0045 etapa 4) Gestão sanitária.
   'quarantine_awaiting_evaluation',
   'equipment_service_due',
+  // (0.55.0, ADR-0045 etapa 5) Central de alertas.
+  'out_of_stock',
+  'rupture_forecast',
+  'above_maximum',
+  'package_coverage_gap',
+  'purchase_overdue',
+  'acquisition_cost_increase',
+  'margin_below_target',
+  'no_movement',
+  'reservation_inconsistent',
 ] as const;
 export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
 export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
@@ -1394,12 +1404,48 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   open_vial_expired: 'Frasco multidose aberto vencido',
   quarantine_awaiting_evaluation: 'Quarentena aguardando avaliação técnica',
   equipment_service_due: 'Calibração ou manutenção do equipamento vencida',
+  out_of_stock: 'Estoque zerado',
+  rupture_forecast: 'Previsão de ruptura',
+  above_maximum: 'Estoque acima do máximo',
+  package_coverage_gap: 'Pacotes sem cobertura de estoque',
+  purchase_overdue: 'Compra atrasada',
+  acquisition_cost_increase: 'Aumento do custo de compra',
+  margin_below_target: 'Margem abaixo da meta',
+  no_movement: 'Vacina sem movimentação',
+  reservation_inconsistent: 'Reservas inconsistentes',
 };
+
+/**
+ * (0.55.0, ADR-0045 etapa 5) Prioridade do alerta: crítico, alto, médio e informativo (seção 40). A regra da rede
+ * (`stock_alert_rules`) pode mudar a prioridade, menos nos tipos travados.
+ */
+export const STOCK_ALERT_PRIORITIES = ['critical', 'high', 'medium', 'info'] as const;
+export const StockAlertPrioritySchema = z.enum(STOCK_ALERT_PRIORITIES, { error: 'Selecione a prioridade' });
+export type StockAlertPriority = z.infer<typeof StockAlertPrioritySchema>;
+export const STOCK_ALERT_PRIORITY_LABELS: Record<StockAlertPriority, string> = {
+  critical: 'Crítico',
+  high: 'Alto',
+  medium: 'Médio',
+  info: 'Informativo',
+};
+/** A gravidade antiga (central de avisos, M14) derivada da prioridade: alto e médio são "aviso". */
+export function stockAlertSeverityOf(priority: StockAlertPriority): 'info' | 'warning' | 'critical' {
+  return priority === 'critical' ? 'critical' : priority === 'info' ? 'info' : 'warning';
+}
+/** Chave do alerta (sem duplicata): o tipo, a unidade e o registro. */
+export function stockAlertKeyOf(kind: StockAlertKind, unitId: string | null, entityId: string): string {
+  return `${kind}:${unitId ?? 'rede'}:${entityId}`;
+}
 
 export const StockAlertSchema = z
   .object({
     kind: StockAlertKindSchema,
+    /** Derivada de `priority` desde 0.55.0 (`stockAlertSeverityOf`). */
     severity: z.enum(['info', 'warning', 'critical']),
+    /** (0.55.0) Prioridade pela regra da rede. */
+    priority: StockAlertPrioritySchema,
+    /** (0.55.0) `stockAlertKeyOf(kind, unitId, entityId)`: uma só por chave na lista. */
+    key: z.string(),
     unitId: UuidSchema.nullable(),
     unitName: z.string().nullable(),
     /** Texto pt-BR pronto (sem dado pessoal). */
@@ -1424,6 +1470,11 @@ export const StockAlertSchema = z
     ]),
     entityId: UuidSchema,
     dueOn: IsoDateSchema.nullable(),
+    /**
+     * (0.55.0) A vacina do alerta, quando o registro não é a própria vacina (previsão de ruptura, sem movimentação,
+     * pacotes sem cobertura, margem, estoque zerado ou acima do máximo usam um `entityId` próprio da unidade).
+     */
+    vaccineId: UuidSchema.nullable().optional(),
   })
   .meta({ id: 'StockAlert' });
 export type StockAlert = z.infer<typeof StockAlertSchema>;

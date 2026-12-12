@@ -1,5 +1,39 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.55.0 — 2026-12-12 (estoque, etapa 5: inteligência gerencial)
+
+Etapa 5 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 5"), aprovada em 12/12/2026. Migração
+`20261212100000_estoque_etapa5_inteligencia_gerencial`, aditiva: três tabelas novas com RLS forçada
+(`stock_alert_rules`, `stock_routine_runs`, `stock_scheduled_reports`). Nenhum saldo muda.
+Nenhuma rotina movimenta estoque, compra, muda preço ou descarta; nada sai do servidor.
+
+### Alterado (`stock.ts`)
+- **Alertas com prioridade:** `StockAlert` ganha `priority` (crítico, alto, médio, informativo;
+  `STOCK_ALERT_PRIORITIES`, `STOCK_ALERT_PRIORITY_LABELS`), `key` (`stockAlertKeyOf`: tipo, unidade e registro; uma só
+  por chave na lista) e `vaccineId` (opcional). `severity` continua e passa a ser derivada da prioridade
+  (`stockAlertSeverityOf`: alto e médio são "aviso"), para a central de avisos (M14) não mudar.
+- **Nove tipos novos** (`STOCK_ALERT_KINDS`): `out_of_stock`, `rupture_forecast`, `above_maximum`,
+  `package_coverage_gap`, `purchase_overdue`, `acquisition_cost_increase` e `margin_below_target` (os dois só com
+  `stock.costs.read`), `no_movement` e `reservation_inconsistent`.
+
+### Acrescentado (`stock-management.ts`)
+- **Regras dos alertas:** `STOCK_ALERT_RULE_CATALOG` (prioridade padrão, travado, interruptor na central de avisos,
+  limite e custo), `GET /stock/alert-rules` (`StockAlertRuleList`) e `PUT /stock/alert-rules/:kind`
+  (`StockAlertRuleUpdate`, `stock.settings.manage` na rede toda, auditado; `409 stock.alert_rule_locked`).
+  `stockAlertRuleProblem` confere o formulário e a API pela mesma regra.
+- **Rotinas:** `STOCK_ROUTINES` (oito diárias, uma semanal, três mensais) e `STOCK_ROUTINE_CATALOG`;
+  `GET /stock/routines` (`StockRoutineList`), `GET /stock/routines/runs` (`StockRoutineRunPage`) e
+  `POST /stock/routines/:routine/run` (reprocessar; `stock.settings.manage` na rede toda; `409 stock.routine_not_due`,
+  `stock.routine_done`, `stock.routine_running`). Cada execução guarda período, tentativa, situação, código do erro e
+  contagens por unidade (`STOCK_ROUTINE_COUNT_KEYS`). Novas tentativas em 15 min, 1 h e 4 h.
+- **Resumo gerencial diário:** `GET /stock/daily-summary` (`StockDailySummary`).
+- **Relatórios programados:** `STOCK_SCHEDULED_REPORT_KINDS` e catálogo; `GET /stock/scheduled-reports`,
+  `GET /stock/scheduled-reports/:id` (`StockScheduledReport`: colunas, linhas, totais, `costsHidden`, `unitsHidden`) e
+  `GET /stock/scheduled-reports/:id/export` (CSV; `reports.export`, auditado).
+- **Histórico das movimentações:** `GET /stock/audit/movements` (`StockAuditMovementPage`: saldo anterior e posterior,
+  documento, justificativa, quem registrou e quem autorizou, estorno) e `GET /stock/audit/movements/export` (CSV;
+  `reports.export`, auditado).
+
 ## 0.54.0 — 2026-12-09 (estoque, etapa 4: gestão sanitária)
 
 Etapa 4 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 4"). Migração
