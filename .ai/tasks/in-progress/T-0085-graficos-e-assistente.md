@@ -37,3 +37,4 @@ Os caminhos `allowed` de `.ai/scope/T-0085.json`.
 ## Histórico
 
 - 2026-12-12 — criada (Claude), depois da aprovação dos gráficos e do assistente ("1 e 2")
+- 2026-12-12 — em andamento (Claude): worktree criada da `feature/claude-estoque-inteligente` (8ca49dbe)
