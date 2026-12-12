@@ -1471,8 +1471,9 @@ export const StockAlertSchema = z
     entityId: UuidSchema,
     dueOn: IsoDateSchema.nullable(),
     /**
-     * (0.55.0) A vacina do alerta, quando o registro não é a própria vacina (previsão de ruptura, sem movimentação,
-     * pacotes sem cobertura, margem, estoque zerado ou acima do máximo usam um `entityId` próprio da unidade).
+     * (0.55.0) A vacina do alerta, nos alertas por vacina (abaixo do mínimo, zerado, acima do máximo, previsão de
+     * ruptura, pacotes sem cobertura, sem saída, margem e doses agendadas sem reserva). Igual a `entityId` quando
+     * `entityType` é `vaccine`; a chave (`key`) é que separa as unidades.
      */
     vaccineId: UuidSchema.nullable().optional(),
   })

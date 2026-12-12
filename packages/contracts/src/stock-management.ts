@@ -517,7 +517,7 @@ export type StockRoutineRunPage = z.infer<typeof StockRoutineRunPageSchema>;
 
 /*
  * `POST /stock/routines/:routine/run` (`stock.settings.manage` na rede toda; auditado): reprocessa o período atual.
- * Responde 202 com a execução. `409 stock.routine_not_due` (período ainda não chegou), `409 stock.routine_done` (já
+ * Roda na hora e responde 200 com a execução já terminada (concluída ou falha, com o código). `409 stock.routine_not_due` (período ainda não chegou), `409 stock.routine_done` (já
  * concluída) e `409 stock.routine_running` (uma rodando).
  */
 

@@ -9,14 +9,25 @@ export interface StockManagementFixture {
 }
 
 /**
- * Grava como a API (sl_app): uma regra de alerta mudada, uma execução concluída da rotina semanal (período sintético de
- * 2026) e o relatório que ela gravou (uma linha, só números da unidade de teste).
+ * Grava, na rede e com o cliente dados: uma regra de alerta mudada (sem movimento, com o limite dado), uma execução
+ * concluída da rotina semanal (período sintético de 2026) e o relatório que ela gravou (uma linha, só números da
+ * unidade). Sem dado de pessoa.
  */
-export async function addStockManagementRows(client: PrismaClient, f: TenantFixture): Promise<StockManagementFixture> {
-  const tenantId = f.tenantId;
-  return runInTenantTransaction(client, { tenantId, userId: f.userId }, async (tx) => {
+export async function seedStockManagement(
+  client: PrismaClient,
+  ctx: { tenantId: string; userId: string; unitId: string; noMovementDays?: number },
+): Promise<StockManagementFixture> {
+  const { tenantId, userId, unitId } = ctx;
+  return runInTenantTransaction(client, { tenantId, userId }, async (tx) => {
     await tx.stockAlertRule.create({
-      data: { tenantId, kind: 'no_movement', enabled: true, priority: 'medium', threshold: 120, updatedBy: f.userId },
+      data: {
+        tenantId,
+        kind: 'no_movement',
+        enabled: true,
+        priority: 'medium',
+        threshold: ctx.noMovementDays ?? 120,
+        updatedBy: userId,
+      },
     });
     const run = await tx.stockRoutineRun.create({
       data: {
@@ -39,8 +50,8 @@ export async function addStockManagementRows(client: PrismaClient, f: TenantFixt
         periodTo: new Date('2026-11-29'),
         runId: run.id,
         rowCount: 1,
-        columns: [{ key: 'onHand', label: 'Físico', type: 'integer', cost: false }],
-        rows: [{ unitId: f.unitId, cells: { onHand: 1 } }],
+        columns: [{ key: 'onHand', label: 'Físico', type: 'integer', cost: false, sum: true }],
+        rows: [{ unitId, cells: { unit: 'Unidade', vaccine: 'Vacina', onHand: 1 } }],
         totals: { onHand: 1 },
         notes: [],
       },
@@ -48,8 +59,13 @@ export async function addStockManagementRows(client: PrismaClient, f: TenantFixt
     });
     await tx.stockRoutineRun.update({
       where: { id: run.id },
-      data: { status: 'succeeded', finishedAt: new Date(), summary: { units: { [f.unitId]: { rows: 1 } } } },
+      data: { status: 'succeeded', finishedAt: new Date(), summary: { units: { [unitId]: { reportRows: 1 } } } },
     });
     return { routineRunId: run.id, scheduledReportId: report.id };
   });
+}
+
+/** Como a API (sl_app), na rede de teste da matriz de RLS. */
+export function addStockManagementRows(client: PrismaClient, f: TenantFixture): Promise<StockManagementFixture> {
+  return seedStockManagement(client, { tenantId: f.tenantId, userId: f.userId, unitId: f.unitId });
 }

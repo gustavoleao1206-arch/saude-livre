@@ -2821,6 +2821,199 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/alert-rules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Regras dos alertas do estoque (ligado, prioridade e limite de cada tipo) */
+    get: operations['listStockAlertRules'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/alert-rules/{kind}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /**
+     * Muda a regra de um tipo de alerta (gestor da rede; auditado)
+     * @description Os alertas de segurança (vencido, recolhimento, temperatura, divergência do razão) ficam sempre ligados. Vencimento e estoque mínimo continuam avisando pela rotina das notificações; aqui só a prioridade.
+     */
+    put: operations['updateStockAlertRule'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/routines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Rotinas automáticas do estoque: o período atual, a última execução e se dá para reprocessar */
+    get: operations['listStockRoutines'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/routines/runs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Histórico das execuções das rotinas (concluídas, com falha e as novas tentativas) */
+    get: operations['listStockRoutineRuns'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/routines/{routine}/run': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Reprocessa a rotina no período atual (gestor da rede; auditado)
+     * @description Só quando o período já começou e ainda não tem execução concluída nem rodando. A rotina só conta e guarda: não movimenta estoque, não compra, não muda preço e não descarta.
+     */
+    post: operations['runStockRoutine'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/daily-summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Resumo gerencial do dia, pelas rotinas concluídas hoje (nas unidades que a pessoa lê) */
+    get: operations['getStockDailySummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/scheduled-reports': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatórios programados do estoque, os mais novos primeiro */
+    get: operations['listStockScheduledReports'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/scheduled-reports/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Um relatório programado (as unidades que a pessoa lê; sem custos, sem as colunas de custo) */
+    get: operations['getStockScheduledReport'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/scheduled-reports/{id}/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatório programado em CSV (auditado e limitado por hora) */
+    get: operations['exportStockScheduledReportCsv'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/audit/movements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Histórico das movimentações com o saldo antes e depois, o documento, quem registrou e quem autorizou */
+    get: operations['listStockAuditMovements'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/audit/movements/export': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Histórico das movimentações em CSV (até 20 mil linhas; auditado e limitado por hora) */
+    get: operations['exportStockAuditMovementsCsv'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/cold-equipments/{id}/events': {
     parameters: {
       query?: never;
@@ -6937,6 +7130,10 @@ export interface components {
         | 'stock.attachment_invalid'
         | 'stock.attachment_limit'
         | 'stock.event_out_of_window'
+        | 'stock.alert_rule_locked'
+        | 'stock.routine_not_due'
+        | 'stock.routine_done'
+        | 'stock.routine_running'
         | 'sale.invalid_transition'
         | 'sale.request_pending'
         | 'sale.entitlement_not_cancellable'
@@ -8273,6 +8470,8 @@ export interface components {
         | 'stock.lot_traced'
         | 'stock.recall_report_viewed'
         | 'cold_equipment.event_recorded'
+        | 'stock.alert_rule_changed'
+        | 'stock.routine_reprocessed'
         | 'cold_equipment.created'
         | 'cold_equipment.updated'
         | 'cold_equipment.deactivated'
@@ -8486,6 +8685,8 @@ export interface components {
         | 'stock_disposal'
         | 'stock_attachment'
         | 'cold_equipment'
+        | 'stock_alert_rule'
+        | 'stock_routine_run'
         | 'sale_service'
         | 'sale_price'
         | 'sale'
@@ -9357,7 +9558,16 @@ export interface components {
             | 'inventory_overdue'
             | 'open_vial_expired'
             | 'quarantine_awaiting_evaluation'
-            | 'equipment_service_due';
+            | 'equipment_service_due'
+            | 'out_of_stock'
+            | 'rupture_forecast'
+            | 'above_maximum'
+            | 'package_coverage_gap'
+            | 'purchase_overdue'
+            | 'acquisition_cost_increase'
+            | 'margin_below_target'
+            | 'no_movement'
+            | 'reservation_inconsistent';
           /** @enum {string} */
           entityType:
             | 'lot'
@@ -10553,9 +10763,21 @@ export interface components {
         | 'inventory_overdue'
         | 'open_vial_expired'
         | 'quarantine_awaiting_evaluation'
-        | 'equipment_service_due';
+        | 'equipment_service_due'
+        | 'out_of_stock'
+        | 'rupture_forecast'
+        | 'above_maximum'
+        | 'package_coverage_gap'
+        | 'purchase_overdue'
+        | 'acquisition_cost_increase'
+        | 'margin_below_target'
+        | 'no_movement'
+        | 'reservation_inconsistent';
       /** @enum {string} */
       severity: 'info' | 'warning' | 'critical';
+      /** @enum {string} */
+      priority: 'critical' | 'high' | 'medium' | 'info';
+      key: string;
       /** Format: uuid */
       unitId: string | null;
       unitName: string | null;
@@ -10580,6 +10802,8 @@ export interface components {
       entityId: string;
       /** Format: date */
       dueOn: string | null;
+      /** Format: uuid */
+      vaccineId?: string | null;
     };
     StockOpenVialPage: {
       items: components['schemas']['StockOpenVial'][];
@@ -12133,6 +12357,350 @@ export interface components {
     };
     StockAttachmentList: {
       items: components['schemas']['StockAttachment'][];
+    };
+    StockAlertRuleList: {
+      items: components['schemas']['StockAlertRule'][];
+      canManage: boolean;
+    };
+    StockAlertRule: {
+      /** @enum {string} */
+      kind:
+        | 'lot_expiring'
+        | 'lot_expired_with_balance'
+        | 'below_minimum'
+        | 'recall_active'
+        | 'temperature_out_of_range'
+        | 'temperature_reading_late'
+        | 'purchase_awaiting_approval'
+        | 'receipt_without_order'
+        | 'receipt_price_above_order'
+        | 'stock_request_pending'
+        | 'ledger_divergence'
+        | 'appointment_doses_unreserved'
+        | 'transfer_to_receive'
+        | 'transfer_discrepancy'
+        | 'inventory_awaiting_approval'
+        | 'daily_check_pending'
+        | 'inventory_overdue'
+        | 'open_vial_expired'
+        | 'quarantine_awaiting_evaluation'
+        | 'equipment_service_due'
+        | 'out_of_stock'
+        | 'rupture_forecast'
+        | 'above_maximum'
+        | 'package_coverage_gap'
+        | 'purchase_overdue'
+        | 'acquisition_cost_increase'
+        | 'margin_below_target'
+        | 'no_movement'
+        | 'reservation_inconsistent';
+      label: string;
+      enabled: boolean;
+      enabledEditable: boolean;
+      /** @enum {string} */
+      priority: 'critical' | 'high' | 'medium' | 'info';
+      /** @enum {string} */
+      defaultPriority: 'critical' | 'high' | 'medium' | 'info';
+      customPriority: boolean;
+      threshold: number | null;
+      thresholdDef: {
+        /** @enum {string} */
+        unit: 'days' | 'percent';
+        label: string;
+        min: number;
+        max: number;
+        default: number;
+      } | null;
+      locked: boolean;
+      /** @enum {string|null} */
+      notificationRoutine:
+        | 'temperature_reading_late'
+        | 'lot_expiring'
+        | 'transfer_to_receive'
+        | 'package_dose_overdue'
+        | 'title_overdue'
+        | 'cash_session_day_over'
+        | 'daily_stock_check'
+        | 'inventory_overdue'
+        | 'open_vial_expired'
+        | null;
+      costs: boolean;
+      /** Format: date-time */
+      updatedAt: string | null;
+      updatedBy: string | null;
+    };
+    StockAlertRuleUpdate: {
+      enabled: boolean;
+      /** @enum {string|null} */
+      priority: 'critical' | 'high' | 'medium' | 'info' | null;
+      threshold: number | null;
+    };
+    StockRoutineList: {
+      items: components['schemas']['StockRoutineState'][];
+      timezone: string;
+      canManage: boolean;
+    };
+    StockRoutineState: {
+      /** @enum {string} */
+      routine:
+        | 'daily_expiry'
+        | 'daily_critical_stock'
+        | 'daily_reservations'
+        | 'daily_appointments'
+        | 'daily_rupture'
+        | 'daily_transfer_suggestions'
+        | 'daily_purchase_suggestions'
+        | 'daily_integrity'
+        | 'weekly_stock_report'
+        | 'monthly_losses_report'
+        | 'monthly_profitability_report'
+        | 'monthly_suppliers_report';
+      label: string;
+      /** @enum {string} */
+      cadence: 'daily' | 'weekly' | 'monthly';
+      description: string;
+      currentPeriodKey: string;
+      due: boolean;
+      lastRun: components['schemas']['StockRoutineRun'] | null;
+      /** Format: date-time */
+      lastSuccessAt: string | null;
+      canReprocess: boolean;
+    };
+    StockRoutineRun: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      routine:
+        | 'daily_expiry'
+        | 'daily_critical_stock'
+        | 'daily_reservations'
+        | 'daily_appointments'
+        | 'daily_rupture'
+        | 'daily_transfer_suggestions'
+        | 'daily_purchase_suggestions'
+        | 'daily_integrity'
+        | 'weekly_stock_report'
+        | 'monthly_losses_report'
+        | 'monthly_profitability_report'
+        | 'monthly_suppliers_report';
+      periodKey: string;
+      /** Format: date */
+      periodFrom: string;
+      /** Format: date */
+      periodTo: string;
+      attempt: number;
+      /** @enum {string} */
+      status: 'running' | 'succeeded' | 'failed';
+      /** Format: date-time */
+      startedAt: string;
+      /** Format: date-time */
+      finishedAt: string | null;
+      /** Format: date-time */
+      nextAttemptAt: string | null;
+      errorCode: string | null;
+      requestedBy: string | null;
+      totals: {
+        [key: string]: number;
+      } | null;
+      units:
+        | {
+            /** Format: uuid */
+            unitId: string;
+            unitName: string;
+            counts: {
+              [key: string]: number;
+            };
+          }[]
+        | null;
+      /** Format: uuid */
+      reportId: string | null;
+    };
+    StockRoutineRunPage: {
+      items: components['schemas']['StockRoutineRun'][];
+      nextCursor: string | null;
+    };
+    StockDailySummary: {
+      /** Format: date */
+      date: string | null;
+      /** Format: date-time */
+      generatedAt: string | null;
+      text: string | null;
+      items: {
+        /** @enum {string} */
+        key:
+          | 'criticalStock'
+          | 'expiring30Doses'
+          | 'purchaseRecommended'
+          | 'pendingTransfers'
+          | 'rupture7d'
+          | 'integrityIssues';
+        label: string;
+        value: number;
+        /** @enum {string} */
+        routine:
+          | 'daily_expiry'
+          | 'daily_critical_stock'
+          | 'daily_reservations'
+          | 'daily_appointments'
+          | 'daily_rupture'
+          | 'daily_transfer_suggestions'
+          | 'daily_purchase_suggestions'
+          | 'daily_integrity'
+          | 'weekly_stock_report'
+          | 'monthly_losses_report'
+          | 'monthly_profitability_report'
+          | 'monthly_suppliers_report';
+      }[];
+      missing: (
+        | 'daily_expiry'
+        | 'daily_critical_stock'
+        | 'daily_reservations'
+        | 'daily_appointments'
+        | 'daily_rupture'
+        | 'daily_transfer_suggestions'
+        | 'daily_purchase_suggestions'
+        | 'daily_integrity'
+        | 'weekly_stock_report'
+        | 'monthly_losses_report'
+        | 'monthly_profitability_report'
+        | 'monthly_suppliers_report'
+      )[];
+    };
+    StockScheduledReportPage: {
+      items: components['schemas']['StockScheduledReportSummary'][];
+      nextCursor: string | null;
+    };
+    StockScheduledReportSummary: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'weekly_stock' | 'monthly_losses' | 'monthly_profitability' | 'monthly_suppliers';
+      label: string;
+      periodKey: string;
+      /** Format: date */
+      periodFrom: string;
+      /** Format: date */
+      periodTo: string;
+      /** Format: date-time */
+      generatedAt: string;
+      rowCount: number;
+    };
+    StockScheduledReport: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'weekly_stock' | 'monthly_losses' | 'monthly_profitability' | 'monthly_suppliers';
+      label: string;
+      periodKey: string;
+      /** Format: date */
+      periodFrom: string;
+      /** Format: date */
+      periodTo: string;
+      /** Format: date-time */
+      generatedAt: string;
+      rowCount: number;
+      company: string;
+      columns: {
+        key: string;
+        label: string;
+        /** @enum {string} */
+        type: 'text' | 'integer' | 'money' | 'percent' | 'date';
+        cost: boolean;
+      }[];
+      rows: {
+        [key: string]: string | number | null;
+      }[];
+      totals: {
+        [key: string]: string | number | null;
+      } | null;
+      costsHidden: boolean;
+      unitsHidden: boolean;
+      notes: string[];
+    };
+    StockAuditMovementPage: {
+      items: components['schemas']['StockAuditMovement'][];
+      nextCursor: string | null;
+    };
+    StockAuditMovement: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      recordedAt: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** @enum {string} */
+      kind:
+        | 'entry'
+        | 'opening'
+        | 'adjust_in'
+        | 'reversal'
+        | 'return_to_supplier'
+        | 'loss'
+        | 'adjust_out'
+        | 'block'
+        | 'unblock'
+        | 'reserve'
+        | 'release'
+        | 'consume'
+        | 'transfer_out'
+        | 'transfer_in'
+        | 'application_reversal';
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      tradeName: string;
+      /** Format: uuid */
+      lotId: string;
+      lotNumber: string;
+      /** Format: date */
+      expiresOn: string;
+      onHandDelta: number;
+      reservedDelta: number;
+      blockedDelta: number;
+      before: {
+        onHand: number;
+        reserved: number;
+        blocked: number;
+        available: number;
+      };
+      after: {
+        onHand: number;
+        reserved: number;
+        blocked: number;
+        available: number;
+      };
+      document: {
+        /** @enum {string} */
+        type:
+          | 'receipt'
+          | 'stock_transfer'
+          | 'stock_inventory'
+          | 'stock_block'
+          | 'stock_request'
+          | 'stock_disposal'
+          | 'vaccine_application'
+          | 'sale';
+        /** Format: uuid */
+        id: string;
+        label: string;
+      } | null;
+      reason: string | null;
+      note: string | null;
+      recordedBy: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      authorizedBy: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      /** Format: uuid */
+      reversesId: string | null;
+      /** Format: uuid */
+      reversedById: string | null;
     };
     ColdEquipmentEventPage: {
       items: components['schemas']['ColdEquipmentEvent'][];
@@ -22232,6 +22800,8 @@ export interface operations {
           | 'stock.lot_traced'
           | 'stock.recall_report_viewed'
           | 'cold_equipment.event_recorded'
+          | 'stock.alert_rule_changed'
+          | 'stock.routine_reprocessed'
           | 'cold_equipment.created'
           | 'cold_equipment.updated'
           | 'cold_equipment.deactivated'
@@ -22437,6 +23007,8 @@ export interface operations {
           | 'stock_disposal'
           | 'stock_attachment'
           | 'cold_equipment'
+          | 'stock_alert_rule'
+          | 'stock_routine_run'
           | 'sale_service'
           | 'sale_price'
           | 'sale'
@@ -31417,6 +31989,755 @@ export interface operations {
           'image/jpeg': components['schemas']['Problem'];
           'image/png': components['schemas']['Problem'];
           'image/webp': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockAlertRules: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Regras */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockAlertRuleList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateStockAlertRule: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        kind:
+          | 'lot_expiring'
+          | 'lot_expired_with_balance'
+          | 'below_minimum'
+          | 'recall_active'
+          | 'temperature_out_of_range'
+          | 'temperature_reading_late'
+          | 'purchase_awaiting_approval'
+          | 'receipt_without_order'
+          | 'receipt_price_above_order'
+          | 'stock_request_pending'
+          | 'ledger_divergence'
+          | 'appointment_doses_unreserved'
+          | 'transfer_to_receive'
+          | 'transfer_discrepancy'
+          | 'inventory_awaiting_approval'
+          | 'daily_check_pending'
+          | 'inventory_overdue'
+          | 'open_vial_expired'
+          | 'quarantine_awaiting_evaluation'
+          | 'equipment_service_due'
+          | 'out_of_stock'
+          | 'rupture_forecast'
+          | 'above_maximum'
+          | 'package_coverage_gap'
+          | 'purchase_overdue'
+          | 'acquisition_cost_increase'
+          | 'margin_below_target'
+          | 'no_movement'
+          | 'reservation_inconsistent';
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockAlertRuleUpdate'];
+      };
+    };
+    responses: {
+      /** @description Regra salva */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockAlertRule'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.alert_rule_locked` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockRoutines: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Rotinas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockRoutineList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockRoutineRuns: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        routine?:
+          | 'daily_expiry'
+          | 'daily_critical_stock'
+          | 'daily_reservations'
+          | 'daily_appointments'
+          | 'daily_rupture'
+          | 'daily_transfer_suggestions'
+          | 'daily_purchase_suggestions'
+          | 'daily_integrity'
+          | 'weekly_stock_report'
+          | 'monthly_losses_report'
+          | 'monthly_profitability_report'
+          | 'monthly_suppliers_report';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Execuções */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockRoutineRunPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  runStockRoutine: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        routine:
+          | 'daily_expiry'
+          | 'daily_critical_stock'
+          | 'daily_reservations'
+          | 'daily_appointments'
+          | 'daily_rupture'
+          | 'daily_transfer_suggestions'
+          | 'daily_purchase_suggestions'
+          | 'daily_integrity'
+          | 'weekly_stock_report'
+          | 'monthly_losses_report'
+          | 'monthly_profitability_report'
+          | 'monthly_suppliers_report';
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Execução terminada (concluída ou com falha) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockRoutineRun'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.routine_not_due`, `stock.routine_done`, `stock.routine_running` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockDailySummary: {
+    parameters: {
+      query?: {
+        unitId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Resumo do dia */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockDailySummary'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockScheduledReports: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        kind?: 'weekly_stock' | 'monthly_losses' | 'monthly_profitability' | 'monthly_suppliers';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Relatórios */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockScheduledReportPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockScheduledReport: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Relatório */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockScheduledReport'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  exportStockScheduledReportCsv: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Arquivo CSV (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `report.export_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockAuditMovements: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        vaccineId?: string;
+        lotId?: string;
+        kind?:
+          | 'entry'
+          | 'opening'
+          | 'adjust_in'
+          | 'reversal'
+          | 'return_to_supplier'
+          | 'loss'
+          | 'adjust_out'
+          | 'block'
+          | 'unblock'
+          | 'reserve'
+          | 'release'
+          | 'consume'
+          | 'transfer_out'
+          | 'transfer_in'
+          | 'application_reversal';
+        recordedBy?: string | 'system';
+        from?: string;
+        to?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Movimentações */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockAuditMovementPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  exportStockAuditMovementsCsv: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        vaccineId?: string;
+        lotId?: string;
+        kind?:
+          | 'entry'
+          | 'opening'
+          | 'adjust_in'
+          | 'reversal'
+          | 'return_to_supplier'
+          | 'loss'
+          | 'adjust_out'
+          | 'block'
+          | 'unblock'
+          | 'reserve'
+          | 'release'
+          | 'consume'
+          | 'transfer_out'
+          | 'transfer_in'
+          | 'application_reversal';
+        recordedBy?: string | 'system';
+        from?: string;
+        to?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Arquivo CSV (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `report.export_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'text/csv': components['schemas']['Problem'];
         };
       };
     };

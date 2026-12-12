@@ -92,6 +92,8 @@ export interface Lado {
   readonly suprimentos: Suprimentos;
   /** (ADR-0045 etapa 4) Quarentena avaliada, descarte com arquivo e ocorrência do equipamento. */
   readonly sanitario: Sanitario;
+  /** (ADR-0045 etapa 5) Execução da rotina semanal, o relatório dela e o limite da regra "sem movimento" da rede. */
+  readonly gestao: { readonly execucaoId: string; readonly relatorioId: string; readonly limiteSemMovimento: number };
   /** (Etapa 4a) Serviço, preço, contas, categoria, adquirente e saldo inicial pendente da rede. */
   readonly comercial: Comercial;
   /** (M07a) Grade, exceção e um agendamento da rede. */
@@ -263,6 +265,8 @@ const EST_CONTAR = permissao('stock.count');
 const EST_CANCELAR_INV = permissao(['stock.count', 'stock.adjust']);
 const EST_CONFIG = permissao('stock.settings.manage');
 const EST_TEMPERATURA = permissao('stock.temperature.record');
+/** (ADR-0045 etapa 5) Regras dos alertas e reprocessamento das rotinas: gestor da rede toda. */
+const EST_GESTAO_REDE = permissao('stock.settings.manage', 'network');
 const EST_TRANSFERIR = permissao('stock.transfer');
 const EST_PEDIR = permissao('stock.transfer.request');
 const EST_CANCELAR_TRF = permissao(['stock.transfer', 'stock.transfer.request']);
@@ -559,6 +563,10 @@ async function cursorAlheio(
     // ADR-0045 etapa 4: as ocorrências do equipamento (o atacante pede as do próprio) e os descartes.
     cold_equipment_events: `/cold-equipments/${atk.suprimentos.equipamentoId}/events`,
     stock_disposals: '/stock/disposals',
+    // ADR-0045 etapa 5: as execuções das rotinas, os relatórios programados e o histórico das movimentações.
+    stock_routine_runs: '/stock/routines/runs',
+    stock_scheduled_reports: '/stock/scheduled-reports',
+    stock_audit_movements: '/stock/audit/movements',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -621,6 +629,9 @@ function semIdsDe(v: Verificador, contexto: string, res: Resposta, vic: Lado): v
     ...(s.codigoFornecedorId ? [s.codigoFornecedorId] : []),
     // ADR-0045 etapa 4: quarentena, avaliação, perda, descarte, arquivo e ocorrência da outra rede.
     ...idsSanitarios(vic.sanitario),
+    // ADR-0045 etapa 5: a execução da rotina e o relatório programado da outra rede.
+    vic.gestao.execucaoId,
+    vic.gestao.relatorioId,
     ...idsComerciais(vic.comercial),
   ]) {
     if (texto.includes(id)) v.falha(contexto, `a resposta traz o id ${id} do tenant ${vic.nome}`);
@@ -2715,6 +2726,201 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       (vic) => vic.sanitario.descarteId,
       () => ({ reason: ISOLAMENTO }),
     ),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- ADR-0045 etapa 5: inteligência gerencial
+  'GET /stock/alert-rules': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/alert-rules', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/stock/alert-rules');
+      semIdsDe(v, 'GET /stock/alert-rules', res, vic);
+      const regra = (res.body as { items?: { kind: string; threshold: number | null }[] }).items?.find(
+        (r) => r.kind === 'no_movement',
+      );
+      v.verdade(
+        'regra "sem movimento" é a da própria rede',
+        regra?.threshold === atk.gestao.limiteSemMovimento,
+        `limite ${String(regra?.threshold)} (o da rede ${atk.nome} é ${String(atk.gestao.limiteSemMovimento)})`,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /stock/alert-rules/{kind}': {
+    acesso: EST_GESTAO_REDE,
+    inocua: () => ({ caminho: '/stock/alert-rules/no_movement', corpo: {}, status: [400] }),
+    // A regra é por tipo de alerta, e a rede vem da sessão: salvar a do próprio tipo não toca a da outra rede (a
+    // fotografia da vítima confere). Os mesmos valores semeados, para a regra do atacante não mudar.
+    tenant: async (_m, v, atk) => {
+      const res = await atk.admin.put('/stock/alert-rules/no_movement', {
+        enabled: true,
+        priority: 'medium',
+        threshold: atk.gestao.limiteSemMovimento,
+      });
+      if (v.status('PUT /stock/alert-rules/no_movement (própria rede)', res, 200)) {
+        v.verdade(
+          'regra salva na própria rede',
+          (res.body as { threshold?: number }).threshold === atk.gestao.limiteSemMovimento,
+          JSON.stringify(res.body),
+        );
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/routines': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/routines', status: [200] }),
+    tenant: async (_m, v, atk, vic) => semIdsDe(v, 'GET /stock/routines', await atk.admin.get('/stock/routines'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/routines/runs': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/routines/runs', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/routines/runs',
+        await atk.admin.get('/stock/routines/runs?limit=100'),
+        atk,
+        vic,
+        'stock_routine_runs',
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (rotinas)',
+        atk,
+        vic,
+        'stock_routine_runs',
+        vic.gestao.execucaoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/routines/{routine}/run': {
+    acesso: EST_GESTAO_REDE,
+    inocua: () => ({ caminho: '/stock/routines/rotina_inexistente/run', status: [400] }),
+    tenant: na(
+      'A rotina vem do catálogo e o período e as unidades vêm da rede da sessão: não há id da outra rede para apontar',
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/daily-summary': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/daily-summary', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/daily-summary', await atk.admin.get('/stock/daily-summary'), vic);
+      await unidadeAlheia(
+        v,
+        'resumo do dia com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/daily-summary?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/scheduled-reports': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/scheduled-reports', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/scheduled-reports',
+        await atk.admin.get('/stock/scheduled-reports?limit=100'),
+        atk,
+        vic,
+        'stock_scheduled_reports',
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (relatórios programados)',
+        atk,
+        vic,
+        'stock_scheduled_reports',
+        vic.gestao.relatorioId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/scheduled-reports/{id}': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/scheduled-reports/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /stock/scheduled-reports/:id',
+      'get',
+      (id) => `/stock/scheduled-reports/${id}`,
+      (vic) => vic.gestao.relatorioId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/scheduled-reports/{id}/export': {
+    acesso: permissao(['reports.export']),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/stock/scheduled-reports/${rnd()}/export`, status: [404] }),
+    tenant: porId(
+      'GET /stock/scheduled-reports/:id/export',
+      'get',
+      (id) => `/stock/scheduled-reports/${id}/export`,
+      (vic) => vic.gestao.relatorioId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/audit/movements': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/audit/movements', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/audit/movements',
+        await atk.admin.get('/stock/audit/movements?limit=100'),
+        atk,
+        vic,
+        'stock_movements',
+      );
+      semIdsDe(v, 'GET /stock/audit/movements', await atk.admin.get('/stock/audit/movements?limit=100'), vic);
+      await unidadeAlheia(
+        v,
+        'histórico com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/audit/movements?unitId=${unitId}`),
+        vic,
+      );
+      vazia(
+        v,
+        'histórico do lote de outro tenant',
+        await atk.admin.get(`/stock/audit/movements?lotId=${vic.suprimentos.loteId}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (histórico)',
+        atk,
+        vic,
+        'stock_audit_movements',
+        vic.sanitario.perdaMovimentoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/audit/movements/export': {
+    acesso: permissao(['reports.export']),
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: '/stock/audit/movements/export?from=data-invalida', status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'CSV do histórico com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/audit/movements/export?unitId=${unitId}`),
+        vic,
+      );
+    },
     contencao: na(SEM_ALVO),
   },
   'GET /stock/lots/{id}/trace': {
