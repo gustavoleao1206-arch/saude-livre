@@ -90,7 +90,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 | M01 Núcleo administrativo | 1 | 1 | ✅ 12/11. Acréscimos esperando homologação: o mesmo e-mail em várias redes (M15b, roteiro 10), a redefinição de senha por e-mail (ADR-0035, roteiro 12) e o login sem MFA no Firefox (04/12) |
 | M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF simulada (ADR-0012, roteiro 02; a real depende do Serpro), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
 | M03 Fornecedores e compras | 1 | 1 | ✅ 13/11. Acréscimos esperando: a planilha de fornecedores (roteiro 11) e a sugestão de compra (roteiro 08) |
-| M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038), o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) e a central do estoque, etapas 1 a 4 de 5 (ADR-0045, T-0075, T-0076, T-0078, T-0079, T-0081 e T-0082; no ar, a 1ª desde 08/12, a 2ª e a 3ª desde 09/12; a 4ª desde 11/12) |
+| M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038), o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) e a central do estoque, etapas 1 a 5 (ADR-0045, T-0075, T-0076, T-0078, T-0079, T-0081 a T-0085; no ar, a 1ª desde 08/12, a 2ª e a 3ª desde 09/12; a 4ª desde 11/12; a 5ª na `main`, esperando a publicação) |
 | M05 Vendas e caixa | 1 | 1 | ✅ 14/11 (Etapa 4a) |
 | M06 Financeiro | 0,95 | 0 | 🔨 4b e a revisão (caixa, receitas, despesas, despesa fixa, estornos, "Alterar" e "Excluir") e a leitura de contas em Contas a pagar (ADR-0037); roteiro 01. Faltam: o reparcelamento (decisão 33), o estorno da linha de ajuste da maquininha (D12), o cancelamento por origem no banco e o campo do limite da receita extra na tela |
 | M07 Agendamentos | 0,7 | 0 | 🔨 M07a, o calendário do mês e o link `.ics`; roteiro 03. ⏳ M07b (domicílio, espera o RT) e o WhatsApp oficial |
@@ -165,6 +165,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - a virada por unidade, com o ERP antigo em modo leitura, depois das etapas 1 a 6 homologadas.
 - **Decisões do proprietário:**
   - o custo do repasse entre CNPJs (ADR-0045, decisão 7): manter só os recebimentos, como no M10c, ou usar também o custo do saldo inicial, como a central do estoque;
+  - estoque, etapa 5: o canal dos relatórios programados (e-mail, ou WhatsApp depois da E3), o Excel nativo (.xlsx, pacote novo), a pergunta livre com IA no assistente (decisão 4) e se as transferências passam a ter uma etapa de aprovação;
   - C1 (canal e número), C5 (quem atende as respostas), C6 (limites de mensagens) e C8 (contratar a API do WhatsApp), para os modos B e C do M11;
   - o M07b (domicílio), que já tem AG8 a AG10 respondidas e espera o RT;
   - a contratação do Serpro para a consulta de CPF real e, se quiser, para a do CEP (hoje pela BrasilAPI, ADR-0039);
@@ -188,7 +189,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - central do estoque (ADR-0045), etapas 3 a 5:
     - 3: pronta (contratos 0.53.0, T-0078 e T-0079): a sugestão de compra corrigida (erro 7), as cotações, o comparativo de fornecedores, o mínimo sugerido, a ruptura, as sugestões de transferência, a rentabilidade com o simulador de preço, as margens por CNPJ e a curva ABC, sem compra, preço, transferência nem mínimo automáticos; no ar desde 09/12 às 14h02 (`producao` 5f6375cb), com a migração `20261209100000` aplicada e conferida pelo proprietário ("Abriu certa");
     - 4: pronta (contratos 0.54.0, T-0081 e T-0082): a quarentena com a avaliação técnica, o vencido bloqueado sem descarte automático, a rede de frio (cadastro, ocorrências, lotes no equipamento, gráfico), a central de perdas, os descartes com o comprovante, o rastreio do lote, o relatório do recolhimento, os arquivos e quatro relatórios sanitários; no ar desde 11/12 às 21h45 (`producao` 8f269dcf), com o backup do proprietário e a migração `20261209180000` aplicada, e conferida pelo proprietário ("Abriu certa");
-    - 5: as automações, os relatórios agendados e a auditoria final;
+    - 5: pronta (contratos 0.55.0, T-0083 a T-0085): a central de alertas com prioridades e regras, 12 rotinas automáticas com registro e reprocessamento, o resumo do dia, os relatórios programados (no sistema, com impressão e CSV), o histórico com o saldo antes e depois, os gráficos gerenciais e o assistente sem IA (lista fechada); nada sai do servidor e nenhuma rotina movimenta, compra, muda preço ou descarta; na `main`, esperando o backup e a publicação (migração `20261212100000`);
   - M06: o reparcelamento (decisão 33), o estorno da linha de ajuste da maquininha (D12), o cancelamento por origem no banco e o campo do limite da receita extra na tela;
   - M10: o relatório "Doses entre unidades", os avisos na agenda, na aplicação e no caixa e o acerto no painel;
   - M12: os relatórios REL-10 a REL-16, a exportação do fluxo de caixa, o caixa por unidade e os cartões no painel e os blocos do dia (G9);

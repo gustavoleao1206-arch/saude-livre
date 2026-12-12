@@ -1,6 +1,50 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 11/12/2026 pelo Claude._
+_Atualizado em 12/12/2026 pelo Claude._
+
+## Na `develop` e na `main`, ainda não publicada: estoque, etapa 5 — inteligência gerencial (ADR-0045, contratos 0.55.0)
+
+Vai da `feature/claude-estoque-inteligente` à `develop` (merge `--no-ff`) e à `main` (release), cada passo só com a CI
+verde. Publicar é com a sessão principal, com o OK do proprietário e um backup: há a migração
+`20261212100000_estoque_etapa5_inteligencia_gerencial` (aditiva, três tabelas). Vai junto a correção do teste da
+quarentena (`1f1e08d7`, só teste).
+
+Etapa 5 do pedido do proprietário para o estoque (seções 40, 41, 43 — os relatórios programados —, 44, 45, 47 e 51),
+aprovada em 12/12/2026 ("Sim, começar a etapa 5"); os gráficos e o assistente entraram no mesmo dia ("1 e 2"). **Regra:**
+a automação avisa, conta e guarda; quem decide é uma pessoa. Nenhuma rotina movimenta estoque, compra, muda preço ou
+descarta, e nada sai do servidor (sem e-mail, WhatsApp, SMS, agendador externo nem pacote novo).
+
+- **API:**
+  - a central de alertas com quatro prioridades, a chave sem duplicata e nove alertas novos (zerado, ruptura, acima do
+    máximo, pacotes sem cobertura, compra atrasada, aumento de custo, margem abaixo da meta, sem movimentação e
+    reservas inconsistentes); as regras por rede (ligar, prioridade, limite), com seis tipos travados;
+  - 12 rotinas automáticas (8 diárias, 1 semanal, 3 mensais), cada execução registrada, com novas tentativas em 15
+    min, 1 h e 4 h e o "Reprocessar" auditado; o resumo do dia;
+  - os relatórios programados (estoque semanal; perdas, rentabilidade e fornecedores mensais), guardados no sistema,
+    com impressão e CSV;
+  - o histórico das movimentações com o saldo do lote antes e depois, o documento, quem registrou e quem autorizou;
+  - os gráficos (`GET /stock/insights`) e o assistente sem IA (`GET /stock/assistant/:question`, 14 perguntas numa
+    lista fechada, contas no servidor, sem provedor e sem ação).
+- **Migração `20261212100000_estoque_etapa5_inteligencia_gerencial`:** aditiva (`stock_alert_rules`,
+  `stock_routine_runs`, `stock_scheduled_reports`, com RLS forçada). A conciliação antes e depois está no relatório.
+- **Telas** (Codex, uma rodada cada, revisadas pelo Claude; pareceres em `.ai/reports/T-0083-review.md`,
+  `T-0084-review.md` e `T-0085-review.md`):
+  - **T-0083:** alertas, regras, rotinas, relatórios programados e o resumo do dia;
+  - **T-0084:** o histórico das movimentações, com filtros, impressão e CSV;
+  - **T-0085:** os gráficos (cada um com a tabela, a imagem rotulada e o clique para o detalhe) e o assistente.
+- **Ajustes do Claude na revisão e nos testes:**
+  - o histórico sem rolagem lateral em 768 e 1024 px (os textos para leitor de tela escapavam da tabela);
+  - o clique do preço de aquisição abre as entradas do mês no histórico;
+  - o investido em estoque mostra "—" para a vacina sem custo, e não R$ 0,00;
+  - a limpeza do banco de teste (`scripts/lib/tenant-data.sh`) com as três tabelas novas, sem as quais o E2E de
+    ponta a ponta falhava;
+  - um teste novo da seção 51: a mesma nota reenviada não duplica o recebimento nem a conta a pagar.
+- **Testes:** contratos 442; API 1.750 (30 ignorados); web 3.610; E2E com a API fictícia 386 de 391 (3 falhas fora da
+  etapa: o cartão CNPJ, a troca de unidade no Firefox, que falha igual na `develop`, e uma de carga que passou
+  sozinha); E2E de ponta a ponta 98 (4 pulados); OpenAPI sem diferença; conciliação sem diferença. Detalhes na seção
+  13 do relatório.
+- **Relatório da etapa** (20 itens, com a conciliação e as decisões do proprietário):
+  `.ai/reports/estoque-etapa5-relatorio.md`.
 
 ## No ar desde 11/12/2026, 21h45 (`producao` 8f269dcf, `main` a723262f): estoque, etapa 4 — gestão sanitária (ADR-0045, contratos 0.54.0)
 
@@ -52,7 +96,7 @@ sozinho.
   fictícia 375 de 379 (uma falha de carga e a do cartão CNPJ, fora do estoque); E2E de ponta a ponta 97 (4 pulados);
   conciliação sem diferença. Detalhes na seção 13 do relatório.
 - **Relatório da etapa** (20 itens, com a conciliação): `.ai/reports/estoque-etapa4-relatorio.md`.
-- **Etapa 5** (automações, relatórios agendados e auditoria final): só com um novo OK do proprietário.
+- **Etapa 5:** aprovada em 12/12/2026; ver a seção acima.
 
 ## No ar desde 09/12/2026, 14h02 (`producao` 5f6375cb, `main` 833ee4f6): estoque, etapa 3 — inteligência comercial e financeira (ADR-0045, contratos 0.53.0)
 
