@@ -268,7 +268,7 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
         priority: 'high',
         customPriority: true,
         defaultPriority: 'medium',
-        updatedBy: expect.any(String),
+        updatedBy: expect.any(String) as unknown,
       });
       expect((await alerts(rec)).find((a) => a.kind === 'above_maximum')?.priority).toBe('high');
       expectStatus(
@@ -459,7 +459,12 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
       const ok = StockRoutineRunSchema.parse(
         (await admin.post('/stock/routines/monthly_profitability_report/run', {})).body,
       );
-      expect(ok).toMatchObject({ attempt: 2, status: 'succeeded', periodKey: '2026-11', reportId: expect.any(String) });
+      expect(ok).toMatchObject({
+        attempt: 2,
+        status: 'succeeded',
+        periodKey: '2026-11',
+        reportId: expect.any(String) as unknown,
+      });
       expect(ok.requestedBy).toEqual(expect.any(String));
       expect((await runs('monthly_profitability_report')).map((r) => [r.attempt, r.status])).toEqual([
         [2, 'succeeded'],
@@ -520,9 +525,11 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
       const weekly = StockScheduledReportSchema.parse((await apl.get(`/stock/scheduled-reports/${weeklyId}`, h)).body);
       expect(weekly).toMatchObject({ costsHidden: true, unitsHidden: true, rowCount: 1 });
       expect(weekly.columns.map((c) => c.key)).not.toContain('stockValue');
-      expect(weekly.rows).toEqual([expect.not.objectContaining({ stockValue: expect.anything() })]);
+      expect(weekly.rows).toEqual([
+        expect.not.objectContaining({ stockValue: expect.anything() as unknown }) as unknown,
+      ]);
       expect(weekly.rows[0]).toMatchObject({ onHand: 20 });
-      expect(weekly.totals).toEqual(expect.not.objectContaining({ stockValue: expect.anything() }));
+      expect(weekly.totals).toEqual(expect.not.objectContaining({ stockValue: expect.anything() as unknown }));
       expectProblem(await apl.get(`/stock/scheduled-reports/${weeklyId}/export`, h), 403, 'access.forbidden');
       const all = StockScheduledReportPageSchema.parse((await admin.get('/stock/scheduled-reports')).body);
       const profitability = all.items.find((r) => r.kind === 'monthly_profitability')!.id;
@@ -538,7 +545,7 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
       expect(await audits('report.exported')).toEqual([
         expect.objectContaining({
           entityId: 'stock-scheduled:weekly_stock',
-          changes: expect.objectContaining({ format: 'csv', rows: 2 }),
+          changes: expect.objectContaining({ format: 'csv', rows: 2 }) as unknown,
         }),
       ]);
     });
@@ -606,9 +613,62 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
       expect(await audits('report.exported')).toEqual([
         expect.objectContaining({
           entityId: 'stock-audit-movements',
-          changes: expect.objectContaining({ format: 'csv', rows: 3, truncated: false, unitIds: [mcz] }),
+          changes: expect.objectContaining({ format: 'csv', rows: 3, truncated: false, unitIds: [mcz] }) as unknown,
         }),
       ]);
+    });
+  });
+
+  describe('testes obrigatórios (seção 51)', () => {
+    it('a mesma nota reenviada (outra chave ou a mesma) não duplica o recebimento nem as contas a pagar', async () => {
+      const body = {
+        unitId: mcz,
+        supplierId,
+        invoice: {
+          accessKey: nfeKey(5101),
+          number: 5101,
+          series: 1,
+          issuedOn: isoDay(NOW, -1),
+          issuerCnpj: CNPJ,
+          recipientCnpj: await cnpjOf(mcz),
+          total: '100.00',
+        },
+        arrivalTemperatureC: 5,
+        withoutOrderReason: 'Cenário sintético',
+        items: [
+          {
+            productId,
+            commercialUnit: 'dose',
+            quantity: 10,
+            costs: { product: '100.00' },
+            confirmShortExpiry: true,
+            lots: [{ lotNumber: 'DUP1', expiresOn: isoDay(NOW, 365), doses: 10 }],
+          },
+        ],
+      };
+      const key = chave();
+      const first = await admin.post('/stock/receipts', body, key);
+      expectStatus(first, 201);
+      const receiptId = (first.body as { id: string }).id;
+      const titles = () =>
+        inTenant(owner, net.tenantId, (tx) =>
+          tx.financeTitle.count({ where: { origin: 'stock_receipt', supplierId, documentNumber: '5101' } }),
+        );
+      expect(await titles()).toBe(1);
+
+      // Outra chave: a nota já existe (409, com o id da que entrou).
+      const again = await admin.post('/stock/receipts', body, chave());
+      expect(expectProblem(again, 409, 'stock.receipt_duplicate').existingId).toBe(receiptId);
+      // A mesma chave (o navegador repetiu o envio): a mesma resposta, sem lançar de novo.
+      const replay = await admin.post('/stock/receipts', body, key);
+      expectStatus(replay, 201);
+      expect((replay.body as { id: string }).id).toBe(receiptId);
+
+      expect(await titles()).toBe(1);
+      expect(
+        await inTenant(owner, net.tenantId, (tx) => tx.stockReceipt.count({ where: { invoiceNumber: 5101 } })),
+      ).toBe(1);
+      expect(await divergences()).toEqual([]);
     });
   });
 });
