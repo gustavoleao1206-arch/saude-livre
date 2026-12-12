@@ -1,0 +1,130 @@
+.audit-table-region {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.audit-table {
+  width: 100%;
+  min-width: 1550px;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.audit-table th,
+.audit-table td {
+  padding: 1rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+}
+.audit-table th {
+  font-weight: 600;
+  background: var(--muted);
+}
+.audit-table td {
+  min-width: 155px;
+  max-width: 300px;
+}
+.audit-table tr:target {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.audit-cell-label,
+.audit-print-header {
+  display: none;
+}
+@media (max-width: 639px) {
+  .audit-table {
+    min-width: 0;
+    display: block;
+  }
+  .audit-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .audit-table tbody {
+    display: grid;
+    gap: 1rem;
+  }
+  .audit-table tr {
+    display: block;
+    border-bottom: 2px solid var(--border);
+  }
+  .audit-table td {
+    display: block;
+    min-width: 0;
+    max-width: none;
+    border: 0;
+    padding: 0.65rem 1rem;
+  }
+  .audit-cell-label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 0.25rem;
+  }
+}
+@media print {
+  .stock-audit > div > :first-child,
+  .stock-audit nav,
+  .stock-audit .audit-screen-only {
+    display: none !important;
+  }
+  .stock-audit,
+  .stock-audit * {
+    background: transparent !important;
+    color: black !important;
+    box-shadow: none !important;
+  }
+  .audit-print-header {
+    display: block;
+  }
+  .audit-table-region {
+    overflow: visible;
+    border: none;
+  }
+  .audit-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .audit-table thead {
+    display: none;
+  }
+  .audit-table tbody {
+    display: block;
+  }
+  .audit-table tr {
+    display: block;
+    break-inside: avoid;
+    border-bottom: 1px solid black;
+    padding: 0.5rem 0;
+  }
+  .audit-table td {
+    display: block;
+    min-width: 0;
+    max-width: none;
+    padding: 0.2rem 0;
+    border: none;
+  }
+  .audit-cell-label {
+    display: inline;
+    margin-right: 0.5rem;
+    font-weight: 600;
+  }
+  .audit-detail > summary {
+    display: none;
+  }
+  .audit-detail::details-content {
+    content-visibility: visible;
+  }
+  .audit-detail > div {
+    display: block !important;
+  }
+  .audit-detail dl {
+    display: none;
+  }
+}
