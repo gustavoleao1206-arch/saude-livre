@@ -35,3 +35,11 @@
 
 - Quando o movimento ligado ao estorno está fora da página carregada, a tela não mostra a data dele, porque o contrato só traz o ID. É uma limitação aceita: a âncora aparece quando a outra linha é carregada.
 - A suíte completa do Codex teve uma falha intermitente em `tests/supplies/card-group.test.tsx`, que passou na repetição. Ela não está no escopo desta tarefa; na revisão, `tests/supplies` passou inteiro.
+
+## Correção depois da integração (Claude, 12/12/2026)
+
+O E2E com mocks da etapa 5 (`e2e/stock.spec.ts`, "inteligência gerencial…") achou rolagem lateral da página em 768 e
+1024 px (`scrollWidth` 807 e 1071): os textos só para leitor de tela (`sr-only`, posição absoluta) das colunas fora da
+tela escapavam do contêiner com rolagem da tabela. Correção de uma linha em `features/stock/audit/print.css`
+(`position: relative` em `.audit-table-region`); o E2E passou nos 6 tamanhos e temas. Fica de lição para os próximos
+prompts: tabela larga com rolagem própria pede o contêiner posicionado.

@@ -602,6 +602,53 @@ for (const theme of ["light", "dark"])
         ).toBeVisible();
         await axe(page);
       });
+      test("inteligência gerencial: alertas, regras, rotinas, relatórios programados e histórico (ADR-0045, etapa 5)", async ({
+        page,
+        context,
+      }) => {
+        await useProfile(context, "admin");
+        await page.goto("/estoque");
+        await settled(page);
+        await expect(page.getByRole("heading", { name: "Resumo do dia", exact: true })).toBeVisible();
+
+        await nav(page, "Alertas");
+        await expect(page.getByRole("heading", { name: "Central de alertas", exact: true })).toBeVisible();
+        await expect(page.getByLabel("Contadores por prioridade", { exact: true })).toBeVisible();
+        await axe(page);
+
+        // Regras: a de segurança fica travada; a editável abre o formulário (sem salvar: só leitura neste teste).
+        await nav(page, "Regras dos alertas");
+        await expect(page.getByRole("heading", { name: "Regras dos alertas", exact: true })).toBeVisible();
+        await page.getByRole("button", { name: "Editar Lote perto do vencimento", exact: true }).click();
+        const dialog = page.getByRole("dialog");
+        await expect(dialog.getByText("A regra vale para toda a rede.", { exact: true })).toBeVisible();
+        await axe(page);
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+
+        // Rotinas: rodam no próprio sistema e não enviam nada; o reprocessamento pede confirmação (teste de tela).
+        await nav(page, "Rotinas automáticas");
+        await expect(page.getByRole("heading", { name: "Rotinas automáticas", exact: true })).toBeVisible();
+        await expect(page.getByText(/não enviam nada/)).toBeVisible();
+        await expect(page.getByRole("button", { name: /^enviar/i })).toHaveCount(0);
+        await axe(page);
+
+        await nav(page, "Relatórios programados");
+        await expect(page.getByRole("heading", { name: "Relatórios programados", exact: true })).toBeVisible();
+        await axe(page);
+
+        // Histórico: só leitura, com o saldo antes e depois; o filtro do tipo vai para a URL.
+        await nav(page, "Histórico");
+        await expect(page.getByRole("heading", { name: "Histórico das movimentações", level: 1 })).toBeVisible();
+        await expect(
+          page
+            .getByLabel(/^Detalhes do movimento de /)
+            .filter({ visible: true })
+            .first(),
+        ).toBeVisible();
+        await expect(page.getByRole("button", { name: /^(Estornar|Excluir|Ajustar)/ })).toHaveCount(0);
+        await axe(page);
+      });
       test("subnavegação, estados e formulários", async ({ page, context }) => {
         await useProfile(context, "admin");
         await page.goto("/estoque");

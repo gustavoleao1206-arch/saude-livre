@@ -1,4 +1,6 @@
 .audit-table-region {
+  /* O texto só para leitor de tela (sr-only, absoluto) das colunas fora da tela fica preso à rolagem da tabela. */
+  position: relative;
   width: 100%;
   max-width: 100%;
   overflow-x: auto;
