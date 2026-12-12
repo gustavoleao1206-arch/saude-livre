@@ -50,6 +50,8 @@ export const stockLinks = [
   {
     label: "Resultados",
     links: [
+      ["/graficos", "Gráficos"],
+      ["/assistente", "Assistente"],
       ["/rentabilidade", "Rentabilidade"],
       ["/curva-abc", "Curva ABC"],
       ["/margens", "Margens e tributos"],
