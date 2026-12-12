@@ -532,6 +532,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     `after.${f}`,
   ]),
   'cold_equipment.event_recorded': ['equipmentId', 'kind', 'startedAt', 'endedAt', 'nextDueOn', 'reference'],
+  // (ADR-0045 etapa 5) Sem dado de pessoa: o tipo do alerta, a prioridade e o limite; a rotina, o período e a tentativa.
+  'stock.alert_rule_changed': [
+    'kind',
+    ...['enabled', 'priority', 'threshold'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  ],
+  'stock.routine_reprocessed': ['routine', 'periodKey', 'attempt'],
   // (ADR-0045 etapa 4) Gestão sanitária: contagens, ids, decisões e o destino; a justificativa e as notas (texto
   // livre) ficam ocultas, e as pessoas da rastreabilidade e do recolhimento entram só como contagem.
   'stock.expired_quarantined': ['units', 'lots', 'doses', 'appointmentItems'],

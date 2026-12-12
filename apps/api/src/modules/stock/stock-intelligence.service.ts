@@ -1147,6 +1147,56 @@ export class StockIntelligenceService {
     });
   }
 
+  /**
+   * (ADR-0045 etapa 5) A margem potencial de cada vacina com estoque usável na unidade, pela mesma conta da
+   * rentabilidade (90 dias), só quando o CNPJ da unidade tem margem alvo ou mínima. Para o alerta de margem; quem chama
+   * confere `stock.costs.read`.
+   */
+  async marginRows(tx: TenantTransactionClient, unit: AccessibleUnit, now: Date): Promise<StockProfitabilityRow[]> {
+    const params = this.paramsOf(await this.settingsOf(tx, [unit.legalEntityId])).get(unit.legalEntityId) ?? null;
+    if (!params || (params.target === null && params.minimum === null)) return [];
+    const since = new Date(now.getTime() - 90 * DAY_MS);
+    const scope: Scope = {
+      units: [unit],
+      consolidated: false,
+      now,
+      since,
+      periodDays: 90,
+      from: todayIn(unit.timezone, since),
+      to: todayIn(unit.timezone, now),
+    };
+    const m = await this.metrics(tx, scope, new Map([[unit.legalEntityId, params]]), false);
+    return [...m.vaccines.values()]
+      .filter((v) => v.vaccineName !== '' && v.usable > 0)
+      .map((v) => this.rowOf(v, params));
+  }
+
+  /**
+   * (ADR-0045 etapa 5) O realizado de cada vacina vendida na unidade entre `since` e `until`, pela mesma conta da
+   * rentabilidade. Para o relatório mensal de rentabilidade (a rotina; quem lê confere `stock.costs.read`).
+   */
+  async realizedRows(
+    tx: TenantTransactionClient,
+    unit: AccessibleUnit,
+    since: Date,
+    until: Date,
+  ): Promise<{ vaccineName: string; realized: StockRealized }[]> {
+    const params = this.paramsOf(await this.settingsOf(tx, [unit.legalEntityId]));
+    const scope: Scope = {
+      units: [unit],
+      consolidated: false,
+      now: until,
+      since,
+      periodDays: Math.max(1, Math.round((until.getTime() - since.getTime()) / DAY_MS)),
+      from: todayIn(unit.timezone, since),
+      to: todayIn(unit.timezone, until),
+    };
+    const m = await this.metrics(tx, scope, params, false);
+    return [...m.vaccines.values()]
+      .filter((v) => v.vaccineName !== '' && v.realized.doses > 0)
+      .map((v) => ({ vaccineName: v.vaccineName, realized: this.realizedOf(v.realized) }));
+  }
+
   private rowOf(v: VaccineMetrics, p: MarginParams | null): StockProfitabilityRow {
     const price = v.priceMin;
     const cost = v.avgTicks ?? v.lastTicks;

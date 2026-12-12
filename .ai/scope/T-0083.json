@@ -1,0 +1,38 @@
+{
+  "$comment": "T-0083 (estoque, etapa 5: central de alertas com prioridades, regras dos alertas, rotinas, relatórios programados e resumo do dia; contratos 0.55.0, ADR-0045). As fachadas (features/*/data.ts), os mocks, e2e/**, tests/api/**, os testes de mock, src/lib/**, components/ui/**, public/** e os contratos são do Claude. O histórico das movimentações (/estoque/historico) é da T-0084, que corre ao mesmo tempo; o link dele na navegação é desta tarefa.",
+  "allowed": [
+    "apps/web/src/app/(app)/estoque/alertas/page.tsx",
+    "apps/web/src/app/(app)/estoque/alertas/regras/page.tsx",
+    "apps/web/src/app/(app)/estoque/rotinas/page.tsx",
+    "apps/web/src/app/(app)/estoque/relatorios-programados/page.tsx",
+    "apps/web/src/app/(app)/estoque/relatorios-programados/[[]id[]]/page.tsx",
+    "apps/web/src/features/stock/management/**",
+    "apps/web/src/features/stock/shared.tsx",
+    "apps/web/src/features/stock/center/dashboard.tsx",
+    "apps/web/src/features/stock/center/alert-href.ts",
+    "apps/web/src/features/notifications/items.tsx",
+    "apps/web/tests/stock/management-*.test.tsx",
+    "apps/web/tests/stock/transfer-alerts.test.tsx",
+    "apps/web/tests/stock/center-screens.test.tsx",
+    "apps/web/tests/notifications/screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/stock/cold-chain-data.ts",
+    "apps/web/src/features/stock/audit/**",
+    "apps/web/src/app/(app)/estoque/historico/**",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/appointments/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/test/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/stock/*-mock.test.ts",
+    "apps/web/tests/stock/audit-*.test.tsx",
+    "packages/**"
+  ]
+}

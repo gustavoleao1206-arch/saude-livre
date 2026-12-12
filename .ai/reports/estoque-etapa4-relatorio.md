@@ -14,8 +14,8 @@ autorizado (`stock.quality.release`) libera, com a avaliação técnica registra
 uma dose continua boa (seção 38) e nunca descarta sozinho (seção 10).
 
 **Onde está:** na branch `feature/claude-estoque-inteligente`, levada à `develop` (merge `--no-ff`) e, com a CI verde,
-à `main` em 11/12/2026; os commits ficam no `DEVELOPMENT_STATUS.md`. Não está em produção: publicar precisa do OK do proprietário e do
-backup antes da migração `20261209180000`.
+à `main` em 11/12/2026; os commits ficam no `DEVELOPMENT_STATUS.md`. No ar desde 11/12/2026, às 21h45 (`producao` 8f269dcf), com o backup
+e o OK do proprietário; a migração `20261209180000` rodou na subida.
 
 ## 1. Funcionalidades que já existiam
 
@@ -292,7 +292,8 @@ Nenhuma nova. Nenhum serviço pago, pacote novo ou chamada externa.
 
 - **Etapa 5** (inteligência gerencial): só com um novo OK do proprietário.
 - **Decisões do proprietário** (ADR-0045): sensores (3), canal do aviso aos pacientes (2) e as demais da lista.
-- **Publicação da etapa 4:** a migração `20261209180000` e as telas, com o OK do proprietário e um backup novo.
+- **Publicação da etapa 4:** feita em 11/12, às 21h45 (`producao` 8f269dcf, build `Oi6i5qKy`), com o backup e o OK
+  do proprietário; a migração `20261209180000` rodou na subida.
 - **Envio de arquivos no web:** o middleware da intenção (`intentKeyMiddleware`, em `src/lib/api`) lê o corpo como
   texto quando há `Idempotency-Key`, o que estragaria um arquivo. O envio contorna isso pondo a chave num middleware
   próprio, depois dele. A correção geral (pular corpos que não são texto) fica registrada para uma próxima revisão do

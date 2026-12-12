@@ -259,6 +259,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_disposals',
       'stock_disposal_items',
       'stock_attachments',
+      // ADR-0045 etapa 5: a regra do alerta e a execução da rotina mudam só as colunas delas (privilégio por coluna; a
+      // execução encerrada não muda, gatilho); o relatório programado é só de inclusão; nada se apaga.
+      'stock_alert_rules',
+      'stock_routine_runs',
+      'stock_scheduled_reports',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -401,6 +406,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_disposals: 1,
         stock_disposal_items: 1,
         stock_attachments: 1,
+        // ADR-0045 etapa 5
+        stock_alert_rules: 1,
+        stock_routine_runs: 1,
+        stock_scheduled_reports: 1,
         stock_requests: 1,
         stock_blocks: 1,
         // mais o do lote do M10a na unidade do segundo CNPJ (M10c)
@@ -857,6 +866,24 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
         t.disposalId,
         t.userId,
+      ],
+      // ADR-0045 etapa 5: outro tipo de alerta, outro período e outro relatório (os do fixture já existem).
+      stock_alert_rules: (t) => [
+        `INSERT INTO stock_alert_rules (tenant_id, kind, enabled, updated_by) VALUES ($1::uuid, 'below_minimum', false, $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      stock_routine_runs: (t) => [
+        `INSERT INTO stock_routine_runs (tenant_id, routine, period_key, period_from, period_to, attempt)
+         VALUES ($1::uuid, 'daily_expiry', '2026-12-01', '2026-12-01', '2026-12-01', 1)`,
+        t.tenantId,
+      ],
+      stock_scheduled_reports: (t) => [
+        `INSERT INTO stock_scheduled_reports (tenant_id, kind, period_key, period_from, period_to, run_id, row_count,
+           columns, rows)
+         VALUES ($1::uuid, 'monthly_losses', '2026-11', '2026-11-01', '2026-11-30', $2::uuid, 0, '[]', '[]')`,
+        t.tenantId,
+        t.routineRunId,
       ],
       stock_requests: (t) => [
         `INSERT INTO stock_requests (tenant_id, kind, unit_id, reason, requested_by) VALUES ($1::uuid, 'opening', $2::uuid, 'Teste', $3::uuid)`,

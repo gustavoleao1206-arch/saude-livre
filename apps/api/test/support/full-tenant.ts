@@ -9,12 +9,13 @@ import { addNotificationRows, type NotificationFixture } from './notifications.j
 import { addOpenVialRows, type OpenVialFixture } from './open-vials.js';
 import { addPasswordResetRows, type PasswordResetFixture } from './password-resets.js';
 import { addSanitaryRows, type SanitaryFixture } from './sanitary.js';
+import { addStockManagementRows, type StockManagementFixture } from './stock-management.js';
 import { addTenantExportRows, type TenantExportFixture } from './tenant-exports.js';
 import { addTransferRows, type TransferFixture } from './transfers.js';
 
 /**
  * A rede de teste com linha em TODA tabela de tenant: a base (M01 a M07) e as linhas do M08 (ADR-0013), do M10a
- * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) e da gestão sanitária (ADR-0045 etapa 4). Usada pela matriz de RLS e pela eliminação da rede
+ * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) da gestão sanitária (ADR-0045 etapa 4) e da inteligência gerencial (ADR-0045 etapa 5). Usada pela matriz de RLS e pela eliminação da rede
  * (ADR-0034).
  */
 export type FullTenantFixture = BaseFixture &
@@ -28,7 +29,8 @@ export type FullTenantFixture = BaseFixture &
   HeldMessageFixture &
   DocumentReadFixture &
   OpenVialFixture &
-  SanitaryFixture;
+  SanitaryFixture &
+  StockManagementFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -51,5 +53,6 @@ export async function createFullTenantFixture(
     ...(await addDocumentReadRows(client, base)),
     ...(await addOpenVialRows(client, base)),
     ...(await addSanitaryRows(client, { ...base, ...applications })),
+    ...(await addStockManagementRows(client, base)),
   };
 }

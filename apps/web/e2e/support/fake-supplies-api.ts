@@ -13,7 +13,8 @@
 //   requisição;
 // - `Idempotency-Key` é obrigatório nas criações (`validation_failed`); a repetição não é simulada;
 // - (ADR-0045 etapa 4) o download do arquivo sanitário pede o cabeçalho CSRF também na leitura e volta como anexo
-//   (`Content-Disposition: attachment`, `nosniff`, `no-store`).
+//   (`Content-Disposition: attachment`, `nosniff`, `no-store`); (etapa 5) os CSV dos relatórios programados e do
+//   histórico também.
 import { randomUUID } from "node:crypto";
 import { CSRF_HEADER_VALUE, type SessionContext } from "@sl/contracts";
 import type { CatalogData } from "../../src/features/catalog/data";
@@ -205,6 +206,27 @@ const ROUTES = [
   route("GET", "stock/attachments/:id/file", 200, (a, [id]) => a.stock.downloadAttachment(id!), false, {
     binary: true,
   }),
+  // --- inteligência gerencial (ADR-0045 etapa 5, 0.55.0); o tipo e a rotina vão no caminho.
+  route("GET", "stock/alert-rules", 200, (a) => a.stock.alertRules()),
+  route("PUT", "stock/alert-rules/([a-z_]+)", 200, (a, [kind], _q, b) => a.stock.updateAlertRule(kind as never, b)),
+  route("GET", "stock/routines", 200, (a) => a.stock.routines()),
+  route("GET", "stock/routines/runs", 200, (a, _i, q) => a.stock.routineRuns(q as never)),
+  route("POST", "stock/routines/([a-z_]+)/run", 200, (a, [routine]) => a.stock.runRoutine(routine as never)),
+  route("GET", "stock/daily-summary", 200, (a, _i, q) => a.stock.dailySummary(q)),
+  route("GET", "stock/scheduled-reports", 200, (a, _i, q) => a.stock.scheduledReports(q as never)),
+  route("GET", "stock/scheduled-reports/:id", 200, (a, [id]) => a.stock.scheduledReport(id!)),
+  route("GET", "stock/scheduled-reports/:id/export", 200, (a, [id]) => a.stock.exportScheduledReport(id!), false, {
+    binary: true,
+  }),
+  route("GET", "stock/audit/movements", 200, (a, _i, q) => a.stock.auditMovements(q as never)),
+  route("GET", "stock/audit/movements/export", 200, (a, _i, q) => a.stock.exportAuditMovements(q as never), false, {
+    binary: true,
+  }),
+  // Gráficos e assistente sem IA (seções 44 e 45); a pergunta vai no caminho.
+  route("GET", "stock/insights", 200, (a, _i, q) => a.stock.insights(q as never)),
+  route("GET", "stock/assistant/([a-z0-9_]+)", 200, (a, [question], q) =>
+    a.stock.assistantAnswer(question as never, q),
+  ),
   route("GET", "stock/recalls", 200, (a, _i, q) => a.stock.recalls(q)),
   route("POST", "stock/recalls", 201, (a, _i, _q, b) => a.stock.createRecall(b), true),
   route("POST", "stock/recalls/:id/end", 200, (a, [id], _q, b) => a.stock.endRecall(id!, b)),

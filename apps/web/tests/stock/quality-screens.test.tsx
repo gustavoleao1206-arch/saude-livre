@@ -79,7 +79,8 @@ it("quarentena exige motivo, descrição de Outro e confirmação; lista não of
   change("Observação (opcional)", "Separado na unidade");
   await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Pôr em quarentena" }));
   await screen.findByText("Quarentena registrada. Aguardando avaliação técnica.");
-  const card = screen.getByText("Outro motivo").closest("article")!;
+  // A lista recarrega depois da mensagem: espera o cartão novo (na CI, a recarga pode chegar depois).
+  const card = (await screen.findByText("Outro motivo")).closest("article")!;
   expect(within(card).getByText("Aguardando avaliação técnica")).toBeVisible();
   expect(within(card).getByText("3 doses iniciais")).toBeVisible();
   expect(within(card).getByText(/agendamentos afetados/)).toBeVisible();

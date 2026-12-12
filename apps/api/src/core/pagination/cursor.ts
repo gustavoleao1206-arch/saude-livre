@@ -67,7 +67,11 @@ export type NameCursorList =
   | 'intercompany_closings'
   // ADR-0045 etapa 4: as ocorrências do equipamento e os descartes.
   | 'cold_equipment_events'
-  | 'stock_disposals';
+  | 'stock_disposals'
+  // ADR-0045 etapa 5: as execuções das rotinas, os relatórios programados e o histórico das movimentações.
+  | 'stock_routine_runs'
+  | 'stock_scheduled_reports'
+  | 'stock_audit_movements';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

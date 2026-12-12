@@ -148,7 +148,8 @@ it("ocorrência mostra próxima data só nos tipos previstos e conserva referên
       reference: "OS-42",
     }),
   );
-  expect(screen.getByText("Referência: OS-42")).toBeVisible();
+  // A lista recarrega depois do aviso; na CI, a ocorrência nova chega um pouco depois.
+  expect(await screen.findByText("Referência: OS-42")).toBeVisible();
 });
 it("ocorrências paginam por cursor e filtram por tipo", async () => {
   const api = createColdChainMock(admin()),

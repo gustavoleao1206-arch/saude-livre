@@ -30,6 +30,8 @@ import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
 import { createStockIntelligenceMock } from "./stock-intelligence";
 import { createStockSanitaryMock } from "./stock-sanitary";
+import { createStockInsightsMock } from "./stock-insights";
+import { applyAlertRules, createStockManagementMock } from "./stock-management";
 
 export function createStockMock(session: C.SessionContext): StockData {
   const supplies = getSuppliesStore(session),
@@ -328,6 +330,9 @@ export function createStockMock(session: C.SessionContext): StockData {
     ...createStockIntelligenceMock(session, db, supplies),
     // ADR-0045 etapa 4 (0.54.0): gestão sanitária (avaliação, descartes, central de perdas, rastreio e arquivos).
     ...createStockSanitaryMock(session, db, supplies, { blockView, loss }),
+    // ADR-0045 etapa 5 (0.55.0): regras dos alertas, rotinas, resumo do dia, relatórios programados e histórico.
+    ...createStockManagementMock(session, db, supplies),
+    ...createStockInsightsMock(session, db, supplies),
     async summary(input) {
       await read();
       const q = parse(C.StockSummaryQuerySchema, input);
@@ -1285,11 +1290,19 @@ export function createStockMock(session: C.SessionContext): StockData {
         dueOn: string | null = null,
         message = C.STOCK_ALERT_KIND_LABELS[kind],
       ) {
+        // (0.55.0) A prioridade acompanha a gravidade do exemplo; a chave separa unidade e registro.
+        const priority: C.StockAlertPriority =
+          severity === "critical" ? "critical" : severity === "info" ? "info" : "high";
+        const key = C.stockAlertKeyOf(kind, unitId, entityId);
+        if (items.some((a) => a.key === key)) return;
         items.push({
           kind,
           severity,
+          priority,
+          key,
           entityType,
           entityId,
+          ...(entityType === "vaccine" ? { vaccineId: entityId } : {}),
           unitId,
           unitName: session.units.find((u) => u.id === unitId)?.name ?? null,
           dueOn,
@@ -1475,7 +1488,8 @@ export function createStockMock(session: C.SessionContext): StockData {
           ))
             add("purchase_awaiting_approval", "purchase_order", o.id, u.id, "info");
       }
-      return C.StockAlertListSchema.parse({ items });
+      // (0.55.0) A regra da rede: desliga e muda a prioridade (como a API).
+      return C.StockAlertListSchema.parse({ items: applyAlertRules(db, items) });
     },
   };
 }
