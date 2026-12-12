@@ -394,7 +394,7 @@ ou descarta. Nada sai do servidor: sem e-mail, WhatsApp, SMS, agendador externo 
    - **Diárias** (a partir das 6h no fuso da primeira unidade da rede): vencimentos, estoque crítico, reservas,
      agendamentos futuros, previsão de ruptura, sugestões de transferência, sugestões de compra e a conferência de
      integridade do estoque;
-   - **Semanal** (segunda-feira, a semana anterior): relatório de estoque;
+   - **Semanal** (segunda-feira, a partir das 6h): o retrato do estoque no começo da semana (chave ISO, `2026-W51`);
    - **Mensais** (dia 1, o mês anterior): relatórios de perdas, de rentabilidade e de fornecedores.
    - **Registro de cada execução** (`stock_routine_runs`): período, tentativa, situação (rodando, concluída, falhou),
      início, fim, o código do erro (nunca dado pessoal) e o resumo só com contagens por unidade.
