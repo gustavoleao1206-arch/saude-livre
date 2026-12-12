@@ -19,6 +19,7 @@ export const stockLinks = [
     label: "Visão",
     links: [
       ["", "Visão geral"],
+      ["/alertas", "Alertas"],
       ["/atual", "Estoque atual"],
       ["/lotes", "Lotes e vencimentos"],
     ],
@@ -43,6 +44,7 @@ export const stockLinks = [
       ["/descartes", "Descartes"],
       ["/inventarios", "Inventários"],
       ["/cadeia-de-frio", "Cadeia de frio"],
+      ["/historico", "Histórico"],
     ],
   },
   {
@@ -51,6 +53,7 @@ export const stockLinks = [
       ["/rentabilidade", "Rentabilidade"],
       ["/curva-abc", "Curva ABC"],
       ["/margens", "Margens e tributos"],
+      ["/relatorios-programados", "Relatórios programados"],
     ],
   },
   {
@@ -58,6 +61,8 @@ export const stockLinks = [
     links: [
       ["/minimos", "Mínimo, ideal e máximo"],
       ["/codigos-do-fornecedor", "Códigos do fornecedor"],
+      ["/alertas/regras", "Regras dos alertas"],
+      ["/rotinas", "Rotinas automáticas"],
     ],
   },
 ] as const;
@@ -90,7 +95,7 @@ export function StockPage({
       <nav
         ref={nav}
         aria-label="Estoque"
-        className="flex max-w-full gap-4 overflow-x-auto rounded-xl border bg-card p-3 lg:flex-wrap"
+        className="flex max-w-full gap-4 overflow-x-auto rounded-xl border bg-card p-3 lg:flex-wrap print:hidden"
       >
         {stockLinks.map((group) => (
           <div key={group.label} className="shrink-0 space-y-2">
