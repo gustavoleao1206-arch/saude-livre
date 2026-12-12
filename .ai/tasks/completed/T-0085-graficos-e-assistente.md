@@ -38,3 +38,4 @@ Os caminhos `allowed` de `.ai/scope/T-0085.json`.
 
 - 2026-12-12 — criada (Claude), depois da aprovação dos gráficos e do assistente ("1 e 2")
 - 2026-12-12 — em andamento (Claude): worktree criada da `feature/claude-estoque-inteligente` (8ca49dbe)
+- 2026-12-12 — aprovada pelo Claude, com um ajuste do revisor (revisão em `.ai/reports/T-0085-review.md`), e integrada em `feature/claude-estoque-inteligente` (22ff0ec2)
