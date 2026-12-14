@@ -1375,6 +1375,73 @@ model StockAlertRule {
   @@map("stock_alert_rules")
 }
 
+/// ADR-0045 (0.57.0): doses do saldo inicial com cadastro pendente. Não são lote (fora do disponível). As doses
+/// restantes só mudam pelo razão do pendente (gatilho `stock_pending_movements_post`).
+model StockPendingItem {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId            String    @map("unit_id") @db.Uuid
+  vaccineId         String    @map("vaccine_id") @db.Uuid
+  sourceDescription String    @map("source_description")
+  legacyCode        String?   @map("legacy_code")
+  lotNumber         String?   @map("lot_number")
+  expiresOn         DateTime? @map("expires_on") @db.Date
+  unitCostPerDose   Decimal?  @map("unit_cost_per_dose") @db.Decimal(14, 4)
+  dosesInitial      Int       @map("doses_initial")
+  dosesRemaining    Int       @default(0) @map("doses_remaining")
+  openingRequestId  String    @map("opening_request_id") @db.Uuid
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String    @map("created_by") @db.Uuid
+  completedAt       DateTime? @map("completed_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, createdAt(sort: Desc), id(sort: Desc)], map: "stock_pending_items_unit_idx")
+  @@index([tenantId, vaccineId], map: "stock_pending_items_vaccine_idx")
+  @@index([tenantId, openingRequestId], map: "stock_pending_items_opening_request_idx")
+  @@map("stock_pending_items")
+}
+
+/// ADR-0045 (0.57.0): razão do cadastro pendente, só inclusão (opening +, completion − com o lote, inventory ±).
+model StockPendingMovement {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  pendingItemId String   @map("pending_item_id") @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  /// opening | completion | inventory
+  kind          String
+  dosesDelta    Int      @map("doses_delta")
+  requestId     String?  @map("request_id") @db.Uuid
+  lotId         String?  @map("lot_id") @db.Uuid
+  inventoryId   String?  @map("inventory_id") @db.Uuid
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy    String   @map("recorded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, pendingItemId, recordedAt], map: "stock_pending_movements_item_idx")
+  @@index([tenantId, unitId], map: "stock_pending_movements_unit_idx")
+  @@index([tenantId, requestId], map: "stock_pending_movements_request_idx")
+  @@index([tenantId, lotId], map: "stock_pending_movements_lot_idx")
+  @@index([tenantId, inventoryId], map: "stock_pending_movements_inventory_idx")
+  @@map("stock_pending_movements")
+}
+
+/// ADR-0045 (0.57.0): contagem de um cadastro pendente no inventário (refeita enquanto o inventário está aberto).
+model StockInventoryPendingCount {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  inventoryId   String   @map("inventory_id") @db.Uuid
+  pendingItemId String   @map("pending_item_id") @db.Uuid
+  countedDoses  Int      @map("counted_doses")
+  expectedDoses Int      @map("expected_doses")
+  countedBy     String   @map("counted_by") @db.Uuid
+  countedAt     DateTime @default(now()) @map("counted_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, inventoryId, pendingItemId], map: "stock_inventory_pending_counts_item_key")
+  @@index([tenantId, pendingItemId], map: "stock_inventory_pending_counts_item_idx")
+  @@map("stock_inventory_pending_counts")
+}
+
 /// ADR-0045 etapa 5: execução de rotina automática do estoque. Só muda enquanto roda (gatilho).
 model StockRoutineRun {
   tenantId      String    @map("tenant_id") @db.Uuid
@@ -1502,6 +1569,10 @@ model StockRequest {
   lotId            String?   @map("lot_id") @db.Uuid
   newExpiresOn     DateTime? @map("new_expires_on") @db.Date
   lines            Json      @default("[]")
+  /// (0.57.0, ADR-0045) Saldo inicial: as linhas com cadastro pendente.
+  pendingLines     Json      @default("[]") @map("pending_lines")
+  /// (0.57.0) Completar cadastro pendente: o registro (sem chave estrangeira, para não fazer ciclo na purga).
+  pendingItemId    String?   @map("pending_item_id") @db.Uuid
   requestedAt      DateTime  @default(now()) @map("requested_at") @db.Timestamptz(6)
   requestedBy      String    @map("requested_by") @db.Uuid
   decidedAt        DateTime? @map("decided_at") @db.Timestamptz(6)

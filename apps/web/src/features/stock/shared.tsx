@@ -38,6 +38,7 @@ export const stockLinks = [
     links: [
       ["/reservas", "Reservas"],
       ["/aprovacoes", "Aprovações"],
+      ["/cadastro-pendente", "Cadastro pendente"],
       ["/bloqueios", "Bloqueios"],
       ["/recolhimentos", "Recolhimentos"],
       ["/perdas", "Perdas"],

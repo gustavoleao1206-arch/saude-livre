@@ -21,6 +21,11 @@ import {
   StockMovementPageSchema,
   StockNetworkSummaryListSchema,
   StockOpeningRequestSchema,
+  StockPendingCompletionRequestSchema,
+  StockPendingItemDetailSchema,
+  type StockPendingItemListQueryParsed,
+  StockPendingItemListQuerySchema,
+  StockPendingItemPageSchema,
   StockReceiptCreateRequestSchema,
   type StockReceiptCreateRequestParsed,
   type StockReceiptListQueryParsed,
@@ -59,6 +64,7 @@ import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serializat
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import { ReceiptsService } from './receipts.service.js';
 import { StockOpsService } from './stock-ops.service.js';
+import { StockPendingService } from './stock-pending.service.js';
 import { StockReadsService } from './stock-reads.service.js';
 
 export const LEDGER_PROBLEMS = [
@@ -81,6 +87,7 @@ export class StockController {
     private readonly receipts: ReceiptsService,
     private readonly ops: StockOpsService,
     private readonly idempotency: IdempotencyService,
+    private readonly pending: StockPendingService,
   ) {}
 
   // ---------------------------------------------------------------- saldo e razão
@@ -256,6 +263,59 @@ export class StockController {
     );
   }
 
+  // ---------------------------------------------------------------- cadastro pendente (0.57.0, ADR-0045)
+
+  @Get('pending-items')
+  @ApiOperation({
+    operationId: 'listStockPendingItems',
+    summary: 'Cadastro pendente do saldo inicial (doses sem apresentação, bloqueadas)',
+  })
+  @ResponseSchema(StockPendingItemPageSchema, { description: 'Página de cadastros pendentes' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  pendingItems(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: StockPendingItemListQuerySchema }) query: StockPendingItemListQueryParsed,
+  ) {
+    return this.pending.list(auth, query);
+  }
+
+  @Get('pending-items/:id')
+  @ApiOperation({ operationId: 'getStockPendingItem', summary: 'Cadastro pendente com o livro-razão dele' })
+  @ResponseSchema(StockPendingItemDetailSchema, { description: 'Cadastro pendente' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found')
+  pendingItem(@CurrentAuth() auth: RequestAuth, @Param('id', { schema: UuidSchema }) id: string) {
+    return this.pending.get(auth, id);
+  }
+
+  @Post('pending-items/:id/completion')
+  @RequirePermission('stock.receive')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'requestStockPendingCompletion',
+    summary: 'Pede o lote real do cadastro pendente (outra pessoa aprova)',
+  })
+  @ResponseSchema(StockRequestSchema, { status: HttpStatus.CREATED, description: 'Pedido de completar o cadastro' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'conflict.idempotency',
+    'stock.lot_mismatch',
+    'stock.pending_item_closed',
+    'stock.pending_doses_exceeded',
+    'stock.pending_completion_open',
+  )
+  pendingCompletion(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: StockPendingCompletionRequestSchema }) body: z.output<typeof StockPendingCompletionRequestSchema>,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ) {
+    return this.idempotency.run(
+      { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...CREATE },
+      () => this.ops.requestPendingCompletion(auth, meta.client, id, body),
+    );
+  }
+
   @Post('lots/:id/expiry-correction')
   @RequirePermission('stock.receive')
   @ApiIdempotencyKey({ required: true })
@@ -298,6 +358,8 @@ export class StockController {
     'stock.request_decided',
     'stock.receipt_not_reversible',
     'stock.lot_mismatch',
+    'stock.pending_item_closed',
+    'stock.pending_doses_exceeded',
   )
   approve(
     @Param('id', { schema: UuidSchema }) id: string,

@@ -38,6 +38,12 @@ export function StockDashboard() {
     ["Disponíveis", "available", current({ situacao: "available" }), "Doses livres para uso"],
     ["Reservadas", "reserved", current({ situacao: "reserved" }), "Doses vinculadas a reservas"],
     ["Em quarentena", "quarantine", current({ situacao: "quarantine" }), "Doses bloqueadas"],
+    [
+      "Cadastro pendente",
+      "pendingRegistration",
+      "/estoque/cadastro-pendente",
+      "Doses bloqueadas até completar o cadastro",
+    ],
     ["Vencidas", "expired", lots({ faixa: "expired" }), "Doses com validade encerrada"],
     ["Em trânsito", "inTransit", "/estoque/transferencias", "Doses a caminho"],
     ["Vencem em até 30 dias", "expiringSoon", lots({ faixa: "d0_7,d8_15,d16_30" }), "Doses ainda válidas"],

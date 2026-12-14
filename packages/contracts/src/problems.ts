@@ -892,6 +892,22 @@ export const PROBLEM_CODES = [
     field: 'startedAt',
   },
   // (0.55.0, ADR-0045 etapa 5) Regras dos alertas e rotinas.
+  // (0.57.0, ADR-0045) Cadastro pendente do saldo inicial.
+  {
+    code: 'stock.pending_item_closed',
+    status: 409,
+    message: 'Este cadastro pendente não tem mais doses a completar.',
+  },
+  {
+    code: 'stock.pending_doses_exceeded',
+    status: 409,
+    message: 'As doses informadas passam das doses que ainda estão com cadastro pendente.',
+  },
+  {
+    code: 'stock.pending_completion_open',
+    status: 409,
+    message: 'Já há um pedido para completar este cadastro aguardando aprovação.',
+  },
   {
     code: 'stock.alert_rule_locked',
     status: 409,

@@ -203,7 +203,7 @@ export function Levels({ row }: { row: C.StockCenterRow }) {
       </span>
       {row.flags.map((flag) => (
         <span key={flag} className="rounded-md border px-2 py-1 text-xs">
-          {flag === "expired" || flag === "quarantine" ? "⚠ " : ""}
+          {flag === "expired" || flag === "quarantine" || flag === "registration_pending" ? "⚠ " : ""}
           {C.STOCK_FLAG_LABELS[flag]}
         </span>
       ))}

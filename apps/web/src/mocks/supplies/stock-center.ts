@@ -31,6 +31,8 @@ interface Acc {
   reserved: number;
   quarantine: number;
   expired: number;
+  /** (0.57.0) Doses com cadastro pendente (no físico, fora do disponível). */
+  pendingRegistration: number;
   onOrder: number;
   minimum: number | null;
   ideal: number | null;
@@ -46,6 +48,7 @@ interface Acc {
   unknownCostDoses: number;
   usableKnownCostCents: bigint;
   quarantineCostCents: bigint;
+  pendingCostCents: bigint;
   expiredCostCents: bigint;
   reservedCostCents: bigint;
   expiringCostCents: bigint;
@@ -68,6 +71,7 @@ const newAcc = (unitId: string | null, unitName: string, vaccineId: string, vacc
   reserved: 0,
   quarantine: 0,
   expired: 0,
+  pendingRegistration: 0,
   onOrder: 0,
   minimum: null,
   ideal: null,
@@ -83,6 +87,7 @@ const newAcc = (unitId: string | null, unitName: string, vaccineId: string, vacc
   unknownCostDoses: 0,
   usableKnownCostCents: 0n,
   quarantineCostCents: 0n,
+  pendingCostCents: 0n,
   expiredCostCents: 0n,
   reservedCostCents: 0n,
   expiringCostCents: 0n,
@@ -189,7 +194,8 @@ export function createStockCenterMock(
     if (acc.nextExpiry && acc.nextExpiry.daysToExpiry <= C.STOCK_CENTER_RULES.expiringDays) flags.push("expiring");
     if (acc.expired > 0) flags.push("expired");
     if (acc.quarantine > 0) flags.push("quarantine");
-    if (acc.physical > 0 && acc.outflow <= 0) flags.push("no_movement");
+    if (acc.physical - acc.pendingRegistration > 0 && acc.outflow <= 0) flags.push("no_movement");
+    if (acc.pendingRegistration > 0) flags.push("registration_pending");
     const averageTicks =
       acc.knownCostDoses > 0
         ? (acc.costCents * 100n + BigInt(acc.knownCostDoses) / 2n) / BigInt(acc.knownCostDoses)
@@ -209,6 +215,7 @@ export function createStockCenterMock(
       reserved: acc.reserved,
       quarantine: acc.quarantine,
       expired: acc.expired,
+      pendingRegistration: acc.pendingRegistration,
       inTransit: 0,
       transferRequested: 0,
       onOrder: acc.onOrder,
@@ -316,6 +323,27 @@ export function createStockCenterMock(
           grossProfitCents += BigInt(usable) * priceCents - valueCents(usable, ticks);
         }
       }
+      // (0.57.0, como a API) O cadastro pendente: no físico e no valor, numa coluna própria (não é lote: fora do
+      // disponível e das faixas de validade).
+      for (const i of db.pendingItems.filter((i) => unitIds.has(i.unitId) && i.dosesRemaining > 0)) {
+        const acc = accOf(i.unitId, i.vaccineId, i.vaccineName);
+        acc.physical += i.dosesRemaining;
+        acc.pendingRegistration += i.dosesRemaining;
+        if (!sc.financial) continue;
+        if (i.unitCostPerDose === null) {
+          acc.unknownCostDoses += i.dosesRemaining;
+          continue;
+        }
+        const cost = valueCents(i.dosesRemaining, BigInt(Math.round(Number(i.unitCostPerDose) * 10_000)));
+        acc.knownCostDoses += i.dosesRemaining;
+        acc.costCents += cost;
+        acc.pendingCostCents += cost;
+      }
+      for (const m of db.pendingMovements) {
+        const i = db.pendingItems.find((i) => i.id === m.itemId);
+        if (!i || !unitIds.has(i.unitId) || m.recorded.at < sc.since) continue;
+        accOf(i.unitId, i.vaccineId, i.vaccineName).deltaSince += m.dosesDelta;
+      }
       for (const u of sc.units)
         for (const m of db.minimums[u.id] ?? []) {
           if (m.minDoses === null && m.idealDoses === null && m.maxDoses === null) continue;
@@ -383,6 +411,7 @@ export function createStockCenterMock(
             "reserved",
             "quarantine",
             "expired",
+            "pendingRegistration",
             "onOrder",
             "outflow",
             "lossDoses",
@@ -395,6 +424,7 @@ export function createStockCenterMock(
             "costCents",
             "usableKnownCostCents",
             "quarantineCostCents",
+            "pendingCostCents",
             "expiredCostCents",
             "reservedCostCents",
             "expiringCostCents",
@@ -460,6 +490,7 @@ export function createStockCenterMock(
             quarantine: sum((r) => r.quarantine),
             inTransit: 0,
             expired: sum((r) => r.expired),
+            pendingRegistration: sum((r) => r.pendingRegistration),
             expiringSoon: all
               .filter((b) => b.daysToExpiry >= 0 && b.daysToExpiry <= C.STOCK_CENTER_RULES.expiringDays)
               .reduce((s, b) => s + b.onHand, 0),
@@ -473,7 +504,7 @@ export function createStockCenterMock(
                 costValue: money(sumBig((r) => r.costCents)),
                 saleValue: money([...bands.values()].reduce((s, b) => s + b.sale, 0n)),
                 immobilizedValue: money(
-                  sumBig((r) => r.quarantineCostCents + r.expiredCostCents) +
+                  sumBig((r) => r.quarantineCostCents + r.expiredCostCents + r.pendingCostCents) +
                     unitRows
                       .filter((r) => r.physical > 0 && r.outflow <= 0)
                       .reduce((s, r) => s + r.usableKnownCostCents, 0n),

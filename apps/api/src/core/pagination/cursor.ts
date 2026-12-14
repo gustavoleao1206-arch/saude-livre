@@ -68,6 +68,8 @@ export type NameCursorList =
   // ADR-0045 etapa 4: as ocorrências do equipamento e os descartes.
   | 'cold_equipment_events'
   | 'stock_disposals'
+  // (0.57.0) O cadastro pendente do saldo inicial.
+  | 'stock_pending_items'
   // ADR-0045 etapa 5: as execuções das rotinas, os relatórios programados e o histórico das movimentações.
   | 'stock_routine_runs'
   | 'stock_scheduled_reports'

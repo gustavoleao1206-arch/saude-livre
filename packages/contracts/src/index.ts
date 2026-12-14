@@ -30,6 +30,7 @@ export * from './stock-intelligence.js';
 export * from './stock-management.js';
 export * from './stock-insights.js';
 export * from './stock-sanitary.js';
+export * from './stock-pending.js';
 export * from './gs1.js';
 export * from './finance.js';
 export * from './sales.js';

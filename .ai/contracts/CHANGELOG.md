@@ -1,5 +1,40 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.57.0 — 2026-12-14 (estoque: cadastro pendente no saldo inicial)
+
+ADR-0045, seção "cadastro pendente no saldo inicial", aprovada pelo proprietário em 14/12/2026 ("Criar a pendência"),
+para a carga da Ponta Verde (MCZ-02). Migração `20261214100000_estoque_cadastro_pendente`, aditiva: três tabelas com RLS
+forçada (`stock_pending_items`, `stock_pending_movements` só com INSERT, `stock_inventory_pending_counts`), as colunas
+`stock_requests.pending_lines` e `stock_requests.pending_item_id` e o tipo de pedido `pending_completion`. Nenhum saldo
+de lote muda (conciliação em `.ai/reports/estoque-cadastro-pendente-conciliacao.sql`).
+
+### Alterado (`stock.ts`)
+- **Saldo inicial (`StockOpeningRequest`):** ganha `pendingLines` (`StockPendingOpeningLineSchema`: `vaccineId`,
+  `sourceDescription`, `legacyCode`, `lotNumber` e `expiresOn` opcionais, `doses`, `unitCostPerDose` opcional); `lines`
+  passa a ter padrão `[]`, e o pedido exige ao menos uma linha no total.
+- **Pedidos (`StockRequest`):** ganham `pendingLines` (`StockRequestPendingLineSchema`, sem o custo) e `pendingItem`
+  (no pedido de completar). Tipo novo `pending_completion` ("Completar cadastro pendente").
+- **Completar:** `StockPendingCompletionRequestSchema` (`reason` e de 1 a 20 `lines` com `productId`, `lotNumber`,
+  `expiresOn`, `manufacturedOn` e `doses`, sem o mesmo lote duas vezes) para `POST /stock/pending-items/:id/completion`
+  (`stock.receive`; outra pessoa com `stock.adjust` aprova).
+- **Inventário:** `StockInventory` ganha `pendingCounts` (`StockInventoryPendingCountSchema`, a mesma regra de revelar o
+  esperado) e `uncountedPendingItems`; `StockInventoryCountsRequest` aceita `{ pendingItemId, countedDoses }` (zero
+  encerra o pendente na aprovação).
+- **Alertas:** tipo `registration_pending` ("Cadastro pendente", por unidade e vacina) e `entityType`
+  `stock_pending_item` (divergência do razão do pendente).
+
+### Acrescentado (`stock-pending.ts`)
+- `StockPendingItem`, `StockPendingItemDetail` (com `movements`), `StockPendingItemListQuery` (`unitId`, `vaccineId`,
+  `status` com padrão `open`), `StockPendingItemPage` (com `totalDosesRemaining`), situações e tipos de lançamento com
+  os rótulos. Rotas `GET /stock/pending-items` e `GET /stock/pending-items/:id` (`stock.read`).
+
+### Alterado (`stock-center.ts`, `stock-management.ts`, `problems.ts`)
+- **Central:** `pendingRegistration` na linha, no consolidado e nos indicadores (dentro do físico, fora do disponível);
+  marca `registration_pending` (também como situação do filtro).
+- **Regras e rotinas:** `registration_pending` no catálogo das regras, crítico e travado; a rotina `daily_integrity`
+  conta `pendingRegistrationDoses` e `pendingLedgerDivergences`; o resumo do dia ganha `registrationPending`.
+- **Problemas (409):** `stock.pending_item_closed`, `stock.pending_doses_exceeded`, `stock.pending_completion_open`.
+
 ## 0.56.0 — 2026-12-14 (consulta de CPF pela Assertiva, só com o CPF)
 
 ADR-0046, que substitui a parte do fornecedor e da ordem da tela do ADR-0012. Sem migração. A rota continua

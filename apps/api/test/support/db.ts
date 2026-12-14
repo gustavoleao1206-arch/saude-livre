@@ -58,6 +58,10 @@ export const TENANT_TABLES = [
   'stock_alert_rules',
   'stock_scheduled_reports',
   'stock_routine_runs',
+  // (0.57.0) Cadastro pendente do saldo inicial (o registro aponta o pedido; o razão e a contagem apontam o registro).
+  'stock_pending_items',
+  'stock_pending_movements',
+  'stock_inventory_pending_counts',
   'stock_requests',
   'stock_blocks',
   'stock_balances',

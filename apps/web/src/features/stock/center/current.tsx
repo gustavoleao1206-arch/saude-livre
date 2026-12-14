@@ -26,6 +26,7 @@ const numeric = [
   ["reserved", "Reservado"],
   ["quarantine", "Quarentena"],
   ["expired", "Vencido"],
+  ["pendingRegistration", "Cadastro pendente"],
   ["inTransit", "Em trânsito"],
   ["onOrder", "Pedido de compra"],
   ["monthlyOutflow", "Saída mensal"],
@@ -213,6 +214,8 @@ function CurrentStock() {
                 <Levels row={r} />
                 <span className="block text-sm">
                   Físico: {number(r.physical)} · Disponível: {number(r.available)}
+                  <br />
+                  Cadastro pendente: {number(r.pendingRegistration)}
                 </span>
                 <span className="block text-sm">
                   Cobertura: {number(r.coverageDays)} dias{r.coverageDays === null ? " · Sem saída no período" : ""}
@@ -238,11 +241,11 @@ function CurrentStock() {
                 <tr>
                   {heading("vaccineName", "Vacina")}
                   {!consolidated && data.data?.scope.consolidated && heading("unitName", "Unidade")}
-                  {numeric.slice(0, 7).map(([key, label]) => heading(key, label))}
+                  {numeric.slice(0, 8).map(([key, label]) => heading(key, label))}
                   <th scope="col" className="border-b p-3 whitespace-nowrap">
                     Mínimo / Ideal / Máximo
                   </th>
-                  {numeric.slice(7).map(([key, label]) => heading(key, label))}
+                  {numeric.slice(8).map(([key, label]) => heading(key, label))}
                   {heading("ruptura", "Ruptura prevista")}
                   {heading("validade", "Próximo vencimento")}
                   <th scope="col" className="border-b p-3">
@@ -276,13 +279,13 @@ function CurrentStock() {
                       <p className="mt-1 text-xs text-muted-foreground">{r.manufacturers.join(", ")}</p>
                     </td>
                     {!consolidated && data.data?.scope.consolidated && <td>{r.unitName}</td>}
-                    {numeric.slice(0, 7).map(([k]) => (
+                    {numeric.slice(0, 8).map(([k]) => (
                       <td key={k}>{number(r[k])}</td>
                     ))}
                     <td className="whitespace-nowrap">
                       {number(r.minimum)} / {number(r.ideal)} / {number(r.maximum)}
                     </td>
-                    {numeric.slice(7).map(([k]) => (
+                    {numeric.slice(8).map(([k]) => (
                       <td key={k} title={r[k] === null ? "Sem saída no período" : undefined}>
                         {number(r[k])}
                       </td>
