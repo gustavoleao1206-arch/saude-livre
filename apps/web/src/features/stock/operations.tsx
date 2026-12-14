@@ -10,6 +10,9 @@ import { QuarantineForm } from "./quality/quarantine";
 import { QualityLoadState, QualityListState } from "./quality/states";
 import { MinimumSuggestions } from "./replenishment/minimums";
 import { LotActions } from "./lot-actions";
+import { PendingOpeningLines, PendingOpeningNotice, pendingOpeningInput } from "./pending/opening";
+import { PendingLoadState } from "./pending/states";
+import { LinesError, PendingIdentity, pendingHref } from "./pending/common";
 import {
   StockPage,
   useStock,
@@ -210,7 +213,7 @@ function RequestDetails({ request: r }: { request: C.StockRequest }) {
         r.receiptId && (r.kind === "receipt_reversal" || r.kind === "supplier_return")
           ? stock.receipt(r.receiptId)
           : Promise.resolve(null),
-        r.kind === "opening"
+        ["opening", "pending_completion"].includes(r.kind)
           ? Promise.all(
               [...new Set(r.lines.filter((l) => !l.lot).map((l) => l.productId))].map((id) => catalog.getProduct(id)),
             )
@@ -256,13 +259,49 @@ function RequestDetails({ request: r }: { request: C.StockRequest }) {
           {details.data?.receipt ? `NF ${details.data.receipt.invoice.number} — ver recebimento` : "Ver recebimento"}
         </Link>
       )}
+      {r.kind === "opening" && r.pendingLines.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="font-semibold">Linhas com cadastro pendente</h3>
+          {r.pendingLines.map((line, i) => (
+            <div key={i} className="rounded-lg border p-3 space-y-2">
+              <p className="font-medium">{line.vaccine.name}</p>
+              <PendingIdentity item={line} />
+              <p>{doseLabel(line.doses)}</p>
+              {line.pendingItemId && (
+                <Link className="underline" href={pendingHref(line.pendingItemId)}>
+                  Ver cadastro pendente
+                </Link>
+              )}
+            </div>
+          ))}
+        </section>
+      )}
+      {r.kind === "pending_completion" && (
+        <>
+          {r.pendingItem && (
+            <div className="space-y-2">
+              <p>
+                {r.pendingItem.vaccineName} · {r.pendingItem.sourceDescription}
+              </p>
+              <p>Código antigo: {r.pendingItem.legacyCode ?? "Não informado"}</p>
+              <p>Doses restantes: {new Intl.NumberFormat("pt-BR").format(r.pendingItem.dosesRemaining)}</p>
+              <Link className="underline" href={pendingHref(r.pendingItem.id)}>
+                Ver cadastro pendente
+              </Link>
+            </div>
+          )}
+          <Notice>
+            Ao aprovar, as doses passam do cadastro pendente para o lote. Validade vencida entra bloqueada como vencida.
+          </Notice>
+        </>
+      )}
       {r.kind !== "lot_expiry_correction" && (
         <ul className="space-y-2">
           {r.lines.map((l, i) => {
             const product = l.lot?.product ?? details.data?.products.find((p) => p.id === l.productId);
             return (
               <li key={i}>
-                {r.kind === "opening" && (
+                {["opening", "pending_completion"].includes(r.kind) && (
                   <span>
                     Apresentação:{" "}
                     {product
@@ -504,10 +543,14 @@ function Opening() {
   const products = useLoad(
     useCallback(() => allPages((cursor) => catalog.listProducts({ cursor, status: "active" })), [catalog]),
   );
+  const vaccines = useLoad(
+    useCallback(() => allPages((cursor) => catalog.listVaccines({ cursor, status: "active" })), [catalog]),
+  );
   const schema = z
     .object({
       unitId: z.string(),
       reason: z.string(),
+      pendingLines: z.array(pendingOpeningInput),
       lines: z.array(
         z.object({
           productId: z.string(),
@@ -528,7 +571,9 @@ function Opening() {
         pelo inventário.
       </Notice>
       <Notice>O saldo só muda após aprovação de outra pessoa com permissão de ajuste.</Notice>
-      <LoadState state={products} />
+      <PendingOpeningNotice />
+      <PendingLoadState state={products} />
+      <PendingLoadState state={vaccines} />
       <Result>
         {result && (
           <>
@@ -541,13 +586,16 @@ function Opening() {
       </Result>
       <StockForm
         schema={schema}
-        defaults={{ unitId, reason: "", lines: [openingLine] }}
+        key={unitId}
+        disabled={products.loading || vaccines.loading || !!products.error || !!vaccines.error}
+        defaults={{ unitId, reason: "", lines: [openingLine], pendingLines: [] }}
         onSave={async (v) => {
           const r = await stock.requestOpening(v);
           setResult(r.id);
         }}
       >
         <OpeningLines products={products.data ?? []} />
+        <PendingOpeningLines vaccines={vaccines.data ?? []} />
         <Field name="reason" label="Motivo" type="textarea" />
       </StockForm>
     </Section>
@@ -559,8 +607,9 @@ function OpeningLines({ products }: { products: C.VaccineProduct[] }) {
     { fields, append, remove } = useFieldArray({ control, name: "lines" });
   return (
     <>
+      <LinesError related="pendingLines" />
       {fields.map((f, i) => (
-        <fieldset key={f.id} className="rounded-lg border p-4 space-y-3">
+        <fieldset key={f.id} className="min-w-0 rounded-lg border p-4 space-y-3" aria-describedby="lines-error">
           <legend>Linha {i + 1}</legend>
           <Field name={`lines.${i}.productId`} label="Apresentação" options={optionsFor(products)} />
           <Field name={`lines.${i}.lotNumber`} label="Lote" format={C.normalizeLotNumber} />
@@ -568,11 +617,9 @@ function OpeningLines({ products }: { products: C.VaccineProduct[] }) {
           <Field name={`lines.${i}.manufacturedOn`} label="Fabricação" type="date" />
           <Field name={`lines.${i}.doses`} label="Quantidade de doses" type="number" />
           <Field name={`lines.${i}.unitCostPerDose`} label="Custo por dose (opcional)" type="money" />
-          {fields.length > 1 && (
-            <Button type="button" variant="ghost" onClick={() => remove(i)}>
-              Remover linha {i + 1}
-            </Button>
-          )}
+          <Button type="button" variant="ghost" onClick={() => remove(i)}>
+            Remover linha {i + 1}
+          </Button>
         </fieldset>
       ))}
       <Button type="button" variant="outline" onClick={() => append(openingLine)}>
