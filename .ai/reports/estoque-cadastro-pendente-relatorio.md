@@ -2,8 +2,8 @@
 
 Pedido do proprietário: "Criar a pendência", para a carga da Ponta Verde (MCZ-02). Na planilha há doses sem a
 apresentação e, em parte, sem lote e validade. ADR-0045 (seção "cadastro pendente"), contratos 0.57.0, T-0087,
-migração `20261214100000_estoque_cadastro_pendente`. **Não publicado:** a publicação é da sessão principal, com o OK
-e o backup do proprietário.
+migração `20261214100000_estoque_cadastro_pendente`. **No ar desde 14/12/2026 às 20h05** (`producao` c499b6fe, `main`
+1415dc76), com o backup do proprietário e a migração aplicada.
 
 ## O que a tela de saldo inicial passa a aceitar
 

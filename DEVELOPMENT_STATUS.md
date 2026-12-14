@@ -2,13 +2,18 @@
 
 _Atualizado em 14/12/2026 pelo Claude._
 
-## Pronta, não publicada (14/12/2026): estoque, cadastro pendente no saldo inicial (ADR-0045, contratos 0.57.0, T-0087)
+## No ar desde 14/12/2026, 20h05 (`producao` c499b6fe, `main` 1415dc76): estoque, cadastro pendente no saldo inicial (ADR-0045, contratos 0.57.0, T-0087)
+
+**Publicação (14/12):** o proprietário fez o backup ("Backup feito"); a `main` 1415dc76 (CI 49374707388 verde) foi para
+o `producao` às 19h48 (c499b6fe, deploy 115); os dois builds se alternaram das 19h55 às 20h05; desde as 20h05 só o build
+`exuia6MA` (antes `1ilAjoCZ`). O contêiner novo subiu saudável, o que confirma a migração aplicada na partida;
+`/stock/pending-items`, `/stock/pending-items/:id`, `/stock/pending-items/:id/completion`, `/stock/openings` e
+`/patients/cpf-lookup` respondem 401 sem sessão (uma rota inexistente, 404).
 
 Pedido do proprietário (14/12): "Criar a pendência", para a carga da Ponta Verde (MCZ-02), que traz doses sem a
 apresentação e, em parte, sem lote e validade. Relatório em `.ai/reports/estoque-cadastro-pendente-relatorio.md`.
 **Migração** `20261214100000_estoque_cadastro_pendente`, aditiva, com a conciliação
-(`.ai/reports/estoque-cadastro-pendente-conciliacao.sql`). A publicação é da sessão principal, com o OK e o backup do
-proprietário.
+(`.ai/reports/estoque-cadastro-pendente-conciliacao.sql`), aplicada no ar em 14/12.
 
 - **Saldo inicial:** além das linhas completas, linhas só com a vacina, a descrição da planilha e o código antigo; o
   lote e a validade só quando se sabem. Outra pessoa aprova; lançar pendentes não fecha a implantação.
@@ -20,12 +25,15 @@ proprietário.
 - **Inventário:** a contagem cega também do pendente; zero encerra o pendente sem lote.
 - **Telas (T-0087, Codex, uma rodada, aprovada com um ajuste do revisor; `.ai/reports/T-0087-review.md`).**
 
-## Pronta, não publicada (14/12/2026): consulta de CPF pela Assertiva, só com o CPF (ADR-0046, contratos 0.56.0, T-0086)
+## No ar desde 14/12/2026, 20h05 (`producao` c499b6fe, `main` 1415dc76): consulta de CPF pela Assertiva, só com o CPF (ADR-0046, contratos 0.56.0, T-0086), ainda desligada
+
+Publicada junto com o cadastro pendente (acima). Continua desligada (`disabled`) até o proprietário colar no Coolify
+`ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET` e `CPF_LOOKUP_PROVIDER=assertiva`; o primeiro teste real é com o CPF do
+próprio proprietário.
 
 Na `develop` ff427d40 (merge 62994603 e o prazo do axe da agenda real; CI 49340450955 verde) e na `main` 82b9e470
 (release; CI 49350703304 verde na 2ª tentativa: a 1ª bateu o limite de 60 min do job). Relatório em
-`.ai/reports/cpf-assertiva-relatorio.md`. **Sem migração.** No ar nada muda enquanto `CPF_LOOKUP_PROVIDER` não for trocado: o padrão em produção continua `disabled`. A publicação e o
-primeiro teste real (o CPF do próprio proprietário) são da sessão principal.
+`.ai/reports/cpf-assertiva-relatorio.md`. **Sem migração.** No ar nada muda enquanto `CPF_LOOKUP_PROVIDER` não for trocado: o padrão em produção continua `disabled`.
 
 Decisão do proprietário (14/12): "Na tela, buscar só pelo CPF. O nome e a data de nascimento vêm preenchidos, e a data
 continua obrigatória para salvar." A Assertiva (Localize) entra no lugar do Serpro, com a finalidade 1 (confirmação de

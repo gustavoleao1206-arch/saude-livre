@@ -3,8 +3,8 @@
 **Decisão:** ADR-0046 (substitui a parte do fornecedor e da ordem da tela do ADR-0012).
 **Contratos:** 0.56.0. **Tela:** T-0086 (Codex), parecer em `.ai/reports/T-0086-review.md`.
 **Branch:** `feature/claude-cpf-assertiva`. **`develop`:** ff427d40 (merges 62994603 e ff427d40; CI 49340450955
-verde). **`main`:** 82b9e470 (release; CI 49350703304 verde na 2ª tentativa). **Sem migração.** **Não publicado:** a publicação e o primeiro teste real
-são da sessão principal, com o OK do proprietário.
+verde). **`main`:** 82b9e470 (release; CI 49350703304 verde na 2ª tentativa). **Sem migração.** **No ar desde 14/12/2026 às 20h05** (`producao` c499b6fe, `main`
+1415dc76), desligada até as variáveis no Coolify; o primeiro teste real é com o CPF do proprietário.
 
 ## O pedido
 
