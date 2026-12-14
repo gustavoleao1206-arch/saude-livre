@@ -133,7 +133,9 @@ test("cadastro novo: CPF não encontrado e consulta fora do ar avisam e não tra
 
   await cpfField(page).fill(DOWN);
   await searchButton(page).click();
-  await expect(page.getByRole("alert").filter({ hasText: "Você pode continuar preenchendo o cadastro à mão." })).toBeVisible();
+  await expect(
+    page.getByRole("alert").filter({ hasText: "Você pode continuar preenchendo o cadastro à mão." }),
+  ).toBeVisible();
   await nameField(page).fill("Pessoa Digitada à Mão");
   await birthField(page).fill("1975-06-30");
   await expect(nameField(page)).toHaveValue("Pessoa Digitada à Mão");
