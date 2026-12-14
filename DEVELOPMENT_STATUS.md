@@ -2,6 +2,16 @@
 
 _Atualizado em 14/12/2026 pelo Claude._
 
+## Na `develop` (14/12/2026): a CI com o E2E num job próprio, em paralelo aos testes
+
+Até aqui a CI era um job só, com limite de 60 min: de 46 a 57 min por execução (preparação ~3 min, testes de unidade
+e integração 16 a 23 min, E2E 26 a 31 min). A release 82b9e470 foi cancelada no limite, no meio do E2E, sem falha
+nenhuma. Agora são três jobs em paralelo (`.github/workflows/ci.yml`, commit 19a49583, merge 4e56c448):
+**Qualidade (lint, tipos, testes, contratos)**, com limite de 45 min; **E2E (build de produção + axe; com mocks e de
+ponta a ponta)**, com o próprio Postgres e limite de 50 min; e o gitleaks. Os passos e as variáveis efêmeras são os
+mesmos de antes; nenhuma verificação mudou. Primeira execução (49415990876, develop f9875389): qualidade em 20 min, E2E
+em 27 min, **27 min no total**. Entra na `main` na próxima release.
+
 ## No ar desde 14/12/2026, 20h05 (`producao` c499b6fe, `main` 1415dc76): estoque, cadastro pendente no saldo inicial (ADR-0045, contratos 0.57.0, T-0087)
 
 **Publicação (14/12):** o proprietário fez o backup ("Backup feito"); a `main` 1415dc76 (CI 49374707388 verde) foi para
