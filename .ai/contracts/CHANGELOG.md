@@ -1,5 +1,18 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.56.0 — 2026-12-14 (consulta de CPF pela Assertiva, só com o CPF)
+
+ADR-0046, que substitui a parte do fornecedor e da ordem da tela do ADR-0012. Sem migração. A rota continua
+`POST /patients/cpf-lookup` (`patients.write`), com o CPF no corpo.
+
+### Alterado (`patients.ts`)
+- **`PatientCpfLookupRequest`:** `birthDate` passa a ser **opcional**. A consulta é só pelo CPF; a data fica aceita
+  (e validada) apenas para a aba aberta antes da publicação. A API não a usa nem a envia ao fornecedor.
+- **`PatientCpfLookupResult`:** ganha `birthDate` (`AAAA-MM-DD` ou `null`), a data de nascimento encontrada.
+  `matched: false` passa a querer dizer "CPF não encontrado". `socialName` e `situation` (já anuláveis) ficam `null`
+  com a Assertiva.
+- **`CpfLookupSource`:** ganha `assertiva`.
+
 ## 0.55.0 — 2026-12-12 (estoque, etapa 5: inteligência gerencial)
 
 Etapa 5 do pedido do proprietário de 08/12/2026 (ADR-0045, seção "Etapa 5"), aprovada em 12/12/2026. Migração
