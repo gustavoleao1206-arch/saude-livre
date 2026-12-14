@@ -8,7 +8,7 @@ beforeEach(() => {
   resetPatientsStore();
   patientMockControls.latencyMs = 0;
 });
-const input = () => ({ cpf: generatedCpf(100), birthDate: "1992-02-02" });
+const input = () => ({ cpf: generatedCpf(100) });
 const api = () => createPatientsMock(getMockSession());
 
 it("valida a entrada e exige patients.write", async () => {
@@ -18,25 +18,30 @@ it("valida a entrada e exige patients.write", async () => {
   await expect(api().cpfLookup({ ...input(), cpf: "11111111111" })).rejects.toMatchObject({
     code: "validation_failed",
   });
+  // (ADR-0046) A data é opcional; se vier (aba antiga), continua validada.
   await expect(api().cpfLookup({ ...input(), birthDate: "1992-02-31" })).rejects.toMatchObject({
     code: "validation_failed",
   });
+  await expect(api().cpfLookup({ cpf: "" })).rejects.toMatchObject({ code: "validation_failed" });
 });
 
 it("consulta dados fictícios determinísticos sem guardar CPF ou resultado nem alterar cadastros", async () => {
   const before = structuredClone(getPatientStore());
   const result = await api().cpfLookup(input());
   expect(C.PatientCpfLookupResultSchema.safeParse(result).success).toBe(true);
-  expect(result).toMatchObject({ matched: true, situation: "regular", source: "simulated", socialName: null });
+  expect(result).toMatchObject({ matched: true, situation: null, source: "simulated", socialName: null });
   expect(result.fullName).toBeTruthy();
+  expect(result.birthDate).toMatch(/^(19[5-9]\d|200\d)-(0[1-9]|1[0-2])-(0[1-9]|1\d|2[0-8])$/);
   expect(await api().cpfLookup({ ...input(), cpf: C.formatCpf(input().cpf) })).toEqual(result);
+  // Aba antiga, com a data: a mesma resposta (a data não é usada).
+  expect(await api().cpfLookup({ ...input(), birthDate: "1992-02-02" })).toEqual(result);
   expect((await api().cpfLookup({ ...input(), cpf: generatedCpf(101) })).fullName).not.toBe(result.fullName);
   const { usage, ...data } = getPatientStore();
   const { usage: originalUsage, ...original } = before;
   expect(originalUsage).toEqual({});
   expect(data).toEqual(original);
   expect(usage[getMockSession().user.id]).toEqual({
-    cpfLookups: [expect.any(Number), expect.any(Number), expect.any(Number)],
+    cpfLookups: [expect.any(Number), expect.any(Number), expect.any(Number), expect.any(Number)],
     searches: [],
     misses: [],
     views: [],
@@ -45,23 +50,26 @@ it("consulta dados fictícios determinísticos sem guardar CPF ou resultado nem 
   });
 });
 
-it("reproduz indisponibilidade, divergência e CPF suspenso da API simulada", async () => {
+it("reproduz a indisponibilidade, o CPF não encontrado e o nome e a data fictícios da API simulada", async () => {
   // Identificadores sintéticos calculados localmente, sem relação com pessoas.
-  await expect(api().cpfLookup({ ...input(), cpf: "99900000188", birthDate: "1992-01-01" })).rejects.toMatchObject({
+  await expect(api().cpfLookup({ cpf: "99900000188" })).rejects.toMatchObject({
     code: "patient.cpf_lookup_unavailable",
   });
-  expect(await api().cpfLookup({ ...input(), birthDate: "1992-01-01" })).toEqual({
+  expect(await api().cpfLookup({ cpf: "00000000191" })).toEqual({
     matched: false,
     fullName: null,
     socialName: null,
+    birthDate: null,
     situation: null,
     source: "simulated",
   });
-  expect(await api().cpfLookup({ ...input(), cpf: "00000000191" })).toEqual({
+  // O mesmo CPF da API (apps/api, cpf-lookup.provider.test.ts): nome e data iguais aos da consulta simulada de lá.
+  expect(await api().cpfLookup({ cpf: "52998224725" })).toEqual({
     matched: true,
-    fullName: "Daniel Fictício da Silva",
+    fullName: "Heitor Exemplo Souza",
     socialName: null,
-    situation: "suspended",
+    birthDate: "1988-11-20",
+    situation: null,
     source: "simulated",
   });
 });

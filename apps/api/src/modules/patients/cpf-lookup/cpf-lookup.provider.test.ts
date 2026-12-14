@@ -1,0 +1,415 @@
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { Logger } from '@nestjs/common';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, type MockInstance, vi } from 'vitest';
+import { loadEnv } from '../../../core/config/env.js';
+import { cpfLookupProviderFor } from '../patients.module.js';
+import {
+  answerFromAssertiva,
+  ASSERTIVA_BASE_URL,
+  AssertivaCpfLookupProvider,
+  CPF_LOOKUP_USER_AGENT,
+  CpfLookupUnavailableError,
+  DisabledCpfLookupProvider,
+  isoBirthDate,
+  SimulatedCpfLookupProvider,
+  simulatedBirthDate,
+} from './cpf-lookup.provider.js';
+
+/** CPF sintético com dígitos verificadores válidos (não é de ninguém). */
+const CPF = '52998224725';
+/** Chaves e token fictícios: nunca os reais. */
+const CREDENTIALS = { clientId: 'cliente-ficticio-123', clientSecret: 'segredo-ficticio-456' };
+const TOKEN = 'token-ficticio-abc';
+const BASIC = `Basic ${Buffer.from('cliente-ficticio-123:segredo-ficticio-456').toString('base64')}`;
+const NAME = 'Pessoa Fictícia da Silva';
+
+/** Resposta sintética no formato documentado da Localize v3, com os blocos que devem ser descartados. */
+const LOCALIZE = {
+  cabecalho: { protocolo: 'PROTOCOLO-FICTICIO-1', produto: 'Localize', funcionalidade: 'CPF', finalidade: 1 },
+  resposta: {
+    dadosCadastrais: { cpf: '529.982.247-25', nome: NAME, dataNascimento: '21/07/1985', sexo: 'F', idade: 41 },
+    telefones: { moveis: [{ numero: '(82) 99999-0000' }], fixos: [{ numero: '(82) 3333-0000' }] },
+    emails: [{ email: 'pessoa.ficticia@exemplo.test' }],
+    enderecos: [{ logradouro: 'Rua Fictícia', numero: '100', cidade: 'Maceió', uf: 'AL' }],
+  },
+  alerta: { mensagem: 'Alerta fictício' },
+};
+const SENSITIVE = [
+  CPF,
+  '529.982.247-25',
+  NAME,
+  '21/07/1985',
+  '1985-07-21',
+  TOKEN,
+  CREDENTIALS.clientId,
+  CREDENTIALS.clientSecret,
+  BASIC,
+  '99999-0000',
+  'pessoa.ficticia@exemplo.test',
+  'Rua Fictícia',
+  'PROTOCOLO-FICTICIO-1',
+];
+
+const signal = () => AbortSignal.timeout(5_000);
+
+describe('consulta de CPF simulada e desligada (ADR-0046)', () => {
+  it('simulada: só com o CPF, um nome e uma data fictícios e fixos; 000 não encontrado; 999 fora do ar', async () => {
+    const simulated = new SimulatedCpfLookupProvider();
+    const found = await simulated.lookup({ cpf: CPF });
+    expect(found).toEqual({
+      matched: true,
+      // O mesmo nome e a mesma data da API fictícia da web (apps/web, tests/patients/cpf-lookup-data.test.ts).
+      fullName: 'Heitor Exemplo Souza',
+      socialName: null,
+      birthDate: '1988-11-20',
+      situation: null,
+    });
+    expect(await simulated.lookup({ cpf: CPF })).toEqual(found);
+    expect(await simulated.lookup({ cpf: '00012345690' })).toEqual({ matched: false });
+    await expect(simulated.lookup({ cpf: '99912345600' })).rejects.toBeInstanceOf(CpfLookupUnavailableError);
+    await expect(new DisabledCpfLookupProvider().lookup()).rejects.toBeInstanceOf(CpfLookupUnavailableError);
+  });
+
+  it('a data simulada é sempre válida: ano de 1950 a 2009, dia de 1 a 28', () => {
+    for (const cpf of ['00000000000', '99999999999', '12345678909', '52998224725']) {
+      const date = simulatedBirthDate(cpf);
+      expect(isoBirthDate(date), cpf).toBe(date);
+      expect(Number(date.slice(0, 4))).toBeGreaterThanOrEqual(1950);
+      expect(Number(date.slice(0, 4))).toBeLessThanOrEqual(2009);
+      expect(Number(date.slice(8))).toBeLessThanOrEqual(28);
+    }
+  });
+
+  it('a configuração escolhe o fornecedor; a Assertiva só com as duas chaves e em produção', () => {
+    const keys = (extra: Record<string, string>) =>
+      loadEnv({
+        DATABASE_URL: 'postgresql://sl_app:x@127.0.0.1:5433/sl_test',
+        SESSION_PEPPER: Buffer.alloc(32, 1).toString('base64'),
+        DATA_ENCRYPTION_KEY: Buffer.alloc(32, 2).toString('base64'),
+        BLIND_INDEX_KEY: Buffer.alloc(32, 3).toString('base64'),
+        ...extra,
+      });
+    const production = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
+    expect(cpfLookupProviderFor(keys({}))).toBeInstanceOf(SimulatedCpfLookupProvider);
+    expect(cpfLookupProviderFor(keys(production))).toBeInstanceOf(DisabledCpfLookupProvider);
+    const assertiva = cpfLookupProviderFor(
+      keys({
+        ...production,
+        CPF_LOOKUP_PROVIDER: 'assertiva',
+        ASSERTIVA_CLIENT_ID: CREDENTIALS.clientId,
+        ASSERTIVA_CLIENT_SECRET: CREDENTIALS.clientSecret,
+      }),
+    );
+    expect(assertiva).toBeInstanceOf(AssertivaCpfLookupProvider);
+    expect(assertiva.source).toBe('assertiva');
+  });
+});
+
+describe('Assertiva: leitura da resposta (ADR-0046)', () => {
+  it('só o nome e a data de nascimento (dd/mm/aaaa → ISO); telefones, e-mails, endereços e alerta descartados', () => {
+    const answer = answerFromAssertiva(CPF, LOCALIZE);
+    expect(answer).toEqual({
+      matched: true,
+      fullName: NAME,
+      socialName: null,
+      birthDate: '1985-07-21',
+      situation: null,
+    });
+    const text = JSON.stringify(answer);
+    for (const dropped of ['99999-0000', 'pessoa.ficticia@exemplo.test', 'Rua Fictícia', 'PROTOCOLO', 'Alerta', 'F']) {
+      expect(text).not.toContain(`"${dropped}`);
+    }
+    expect(Object.keys(answer).sort()).toEqual(['birthDate', 'fullName', 'matched', 'situation', 'socialName']);
+  });
+
+  it('sem dadosCadastrais, sem nome ou com nome vazio: CPF não encontrado', () => {
+    expect(answerFromAssertiva(CPF, {})).toEqual({ matched: false });
+    expect(answerFromAssertiva(CPF, { resposta: {} })).toEqual({ matched: false });
+    expect(answerFromAssertiva(CPF, { resposta: { dadosCadastrais: null } })).toEqual({ matched: false });
+    expect(answerFromAssertiva(CPF, { resposta: { dadosCadastrais: [] } })).toEqual({ matched: false });
+    expect(answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { cpf: CPF, nome: '  ' } } })).toEqual({
+      matched: false,
+    });
+    expect(answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { cpf: CPF } } })).toEqual({ matched: false });
+  });
+
+  it('o nome é limpo e cortado; o CPF da resposta pode vir só com dígitos ou como número; lista com um item', () => {
+    expect(
+      answerFromAssertiva(CPF, {
+        resposta: { dadosCadastrais: [{ cpf: 52998224725, nome: ` ${NAME}\u0000\n  Filho `, dataNascimento: null }] },
+      }),
+    ).toEqual({ matched: true, fullName: `${NAME} Filho`, socialName: null, birthDate: null, situation: null });
+    const long = answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { nome: 'A'.repeat(400) } } });
+    expect(long.matched && long.fullName.length).toBe(150);
+    // CPF que começa com zero, como número (sem os zeros à esquerda).
+    expect(
+      answerFromAssertiva('01234567890', { resposta: { dadosCadastrais: { cpf: 1234567890, nome: NAME } } }),
+    ).toMatchObject({ matched: true, fullName: NAME });
+  });
+
+  it('resposta de outro CPF ou fora do formato: indisponível (nunca preenche com o nome de outra pessoa)', () => {
+    expect(() =>
+      answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { cpf: '111.444.777-35', nome: NAME } } }),
+    ).toThrow(CpfLookupUnavailableError);
+    expect(() => answerFromAssertiva(CPF, 'texto')).toThrow(CpfLookupUnavailableError);
+    expect(() => answerFromAssertiva(CPF, { resposta: 'texto' })).toThrow(CpfLookupUnavailableError);
+  });
+
+  it('a data: dd/mm/aaaa e AAAA-MM-DD; inválida, futura ou antes de 1900 vira null', () => {
+    expect(isoBirthDate('21/07/1985')).toBe('1985-07-21');
+    expect(isoBirthDate('21/07/1985 00:00:00')).toBe('1985-07-21');
+    expect(isoBirthDate('1985-07-21')).toBe('1985-07-21');
+    expect(isoBirthDate('1985-07-21T00:00:00')).toBe('1985-07-21');
+    for (const invalid of ['31/02/1985', '21/13/1985', '01/01/1899', '01/01/2999', '7/21/1985', '', 'abc', 19850721]) {
+      expect(isoBirthDate(invalid), String(invalid)).toBeNull();
+    }
+  });
+});
+
+// ---------------------------------------------------------------- servidor HTTP falso da Assertiva
+
+type Handler = (req: IncomingMessage, body: string, res: ServerResponse) => void;
+interface Seen {
+  readonly method: string;
+  readonly path: string;
+  readonly query: URLSearchParams;
+  readonly headers: IncomingMessage['headers'];
+  readonly body: string;
+}
+
+const json = (res: ServerResponse, status: number, body: unknown) => {
+  res.writeHead(status, { 'content-type': 'application/json' });
+  res.end(JSON.stringify(body));
+};
+
+describe('Assertiva: token, consulta e falhas, por um servidor HTTP falso (ADR-0046)', () => {
+  let server: Server;
+  let baseUrl: string;
+  let seen: Seen[];
+  let tokenHandler: Handler;
+  let cpfHandler: Handler;
+  let tokens: number;
+  let warn: MockInstance<Logger['warn']>;
+  let now: number;
+
+  beforeAll(async () => {
+    server = createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on('data', (chunk: Buffer) => chunks.push(chunk));
+      req.on('end', () => {
+        const body = Buffer.concat(chunks).toString('utf8');
+        const url = new URL(req.url ?? '/', 'http://localhost');
+        seen.push({
+          method: req.method ?? '',
+          path: url.pathname,
+          query: url.searchParams,
+          headers: req.headers,
+          body,
+        });
+        if (url.pathname === '/oauth2/v3/token') tokenHandler(req, body, res);
+        else if (url.pathname === '/localize/v3/cpf') cpfHandler(req, body, res);
+        else json(res, 404, { erro: 'rota desconhecida' });
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
+    baseUrl = `http://127.0.0.1:${String((server.address() as AddressInfo).port)}`;
+  });
+  afterAll(async () => {
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  beforeEach(() => {
+    seen = [];
+    tokens = 0;
+    now = 1_000_000;
+    tokenHandler = (_req, _body, res) => {
+      tokens += 1;
+      json(res, 200, { access_token: `${TOKEN}-${String(tokens)}`, token_type: 'Bearer', expires_in: 60, scope: 'x' });
+    };
+    cpfHandler = (_req, _body, res) => json(res, 200, LOCALIZE);
+    warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+  });
+  afterEach(() => {
+    // Nada sensível em nenhum log de aviso da integração.
+    const logged = JSON.stringify(warn.mock.calls);
+    for (const value of SENSITIVE) expect(logged).not.toContain(value);
+    expect(logged).not.toMatch(/token-ficticio/);
+    warn.mockRestore();
+  });
+
+  const provider = () => new AssertivaCpfLookupProvider(CREDENTIALS, undefined, () => now, baseUrl);
+  const cpfCalls = () => seen.filter((s) => s.path === '/localize/v3/cpf');
+  const tokenCalls = () => seen.filter((s) => s.path === '/oauth2/v3/token');
+  /** A falha esperada, com o motivo fixo e o status; a mensagem não traz nada sensível. */
+  async function unavailable(promise: Promise<unknown>, reason: string, status?: number) {
+    const error = await promise.then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(error).toBeInstanceOf(CpfLookupUnavailableError);
+    const failure = error as CpfLookupUnavailableError;
+    expect(failure.reason).toBe(reason);
+    expect(failure.status).toBe(status);
+    expect(failure.cause).toBeUndefined();
+    const text = `${failure.message} ${String(failure.stack)} ${JSON.stringify(failure)}`;
+    for (const value of SENSITIVE) expect(text).not.toContain(value);
+    expect(text).not.toContain(baseUrl);
+  }
+
+  it('o token por HTTP Basic e client_credentials; a consulta com Bearer, o CPF e a finalidade 1', async () => {
+    const answer = await provider().lookup({ cpf: CPF }, signal());
+    expect(answer).toEqual({
+      matched: true,
+      fullName: NAME,
+      socialName: null,
+      birthDate: '1985-07-21',
+      situation: null,
+    });
+    const [token, query] = seen;
+    expect(token).toMatchObject({ method: 'POST', path: '/oauth2/v3/token', body: 'grant_type=client_credentials' });
+    expect(token!.headers.authorization).toBe(BASIC);
+    expect(token!.headers['content-type']).toBe('application/x-www-form-urlencoded');
+    expect(token!.headers['user-agent']).toBe(CPF_LOOKUP_USER_AGENT);
+    expect(query).toMatchObject({ method: 'GET', path: '/localize/v3/cpf', body: '' });
+    expect(Object.fromEntries(query!.query)).toEqual({ cpf: CPF, idFinalidade: '1' });
+    expect(query!.headers.authorization).toBe(`Bearer ${TOKEN}-1`);
+    expect(query!.headers['user-agent']).toBe(CPF_LOOKUP_USER_AGENT);
+    // Só o CPF sai do servidor: nenhuma data, nome ou dado do cadastro.
+    expect(JSON.stringify(seen.map((s) => [s.path, Object.fromEntries(s.query), s.body]))).not.toMatch(/19|nome/i);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('o token fica na memória até 10 s antes do expires_in; depois, um novo', async () => {
+    const p = provider();
+    await p.lookup({ cpf: CPF }, signal());
+    now += 49_000;
+    await p.lookup({ cpf: CPF }, signal());
+    expect(tokenCalls()).toHaveLength(1);
+    now += 1_000; // 50 s: dentro da margem de 10 s
+    await p.lookup({ cpf: CPF }, signal());
+    expect(tokenCalls()).toHaveLength(2);
+    expect(cpfCalls().map((c) => c.headers.authorization)).toEqual([
+      `Bearer ${TOKEN}-1`,
+      `Bearer ${TOKEN}-1`,
+      `Bearer ${TOKEN}-2`,
+    ]);
+  });
+
+  it('prazo curto vale até a metade; sem expires_in, 60 s', async () => {
+    tokenHandler = (_req, _body, res) => {
+      tokens += 1;
+      json(res, 200, tokens === 1 ? { access_token: `${TOKEN}-1`, expires_in: '8' } : { access_token: `${TOKEN}-2` });
+    };
+    const p = provider();
+    await p.lookup({ cpf: CPF }, signal());
+    now += 3_999;
+    await p.lookup({ cpf: CPF }, signal());
+    expect(tokenCalls()).toHaveLength(1);
+    now += 1;
+    await p.lookup({ cpf: CPF }, signal());
+    expect(tokenCalls()).toHaveLength(2);
+    now += 49_999;
+    await p.lookup({ cpf: CPF }, signal());
+    expect(tokenCalls()).toHaveLength(2);
+  });
+
+  it('consultas ao mesmo tempo esperam o mesmo token', async () => {
+    const p = provider();
+    await Promise.all([1, 2, 3].map(() => p.lookup({ cpf: CPF }, signal())));
+    expect(tokenCalls()).toHaveLength(1);
+    expect(cpfCalls()).toHaveLength(3);
+  });
+
+  it('no 401 da consulta, renova o token uma vez e repete a consulta uma vez', async () => {
+    cpfHandler = (req, _body, res) =>
+      req.headers.authorization === `Bearer ${TOKEN}-1`
+        ? json(res, 401, { erro: 'expirado' })
+        : json(res, 200, LOCALIZE);
+    const answer = await provider().lookup({ cpf: CPF }, signal());
+    expect(answer).toMatchObject({ matched: true, fullName: NAME });
+    expect(tokenCalls()).toHaveLength(2);
+    expect(cpfCalls()).toHaveLength(2);
+  });
+
+  it('401 de novo depois de renovar: indisponível, sem terceira tentativa', async () => {
+    cpfHandler = (_req, _body, res) => json(res, 401, { erro: 'recusado' });
+    await unavailable(provider().lookup({ cpf: CPF }, signal()), 'consulta recusada', 401);
+    expect(tokenCalls()).toHaveLength(2);
+    expect(cpfCalls()).toHaveLength(2);
+    expect(warn).toHaveBeenCalledWith(
+      { reason: 'consulta recusada', status: 401 },
+      'Consulta de CPF na Assertiva indisponível',
+    );
+  });
+
+  it('token recusado (400, 401, 403) ou fora do formato: indisponível, sem consultar', async () => {
+    for (const status of [400, 401, 403]) {
+      tokenHandler = (_req, _body, res) => json(res, status, { error: 'access_denied' });
+      await unavailable(provider().lookup({ cpf: CPF }, signal()), 'token recusado', status);
+    }
+    tokenHandler = (_req, _body, res) => json(res, 200, { token_type: 'Bearer' });
+    await unavailable(provider().lookup({ cpf: CPF }, signal()), 'token fora do formato esperado');
+    expect(cpfCalls()).toHaveLength(0);
+  });
+
+  it('404 e resposta sem dadosCadastrais: não encontrado', async () => {
+    cpfHandler = (_req, _body, res) => json(res, 404, { mensagem: 'não encontrado' });
+    expect(await provider().lookup({ cpf: CPF }, signal())).toEqual({ matched: false });
+    cpfHandler = (_req, _body, res) => json(res, 200, { cabecalho: {}, resposta: { telefones: [] } });
+    expect(await provider().lookup({ cpf: CPF }, signal())).toEqual({ matched: false });
+  });
+
+  it('400, 403, 422 e 5xx: indisponível, sem repetir a consulta (cada uma pode ser cobrada)', async () => {
+    for (const status of [400, 403, 422, 500, 502, 503]) {
+      seen = [];
+      cpfHandler = (_req, _body, res) => json(res, status, { mensagem: `erro com ${CPF} e ${NAME}` });
+      await unavailable(provider().lookup({ cpf: CPF }, signal()), 'consulta recusada', status);
+      expect(cpfCalls(), String(status)).toHaveLength(1);
+    }
+  });
+
+  it('resposta que não é JSON, de outro CPF ou fora do formato: indisponível', async () => {
+    cpfHandler = (_req, _body, res) => {
+      res.writeHead(200, { 'content-type': 'text/html' });
+      res.end(`<html>${CPF} ${NAME}</html>`);
+    };
+    await unavailable(provider().lookup({ cpf: CPF }, signal()), 'resposta que não é JSON');
+    cpfHandler = (_req, _body, res) =>
+      json(res, 200, { resposta: { dadosCadastrais: { cpf: '11144477735', nome: NAME } } });
+    await unavailable(provider().lookup({ cpf: CPF }, signal()), 'resposta de outro CPF');
+    cpfHandler = (_req, _body, res) => json(res, 200, [1, 2]);
+    await unavailable(provider().lookup({ cpf: CPF }, signal()), 'resposta fora do formato esperado');
+  });
+
+  it('tempo esgotado no token ou na consulta: indisponível, sem nova tentativa', async () => {
+    cpfHandler = () => undefined; // nunca responde
+    await unavailable(provider().lookup({ cpf: CPF }, AbortSignal.timeout(150)), 'tempo esgotado');
+    expect(cpfCalls()).toHaveLength(1);
+    tokenHandler = () => undefined;
+    await unavailable(provider().lookup({ cpf: CPF }, AbortSignal.timeout(150)), 'tempo esgotado');
+    expect(warn).toHaveBeenCalledWith({ reason: 'tempo esgotado' }, 'Consulta de CPF na Assertiva indisponível');
+  });
+
+  it('fora do ar (conexão recusada): indisponível, sem a URL nem a causa', async () => {
+    const closed = createServer();
+    await new Promise<void>((resolve) => closed.listen(0, '127.0.0.1', resolve));
+    const port = (closed.address() as AddressInfo).port;
+    await new Promise<void>((resolve) => closed.close(() => resolve()));
+    const p = new AssertivaCpfLookupProvider(CREDENTIALS, undefined, () => now, `http://127.0.0.1:${String(port)}`);
+    await unavailable(p.lookup({ cpf: CPF }, signal()), 'falha de rede');
+  });
+
+  it('redirecionamento não é seguido (o CPF e o token não vão para outro endereço)', async () => {
+    cpfHandler = (_req, _body, res) => {
+      res.writeHead(302, { location: 'http://127.0.0.1:1/roubo' });
+      res.end();
+    };
+    await unavailable(provider().lookup({ cpf: CPF }, signal()), 'falha de rede');
+    expect(cpfCalls()).toHaveLength(1);
+  });
+
+  it('o endereço padrão é o da Assertiva, por HTTPS', () => {
+    expect(ASSERTIVA_BASE_URL).toBe('https://api.assertivasolucoes.com.br');
+  });
+});

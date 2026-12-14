@@ -93,7 +93,7 @@ it("limite de cinco impede escolher e não mostra envio para leitor", async () =
   expect(screen.queryByRole("button", { name: "Enviar arquivo" })).not.toBeInTheDocument();
   view.unmount();
   resetSuppliesStore();
-  // O reset volta ao relógio real: fixa de novo o dia (senão a perda sintética cai depois da data do descarte).
+  // O reset limpa o relógio da API fictícia; sem isto o descarte de 11/12 fica antes do movimento de hoje.
   suppliesMockControls.now = "2026-12-11T15:00:00Z";
   const read = await setup(false);
   read.mount();

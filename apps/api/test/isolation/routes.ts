@@ -6919,8 +6919,8 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     acesso: PACIENTES_ESCREVER,
     inocua: () => ({ caminho: '/patients/cpf-lookup', corpo: {}, status: [400] }),
     tenant: async (_m, v, atk, vic) => {
-      // ADR-0012: a consulta vai ao fornecedor (simulado no teste) e nunca lê o cadastro de outra rede.
-      const res = await atk.admin.post('/patients/cpf-lookup', { cpf: vic.familia.maeCpf, birthDate: '1990-05-17' });
+      // ADR-0012/ADR-0046: a consulta (só o CPF) vai ao fornecedor (simulado no teste) e nunca lê o cadastro de outra rede.
+      const res = await atk.admin.post('/patients/cpf-lookup', { cpf: vic.familia.maeCpf });
       if (!v.status('POST /patients/cpf-lookup', res, 200)) return;
       const body = res.body as { fullName: string | null; source: string };
       v.igual('cpf-lookup: a resposta vem do fornecedor', body.source, 'simulated');

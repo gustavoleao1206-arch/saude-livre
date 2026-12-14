@@ -55,6 +55,8 @@ Variáveis (runtime, **sem interpolação**, nenhuma de build):
 | `DATA_ENVIRONMENT` | `demonstration` na homologação (o login e a barra mostram "Ambiente de demonstração"); `real` só com os dados reais (M15d, ADR-0029) |
 | `MAIL_PROVIDER` | `disabled` (padrão: sem e-mail, o "Esqueci a senha" manda procurar o administrador) ou `smtp` (a redefinição de senha por e-mail, ADR-0035). `simulated` é recusado em produção. Ver "E-mail (redefinição de senha)" |
 | `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Só com `MAIL_PROVIDER=smtp`. **`SMTP_PASSWORD` é segredo e só o proprietário define** (Coolify, nunca no repositório) |
+| `CPF_LOOKUP_PROVIDER` | `disabled` (padrão: a consulta de CPF do cadastro responde indisponível e tudo é digitado) ou `assertiva` (ADR-0046). `simulated` é recusado em produção. Ver "Consulta de CPF (Assertiva)" |
+| `ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET` | Só com `CPF_LOOKUP_PROVIDER=assertiva` (a API recusa subir sem as duas). **Segredos: só o proprietário define, direto no Coolify** |
 | `MFA_SENSITIVE_ROLES` | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo |
 
 ## E-mail (redefinição de senha)
@@ -79,6 +81,29 @@ Amazon SES...) e define no Coolify:
 - Os logs não levam o destinatário, o link nem o token; uma falha de envio aparece como `Falha no envio de e-mail`, só
   com o código do erro SMTP.
 - Depois de ligar: pedir o link com uma conta de teste, conferir a chegada (e o spam), redefinir e entrar.
+
+## Consulta de CPF (Assertiva)
+
+ADR-0046. Sem as variáveis, a API sobe com `CPF_LOOKUP_PROVIDER=disabled`: o botão "Buscar dados do CPF" avisa que a
+consulta está indisponível, e o cadastro segue à mão. Para ligar, o **proprietário** define no Coolify:
+
+| Variável | Valor |
+|---|---|
+| `CPF_LOOKUP_PROVIDER` | `assertiva` |
+| `ASSERTIVA_CLIENT_ID` | o Client ID da Assertiva (Localize). **Segredo: só o proprietário define, direto no Coolify** |
+| `ASSERTIVA_CLIENT_SECRET` | a Secret Key da Assertiva. **Segredo: só o proprietário define, direto no Coolify** |
+
+- **Antes de ligar (LGPD):** o contrato com a Assertiva como operadora, o aviso na política de privacidade e o registro
+  no inventário de dados.
+- A finalidade é fixa no código: 1 (confirmação de identidade). Só o CPF sai do servidor; só o nome e a data de
+  nascimento da resposta são usados, e nada da resposta é guardado.
+- Cada consulta pode ser cobrada. O limite por pessoa continua (20 por hora, 100 por dia), e a auditoria
+  (`patient.searched`, `kind: "cpf_lookup"`, `source: "assertiva"`) conta as consultas sem guardar o CPF.
+- Os logs não levam a URL (que tem o CPF), a resposta, o token nem as chaves. Uma falha aparece como `Consulta de CPF
+  na Assertiva indisponível`, só com o motivo fixo (por exemplo `token recusado`) e o status HTTP.
+- Depois de ligar: o primeiro teste é com o CPF do próprio proprietário, num cadastro novo, sem salvar se não quiser.
+  Se o log mostrar `token recusado (401)`, confira as duas chaves; `consulta recusada (403)`, confira com a Assertiva
+  a liberação da finalidade 1 no produto Localize.
 
 ## Banco
 
