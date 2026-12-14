@@ -1,8 +1,7 @@
 {
   "$comment": "T-0087 (estoque: cadastro pendente no saldo inicial; contratos 0.57.0, ADR-0045; aprovado em 14/12/2026). A fachada, os mocks, e2e/**, tests/api/**, os testes de mock, src/lib/**, components/ui/**, public/**, os destinos do alerta (center/alert-href.ts), o resumo do dia (management/**) e os contratos são do Claude. operations.tsx entra só para o saldo inicial e as aprovações; shared.tsx só para o link novo; center/** só para a coluna, o indicador e a marca.",
   "allowed": [
-    "apps/web/src/app/(app)/estoque/cadastro-pendente/page.tsx",
-    "apps/web/src/app/(app)/estoque/cadastro-pendente/[id]/page.tsx",
+    "apps/web/src/app/(app)/estoque/cadastro-pendente/**",
     "apps/web/src/features/stock/pending/**",
     "apps/web/src/features/stock/operations.tsx",
     "apps/web/src/features/stock/inventories.tsx",

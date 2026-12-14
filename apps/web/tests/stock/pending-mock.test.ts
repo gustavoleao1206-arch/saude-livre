@@ -4,6 +4,7 @@
 // movimento): é nela que o saldo inicial cabe. Quem aprova é outra pessoa (aqui, um segundo administrador sintético).
 import { beforeEach, describe, expect, it } from "vitest";
 import * as C from "@sl/contracts";
+import { alertHref } from "@/features/stock/center/alert-href";
 import { createStockMock } from "@/mocks/supplies/stock";
 import { resetSuppliesStore, supplyId, suppliesMockControls } from "@/mocks/supplies/store";
 import { admin } from "./fixtures";
@@ -122,6 +123,8 @@ describe("saldo inicial com cadastro pendente", () => {
       [hepatiteB, "critical"],
     ]);
     expect(alerts[0]!.message).toContain("5 doses com cadastro pendente");
+    // O alerta abre a lista dos pendentes da vacina na unidade dele (não na unidade ativa).
+    expect(alertHref(alerts[0]!)).toBe(`/estoque/cadastro-pendente?vacina=${influenza}&unidade=${other()}`);
 
     await api.runRoutine("daily_integrity");
     const summary = await api.dailySummary({ unitId: other() });

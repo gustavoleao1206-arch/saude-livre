@@ -39,6 +39,11 @@ interface Apis {
   quotes: PurchaseQuotesData;
   stock: StockData;
   cold: ColdChainData;
+  /**
+   * (0.57.0) Só destes testes: outra pessoa sintética, com as mesmas permissões, para aprovar o que o perfil pediu
+   * numa unidade em que só o administrador tem o ajuste (POST /api/v1/e2e/stock-requests/:id/approve-as-other).
+   */
+  stockAsOther: StockData;
 }
 type Query = Record<string, string>;
 /** O corpo cru das rotas que recebem o próprio arquivo (`RAW_BODY_PATHS` em fake-api.ts). */
@@ -61,6 +66,8 @@ export interface BinaryResult {
 }
 
 const ID = "([0-9a-fA-F-]{36})";
+/** (0.57.0) A segunda pessoa sintética que aprova nos E2E (`stockAsOther`). */
+const OTHER_PERSON_ID = "10000000-0000-4000-8000-000000000998";
 const route = (
   method: string,
   path: string,
@@ -176,6 +183,8 @@ const ROUTES = [
   route("POST", "stock/requests/:id/reject", 200, (a, [id], _q, b) => a.stock.rejectRequest(id!, b)),
   // (0.57.0) Cadastro pendente do saldo inicial.
   route("GET", "stock/pending-items", 200, (a, _i, q) => a.stock.pendingItems(q)),
+  // Rota só deste servidor (não existe na API real): a segunda pessoa aprova o pedido do estoque.
+  route("POST", "e2e/stock-requests/:id/approve-as-other", 200, (a, [id]) => a.stockAsOther.approveRequest(id!, {})),
   route("GET", "stock/pending-items/:id", 200, (a, [id]) => a.stock.pendingItem(id!)),
   route(
     "POST",
@@ -334,6 +343,10 @@ export function createFakeSuppliesApi() {
       quotes: createPurchaseQuotesMock(scoped),
       stock: createStockMock(scoped),
       cold: createColdChainMock(scoped),
+      stockAsOther: createStockMock({
+        ...scoped,
+        user: { ...scoped.user, id: OTHER_PERSON_ID, name: "Segunda pessoa sintética" },
+      }),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);
