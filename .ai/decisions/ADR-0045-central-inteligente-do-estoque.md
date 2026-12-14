@@ -12,7 +12,8 @@
     etapa 5"; os gráficos e o assistente, "1 e 2", no mesmo dia); pronta e na `main`, esperando a publicação (relatório
     em `.ai/reports/estoque-etapa5-relatorio.md`).
   - **Cadastro pendente no saldo inicial (contratos 0.57.0, T-0087):** aprovado pelo proprietário em 14/12/2026
-    ("Criar a pendência"), para a carga da Ponta Verde; em desenvolvimento.
+    ("Criar a pendência"), para a carga da Ponta Verde; pronto, esperando a publicação (relatório em
+    `.ai/reports/estoque-cadastro-pendente-relatorio.md`).
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),

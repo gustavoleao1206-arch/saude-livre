@@ -39,3 +39,4 @@ Os caminhos `allowed` de `.ai/scope/T-0087.json`.
 
 - 2026-12-14 — criada (Claude), depois da aprovação do proprietário ("Criar a pendência")
 - 2026-12-14 — em andamento (Claude): worktree criada da `feature/claude-estoque-inteligente` (032f2aea)
+- 2026-12-14 — aprovada pelo Claude, com um ajuste do revisor (revisão em `.ai/reports/T-0087-review.md`), e integrada em `feature/claude-estoque-inteligente` (5a0690cc)

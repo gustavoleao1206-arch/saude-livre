@@ -2,6 +2,24 @@
 
 _Atualizado em 14/12/2026 pelo Claude._
 
+## Pronta, não publicada (14/12/2026): estoque, cadastro pendente no saldo inicial (ADR-0045, contratos 0.57.0, T-0087)
+
+Pedido do proprietário (14/12): "Criar a pendência", para a carga da Ponta Verde (MCZ-02), que traz doses sem a
+apresentação e, em parte, sem lote e validade. Relatório em `.ai/reports/estoque-cadastro-pendente-relatorio.md`.
+**Migração** `20261214100000_estoque_cadastro_pendente`, aditiva, com a conciliação
+(`.ai/reports/estoque-cadastro-pendente-conciliacao.sql`). A publicação é da sessão principal, com o OK e o backup do
+proprietário.
+
+- **Saldo inicial:** além das linhas completas, linhas só com a vacina, a descrição da planilha e o código antigo; o
+  lote e a validade só quando se sabem. Outra pessoa aprova; lançar pendentes não fecha a implantação.
+- **Doses pendentes:** no físico e no valor da unidade, fora do disponível; não reservam, não aplicam, não vendem, não
+  transferem e não vão à RNDS. Nenhum lote nem data inventados. Alerta "Cadastro pendente" (crítico, travado) por
+  unidade e vacina, no resumo do dia e no aviso da implantação.
+- **Completar** (Estoque → Cadastro pendente): apresentação da mesma vacina, lote, validade e doses, por pedido que
+  outra pessoa aprova; as doses passam ao lote pelo razão (só INSERT, com auditoria); validade vencida entra bloqueada.
+- **Inventário:** a contagem cega também do pendente; zero encerra o pendente sem lote.
+- **Telas (T-0087, Codex, uma rodada, aprovada com um ajuste do revisor; `.ai/reports/T-0087-review.md`).**
+
 ## Pronta, não publicada (14/12/2026): consulta de CPF pela Assertiva, só com o CPF (ADR-0046, contratos 0.56.0, T-0086)
 
 Na `develop` e na `main` (commits e CI no relatório `.ai/reports/cpf-assertiva-relatorio.md`). **Sem migração.** No ar
