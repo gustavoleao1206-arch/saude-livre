@@ -551,24 +551,29 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
     },
     async cpfLookup(input) {
       await authorize("patients.write");
-      const { cpf, birthDate } = parse(C.PatientCpfLookupRequestSchema, input);
+      // (ADR-0046) Só o CPF importa: a data de nascimento, se vier, é validada e ignorada, como na API.
+      const { cpf } = parse(C.PatientCpfLookupRequestSchema, input);
       const u = usage();
       u.cpfLookups = u.cpfLookups.filter((at) => at > Date.now() - day);
       limit(u.cpfLookups, patientMockControls.limits.cpfLookupsPerHour, hour);
       limit(u.cpfLookups, patientMockControls.limits.cpfLookupsPerDay, day);
       u.cpfLookups.push(Date.now());
       if (cpf.startsWith("999")) fail("patient.cpf_lookup_unavailable");
-      const matched = !birthDate.endsWith("-01-01");
+      const matched = !cpf.startsWith("000");
       const firstNames = ["Ana", "Bruno", "Carla", "Daniel", "Elisa", "Fábio", "Gabriela", "Heitor"];
       const lastNames = ["Teste Simulado", "Fictício da Silva", "Exemplo Souza", "Demonstração Lima"];
       const sum = [...cpf].reduce((total, digit) => total + Number(digit), 0);
+      // A mesma data fictícia da API: ano 1950 a 2009, mês 1 a 12 e dia 1 a 28, fixos para o mesmo CPF.
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const birthDate = `${String(1950 + (Number(cpf.slice(2, 5)) % 60))}-${pad(1 + (Number(cpf.slice(5, 7)) % 12))}-${pad(1 + (Number(cpf.slice(7, 9)) % 28))}`;
       return C.PatientCpfLookupResultSchema.parse({
         matched,
         fullName: matched
           ? `${firstNames[sum % firstNames.length]} ${lastNames[Math.floor(sum / 8) % lastNames.length]}`
           : null,
         socialName: null,
-        situation: matched ? (cpf.startsWith("000") ? "suspended" : "regular") : null,
+        birthDate: matched ? birthDate : null,
+        situation: null,
         source: "simulated",
       });
     },

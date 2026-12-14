@@ -219,6 +219,13 @@ export function PatientForm({
         form.setError("birthDate", { message: "Informe a data de nascimento do responsável" });
         return;
       }
+      // Mesma regra da API (patient-rules): paciente sem data não passa ao cadastrar nem quando a data ou o
+      // papel mudam; um cadastro antigo sem a data continua podendo ser alterado em outros campos (ADR-0046).
+      const birthTouched = !patient || ["birthDate", "isPatient"].some((key) => key in form.formState.dirtyFields);
+      if (values.isPatient && !values.birthDate && birthTouched) {
+        form.setError("birthDate", { message: "Informe a data de nascimento do paciente" });
+        return;
+      }
       const checkMain =
         !patient ||
         ["fullName", "birthDate", "motherName", "cpf", "cns", "foreignDocument"].some(

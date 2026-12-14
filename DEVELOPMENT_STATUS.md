@@ -1,13 +1,42 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 12/12/2026 pelo Claude._
+_Atualizado em 14/12/2026 pelo Claude._
 
-## Na `develop` e na `main`, ainda não publicada: estoque, etapa 5 — inteligência gerencial (ADR-0045, contratos 0.55.0)
+## Pronta, não publicada (14/12/2026): consulta de CPF pela Assertiva, só com o CPF (ADR-0046, contratos 0.56.0, T-0086)
 
-Vai da `feature/claude-estoque-inteligente` à `develop` (merge `--no-ff`) e à `main` (release), cada passo só com a CI
-verde. Publicar é com a sessão principal, com o OK do proprietário e um backup: há a migração
-`20261212100000_estoque_etapa5_inteligencia_gerencial` (aditiva, três tabelas). Vai junto a correção do teste da
-quarentena (`1f1e08d7`, só teste).
+Na `develop` e na `main` (commits e CI no relatório `.ai/reports/cpf-assertiva-relatorio.md`). **Sem migração.** No ar
+nada muda enquanto `CPF_LOOKUP_PROVIDER` não for trocado: o padrão em produção continua `disabled`. A publicação e o
+primeiro teste real (o CPF do próprio proprietário) são da sessão principal.
+
+Decisão do proprietário (14/12): "Na tela, buscar só pelo CPF. O nome e a data de nascimento vêm preenchidos, e a data
+continua obrigatória para salvar." A Assertiva (Localize) entra no lugar do Serpro, com a finalidade 1 (confirmação de
+identidade); da resposta só o nome e a data de nascimento são usados, e telefones, e-mails e endereços são descartados.
+
+- **API:** `CPF_LOOKUP_PROVIDER=assertiva` com `ASSERTIVA_CLIENT_ID` e `ASSERTIVA_CLIENT_SECRET` (a API não sobe sem as
+  duas, nem fora de produção); token na memória até perto do `expires_in`, renovado uma vez no 401; `fetch` nativo, 5 s
+  no total, sem nova tentativa; URL (com o CPF), corpo e token nunca em log, erro ou auditoria; não encontrado vira
+  `matched: false`, e qualquer falha vira `patient.cpf_lookup_unavailable`, sem travar o cadastro. A simulada funciona
+  só com o CPF e devolve um nome e uma data fictícios.
+- **Contratos 0.56.0:** a data no pedido ficou opcional; o resultado traz `birthDate`; a fonte ganhou `assertiva`.
+- **Tela (T-0086, Codex, uma rodada, aprovada com dois ajustes do revisor; `.ai/reports/T-0086-review.md`):** o botão
+  funciona só com o CPF; nome e data vêm preenchidos; o que diverge do digitado abre "Usar os dados da consulta?", e a
+  escolha é da pessoa; a data do paciente é conferida antes de enviar (a mesma regra da API).
+- **Pendências do proprietário (LGPD, antes de ligar):** o contrato com a Assertiva como operadora, o aviso na política
+  de privacidade e o registro no inventário de dados.
+
+## No ar desde 12/12/2026, 15h33 (`producao` be7938bb, `main` 187f64d8): estoque, etapa 5 — inteligência gerencial (ADR-0045, contratos 0.55.0)
+
+Na `develop` 1818200b (merge 28d4662d; CI 48987621467 verde) e na `main` 187f64d8 (release; CI 48998574920
+verde). Vão juntas as correções dos testes da quarentena (`1f1e08d7`) e da rede de frio (`5c90084e`), só testes.
+
+**Publicação:** o proprietário fez o backup e deu o OK ("Backup feito"). O envio foi às 15h17 (deploy 114); de 15h23 a
+15h33 o contêiner antigo e o novo atenderam juntos, e a partir de 15h33 ficou só o novo (build `1ilAjoCZ`, antes
+`Oi6i5qKy`; contêiner saudável com o commit be7938bb). A migração
+`20261212100000_estoque_etapa5_inteligencia_gerencial` (aditiva, três tabelas) rodou na subida: o `start.sh` só sobe o
+contêiner depois do `prisma migrate deploy`. Sem login, as rotas novas (`/api/v1/stock/alert-rules`, `routines`,
+`routines/runs`, `daily-summary`, `scheduled-reports`, `audit/movements`, `insights` e `assistant/:question`)
+respondem 401, e uma rota que não existe responde 404. A primeira passada das rotinas é 20 minutos depois da subida e
+só grava contagens e relatórios; nenhuma muda saldo. O proprietário conferiu as telas no ccasaude.com ("Abriu certa").
 
 Etapa 5 do pedido do proprietário para o estoque (seções 40, 41, 43 — os relatórios programados —, 44, 45, 47 e 51),
 aprovada em 12/12/2026 ("Sim, começar a etapa 5"); os gráficos e o assistente entraram no mesmo dia ("1 e 2"). **Regra:**
@@ -658,7 +687,7 @@ Resumo; o detalhe por parte está no `ROADMAP.md`.
   - **Consulta de CPF no cadastro** (21/11/2026, ADR-0012; contratos 0.7.0):
     - feita a API: rota `POST /patients/cpf-lookup`, fornecedor simulado fora de produção, limite próprio e auditoria sem o CPF;
     - telas feitas na T-0025 (22/11, `.ai/reports/T-0025-review.md`): o novo cadastro começa pelo CPF e pelo nascimento, e a consulta preenche o nome;
-    - faltam a contratação do Serpro pelo proprietário e o adaptador real.
+    - em 14/12/2026 o Serpro deu lugar à Assertiva, e a tela passou a buscar só pelo CPF (ADR-0046, contratos 0.56.0, T-0086; ver o topo).
   - **Catálogo SBIm 2026/2027** (21/11/2026): comando `catalog:import-vaccines` com as 26 vacinas da rede privada aprovadas pelo proprietário ("só as 26").
     - Importadas no `sl_dev`.
     - BCG, raiva e os anticorpos contra o VSR esperavam a decisão dele. Em 22/11, a raiva e os anticorpos entraram (o catálogo tem 29 vacinas), e a BCG ficou de fora.

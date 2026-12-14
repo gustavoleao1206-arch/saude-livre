@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import {
+  AssertivaCpfLookupProvider,
   CPF_LOOKUP_PROVIDER,
   type CpfLookupProvider,
   DisabledCpfLookupProvider,
@@ -15,6 +16,15 @@ import { PatientStore } from './patient-store.js';
 import { PatientsController } from './patients.controller.js';
 import { PatientsService } from './patients.service.js';
 
+/** (ADR-0046) O fornecedor da consulta de CPF pela configuração (o esquema do ambiente já exige as chaves). */
+export function cpfLookupProviderFor(env: Env): CpfLookupProvider {
+  if (env.CPF_LOOKUP_PROVIDER === 'simulated') return new SimulatedCpfLookupProvider();
+  if (env.CPF_LOOKUP_PROVIDER !== 'assertiva') return new DisabledCpfLookupProvider();
+  const { ASSERTIVA_CLIENT_ID: clientId, ASSERTIVA_CLIENT_SECRET: clientSecret } = env;
+  if (!clientId || !clientSecret) throw new Error('A consulta de CPF pela Assertiva exige as duas chaves');
+  return new AssertivaCpfLookupProvider({ clientId, clientSecret });
+}
+
 /** M02 — cadastro único de pessoas, responsáveis, consentimentos e termos. */
 @Module({
   // ADR-0040: `patients/mother-links/*` não colide com `patients/:id/*` (segundo segmento literal).
@@ -25,11 +35,10 @@ import { PatientsService } from './patients.service.js';
     ConsentsService,
     MotherLinksService,
     {
-      // ADR-0012: `serpro` entra com o contrato; até lá, simulada fora de produção ou desligada.
+      // ADR-0046: a Assertiva (só em produção, com as duas chaves), a simulada fora de produção ou desligada.
       provide: CPF_LOOKUP_PROVIDER,
       inject: [APP_ENV],
-      useFactory: (env: Env): CpfLookupProvider =>
-        env.CPF_LOOKUP_PROVIDER === 'simulated' ? new SimulatedCpfLookupProvider() : new DisabledCpfLookupProvider(),
+      useFactory: cpfLookupProviderFor,
     },
   ],
   // (ADR-0033) O serviço também vai para a importação de planilhas pela tela.
