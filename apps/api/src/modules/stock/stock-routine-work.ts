@@ -22,6 +22,7 @@ import { LOT_COST_SQL } from './lot-cost.js';
 import type { StockIntelligenceService } from './stock-intelligence.service.js';
 import { transferPlan, type UnitVaccinePlan } from './stock-planning.js';
 import { expiryCounts, loadPlans, reservationDivergences, stockLevelOf } from './stock-signals.js';
+import { pendingDosesByVaccine, pendingLedgerDivergences } from './stock-pending-rules.js';
 
 /*
  * O trabalho de cada rotina do estoque (ADR-0045, etapa 5, seção 41): contagens por unidade e, nas rotinas de
@@ -339,6 +340,9 @@ export async function runRoutineWork(routine: StockRoutine, ctx: RoutineContext)
            AND l.expires_on < (${now}::timestamptz AT TIME ZONE u.timezone)::date
          GROUP BY b.unit_id`;
       for (const r of expired) add(r.unit_id, 'expiredFreeLots', r.n);
+      // (0.57.0) O cadastro pendente: as doses (no resumo do dia) e os registros divergentes do razão dele.
+      for (const d of await pendingLedgerDivergences(tx, ids)) add(d.unitId, 'pendingLedgerDivergences');
+      for (const p of await pendingDosesByVaccine(tx, ids)) add(p.unitId, 'pendingRegistrationDoses', p.doses);
       return { units: out, report: null };
     }
     case 'weekly_stock_report':

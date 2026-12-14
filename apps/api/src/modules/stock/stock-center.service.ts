@@ -88,6 +88,8 @@ interface RowAcc {
   reserved: number;
   quarantine: number;
   expired: number;
+  /** (0.57.0) Doses com cadastro pendente: no físico e no valor, fora do disponível. */
+  pendingRegistration: number;
   inTransit: number;
   transferRequested: number;
   onOrder: number;
@@ -110,6 +112,7 @@ interface RowAcc {
   usableKnownCostDoses: number;
   quarantineCostCents: bigint;
   expiredCostCents: bigint;
+  pendingCostCents: bigint;
   reservedCostCents: bigint;
   expiringCostCents: bigint;
   lossCostCents: bigint;
@@ -135,6 +138,7 @@ const newAcc = (unitId: string | null, unitName: string, vaccineId: string, vacc
   reserved: 0,
   quarantine: 0,
   expired: 0,
+  pendingRegistration: 0,
   inTransit: 0,
   transferRequested: 0,
   onOrder: 0,
@@ -155,6 +159,7 @@ const newAcc = (unitId: string | null, unitName: string, vaccineId: string, vacc
   usableKnownCostDoses: 0,
   quarantineCostCents: 0n,
   expiredCostCents: 0n,
+  pendingCostCents: 0n,
   reservedCostCents: 0n,
   expiringCostCents: 0n,
   lossCostCents: 0n,
@@ -265,7 +270,8 @@ export class StockCenterService {
     const missing = lots.filter((l) => !costs.has(l.id));
     if (missing.length > 0) {
       const openings = await tx.stockRequest.findMany({
-        where: { kind: 'opening', status: 'approved' },
+        // (0.57.0) O cadastro pendente completado leva o custo do pendente para o lote real.
+        where: { kind: { in: ['opening', 'pending_completion'] }, status: 'approved' },
         select: { lines: true },
         orderBy: { decidedAt: 'desc' },
       });
@@ -529,6 +535,21 @@ export class StockCenterService {
           grossProfitCents += BigInt(usable) * priceCents - valueCents(usable, ticks);
         }
       }
+      // (0.57.0) O cadastro pendente: no físico e no valor da unidade, numa coluna própria (bloqueado: não é lote, não
+      // está disponível nem entra nas faixas de validade).
+      const pending = await pendingByUnitVaccine(tx, unitIds, scope.since);
+      for (const p of pending) {
+        const acc = accOf(p.unitId, p.vaccineId, p.vaccineName);
+        acc.deltaSince += p.deltaSince;
+        if (p.doses === 0) continue;
+        acc.physical += p.doses;
+        acc.pendingRegistration += p.doses;
+        if (!scope.financial) continue;
+        acc.unknownCostDoses += p.unknownCostDoses;
+        acc.knownCostDoses += p.doses - p.unknownCostDoses;
+        acc.costCents += p.costCents;
+        acc.pendingCostCents += p.costCents;
+      }
       for (const m of minimums) {
         const acc = accOf(m.unitId, m.vaccineId, m.vaccine.name);
         acc.minimum = m.minDoses;
@@ -654,7 +675,7 @@ export class StockCenterService {
         .slice(0, 5)
         .map(({ vaccineId, vaccineName, doses }) => ({ vaccineId, vaccineName, doses }));
       const immobilizedCents =
-        sumBig((r) => r.quarantineCostCents + r.expiredCostCents) +
+        sumBig((r) => r.quarantineCostCents + r.expiredCostCents + r.pendingCostCents) +
         unitRows.filter((r) => r.physical > 0 && r.outflow <= 0).reduce((s, r) => s + r.usableKnownCostCents, 0n);
 
       const kpis: StockCenter['kpis'] = {
@@ -666,6 +687,7 @@ export class StockCenterService {
           quarantine: sum((r) => r.quarantine),
           inTransit: sum((r) => r.inTransit),
           expired: sum((r) => r.expired),
+          pendingRegistration: sum((r) => r.pendingRegistration),
           expiringSoon,
           out: levelCount('out'),
           critical: levelCount('critical'),
@@ -772,7 +794,9 @@ export class StockCenterService {
     if (acc.nextExpiry && acc.nextExpiry.daysToExpiry <= STOCK_CENTER_RULES.expiringDays) flags.push('expiring');
     if (acc.expired > 0) flags.push('expired');
     if (acc.quarantine > 0) flags.push('quarantine');
-    if (acc.physical > 0 && acc.outflow <= 0) flags.push('no_movement');
+    // O pendente não é lote: não conta como estoque parado (ele tem a própria marca).
+    if (acc.physical - acc.pendingRegistration > 0 && acc.outflow <= 0) flags.push('no_movement');
+    if (acc.pendingRegistration > 0) flags.push('registration_pending');
     // Em inteiros (doses × dias ÷ saída), sem o erro de arredondamento da divisão pela média diária.
     let ruptureOn: string | null = null;
     if (acc.outflow > 0) ruptureOn = addDays(scope.today, Math.floor((acc.available * scope.periodDays) / acc.outflow));
@@ -795,6 +819,7 @@ export class StockCenterService {
       reserved: acc.reserved,
       quarantine: acc.quarantine,
       expired: acc.expired,
+      pendingRegistration: acc.pendingRegistration,
       inTransit: acc.inTransit,
       transferRequested: acc.transferRequested,
       onOrder: acc.onOrder,
@@ -994,6 +1019,64 @@ export class StockCenterService {
   }
 }
 
+/**
+ * (0.57.0, ADR-0045) O cadastro pendente por unidade × vacina: as doses restantes, o custo conhecido (centavos) e as
+ * doses sem custo, e a variação desde o início do período (para o físico do início: a saída do pendente ao completar é
+ * compensada pela entrada `opening` do lote real).
+ */
+export async function pendingByUnitVaccine(
+  tx: TenantTransactionClient,
+  unitIds: readonly string[],
+  since: Date,
+): Promise<
+  {
+    unitId: string;
+    vaccineId: string;
+    vaccineName: string;
+    doses: number;
+    costCents: bigint;
+    unknownCostDoses: number;
+    deltaSince: number;
+  }[]
+> {
+  if (unitIds.length === 0) return [];
+  const rows = await tx.$queryRaw<
+    {
+      unitId: string;
+      vaccineId: string;
+      vaccineName: string;
+      doses: number;
+      costTicks: string;
+      unknown: number;
+      delta: number;
+    }[]
+  >`
+    SELECT i.unit_id AS "unitId", i.vaccine_id AS "vaccineId", v.name AS "vaccineName",
+           sum(i.doses_remaining)::int AS doses,
+           coalesce(sum(i.doses_remaining * round(i.unit_cost_per_dose * 10000)), 0)::text AS "costTicks",
+           coalesce(sum(i.doses_remaining) FILTER (WHERE i.unit_cost_per_dose IS NULL), 0)::int AS unknown,
+           coalesce((SELECT sum(m.doses_delta) FROM stock_pending_movements m
+                      JOIN stock_pending_items i2 ON i2.tenant_id = m.tenant_id AND i2.id = m.pending_item_id
+                     WHERE i2.unit_id = i.unit_id AND i2.vaccine_id = i.vaccine_id AND m.recorded_at >= ${since}), 0)::int
+             AS delta
+      FROM stock_pending_items i
+      JOIN vaccines v ON v.tenant_id = i.tenant_id AND v.id = i.vaccine_id
+     WHERE i.unit_id = ANY(${[...unitIds]}::uuid[])
+     GROUP BY i.unit_id, i.vaccine_id, v.name`;
+  // Cada item: doses × custo (décimos de milésimo) → centavos, arredondado pela soma (a mesma conta de `valueCents`).
+  return rows
+    .filter((r) => r.doses > 0 || r.delta !== 0)
+    .map((r) => ({
+      unitId: r.unitId,
+      vaccineId: r.vaccineId,
+      vaccineName: r.vaccineName,
+      doses: r.doses,
+      costCents: (BigInt(r.costTicks) + 50n) / 100n,
+      unknownCostDoses: r.unknown,
+      deltaSince: r.delta,
+    }));
+}
+
 /** Soma uma linha de unidade na linha consolidada da vacina. */
 function mergeInto(v: RowAcc, acc: RowAcc): void {
   for (const m of acc.manufacturers) v.manufacturers.add(m);
@@ -1003,6 +1086,7 @@ function mergeInto(v: RowAcc, acc: RowAcc): void {
   v.reserved += acc.reserved;
   v.quarantine += acc.quarantine;
   v.expired += acc.expired;
+  v.pendingRegistration += acc.pendingRegistration;
   v.inTransit += acc.inTransit;
   v.transferRequested += acc.transferRequested;
   v.onOrder += acc.onOrder;
@@ -1025,6 +1109,7 @@ function mergeInto(v: RowAcc, acc: RowAcc): void {
   v.usableKnownCostDoses += acc.usableKnownCostDoses;
   v.quarantineCostCents += acc.quarantineCostCents;
   v.expiredCostCents += acc.expiredCostCents;
+  v.pendingCostCents += acc.pendingCostCents;
   v.reservedCostCents += acc.reservedCostCents;
   v.expiringCostCents += acc.expiringCostCents;
   v.lossCostCents += acc.lossCostCents;

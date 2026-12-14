@@ -11,6 +11,9 @@
   - **Etapa 5 (inteligência gerencial, contratos 0.55.0, T-0083 a T-0085):** aprovada em 12/12/2026 ("Sim, começar a
     etapa 5"; os gráficos e o assistente, "1 e 2", no mesmo dia); pronta e na `main`, esperando a publicação (relatório
     em `.ai/reports/estoque-etapa5-relatorio.md`).
+  - **Cadastro pendente no saldo inicial (contratos 0.57.0, T-0087):** aprovado pelo proprietário em 14/12/2026
+    ("Criar a pendência"), para a carga da Ponta Verde; pronto, esperando a publicação (relatório em
+    `.ai/reports/estoque-cadastro-pendente-relatorio.md`).
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
@@ -440,6 +443,50 @@ ou descarta. Nada sai do servidor: sem e-mail, WhatsApp, SMS, agendador externo 
 Migração `20261212100000_estoque_etapa5_inteligencia_gerencial`, aditiva: três tabelas novas com RLS forçada
 (`stock_alert_rules`, `stock_routine_runs`, `stock_scheduled_reports`). O histórico usa o índice do razão que já
 existe (unidade, lote e data). Nenhum saldo muda; a conciliação antes e depois confere os mesmos totais.
+
+## Decisão (cadastro pendente no saldo inicial, contratos 0.57.0, 14/12/2026)
+
+**Por quê:** a planilha da Ponta Verde (MCZ-02) traz doses sem a apresentação (fabricante, nome comercial, registro
+ANVISA e fatores) e, em parte, sem lote e validade. O lote e a validade não se inventam (RNDS/SI-PNI e o bloqueio do
+vencido dependem deles), e o catálogo da rede ainda não tem nenhuma apresentação. O proprietário escolheu lançar essas
+doses como **cadastro pendente**, com um alerta até completar.
+
+**Como fica:**
+1. **Onde as doses ficam.** O razão do estoque é por lote, e o lote exige apresentação, número e validade. As doses
+   pendentes **não viram lote** (nada de apresentação, lote ou data de mentira): ficam num registro próprio,
+   `stock_pending_items` (unidade, vacina, a descrição de origem, o código do sistema antigo, o lote e a validade quando
+   se sabem, o custo por dose quando se sabe e as doses), com um razão só de INSERT, `stock_pending_movements`
+   (`opening`, `completion` e `inventory`). As doses restantes do registro só mudam por esse razão (gatilho), nunca
+   abaixo de zero.
+2. **Físico e valor sem uso.** As doses pendentes somam no físico e no valor a custo da unidade (central do estoque,
+   indicadores e o investido em estoque do assistente), numa coluna própria, "Cadastro pendente", fora do disponível.
+   Como não são lote, não podem ser reservadas, aplicadas, vendidas, transferidas nem devolvidas, e nada vai à RNDS.
+   Os relatórios por lote e por movimento continuam só com os lotes; o pendente aparece ali depois de completado.
+3. **Lançar.** O saldo inicial (`POST /stock/openings`) aceita, além das linhas completas, as linhas pendentes
+   (`pendingLines`: vacina, descrição de origem, código antigo, lote e validade opcionais, doses e custo opcional). Vale
+   a mesma regra do saldo inicial: outra pessoa com `stock.adjust` aprova, e só na implantação (decisão 17). O razão do
+   pendente não é movimento de lote, então lançar linhas pendentes não fecha a implantação para as linhas completas.
+4. **Alerta.** "Cadastro pendente" (`registration_pending`), crítico e travado como a quarentena, por unidade e vacina,
+   enquanto houver doses pendentes. Conta no resumo do dia e aparece no aviso da tela de saldo inicial.
+5. **Completar.** `POST /stock/pending-items/:id/completion` (`stock.receive`) pede, para outra pessoa com
+   `stock.adjust` aprovar, o lote real de uma parte ou de todas as doses: apresentação **da mesma vacina** (já
+   cadastrada no catálogo), lote, validade e doses. Na aprovação, na mesma transação e com auditoria:
+   - o lote é criado (ou reaproveitado, com a mesma validade), com a trava do número do lote e o recolhimento ativo
+     bloqueando as doses, como no saldo inicial;
+   - a entrada no lote é um lançamento de **saldo inicial** (`opening`, com o pedido) e a saída do pendente, um
+     `completion` com o lote; o físico da unidade não muda;
+   - validade já passada no dia da unidade: as doses entram bloqueadas como vencidas;
+   - o custo por dose do pendente vira o custo do lote (a mesma regra do saldo inicial no `LOT_COST_SQL` e na central).
+   Um pedido de completar por registro de cada vez; o que sobrar continua pendente.
+6. **Inventário.** A contagem (`PUT /stock/inventories/:id/counts`) também aceita o registro pendente
+   (`pendingItemId`), numa tabela à parte (`stock_inventory_pending_counts`). Na aprovação, a diferença acerta o
+   pendente pelo razão dele (`inventory`); contar zero encerra o pendente sem lote.
+7. **Rotinas.** A quarentena do vencido trabalha nos lotes e ignora o pendente; o alerta continua até completar. A
+   conferência do razão (`ledger_divergence`) também compara as doses restantes de cada pendente com a soma do razão dele.
+
+Migração `20261214100000_estoque_cadastro_pendente`, aditiva: três tabelas com RLS forçada, as colunas
+`stock_requests.pending_item_id` e `stock_requests.pending_lines`, e o tipo de pedido `pending_completion` no CHECK.
+Nenhum saldo de lote muda; a conciliação antes e depois confere os mesmos totais.
 
 ## O que pede decisão do proprietário
 

@@ -152,6 +152,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_receipts',
       'stock_requests',
       'stock_blocks',
+      // (0.57.0) O cadastro pendente muda só pelo razão dele (gatilho do dono); o razão é só de inclusão; a contagem
+      // muda só as colunas da contagem (privilégio por coluna).
+      'stock_pending_items',
+      'stock_pending_movements',
+      'stock_inventory_pending_counts',
     ];
     // M05/M06: só inclusão, ou UPDATE só de colunas que não são o tenant (privilégio por coluna).
     const M05_NO_UPDATE: TenantTable[] = [
@@ -410,6 +415,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_alert_rules: 1,
         stock_routine_runs: 1,
         stock_scheduled_reports: 1,
+        // (0.57.0) o cadastro pendente, o lançamento do saldo inicial dele e a contagem no inventário
+        stock_pending_items: 1,
+        stock_pending_movements: 1,
+        stock_inventory_pending_counts: 1,
         stock_requests: 1,
         stock_blocks: 1,
         // mais o do lote do M10a na unidade do segundo CNPJ (M10c)
@@ -884,6 +893,37 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, 'monthly_losses', '2026-11', '2026-11-01', '2026-11-30', $2::uuid, 0, '[]', '[]')`,
         t.tenantId,
         t.routineRunId,
+      ],
+      // (0.57.0) Outro cadastro pendente; o lançamento e a contagem apontam o do fixture (no controle, a contagem vai
+      // para um registro novo: uma por registro no inventário).
+      stock_pending_items: (t) => [
+        `INSERT INTO stock_pending_items (tenant_id, unit_id, vaccine_id, source_description, doses_initial,
+           opening_request_id, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'Outro pendente', 1, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.vaccineId,
+        t.stockRequestId,
+        t.userId,
+      ],
+      stock_pending_movements: (t) => [
+        `INSERT INTO stock_pending_movements (tenant_id, pending_item_id, unit_id, kind, doses_delta, request_id,
+           recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'opening', 1, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.pendingItemId,
+        t.unitId,
+        t.stockRequestId,
+        t.userId,
+      ],
+      stock_inventory_pending_counts: (t) => [
+        `INSERT INTO stock_inventory_pending_counts (tenant_id, inventory_id, pending_item_id, counted_doses,
+           expected_doses, counted_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 1, $4::uuid)`,
+        t.tenantId,
+        t.inventoryId,
+        t.pendingItemId,
+        t.userId,
       ],
       stock_requests: (t) => [
         `INSERT INTO stock_requests (tenant_id, kind, unit_id, reason, requested_by) VALUES ($1::uuid, 'opening', $2::uuid, 'Teste', $3::uuid)`,
@@ -1577,6 +1617,20 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 b.legalEntityId,
               );
               params[1] = unit!.id;
+            }
+            // (0.57.0) Uma contagem por cadastro pendente no inventário: o controle conta um registro novo.
+            if (table === 'stock_inventory_pending_counts') {
+              const [item] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `INSERT INTO stock_pending_items (tenant_id, unit_id, vaccine_id, source_description, doses_initial,
+                   opening_request_id, created_by)
+                 VALUES ($1::uuid, $2::uuid, $3::uuid, 'Pendente de controle', 1, $4::uuid, $5::uuid) RETURNING id`,
+                b.tenantId,
+                b.unitId,
+                b.vaccineId,
+                b.stockRequestId,
+                b.userId,
+              );
+              params[2] = item!.id;
             }
             // ADR-0045 etapa 4: cada perda entra em um descarte ativo só (o controle lança um movimento novo).
             if (table === 'stock_disposal_items') {

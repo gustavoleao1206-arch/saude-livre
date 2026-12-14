@@ -21,6 +21,7 @@ import {
   ehNa,
   PASSOS,
   cotacaoDe,
+  pendenteDe,
   ROTAS,
   type Inocua,
   type Lado,
@@ -121,6 +122,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // (ADR-0045 etapa 3) Uma cotação aberta em cada rede.
     await cotacaoDe(m, m.A);
     await cotacaoDe(m, m.B);
+    // (0.57.0) Um cadastro pendente do saldo inicial em cada rede.
+    await pendenteDe(m, m.A);
+    await pendenteDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

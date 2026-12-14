@@ -27,6 +27,11 @@
 // comparativo de fornecedores, parâmetros de margem do CNPJ, rentabilidade e curva ABC. Tudo é LEITURA, menos os
 // parâmetros do CNPJ: nenhuma rota daqui muda mínimo, preço de venda, pedido ou transferência.
 //
+// (0.57.0, ADR-0045) Cadastro pendente do saldo inicial: `requestOpening` aceita `pendingLines` (vacina, descrição de
+// origem, código antigo, lote e validade só quando se sabem); depois da aprovação, `pendingItems`/`pendingItem` e
+// `requestPendingCompletion` (o lote real, aprovado por outra pessoa). O inventário conta o pendente
+// (`{ pendingItemId, countedDoses }`).
+//
 // (ADR-0045, etapa 4; 0.54.0) Gestão sanitária. Bloquear é fácil e liberar é difícil: a quarentena (`createBlock` com
 // `origin: "quarantine"` e o motivo) e os bloqueios de temperatura terminam só pela avaliação técnica (`evaluateBlock`,
 // `stock.quality.release`, com justificativa e documento); `releaseBlock` e `recordLoss` com o bloqueio respondem
@@ -190,6 +195,23 @@ export interface StockData {
   approveRequest(id: string, input: C.StockRequestDecisionRequest): Promise<C.StockRequest>;
   /** `POST /stock/requests/:id/reject` (motivo). */
   rejectRequest(id: string, input: C.StockRequestRejectRequest): Promise<C.StockRequest>;
+
+  // --- (0.57.0) Cadastro pendente do saldo inicial ---
+  /**
+   * `GET /stock/pending-items` (cursor; sem `status`, os abertos): as doses que entraram no saldo inicial sem a
+   * apresentação (e, às vezes, sem lote e validade). Somam no físico e no valor, mas não são lote: não se reservam,
+   * aplicam, vendem nem transferem. `totalDosesRemaining` soma todas as páginas (aviso da implantação).
+   */
+  pendingItems(query: C.StockPendingItemListQuery): Promise<C.StockPendingItemPage>;
+  /** `GET /stock/pending-items/:id`: o registro com o razão dele (saldo inicial, completar, inventário). */
+  pendingItem(id: string): Promise<C.StockPendingItemDetail>;
+  /**
+   * `POST /stock/pending-items/:id/completion` (`stock.receive`): pede o lote real de parte ou de todas as doses, para
+   * outra pessoa com `stock.adjust` aprovar (`approveRequest`). Apresentação da mesma vacina; validade passada entra
+   * bloqueada como vencido. Erros: `stock.pending_item_closed`, `stock.pending_completion_open`,
+   * `stock.pending_doses_exceeded`, `stock.lot_mismatch`.
+   */
+  requestPendingCompletion(id: string, input: C.StockPendingCompletionRequest): Promise<C.StockRequest>;
 
   // --- Perdas, bloqueios e recolhimentos (2.4.8, 2.4.9) ---
   /**
@@ -628,6 +650,26 @@ export function createStockData(session: C.SessionContext): StockData {
         await browserApi.POST("/api/v1/stock/requests/{id}/reject", {
           params: byId(id),
           body: parseInput(C.StockRequestRejectRequestSchema, input),
+        }),
+      ),
+    pendingItems: async (query) =>
+      parseData(
+        C.StockPendingItemPageSchema,
+        await browserApi.GET("/api/v1/stock/pending-items", {
+          params: { query: queryOf(C.StockPendingItemListQuerySchema, query), header },
+        }),
+      ),
+    pendingItem: async (id) =>
+      parseData(
+        C.StockPendingItemDetailSchema,
+        await browserApi.GET("/api/v1/stock/pending-items/{id}", { params: byId(id) }),
+      ),
+    requestPendingCompletion: async (id, input) =>
+      parseData(
+        C.StockRequestSchema,
+        await browserApi.POST("/api/v1/stock/pending-items/{id}/completion", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.StockPendingCompletionRequestSchema, input),
         }),
       ),
 
