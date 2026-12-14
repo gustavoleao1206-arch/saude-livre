@@ -18,11 +18,14 @@ import {
   mayRelease,
   moveBlock,
   newBlock,
+  pendingByVaccine,
   post,
+  postPending,
   recallFor,
   stamp,
   stockId,
   unit,
+  type MockPendingItem,
 } from "./stock-state";
 import { mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts";
 import { createColdChainMock } from "./cold-chain";
@@ -72,6 +75,76 @@ export function createStockMock(session: C.SessionContext): StockData {
     unit(session, r.unitId);
     return r;
   }
+  /** (0.57.0) Cadastro pendente que a pessoa lê (fora disso, não existe). */
+  function findPending(id: string) {
+    const i = db.pendingItems.find((i) => i.id === id) ?? fail("resource.not_found");
+    if (!hasAt(session, i.unitId, "stock.read")) fail("resource.not_found");
+    return i;
+  }
+  function pendingView(i: MockPendingItem): C.StockPendingItem {
+    return C.StockPendingItemSchema.parse({
+      id: i.id,
+      unitId: i.unitId,
+      unitName: i.unitName,
+      vaccine: { id: i.vaccineId, name: i.vaccineName },
+      sourceDescription: i.sourceDescription,
+      legacyCode: i.legacyCode,
+      lotNumber: i.lotNumber,
+      expiresOn: i.expiresOn,
+      expired: i.expiresOn !== null && i.expiresOn < today(session, i.unitId),
+      dosesInitial: i.dosesInitial,
+      dosesRemaining: i.dosesRemaining,
+      status: i.dosesRemaining > 0 ? "open" : "completed",
+      unitCostPerDose:
+        i.unitCostPerDose !== null && hasAt(session, i.unitId, "stock.costs.read")
+          ? Number(i.unitCostPerDose).toFixed(4)
+          : null,
+      costVisible: hasAt(session, i.unitId, "stock.costs.read"),
+      openingRequestId: i.openingRequestId,
+      registered: i.registered,
+      completedAt: i.completedAt,
+      pendingRequestId:
+        db.requests.find((r) => r.kind === "pending_completion" && r.status === "pending" && r.pendingItem?.id === i.id)
+          ?.id ?? null,
+    });
+  }
+  /**
+   * (0.57.0, como a API) Entrada `opening` do lote real com o pedido. Recolhimento ativo bloqueia; validade passada
+   * (só ao completar o pendente) entra bloqueada como vencido.
+   */
+  function postOpeningLine(
+    r: C.StockRequest,
+    v: { productId: string; lotNumber: string; expiresOn: string; manufacturedOn?: string | null; doses: number },
+    expiredOn: string | null,
+  ) {
+    const l = ensureLot(db, supplies, v),
+      recall = recallFor(db, l),
+      expired = !recall && expiredOn !== null && l.expiresOn < expiredOn;
+    const b = recall
+      ? newBlock(db, session, r.unitId, l, v.doses, "recall", recall.reason, { recallId: recall.id })
+      : expired
+        ? newBlock(
+            db,
+            session,
+            r.unitId,
+            l,
+            v.doses,
+            "expired",
+            "Validade informada ao completar o cadastro pendente já passou: aguardando descarte",
+          )
+        : null;
+    post(db, session, {
+      unitId: r.unitId,
+      lot: l,
+      kind: "opening",
+      onHandDelta: v.doses,
+      blockedDelta: b ? v.doses : 0,
+      blockId: b?.id ?? null,
+      requestId: r.id,
+      reason: r.reason,
+    });
+    return l;
+  }
   const requestView = (r: C.StockRequest) =>
     C.StockRequestSchema.parse({
       ...r,
@@ -79,6 +152,13 @@ export function createStockMock(session: C.SessionContext): StockData {
         const l = v.lot ? currentLot(v.lot) : null;
         return { ...v, lot: l, expiresOn: l?.expiresOn ?? v.expiresOn };
       }),
+      // (0.57.0) O registro do pedido de completar com as doses que ainda estão pendentes.
+      pendingItem: r.pendingItem
+        ? {
+            ...r.pendingItem,
+            dosesRemaining: db.pendingItems.find((i) => i.id === r.pendingItem!.id)?.dosesRemaining ?? 0,
+          }
+        : null,
       canDecide:
         r.status === "pending" && hasAt(session, r.unitId, "stock.adjust") && r.requested.userId !== session.user.id,
     });
@@ -153,6 +233,21 @@ export function createStockMock(session: C.SessionContext): StockData {
           ? balances(db, session, r.unitId).filter((b) => b.onHand > 0 && !r.counts.some((c) => c.lot.id === b.lot.id))
               .length
           : 0,
+      // (0.57.0) O cadastro pendente conta às cegas como os lotes.
+      pendingCounts: r.pendingCounts.map((c) => ({
+        ...c,
+        expectedDoses: reveal ? c.expectedDoses : null,
+        difference: reveal ? c.difference : null,
+      })),
+      uncountedPendingItems:
+        r.status === "open" && r.scope === "full"
+          ? db.pendingItems.filter(
+              (i) =>
+                i.unitId === r.unitId &&
+                i.dosesRemaining > 0 &&
+                !r.pendingCounts.some((c) => c.pendingItem.id === i.id),
+            ).length
+          : 0,
     });
   }
   function request(
@@ -175,6 +270,8 @@ export function createStockMock(session: C.SessionContext): StockData {
       supplier: null,
       returnInvoiceKey: null,
       newExpiresOn: null,
+      pendingLines: [],
+      pendingItem: null,
       requested: stamp(session),
       decided: null,
       canDecide: false,
@@ -571,7 +668,26 @@ export function createStockMock(session: C.SessionContext): StockData {
             blockId: null,
           };
         });
-        const r = request("opening", data.unitId, data.reason, lines);
+        // (0.57.0) Linhas com cadastro pendente: vacina ativa do catálogo; sem repetir a mesma linha.
+        const seenPending = new Set<string>();
+        const pendingLines = data.pendingLines.map((v, i) => {
+          const vaccine =
+            supplies.vaccines.find((x) => x.id === v.vaccineId && x.status === "active") ??
+            fail("validation_failed", `pendingLines.${i}.vaccineId`);
+          const key = [v.vaccineId, v.sourceDescription.toLowerCase(), v.legacyCode ?? "", v.lotNumber ?? ""].join("|");
+          if (seenPending.has(key)) fail("validation_failed", `pendingLines.${i}.sourceDescription`);
+          seenPending.add(key);
+          return {
+            vaccine: { id: vaccine.id, name: vaccine.name },
+            sourceDescription: v.sourceDescription,
+            legacyCode: v.legacyCode,
+            lotNumber: v.lotNumber,
+            expiresOn: v.expiresOn,
+            doses: v.doses,
+            pendingItemId: null,
+          };
+        });
+        const r = request("opening", data.unitId, data.reason, lines, { pendingLines });
         db.openings[r.id] = data;
         return r;
       });
@@ -674,21 +790,51 @@ export function createStockMock(session: C.SessionContext): StockData {
           r.lines.forEach((l) => remove(r, l, r.kind === "loss" ? "loss" : "return_to_supplier"));
         else if (r.kind === "opening") {
           assertOpeningAllowed(r.unitId);
-          for (const v of db.openings[r.id]!.lines) {
-            const l = ensureLot(db, supplies, v),
-              recall = recallFor(db, l);
-            const b = recall
-              ? newBlock(db, session, r.unitId, l, v.doses, "recall", recall.reason, { recallId: recall.id })
-              : null;
-            post(db, session, {
+          const opening = C.StockOpeningRequestSchema.parse(db.openings[r.id]!);
+          for (const v of opening.lines) postOpeningLine(r, v, null);
+          // (0.57.0) Cada linha pendente vira um registro (não é lote) com a entrada no razão dele.
+          opening.pendingLines.forEach((v, i) => {
+            const item: MockPendingItem = {
+              id: stockId(db),
               unitId: r.unitId,
-              lot: l,
+              unitName: r.unitName,
+              vaccineId: v.vaccineId,
+              vaccineName: r.pendingLines[i]!.vaccine.name,
+              sourceDescription: v.sourceDescription,
+              legacyCode: v.legacyCode,
+              lotNumber: v.lotNumber,
+              expiresOn: v.expiresOn,
+              unitCostPerDose: v.unitCostPerDose,
+              dosesInitial: v.doses,
+              dosesRemaining: 0,
+              openingRequestId: r.id,
+              registered: stamp(session),
+              completedAt: null,
+            };
+            db.pendingItems.push(item);
+            postPending(db, session, item, {
               kind: "opening",
-              onHandDelta: v.doses,
-              blockedDelta: b ? v.doses : 0,
-              blockId: b?.id ?? null,
+              dosesDelta: v.doses,
+              lotId: null,
               requestId: r.id,
-              reason: r.reason,
+              inventoryId: null,
+            });
+            r.pendingLines[i]!.pendingItemId = item.id;
+          });
+        } else if (r.kind === "pending_completion") {
+          // (0.57.0) As doses passam do registro pendente para o lote real (entrada `opening` com o pedido).
+          const item = db.pendingItems.find((i) => i.id === r.pendingItem!.id)!;
+          const total = r.lines.reduce((sum, v) => sum + v.doses, 0);
+          if (item.dosesRemaining === 0) fail("stock.pending_item_closed");
+          if (total > item.dosesRemaining) fail("stock.pending_doses_exceeded");
+          for (const v of r.lines) {
+            const l = postOpeningLine(r, v, today(session, r.unitId));
+            postPending(db, session, item, {
+              kind: "completion",
+              dosesDelta: -v.doses,
+              lotId: l.id,
+              requestId: r.id,
+              inventoryId: null,
             });
           }
         } else if (r.kind === "lot_expiry_correction") {
@@ -1050,6 +1196,8 @@ export function createStockMock(session: C.SessionContext): StockData {
           dayLots: [],
           counts: [],
           uncountedLots: 0,
+          pendingCounts: [],
+          uncountedPendingItems: 0,
           opened: stamp(session),
           submitted: null,
           approved: null,
@@ -1070,7 +1218,35 @@ export function createStockMock(session: C.SessionContext): StockData {
       return tx(() => {
         if (r.status !== "open") fail("stock.request_decided");
         const seen = new Set<string>();
-        for (const c of data.counts) {
+        for (const [index, c] of data.counts.entries()) {
+          if ("pendingItemId" in c) {
+            // (0.57.0) Contagem de um cadastro pendente da unidade; o esperado são as doses restantes.
+            const item =
+              db.pendingItems.find((i) => i.id === c.pendingItemId && i.unitId === r.unitId) ??
+              fail("validation_failed", `counts.${index}.pendingItemId`);
+            if (item.dosesRemaining === 0) fail("stock.pending_item_closed");
+            if (seen.has(item.id)) fail("validation_failed", "counts");
+            seen.add(item.id);
+            const old = r.pendingCounts.findIndex((v) => v.pendingItem.id === item.id);
+            const count = {
+              id: old >= 0 ? r.pendingCounts[old]!.id : stockId(db),
+              pendingItem: {
+                id: item.id,
+                vaccineName: item.vaccineName,
+                sourceDescription: item.sourceDescription,
+                legacyCode: item.legacyCode,
+                lotNumber: item.lotNumber,
+                expiresOn: item.expiresOn,
+              },
+              countedDoses: c.countedDoses,
+              expectedDoses: item.dosesRemaining,
+              difference: c.countedDoses - item.dosesRemaining,
+              counted: stamp(session),
+            };
+            if (old >= 0) r.pendingCounts[old] = count;
+            else r.pendingCounts.push(count);
+            continue;
+          }
           const l =
             "lotId" in c
               ? lot(db, c.lotId)
@@ -1135,7 +1311,12 @@ export function createStockMock(session: C.SessionContext): StockData {
               }),
             );
         }
-        r.status = r.scope === "daily" && r.counts.every((c) => c.difference === 0) ? "closed" : "submitted";
+        r.status =
+          r.scope === "daily" &&
+          r.counts.every((c) => c.difference === 0) &&
+          r.pendingCounts.every((c) => c.difference === 0)
+            ? "closed"
+            : "submitted";
         r.submitted = stamp(session);
         r.version++;
         return inventoryView(r);
@@ -1200,6 +1381,18 @@ export function createStockMock(session: C.SessionContext): StockData {
             reason: "Inventário",
           });
         }
+        // (0.57.0) A diferença do cadastro pendente vai para o razão dele (contar zero encerra o pendente).
+        for (const c of [...r.pendingCounts].sort((a, b) => a.pendingItem.id.localeCompare(b.pendingItem.id))) {
+          if (!c.difference) continue;
+          const item = db.pendingItems.find((i) => i.id === c.pendingItem.id)!;
+          postPending(db, session, item, {
+            kind: "inventory",
+            dosesDelta: c.difference,
+            lotId: null,
+            requestId: null,
+            inventoryId: id,
+          });
+        }
         // ADR-0038: os frascos vencidos dos lotes contados saem; a contagem já acertou o físico.
         for (const v of db.openVials)
           if (v.unitId === r.unitId && vialExpired(v) && r.counts.some((c) => c.lot.id === v.lot.id)) {
@@ -1211,6 +1404,84 @@ export function createStockMock(session: C.SessionContext): StockData {
         r.approved = stamp(session);
         r.version++;
         return inventoryView(r);
+      });
+    },
+    // --- (0.57.0) Cadastro pendente do saldo inicial ---
+    async pendingItems(input) {
+      await read();
+      const q = parse(C.StockPendingItemListQuerySchema, input);
+      if (q.unitId) inputUnit(q.unitId);
+      const rows = db.pendingItems
+        .filter(
+          (i) =>
+            visible(i.unitId, q.unitId) &&
+            (!q.vaccineId || i.vaccineId === q.vaccineId) &&
+            (q.status === "open" ? i.dosesRemaining > 0 : i.dosesRemaining === 0),
+        )
+        .reverse();
+      return C.StockPendingItemPageSchema.parse({
+        ...paginate(rows.map(pendingView), q),
+        totalDosesRemaining: rows.reduce((sum, i) => sum + i.dosesRemaining, 0),
+      });
+    },
+    async pendingItem(id) {
+      await read();
+      const i = findPending(id);
+      return C.StockPendingItemDetailSchema.parse({
+        ...pendingView(i),
+        movements: db.pendingMovements
+          .filter((m) => m.itemId === i.id)
+          .map((m) => ({
+            id: m.id,
+            kind: m.kind,
+            dosesDelta: m.dosesDelta,
+            lot: m.lotId ? currentLot(lot(db, m.lotId)) : null,
+            requestId: m.requestId,
+            inventoryId: m.inventoryId,
+            recorded: m.recorded,
+          })),
+      });
+    },
+    async requestPendingCompletion(id, input) {
+      await write("stock.receive");
+      const data = parse(C.StockPendingCompletionRequestSchema, input),
+        item = findPending(id);
+      unit(session, item.unitId, "stock.receive");
+      return tx(() => {
+        if (item.dosesRemaining === 0) fail("stock.pending_item_closed");
+        if (
+          db.requests.some(
+            (r) => r.kind === "pending_completion" && r.status === "pending" && r.pendingItem?.id === item.id,
+          )
+        )
+          fail("stock.pending_completion_open");
+        if (data.lines.reduce((sum, v) => sum + v.doses, 0) > item.dosesRemaining)
+          fail("stock.pending_doses_exceeded", "lines");
+        const lines = data.lines.map((v, i) => {
+          const p =
+            supplies.products.find((p) => p.id === v.productId && p.vaccineId === item.vaccineId) ??
+            fail("validation_failed", `lines.${i}.productId`);
+          const number = C.normalizeLotNumber(v.lotNumber);
+          const existing = db.lots.find((l) => l.product.id === p.id && l.lotNumber === number) ?? null;
+          if (existing && existing.expiresOn !== v.expiresOn) fail("stock.lot_mismatch", `lines.${i}.expiresOn`);
+          return {
+            lot: existing,
+            productId: p.id,
+            lotNumber: number,
+            expiresOn: v.expiresOn,
+            doses: v.doses,
+            blockId: null,
+          };
+        });
+        return request("pending_completion", item.unitId, data.reason, lines, {
+          pendingItem: {
+            id: item.id,
+            vaccineName: item.vaccineName,
+            sourceDescription: item.sourceDescription,
+            legacyCode: item.legacyCode,
+            dosesRemaining: item.dosesRemaining,
+          },
+        });
       });
     },
     async cancelInventory(id, input) {
@@ -1320,6 +1591,23 @@ export function createStockMock(session: C.SessionContext): StockData {
           else if (b.daysToExpiry <= 90) add("lot_expiring", "lot", b.lot.id, u.id, "warning", b.lot.expiresOn);
           if (b.recallActive) add("recall_active", "lot", b.lot.id, u.id, "critical");
         }
+        // (0.57.0) "Cadastro pendente": crítico e travado, por unidade e vacina, até completar; e o razão do pendente.
+        for (const [vaccineId, p] of pendingByVaccine(db, u.id))
+          add(
+            "registration_pending",
+            "vaccine",
+            vaccineId,
+            u.id,
+            "critical",
+            null,
+            `${p.vaccineName}: ${String(p.doses)} ${p.doses === 1 ? "dose" : "doses"} com cadastro pendente, bloqueadas até completar a apresentação, o lote e a validade`,
+          );
+        for (const i of db.pendingItems.filter((i) => i.unitId === u.id))
+          if (
+            i.dosesRemaining !==
+            db.pendingMovements.filter((m) => m.itemId === i.id).reduce((n, m) => n + m.dosesDelta, 0)
+          )
+            add("ledger_divergence", "stock_pending_item", i.id, u.id, "critical");
         for (const v of summary(u.id).filter((v) => v.belowMinimum)) add("below_minimum", "vaccine", v.vaccineId, u.id);
         for (const r of db.receipts.filter(
           (r) => r.unitId === u.id && !r.reversed && hasAt(session, u.id, "stock.adjust"),

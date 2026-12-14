@@ -93,6 +93,8 @@ it("limite de cinco impede escolher e não mostra envio para leitor", async () =
   expect(screen.queryByRole("button", { name: "Enviar arquivo" })).not.toBeInTheDocument();
   view.unmount();
   resetSuppliesStore();
+  // O reset volta ao relógio real: fixa de novo o dia (senão a perda sintética cai depois da data do descarte).
+  suppliesMockControls.now = "2026-12-11T15:00:00Z";
   const read = await setup(false);
   read.mount();
   await screen.findByText("Nenhum arquivo anexado.");

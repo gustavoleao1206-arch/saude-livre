@@ -174,6 +174,16 @@ const ROUTES = [
   route("GET", "stock/requests", 200, (a, _i, q) => a.stock.requests(q)),
   route("POST", "stock/requests/:id/approve", 200, (a, [id], _q, b) => a.stock.approveRequest(id!, b)),
   route("POST", "stock/requests/:id/reject", 200, (a, [id], _q, b) => a.stock.rejectRequest(id!, b)),
+  // (0.57.0) Cadastro pendente do saldo inicial.
+  route("GET", "stock/pending-items", 200, (a, _i, q) => a.stock.pendingItems(q)),
+  route("GET", "stock/pending-items/:id", 200, (a, [id]) => a.stock.pendingItem(id!)),
+  route(
+    "POST",
+    "stock/pending-items/:id/completion",
+    201,
+    (a, [id], _q, b) => a.stock.requestPendingCompletion(id!, b),
+    true,
+  ),
   route("POST", "stock/losses", 201, (a, _i, _q, b) => a.stock.recordLoss(b), true),
   route("GET", "stock/blocks", 200, (a, _i, q) => a.stock.blocks(q)),
   route("POST", "stock/blocks", 201, (a, _i, _q, b) => a.stock.createBlock(b), true),

@@ -274,8 +274,23 @@ export function createStockManagementMock(
           bs.reduce((n, b) => n + b.reserved, 0),
         );
       }
-      if (routine === "daily_integrity")
+      if (routine === "daily_integrity") {
         add("expiredFreeLots", bs.filter((b) => b.expired && b.onHand > b.reserved + b.blocked).length);
+        // (0.57.0) O cadastro pendente: as doses abertas e os registros cujo razão não fecha com as doses restantes.
+        const pending = db.pendingItems.filter((i) => i.unitId === unitId);
+        add(
+          "pendingRegistrationDoses",
+          pending.reduce((n, i) => n + i.dosesRemaining, 0),
+        );
+        add(
+          "pendingLedgerDivergences",
+          pending.filter(
+            (i) =>
+              i.dosesRemaining !==
+              db.pendingMovements.filter((m) => m.itemId === i.id).reduce((n, m) => n + m.dosesDelta, 0),
+          ).length,
+        );
+      }
       out[unitId] = c;
     }
     return out;
@@ -686,8 +701,15 @@ export function createStockManagementMock(
         rupture7d: { routine: "daily_rupture", keys: ["rupture7d"] },
         integrityIssues: {
           routine: "daily_integrity",
-          keys: ["ledgerDivergences", "reservationDivergences", "blockedMismatches", "expiredFreeLots"],
+          keys: [
+            "ledgerDivergences",
+            "reservationDivergences",
+            "blockedMismatches",
+            "expiredFreeLots",
+            "pendingLedgerDivergences",
+          ],
         },
+        registrationPending: { routine: "daily_integrity", keys: ["pendingRegistrationDoses"] },
       };
       const routines = [...new Set(Object.values(source).map((s) => s.routine))];
       const date = periodOf("daily_expiry", timezone()).key;

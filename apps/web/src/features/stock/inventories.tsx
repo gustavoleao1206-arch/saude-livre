@@ -255,7 +255,7 @@ function Inventory({ id }: { id: string }) {
         }),
       ),
     })
-    .transform((v) => ({
+    .transform((v): C.StockInventoryCountsRequest => ({
       version: v.version,
       counts: [
         ...v.existing.filter((c) => c.countedDoses !== null).map((c) => ({ ...c, countedDoses: c.countedDoses! })),
