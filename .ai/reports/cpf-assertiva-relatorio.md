@@ -91,6 +91,12 @@ Fora do escopo, mas na mesma branch: `tests/stock/attachments-files.test.tsx` fa
 de hoje (o segundo `resetSuppliesStore()` limpava o relógio da API fictícia). Corrigido só no teste, numa linha
 (`21f37da5`).
 
+**CI da `develop`.** A primeira execução (49326953551, merge 62994603) passou em tudo, menos num teste de ponta a ponta
+da agenda: `e2e/calendar-real.spec.ts` › "a visão de mês e de semana…" (os de pacientes passaram; com mocks, 395/395).
+Não havia violação nenhuma: pelo rastro, o axe levou cerca de 10 s na grade da semana (7 dias com todos os horários) e
+o `toPass` de 10 s venceu no fim da primeira análise, nas duas tentativas. O prazo do `toPass` desse spec passou a 30 s
+(só no teste).
+
 ## Para a publicação (sessão principal)
 
 - **Variáveis no Coolify** (o proprietário cola; nunca na conversa nem no repositório):

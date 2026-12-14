@@ -73,6 +73,8 @@ async function visual(p: Page, what: string) {
     for (const width of [375, 768, 1440]) {
       await p.setViewportSize({ width, height: 900 });
       await p.mouse.move(0, 0);
+      // 30 s: na CI, o axe leva cerca de 10 s na grade da semana inteira (7 dias × todos os horários); com
+      // 10 s o prazo vencia antes do fim da primeira análise, sem nenhuma violação (CI 49326953551, 14/12).
       await expect(async () => {
         await p.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
         const results = await new AxeBuilder({ page: p })
@@ -82,7 +84,7 @@ async function visual(p: Page, what: string) {
           results.violations.map((v) => ({ id: v.id, nodes: v.nodes.map((n) => n.target) })),
           `${what} · ${colorScheme} · ${width}px`,
         ).toEqual([]);
-      }).toPass({ intervals: [250, 500, 1000], timeout: 10_000 });
+      }).toPass({ intervals: [250, 500, 1000], timeout: 30_000 });
       await expect
         .poll(() => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), {
           message: `${what}: rolagem horizontal em ${width}px (${colorScheme})`,
