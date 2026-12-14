@@ -149,19 +149,19 @@ Todos trabalham na unidade **Demo Maceió - Ponta Verde**. Para ter duas pessoas
 42. Abra **Administração → Auditoria** e filtre por **Ação**, uma de cada vez: "Registro profissional do usuário alterado", "Vacina aplicada", "Histórico de vacinas aberto", "Dose de outro local registrada", "Dose de outro local anulada", "Aplicação estornada", "Envio oficial da aplicação com erro", "Envio oficial da aplicação reprocessado" e "Envio oficial da aplicação confirmado".
     - **Esperado:** todos os eventos aparecem. Nenhum traz o nome da pessoa vacinada, as respostas da triagem, o CNS ou o texto dos motivos.
 
-### Parte K — Novo cadastro pela consulta de CPF simulada (Recepção, opcional)
+### Parte K — Novo cadastro pela consulta de CPF simulada, só com o CPF (Recepção, opcional)
 
-43. Como **Recepção**, abra **Atendimento → Pacientes** e clique em **Novo cadastro**. Na seção **Comece pelo CPF**, digite o CPF fictício `111.444.777-35` e a **Data de nascimento** 01/01/1990. Clique em **Buscar dados do CPF**.
-    - **Esperado:** "O CPF e a data de nascimento não conferem. Confira os dois ou preencha à mão." e "Consulta simulada (ambiente de testes, dados fictícios)." A simulação trata o 1º de janeiro como data que não confere.
-44. Troque a data para 15/08/1990 e clique em **Buscar dados do CPF**. Depois, preencha o **Sexo** e o **Telefone 1** e clique em **Cadastrar pessoa**.
-    - **Esperado:** o **Nome civil** se preenche sozinho com "Elisa Fictício da Silva", e aparece "Situação do CPF na Receita: Regular." com o aviso de consulta simulada. O cadastro é criado e abre a ficha da pessoa. Se o nome já estivesse digitado e fosse diferente, a tela perguntaria antes: "Substituir o nome digitado pelo nome da consulta?".
+43. Como **Recepção**, abra **Atendimento → Pacientes** e clique em **Novo cadastro**. Na seção **Comece pelo CPF**, digite só o CPF fictício `000.000.001-91`, sem a data de nascimento, e clique em **Buscar dados do CPF**.
+    - **Esperado:** o botão já funciona só com o CPF. Aparecem "CPF não encontrado na consulta. Confira o número ou preencha à mão." e "Consulta simulada (ambiente de testes, dados fictícios)." A simulação trata o CPF que começa com `000` como não encontrado.
+44. Troque o CPF para `111.444.777-35` e clique em **Buscar dados do CPF**. Depois, preencha o **Sexo** e o **Telefone 1** e clique em **Cadastrar pessoa**.
+    - **Esperado:** o **Nome civil** se preenche com "Elisa Fictício da Silva" e a **Data de nascimento** com 22/12/1974, com a mensagem "Nome e data de nascimento preenchidos pela consulta. Confira com o documento da pessoa." e o aviso de consulta simulada. Os dois campos continuam editáveis. O cadastro é criado e abre a ficha da pessoa. Se o nome ou a data já estivessem digitados e fossem diferentes, a tela perguntaria antes: "Usar os dados da consulta?", com "Manter o que digitei" e "Usar os dados da consulta".
 
 ## O que fica de fora
 
 - **O envio de verdade ao DataSUS (RNDS).** O transmissor no modelo RIA-R 2.0 está pronto, mas desligado. Ele depende do CNES das unidades em nome da CCA (passar o 2941090 da Ponta Verde e cadastrar a Serraria na Secretaria Municipal de Saúde), do certificado A1, do credenciamento no Portal de Serviços do DATASUS (primeiro a homologação, depois a produção), do identificador do solicitante e da autorização do proprietário e do responsável técnico. Este roteiro usa só o envio simulado.
 - **A conferência do responsável técnico:** as perguntas da triagem, as linhas do cartão, as regras da situação vacinal (SBIm, regras v1) e os códigos do SI-PNI, inclusive a dose "Dose anual", que na RNDS é "Dose Adicional", e os locais de aplicação na subcutânea e no nariz.
 - **O que o M08 previu e ainda não tem tela:** o registro de evento adverso (ESAVI) e a notificação no e-SUS Notifica, o controle do frasco multidose aberto, os alertas de intervalo mínimo entre doses e de idade, e a configuração da triagem e dos esquemas pela tela.
-- **A consulta de CPF real (Serpro):** depende da contratação pelo proprietário. Fora de produção, a consulta é simulada; em produção, fica desligada até lá.
+- **A consulta de CPF real (Assertiva, ADR-0046):** pronta, mas desligada em produção até o proprietário colar as chaves no Coolify e trocar `CPF_LOOKUP_PROVIDER` para `assertiva`. Fora de produção, a consulta é simulada.
 - **Decisões do jurídico:** o prazo de guarda dos registros de aplicação, o relatório de impacto (RIPD) e a base legal para mandar à empresa cliente a lista dos funcionários vacinados.
 - **Outros roteiros:** a agenda e a reserva de estoque (roteiro 03), a dose de pacote (roteiro 05) e a dose aplicada em outra unidade (roteiro 06).
 
@@ -169,4 +169,4 @@ Todos trabalham na unidade **Demo Maceió - Ponta Verde**. Para ter duas pessoas
 
 Ao terminar, mande ao Claude o resultado no formato do [README desta pasta](README.md#4-como-registrar-o-homologado).
 
-**Referências técnicas:** `.ai/architecture/M08-aplicacoes.md` · `.ai/architecture/M08-datasus.md` · `.ai/decisions/ADR-0012-consulta-de-cpf.md` · `.ai/decisions/ADR-0013-registro-de-aplicacao.md` · `.ai/decisions/ADR-0014-cartao-de-vacinas-e-situacao-vacinal.md` · `.ai/reports/T-0021-review.md` · `.ai/reports/T-0022-review.md` · `.ai/reports/T-0023-review.md` · `.ai/reports/T-0025-review.md` · `.ai/reports/T-0045-review.md` · `.ai/reports/T-0051-review.md`.
+**Referências técnicas:** `.ai/architecture/M08-aplicacoes.md` · `.ai/architecture/M08-datasus.md` · `.ai/decisions/ADR-0012-consulta-de-cpf.md` · `.ai/decisions/ADR-0046-consulta-de-cpf-pela-assertiva.md` · `.ai/decisions/ADR-0013-registro-de-aplicacao.md` · `.ai/decisions/ADR-0014-cartao-de-vacinas-e-situacao-vacinal.md` · `.ai/reports/T-0021-review.md` · `.ai/reports/T-0022-review.md` · `.ai/reports/T-0023-review.md` · `.ai/reports/T-0025-review.md` · `.ai/reports/T-0086-review.md` · `.ai/reports/T-0045-review.md` · `.ai/reports/T-0051-review.md`.
