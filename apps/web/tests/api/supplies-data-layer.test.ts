@@ -533,6 +533,8 @@ const CASES: readonly Case[] = [
         unitId,
         ...reason,
         lines: [{ productId: ID, lotNumber: "AB1", expiresOn: "2099-12-31", doses: 10 }],
+        // (0.57.0) Linha com cadastro pendente: a vacina, sem a apresentação.
+        pendingLines: [{ vaccineId: ID2, sourceDescription: "Pneumo 20", doses: 9, unitCostPerDose: "399.00" }],
       }),
     method: "POST",
     path: "stock/openings",
@@ -563,6 +565,26 @@ const CASES: readonly Case[] = [
     call: (a) => a.stock.rejectRequest(ID, reason),
     method: "POST",
     path: `stock/requests/${ID}/reject`,
+  },
+  // --- (0.57.0) cadastro pendente do saldo inicial
+  {
+    name: "stock.pendingItems",
+    call: (a) => a.stock.pendingItems({ unitId, vaccineId: ID }),
+    method: "GET",
+    path: "stock/pending-items",
+    query: { unitId, vaccineId: ID, status: "open" },
+  },
+  { name: "stock.pendingItem", call: (a) => a.stock.pendingItem(ID), method: "GET", path: `stock/pending-items/${ID}` },
+  {
+    name: "stock.requestPendingCompletion",
+    call: (a) =>
+      a.stock.requestPendingCompletion(ID, {
+        ...reason,
+        lines: [{ productId: ID2, lotNumber: "AB1", expiresOn: "2099-12-31", doses: 3 }],
+      }),
+    method: "POST",
+    path: `stock/pending-items/${ID}/completion`,
+    creation: true,
   },
   // --- perdas, bloqueios e recolhimentos
   {

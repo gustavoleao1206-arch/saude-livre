@@ -680,6 +680,8 @@ export const STOCK_REQUEST_KINDS = [
   'loss',
   'opening',
   'lot_expiry_correction',
+  // (0.57.0, ADR-0045) Completar um cadastro pendente do saldo inicial: o lote real de parte ou de todas as doses.
+  'pending_completion',
 ] as const;
 export const StockRequestKindSchema = z.enum(STOCK_REQUEST_KINDS, { error: 'Selecione o tipo' });
 export type StockRequestKind = z.infer<typeof StockRequestKindSchema>;
@@ -689,6 +691,7 @@ export const STOCK_REQUEST_KIND_LABELS: Record<StockRequestKind, string> = {
   loss: 'Perda acima do limite',
   opening: 'Saldo inicial',
   lot_expiry_correction: 'Correção de validade do lote',
+  pending_completion: 'Completar cadastro pendente',
 };
 
 export const STOCK_REQUEST_STATUSES = ['pending', 'approved', 'rejected'] as const;
@@ -710,6 +713,22 @@ export const StockRequestLineSchema = z.object({
   blockId: UuidSchema.nullable(),
 });
 
+/**
+ * (0.57.0, ADR-0045) Linha pendente do saldo inicial, no pedido: a vacina sem a apresentação, com a descrição de origem
+ * e o código do sistema antigo; o lote e a validade só quando se sabem (nada inventado). O custo não aparece no pedido.
+ */
+export const StockRequestPendingLineSchema = z.object({
+  vaccine: z.object({ id: UuidSchema, name: z.string() }),
+  sourceDescription: z.string(),
+  legacyCode: z.string().nullable(),
+  lotNumber: z.string().nullable(),
+  expiresOn: IsoDateSchema.nullable(),
+  doses: z.number().int().min(1),
+  /** O registro pendente criado na aprovação (nulo antes dela ou na rejeição). */
+  pendingItemId: UuidSchema.nullable(),
+});
+export type StockRequestPendingLine = z.infer<typeof StockRequestPendingLineSchema>;
+
 export const StockRequestSchema = z
   .object({
     id: UuidSchema,
@@ -725,6 +744,18 @@ export const StockRequestSchema = z
     supplier: z.object({ id: UuidSchema, name: z.string(), cnpj: CnpjValueSchema }).nullable(),
     returnInvoiceKey: NfeAccessKeyValueSchema.nullable(),
     newExpiresOn: IsoDateSchema.nullable(),
+    /** (0.57.0) Saldo inicial: as linhas com cadastro pendente (vazio nos outros tipos). */
+    pendingLines: z.array(StockRequestPendingLineSchema),
+    /** (0.57.0) Completar cadastro pendente: o registro e as doses que ainda estão pendentes. */
+    pendingItem: z
+      .object({
+        id: UuidSchema,
+        vaccineName: z.string(),
+        sourceDescription: z.string(),
+        legacyCode: z.string().nullable(),
+        dosesRemaining: z.number().int().min(0),
+      })
+      .nullable(),
     requested: PersonStampSchema,
     decided: ReasonStampSchema.nullable(),
     /** O usuário atual pode decidir agora (tem `stock.adjust` e não é quem pediu). */
@@ -785,7 +816,25 @@ export const StockSupplierReturnRequestSchema = z
   .meta({ id: 'StockSupplierReturnRequest' });
 export type StockSupplierReturnRequest = z.input<typeof StockSupplierReturnRequestSchema>;
 
-/** `POST /stock/openings` (`stock.receive`): saldo inicial da implantação (e da migração do ERP, ★). */
+/**
+ * (0.57.0, ADR-0045) Linha com cadastro pendente no saldo inicial: a vacina do catálogo, sem a apresentação. O lote e a
+ * validade são opcionais e só valem quando se sabem; a descrição de origem e o código do sistema antigo separam, por
+ * exemplo, "Hepatite A adulto" e "Hepatite A infantil", que são a mesma vacina com apresentações diferentes.
+ */
+export const StockPendingOpeningLineSchema = z.object({
+  vaccineId: z.uuid({ error: 'Selecione a vacina' }),
+  sourceDescription: cleanText(2, 120),
+  legacyCode: nullableFormField(cleanText(1, 40)).default(null),
+  lotNumber: nullableFormField(LotNumberSchema).default(null),
+  expiresOn: nullableFormField(IsoDateSchema).default(null),
+  doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
+  unitCostPerDose: nullableFormField(UnitPriceSchema).default(null),
+});
+
+/**
+ * `POST /stock/openings` (`stock.receive`): saldo inicial da implantação (e da migração do ERP, ★). (0.57.0) Além das
+ * linhas completas, as linhas com cadastro pendente (`pendingLines`); ao menos uma linha no total.
+ */
 export const StockOpeningRequestSchema = z
   .object({
     unitId: z.uuid({ error: 'Selecione a unidade' }),
@@ -801,11 +850,44 @@ export const StockOpeningRequestSchema = z
           unitCostPerDose: nullableFormField(UnitPriceSchema).default(null),
         }),
       )
-      .min(1)
-      .max(200),
+      .max(200)
+      .default([]),
+    pendingLines: z.array(StockPendingOpeningLineSchema).max(200).default([]),
+  })
+  .refine((v) => v.lines.length + v.pendingLines.length > 0, {
+    message: 'Informe ao menos uma linha',
+    path: ['lines'],
   })
   .meta({ id: 'StockOpeningRequest' });
 export type StockOpeningRequest = z.input<typeof StockOpeningRequestSchema>;
+
+/**
+ * `POST /stock/pending-items/:id/completion` (`stock.receive`, 0.57.0, ADR-0045): pede, para outra pessoa com
+ * `stock.adjust` aprovar, o lote real de parte ou de todas as doses de um cadastro pendente. A apresentação tem de ser da
+ * mesma vacina; as doses somadas não passam das pendentes; o que sobrar continua pendente.
+ */
+export const StockPendingCompletionRequestSchema = z
+  .object({
+    reason: ReasonSchema,
+    lines: z
+      .array(
+        z.object({
+          productId: z.uuid({ error: 'Selecione a apresentação' }),
+          lotNumber: LotNumberSchema,
+          expiresOn: IsoDateSchema,
+          manufacturedOn: nullableFormField(IsoDateSchema).default(null),
+          doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
+        }),
+      )
+      .min(1, { message: 'Informe ao menos um lote' })
+      .max(20)
+      .refine(
+        (lines) => hasNoDuplicates(lines.map((l) => `${l.productId}:${l.lotNumber}`)),
+        'O mesmo lote da mesma apresentação aparece duas vezes',
+      ),
+  })
+  .meta({ id: 'StockPendingCompletionRequest' });
+export type StockPendingCompletionRequest = z.input<typeof StockPendingCompletionRequestSchema>;
 
 /** `POST /stock/lots/:id/expiry-correction` (`stock.receive`): validade digitada errada. */
 export const StockLotExpiryCorrectionRequestSchema = z
@@ -1019,6 +1101,23 @@ export const StockInventoryCountSchema = z.object({
   dayApplications: z.number().int().min(0).nullable(),
 });
 
+/** (0.57.0, ADR-0045) Contagem de um cadastro pendente no inventário. */
+export const StockInventoryPendingCountSchema = z.object({
+  id: UuidSchema,
+  pendingItem: z.object({
+    id: UuidSchema,
+    vaccineName: z.string(),
+    sourceDescription: z.string(),
+    legacyCode: z.string().nullable(),
+    lotNumber: z.string().nullable(),
+    expiresOn: IsoDateSchema.nullable(),
+  }),
+  countedDoses: z.number().int().min(0),
+  expectedDoses: z.number().int().min(0).nullable(),
+  difference: z.number().int().nullable(),
+  counted: PersonStampSchema,
+});
+
 export const StockInventorySchema = z
   .object({
     id: UuidSchema,
@@ -1037,6 +1136,10 @@ export const StockInventorySchema = z
     counts: z.array(StockInventoryCountSchema),
     /** Lotes com saldo na unidade ainda sem contagem (só a quantidade, para não revelar o esperado). */
     uncountedLots: z.number().int().min(0),
+    /** (0.57.0, ADR-0045) As contagens dos cadastros pendentes (mesma regra de revelar o esperado). */
+    pendingCounts: z.array(StockInventoryPendingCountSchema),
+    /** (0.57.0) Cadastros pendentes da unidade ainda sem contagem. */
+    uncountedPendingItems: z.number().int().min(0),
     opened: PersonStampSchema,
     submitted: PersonStampSchema.nullable(),
     approved: PersonStampSchema.nullable(),
@@ -1055,7 +1158,7 @@ export const StockInventoryListQuerySchema = CursorQuerySchema.extend({
 });
 export type StockInventoryListQuery = z.input<typeof StockInventoryListQuerySchema>;
 export type StockInventoryListQueryParsed = z.output<typeof StockInventoryListQuerySchema>;
-export const StockInventoryPageSchema = pageOf(StockInventorySchema.omit({ counts: true })).meta({
+export const StockInventoryPageSchema = pageOf(StockInventorySchema.omit({ counts: true, pendingCounts: true })).meta({
   id: 'StockInventoryPage',
 });
 export type StockInventoryPage = z.infer<typeof StockInventoryPageSchema>;
@@ -1087,6 +1190,11 @@ export const StockInventoryCountsRequestSchema = z
               expiresOn: IsoDateSchema,
             }),
             countedDoses: z.number().int().min(1).max(1_000_000),
+          }),
+          // (0.57.0, ADR-0045) A contagem de um cadastro pendente da unidade (zero encerra o pendente na aprovação).
+          z.object({
+            pendingItemId: z.uuid({ error: 'Selecione o cadastro pendente' }),
+            countedDoses: z.number().int().min(0).max(1_000_000),
           }),
         ]),
       )
@@ -1380,6 +1488,8 @@ export const STOCK_ALERT_KINDS = [
   'margin_below_target',
   'no_movement',
   'reservation_inconsistent',
+  // (0.57.0, ADR-0045) Doses do saldo inicial com cadastro pendente (sem apresentação, lote ou validade).
+  'registration_pending',
 ] as const;
 export const StockAlertKindSchema = z.enum(STOCK_ALERT_KINDS);
 export type StockAlertKind = z.infer<typeof StockAlertKindSchema>;
@@ -1413,6 +1523,7 @@ export const STOCK_ALERT_KIND_LABELS: Record<StockAlertKind, string> = {
   margin_below_target: 'Margem abaixo da meta',
   no_movement: 'Vacina sem movimentação',
   reservation_inconsistent: 'Reservas inconsistentes',
+  registration_pending: 'Cadastro pendente',
 };
 
 /**
@@ -1467,6 +1578,8 @@ export const StockAlertSchema = z
       'unit',
       // (0.54.0) O bloqueio em quarentena.
       'stock_block',
+      // (0.57.0) O cadastro pendente do saldo inicial (divergência do razão do pendente).
+      'stock_pending_item',
     ]),
     entityId: UuidSchema,
     dueOn: IsoDateSchema.nullable(),

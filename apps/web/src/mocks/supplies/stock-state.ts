@@ -37,6 +37,62 @@ export interface StockState {
   lotLocations: MockLotLocation[];
   /** Equipamento informado no recebimento (o `storageEquipmentId`, que não volta no recebimento). */
   receiptEquipment: Record<string, string>;
+  /** (0.57.0) Cadastro pendente do saldo inicial (não é lote) e o razão dele (só inclusão). */
+  pendingItems: MockPendingItem[];
+  pendingMovements: MockPendingMovement[];
+}
+/** (0.57.0, ADR-0045) Registro pendente: as doses restantes mudam só pelo razão dele (`pendingMovements`). */
+export interface MockPendingItem {
+  id: string;
+  unitId: string;
+  unitName: string;
+  vaccineId: string;
+  vaccineName: string;
+  sourceDescription: string;
+  legacyCode: string | null;
+  lotNumber: string | null;
+  expiresOn: string | null;
+  unitCostPerDose: string | null;
+  dosesInitial: number;
+  dosesRemaining: number;
+  openingRequestId: string;
+  registered: C.PersonStamp;
+  completedAt: string | null;
+}
+export interface MockPendingMovement {
+  id: string;
+  itemId: string;
+  kind: C.StockPendingMovementKind;
+  dosesDelta: number;
+  lotId: string | null;
+  requestId: string | null;
+  inventoryId: string | null;
+  recorded: C.PersonStamp;
+}
+/** Lança no razão do pendente e atualiza as doses restantes (como o gatilho da API; nunca abaixo de zero). */
+export function postPending(
+  db: StockState,
+  s: C.SessionContext,
+  item: MockPendingItem,
+  m: Omit<MockPendingMovement, "id" | "itemId" | "recorded">,
+) {
+  if (item.dosesRemaining + m.dosesDelta < 0) fail("stock.pending_doses_exceeded");
+  db.pendingMovements.push({ id: stockId(db), itemId: item.id, recorded: stamp(s), ...m });
+  item.dosesRemaining += m.dosesDelta;
+  if (item.dosesRemaining === 0) item.completedAt = now();
+}
+/** As doses pendentes (abertas) de uma unidade por vacina. */
+export function pendingByVaccine(db: StockState, unitId: string) {
+  const out = new Map<string, { vaccineName: string; doses: number; costTicks: number; unknownCostDoses: number }>();
+  for (const i of db.pendingItems) {
+    if (i.unitId !== unitId || i.dosesRemaining === 0) continue;
+    const row = out.get(i.vaccineId) ?? { vaccineName: i.vaccineName, doses: 0, costTicks: 0, unknownCostDoses: 0 };
+    row.doses += i.dosesRemaining;
+    if (i.unitCostPerDose === null) row.unknownCostDoses += i.dosesRemaining;
+    else row.costTicks += Math.round(Number(i.unitCostPerDose) * 10_000) * i.dosesRemaining;
+    out.set(i.vaccineId, row);
+  }
+  return out;
 }
 /** ADR-0045 etapa 4: a avaliação técnica de um bloqueio (os arquivos saem na leitura). */
 export type MockEvaluation = Omit<C.StockBlockEvaluation, "attachments"> & {
@@ -426,6 +482,8 @@ export function getStockState(s: C.SessionContext): StockState {
     equipmentEvents: [],
     lotLocations: [],
     receiptEquipment: {},
+    pendingItems: [],
+    pendingMovements: [],
   };
   supplies.stock = db;
   const date = (days: number) => new Date(Date.parse(today(s)) + days * 86400000).toISOString().slice(0, 10);
@@ -494,6 +552,8 @@ export function getStockState(s: C.SessionContext): StockState {
           supplier: null,
           returnInvoiceKey: null,
           newExpiresOn: null,
+          pendingLines: [],
+          pendingItem: null,
           requested: { userId: supplyId(999), name: "Operador sintético", at: now() },
           decided: null,
           canDecide: false,
@@ -535,6 +595,8 @@ export function getStockState(s: C.SessionContext): StockState {
       dayLots: [],
       counts: [],
       uncountedLots: 0,
+      pendingCounts: [],
+      uncountedPendingItems: 0,
       opened: stamp(s),
       submitted: null,
       approved: null,

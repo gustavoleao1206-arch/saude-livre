@@ -363,6 +363,8 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
         reservationDivergences: 0,
         blockedMismatches: 0,
         expiredFreeLots: 0,
+        pendingRegistrationDoses: 0,
+        pendingLedgerDivergences: 0,
       });
       expect(of('weekly_stock_report').currentPeriodKey).toBe('2026-W51');
       expect(of('monthly_losses_report').currentPeriodKey).toBe('2026-11');
@@ -409,6 +411,7 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
         pendingTransfers: 0,
         rupture7d: 0,
         integrityIssues: 0,
+        registrationPending: 0,
       });
       expect(summary.text).toContain('1 vacina com estoque crítico');
       expect(summary.text).toContain('20 doses vencendo em 30 dias');

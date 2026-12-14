@@ -112,6 +112,10 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   // ADR-0045 etapa 5: o relatório programado aponta a execução da rotina; a regra do alerta não aponta nada.
   ['stock_alert_rules', 'stock_scheduled_reports'],
   ['stock_routine_runs'],
+  // (0.57.0) O razão e a contagem do cadastro pendente apontam o registro, o lote, o pedido e o inventário; o registro
+  // aponta o pedido do saldo inicial (o pedido de completar guarda o registro sem chave estrangeira).
+  ['stock_pending_movements', 'stock_inventory_pending_counts'],
+  ['stock_pending_items'],
   ['stock_transfer_items'],
   ['stock_transfer_movements'],
   ['tenant_brands'],

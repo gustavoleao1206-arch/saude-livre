@@ -58,7 +58,8 @@ export const STOCK_LEVEL_LABELS: Record<StockLevel, string> = {
   excess: 'Excesso de estoque',
 };
 
-export const STOCK_FLAGS = ['expiring', 'expired', 'quarantine', 'no_movement'] as const;
+/** (0.57.0) `registration_pending`: doses do saldo inicial com cadastro pendente (sem apresentação; fora do disponível). */
+export const STOCK_FLAGS = ['expiring', 'expired', 'quarantine', 'no_movement', 'registration_pending'] as const;
 export const StockFlagSchema = z.enum(STOCK_FLAGS);
 export type StockFlag = z.infer<typeof StockFlagSchema>;
 export const STOCK_FLAG_LABELS: Record<StockFlag, string> = {
@@ -66,9 +67,10 @@ export const STOCK_FLAG_LABELS: Record<StockFlag, string> = {
   expired: 'Vencido',
   quarantine: 'Quarentena',
   no_movement: 'Sem movimentação',
+  registration_pending: 'Cadastro pendente',
 };
 
-/** As 9 situações do filtro "Situação do estoque": o nível e as marcas. */
+/** As 10 situações do filtro "Situação do estoque": o nível e as marcas. */
 export const STOCK_SITUATIONS = [...STOCK_LEVELS, ...STOCK_FLAGS] as const;
 export const StockSituationSchema = z.enum(STOCK_SITUATIONS);
 export type StockSituation = z.infer<typeof StockSituationSchema>;
@@ -240,6 +242,11 @@ export const StockCenterRowSchema = z
     reserved: Doses,
     quarantine: Doses,
     expired: Doses,
+    /**
+     * (0.57.0, ADR-0045) Doses do saldo inicial com cadastro pendente: somam no físico (e no valor a custo, quando o
+     * custo foi informado), fora do disponível; não são lote.
+     */
+    pendingRegistration: Doses,
     /** Doses enviadas por outra unidade e ainda não recebidas aqui. */
     inTransit: Doses,
     /** Doses que outras unidades pediram a esta e ainda não foram enviadas (não saem do físico). */
@@ -281,6 +288,8 @@ export const StockCenterKpisSchema = z.object({
     quarantine: Doses,
     inTransit: Doses,
     expired: Doses,
+    /** (0.57.0) Doses com cadastro pendente (dentro do físico, fora do disponível). */
+    pendingRegistration: Doses,
     /** Doses válidas que vencem em até 30 dias. */
     expiringSoon: Doses,
     out: Doses,
