@@ -2,7 +2,8 @@
 
 **Decisão:** ADR-0046 (substitui a parte do fornecedor e da ordem da tela do ADR-0012).
 **Contratos:** 0.56.0. **Tela:** T-0086 (Codex), parecer em `.ai/reports/T-0086-review.md`.
-**Branch:** `feature/claude-cpf-assertiva`. **Sem migração.** **Não publicado:** a publicação e o primeiro teste real
+**Branch:** `feature/claude-cpf-assertiva`. **`develop`:** ff427d40 (merges 62994603 e ff427d40; CI 49340450955
+verde). **`main`:** 82b9e470 (release; CI 49350703304 verde na 2ª tentativa). **Sem migração.** **Não publicado:** a publicação e o primeiro teste real
 são da sessão principal, com o OK do proprietário.
 
 ## O pedido
@@ -95,7 +96,11 @@ de hoje (o segundo `resetSuppliesStore()` limpava o relógio da API fictícia). 
 da agenda: `e2e/calendar-real.spec.ts` › "a visão de mês e de semana…" (os de pacientes passaram; com mocks, 395/395).
 Não havia violação nenhuma: pelo rastro, o axe levou cerca de 10 s na grade da semana (7 dias com todos os horários) e
 o `toPass` de 10 s venceu no fim da primeira análise, nas duas tentativas. O prazo do `toPass` desse spec passou a 30 s
-(só no teste).
+(só no teste). A segunda execução (49340450955, ff427d40) passou inteira.
+
+**CI da `main`.** A release 82b9e470 (49350703304) foi cancelada na 1ª tentativa ao bater o limite de 60 minutos do
+job, no meio do E2E, sem falha; a 2ª tentativa passou inteira em 54 minutos. O job está perto do limite (a sessão do
+estoque também viu isso): vale rever o `timeout-minutes` ou dividir o E2E num job próprio.
 
 ## Para a publicação (sessão principal)
 

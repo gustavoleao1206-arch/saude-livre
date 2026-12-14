@@ -22,8 +22,9 @@ proprietário.
 
 ## Pronta, não publicada (14/12/2026): consulta de CPF pela Assertiva, só com o CPF (ADR-0046, contratos 0.56.0, T-0086)
 
-Na `develop` e na `main` (commits e CI no relatório `.ai/reports/cpf-assertiva-relatorio.md`). **Sem migração.** No ar
-nada muda enquanto `CPF_LOOKUP_PROVIDER` não for trocado: o padrão em produção continua `disabled`. A publicação e o
+Na `develop` ff427d40 (merge 62994603 e o prazo do axe da agenda real; CI 49340450955 verde) e na `main` 82b9e470
+(release; CI 49350703304 verde na 2ª tentativa: a 1ª bateu o limite de 60 min do job). Relatório em
+`.ai/reports/cpf-assertiva-relatorio.md`. **Sem migração.** No ar nada muda enquanto `CPF_LOOKUP_PROVIDER` não for trocado: o padrão em produção continua `disabled`. A publicação e o
 primeiro teste real (o CPF do próprio proprietário) são da sessão principal.
 
 Decisão do proprietário (14/12): "Na tela, buscar só pelo CPF. O nome e a data de nascimento vêm preenchidos, e a data
