@@ -27,6 +27,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { hasAt, startOfDayIn, unitsWith } from '../purchases/purchase-rules.js';
 import { closeExpiredVialsByInventory } from './open-vials.js';
 import { activeRecallOf, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
+import { lockPendingItem } from './stock-pending-rules.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
 
@@ -98,7 +99,7 @@ export class InventoriesService {
       );
       const items = [];
       for (const row of page.items) {
-        const { counts: _counts, ...rest } = await this.view(tx, auth, row);
+        const { counts: _counts, pendingCounts: _pendingCounts, ...rest } = await this.view(tx, auth, row);
         items.push(rest);
       }
       return { items, nextCursor: page.nextCursor };
@@ -153,6 +154,45 @@ export class InventoriesService {
         throw new ProblemException('stock.request_decided', { detail: 'O inventário não está mais aberto.' });
       const now = this.clock.now();
       for (const [i, c] of input.counts.entries()) {
+        // (0.57.0, ADR-0045) O cadastro pendente da unidade: esperado = as doses restantes no instante da contagem.
+        if ('pendingItemId' in c) {
+          const item = await tx.stockPendingItem.findUnique({
+            where: { id: c.pendingItemId },
+            select: { id: true, unitId: true, dosesRemaining: true },
+          });
+          if (!item || item.unitId !== inv.unitId)
+            throw new ProblemException('validation_failed', {
+              errors: [
+                { path: `counts.${String(i)}.pendingItemId`, message: 'Selecione um cadastro pendente desta unidade' },
+              ],
+            });
+          if (item.dosesRemaining === 0) throw new ProblemException('stock.pending_item_closed');
+          await tx.stockInventoryPendingCount.upsert({
+            where: {
+              tenantId_inventoryId_pendingItemId: {
+                tenantId: auth.session.tenantId,
+                inventoryId: id,
+                pendingItemId: item.id,
+              },
+            },
+            create: {
+              tenantId: auth.session.tenantId,
+              inventoryId: id,
+              pendingItemId: item.id,
+              countedDoses: c.countedDoses,
+              expectedDoses: item.dosesRemaining,
+              countedBy: auth.user.id,
+              countedAt: now,
+            },
+            update: {
+              countedDoses: c.countedDoses,
+              expectedDoses: item.dosesRemaining,
+              countedBy: auth.user.id,
+              countedAt: now,
+            },
+          });
+          continue;
+        }
         let lotId: string;
         let found = false;
         if ('lotId' in c) {
@@ -230,8 +270,10 @@ export class InventoriesService {
           ...(inv.counterIds.includes(auth.user.id) ? {} : { counterIds: { push: auth.user.id } }),
         },
       });
+      const pendingCounted = input.counts.filter((c) => 'pendingItemId' in c).length;
       await this.record(tx, auth, client, inv.unitId, 'stock.inventory_counted', id, {
-        countedLots: input.counts.length,
+        countedLots: input.counts.length - pendingCounted,
+        ...(pendingCounted > 0 ? { countedPendingItems: pendingCounted } : {}),
       });
       return this.view(tx, auth, await this.visible(tx, auth, id));
     });
@@ -265,7 +307,12 @@ export class InventoriesService {
           if (inv.counts.length === 0) {
             throw new ProblemException('stock.daily_check_incomplete', { detail: 'Conte ao menos um lote.' });
           }
-          if (inv.counts.every((c) => c.countedDoses === c.expectedDoses)) status = 'closed';
+          const pendingCounts = await this.pendingCountsOf(tx, id);
+          if (
+            inv.counts.every((c) => c.countedDoses === c.expectedDoses) &&
+            pendingCounts.every((c) => c.countedDoses === c.expectedDoses)
+          )
+            status = 'closed';
         }
         await tx.stockInventory.update({
           where: { id },
@@ -283,7 +330,12 @@ export class InventoriesService {
       } else if (to === 'approved') {
         if (!hasAt(auth.grants, inv.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
         if (inv.status !== 'submitted') throw new ProblemException('stock.request_decided');
-        if (inv.counterIds.includes(me) || inv.counts.some((c) => c.countedBy === me))
+        const pendingCounts = await this.pendingCountsOf(tx, id);
+        if (
+          inv.counterIds.includes(me) ||
+          inv.counts.some((c) => c.countedBy === me) ||
+          pendingCounts.some((c) => c.countedBy === me)
+        )
           throw new ProblemException('stock.self_approval');
         let adjustments = 0;
         for (const c of [...inv.counts].sort((a, b) => a.lotId.localeCompare(b.lotId))) {
@@ -316,6 +368,35 @@ export class InventoriesService {
           }
           adjustments += 1;
         }
+        // (0.57.0) A diferença do cadastro pendente vai para o razão dele (contar zero encerra o pendente). O restante
+        // pode ter mudado depois da contagem (completado): a diferença é sobre o esperado da contagem, e nunca abaixo de
+        // zero.
+        for (const c of [...pendingCounts].sort((a, b) => a.pendingItemId.localeCompare(b.pendingItemId))) {
+          const diff = c.countedDoses - c.expectedDoses;
+          if (diff === 0) continue;
+          await lockPendingItem(tx, auth.session.tenantId, c.pendingItemId);
+          const item = await tx.stockPendingItem.findUniqueOrThrow({
+            where: { id: c.pendingItemId },
+            select: { dosesRemaining: true },
+          });
+          if (item.dosesRemaining + diff < 0) {
+            throw new ProblemException('stock.pending_doses_exceeded', {
+              detail: 'Parte do cadastro pendente foi completada depois da contagem: refaça a contagem dele.',
+            });
+          }
+          await tx.stockPendingMovement.create({
+            data: {
+              tenantId: auth.session.tenantId,
+              pendingItemId: c.pendingItemId,
+              unitId: inv.unitId,
+              kind: 'inventory',
+              dosesDelta: diff,
+              inventoryId: id,
+              recordedBy: me,
+            },
+          });
+          adjustments += 1;
+        }
         // ADR-0038: os frascos abertos vencidos dos lotes contados saem; a contagem já acertou o físico.
         const closedVials = await closeExpiredVialsByInventory(tx, {
           unitId: inv.unitId,
@@ -337,7 +418,12 @@ export class InventoriesService {
         } else {
           // ADR-0038: a contagem enviada só é cancelada por quem aprova e não contou (a diferença não some).
           if (!hasAt(auth.grants, inv.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
-          if (inv.counterIds.includes(me) || inv.counts.some((c) => c.countedBy === me))
+          const pendingCounts = await this.pendingCountsOf(tx, id);
+          if (
+            inv.counterIds.includes(me) ||
+            inv.counts.some((c) => c.countedBy === me) ||
+            pendingCounts.some((c) => c.countedBy === me)
+          )
             throw new ProblemException('stock.self_approval');
         }
         await tx.stockInventory.update({
@@ -588,6 +674,54 @@ export class InventoriesService {
     return rows.map((r) => r.lot_id);
   }
 
+  /** (0.57.0) As contagens de cadastro pendente do inventário, com o registro (na ordem da descrição). */
+  private async pendingCountsOf(tx: TenantTransactionClient, inventoryId: string) {
+    const counts = await tx.stockInventoryPendingCount.findMany({
+      where: { inventoryId },
+      orderBy: { id: 'asc' },
+    });
+    if (counts.length === 0) return [];
+    const items = await tx.stockPendingItem.findMany({
+      where: { id: { in: counts.map((c) => c.pendingItemId) } },
+      select: {
+        id: true,
+        vaccineId: true,
+        sourceDescription: true,
+        legacyCode: true,
+        lotNumber: true,
+        expiresOn: true,
+      },
+    });
+    const vaccines = new Map(
+      (
+        await tx.vaccine.findMany({
+          where: { id: { in: [...new Set(items.map((i) => i.vaccineId))] } },
+          select: { id: true, name: true },
+        })
+      ).map((v) => [v.id, v.name]),
+    );
+    const itemOf = new Map(
+      items.map((i) => [
+        i.id,
+        {
+          id: i.id,
+          vaccineName: vaccines.get(i.vaccineId) ?? '',
+          sourceDescription: i.sourceDescription,
+          legacyCode: i.legacyCode,
+          lotNumber: i.lotNumber,
+          expiresOn: i.expiresOn ? dateOf(i.expiresOn) : null,
+        },
+      ]),
+    );
+    return counts
+      .map((c) => ({ ...c, item: itemOf.get(c.pendingItemId)! }))
+      .sort(
+        (a, b) =>
+          a.item.vaccineName.localeCompare(b.item.vaccineName, 'pt-BR') ||
+          a.item.sourceDescription.localeCompare(b.item.sourceDescription, 'pt-BR'),
+      );
+  }
+
   private async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<InventoryRow> {
     await tx.$queryRaw`SELECT id FROM stock_inventories WHERE id = ${id}::uuid FOR UPDATE`;
     return this.visible(tx, auth, id);
@@ -597,7 +731,11 @@ export class InventoriesService {
     const status = inv.status as StockInventoryStatus;
     // Contagem cega: o esperado só aparece depois de submetido, e só a quem aprova ajustes e não contou
     // (se o inventário for cancelado, a próxima contagem de quem contou continua cega).
-    const isCounter = inv.counterIds.includes(auth.user.id) || inv.counts.some((c) => c.countedBy === auth.user.id);
+    const pendingCounts = await this.pendingCountsOf(tx, inv.id);
+    const isCounter =
+      inv.counterIds.includes(auth.user.id) ||
+      inv.counts.some((c) => c.countedBy === auth.user.id) ||
+      pendingCounts.some((c) => c.countedBy === auth.user.id);
     const reveal = status !== 'open' && hasAt(auth.grants, inv.unitId, 'stock.adjust') && !isCounter;
     const names = await userNames(tx, [
       inv.openedBy,
@@ -605,6 +743,7 @@ export class InventoriesService {
       inv.approvedBy,
       inv.cancelledBy,
       ...inv.counts.map((c) => c.countedBy),
+      ...pendingCounts.map((c) => c.countedBy),
     ]);
     const counted = new Set(inv.counts.map((c) => c.lotId));
     const uncounted = await tx.stockBalance.count({
@@ -612,6 +751,17 @@ export class InventoriesService {
     });
     const scope = inv.scope as StockInventoryScope;
     const dayLots = scope === 'daily' ? await this.dayLots(tx, auth, inv) : [];
+    // (0.57.0) Os cadastros pendentes da unidade ainda sem contagem (no inventário completo).
+    const uncountedPending =
+      status === 'open' && scope === 'full'
+        ? await tx.stockPendingItem.count({
+            where: {
+              unitId: inv.unitId,
+              dosesRemaining: { gt: 0 },
+              id: { notIn: pendingCounts.map((c) => c.pendingItemId) },
+            },
+          })
+        : 0;
     // ADR-0038: a pista da falta, só com o esperado revelado: as aplicações do lote na unidade, no dia do inventário.
     const applied = new Map<string, number>();
     if (reveal && inv.counts.length > 0) {
@@ -647,6 +797,22 @@ export class InventoriesService {
         dayApplications: reveal ? (applied.get(c.lotId) ?? 0) : null,
       })),
       uncountedLots: status === 'open' ? uncounted : 0,
+      pendingCounts: pendingCounts.map((c) => ({
+        id: c.id,
+        pendingItem: {
+          id: c.item.id,
+          vaccineName: c.item.vaccineName,
+          sourceDescription: c.item.sourceDescription,
+          legacyCode: c.item.legacyCode,
+          lotNumber: c.item.lotNumber,
+          expiresOn: c.item.expiresOn,
+        },
+        countedDoses: c.countedDoses,
+        expectedDoses: reveal ? c.expectedDoses : null,
+        difference: reveal ? c.countedDoses - c.expectedDoses : null,
+        counted: stampOf(names, c.countedAt, c.countedBy)!,
+      })),
+      uncountedPendingItems: uncountedPending,
       opened: stampOf(names, inv.openedAt, inv.openedBy)!,
       submitted: stampOf(names, inv.submittedAt, inv.submittedBy),
       approved: stampOf(names, inv.approvedAt, inv.approvedBy),

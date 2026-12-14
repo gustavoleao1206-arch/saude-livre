@@ -1888,6 +1888,57 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/pending-items': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Cadastro pendente do saldo inicial (doses sem apresentação, bloqueadas) */
+    get: operations['listStockPendingItems'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/pending-items/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Cadastro pendente com o livro-razão dele */
+    get: operations['getStockPendingItem'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/pending-items/{id}/completion': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Pede o lote real do cadastro pendente (outra pessoa aprova) */
+    post: operations['requestStockPendingCompletion'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/lots/{id}/expiry-correction': {
     parameters: {
       query?: never;
@@ -7164,6 +7215,9 @@ export interface components {
         | 'stock.attachment_invalid'
         | 'stock.attachment_limit'
         | 'stock.event_out_of_window'
+        | 'stock.pending_item_closed'
+        | 'stock.pending_doses_exceeded'
+        | 'stock.pending_completion_open'
         | 'stock.alert_rule_locked'
         | 'stock.routine_not_due'
         | 'stock.routine_done'
@@ -9601,7 +9655,8 @@ export interface components {
             | 'acquisition_cost_increase'
             | 'margin_below_target'
             | 'no_movement'
-            | 'reservation_inconsistent';
+            | 'reservation_inconsistent'
+            | 'registration_pending';
           /** @enum {string} */
           entityType:
             | 'lot'
@@ -9617,7 +9672,8 @@ export interface components {
             | 'stock_inventory'
             | 'stock_open_vial'
             | 'unit'
-            | 'stock_block';
+            | 'stock_block'
+            | 'stock_pending_item';
           key: string;
           /** @enum {string} */
           severity: 'info' | 'warning' | 'critical';
@@ -10473,7 +10529,8 @@ export interface components {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
-      kind: 'receipt_reversal' | 'supplier_return' | 'loss' | 'opening' | 'lot_expiry_correction';
+      kind:
+        'receipt_reversal' | 'supplier_return' | 'loss' | 'opening' | 'lot_expiry_correction' | 'pending_completion';
       /** @enum {string} */
       status: 'pending' | 'approved' | 'rejected';
       /** Format: uuid */
@@ -10517,6 +10574,29 @@ export interface components {
       returnInvoiceKey: string | null;
       /** Format: date */
       newExpiresOn: string | null;
+      pendingLines: {
+        vaccine: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        sourceDescription: string;
+        legacyCode: string | null;
+        lotNumber: string | null;
+        /** Format: date */
+        expiresOn: string | null;
+        doses: number;
+        /** Format: uuid */
+        pendingItemId: string | null;
+      }[];
+      pendingItem: {
+        /** Format: uuid */
+        id: string;
+        vaccineName: string;
+        sourceDescription: string;
+        legacyCode: string | null;
+        dosesRemaining: number;
+      } | null;
       requested: {
         /** Format: date-time */
         at: string;
@@ -10565,7 +10645,7 @@ export interface components {
       /** Format: uuid */
       unitId: string;
       reason: string;
-      lines: {
+      lines?: {
         /** Format: uuid */
         productId: string;
         lotNumber: string;
@@ -10579,6 +10659,132 @@ export interface components {
          * @example 89.9000
          */
         unitCostPerDose?: string | null;
+      }[];
+      pendingLines?: {
+        /** Format: uuid */
+        vaccineId: string;
+        sourceDescription: string;
+        legacyCode?: string | null;
+        lotNumber?: string | null;
+        /** Format: date */
+        expiresOn?: string | null;
+        doses: number;
+        /**
+         * @description Preço unitário, texto decimal com ponto
+         * @example 89.9000
+         */
+        unitCostPerDose?: string | null;
+      }[];
+    };
+    StockPendingItemPage: {
+      items: components['schemas']['StockPendingItem'][];
+      nextCursor: string | null;
+      totalDosesRemaining: number;
+    };
+    StockPendingItem: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      vaccine: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      sourceDescription: string;
+      legacyCode: string | null;
+      lotNumber: string | null;
+      /** Format: date */
+      expiresOn: string | null;
+      expired: boolean;
+      dosesInitial: number;
+      dosesRemaining: number;
+      /** @enum {string} */
+      status: 'open' | 'completed';
+      unitCostPerDose: string | null;
+      costVisible: boolean;
+      /** Format: uuid */
+      openingRequestId: string;
+      registered: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      /** Format: date-time */
+      completedAt: string | null;
+      /** Format: uuid */
+      pendingRequestId: string | null;
+    };
+    StockPendingItemDetail: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      vaccine: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      sourceDescription: string;
+      legacyCode: string | null;
+      lotNumber: string | null;
+      /** Format: date */
+      expiresOn: string | null;
+      expired: boolean;
+      dosesInitial: number;
+      dosesRemaining: number;
+      /** @enum {string} */
+      status: 'open' | 'completed';
+      unitCostPerDose: string | null;
+      costVisible: boolean;
+      /** Format: uuid */
+      openingRequestId: string;
+      registered: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      /** Format: date-time */
+      completedAt: string | null;
+      /** Format: uuid */
+      pendingRequestId: string | null;
+      movements: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind: 'opening' | 'completion' | 'inventory';
+        dosesDelta: number;
+        lot: components['schemas']['StockLotRef'] | null;
+        /** Format: uuid */
+        requestId: string | null;
+        /** Format: uuid */
+        inventoryId: string | null;
+        recorded: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      }[];
+    };
+    StockPendingCompletionRequest: {
+      reason: string;
+      lines: {
+        /** Format: uuid */
+        productId: string;
+        lotNumber: string;
+        /** Format: date */
+        expiresOn: string;
+        /** Format: date */
+        manufacturedOn?: string | null;
+        doses: number;
       }[];
     };
     StockLotExpiryCorrectionRequest: {
@@ -10806,7 +11012,8 @@ export interface components {
         | 'acquisition_cost_increase'
         | 'margin_below_target'
         | 'no_movement'
-        | 'reservation_inconsistent';
+        | 'reservation_inconsistent'
+        | 'registration_pending';
       /** @enum {string} */
       severity: 'info' | 'warning' | 'critical';
       /** @enum {string} */
@@ -10831,7 +11038,8 @@ export interface components {
         | 'stock_inventory'
         | 'stock_open_vial'
         | 'unit'
-        | 'stock_block';
+        | 'stock_block'
+        | 'stock_pending_item';
       /** Format: uuid */
       entityId: string;
       /** Format: date */
@@ -10886,6 +11094,7 @@ export interface components {
         day: string;
         dayLots: string[];
         uncountedLots: number;
+        uncountedPendingItems: number;
         opened: {
           /** Format: date-time */
           at: string;
@@ -10951,6 +11160,31 @@ export interface components {
         dayApplications: number | null;
       }[];
       uncountedLots: number;
+      pendingCounts: {
+        /** Format: uuid */
+        id: string;
+        pendingItem: {
+          /** Format: uuid */
+          id: string;
+          vaccineName: string;
+          sourceDescription: string;
+          legacyCode: string | null;
+          lotNumber: string | null;
+          /** Format: date */
+          expiresOn: string | null;
+        };
+        countedDoses: number;
+        expectedDoses: number | null;
+        difference: number | null;
+        counted: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      }[];
+      uncountedPendingItems: number;
       opened: {
         /** Format: date-time */
         at: string;
@@ -11008,6 +11242,11 @@ export interface components {
               /** Format: date */
               expiresOn: string;
             };
+            countedDoses: number;
+          }
+        | {
+            /** Format: uuid */
+            pendingItemId: string;
             countedDoses: number;
           }
       )[];
@@ -11386,6 +11625,7 @@ export interface components {
           quarantine: number;
           inTransit: number;
           expired: number;
+          pendingRegistration: number;
           expiringSoon: number;
           out: number;
           critical: number;
@@ -11476,6 +11716,7 @@ export interface components {
       reserved: number;
       quarantine: number;
       expired: number;
+      pendingRegistration: number;
       inTransit: number;
       transferRequested: number;
       onOrder: number;
@@ -11502,7 +11743,7 @@ export interface components {
       lastEntryAt: string | null;
       /** @enum {string} */
       level: 'out' | 'critical' | 'low' | 'healthy' | 'excess';
-      flags: ('expiring' | 'expired' | 'quarantine' | 'no_movement')[];
+      flags: ('expiring' | 'expired' | 'quarantine' | 'no_movement' | 'registration_pending')[];
       money: {
         averageCost: string | null;
         lastCost: string | null;
@@ -12427,7 +12668,8 @@ export interface components {
         | 'acquisition_cost_increase'
         | 'margin_below_target'
         | 'no_movement'
-        | 'reservation_inconsistent';
+        | 'reservation_inconsistent'
+        | 'registration_pending';
       label: string;
       enabled: boolean;
       enabledEditable: boolean;
@@ -12567,7 +12809,8 @@ export interface components {
           | 'purchaseRecommended'
           | 'pendingTransfers'
           | 'rupture7d'
-          | 'integrityIssues';
+          | 'integrityIssues'
+          | 'registrationPending';
         label: string;
         value: number;
         /** @enum {string} */
@@ -27738,6 +27981,211 @@ export interface operations {
       };
     };
   };
+  listStockPendingItems: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        vaccineId?: string;
+        status?: 'open' | 'completed';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página de cadastros pendentes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockPendingItemPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockPendingItem: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cadastro pendente */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockPendingItemDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  requestStockPendingCompletion: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockPendingCompletionRequest'];
+      };
+    };
+    responses: {
+      /** @description Pedido de completar o cadastro */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockRequest'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.pending_item_closed`, `stock.pending_doses_exceeded`, `stock.pending_completion_open` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.lot_mismatch` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   requestStockLotExpiryCorrection: {
     parameters: {
       query?: never;
@@ -27825,7 +28273,8 @@ export interface operations {
         cursor?: string;
         limit?: number;
         unitId?: string;
-        kind?: 'receipt_reversal' | 'supplier_return' | 'loss' | 'opening' | 'lot_expiry_correction';
+        kind?:
+          'receipt_reversal' | 'supplier_return' | 'loss' | 'opening' | 'lot_expiry_correction' | 'pending_completion';
         status?: 'pending' | 'approved' | 'rejected';
         awaitingMyDecision?: 'true' | 'false';
       };
@@ -27946,7 +28395,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.request_decided`, `stock.receipt_not_reversible` */
+      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.request_decided`, `stock.receipt_not_reversible`, `stock.pending_item_closed`, `stock.pending_doses_exceeded` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -28911,7 +29360,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.request_decided` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.request_decided`, `stock.pending_item_closed` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -29089,7 +29538,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.request_decided`, `stock.insufficient_available` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.request_decided`, `stock.insufficient_available`, `stock.pending_doses_exceeded` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -32223,7 +32672,8 @@ export interface operations {
           | 'acquisition_cost_increase'
           | 'margin_below_target'
           | 'no_movement'
-          | 'reservation_inconsistent';
+          | 'reservation_inconsistent'
+          | 'registration_pending';
       };
       cookie?: never;
     };

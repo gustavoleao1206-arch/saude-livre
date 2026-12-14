@@ -340,6 +340,55 @@ export async function cotacaoDe(m: Mundo, lado: Lado): Promise<string> {
     return cotacao.id;
   });
 }
+/**
+ * (0.57.0, ADR-0045) Um cadastro pendente do saldo inicial em cada rede (um pedido de saldo inicial, o registro e o
+ * lançamento do razão dele), gravado pelo dono antes das fotografias: a unidade da semente já tem movimento, e o saldo
+ * inicial pela API fecharia. O pedido nasce pendente (gatilho do banco); para o registro basta que exista. Nas provas, a
+ * chamada só lê. Devolve o registro.
+ */
+export async function pendenteDe(m: Mundo, lado: Lado): Promise<string> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const atual = await tx.stockPendingItem.findFirst({ where: { unitId: lado.unitId }, select: { id: true } });
+    if (atual) return atual.id;
+    const pedido = await tx.stockRequest.create({
+      data: {
+        tenantId: lado.tenantId,
+        kind: 'opening',
+        unitId: lado.unitId,
+        reason: `Saldo inicial com cadastro pendente ${lado.nome}`,
+        lines: [],
+        pendingLines: [],
+        requestedBy: lado.adminId,
+      },
+      select: { id: true },
+    });
+    const item = await tx.stockPendingItem.create({
+      data: {
+        tenantId: lado.tenantId,
+        unitId: lado.unitId,
+        vaccineId: lado.suprimentos.vacinaId,
+        sourceDescription: `Pendente do isolamento ${lado.nome}`,
+        dosesInitial: 3,
+        openingRequestId: pedido.id,
+        createdBy: lado.adminId,
+      },
+      select: { id: true },
+    });
+    await tx.stockPendingMovement.create({
+      data: {
+        tenantId: lado.tenantId,
+        pendingItemId: item.id,
+        unitId: lado.unitId,
+        kind: 'opening',
+        dosesDelta: 3,
+        requestId: pedido.id,
+        recordedBy: lado.adminId,
+      },
+    });
+    return item.id;
+  });
+}
+
 /** Item da cotação semeada (para as escolhas e os preços). */
 const itemDaCotacao = async (m: Mundo, lado: Lado): Promise<string> =>
   runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
@@ -564,6 +613,8 @@ async function cursorAlheio(
     // ADR-0045 etapa 4: as ocorrências do equipamento (o atacante pede as do próprio) e os descartes.
     cold_equipment_events: `/cold-equipments/${atk.suprimentos.equipamentoId}/events`,
     stock_disposals: '/stock/disposals',
+    // (0.57.0) O cadastro pendente do saldo inicial.
+    stock_pending_items: '/stock/pending-items',
     // ADR-0045 etapa 5: as execuções das rotinas, os relatórios programados e o histórico das movimentações.
     stock_routine_runs: '/stock/routines/runs',
     stock_scheduled_reports: '/stock/scheduled-reports',
@@ -2436,6 +2487,28 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.suprimentos.apresentacaoId,
       );
       v.problema('saldo inicial com a apresentação de outro tenant', alvo, 'validation_failed', 'lines.0.productId');
+      // (0.57.0) A linha com cadastro pendente com a vacina de outro tenant.
+      const pendente = await comoInexistente(
+        v,
+        'saldo inicial pendente com a vacina de outro tenant',
+        (id) =>
+          atk.admin.post(
+            '/stock/openings',
+            {
+              unitId: atk.unitId,
+              reason: 'Teste de isolamento',
+              pendingLines: [{ vaccineId: id, sourceDescription: 'Pendente do isolamento', doses: 1 }],
+            },
+            chave(),
+          ),
+        vic.suprimentos.vacinaId,
+      );
+      v.problema(
+        'saldo inicial pendente com a vacina de outro tenant',
+        pendente,
+        'validation_failed',
+        'pendingLines.0.vaccineId',
+      );
     },
     contencao: na(SEM_ALVO),
   },
@@ -2475,6 +2548,77 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         { podeSerVazia: true },
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  // (0.57.0, ADR-0045) O cadastro pendente do saldo inicial.
+  'GET /stock/pending-items': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: '/stock/pending-items', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/pending-items',
+        await atk.admin.get('/stock/pending-items?limit=100'),
+        atk,
+        vic,
+        'stock_pending_items',
+      );
+      vazia(
+        v,
+        'cadastros pendentes da unidade de outro tenant',
+        await atk.admin.get(`/stock/pending-items?unitId=${vic.unitId}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (cadastro pendente)',
+        atk,
+        vic,
+        'stock_pending_items',
+        await pendenteDe(m, vic),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/pending-items/{id}': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/pending-items/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /stock/pending-items/:id',
+        atk.admin,
+        'get',
+        (id) => `/stock/pending-items/${id}`,
+        await pendenteDe(m, vic),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/pending-items/{id}/completion': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: `/stock/pending-items/${rnd()}/completion`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/pending-items/:id/completion',
+        atk.admin,
+        'post',
+        (id) => `/stock/pending-items/${id}/completion`,
+        await pendenteDe(m, vic),
+        {
+          reason: 'Teste de isolamento',
+          lines: [
+            {
+              productId: atk.suprimentos.apresentacaoId,
+              lotNumber: 'ISO-PEND-1',
+              expiresOn: '2099-01-31',
+              doses: 1,
+            },
+          ],
+        },
+        true,
+      ),
     contencao: na(SEM_ALVO),
   },
   'POST /stock/requests/{id}/approve': {

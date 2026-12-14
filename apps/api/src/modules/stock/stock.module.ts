@@ -15,6 +15,7 @@ import { StockIntelligenceController } from './stock-intelligence.controller.js'
 import { StockIntelligenceService } from './stock-intelligence.service.js';
 import { StockCenterService } from './stock-center.service.js';
 import { StockOpsService } from './stock-ops.service.js';
+import { StockPendingService } from './stock-pending.service.js';
 import { StockReadsService } from './stock-reads.service.js';
 import { StockReconciliationService } from './stock-reconciliation.service.js';
 import { ColdEquipmentEventsController, StockSanitaryController } from './stock-sanitary.controller.js';
@@ -60,6 +61,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
     ReceiptsService,
     ReceiptDocumentReadingService,
     StockOpsService,
+    StockPendingService,
     InventoriesService,
     ColdChainService,
     StockAlertsService,
