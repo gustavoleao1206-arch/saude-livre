@@ -39,3 +39,4 @@ Os caminhos `allowed` de `.ai/scope/T-0086.json`.
 ## Histórico
 - 2026-12-14 — criada (pending)
 - 2026-12-14 — em andamento (in-progress), worktree ../codex-T-0086
+- 2026-12-14 — aprovada pelo Claude, com dois ajustes do revisor (revisão em `.ai/reports/T-0086-review.md`), e integrada em `feature/claude-cpf-assertiva` (467dd2be)
