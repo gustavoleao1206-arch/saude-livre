@@ -1,6 +1,9 @@
 # ADR-0012 — Consulta de CPF no cadastro de paciente (Serpro)
 
-- **Situação:** aceita (21/11/2026)
+- **Situação:** aceita (21/11/2026). **Substituído em parte pelo ADR-0046 (14/12/2026):** o fornecedor passou a ser a
+  Assertiva (Localize, finalidade 1), e a tela consulta só com o CPF, que preenche o nome e a data de nascimento. Valem
+  do ADR-0046 a ordem da tela (item 1), o fornecedor (item 3), a consulta simulada e a parte do operador na LGPD. Daqui
+  continuam valendo a rota, a permissão, o limite de uso, a auditoria, as falhas e as bases legais.
 - **Decisão do proprietário:**
   - "o CPF vem primeiro, tendo em vista que os campos serão atualizados automaticamente";
   - fonte "Serpro (oficial)", escolhida entre o Serpro e um birô comercial.

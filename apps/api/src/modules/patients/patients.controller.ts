@@ -164,10 +164,11 @@ export class PatientsController {
   @RequirePermission('patients.write')
   @ApiOperation({
     operationId: 'lookupPatientCpf',
-    summary: 'Consulta o CPF com a data de nascimento para preencher o cadastro (ADR-0012)',
+    summary: 'Consulta o CPF para preencher o nome e a data de nascimento do cadastro (ADR-0012, ADR-0046)',
     description:
-      'Fonte oficial (Serpro, Consulta CPF v3) ou simulada fora de produção. `matched: false` quando o CPF e o ' +
-      'nascimento não conferem. Limite próprio por pessoa (20 por hora, 100 por dia); auditada sem o CPF. ' +
+      'Só com o CPF, na Assertiva (finalidade 1) ou simulada fora de produção; a `birthDate` do pedido é opcional e ' +
+      'não é usada. `matched: false` quando o CPF não foi encontrado. Só o nome e a data de nascimento da resposta ' +
+      'são usados, e nada é guardado. Limite próprio por pessoa (20 por hora, 100 por dia); auditada sem o CPF. ' +
       '`patient.cpf_lookup_unavailable` (503): consulta desligada, fora do ar ou demorada; o cadastro segue à mão.',
   })
   @ResponseSchema(PatientCpfLookupResultSchema, { description: 'Resultado da consulta' })

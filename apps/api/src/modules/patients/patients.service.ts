@@ -84,7 +84,7 @@ export interface PatientCreateOptions {
 export type DuplicateCheckInput = z.output<typeof PatientDuplicateCheckRequestSchema>;
 export type CpfLookupInput = z.output<typeof PatientCpfLookupRequestSchema>;
 
-/** (ADR-0012) Cada consulta real ao Serpro é paga: contador próprio, por pessoa. */
+/** (ADR-0012, ADR-0046) Cada consulta real à Assertiva é paga: contador próprio, por pessoa. */
 const CPF_LOOKUP_LIMITS = [
   { windowHours: 1, max: 20 },
   { windowHours: 24, max: 100 },
@@ -534,8 +534,9 @@ export class PatientsService {
   }
 
   /**
-   * (ADR-0012) Consulta o CPF com a data de nascimento no fornecedor, fora da transação. Limite
-   * próprio; a auditoria guarda só o resultado e a fonte, nunca o CPF, o nascimento ou o nome.
+   * (ADR-0012, ADR-0046) Consulta o CPF no fornecedor, fora da transação. Só o CPF sai do servidor: a data de
+   * nascimento, se vier de uma aba antiga, não é usada. Limite próprio; a auditoria guarda só o resultado e a fonte,
+   * nunca o CPF, o nascimento ou o nome.
    */
   async cpfLookup(auth: RequestAuth, client: ClientInfo, input: CpfLookupInput): Promise<PatientCpfLookupResult> {
     const source = this.cpfProvider.source;
@@ -550,10 +551,7 @@ export class PatientsService {
     );
     let answer: CpfLookupAnswer | null = null;
     try {
-      answer = await this.cpfProvider.lookup(
-        { cpf: input.cpf, birthDate: input.birthDate },
-        AbortSignal.timeout(CPF_LOOKUP_TIMEOUT_MS),
-      );
+      answer = await this.cpfProvider.lookup({ cpf: input.cpf }, AbortSignal.timeout(CPF_LOOKUP_TIMEOUT_MS));
     } catch (error) {
       const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
       if (!(error instanceof CpfLookupUnavailableError) && !timedOut) throw error;
@@ -576,8 +574,15 @@ export class PatientsService {
     );
     if (answer === null) throw new ProblemException('patient.cpf_lookup_unavailable');
     return answer.matched
-      ? { matched: true, fullName: answer.fullName, socialName: answer.socialName, situation: answer.situation, source }
-      : { matched: false, fullName: null, socialName: null, situation: null, source };
+      ? {
+          matched: true,
+          fullName: answer.fullName,
+          socialName: answer.socialName,
+          birthDate: answer.birthDate,
+          situation: answer.situation,
+          source,
+        }
+      : { matched: false, fullName: null, socialName: null, birthDate: null, situation: null, source };
   }
 
   /** "Mostrar completo": exige a permissão própria (no controller), é auditado e limitado. */

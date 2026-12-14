@@ -162,8 +162,10 @@ describe('DOCUMENT_READER (ADR-0037)', () => {
   });
 });
 
-describe('CPF_LOOKUP_PROVIDER (ADR-0012)', () => {
+describe('CPF_LOOKUP_PROVIDER (ADR-0012, ADR-0046)', () => {
   const https = { NODE_ENV: 'production', APP_ORIGIN: 'https://crm.exemplo.test' };
+  /** Chaves fictícias, só para o teste do esquema (nunca as reais). */
+  const chaves = { ASSERTIVA_CLIENT_ID: 'cliente-ficticio-123', ASSERTIVA_CLIENT_SECRET: 'segredo-ficticio-456' };
   it('padrão: simulada fora de produção e desligada em produção', () => {
     expect(loadEnv(base()).CPF_LOOKUP_PROVIDER).toBe('simulated');
     expect(loadEnv(base(https)).CPF_LOOKUP_PROVIDER).toBe('disabled');
@@ -172,6 +174,45 @@ describe('CPF_LOOKUP_PROVIDER (ADR-0012)', () => {
   it('a simulada não sobe em produção, e valor desconhecido é recusado', () => {
     expect(() => loadEnv(base({ ...https, CPF_LOOKUP_PROVIDER: 'simulated' }))).toThrow(/CPF_LOOKUP_PROVIDER/);
     expect(() => loadEnv(base({ CPF_LOOKUP_PROVIDER: 'serpro' }))).toThrow(/CPF_LOOKUP_PROVIDER/);
+  });
+  it('a Assertiva sobe em produção com as duas chaves', () => {
+    const env = loadEnv(base({ ...https, ...chaves, CPF_LOOKUP_PROVIDER: 'assertiva' }));
+    expect(env.CPF_LOOKUP_PROVIDER).toBe('assertiva');
+    expect(env.ASSERTIVA_CLIENT_ID).toBe(chaves.ASSERTIVA_CLIENT_ID);
+    expect(env.ASSERTIVA_CLIENT_SECRET).toBe(chaves.ASSERTIVA_CLIENT_SECRET);
+  });
+  it('a Assertiva se recusa a subir sem uma das chaves, e a mensagem não mostra a outra', () => {
+    for (const falta of ['ASSERTIVA_CLIENT_ID', 'ASSERTIVA_CLIENT_SECRET'] as const) {
+      const message = (() => {
+        try {
+          loadEnv(base({ ...https, ...chaves, [falta]: undefined, CPF_LOOKUP_PROVIDER: 'assertiva' }));
+        } catch (error) {
+          return (error as Error).message;
+        }
+        return 'subiu';
+      })();
+      expect(message, falta).toMatch(/ASSERTIVA_CLIENT_ID e ASSERTIVA_CLIENT_SECRET/);
+      expect(message).not.toContain(chaves.ASSERTIVA_CLIENT_ID);
+      expect(message).not.toContain(chaves.ASSERTIVA_CLIENT_SECRET);
+    }
+    expect(() =>
+      loadEnv(
+        base({
+          ...https,
+          ASSERTIVA_CLIENT_ID: '  ',
+          ASSERTIVA_CLIENT_SECRET: chaves.ASSERTIVA_CLIENT_SECRET,
+          CPF_LOOKUP_PROVIDER: 'assertiva',
+        }),
+      ),
+    ).toThrow(/ASSERTIVA_CLIENT_ID/);
+  });
+  it('a Assertiva só vale em produção: o desenvolvimento usa só dados fictícios', () => {
+    expect(() => loadEnv(base({ ...chaves, CPF_LOOKUP_PROVIDER: 'assertiva' }))).toThrow(
+      /Assertiva só vale em produção/,
+    );
+  });
+  it('as chaves sozinhas não ligam a Assertiva', () => {
+    expect(loadEnv(base({ ...https, ...chaves })).CPF_LOOKUP_PROVIDER).toBe('disabled');
   });
 });
 
