@@ -1,0 +1,121 @@
+# Consulta de CPF pela Assertiva, só com o CPF — relatório (14/12/2026)
+
+**Decisão:** ADR-0046 (substitui a parte do fornecedor e da ordem da tela do ADR-0012).
+**Contratos:** 0.56.0. **Tela:** T-0086 (Codex), parecer em `.ai/reports/T-0086-review.md`.
+**Branch:** `feature/claude-cpf-assertiva`. **Sem migração.** **Não publicado:** a publicação e o primeiro teste real
+são da sessão principal, com o OK do proprietário.
+
+## O pedido
+
+Em 14/12/2026 o proprietário contratou a Assertiva (produto Localize) no lugar do Serpro, com o Client ID e a Secret
+Key em mãos, e decidiu: "Na tela, buscar só pelo CPF. O nome e a data de nascimento vêm preenchidos, e a data continua
+obrigatória para salvar." Ele aprovou a finalidade 1 (confirmação de identidade) e o uso de só o nome e a data de
+nascimento da resposta. Telefones, e-mails e endereços são descartados, sem mostrar nem guardar.
+
+## O que entrou
+
+### Decisão (ADR-0046)
+- A Assertiva como operadora, a finalidade 1 fixa no código e a minimização (só `nome` e `dataNascimento`).
+- A resposta não é guardada. O limite de 20 por hora e 100 por dia por pessoa continua. A auditoria não guarda o CPF,
+  o nascimento, o nome, o protocolo nem o token.
+- As pendências do proprietário para a LGPD: o contrato de operadora, o aviso na política de privacidade e o registro
+  no inventário de dados.
+- O ADR-0012 ficou marcado como substituído nessa parte.
+
+### Contratos (0.56.0)
+- `PatientCpfLookupRequest`: `birthDate` opcional (aceita só para a aba aberta durante a publicação; a API não a usa).
+- `PatientCpfLookupResult`: ganha `birthDate` (`AAAA-MM-DD` ou `null`). `situation` e `socialName` já eram anuláveis e
+  ficam `null` com a Assertiva.
+- `CpfLookupSource`: ganha `assertiva`. OpenAPI e tipos do cliente regerados. Changelog em `.ai/contracts/CHANGELOG.md`.
+
+### API
+- **`CPF_LOOKUP_PROVIDER=assertiva`**, com `ASSERTIVA_CLIENT_ID` e `ASSERTIVA_CLIENT_SECRET`.
+  - A API se recusa a subir com `assertiva` sem as duas chaves, e também fora de produção (no desenvolvimento, só a
+    simulada, com dados fictícios). As chaves sozinhas não ligam nada.
+  - O `.env.example` traz só os nomes, comentados e sem valores.
+- **`AssertivaCpfLookupProvider`** (`apps/api/src/modules/patients/cpf-lookup/cpf-lookup.provider.ts`):
+  - token OAuth2 (`client_credentials`, HTTP Basic sem dupla codificação) guardado na memória até 10 s antes do
+    `expires_in` (ou a metade, se curto; 60 s sem o campo). Pedidos simultâneos esperam o mesmo token;
+  - no 401 da consulta, o token é renovado uma vez e a consulta, repetida uma vez;
+  - `fetch` nativo, sem pacote novo; os mesmos 5 s de antes valem para o token e a consulta juntos;
+  - sem nova tentativa em 5xx ou tempo esgotado (cada consulta pode ser cobrada); `redirect: 'error'`;
+  - nome genérico de cliente (`cpf-lookup/1.0`).
+- **A URL leva o CPF na query.** Nenhuma URL, corpo, token ou causa original vai para log, erro ou auditoria: os
+  erros viram `CpfLookupUnavailableError` com um motivo fixo e o status HTTP, sem `cause`. O aviso no log
+  (`CpfLookup`) traz só esses dois campos. Segunda barreira: `access_token`, `clientSecret`, `nome` e
+  `dataNascimento` entraram nas chaves ocultadas do logger.
+- **Leitura da resposta:** só `resposta.dadosCadastrais.cpf`, `nome` e `dataNascimento` (objeto ou lista com um item).
+  O resto é descartado pelo esquema. O nome perde os caracteres de controle e fica em 150 caracteres. A data
+  `dd/mm/aaaa` vira ISO; inválida, futura ou antes de 1900 vira `null`. O CPF da resposta, quando vem, tem de ser o
+  pedido, senão a consulta é indisponível.
+- **Resultados:** 200 com nome → encontrado; 200 sem `dadosCadastrais` ou sem nome, e 404 → não encontrado; 400, 401
+  depois da renovação, 403, 422, outros 4xx, 5xx, rede, JSON inválido, outro CPF e tempo esgotado → 
+  `patient.cpf_lookup_unavailable` (503), sem bloquear o cadastro.
+- **Simulada** (só com o CPF): `999…` fora do ar, `000…` não encontrado, os outros com um nome e uma data fictícios
+  fixos para o mesmo CPF (ano 1950 a 2009, dia 1 a 28).
+
+### Web
+- **API fictícia** (`src/mocks/patients/data.ts`) com as mesmas regras da simulada; o README do mock atualizado.
+- **Tela (T-0086, Codex):** ver o parecer.
+- **E2E com mocks** (`e2e/cpf-lookup.spec.ts`): só o CPF no corpo, o nome e a data preenchidos, o diálogo de escolha,
+  não encontrado e fora do ar, axe e 375 px sem rolagem.
+
+### Documentação
+- `infra/production/README.md`: as três variáveis na tabela do Coolify e a seção "Consulta de CPF (Assertiva)".
+- `docs/homologacao/02-m08-registro-de-aplicacoes.md`: a Parte K refeita para a busca só com o CPF.
+- `ROADMAP.md` e `DEVELOPMENT_STATUS.md`.
+
+## Testes
+
+Rodados na `feature/claude-cpf-assertiva` (com a T-0086 integrada), como na CI, com um banco de teste só desta sessão
+(`sl_integ_cpf_test`, todas as migrações aplicadas):
+
+- `pnpm format:check` (Prettier na raiz), `pnpm lint` e `pnpm typecheck`: exit 0, sem avisos.
+- `pnpm contracts:openapi`: nenhuma diferença em `packages/contracts`.
+- Contratos: **444/444** (33 arquivos), com `cpf-lookup.test.ts` (2 testes novos).
+- API, provedor e ambiente: `cpf-lookup.provider.test.ts` (**22 testes**, com servidor HTTP falso: cabeçalhos, corpo,
+  cache do token, renovação no 401, cada status, JSON inválido, outro CPF, tempo esgotado, conexão recusada,
+  redirecionamento; depois de cada teste, nenhum dado sensível nos avisos do log) e `env.test.ts`.
+- API, a suíte inteira (`pnpm --filter @sl/api test`, no `sl_integ_cpf_test`): **1.776 aprovados e 30 pulados**
+  (162 arquivos aprovados e 5 pulados), com `test/patients/cpf-lookup.e2e.test.ts` (2) e o ataque de isolamento da rota.
+- Web, a suíte inteira: **3.623/3.623** (210 arquivos); `tests/patients` e `tests/appointments`: 379/379.
+- E2E com mocks (Chromium e Firefox, `WEB_PORT=3460`): **385 aprovados, 2 pulados e 8 falhas** de tempo esgotado com a
+  máquina carregada (a suíte da API rodava junto), nenhuma em pacientes; as 8 passaram de novo (**8/8**, 2
+  processos). `e2e/cpf-lookup.spec.ts`: **4/4**. O E2E de ponta a ponta (API real, build de produção) roda na CI.
+- `pnpm audit --prod --audit-level high`: exit 0.
+- gitleaks nos commits da branch: nenhum vazamento. Os valores fictícios dos testes (`cliente-ficticio-…`,
+  `segredo-ficticio-…`, `token-ficticio-…`) têm uma exceção estreita no `.gitleaks.toml`.
+- HawkScan (DAST): não rodou, porque esta máquina não tem a `HAWK_API_KEY`.
+
+Fora do escopo, mas na mesma branch: `tests/stock/attachments-files.test.tsx` falhava desde 13/12 por depender da data
+de hoje (o segundo `resetSuppliesStore()` limpava o relógio da API fictícia). Corrigido só no teste, numa linha
+(`21f37da5`).
+
+## Para a publicação (sessão principal)
+
+- **Variáveis no Coolify** (o proprietário cola; nunca na conversa nem no repositório):
+  - `CPF_LOOKUP_PROVIDER` = `assertiva`
+  - `ASSERTIVA_CLIENT_ID` = o Client ID da Assertiva
+  - `ASSERTIVA_CLIENT_SECRET` = a Secret Key da Assertiva
+- Sem migração. Nada muda no ar enquanto `CPF_LOOKUP_PROVIDER` não for trocado: o padrão em produção continua
+  `disabled`.
+- **Primeiro teste real:** o CPF do próprio proprietário, em "Pacientes › Novo cadastro" › "Buscar dados do CPF".
+  Se falhar, o log da API mostra `Consulta de CPF na Assertiva indisponível` com o motivo e o status:
+  - `token recusado` 401/403: as chaves;
+  - `consulta recusada` 403: a liberação da finalidade 1 no Localize;
+  - `consulta recusada` 422 com um CPF que existe: avisar o Claude (a documentação não diz o que a Assertiva devolve
+    para o CPF não encontrado);
+  - `resposta fora do formato esperado`: avisar o Claude, com o status, sem copiar a resposta.
+
+## Pontos a conferir no primeiro teste real
+
+- O formato de `dadosCadastrais.cpf` (a API compara só os dígitos).
+- O que vem para um CPF não encontrado (200 vazio, 404 ou 422).
+- O `expires_in` real do token.
+- O nome vem como a Assertiva grava (em geral, maiúsculas). A pessoa confere e pode corrigir.
+
+## Pendências do proprietário (LGPD, antes de ligar)
+
+1. O contrato com a Assertiva como operadora.
+2. O aviso na política de privacidade.
+3. O registro no inventário de dados.

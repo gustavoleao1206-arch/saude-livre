@@ -88,7 +88,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 |---|---|---|---|
 | Fundação | 1 | 1 | ✅ 06/11 |
 | M01 Núcleo administrativo | 1 | 1 | ✅ 12/11. Acréscimos esperando homologação: o mesmo e-mail em várias redes (M15b, roteiro 10), a redefinição de senha por e-mail (ADR-0035, roteiro 12) e o login sem MFA no Firefox (04/12) |
-| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF simulada (ADR-0012, roteiro 02; a real depende do Serpro), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
+| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF só pelo CPF, pela Assertiva (ADR-0046, T-0086; pronta, desligada no ar até as chaves no Coolify; roteiro 02), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
 | M03 Fornecedores e compras | 1 | 1 | ✅ 13/11. Acréscimos esperando: a planilha de fornecedores (roteiro 11) e a sugestão de compra (roteiro 08) |
 | M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038), o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) e a central do estoque, etapas 1 a 5 (ADR-0045, T-0075, T-0076, T-0078, T-0079, T-0081 a T-0085; no ar, a 1ª desde 08/12, a 2ª e a 3ª desde 09/12; a 4ª desde 11/12; a 5ª desde 12/12) |
 | M05 Vendas e caixa | 1 | 1 | ✅ 14/11 (Etapa 4a) |
@@ -168,7 +168,9 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - estoque, etapa 5: o canal dos relatórios programados (e-mail, ou WhatsApp depois da E3), o Excel nativo (.xlsx, pacote novo), a pergunta livre com IA no assistente (decisão 4) e se as transferências passam a ter uma etapa de aprovação;
   - C1 (canal e número), C5 (quem atende as respostas), C6 (limites de mensagens) e C8 (contratar a API do WhatsApp), para os modos B e C do M11;
   - o M07b (domicílio), que já tem AG8 a AG10 respondidas e espera o RT;
-  - a contratação do Serpro para a consulta de CPF real e, se quiser, para a do CEP (hoje pela BrasilAPI, ADR-0039);
+  - a consulta de CPF pela Assertiva (ADR-0046): colar `ASSERTIVA_CLIENT_ID` e `ASSERTIVA_CLIENT_SECRET` no Coolify e
+    trocar `CPF_LOOKUP_PROVIDER` para `assertiva` na publicação; antes de ligar, o contrato de operadora com a Assertiva,
+    o aviso na política de privacidade e o registro no inventário de dados;
   - o envio do logotipo da rede em **Configurações → Marca da rede**: sem ele, o cartão de vacinas e os recibos mostram o nome da rede;
   - a aprovação do logotipo pelo departamento de publicidade.
 
@@ -211,3 +213,5 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 - **Ambiente:** a VPS com Coolify (ccasaude.com), decidida em 27/11/2026, é a produção com dados reais desde 01/12/2026.
 - **MFA:** em 01/12/2026, o proprietário decidiu deixar o MFA opcional na produção.
 - **Identidade visual:** manual da marca e logotipo oficial (T-0019 e T-0020, 21/11/2026). Cada rede envia o próprio logotipo.
+- **Consulta de CPF:** em 14/12/2026, a Assertiva (Localize, finalidade 1) no lugar do Serpro; a tela busca só pelo
+  CPF, e só o nome e a data de nascimento da resposta são usados (ADR-0046).

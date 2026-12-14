@@ -6,8 +6,8 @@ Para testes: `resetPatientsStore()`, `getPatientStore(tenantId?)` e `patientMock
 
 ## Regras (uma por linha)
 
-- `cpfLookup` exige `patients.write`, valida CPF e nascimento pelo contrato e retorna `PatientCpfLookupResultSchema`, sempre com `source: "simulated"`. CPF iniciado em `999` simula indisponibilidade; nascimento em `-01-01` não confere; CPF iniciado em `000` tem situação suspensa. Os demais são regulares. O nome fictício usa a mesma soma dos dígitos e as mesmas listas da API (ADR-0012); nome social é `null`.
-- A consulta não grava CPF, nascimento ou resposta no mock. Só mantém horários de uso por pessoa: `cpfLookupsPerHour` (20) e `cpfLookupsPerDay` (100), separados dos limites de busca. Falhas e divergências também consomem esse limite.
+- `cpfLookup` exige `patients.write`, valida o CPF pelo contrato e retorna `PatientCpfLookupResultSchema`, sempre com `source: "simulated"` (ADR-0046). Só o CPF importa: a data de nascimento é opcional e, se vier, é validada e ignorada. CPF iniciado em `999` simula indisponibilidade; CPF iniciado em `000` não é encontrado (`matched: false`). Os demais trazem o nome e a data de nascimento fictícios, com a mesma regra da API: o nome pela soma dos dígitos e as mesmas listas; a data com o ano `1950 + dígitos 3 a 5 % 60`, o mês `1 + dígitos 6 e 7 % 12` e o dia `1 + dígitos 8 e 9 % 28`. Nome social e situação são `null`.
+- A consulta não grava CPF, nascimento ou resposta no mock. Só mantém horários de uso por pessoa: `cpfLookupsPerHour` (20) e `cpfLookupsPerDay` (100), separados dos limites de busca. Falhas e CPFs não encontrados também consomem esse limite.
 
 - Permissão específica em cada operação — `access.forbidden`.
 - Corpo validado pelo esquema do contrato antes das regras de negócio; caminhos Zod com pontos, inclusive pessoas aninhadas — `validation_failed`.

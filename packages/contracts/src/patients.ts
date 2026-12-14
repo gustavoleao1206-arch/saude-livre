@@ -734,7 +734,7 @@ export const PatientDuplicateCheckResultSchema = z
   .meta({ id: 'PatientDuplicateCheckResult' });
 export type PatientDuplicateCheckResult = z.infer<typeof PatientDuplicateCheckResultSchema>;
 
-// ---------------------------------------------------------------- consulta de CPF (0.7.0, ADR-0012)
+// ---------------------------------------------------------------- consulta de CPF (0.7.0, ADR-0012; 0.56.0, ADR-0046)
 
 /** Situação cadastral do CPF na Receita, como a consulta devolve. */
 export const CpfSituationSchema = z
@@ -750,28 +750,36 @@ export const CPF_SITUATION_LABELS: Record<CpfSituation, string> = {
   deceased: 'Titular falecido',
 };
 
-/** De onde veio a resposta: o Serpro ou a consulta simulada (desenvolvimento, dados fictícios). */
-export const CpfLookupSourceSchema = z.enum(['serpro', 'simulated']).meta({ id: 'CpfLookupSource' });
+/**
+ * De onde veio a resposta: a Assertiva (0.56.0, ADR-0046), a consulta simulada (desenvolvimento, dados fictícios) ou o
+ * Serpro (ADR-0012, nunca implementado).
+ */
+export const CpfLookupSourceSchema = z.enum(['serpro', 'simulated', 'assertiva']).meta({ id: 'CpfLookupSource' });
 export type CpfLookupSource = z.infer<typeof CpfLookupSourceSchema>;
 
 /**
- * `POST /patients/cpf-lookup` (`patients.write`): CPF e data de nascimento, no corpo (nunca na URL).
- * A fonte oficial (Serpro, Consulta CPF v3) só responde quando os dois conferem.
+ * `POST /patients/cpf-lookup` (`patients.write`): o CPF, no corpo (nunca na URL).
+ * (0.56.0, ADR-0046) A consulta é só pelo CPF. A data de nascimento ficou opcional apenas para a aba aberta antes da
+ * publicação: a API não a usa nem a envia ao fornecedor, e a tela nova não a manda.
  */
 export const PatientCpfLookupRequestSchema = z
-  .object({ cpf: CpfSchema, birthDate: BirthDateSchema })
+  .object({ cpf: CpfSchema, birthDate: BirthDateSchema.optional() })
   .meta({ id: 'PatientCpfLookupRequest' });
 export type PatientCpfLookupRequest = z.input<typeof PatientCpfLookupRequestSchema>;
 
 /**
- * Resultado da consulta. `matched: false` quando o CPF e a data de nascimento não conferem (os demais
- * campos vêm `null`). Nada disso é guardado: só o que a pessoa salva no cadastro.
+ * Resultado da consulta. `matched: false` quando o CPF não foi encontrado (os demais campos vêm `null`). Nada disso é
+ * guardado: só o que a pessoa salva no cadastro.
+ * - (0.56.0) `birthDate`: a data de nascimento encontrada (`AAAA-MM-DD`), ou `null` quando a fonte não traz uma data
+ *   válida. A pessoa confere antes de salvar.
+ * - `socialName` e `situation` ficam `null` com a Assertiva, que não os devolve.
  */
 export const PatientCpfLookupResultSchema = z
   .object({
     matched: z.boolean(),
     fullName: z.string().nullable(),
     socialName: z.string().nullable(),
+    birthDate: IsoDateSchema.nullable(),
     situation: CpfSituationSchema.nullable(),
     source: CpfLookupSourceSchema,
   })

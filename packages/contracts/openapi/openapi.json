@@ -9112,7 +9112,7 @@
     },
     "/api/v1/patients/cpf-lookup": {
       "post": {
-        "description": "Fonte oficial (Serpro, Consulta CPF v3) ou simulada fora de produção. `matched: false` quando o CPF e o nascimento não conferem. Limite próprio por pessoa (20 por hora, 100 por dia); auditada sem o CPF. `patient.cpf_lookup_unavailable` (503): consulta desligada, fora do ar ou demorada; o cadastro segue à mão.",
+        "description": "Só com o CPF, na Assertiva (finalidade 1) ou simulada fora de produção; a `birthDate` do pedido é opcional e não é usada. `matched: false` quando o CPF não foi encontrado. Só o nome e a data de nascimento da resposta são usados, e nada é guardado. Limite próprio por pessoa (20 por hora, 100 por dia); auditada sem o CPF. `patient.cpf_lookup_unavailable` (503): consulta desligada, fora do ar ou demorada; o cadastro segue à mão.",
         "operationId": "lookupPatientCpf",
         "parameters": [
           {
@@ -9223,7 +9223,7 @@
             }
           }
         },
-        "summary": "Consulta o CPF com a data de nascimento para preencher o cadastro (ADR-0012)",
+        "summary": "Consulta o CPF para preencher o nome e a data de nascimento do cadastro (ADR-0012, ADR-0046)",
         "tags": [
           "pacientes"
         ]
@@ -61012,8 +61012,7 @@
           }
         },
         "required": [
-          "cpf",
-          "birthDate"
+          "cpf"
         ]
       },
       "PatientCpfLookupResult": {
@@ -61029,6 +61028,12 @@
           "socialName": {
             "nullable": true,
             "type": "string"
+          },
+          "birthDate": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
           "situation": {
             "nullable": true,
@@ -61046,6 +61051,7 @@
           "matched",
           "fullName",
           "socialName",
+          "birthDate",
           "situation",
           "source"
         ],
@@ -61066,7 +61072,8 @@
         "type": "string",
         "enum": [
           "serpro",
-          "simulated"
+          "simulated",
+          "assertiva"
         ]
       },
       "PatientCreateRequest": {

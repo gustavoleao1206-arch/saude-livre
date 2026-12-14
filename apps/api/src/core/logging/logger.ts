@@ -43,6 +43,11 @@ const SENSITIVE_LOG_KEYS = [
   'nsu',
   'reversalNsu',
   'bankReference',
+  // (ADR-0046) Segunda barreira da consulta de CPF na Assertiva (a integração não loga a resposta nem o token).
+  'access_token',
+  'clientSecret',
+  'nome',
+  'dataNascimento',
 ];
 
 /**
