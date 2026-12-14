@@ -10,6 +10,7 @@ const targets: Record<C.StockDailySummaryItemKey, string> = {
   pendingTransfers: "/estoque/transferencias",
   rupture7d: "/estoque/atual",
   integrityIssues: "/estoque/rotinas",
+  registrationPending: "/estoque/cadastro-pendente",
 };
 export function DailySummary({
   state,

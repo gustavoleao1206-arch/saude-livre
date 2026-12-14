@@ -131,7 +131,7 @@ export class StockInventoriesController {
     summary: 'Grava contagens (contagem cega; esperado no instante)',
   })
   @ResponseSchema(StockInventorySchema, { description: 'Inventário' })
-  @ApiProblems(...VERSIONED, 'stock.lot_mismatch', 'stock.request_decided')
+  @ApiProblems(...VERSIONED, 'stock.lot_mismatch', 'stock.request_decided', 'stock.pending_item_closed')
   counts(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: StockInventoryCountsRequestSchema }) body: z.output<typeof StockInventoryCountsRequestSchema>,
@@ -164,7 +164,13 @@ export class StockInventoriesController {
   @HttpCode(HttpStatus.OK)
   @ApiOperation({ operationId: 'approveStockInventory', summary: 'Aprova e gera os ajustes (quem não contou)' })
   @ResponseSchema(StockInventorySchema, { description: 'Inventário aprovado' })
-  @ApiProblems(...VERSIONED, 'stock.request_decided', 'stock.self_approval', 'stock.insufficient_available')
+  @ApiProblems(
+    ...VERSIONED,
+    'stock.request_decided',
+    'stock.self_approval',
+    'stock.insufficient_available',
+    'stock.pending_doses_exceeded',
+  )
   approve(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: VersionedRequestSchema }) body: { version: number },

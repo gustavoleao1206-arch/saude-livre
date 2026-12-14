@@ -5,6 +5,7 @@ import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
+import { pendingLedgerDivergences } from './stock-pending-rules.js';
 
 /** Intervalo da conferência (24 horas). */
 export const RECONCILIATION_INTERVAL_MS = 86_400_000;
@@ -74,11 +75,19 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
         await this.db.runAs({ tenantId, userId: null }, async (tx) => {
-          const units = await tx.$queryRaw<{ unit_id: string; n: number }[]>`
+          const lots = await tx.$queryRaw<{ unit_id: string; n: number }[]>`
             SELECT unit_id::text, count(*)::int AS n FROM stock_ledger_divergences() GROUP BY unit_id ORDER BY unit_id`;
-          for (const { unit_id: unitId, n } of units) {
+          // (0.57.0) Também o cadastro pendente cujas doses não batem com o razão dele.
+          const pending = new Map<string, number>();
+          for (const d of await pendingLedgerDivergences(tx)) pending.set(d.unitId, (pending.get(d.unitId) ?? 0) + 1);
+          const counts = new Map(lots.map((l) => [l.unit_id, l.n]));
+          for (const unitId of pending.keys()) if (!counts.has(unitId)) counts.set(unitId, 0);
+          const units = [...counts]
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([unitId, n]) => ({ unit_id: unitId, n, pendingItems: pending.get(unitId) ?? 0 }));
+          for (const { unit_id: unitId, n, pendingItems } of units) {
             result.unitsWithDivergence += 1;
-            this.logger.warn({ tenantId, unitId, lots: n }, 'Saldo divergente do livro-razão');
+            this.logger.warn({ tenantId, unitId, lots: n, pendingItems }, 'Saldo divergente do livro-razão');
             const recent = await tx.auditEvent.findFirst({
               where: {
                 action: 'stock.ledger_divergence',
@@ -98,7 +107,7 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
                 outcome: 'failure',
                 actorUserId: null,
                 unitId,
-                changes: { count: n },
+                changes: { count: n, ...(pendingItems > 0 ? { pendingItems } : {}) },
               },
               tx,
             );

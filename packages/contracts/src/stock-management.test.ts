@@ -108,7 +108,7 @@ describe('rotinas, resumo e relatórios programados (ADR-0045, etapa 5)', () => 
     expect(STOCK_SCHEDULED_REPORT_CATALOG.monthly_profitability.costsRequired).toBe(true);
     expect(STOCK_SCHEDULED_REPORT_CATALOG.monthly_suppliers.costsRequired).toBe(true);
     expect(STOCK_SCHEDULED_REPORT_CATALOG.weekly_stock.costsRequired).toBe(false);
-    expect(Object.keys(STOCK_DAILY_SUMMARY_ITEM_LABELS)).toHaveLength(6);
+    expect(Object.keys(STOCK_DAILY_SUMMARY_ITEM_LABELS)).toHaveLength(7);
   });
 
   it('o histórico filtra por quem registrou (pessoa ou "system") e por tipo; o documento tem rótulo', () => {

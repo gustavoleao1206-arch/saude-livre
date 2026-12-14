@@ -624,8 +624,16 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
       rupture7d: { routine: 'daily_rupture', keys: ['rupture7d'] },
       integrityIssues: {
         routine: 'daily_integrity',
-        keys: ['ledgerDivergences', 'reservationDivergences', 'blockedMismatches', 'expiredFreeLots'],
+        keys: [
+          'ledgerDivergences',
+          'reservationDivergences',
+          'blockedMismatches',
+          'expiredFreeLots',
+          'pendingLedgerDivergences',
+        ],
       },
+      // (0.57.0) As doses do saldo inicial com cadastro pendente (contadas pela conferência do dia).
+      registrationPending: { routine: 'daily_integrity', keys: ['pendingRegistrationDoses'] },
     };
     return this.db.run(async (tx) => {
       const units = await activeUnits(tx);
@@ -670,6 +678,9 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
       const rupture = v('rupture7d');
       if (rupture !== undefined)
         parts.push(n(rupture, 'vacina pode faltar em 7 dias', 'vacinas podem faltar em 7 dias'));
+      const pendingRegistration = v('registrationPending');
+      if (pendingRegistration !== undefined && pendingRegistration > 0)
+        parts.push(n(pendingRegistration, 'dose com cadastro pendente', 'doses com cadastro pendente'));
       const integrity = v('integrityIssues');
       if (integrity !== undefined) {
         parts.push(

@@ -158,11 +158,15 @@ const EnvSchema = z
      */
     BLIND_INDEX_KEY: base64Key32('BLIND_INDEX_KEY'),
     /**
-     * (ADR-0012) Fornecedor da consulta de CPF no cadastro de paciente. `simulated`: dados fictícios
-     * (padrão fora de produção, recusado em produção); `disabled`: rota responde indisponível (padrão em
-     * produção até o contrato com o Serpro).
+     * (ADR-0012, ADR-0046) Fornecedor da consulta de CPF no cadastro de paciente. `simulated`: dados fictícios, sem
+     * rede (padrão fora de produção, recusado em produção); `disabled`: a rota responde indisponível (padrão em
+     * produção); `assertiva`: a Assertiva Localize v3 (finalidade 1), só em produção e com `ASSERTIVA_CLIENT_ID` e
+     * `ASSERTIVA_CLIENT_SECRET`.
      */
-    CPF_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
+    CPF_LOOKUP_PROVIDER: z.enum(['disabled', 'simulated', 'assertiva']).optional(),
+    /** (ADR-0046) Segredos: só no ambiente do servidor, colados pelo proprietário no Coolify (nunca no repositório). */
+    ASSERTIVA_CLIENT_ID: z.string().trim().min(1).max(512).optional(),
+    ASSERTIVA_CLIENT_SECRET: z.string().trim().min(1).max(512).optional(),
     /**
      * (ADR-0022) Consulta do cartão CNPJ na Receita. `simulated`: dados fictícios, sem chamada externa (padrão fora de
      * produção, recusado em produção); `brasilapi`: dados abertos da Receita pela BrasilAPI, gratuita (padrão em
@@ -283,9 +287,20 @@ const EnvSchema = z
     path: ['DATA_ENVIRONMENT'],
   })
   .refine((env) => !(env.NODE_ENV === 'production' && env.CPF_LOOKUP_PROVIDER === 'simulated'), {
-    message: 'A consulta de CPF simulada não vale em produção (use disabled até o contrato com o Serpro)',
+    message: 'A consulta de CPF simulada não vale em produção (use assertiva ou disabled)',
     path: ['CPF_LOOKUP_PROVIDER'],
   })
+  .refine((env) => env.CPF_LOOKUP_PROVIDER !== 'assertiva' || env.NODE_ENV === 'production', {
+    message: 'A consulta de CPF pela Assertiva só vale em produção (fora dela, use simulated: só dados fictícios)',
+    path: ['CPF_LOOKUP_PROVIDER'],
+  })
+  .refine(
+    (env) => env.CPF_LOOKUP_PROVIDER !== 'assertiva' || (!!env.ASSERTIVA_CLIENT_ID && !!env.ASSERTIVA_CLIENT_SECRET),
+    {
+      message: 'A consulta de CPF pela Assertiva exige ASSERTIVA_CLIENT_ID e ASSERTIVA_CLIENT_SECRET',
+      path: ['CPF_LOOKUP_PROVIDER'],
+    },
+  )
   .refine((env) => !(env.NODE_ENV === 'production' && env.CNPJ_LOOKUP_PROVIDER === 'simulated'), {
     message: 'A consulta de CNPJ simulada não vale em produção (use brasilapi ou disabled)',
     path: ['CNPJ_LOOKUP_PROVIDER'],

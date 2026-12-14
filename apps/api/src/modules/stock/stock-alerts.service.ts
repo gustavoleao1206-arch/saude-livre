@@ -33,6 +33,7 @@ import {
   stockLevelOf,
 } from './stock-signals.js';
 import { dateColumn, dateOf, daysBetween, todayIn, unitOf } from './stock-views.js';
+import { pendingDosesByVaccine, pendingLedgerDivergences } from './stock-pending-rules.js';
 
 const DAY_MS = 86_400_000;
 /** ADR-0038: a conferência do dia anterior só cobra até 7 dias para trás. */
@@ -126,6 +127,8 @@ export class StockAlertsService {
       const enabled = (routine: string) => routines.get(routine)?.enabled ?? true;
       const overdueDays =
         routines.get('inventory_overdue')?.days ?? NOTIFICATION_ROUTINE_CATALOG.inventory_overdue.days!.default;
+      const pendingByVaccine = await pendingDosesByVaccine(tx, readable);
+      const pendingDivergent = await pendingLedgerDivergences(tx, readable);
       for (const uid of readable) {
         const unit = unitOf(auth, uid)!;
         const today = todayIn(unit.timezone, now);
@@ -385,6 +388,29 @@ export class StockAlertsService {
           SELECT lot_id::text FROM stock_ledger_divergences() WHERE unit_id = ${uid}::uuid`;
         for (const d of divergent)
           at('ledger_divergence', 'critical', 'Saldo divergente do livro-razão: avise o suporte', 'balance', d.lot_id);
+        // (0.57.0) O cadastro pendente cujas doses não batem com o razão dele.
+        for (const d of pendingDivergent.filter((p) => p.unitId === uid))
+          at(
+            'ledger_divergence',
+            'critical',
+            'Cadastro pendente divergente do livro-razão: avise o suporte',
+            'stock_pending_item',
+            d.itemId,
+          );
+
+        // (0.57.0, ADR-0045) Doses do saldo inicial com cadastro pendente: travadas até completar a apresentação, o
+        // lote e a validade (uma por unidade × vacina).
+        for (const p of pendingByVaccine.filter((r) => r.unitId === uid))
+          at(
+            'registration_pending',
+            'critical',
+            `${p.vaccineName}: ${String(p.doses)} ${p.doses === 1 ? 'dose' : 'doses'} com cadastro pendente, ` +
+              'bloqueadas até completar a apresentação, o lote e a validade',
+            'vaccine',
+            p.vaccineId,
+            null,
+            p.vaccineId,
+          );
 
         // M07a (AG3): doses agendadas de hoje a 7 dias ainda sem estoque para reservar (sem dado de pessoa).
         const horizon7 = instantOf(addDays(today, APPOINTMENT_RESERVATION_DAYS + 1), '00:00', unit.timezone);

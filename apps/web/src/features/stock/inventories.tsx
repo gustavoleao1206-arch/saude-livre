@@ -8,6 +8,9 @@ import { toast } from "sonner";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
 import { InventoryReader } from "./scan/inventory-reader";
 import { DailyCheck } from "./daily-check";
+import { PendingInventoryFields, PendingInventoryCounts } from "./pending/inventory";
+
+import { PendingLoadState } from "./pending/states";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -219,13 +222,22 @@ function Inventory({ id }: { id: string }) {
       [stock, inventoryUnitId, catalog, daily],
     ),
   );
+  const pending = useLoad(
+    useCallback(
+      () =>
+        inventoryUnitId && !daily && r?.status === "open"
+          ? allPages((cursor) => stock.pendingItems({ unitId: inventoryUnitId, status: "open", cursor }))
+          : Promise.resolve([]),
+      [stock, inventoryUnitId, daily, r?.status],
+    ),
+  );
   const countLots =
     lots.data?.balances
       .filter(
         (b) => !daily || b.onHand > 0 || r?.dayLots.includes(b.lot.id) || r?.counts.some((c) => c.lot.id === b.lot.id),
       )
       .map((b) => b.lot) ?? [];
-  const busy = saving || data.loading || lots.loading;
+  const busy = saving || data.loading || lots.loading || pending.loading;
   const missingLot = countLots.find(
     (lot) => r?.dayLots.includes(lot.id) && !r.counts.some((c) => c.lot.id === lot.id),
   )?.id;
@@ -244,6 +256,12 @@ function Inventory({ id }: { id: string }) {
     .object({
       version: z.number(),
       existing: z.array(z.object({ lotId: z.string(), countedDoses: z.number().nullable() })),
+      pending: z.array(
+        z.object({
+          pendingItemId: z.string(),
+          countedDoses: z.number().int().min(0, "Informe zero ou mais doses").max(1_000_000).nullable(),
+        }),
+      ),
       found: z.array(
         z.object({
           newLot: z.object({
@@ -255,11 +273,12 @@ function Inventory({ id }: { id: string }) {
         }),
       ),
     })
-    .transform((v) => ({
+    .transform((v): C.StockInventoryCountsRequest => ({
       version: v.version,
       counts: [
         ...v.existing.filter((c) => c.countedDoses !== null).map((c) => ({ ...c, countedDoses: c.countedDoses! })),
         ...v.found,
+        ...v.pending.filter((c) => c.countedDoses !== null).map((c) => ({ ...c, countedDoses: c.countedDoses! })),
       ],
     }))
     .pipe(C.StockInventoryCountsRequestSchema);
@@ -325,7 +344,13 @@ function Inventory({ id }: { id: string }) {
                 Contagem cega: informe apenas o que foi contado.{" "}
                 {count(r.uncountedLots, "lote ainda sem contagem", "lotes ainda sem contagem")}.
               </Notice>
+              {!daily && r.uncountedPendingItems > 0 && (
+                <p>
+                  {count(r.uncountedPendingItems, "cadastro pendente sem contagem", "cadastros pendentes sem contagem")}
+                </p>
+              )}
               <LoadState state={lots} />
+              {!daily && <PendingLoadState state={pending} />}
               {incomplete && (
                 <p id="daily-check-error" tabIndex={-1} role="alert" className="text-danger">
                   {incomplete.detail}
@@ -341,15 +366,19 @@ function Inventory({ id }: { id: string }) {
                   ))}
                 </ul>
               )}
-              {!readOnly && can("stock.count") && lots.data && (
+              {!readOnly && can("stock.count") && lots.data && pending.data && !pending.loading && !pending.error && (
                 <div id="contagem">
                   <StockForm
-                    key={`${r.version}:${countLots.map((lot) => lot.id).join(":")}`}
+                    key={`${r.version}:${countLots.map((lot) => lot.id).join(":")}:${pending.data.map((p) => p.id).join(":")}`}
                     disabled={busy}
                     schema={schema}
                     label="Salvar contagem parcial"
                     defaults={{
                       version: r.version,
+                      pending: pending.data.map((item) => ({
+                        pendingItemId: item.id,
+                        countedDoses: r.pendingCounts.find((c) => c.pendingItem.id === item.id)?.countedDoses ?? null,
+                      })),
                       existing: countLots.map((l) => ({
                         lotId: l.id,
                         countedDoses: r.counts.find((c) => c.lot.id === l.id)?.countedDoses ?? null,
@@ -406,10 +435,12 @@ function Inventory({ id }: { id: string }) {
                         ))}
                       </div>
                     )}
+                    {!daily && <PendingInventoryFields items={pending.data} />}
                     <FoundLots products={lots.data.products} />
                   </StockForm>
                 </div>
               )}
+              {!daily && (readOnly || !can("stock.count")) && <PendingInventoryCounts counts={r.pendingCounts} />}
               {!readOnly && can("stock.count") && (
                 <Button disabled={busy} variant="outline" onClick={() => setAction("submit")}>
                   Submeter contagem
@@ -464,6 +495,7 @@ function Inventory({ id }: { id: string }) {
                   </tr>
                 ))}
               </Table>
+              {!daily && <PendingInventoryCounts counts={r.pendingCounts} />}
               {!readOnly && r.canApprove ? (
                 <Button disabled={busy} onClick={() => setAction("approve")}>
                   Aprovar inventário
@@ -541,6 +573,11 @@ function Inventory({ id }: { id: string }) {
                   "lote sem contagem não será ajustado",
                   "lotes sem contagem não serão ajustados",
                 )}
+              </Notice>
+            )}
+            {action === "submit" && !daily && r.uncountedPendingItems > 0 && (
+              <Notice>
+                {count(r.uncountedPendingItems, "cadastro pendente sem contagem", "cadastros pendentes sem contagem")}
               </Notice>
             )}
             {action === "cancel" && <Field name="reason" label="Motivo do cancelamento" type="textarea" />}

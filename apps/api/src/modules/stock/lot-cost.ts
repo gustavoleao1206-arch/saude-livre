@@ -28,7 +28,8 @@ export const LOT_COST_SQL = sql`
       CROSS JOIN LATERAL jsonb_array_elements(q.lines) AS ln
       JOIN stock_lots l ON l.tenant_id = q.tenant_id AND l.product_id = (ln ->> 'productId')::uuid
                        AND l.lot_number = ln ->> 'lotNumber'
-     WHERE q.kind = 'opening' AND q.status = 'approved' AND coalesce(ln ->> 'unitCostPerDose', '') <> ''
+     WHERE q.kind IN ('opening', 'pending_completion') AND q.status = 'approved'
+       AND coalesce(ln ->> 'unitCostPerDose', '') <> ''
      ORDER BY l.id, q.decided_at DESC)
   SELECT coalesce(received.lot_id, opening.lot_id) AS lot_id, coalesce(received.per_dose, opening.per_dose) AS per_dose
     FROM received

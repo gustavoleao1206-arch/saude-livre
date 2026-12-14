@@ -15,4 +15,6 @@ regexes = [
   '''Y2kt[A-Za-z0-9+/=]{36,48}''',
   # IDs de exemplo (UUID) usados em testes
   '''0195f3a0-0000-7000-8000-[0-9a-f]{12}''',
+  # (ADR-0046) Chaves e token fictícios da Assertiva nos testes (nunca os reais, que só ficam no Coolify)
+  '''(cliente|segredo|token)-ficticio-[a-z0-9]{3}''',
 ]

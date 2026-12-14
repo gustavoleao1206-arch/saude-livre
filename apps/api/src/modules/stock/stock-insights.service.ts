@@ -439,7 +439,13 @@ export class StockInsightsService {
               JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
               JOIN vaccines v ON v.tenant_id = p.tenant_id AND v.id = p.vaccine_id
               LEFT JOIN (${LOT_COST_SQL}) c ON c.lot_id = b.lot_id
-             WHERE b.unit_id = ANY(${ids}::uuid[]) AND b.on_hand > 0`,
+             WHERE b.unit_id = ANY(${ids}::uuid[]) AND b.on_hand > 0
+            UNION ALL
+            -- (0.57.0) As doses com cadastro pendente: no físico, com o custo informado no saldo inicial.
+            SELECT i.unit_id::text, v.name AS vaccine, i.doses_remaining::int, i.unit_cost_per_dose::text
+              FROM stock_pending_items i
+              JOIN vaccines v ON v.tenant_id = i.tenant_id AND v.id = i.vaccine_id
+             WHERE i.unit_id = ANY(${ids}::uuid[]) AND i.doses_remaining > 0`,
         );
         const groups = new Map<
           string,
@@ -467,7 +473,7 @@ export class StockInsightsService {
         return {
           answer: `Há ${reais(total)} investidos em estoque, em ${plural(doses, 'dose', 'doses')} no físico.`,
           method:
-            'Doses no físico (inclui as reservadas, as bloqueadas e as vencidas ainda não descartadas) × custo por dose do lote: a média dos recebimentos não estornados, ou o custo do saldo inicial.',
+            'Doses no físico (inclui as reservadas, as bloqueadas, as vencidas ainda não descartadas e as com cadastro pendente) × custo por dose do lote: a média dos recebimentos não estornados, ou o custo do saldo inicial.',
           period: { from: today, to: today, label: `Saldo de hoje (${brDate(today)})` },
           columns: [
             col('vaccine', 'Vacina', 'text'),

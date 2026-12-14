@@ -96,6 +96,8 @@ export const STOCK_ALERT_RULE_CATALOG: Record<StockAlertKind, StockAlertRuleDef>
     threshold: { unit: 'days', label: 'Sem saída há pelo menos', min: 30, max: 365, default: 90 },
   }),
   reservation_inconsistent: rule('critical', { locked: true }),
+  // (0.57.0) Cadastro pendente do saldo inicial: crítico e travado, como a quarentena.
+  registration_pending: rule('critical', { locked: true }),
 };
 
 /** O limite em vigor do tipo (o da regra ou o padrão). */
@@ -295,6 +297,9 @@ export const STOCK_ROUTINE_COUNT_KEYS = [
   'blockedMismatches',
   'expiredFreeLots',
   'reportRows',
+  // (0.57.0, ADR-0045) Cadastro pendente do saldo inicial.
+  'pendingRegistrationDoses',
+  'pendingLedgerDivergences',
 ] as const;
 export const StockRoutineCountKeySchema = z.enum(STOCK_ROUTINE_COUNT_KEYS);
 export type StockRoutineCountKey = z.infer<typeof StockRoutineCountKeySchema>;
@@ -326,6 +331,8 @@ export const STOCK_ROUTINE_COUNT_LABELS: Record<StockRoutineCountKey, string> = 
   blockedMismatches: 'Bloqueado diferente dos bloqueios abertos',
   expiredFreeLots: 'Lotes vencidos com dose livre',
   reportRows: 'Linhas do relatório',
+  pendingRegistrationDoses: 'Doses com cadastro pendente',
+  pendingLedgerDivergences: 'Cadastros pendentes divergentes do livro-razão',
 };
 
 export const STOCK_ROUTINE_CADENCES = ['daily', 'weekly', 'monthly'] as const;
@@ -401,8 +408,15 @@ export const STOCK_ROUTINE_CATALOG: Record<
     label: 'Conferência de integridade do estoque',
     cadence: 'daily',
     description:
-      'Saldo × livro-razão, reservado × reservas da agenda, bloqueado × bloqueios abertos e lotes vencidos com dose livre. Tudo deve dar zero.',
-    counts: ['ledgerDivergences', 'reservationDivergences', 'blockedMismatches', 'expiredFreeLots'],
+      'Saldo × livro-razão, reservado × reservas da agenda, bloqueado × bloqueios abertos, lotes vencidos com dose livre e cadastros pendentes × o razão deles (tudo deve dar zero), e as doses com cadastro pendente.',
+    counts: [
+      'ledgerDivergences',
+      'reservationDivergences',
+      'blockedMismatches',
+      'expiredFreeLots',
+      'pendingLedgerDivergences',
+      'pendingRegistrationDoses',
+    ],
     report: null,
   },
   weekly_stock_report: {
@@ -528,6 +542,8 @@ export const STOCK_DAILY_SUMMARY_ITEMS = [
   'pendingTransfers',
   'rupture7d',
   'integrityIssues',
+  // (0.57.0, ADR-0045) Doses do saldo inicial com cadastro pendente.
+  'registrationPending',
 ] as const;
 export const StockDailySummaryItemKeySchema = z.enum(STOCK_DAILY_SUMMARY_ITEMS);
 export type StockDailySummaryItemKey = z.infer<typeof StockDailySummaryItemKeySchema>;
@@ -538,6 +554,7 @@ export const STOCK_DAILY_SUMMARY_ITEM_LABELS: Record<StockDailySummaryItemKey, s
   pendingTransfers: 'Transferências pendentes',
   rupture7d: 'Vacinas que podem faltar em 7 dias',
   integrityIssues: 'Problemas na conferência de integridade',
+  registrationPending: 'Doses com cadastro pendente',
 };
 
 /** `GET /stock/daily-summary?unitId` (`stock.read`): o retrato das rotinas do dia, nas unidades que a pessoa lê. */
