@@ -758,7 +758,7 @@ export const StockRequestSchema = z
       .nullable(),
     requested: PersonStampSchema,
     decided: ReasonStampSchema.nullable(),
-    /** O usuário atual pode decidir agora (tem `stock.adjust` e não é quem pediu). */
+    /** O usuário atual pode decidir agora (tem `stock.adjust` e não é quem pediu, salvo o saldo inicial na implantação: ADR-0045, adendo de 15/12). */
     canDecide: z.boolean(),
   })
   .meta({ id: 'StockRequest' });
