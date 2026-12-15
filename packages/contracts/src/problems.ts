@@ -459,6 +459,24 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'Este mês tem notas demais para um pacote só. Fale com o suporte para exportar em partes.',
   },
+  /** (0.60.0, ADR-0049) Regras do IBS/CBS por vigência e prévia da nota. */
+  {
+    code: 'fiscal.tax_rule_overlap',
+    status: 409,
+    message: 'Já há uma regra vigente que cruza este período. Revogue a anterior ou ajuste as datas.',
+    field: 'validFrom',
+  },
+  {
+    code: 'fiscal.tax_rule_revoked',
+    status: 409,
+    message: 'Esta regra já foi revogada.',
+  },
+  {
+    code: 'fiscal.preview_unavailable',
+    status: 422,
+    message: 'Esta venda ainda não tem prévia de nota: confirme a venda antes.',
+    field: 'saleId',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',

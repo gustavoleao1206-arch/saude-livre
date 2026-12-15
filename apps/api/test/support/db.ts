@@ -118,6 +118,13 @@ export const TENANT_TABLES = [
   'fiscal_documents',
   // M13 (ADR-0020)
   'fiscal_certificates',
+  // M13 (ADR-0049): descrição automática, numeração da DPS, IBS/CBS por vigência e o retrato da nota
+  'fiscal_description_settings',
+  'fiscal_dps_sequences',
+  'fiscal_tax_rates',
+  'fiscal_tax_classifications',
+  'fiscal_document_snapshots',
+  'fiscal_document_snapshot_items',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)

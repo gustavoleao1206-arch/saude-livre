@@ -2996,39 +2996,190 @@ model CrmContact {
 
 /// Configuração fiscal por CNPJ (M13, ADR-0015).
 model FiscalSettings {
-  tenantId                 String    @map("tenant_id") @db.Uuid
-  legalEntityId            String    @map("legal_entity_id") @db.Uuid
-  enabled                  Boolean   @default(false)
-  enabledAt                DateTime? @map("enabled_at") @db.Timestamptz(6)
-  municipalRegistration    String?   @map("municipal_registration")
-  municipalityCode         String?   @map("municipality_code")
+  tenantId                  String    @map("tenant_id") @db.Uuid
+  legalEntityId             String    @map("legal_entity_id") @db.Uuid
+  enabled                   Boolean   @default(false)
+  enabledAt                 DateTime? @map("enabled_at") @db.Timestamptz(6)
+  municipalRegistration     String?   @map("municipal_registration")
+  municipalityCode          String?   @map("municipality_code")
   /// lucro_real | lucro_presumido | simples_nacional
-  taxRegime                String    @default("lucro_real") @map("tax_regime")
-  serviceCode              String?   @map("service_code")
-  serviceDescription       String?   @map("service_description")
-  issRate                  Decimal   @default(0) @map("iss_rate") @db.Decimal(5, 2)
-  cbsRate                  Decimal   @default(0.90) @map("cbs_rate") @db.Decimal(5, 2)
-  ibsRate                  Decimal   @default(0.10) @map("ibs_rate") @db.Decimal(5, 2)
+  taxRegime                 String    @default("lucro_real") @map("tax_regime")
+  serviceCode               String?   @map("service_code")
+  serviceDescription        String?   @map("service_description")
+  issRate                   Decimal   @default(0) @map("iss_rate") @db.Decimal(5, 2)
+  cbsRate                   Decimal   @default(0.90) @map("cbs_rate") @db.Decimal(5, 2)
+  ibsRate                   Decimal   @default(0.10) @map("ibs_rate") @db.Decimal(5, 2)
   /// Emissor nacional (ADR-0020, 0.24.0): disabled | homologation | production
-  nationalEnvironment      String    @default("disabled") @map("national_environment")
-  nbsCode                  String?   @map("nbs_code")
+  nationalEnvironment       String    @default("disabled") @map("national_environment")
+  nbsCode                   String?   @map("nbs_code")
   /// regEspTrib da DPS: 0 (nenhum) a 9
-  specialTaxRegime         String    @default("0") @map("special_tax_regime")
-  dpsSeries                String?   @map("dps_series")
-  dpsNextNumber            BigInt    @default(1) @map("dps_next_number")
-  sendIssRate              Boolean   @default(false) @map("send_iss_rate")
-  approxTaxFederal         Decimal?  @map("approx_tax_federal") @db.Decimal(5, 2)
-  approxTaxState           Decimal?  @map("approx_tax_state") @db.Decimal(5, 2)
-  approxTaxMunicipal       Decimal?  @map("approx_tax_municipal") @db.Decimal(5, 2)
-  ibsCbsCst                String?   @map("ibs_cbs_cst")
-  ibsCbsClassCode          String?   @map("ibs_cbs_class_code")
-  ibsCbsOperationIndicator String?   @map("ibs_cbs_operation_indicator")
-  version                  Int       @default(1)
-  updatedAt                DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
-  updatedBy                String    @map("updated_by") @db.Uuid
+  specialTaxRegime          String    @default("0") @map("special_tax_regime")
+  dpsSeries                 String?   @map("dps_series")
+  dpsNextNumber             BigInt    @default(1) @map("dps_next_number")
+  sendIssRate               Boolean   @default(false) @map("send_iss_rate")
+  approxTaxFederal          Decimal?  @map("approx_tax_federal") @db.Decimal(5, 2)
+  approxTaxState            Decimal?  @map("approx_tax_state") @db.Decimal(5, 2)
+  approxTaxMunicipal        Decimal?  @map("approx_tax_municipal") @db.Decimal(5, 2)
+  ibsCbsCst                 String?   @map("ibs_cbs_cst")
+  ibsCbsClassCode           String?   @map("ibs_cbs_class_code")
+  ibsCbsOperationIndicator  String?   @map("ibs_cbs_operation_indicator")
+  /// Dados do estabelecimento (ADR-0049, 0.60.0).
+  cnae                      String?   @map("cnae")
+  municipalTaxCode          String?   @map("municipal_tax_code")
+  issWithheld               Boolean   @default(false) @map("iss_withheld")
+  /// taxable | immune | export | non_incidence
+  operationNature           String    @default("taxable") @map("operation_nature")
+  incidenceMunicipalityCode String?   @map("incidence_municipality_code")
+  /// national_api | municipal_system
+  issuerChannel             String    @default("national_api") @map("issuer_channel")
+  applicationWaitMinutes    Int       @default(0) @map("application_wait_minutes")
+  version                   Int       @default(1)
+  updatedAt                 DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy                 String    @map("updated_by") @db.Uuid
 
   @@id([tenantId, legalEntityId])
   @@map("fiscal_settings")
+}
+
+/// Descrição automática da nota por CNPJ (ADR-0049): modelos, campos ligados e agrupamento.
+model FiscalDescriptionSettings {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  noteTemplate  String   @map("note_template")
+  itemTemplate  String   @map("item_template")
+  fields        String[]
+  groupItems    Boolean  @default(true) @map("group_items")
+  version       Int      @default(1)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String   @map("updated_by") @db.Uuid
+
+  @@id([tenantId, legalEntityId])
+  @@map("fiscal_description_settings")
+}
+
+/// Numeração da DPS por CNPJ, ambiente e série (ADR-0049): o próximo número só avança (gatilho).
+model FiscalDpsSequence {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  /// homologation | production
+  environment   String
+  series        String
+  nextNumber    BigInt   @default(1) @map("next_number")
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([tenantId, legalEntityId, environment, series])
+  @@map("fiscal_dps_sequences")
+}
+
+/// Alíquotas nominais do IBS e da CBS por vigência (ADR-0049): só inclusão e revogação.
+model FiscalTaxRate {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  validFrom        DateTime  @map("valid_from") @db.Date
+  validTo          DateTime? @map("valid_to") @db.Date
+  municipalityCode String?   @map("municipality_code")
+  cbsRate          Decimal   @map("cbs_rate") @db.Decimal(5, 2)
+  ibsStateRate     Decimal   @map("ibs_state_rate") @db.Decimal(5, 2)
+  ibsMunicipalRate Decimal   @map("ibs_municipal_rate") @db.Decimal(5, 2)
+  excludeIss       Boolean   @default(true) @map("exclude_iss")
+  excludePisCofins Boolean   @default(false) @map("exclude_pis_cofins")
+  addsToNoteTotal  Boolean   @default(false) @map("adds_to_note_total")
+  legalBasis       String    @map("legal_basis")
+  source           String?
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String    @map("created_by") @db.Uuid
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy        String?   @map("revoked_by") @db.Uuid
+  revokeReason     String?   @map("revoke_reason")
+
+  @@unique([tenantId, id])
+  @@map("fiscal_tax_rates")
+}
+
+/// Classificação do IBS e da CBS (CST e cClassTrib) com as reduções, por vigência (ADR-0049).
+model FiscalTaxClassification {
+  tenantId              String    @map("tenant_id") @db.Uuid
+  id                    String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  cst                   String
+  classCode             String    @map("class_code")
+  description           String
+  cbsReduction          Decimal   @map("cbs_reduction") @db.Decimal(5, 2)
+  ibsStateReduction     Decimal   @map("ibs_state_reduction") @db.Decimal(5, 2)
+  ibsMunicipalReduction Decimal   @map("ibs_municipal_reduction") @db.Decimal(5, 2)
+  nbsCodes              String[]  @default([]) @map("nbs_codes")
+  validFrom             DateTime  @map("valid_from") @db.Date
+  validTo               DateTime? @map("valid_to") @db.Date
+  legalBasis            String    @map("legal_basis")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy             String    @map("created_by") @db.Uuid
+  revokedAt             DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy             String?   @map("revoked_by") @db.Uuid
+  revokeReason          String?   @map("revoke_reason")
+
+  @@unique([tenantId, id])
+  @@map("fiscal_tax_classifications")
+}
+
+/// Retrato fiscal imutável da nota (ADR-0049): a descrição, os tributos e as linhas com os lotes.
+model FiscalDocumentSnapshot {
+  tenantId            String   @map("tenant_id") @db.Uuid
+  id                  String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  documentId          String   @map("document_id") @db.Uuid
+  legalEntityId       String   @map("legal_entity_id") @db.Uuid
+  competence          DateTime @db.Date
+  description         String
+  additionalInfo      String?  @map("additional_info")
+  /// full | compact | split
+  mode                String
+  grossAmount         Decimal  @map("gross_amount") @db.Decimal(14, 2)
+  discountAmount      Decimal  @map("discount_amount") @db.Decimal(14, 2)
+  totalAmount         Decimal  @map("total_amount") @db.Decimal(14, 2)
+  /// FiscalNoteTaxes do contrato (valores em texto decimal).
+  taxes               Json
+  taxRateId           String?  @map("tax_rate_id") @db.Uuid
+  taxClassificationId String?  @map("tax_classification_id") @db.Uuid
+  descriptionVersion  Int?     @map("description_version")
+  /// Texto completo cifrado, quando a descrição leva o CPF do paciente (a cópia legível fica mascarada).
+  sealedText          Bytes?   @map("sealed_text")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  items FiscalDocumentSnapshotItem[]
+
+  @@unique([tenantId, id])
+  @@map("fiscal_document_snapshots")
+}
+
+/// Linha do retrato: uma por dose (vacina) ou por item de serviço, com a venda, a aplicação e o lote.
+model FiscalDocumentSnapshotItem {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  snapshotId    String    @map("snapshot_id") @db.Uuid
+  position      Int
+  /// vaccine | service
+  kind          String
+  saleItemId    String    @map("sale_item_id") @db.Uuid
+  entitlementId String?   @map("entitlement_id") @db.Uuid
+  applicationId String?   @map("application_id") @db.Uuid
+  vaccineId     String?   @map("vaccine_id") @db.Uuid
+  productId     String?   @map("product_id") @db.Uuid
+  lotId         String?   @map("lot_id") @db.Uuid
+  name          String
+  manufacturer  String?
+  lotNumber     String?   @map("lot_number")
+  expiresOn     DateTime? @map("expires_on") @db.Date
+  applied       Boolean
+  appliedOn     DateTime? @map("applied_on") @db.Date
+  packageName   String?   @map("package_name")
+  quantity      Int
+  unitPrice     Decimal   @map("unit_price") @db.Decimal(14, 2)
+  discount      Decimal   @db.Decimal(14, 2)
+  total         Decimal   @db.Decimal(14, 2)
+
+  snapshot FiscalDocumentSnapshot @relation(fields: [tenantId, snapshotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, snapshotId, position])
+  @@map("fiscal_document_snapshot_items")
 }
 
 /// Certificado A1 por CNPJ (M13, ADR-0020): arquivo e senha cifrados; um ativo por CNPJ; nunca excluído.
@@ -3100,6 +3251,10 @@ model FiscalDocument {
   /// XML autorizado da NFS-e, cifrado (ADR-0020 §5, subchave sl:fiscal-doc:v1); gravado uma vez.
   nfseXmlSealed       Bytes?    @map("nfse_xml_sealed")
   nfseXmlStoredAt     DateTime? @map("nfse_xml_stored_at") @db.Timestamptz(6)
+  /// Retrato fiscal (ADR-0049): gravado uma vez, em processamento; sai no reenvio depois da rejeição.
+  snapshotId          String?   @map("snapshot_id") @db.Uuid
+  /// Ambiente da DPS reservada (homologation | production), junto com a reserva.
+  dpsEnvironment      String?   @map("dps_environment")
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 

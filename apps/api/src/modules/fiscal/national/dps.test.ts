@@ -173,6 +173,9 @@ describe('DPS v1.01 (C-21b): montagem', () => {
     expect(field({ amount: '0.00' })).toBe('amount');
     expect(field({ amount: '1.234' })).toBe('amount');
     expect(field({ series: '90000' })).toBe('series');
+    expect(field({ series: '50000' })).toBe('series');
+    expect(field({ service: { ...base.service, municipalCode: '04' } })).toBe('municipalTaxCode');
+    expect(field({ issWithheld: true })).toBe('issWithheld');
     expect(field({ number: 0n })).toBe('number');
     expect(field({ provider: { ...base.provider, municipalRegistration: '1234567890123456' } })).toBe(
       'municipalRegistration',
@@ -180,6 +183,32 @@ describe('DPS v1.01 (C-21b): montagem', () => {
     expect(field({ taker: { kind: 'company', cnpj: CNPJ, name: 'A própria' } })).toBe('taker.cnpj');
     expect(field({ taker: { kind: 'person', cpf: '123', name: 'Sem CPF' } })).toBe('taker.cpf');
     expect(field({ service: { ...base.service, nbsCode: '12345' } })).toBe('nbsCode');
+  });
+});
+
+describe('DPS v1.01 (ADR-0049): código municipal, informações complementares e ISS retido', () => {
+  it('cTribMun depois do cTribNac, infoCompl depois do cServ e tpRetISSQN 2 passam no XSD', () => {
+    const { xml } = buildDps({
+      ...base,
+      series: '10001',
+      taker: { kind: 'company', cnpj: '11444777000161', name: 'Empresa Sintética Ltda' },
+      service: { ...base.service, municipalCode: '004', description: 'Vacinas aplicadas:\n1. Vacina X – Lote: L1' },
+      additionalInfo: 'Continuação da descrição.\nTributos aproximados conforme Lei nº 12.741/2012 – IBPT.',
+      issWithheld: true,
+    });
+    expect(schemaErrors(xml)).toBeNull();
+    expect(xml).toContain('<cTribNac>040301</cTribNac><cTribMun>004</cTribMun><cNBS>123012100</cNBS>');
+    expect(xml).toContain('</cServ><infoCompl><xInfComp>Continuação da descrição. | Tributos aproximados');
+    expect(xml).toContain('<tpRetISSQN>2</tpRetISSQN>');
+    expect(xml).toContain('<serie>10001</serie>');
+  });
+
+  it('sem código municipal nem informação complementar, os elementos ficam de fora', () => {
+    const { xml } = buildDps({ ...base, additionalInfo: '   ' });
+    expect(schemaErrors(xml)).toBeNull();
+    expect(xml).not.toContain('cTribMun');
+    expect(xml).not.toContain('infoCompl');
+    expect(xml).toContain('<tpRetISSQN>1</tpRetISSQN>');
   });
 });
 

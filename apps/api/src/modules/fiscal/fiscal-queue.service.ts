@@ -4,12 +4,14 @@ import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleD
 import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
+import { PiiCipher } from '../../core/crypto/pii.js';
 import { APP_ENV } from '../../core/config/config.module.js';
 import type { Env } from '../../core/config/env.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
-import { FISCAL_PROVIDER, type FiscalProvider, type NfseEmission } from './fiscal-provider.js';
+import { FISCAL_PROVIDER, type FiscalProvider, type NfseEmission, type NfseResult } from './fiscal-provider.js';
 import { NationalFiscalProvider, nfseBelongsTo } from './national/national-fiscal-provider.js';
+import { freezeDocument, type FreezeOutcome } from './fiscal-snapshot.js';
 
 const INTERVAL_MS = 30_000;
 const BATCH = 20;
@@ -48,6 +50,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     @Inject(FISCAL_PROVIDER) private readonly provider: FiscalProvider,
     private readonly national: NationalFiscalProvider,
     private readonly xmlCipher: FiscalDocumentCipher,
+    private readonly cipher: PiiCipher,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'NODE_ENV'>,
   ) {}
 
@@ -137,9 +140,56 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     // Rede suspensa depois da reserva: a nota não é emitida e a reserva é desfeita (sem contar a tentativa); ela volta
     // à fila quando a rede for reativada.
     if (!(await this.stillActiveOrRelease(doc))) return;
+    // ADR-0049: o retrato da nota (descrição, linhas com lote e tributos) é gravado antes de emitir, na sua transação.
+    const frozen = await this.db
+      .runAs({ tenantId: doc.tenantId, userId: null }, (tx) =>
+        freezeDocument(tx, {
+          tenantId: doc.tenantId,
+          documentId: doc.documentId,
+          now: this.clock.now(),
+          cipher: this.cipher,
+          textCipher: this.xmlCipher,
+        }),
+      )
+      .catch((error: unknown): FreezeOutcome | typeof SUSPENDED => {
+        if (error instanceof TenantInactiveError) return SUSPENDED;
+        this.logger.error({ err: error }, 'Falha ao gravar o retrato da nota fiscal');
+        return { kind: 'error' };
+      });
+    if (frozen === SUSPENDED) {
+      await this.db.runAs({ tenantId: doc.tenantId, userId: null }, (tx) => this.release(tx, doc));
+      return;
+    }
+    if (frozen.kind === 'wait') {
+      // A nota espera a aplicação das doses (a configuração do CNPJ manda): volta à fila sem contar a tentativa.
+      await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
+        await this.release(tx, doc);
+        await tx.fiscalDocument.updateMany({
+          where: { id: doc.documentId, status: 'queued' },
+          data: { nextAttemptAt: frozen.until },
+        });
+      });
+      result.postponed += 1;
+      return;
+    }
+    if (frozen.kind !== 'frozen') {
+      await this.finish(
+        doc,
+        frozen.kind === 'invalid'
+          ? { ok: false, retryable: false, code: frozen.code, message: frozen.message }
+          : {
+              ok: false,
+              retryable: true,
+              code: 'snapshot_error',
+              message: 'Falha ao preparar a nota; nova tentativa.',
+            },
+        result,
+      );
+      return;
+    }
     const provider = doc.nationalEnvironment !== 'disabled' ? this.national : this.provider;
     const outcome = await provider
-      .emit(doc, this.clock.now())
+      .emit({ ...doc, serviceDescription: frozen.note.description }, this.clock.now())
       .catch((error: unknown) =>
         error instanceof TenantInactiveError
           ? SUSPENDED
@@ -151,6 +201,11 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       await this.db.runAs({ tenantId: doc.tenantId, userId: null }, (tx) => this.release(tx, doc));
       return;
     }
+    await this.finish(doc, outcome, result);
+  }
+
+  /** Grava o resultado da emissão: autorizada, de volta à fila (erro passageiro) ou rejeitada. */
+  private async finish(doc: Claimed, outcome: NfseResult, result: FiscalQueueResult): Promise<void> {
     await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
       const now = this.clock.now();
       if (outcome.ok) {
