@@ -4,6 +4,7 @@ import {
   BirthDateSchema,
   type CpfLookupSource,
   type CpfSituation,
+  EmailSchema,
   normalizePhone,
   PATIENT_PHONES_MAX,
   type Phone,
@@ -13,7 +14,7 @@ import { z } from 'zod';
 
 /**
  * Consulta de CPF no cadastro de paciente (ADR-0012; fornecedor e tela pelo ADR-0046; mãe, telefones e endereço pelo
- * ADR-0047). Fornecedores: `assertiva` (Assertiva Localize v3, finalidade 1, só com o CPF), `simulated` (fora de
+ * ADR-0047; sexo e e-mail pelo ADR-0048). Fornecedores: `assertiva` (Assertiva Localize v3, finalidade 1, só com o CPF), `simulated` (fora de
  * produção, sem rede) e `disabled`.
  */
 export const CPF_LOOKUP_PROVIDER = Symbol('CPF_LOOKUP_PROVIDER');
@@ -23,6 +24,8 @@ export type CpfLookupQuery = {
   readonly cpf: string;
 };
 
+export type LookupSex = 'female' | 'male';
+
 export type CpfLookupAnswer =
   | {
       readonly matched: true;
@@ -31,9 +34,13 @@ export type CpfLookupAnswer =
       /** `AAAA-MM-DD`, ou `null` quando a fonte não traz uma data válida. */
       readonly birthDate: string | null;
       readonly situation: CpfSituation | null;
+      /** (ADR-0048) Só feminino ou masculino; outro valor da fonte vira `null`. */
+      readonly sex: LookupSex | null;
       /** (ADR-0047) O nome da mãe, até dois telefones (o telefone e o WhatsApp) e o primeiro endereço da fonte. */
       readonly motherName: string | null;
       readonly phones: readonly Phone[];
+      /** (ADR-0048) O primeiro e-mail válido da fonte, normalizado como no cadastro. */
+      readonly email: string | null;
       readonly address: Address | null;
     }
   | { readonly matched: false };
@@ -79,12 +86,13 @@ export function simulatedBirthDate(cpf: string): string {
 }
 
 /**
- * (ADR-0047) Contatos fictícios e fixos para o mesmo CPF: a mãe, o telefone `(82) 3333-XXXX`, o WhatsApp
- * `(82) 99999-XXXX` (os 4 últimos dígitos do CPF) e um endereço em Maceió. A API fictícia da web repete a regra.
+ * (ADR-0047 e ADR-0048) Contatos fictícios e fixos para o mesmo CPF: a mãe, o telefone `(82) 3333-XXXX`, o WhatsApp
+ * `(82) 99999-XXXX`, o e-mail `pessoa.XXXX@exemplo.test` (os 4 últimos dígitos do CPF) e um endereço em Maceió. A API
+ * fictícia da web repete a regra.
  */
 export function simulatedContacts(
   cpf: string,
-): Pick<Extract<CpfLookupAnswer, { matched: true }>, 'motherName' | 'phones' | 'address'> {
+): Pick<Extract<CpfLookupAnswer, { matched: true }>, 'motherName' | 'phones' | 'email' | 'address'> {
   const sum = [...cpf].reduce((total, digit) => total + Number(digit), 0);
   const last4 = cpf.slice(7, 11);
   return {
@@ -93,6 +101,7 @@ export function simulatedContacts(
       { number: `+55823333${last4}`, whatsapp: false },
       { number: `+558299999${last4}`, whatsapp: true },
     ],
+    email: `pessoa.${last4}@exemplo.test`,
     address: {
       postalCode: '57000000',
       street: 'Rua Fictícia do Teste',
@@ -109,8 +118,9 @@ export function simulatedContacts(
  * Dados fictícios e determinísticos, só com o CPF e sem custo (ADR-0046 e ADR-0047):
  * - CPF começando com 999 → fornecedor fora do ar;
  * - CPF começando com 000 → CPF não encontrado;
- * - CPF começando com 001 → encontrado sem a mãe, os telefones e o endereço;
- * - qualquer outro → um nome, uma data de nascimento e os contatos fictícios, fixos para o mesmo CPF.
+ * - CPF começando com 001 → encontrado sem a mãe, os telefones, o e-mail e o endereço;
+ * - qualquer outro → um nome, uma data de nascimento, o sexo do primeiro nome e os contatos fictícios, fixos para o
+ *   mesmo CPF.
  */
 export class SimulatedCpfLookupProvider implements CpfLookupProvider {
   readonly source = 'simulated' as const;
@@ -119,14 +129,19 @@ export class SimulatedCpfLookupProvider implements CpfLookupProvider {
     if (cpf.startsWith('999')) return Promise.reject(new CpfLookupUnavailableError('simulação de queda'));
     if (cpf.startsWith('000')) return Promise.resolve({ matched: false });
     const sum = [...cpf].reduce((total, digit) => total + Number(digit), 0);
-    const fullName = `${FIRST_NAMES[sum % FIRST_NAMES.length]} ${LAST_NAMES[Math.floor(sum / 8) % LAST_NAMES.length]}`;
+    const first = sum % FIRST_NAMES.length;
+    const fullName = `${FIRST_NAMES[first]} ${LAST_NAMES[Math.floor(sum / 8) % LAST_NAMES.length]}`;
     return Promise.resolve({
       matched: true,
       fullName,
       socialName: null,
       birthDate: simulatedBirthDate(cpf),
       situation: null,
-      ...(cpf.startsWith('001') ? { motherName: null, phones: [], address: null } : simulatedContacts(cpf)),
+      // Os primeiros nomes alternam feminino e masculino (Ana, Bruno, Carla…).
+      sex: first % 2 === 0 ? 'female' : 'male',
+      ...(cpf.startsWith('001')
+        ? { motherName: null, phones: [], email: null, address: null }
+        : simulatedContacts(cpf)),
     });
   }
 }
@@ -156,13 +171,15 @@ export interface AssertivaCredentials {
 const TokenSchema = z.object({ access_token: z.string().trim().min(1).max(8192), expires_in: z.unknown().optional() });
 
 /**
- * Só o que é usado. `z.object` descarta o resto (e-mails, os blocos "adicionados", o alerta, o cabeçalho e os demais
- * dados cadastrais). Os blocos de contato fora do formato viram vazios: o nome e a data continuam valendo (ADR-0047).
+ * Só o que é usado. `z.object` descarta o resto (os blocos "adicionados", o alerta, o cabeçalho e os demais dados
+ * cadastrais). Os blocos de contato fora do formato viram vazios: o nome e a data continuam valendo (ADR-0047 e
+ * ADR-0048).
  */
 const DadosCadastraisSchema = z.object({
   cpf: z.union([z.string(), z.number()]).nullish(),
   nome: z.unknown().optional(),
   dataNascimento: z.unknown().optional(),
+  sexo: z.unknown().optional(),
   maeNome: z.unknown().optional(),
 });
 const AssertivaCpfSchema = z.object({
@@ -176,10 +193,12 @@ const AssertivaCpfSchema = z.object({
         })
         .nullish()
         .catch(null),
+      emails: z.array(z.unknown()).nullish().catch(null),
       enderecos: z.array(z.unknown()).nullish().catch(null),
     })
     .nullish(),
 });
+const AssertivaEmailSchema = z.object({ email: z.string() });
 const AssertivaPhoneSchema = z.object({
   numero: z.union([z.string(), z.number()]),
   relacao: z.string().nullish().catch(null),
@@ -298,6 +317,25 @@ function addressFromAssertiva(enderecos: readonly unknown[]): Address | null {
   return address.street || address.postalCode ? address : null;
 }
 
+/** (ADR-0048) `Masculino`/`M` → `male`, `Feminino`/`F` → `female` (sem diferença de caixa e acento); outro → `null`. */
+export function sexFromAssertiva(value: unknown): LookupSex | null {
+  if (typeof value !== 'string') return null;
+  const text = value.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase();
+  if (text === 'masculino' || text === 'm') return 'male';
+  if (text === 'feminino' || text === 'f') return 'female';
+  return null;
+}
+
+/** (ADR-0048) O primeiro e-mail válido de `emails[]` (sem data na fonte), pela mesma regra do cadastro. */
+function emailFromAssertiva(emails: readonly unknown[]): string | null {
+  for (const item of emails) {
+    const parsed = AssertivaEmailSchema.safeParse(item);
+    const email = parsed.success ? EmailSchema.safeParse(parsed.data.email) : null;
+    if (email?.success) return email.data;
+  }
+  return null;
+}
+
 /** `dd/mm/aaaa` (ou `AAAA-MM-DD`) → `AAAA-MM-DD`; data inválida, futura ou antes de 1900 → `null`. */
 export function isoBirthDate(value: unknown): string | null {
   if (typeof value !== 'string') return null;
@@ -310,7 +348,8 @@ export function isoBirthDate(value: unknown): string | null {
 
 /**
  * A resposta da consulta no formato do cadastro (exportada para os testes, com respostas sintéticas). São lidos o nome,
- * a data de nascimento, o nome da mãe, os telefones e o primeiro endereço (ADR-0047); sem `dadosCadastrais` ou sem nome,
+ * a data de nascimento, o nome da mãe, os telefones e o primeiro endereço (ADR-0047), o sexo e o primeiro e-mail
+ * (ADR-0048); sem `dadosCadastrais` ou sem nome,
  * o CPF não foi encontrado. O CPF da resposta, quando vem, tem de ser o pedido.
  */
 export function answerFromAssertiva(cpf: string, payload: unknown): CpfLookupAnswer {
@@ -333,8 +372,10 @@ export function answerFromAssertiva(cpf: string, payload: unknown): CpfLookupAns
     socialName: null,
     birthDate: isoBirthDate(dados.dataNascimento),
     situation: null,
+    sex: sexFromAssertiva(dados.sexo),
     motherName: motherName && motherName.length >= 2 ? motherName : null,
     phones: phonesFromAssertiva(telefones?.moveis ?? [], telefones?.fixos ?? []),
+    email: emailFromAssertiva(parsed.data.resposta?.emails ?? []),
     address: addressFromAssertiva(parsed.data.resposta?.enderecos ?? []),
   };
 }

@@ -1,0 +1,26 @@
+{
+  "$comment": "T-0089 (a consulta de CPF preenche também o sexo e o e-mail; contratos 0.59.0, ADR-0048). A fachada features/*/data.ts, os mocks, e2e/**, tests/patients/cpf-lookup-data.test.ts, src/lib/**, src/components/ui/**, features/addresses/** e os contratos são do Claude.",
+  "allowed": [
+    "apps/web/src/features/patients/cpf-lookup.tsx",
+    "apps/web/src/features/patients/form.tsx",
+    "apps/web/src/features/patients/fields.tsx",
+    "apps/web/src/features/patients/contact-fields.tsx",
+    "apps/web/tests/patients/cpf-lookup.test.tsx",
+    "apps/web/tests/patients/screens.test.tsx",
+    "apps/web/tests/appointments/screens.test.tsx",
+    ".ai/handoffs/{task}-codex.md"
+  ],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/addresses/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/patients/cpf-lookup-data.test.ts",
+    "apps/web/tests/patients/data.test.ts",
+    "packages/**"
+  ]
+}

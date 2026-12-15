@@ -1,5 +1,14 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.59.0 — 2026-12-15 (consulta de CPF: o sexo e o e-mail)
+
+ADR-0048, pedido do proprietário em 15/12/2026 ("Falta incluir o sexo e o e-mail atualizado"). Sem migração. A consulta
+continua só com o CPF e a finalidade 1; só a leitura da resposta aumenta.
+
+### Alterado (`patients.ts`)
+- **`PatientCpfLookupResult`** ganha dois campos, sempre presentes: `sex` (`female`, `male` ou `null`; nunca
+  `not_informed`) e `email` (e-mail em minúsculas, até 254 caracteres, ou `null`). Com `matched: false`, vêm `null`.
+
 ## 0.58.0 — 2026-12-15 (consulta de CPF: a mãe, os telefones e o endereço)
 
 ADR-0047, pedido do proprietário em 15/12/2026 ("Quando digitar o cpf deverá também cadastrar o nome da mae os dados

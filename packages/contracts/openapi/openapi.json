@@ -61420,6 +61420,14 @@
               }
             ]
           },
+          "sex": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "female",
+              "male"
+            ]
+          },
           "motherName": {
             "nullable": true,
             "type": "string"
@@ -61430,6 +61438,13 @@
             "items": {
               "$ref": "#/components/schemas/Phone"
             }
+          },
+          "email": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 254,
+            "format": "email",
+            "pattern": "^(?:[A-Za-z0-9_'+\\-]+\\.)*[A-Za-z0-9_'+\\-]*[A-Za-z0-9_+-]@(?:[A-Za-z0-9][A-Za-z0-9\\-]*\\.)+[A-Za-z]{2,}$"
           },
           "address": {
             "nullable": true,
@@ -61449,8 +61464,10 @@
           "socialName",
           "birthDate",
           "situation",
+          "sex",
           "motherName",
           "phones",
+          "email",
           "address",
           "source"
         ],

@@ -9063,8 +9063,12 @@ export interface components {
       /** Format: date */
       birthDate: string | null;
       situation: components['schemas']['CpfSituation'] | null;
+      /** @enum {string|null} */
+      sex: 'female' | 'male' | null;
       motherName: string | null;
       phones: components['schemas']['Phone'][];
+      /** Format: email */
+      email: string | null;
       address: components['schemas']['Address'] | null;
       source: components['schemas']['CpfLookupSource'];
     };

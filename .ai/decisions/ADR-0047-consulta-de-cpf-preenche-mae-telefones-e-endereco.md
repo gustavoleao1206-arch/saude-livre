@@ -1,6 +1,6 @@
 # ADR-0047 — A consulta de CPF preenche também a mãe, os telefones e o endereço
 
-- **Situação:** aceita (15/12/2026). Altera os itens 1 (tela), 2 (contrato) e 4 (minimização) e a seção LGPD do
+- **Situação:** aceita (15/12/2026); ampliado pelo ADR-0048 (o sexo e o e-mail também passam a ser lidos). Altera os itens 1 (tela), 2 (contrato) e 4 (minimização) e a seção LGPD do
   ADR-0046. O resto do ADR-0046 continua valendo: Assertiva Localize v3, finalidade 1, token, tempo máximo, limite de
   uso, auditoria e nada guardado da resposta.
 - **Pedido do proprietário (15/12/2026):** "Quando digitar o cpf deverá também cadastrar o nome da mae os dados

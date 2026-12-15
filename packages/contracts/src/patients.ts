@@ -792,6 +792,8 @@ export type Address = z.infer<typeof AddressSchema>;
  * - (0.58.0, ADR-0047) `motherName`, `phones` e `address`: o nome da mãe, até dois telefones (o telefone e o WhatsApp,
  *   em E.164) e o primeiro endereço da fonte, nos formatos da ficha. A tela preenche só os campos vazios; o que a pessoa
  *   já digitou e for diferente vai para a escolha dela.
+ * - (0.59.0, ADR-0048) `sex` e `email`: o sexo (só `female` ou `male`) e o primeiro e-mail válido da fonte. As mesmas
+ *   regras da tela valem para os dois; o e-mail, como os telefones, não é preenchido para menor de idade.
  */
 export const PatientCpfLookupResultSchema = z
   .object({
@@ -800,8 +802,12 @@ export const PatientCpfLookupResultSchema = z
     socialName: z.string().nullable(),
     birthDate: IsoDateSchema.nullable(),
     situation: CpfSituationSchema.nullable(),
+    /** (ADR-0048) A consulta só devolve feminino ou masculino; o "Não informado" é escolha de quem cadastra. */
+    sex: PatientSexSchema.extract(['female', 'male']).nullable(),
     motherName: z.string().nullable(),
     phones: z.array(PhoneSchema).max(PATIENT_PHONES_MAX),
+    /** (ADR-0048) Já normalizado como o e-mail do cadastro (minúsculas, até 254 caracteres). */
+    email: z.email().max(254).nullable(),
     address: AddressSchema.nullable(),
     source: CpfLookupSourceSchema,
   })
