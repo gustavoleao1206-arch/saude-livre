@@ -9063,10 +9063,17 @@ export interface components {
       /** Format: date */
       birthDate: string | null;
       situation: components['schemas']['CpfSituation'] | null;
+      motherName: string | null;
+      phones: components['schemas']['Phone'][];
+      address: components['schemas']['Address'] | null;
       source: components['schemas']['CpfLookupSource'];
     };
     /** @enum {string} */
     CpfSituation: 'regular' | 'pending' | 'suspended' | 'cancelled' | 'null' | 'deceased';
+    Phone: {
+      number: string;
+      whatsapp: boolean;
+    };
     /** @enum {string} */
     CpfLookupSource: 'serpro' | 'simulated' | 'assertiva';
     PatientCreateRequest: {
@@ -9259,10 +9266,6 @@ export interface components {
         userId: string;
         name: string;
       } | null;
-    };
-    Phone: {
-      number: string;
-      whatsapp: boolean;
     };
     PatientInactivation: {
       /** @enum {string} */

@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.58.0 — 2026-12-15 (consulta de CPF: a mãe, os telefones e o endereço)
+
+ADR-0047, pedido do proprietário em 15/12/2026 ("Quando digitar o cpf deverá também cadastrar o nome da mae os dados
+telefonicos e endereco mais recente"). Sem migração. A consulta continua só com o CPF e a finalidade 1; só a leitura da
+resposta aumenta.
+
+### Alterado (`patients.ts`)
+- **`PatientCpfLookupResult`** ganha três campos, sempre presentes: `motherName` (texto ou `null`), `phones` (lista de
+  `Phone`, com `number` em E.164 e `whatsapp`, no máximo `PATIENT_PHONES_MAX` = 2) e `address` (`Address` ou `null`).
+  Com `matched: false`, vêm `null`, `[]` e `null`.
+- O esquema passou para depois de `PhoneSchema` e `AddressSchema`, que ele usa (sem mudança nesses dois).
+
 ## 0.57.0 — 2026-12-14 (estoque: cadastro pendente no saldo inicial)
 
 ADR-0045, seção "cadastro pendente no saldo inicial", aprovada pelo proprietário em 14/12/2026 ("Criar a pendência"),

@@ -61420,6 +61420,25 @@
               }
             ]
           },
+          "motherName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "phones": {
+            "maxItems": 2,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Phone"
+            }
+          },
+          "address": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Address"
+              }
+            ]
+          },
           "source": {
             "$ref": "#/components/schemas/CpfLookupSource"
           }
@@ -61430,6 +61449,9 @@
           "socialName",
           "birthDate",
           "situation",
+          "motherName",
+          "phones",
+          "address",
           "source"
         ],
         "additionalProperties": false
@@ -61444,6 +61466,23 @@
           "null",
           "deceased"
         ]
+      },
+      "Phone": {
+        "type": "object",
+        "properties": {
+          "number": {
+            "type": "string",
+            "pattern": "^\\+[1-9]\\d{7,14}$"
+          },
+          "whatsapp": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "number",
+          "whatsapp"
+        ],
+        "additionalProperties": false
       },
       "CpfLookupSource": {
         "type": "string",
@@ -62136,23 +62175,6 @@
           "createdBy",
           "updatedAt",
           "updatedBy"
-        ],
-        "additionalProperties": false
-      },
-      "Phone": {
-        "type": "object",
-        "properties": {
-          "number": {
-            "type": "string",
-            "pattern": "^\\+[1-9]\\d{7,14}$"
-          },
-          "whatsapp": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "number",
-          "whatsapp"
         ],
         "additionalProperties": false
       },

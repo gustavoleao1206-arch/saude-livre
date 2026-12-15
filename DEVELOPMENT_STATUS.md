@@ -1,6 +1,31 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 14/12/2026 pelo Claude._
+_Atualizado em 15/12/2026 pelo Claude._
+
+## Pronta, não publicada (15/12/2026): a consulta de CPF preenche também a mãe, os telefones e o endereço (ADR-0047, contratos 0.58.0, T-0088)
+
+**Pedido do proprietário (15/12):** "Quando digitar o cpf deverá também cadastrar o nome da mae os dados telefonicos e
+endereco mais recente".
+
+- **A mesma consulta à Assertiva,** com a finalidade 1 e sem custo a mais, passa a ler da resposta:
+  - o nome da mãe (`maeNome`);
+  - até dois telefones da própria pessoa, só com a relação "Direto" ou sem relação: o WhatsApp é o primeiro celular
+    com WhatsApp, e o telefone, o primeiro outro número;
+  - o primeiro endereço da lista. A Assertiva não informa a data dos endereços: conferir no primeiro teste real se o
+    primeiro é o atual.
+- **Contratos 0.58.0:** `PatientCpfLookupResult` ganha `motherName`, `phones` e `address`.
+- **Tela (T-0088, Codex, aprovada com um ajuste do revisor):**
+  - campo vazio é preenchido; o que é igual sem diferença de caixa ou acento fica como foi digitado; o diferente vai
+    para "Usar os dados da consulta?";
+  - o endereço é um bloco, "Mãe não declarada" entra na escolha e menor de idade não recebe telefone;
+  - o CEP preenchido não dispara a consulta do CEP.
+- **Sem migração e sem variável nova.** Continua desligada no ar até as chaves no Coolify (ver a seção de 14/12 da
+  consulta de CPF).
+- **LGPD (pendências do proprietário, ADR-0047):**
+  - política de privacidade e inventário com os dados novos;
+  - confirmar que a finalidade 1 cobre o preenchimento dos contatos.
+- **Relatório:** `.ai/reports/cpf-assertiva-relatorio.md`, seção de 15/12. Revisão da tela:
+  `.ai/reports/T-0088-review.md`.
 
 ## Na `develop` (14/12/2026): a CI com o E2E num job próprio, em paralelo aos testes
 
