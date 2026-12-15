@@ -139,6 +139,9 @@ estoque também viu isso): vale rever o `timeout-minutes` ou dividir o E2E num j
 
 ## 15/12/2026 — a consulta preenche também a mãe, os telefones e o endereço (ADR-0047)
 
+**No ar desde 15/12/2026 às 12h20** (`producao` c36101e5, `main` d9daa8c5, deploy 117). A consulta está ligada desde
+14/12 às 22h48, quando o proprietário colou as variáveis no Coolify.
+
 **Pedido do proprietário:** "Quando digitar o cpf deverá também cadastrar o nome da mae os dados telefonicos e
 endereco mais recente".
 
@@ -174,4 +177,33 @@ endereco mais recente".
 - E2E da consulta com mocks: 4/4, com axe, a 375 e a 1440 px.
 
 Os números da suíte inteira e da CI estão no `DEVELOPMENT_STATUS.md`.
+
+## 15/12/2026, tarde — também o sexo e o e-mail (ADR-0048)
+
+**Pedido do proprietário:** "Falta incluir o sexo e o e-mail atualizado".
+
+**O que entrou:**
+- **Leitura da resposta** (a mesma consulta, finalidade 1, sem custo a mais):
+  - `dadosCadastrais.sexo` (`Masculino`/`M` → masculino, `Feminino`/`F` → feminino; outro valor, vazio);
+  - o primeiro e-mail válido de `emails[]`, em minúsculas e até 254 caracteres. Os `emailsAdicionados` continuam de
+    fora.
+- **Contratos 0.59.0:** `sex` e `email` no `PatientCpfLookupResult`.
+- **Tela (T-0089, Codex, aprovada sem ajustes):**
+  - as regras da T-0088 para os dois campos;
+  - o sexo para todas as idades;
+  - o e-mail, não para menor.
+- **Simulada e API fictícia:** o sexo do primeiro nome e `pessoa.XXXX@exemplo.test`; o CPF com `001` vem sem e-mail.
+
+**Pontos a conferir no primeiro teste real** (somam-se aos de cima):
+- o formato do `sexo` (por extenso ou abreviado);
+- se o primeiro e-mail é o atual.
+
+**Testes:**
+- provedor: 27;
+- contratos (consulta): 4;
+- API da consulta (no `sl_integ_cpf_test`): 2;
+- mock: 4;
+- tela: 65 cenários;
+- pacientes e agenda no web: 416;
+- E2E da consulta: 4/4, com axe, a 375 e a 1440 px.
 

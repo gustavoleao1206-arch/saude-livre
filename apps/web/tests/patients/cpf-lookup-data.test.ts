@@ -61,8 +61,10 @@ it("reproduz a indisponibilidade, o CPF não encontrado e o nome e a data fictí
     socialName: null,
     birthDate: null,
     situation: null,
+    sex: null,
     motherName: null,
     phones: [],
+    email: null,
     address: null,
     source: "simulated",
   });
@@ -73,11 +75,13 @@ it("reproduz a indisponibilidade, o CPF não encontrado e o nome e a data fictí
     socialName: null,
     birthDate: "1988-11-20",
     situation: null,
+    sex: "male",
     motherName: "Lúcia Teste Simulado",
     phones: [
       { number: "+558233334725", whatsapp: false },
       { number: "+5582999994725", whatsapp: true },
     ],
+    email: "pessoa.4725@exemplo.test",
     address: {
       postalCode: "57000000",
       street: "Rua Fictícia do Teste",
@@ -89,12 +93,18 @@ it("reproduz a indisponibilidade, o CPF não encontrado e o nome e a data fictí
     },
     source: "simulated",
   });
-  // (ADR-0047) CPF iniciado em 001: encontrado sem a mãe, os telefones e o endereço.
+  // (ADR-0047 e ADR-0048) CPF iniciado em 001: encontrado sem a mãe, os telefones, o e-mail e o endereço.
   expect(await api().cpfLookup({ cpf: "00123456797" })).toMatchObject({
     matched: true,
     motherName: null,
     phones: [],
+    email: null,
     address: null,
+  });
+  // (ADR-0048) O sexo acompanha o primeiro nome, como na API: 111.444.777-35 é "Elisa Fictício da Silva".
+  expect(await api().cpfLookup({ cpf: "11144477735" })).toMatchObject({
+    fullName: "Elisa Fictício da Silva",
+    sex: "female",
   });
 });
 

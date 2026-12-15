@@ -566,8 +566,9 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
       // A mesma data fictícia da API: ano 1950 a 2009, mês 1 a 12 e dia 1 a 28, fixos para o mesmo CPF.
       const pad = (n: number) => String(n).padStart(2, "0");
       const birthDate = `${String(1950 + (Number(cpf.slice(2, 5)) % 60))}-${pad(1 + (Number(cpf.slice(5, 7)) % 12))}-${pad(1 + (Number(cpf.slice(7, 9)) % 28))}`;
-      // (ADR-0047) Os mesmos contatos fictícios da API: a mãe, o telefone (82) 3333-XXXX, o WhatsApp (82) 99999-XXXX
-      // (os 4 últimos dígitos do CPF) e um endereço em Maceió. O CPF iniciado em 001 vem sem os contatos.
+      // (ADR-0047 e ADR-0048) Os mesmos contatos fictícios da API: a mãe, o telefone (82) 3333-XXXX, o WhatsApp
+      // (82) 99999-XXXX, o e-mail pessoa.XXXX@exemplo.test (os 4 últimos dígitos do CPF) e um endereço em Maceió. O CPF
+      // iniciado em 001 vem sem os contatos. O sexo acompanha o primeiro nome (Ana, Bruno, Carla… alternam).
       const contacts = matched && !cpf.startsWith("001");
       const motherNames = ["Marta", "Helena", "Rosa", "Lúcia"];
       const last4 = cpf.slice(7, 11);
@@ -579,6 +580,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         socialName: null,
         birthDate: matched ? birthDate : null,
         situation: null,
+        sex: matched ? ((sum % firstNames.length) % 2 === 0 ? "female" : "male") : null,
         motherName: contacts
           ? `${motherNames[sum % motherNames.length]} ${lastNames[(sum + 1) % lastNames.length]}`
           : null,
@@ -588,6 +590,7 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
               { number: `+558299999${last4}`, whatsapp: true },
             ]
           : [],
+        email: contacts ? `pessoa.${last4}@exemplo.test` : null,
         address: contacts
           ? {
               postalCode: "57000000",

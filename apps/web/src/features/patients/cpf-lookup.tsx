@@ -11,11 +11,11 @@ import { displayPhones, serializePhones, type ContactFieldsHandle } from "./cont
 import { CheckField, TextField } from "./fields";
 import { PatientDialog, unitToday, usePatients } from "./shared";
 
-const lookupFields = ["fullName", "socialName", "birthDate", "motherName"] as const;
+const lookupFields = ["fullName", "socialName", "birthDate", "sex", "motherName"] as const;
 const addressFields = ["postalCode", "street", "number", "complement", "district", "city", "uf"] as const;
 const phoneFields = ["telephone", "whatsapp"] as const;
 type Conflict = {
-  name: (typeof lookupFields)[number] | (typeof phoneFields)[number] | "address";
+  name: (typeof lookupFields)[number] | (typeof phoneFields)[number] | "email" | "address";
   entered: string;
   found: string;
 };
@@ -23,16 +23,20 @@ const fieldLabels = {
   fullName: ["Nome civil digitado", "Nome civil da consulta"],
   birthDate: ["Data de nascimento digitada", "Data de nascimento da consulta"],
   socialName: ["Nome social digitado", "Nome social da consulta"],
+  sex: ["Sexo digitado", "Sexo da consulta"],
   motherName: ["Nome da mãe digitado", "Nome da mãe da consulta"],
   telephone: ["Telefone digitado", "Telefone da consulta"],
   whatsapp: ["WhatsApp digitado", "WhatsApp da consulta"],
+  email: ["E-mail digitado", "E-mail da consulta"],
   address: ["Endereço digitado", "Endereço da consulta"],
 };
 const writeOptions = { shouldDirty: true, shouldValidate: true };
 const normalizeText = (value: string) =>
   value.trim().replace(/\s+/g, " ").normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR");
 const phoneDigits = (value: string) => C.onlyDigits(C.formatPhone(value));
-const minorPhoneMessage = "Os telefones do menor ficam com os responsáveis.";
+const normalizeEmail = (value: string) => value.trim().toLowerCase();
+const minorContactMessage = "Os telefones e o e-mail do menor ficam com os responsáveis.";
+const hasContacts = (answer: C.PatientCpfLookupResult) => answer.phones.length > 0 || !!answer.email;
 function formatAddress(address: C.PatientCreateRequest["address"]) {
   if (!address) return "";
   const street = [address.street, address.number, address.complement].filter((value) => value?.trim()).join(", ");
@@ -47,22 +51,25 @@ function formatAddress(address: C.PatientCreateRequest["address"]) {
 function successMessage(answer: C.PatientCpfLookupResult, isMinor: boolean) {
   const telephone = !isMinor && answer.phones.some((phone) => !phone.whatsapp);
   const whatsapp = !isMinor && answer.phones.some((phone) => phone.whatsapp);
+  const email = !isMinor && answer.email;
   const fields = [
     answer.fullName?.trim() && "nome",
     answer.birthDate && "data de nascimento",
+    answer.sex && "sexo",
     answer.motherName?.trim() && "nome da mãe",
     telephone && "telefone",
     whatsapp && "WhatsApp",
+    email && "e-mail",
     answer.address && "endereço",
   ].filter((value): value is string => !!value);
   const list = new Intl.ListFormat("pt-BR", { type: "conjunction" }).format(fields);
   return [
     list ? `Preenchidos pela consulta: ${list}.` : "A consulta não trouxe dados para preencher.",
-    telephone || whatsapp || answer.address
-      ? "Confira com a pessoa, principalmente o telefone e o endereço, que podem estar desatualizados."
+    telephone || whatsapp || email || answer.address
+      ? "Confira com a pessoa, principalmente o telefone, o e-mail e o endereço, que podem estar desatualizados."
       : "Confira com o documento da pessoa.",
     answer.birthDate === null && "A data de nascimento não veio: preencha à mão.",
-    isMinor && answer.phones.length > 0 && minorPhoneMessage,
+    isMinor && hasContacts(answer) && minorContactMessage,
   ]
     .filter(Boolean)
     .join(" ");
@@ -89,7 +96,7 @@ export function CpfLookupSection({
     name: ["cpf", "cpfPending", "foreignDocument"],
   });
   const [result, setResult] = useState<C.PatientCpfLookupResult>();
-  const [replacement, setReplacement] = useState<{ conflicts: Conflict[]; phonesDeferred: boolean }>();
+  const [replacement, setReplacement] = useState<{ conflicts: Conflict[]; contactsDeferred: boolean }>();
   const [message, setMessage] = useState<string>();
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -145,7 +152,7 @@ export function CpfLookupSection({
       }
     }
   }
-  function mergePhones(answer: C.PatientCpfLookupResult, replace: boolean, apply: boolean) {
+  function mergeContacts(answer: C.PatientCpfLookupResult, replace: boolean, apply: boolean) {
     const values = contactRef?.current?.getValues() ?? displayPhones(form.getValues("phones") ?? []);
     const conflicts: Conflict[] = [];
     let changed = false;
@@ -162,15 +169,22 @@ export function CpfLookupSection({
       }
     }
     if (apply && changed) form.setValue("phones", serializePhones(values).phones, writeOptions);
+    if (answer.email) {
+      const entered = form.getValues("email") ?? "";
+      if (normalizeEmail(entered) !== normalizeEmail(answer.email)) {
+        if (entered.trim()) conflicts.push({ name: "email", entered, found: answer.email });
+        if (apply && (!entered.trim() || replace)) form.setValue("email", answer.email, writeOptions);
+      }
+    }
     return conflicts;
   }
   function keepEntered() {
-    if (result && replacement?.phonesDeferred && !isMinor()) mergePhones(result, false, true);
+    if (result && replacement?.contactsDeferred && !isMinor()) mergeContacts(result, false, true);
     setReplacement(undefined);
     setMessage(
       [
         "Você manteve o que digitou. Confira com o documento da pessoa.",
-        result && isMinor() && result.phones.length > 0 && minorPhoneMessage,
+        result && isMinor() && hasContacts(result) && minorContactMessage,
       ]
         .filter(Boolean)
         .join(" "),
@@ -181,12 +195,14 @@ export function CpfLookupSection({
     for (const { name, found } of replacement.conflicts) {
       if (name === "address") {
         if (result.address) applyAddress(result.address, true);
-      } else if (name !== "telephone" && name !== "whatsapp") {
+      } else if (name === "sex") {
+        if (result.sex) form.setValue("sex", result.sex, writeOptions);
+      } else if (name !== "telephone" && name !== "whatsapp" && name !== "email") {
         if (name === "motherName") form.setValue("motherUndeclared", false, writeOptions);
         form.setValue(name, found, writeOptions);
       }
     }
-    if (!isMinor()) mergePhones(result, true, true);
+    if (!isMinor()) mergeContacts(result, true, true);
     setReplacement(undefined);
     setMessage(successMessage(result, isMinor()));
   }
@@ -208,6 +224,15 @@ export function CpfLookupSection({
       if (answer.matched) {
         const conflicts: Conflict[] = [];
         for (const name of lookupFields) {
+          if (name === "sex") {
+            const found = answer.sex;
+            if (!found) continue;
+            const entered = form.getValues("sex");
+            if (!entered) form.setValue("sex", found, writeOptions);
+            else if (entered !== found)
+              conflicts.push({ name, entered: C.PATIENT_SEX_LABELS[entered], found: C.PATIENT_SEX_LABELS[found] });
+            continue;
+          }
           const found = answer[name];
           if (!found?.trim()) continue;
           const entered = form.getValues(name) ?? "";
@@ -220,8 +245,8 @@ export function CpfLookupSection({
         const birthConflict = conflicts.find(({ name }) => name === "birthDate");
         const foundMinor = isMinor(birthConflict?.found ?? form.getValues("birthDate"));
         // Só aplica contatos antes da escolha se nenhuma das datas possíveis for de menor.
-        const phonesDeferred = !!birthConflict && (isMinor() || foundMinor);
-        if (!foundMinor) conflicts.push(...mergePhones(answer, false, !phonesDeferred));
+        const contactsDeferred = !!birthConflict && (isMinor() || foundMinor);
+        if (!foundMinor) conflicts.push(...mergeContacts(answer, false, !contactsDeferred));
         if (answer.address) {
           const entered = form.getValues("address");
           const differs = addressFields.some((name) => {
@@ -238,7 +263,7 @@ export function CpfLookupSection({
             conflicts.push({ name: "address", entered: formatAddress(entered), found: formatAddress(answer.address) });
           else applyAddress(answer.address, false);
         }
-        if (conflicts.length) setReplacement({ conflicts, phonesDeferred });
+        if (conflicts.length) setReplacement({ conflicts, contactsDeferred });
         else setMessage(successMessage(answer, isMinor()));
       }
     } catch (e) {
@@ -256,8 +281,8 @@ export function CpfLookupSection({
         Comece pelo CPF
       </Heading>
       <p className="text-sm text-muted-foreground">
-        Digite o CPF e clique em Buscar dados do CPF. O nome, a data de nascimento, o nome da mãe, os telefones e o
-        endereço vêm preenchidos, e você confere.
+        Digite o CPF e clique em Buscar dados do CPF. O nome, a data de nascimento, o sexo, o nome da mãe, os telefones,
+        o e-mail e o endereço vêm preenchidos, e você confere.
       </p>
       {error && (
         <div role="alert" className="rounded-lg bg-warning-soft p-4 text-sm text-warning">
