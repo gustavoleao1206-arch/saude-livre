@@ -1,30 +1,19 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useRef, useState } from "react";
+import { useCallback } from "react";
 import type * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { useSession } from "@/lib/session/session-provider";
-import { ProblemError } from "@/lib/api/problem";
+import { SalePreview } from "./sale-preview";
 import { allPages } from "@/features/purchases/shared";
-import {
-  fiscalSessionKey,
-  useFiscal,
-  useLoad,
-  LoadState,
-  Section,
-  SupplyError,
-  FiscalBadges,
-  Result,
-  dateTime,
-} from "./shared";
+import { fiscalSessionKey, useFiscal, useLoad, LoadState, Section, FiscalBadges, dateTime } from "./shared";
 export function SaleFiscalSection({ sale }: { sale: C.Sale }) {
   const session = useSession();
-  if (!session.permissions.includes("fiscal.read")) return null;
+  if (!session.permissions.includes("fiscal.read") && !session.networkPermissions.includes("fiscal.read")) return null;
   return <SaleNotes key={`${fiscalSessionKey(session)}:${sale.id}:${sale.version}`} sale={sale} />;
 }
 function SaleNotes({ sale }: { sale: C.Sale }) {
-  const { api, canWriteAt, session } = useFiscal();
-  const canWrite = canWriteAt(sale.unitId);
+  const { api, session } = useFiscal();
   const timezone = session.units.find((u) => u.id === sale.unitId)?.timezone ?? "America/Maceio";
   const state = useLoad(
     useCallback(
@@ -32,39 +21,11 @@ function SaleNotes({ sale }: { sale: C.Sale }) {
       [api, sale.id, sale.unitId],
     ),
   );
-  const [error, setError] = useState<unknown>();
-  const [busy, setBusy] = useState(false);
-  const latch = useRef(false);
-  const [message, setMessage] = useState("");
   const valid = state.data?.find((d) => d.status !== "cancelled");
-  async function enqueue() {
-    if (latch.current) return;
-    latch.current = true;
-    setBusy(true);
-    setError(undefined);
-    setMessage("");
-    try {
-      await api.enqueue({ saleId: sale.id });
-      setMessage("Nota adicionada à fila de emissão.");
-      state.reload();
-    } catch (e) {
-      setError(e);
-    } finally {
-      latch.current = false;
-      setBusy(false);
-    }
-  }
   return (
     <Section title="Nota fiscal">
-      {error instanceof ProblemError && error.code === "fiscal.not_configured" ? (
-        <p role="alert" className="text-sm text-danger">
-          A emissão está desligada para o CNPJ desta venda
-        </p>
-      ) : (
-        <SupplyError error={error} />
-      )}
       <LoadState state={state} />
-      <Result focusKey={message}>{message}</Result>
+      <SalePreview sale={sale} onEmitted={state.reload} />
       {valid ? (
         <div className="space-y-3">
           <FiscalBadges document={valid} />
@@ -81,15 +42,10 @@ function SaleNotes({ sale }: { sale: C.Sale }) {
         !state.error && (
           <>
             <p>Esta venda ainda não tem nota fiscal válida.</p>
-            {canWrite && sale.paymentStatus === "paid" && (
-              <Button disabled={busy} onClick={() => void enqueue()}>
-                Emitir nota
-              </Button>
-            )}
           </>
         )
       )}
-      <Button variant="outline" disabled={state.loading || busy} onClick={state.reload}>
+      <Button variant="outline" disabled={state.loading} onClick={state.reload}>
         Atualizar nota fiscal
       </Button>
       {state.data?.some((d) => d.status === "cancelled") && (

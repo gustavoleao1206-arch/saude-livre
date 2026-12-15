@@ -26,6 +26,7 @@ beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.restoreAllMocks();
   setup();
+  window.history.replaceState(null, "", "/fiscal/configuracao");
 });
 function mount(node: ReactNode, session = admin()) {
   return render(<SessionProvider session={session}>{node}</SessionProvider>);
@@ -117,7 +118,8 @@ it("configuração exige campos ao ligar e salva os dados corrigidos", async () 
   ])
     fireEvent.change(screen.getAllByLabelText(label!)[0]!, { target: { value } });
   await userEvent.click(screen.getAllByRole("button", { name: "Salvar configuração" })[0]!);
-  await screen.findByText(/Emissão ligada desde/);
+  await screen.findByText(/Configuração de .* salva/);
+  await userEvent.click(screen.getByRole("tab", { name: /Certificado digital/ }));
   expect(screen.getAllByText("Nenhum certificado enviado. Necessário para o emissor nacional.")[0]).toBeVisible();
 });
 it("mostra o detalhe do erro junto ao campo e recarrega em conflito de versão", async () => {
@@ -141,17 +143,21 @@ it("mostra o detalhe do erro junto ao campo e recarrega em conflito de versão",
   await userEvent.click(screen.getAllByRole("button", { name: "Salvar configuração" })[0]!);
   await screen.findByText(/Configuração de .* salva/);
 });
-it("venda paga exibe Emitir nota e explica emissão desligada", async () => {
+it("venda paga exibe prévia e explica emissão desligada", async () => {
   mount(<SaleDetailPage id={paidSale().id} />);
-  await userEvent.click(await screen.findByRole("button", { name: "Emitir nota" }));
-  expect(await screen.findByText("A emissão está desligada para o CNPJ desta venda")).toBeVisible();
+  await userEvent.click(await screen.findByRole("button", { name: "Visualizar prévia da nota" }));
+  expect(await screen.findByText(/A emissão não está configurada neste CNPJ/)).toBeVisible();
 });
 it("emite na venda e mantém as canceladas como histórico", async () => {
   const d = await note();
   const api = createFiscalMock(admin());
   await api.cancel(d.id, { reason: "Cancelamento fictício para substituição" });
   mount(<SaleFiscalSection sale={paidSale()} />);
-  await userEvent.click(await screen.findByRole("button", { name: "Emitir nota" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Visualizar prévia da nota" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Emitir nota fiscal" }));
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar emissão" }));
+  await screen.findByText("Nota adicionada à fila de emissão.");
+  await userEvent.click(screen.getByRole("button", { name: "Cancelar" }));
   await screen.findByText("Na fila");
   expect(screen.getByRole("link", { name: "Ver detalhe da nota fiscal" })).toHaveAttribute(
     "href",
