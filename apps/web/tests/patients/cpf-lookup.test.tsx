@@ -1,8 +1,10 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { FormProvider, useForm } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { PatientForm } from "@/features/patients/form";
+import { CpfLookupSection } from "@/features/patients/cpf-lookup";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { createPatientsMock } from "@/mocks/patients/data";
@@ -81,6 +83,8 @@ const answer: C.PatientCpfLookupResult = {
   situation: null,
   source: "simulated",
   motherName: null,
+  sex: null,
+  email: null,
   phones: [],
   address: null,
 };
@@ -105,7 +109,7 @@ it("começa com CPF e nascimento só na criação e preserva a ordem na edição
 
 const success = "Preenchidos pela consulta: nome e data de nascimento. Confira com o documento da pessoa.";
 const fullSuccess =
-  "Preenchidos pela consulta: nome, data de nascimento, nome da mãe, telefone, WhatsApp e endereço. Confira com a pessoa, principalmente o telefone e o endereço, que podem estar desatualizados.";
+  "Preenchidos pela consulta: nome, data de nascimento, sexo, nome da mãe, telefone, WhatsApp, e-mail e endereço. Confira com a pessoa, principalmente o telefone, o e-mail e o endereço, que podem estar desatualizados.";
 const missingDate =
   "Preenchidos pela consulta: nome. Confira com o documento da pessoa. A data de nascimento não veio: preencha à mão.";
 const kept = "Você manteve o que digitou. Confira com o documento da pessoa.";
@@ -116,7 +120,7 @@ it("exibe a ajuda e habilita só com CPF válido, sem consultar ao digitar ou sa
   mount();
   expect(
     within(section()).getByText(
-      "Digite o CPF e clique em Buscar dados do CPF. O nome, a data de nascimento, o nome da mãe, os telefones e o endereço vêm preenchidos, e você confere.",
+      "Digite o CPF e clique em Buscar dados do CPF. O nome, a data de nascimento, o sexo, o nome da mãe, os telefones, o e-mail e o endereço vêm preenchidos, e você confere.",
     ),
   ).toBeVisible();
   const user = userEvent.setup();
@@ -149,6 +153,8 @@ it.each(["", "1988-11-20"])(
     expect(spies.lookup).toHaveBeenCalledExactlyOnceWith({ cpf: "52998224725" });
     expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Heitor Exemplo Souza");
     expect(birthField()).toHaveValue("1988-11-20");
+    expect(screen.getByLabelText(/^Sexo/)).toHaveDisplayValue("Masculino");
+    expect(screen.getByLabelText("E-mail")).toHaveValue("pessoa.4725@exemplo.test");
     expect(screen.getByLabelText(/^Nome social/)).toHaveValue("");
     expect(status()).toHaveTextContent("Consulta simulada (ambiente de testes, dados fictícios).");
     expect(status()).not.toHaveTextContent("Situação do CPF");
@@ -483,6 +489,8 @@ const lookupAddress: C.Address = {
 const completeAnswer: C.PatientCpfLookupResult = {
   ...answer,
   fullName: "Heitor Exemplo Souza",
+  sex: "male",
+  email: "pessoa.4725@exemplo.test",
   motherName: "Lúcia Teste Simulado",
   phones: [
     { number: "+558233334725", whatsapp: false },
@@ -523,6 +531,7 @@ it.each([false, true])("CPF 001 preserva os novos campos, já digitados: %s", as
   // CPF sintético válido com o prefixo reservado à ausência de dados adicionais.
   fillQuery("00123456797");
   if (entered) {
+    change("E-mail", "digitado@exemplo.test");
     change("Nome da mãe", "Mãe Digitada");
     change("Telefone", "8233330000");
     change("WhatsApp", "82999990000");
@@ -534,12 +543,18 @@ it.each([false, true])("CPF 001 preserva os novos campos, já digitados: %s", as
     change("UF", "AL");
   }
   await userEvent.click(button());
-  await waitFor(() => expect(status()).toHaveTextContent(success));
+  await waitFor(() =>
+    expect(status()).toHaveTextContent(
+      "Preenchidos pela consulta: nome, data de nascimento e sexo. Confira com o documento da pessoa.",
+    ),
+  );
   expect(screen.getByLabelText("Nome da mãe")).toHaveValue(entered ? "Mãe Digitada" : "");
   expect(screen.getByLabelText("Telefone")).toHaveValue(entered ? "(82) 3333-0000" : "");
   expect(screen.getByLabelText("WhatsApp")).toHaveValue(entered ? "(82) 99999-0000" : "");
   expectAddress(entered ? ["", "Rua Digitada", "12", "Casa", "Centro", "Maceió", "AL"] : Array(7).fill(""));
-  expect(status()).not.toHaveTextContent(/telefone|endereço/);
+  expect(screen.getByLabelText(/^Sexo/)).toHaveDisplayValue("Feminino");
+  expect(screen.getByLabelText("E-mail")).toHaveValue(entered ? "digitado@exemplo.test" : "");
+  expect(status()).not.toHaveTextContent(/telefone|e-mail|endereço/);
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -693,7 +708,7 @@ it.each(["Manter o que digitei", "Usar os dados da consulta"])(
   },
 );
 
-it.each(["consulta", "digitada", "mantida"])("não preenche telefones quando a data de menor é %s", async (origin) => {
+it.each(["consulta", "digitada", "mantida"])("não preenche contatos quando a data de menor é %s", async (origin) => {
   spies.lookup.mockResolvedValue({
     ...completeAnswer,
     birthDate: origin === "mantida" ? answer.birthDate : "2020-02-02",
@@ -705,12 +720,14 @@ it.each(["consulta", "digitada", "mantida"])("não preenche telefones quando a d
   else
     await waitFor(() =>
       expect(status()).toHaveTextContent(
-        "Preenchidos pela consulta: nome, data de nascimento, nome da mãe e endereço.",
+        "Preenchidos pela consulta: nome, data de nascimento, sexo, nome da mãe e endereço.",
       ),
     );
-  expect(status()).toHaveTextContent("Os telefones do menor ficam com os responsáveis.");
+  expect(status()).toHaveTextContent("Os telefones e o e-mail do menor ficam com os responsáveis.");
   expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("");
   expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue("");
+  expect(screen.getAllByLabelText("E-mail")[0]).toHaveValue("");
+  expect(screen.getAllByLabelText(/^Sexo/)[0]).toHaveDisplayValue("Masculino");
 });
 
 it.each(["Manter o que digitei", "Usar os dados da consulta"])(
@@ -721,10 +738,12 @@ it.each(["Manter o que digitei", "Usar os dados da consulta"])(
     fillQuery(undefined, "1988-11-20");
     await userEvent.click(button());
     const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).queryByText(/^(Telefone|WhatsApp)/)).not.toBeInTheDocument();
+    expect(within(dialog).queryByText(/^(Telefone|WhatsApp|E-mail)/)).not.toBeInTheDocument();
     expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("");
     await choose(choice);
     const keptAdult = choice === "Manter o que digitei";
+    expect(screen.getAllByLabelText("E-mail")[0]).toHaveValue(keptAdult ? completeAnswer.email : "");
+    expect(screen.getAllByLabelText(/^Sexo/)[0]).toHaveDisplayValue("Masculino");
     expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue(keptAdult ? "(82) 3333-4725" : "");
     expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue(keptAdult ? "(82) 99999-4725" : "");
   },
@@ -741,7 +760,7 @@ it("preenche contatos ao escolher a data adulta da consulta", async () => {
   expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("(82) 3333-4725");
   expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue("(82) 99999-4725");
   expect(status()).toHaveTextContent(fullSuccess);
-  expect(status()).not.toHaveTextContent("Os telefones do menor");
+  expect(status()).not.toHaveTextContent("Os telefones e o e-mail do menor");
 });
 
 it("deduplica o mesmo telefone em E.164 e WhatsApp formatado ao completar contatos", async () => {
@@ -769,6 +788,8 @@ it("ordena todos os conflitos no mesmo diálogo e troca o bloco de uma vez", asy
   spies.lookup.mockResolvedValue({ ...completeAnswer, socialName: "Nome Social Encontrado" });
   mount();
   fillQuery(undefined, "1990-01-01");
+  change("Sexo *", "female");
+  change("E-mail", "digitado@exemplo.test");
   change("Nome civil *", "Nome Civil Digitado");
   change("Nome social", "Nome Social Digitado");
   change("Nome da mãe", "Mãe Digitada");
@@ -785,9 +806,11 @@ it("ordena todos os conflitos no mesmo diálogo e troca o bloco de uma vez", asy
     "Nome civil digitado",
     "Nome social digitado",
     "Data de nascimento digitada",
+    "Sexo digitado",
     "Nome da mãe digitado",
     "Telefone digitado",
     "WhatsApp digitado",
+    "E-mail digitado",
     "Endereço digitado",
   ]);
   await choose("Usar os dados da consulta");
@@ -800,7 +823,7 @@ it("ordena todos os conflitos no mesmo diálogo e troca o bloco de uma vez", asy
   expectAddress();
 });
 
-it("o cadastro embutido da agenda preenche mãe, contatos e endereço pelo mesmo formulário", async () => {
+it("o cadastro embutido da agenda preenche sexo, mãe, contatos e endereço pelo mesmo formulário", async () => {
   const onCreated = vi.fn();
   render(
     <SessionProvider session={getMockSession()}>
@@ -816,13 +839,16 @@ it("o cadastro embutido da agenda preenche mãe, contatos e endereço pelo mesmo
   expect(screen.getByLabelText("Nome da mãe")).toHaveValue("Lúcia Teste Simulado");
   expect(screen.getByLabelText("Telefone")).toHaveValue("(82) 3333-4725");
   expect(screen.getByLabelText("WhatsApp")).toHaveValue("(82) 99999-4725");
+  expect(screen.getByLabelText(/^Sexo/)).toHaveDisplayValue("Masculino");
+  expect(screen.getByLabelText("E-mail")).toHaveValue(completeAnswer.email);
   expectAddress();
   expect(spies.cep).not.toHaveBeenCalled();
-  await userEvent.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
   await userEvent.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
   await waitFor(() => expect(onCreated).toHaveBeenCalled());
   expect(onCreated).toHaveBeenCalledWith(
     expect.objectContaining({
+      sex: completeAnswer.sex,
+      email: completeAnswer.email,
       motherName: completeAnswer.motherName,
       phones: completeAnswer.phones,
       address: lookupAddress,
@@ -835,14 +861,19 @@ it("preserva contatos digitados de menor e não os inclui no diálogo nem na lis
   spies.lookup.mockResolvedValue({ ...completeAnswer, birthDate: null });
   mount();
   fillQuery(undefined, "2020-02-02");
+  change("E-mail", "digitado@exemplo.test");
   change("Telefone", "8233330000");
   change("WhatsApp", "82999990000");
   await userEvent.click(button());
-  await waitFor(() => expect(status()).toHaveTextContent("Preenchidos pela consulta: nome, nome da mãe e endereço."));
+  await waitFor(() =>
+    expect(status()).toHaveTextContent("Preenchidos pela consulta: nome, sexo, nome da mãe e endereço."),
+  );
   expect(status()).toHaveTextContent("A data de nascimento não veio: preencha à mão.");
-  expect(status()).toHaveTextContent("Os telefones do menor ficam com os responsáveis.");
+  expect(status()).toHaveTextContent("Os telefones e o e-mail do menor ficam com os responsáveis.");
   expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("(82) 3333-0000");
   expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue("(82) 99999-0000");
+  expect(screen.getAllByLabelText("E-mail")[0]).toHaveValue("digitado@exemplo.test");
+  expect(screen.getAllByLabelText(/^Sexo/)[0]).toHaveDisplayValue("Masculino");
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
 
@@ -862,5 +893,128 @@ it("uma resposta atrasada não preenche mãe, contatos ou endereço depois de mu
   expect(screen.getByLabelText("Telefone")).toHaveValue("");
   expect(screen.getByLabelText("WhatsApp")).toHaveValue("");
   expectAddress(Array(7).fill(""));
+  expect(screen.getByLabelText(/^Sexo/)).toHaveValue("");
+  expect(screen.getByLabelText("E-mail")).toHaveValue("");
   expect(status()).toBeEmptyDOMElement();
+});
+
+it.each(["female", "not_informed"] as const)("confirma o sexo %s e respeita as duas escolhas", async (sex) => {
+  mount();
+  fillQuery("52998224725");
+  await userEvent.selectOptions(screen.getByLabelText(/^Sexo/), sex);
+  await userEvent.click(button());
+  const dialog = await screen.findByRole("dialog", { name: "Usar os dados da consulta?" });
+  expect(dialog).toHaveAccessibleDescription(
+    "O que você digitou é diferente do que a consulta encontrou. Escolha o que fica no cadastro.",
+  );
+  expect(within(dialog).getByText(`Sexo digitado: ${C.PATIENT_SEX_LABELS[sex]}`)).toBeVisible();
+  expect(within(dialog).getByText("Sexo da consulta: Masculino")).toBeVisible();
+  await choose("Manter o que digitei");
+  expect(screen.getByLabelText(/^Sexo/)).toHaveValue(sex);
+  expect(status()).toHaveTextContent(kept);
+  await userEvent.click(button());
+  await choose("Usar os dados da consulta");
+  expect(screen.getByLabelText(/^Sexo/)).toHaveDisplayValue("Masculino");
+  expect(status()).toHaveTextContent(fullSuccess);
+});
+
+it.each([
+  ["52998224725", "male", "pessoa.4725@exemplo.test"],
+  ["11144477735", "female", "pessoa.7735@exemplo.test"],
+])("mantém sexo igual sem diálogo para %s", async (cpf, sex, email) => {
+  mount();
+  fillQuery(cpf);
+  await userEvent.selectOptions(screen.getByLabelText(/^Sexo/), sex);
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/^Sexo/)).toHaveValue(sex);
+  expect(screen.getByLabelText("E-mail")).toHaveValue(email);
+});
+
+it("preserva o e-mail equivalente com maiúsculas e espaços no estado do formulário", async () => {
+  const entered = "  Pessoa.4725@Exemplo.TEST ";
+  const saved = vi.fn();
+  // input[type=email] remove espaços no DOM; este formulário observa o valor bruto do RHF.
+  function EmailForm() {
+    const form = useForm<C.PatientCreateRequest>({ defaultValues: { cpf: "52998224725", email: entered } });
+    return (
+      <FormProvider {...form}>
+        <CpfLookupSection minor={false} birthRequired />
+        <button type="button" onClick={() => saved(form.getValues("email"))}>
+          Conferir e-mail
+        </button>
+      </FormProvider>
+    );
+  }
+  render(
+    <SessionProvider session={getMockSession()}>
+      <EmailForm />
+    </SessionProvider>,
+  );
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Conferir e-mail" }));
+  expect(saved).toHaveBeenCalledExactlyOnceWith(entered);
+});
+
+it.each(["Manter o que digitei", "Usar os dados da consulta"])("confirma e-mail diferente: %s", async (choice) => {
+  const entered = `${"pessoa".repeat(10)}@${"dominio".repeat(8)}.exemplo.test`;
+  mount();
+  fillQuery("52998224725");
+  change("E-mail", entered);
+  await userEvent.click(button());
+  const dialog = await screen.findByRole("dialog", { name: "Usar os dados da consulta?" });
+  expect(within(dialog).getByText(`E-mail digitado: ${entered}`)).toBeVisible();
+  expect(within(dialog).getByText("E-mail da consulta: pessoa.4725@exemplo.test")).toBeVisible();
+  await choose(choice);
+  expect(screen.getByLabelText("E-mail")).toHaveValue(
+    choice === "Manter o que digitei" ? entered : completeAnswer.email,
+  );
+  expect(status()).toHaveTextContent(choice === "Manter o que digitei" ? kept : fullSuccess);
+});
+
+it("preserva sexo e e-mail digitados quando a resposta traz null", async () => {
+  spies.lookup.mockResolvedValue(answer);
+  mount();
+  fillQuery();
+  change("Sexo *", "not_informed");
+  change("E-mail", "digitado@exemplo.test");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(success));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/^Sexo/)).toHaveValue("not_informed");
+  expect(screen.getByLabelText("E-mail")).toHaveValue("digitado@exemplo.test");
+});
+
+it.each(["Manter o que digitei", "Usar os dados da consulta"])(
+  "preserva o e-mail digitado ao adiar contatos para uma data de menor: %s",
+  async (choice) => {
+    spies.lookup.mockResolvedValue({ ...completeAnswer, birthDate: "2020-02-02" });
+    mount();
+    fillQuery(undefined, "1988-11-20");
+    change("E-mail", "digitado@exemplo.test");
+    await userEvent.click(button());
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/^E-mail/)).not.toBeInTheDocument();
+    expect(screen.getByLabelText("E-mail")).toHaveValue("digitado@exemplo.test");
+    await choose(choice);
+    expect(screen.getAllByLabelText("E-mail")[0]).toHaveValue("digitado@exemplo.test");
+  },
+);
+
+it("avisa sobre contatos do menor mesmo quando só vem e-mail", async () => {
+  spies.lookup.mockResolvedValue({ ...answer, sex: "female", birthDate: "2020-02-02", email: "pessoa@exemplo.test" });
+  mount();
+  fillQuery();
+  await userEvent.click(button());
+  await waitFor(() =>
+    expect(status()).toHaveTextContent(
+      "Preenchidos pela consulta: nome, data de nascimento e sexo. Confira com o documento da pessoa. Os telefones e o e-mail do menor ficam com os responsáveis.",
+    ),
+  );
+  expect(screen.getAllByLabelText(/^Sexo/)[0]).toHaveDisplayValue("Feminino");
+  expect(screen.getAllByLabelText("E-mail")[0]).toHaveValue("");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
 });
