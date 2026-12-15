@@ -124,9 +124,54 @@ estoque também viu isso): vale rever o `timeout-minutes` ou dividir o E2E num j
 - O que vem para um CPF não encontrado (200 vazio, 404 ou 422).
 - O `expires_in` real do token.
 - O nome vem como a Assertiva grava (em geral, maiúsculas). A pessoa confere e pode corrigir.
+- (ADR-0047) Se o primeiro endereço da lista é o atual: a Assertiva não informa a data dos endereços.
+- (ADR-0047) Se os telefones da própria pessoa vêm com `relacao: "Direto"`. Se vierem com outro rótulo, nenhum
+  telefone é preenchido, e a regra precisa de ajuste. Conferir também o formato do `numero`.
 
 ## Pendências do proprietário (LGPD, antes de ligar)
 
 1. O contrato com a Assertiva como operadora.
-2. O aviso na política de privacidade.
-3. O registro no inventário de dados.
+2. O aviso na política de privacidade: o CPF é consultado na Assertiva para confirmar a identidade e completar o
+   cadastro com o nome da mãe, o telefone e o endereço, que a pessoa confere (ADR-0047).
+3. O registro no inventário de dados, também com os dados novos (nome da mãe, telefones e endereço).
+4. (ADR-0047) Confirmar com quem cuida da LGPD que a finalidade 1 cobre o preenchimento dos contatos. Se não cobrir, a
+   troca para a finalidade 5 pede outro ADR e a decisão do proprietário.
+
+## 15/12/2026 — a consulta preenche também a mãe, os telefones e o endereço (ADR-0047)
+
+**Pedido do proprietário:** "Quando digitar o cpf deverá também cadastrar o nome da mae os dados telefonicos e
+endereco mais recente".
+
+**O que entrou:**
+- **Mesma consulta:** a mesma chamada à Assertiva, com a finalidade 1, sem custo a mais. A referência da Localize
+  (lida em 15/12) mostra que a resposta já traz `dadosCadastrais.maeNome`, `telefones.moveis[]`/`fixos[]` (com
+  `aplicativos.whatsApp`) e `enderecos[]`.
+- **Regras da API:**
+  - a mãe é limpa como o nome;
+  - até dois telefones da própria pessoa (relação "Direto" ou sem relação), em E.164: o WhatsApp é o primeiro
+    celular com WhatsApp, e o telefone é o primeiro outro número (celulares, depois fixos);
+  - o primeiro endereço da lista, com o tipo de logradouro por extenso e o CEP e a UF conferidos;
+  - o resto continua descartado.
+- **Contratos 0.58.0:** `PatientCpfLookupResult` ganha `motherName`, `phones` e `address`.
+- **Tela (T-0088, Codex, aprovada com um ajuste do revisor):**
+  - campo vazio é preenchido;
+  - igual sem diferença de caixa ou acento fica como foi digitado;
+  - diferente vai para o diálogo;
+  - o endereço é um bloco, e "Mãe não declarada" entra na escolha;
+  - menor de idade não recebe telefone;
+  - o CEP preenchido não dispara a consulta do CEP.
+- **Simulada e API fictícia:**
+  - contatos fictícios: a mãe, `(82) 3333-XXXX`, `(82) 99999-XXXX` e um endereço em Maceió;
+  - o CPF começando com `001` vem sem contatos.
+- Sem migração e sem variável nova. As variáveis do Coolify são as mesmas.
+
+**Testes:**
+- provedor: 25;
+- contratos: 449;
+- pacientes na API: 94 (no `sl_integ_cpf_test`);
+- tela: 54 cenários;
+- pacientes e agenda no web: 405;
+- E2E da consulta com mocks: 4/4, com axe, a 375 e a 1440 px.
+
+Os números da suíte inteira e da CI estão no `DEVELOPMENT_STATUS.md`.
+

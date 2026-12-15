@@ -40,3 +40,5 @@ Os caminhos `allowed` de `.ai/scope/T-0088.json`.
 
 ## Histórico
 - 2026-12-15 — criada (pending)
+- 2026-12-15 — em andamento (in-progress), worktree ../codex-T-0088
+- 2026-12-15 — aprovada pelo Claude, com um ajuste do revisor (revisão em `.ai/reports/T-0088-review.md`), e integrada em `feature/claude-cpf-assertiva` (8c6ad432)

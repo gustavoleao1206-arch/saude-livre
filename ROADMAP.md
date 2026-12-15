@@ -88,7 +88,7 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 |---|---|---|---|
 | Fundação | 1 | 1 | ✅ 06/11 |
 | M01 Núcleo administrativo | 1 | 1 | ✅ 12/11. Acréscimos esperando homologação: o mesmo e-mail em várias redes (M15b, roteiro 10), a redefinição de senha por e-mail (ADR-0035, roteiro 12) e o login sem MFA no Firefox (04/12) |
-| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF só pelo CPF, pela Assertiva (ADR-0046, T-0086; no ar desde 14/12, desligada até as chaves no Coolify; roteiro 02), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
+| M02 Pacientes e clientes | 1 | 1 | ✅ 12/11. Acréscimos esperando: a consulta de CPF só pelo CPF, pela Assertiva (ADR-0046, T-0086; no ar desde 14/12, desligada até as chaves no Coolify; roteiro 02), que passa a preencher também a mãe, os telefones e o endereço (ADR-0047, T-0088), a lista completa de pacientes (ADR-0036), a consulta do CEP (ADR-0039) e a mãe já cadastrada como responsável legal (ADR-0040) |
 | M03 Fornecedores e compras | 1 | 1 | ✅ 13/11. Acréscimos esperando: a planilha de fornecedores (roteiro 11) e a sugestão de compra (roteiro 08) |
 | M04 Estoque de vacinas | 1 | 1 | ✅ 13/11. Acréscimos esperando: a conferência do estoque físico e o frasco multidose aberto (ADR-0038), o recebimento pela DANFE em foto ou PDF (ADR-0037, etapa 2) e a central do estoque, etapas 1 a 5 (ADR-0045, T-0075, T-0076, T-0078, T-0079, T-0081 a T-0085; no ar, a 1ª desde 08/12, a 2ª e a 3ª desde 09/12; a 4ª desde 11/12; a 5ª desde 12/12) e o cadastro pendente no saldo inicial (ADR-0045, contratos 0.57.0, T-0087; no ar desde 14/12, para a carga da Ponta Verde) |
 | M05 Vendas e caixa | 1 | 1 | ✅ 14/11 (Etapa 4a) |
@@ -170,7 +170,8 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - o M07b (domicílio), que já tem AG8 a AG10 respondidas e espera o RT;
   - a consulta de CPF pela Assertiva (ADR-0046): no ar desde 14/12 (`producao` c499b6fe), desligada: colar `ASSERTIVA_CLIENT_ID`
     e `ASSERTIVA_CLIENT_SECRET` no Coolify e trocar `CPF_LOOKUP_PROVIDER` para `assertiva`; antes de ligar, o contrato de operadora com a Assertiva,
-    o aviso na política de privacidade e o registro no inventário de dados;
+    o aviso na política de privacidade, o registro no inventário de dados e a confirmação de que a finalidade 1 cobre o preenchimento dos
+    contatos (ADR-0047);
   - o envio do logotipo da rede em **Configurações → Marca da rede**: sem ele, o cartão de vacinas e os recibos mostram o nome da rede;
   - a aprovação do logotipo pelo departamento de publicidade.
 
@@ -214,4 +215,5 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
 - **MFA:** em 01/12/2026, o proprietário decidiu deixar o MFA opcional na produção.
 - **Identidade visual:** manual da marca e logotipo oficial (T-0019 e T-0020, 21/11/2026). Cada rede envia o próprio logotipo.
 - **Consulta de CPF:** em 14/12/2026, a Assertiva (Localize, finalidade 1) no lugar do Serpro; a tela busca só pelo
-  CPF, e só o nome e a data de nascimento da resposta são usados (ADR-0046).
+  CPF (ADR-0046). Em 15/12/2026, a mesma consulta passou a preencher também o nome da mãe, os telefones e o endereço
+  (ADR-0047); a pessoa confere antes de salvar.
