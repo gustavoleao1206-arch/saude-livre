@@ -1,10 +1,20 @@
 import { Logger } from '@nestjs/common';
-import { BirthDateSchema, type CpfLookupSource, type CpfSituation } from '@sl/contracts';
+import {
+  type Address,
+  BirthDateSchema,
+  type CpfLookupSource,
+  type CpfSituation,
+  normalizePhone,
+  PATIENT_PHONES_MAX,
+  type Phone,
+  UfSchema,
+} from '@sl/contracts';
 import { z } from 'zod';
 
 /**
- * Consulta de CPF no cadastro de paciente (ADR-0012; fornecedor e tela pelo ADR-0046). Fornecedores: `assertiva`
- * (Assertiva Localize v3, finalidade 1, só com o CPF), `simulated` (fora de produção, sem rede) e `disabled`.
+ * Consulta de CPF no cadastro de paciente (ADR-0012; fornecedor e tela pelo ADR-0046; mãe, telefones e endereço pelo
+ * ADR-0047). Fornecedores: `assertiva` (Assertiva Localize v3, finalidade 1, só com o CPF), `simulated` (fora de
+ * produção, sem rede) e `disabled`.
  */
 export const CPF_LOOKUP_PROVIDER = Symbol('CPF_LOOKUP_PROVIDER');
 
@@ -21,6 +31,10 @@ export type CpfLookupAnswer =
       /** `AAAA-MM-DD`, ou `null` quando a fonte não traz uma data válida. */
       readonly birthDate: string | null;
       readonly situation: CpfSituation | null;
+      /** (ADR-0047) O nome da mãe, até dois telefones (o telefone e o WhatsApp) e o primeiro endereço da fonte. */
+      readonly motherName: string | null;
+      readonly phones: readonly Phone[];
+      readonly address: Address | null;
     }
   | { readonly matched: false };
 
@@ -54,6 +68,7 @@ export class DisabledCpfLookupProvider implements CpfLookupProvider {
 
 const FIRST_NAMES = ['Ana', 'Bruno', 'Carla', 'Daniel', 'Elisa', 'Fábio', 'Gabriela', 'Heitor'] as const;
 const LAST_NAMES = ['Teste Simulado', 'Fictício da Silva', 'Exemplo Souza', 'Demonstração Lima'] as const;
+const MOTHER_NAMES = ['Marta', 'Helena', 'Rosa', 'Lúcia'] as const;
 
 /** (ADR-0046) Data fictícia e fixa para o mesmo CPF: ano de 1950 a 2009, dia de 1 a 28. */
 export function simulatedBirthDate(cpf: string): string {
@@ -64,10 +79,38 @@ export function simulatedBirthDate(cpf: string): string {
 }
 
 /**
- * Dados fictícios e determinísticos, só com o CPF e sem custo (ADR-0046):
+ * (ADR-0047) Contatos fictícios e fixos para o mesmo CPF: a mãe, o telefone `(82) 3333-XXXX`, o WhatsApp
+ * `(82) 99999-XXXX` (os 4 últimos dígitos do CPF) e um endereço em Maceió. A API fictícia da web repete a regra.
+ */
+export function simulatedContacts(
+  cpf: string,
+): Pick<Extract<CpfLookupAnswer, { matched: true }>, 'motherName' | 'phones' | 'address'> {
+  const sum = [...cpf].reduce((total, digit) => total + Number(digit), 0);
+  const last4 = cpf.slice(7, 11);
+  return {
+    motherName: `${MOTHER_NAMES[sum % MOTHER_NAMES.length]} ${LAST_NAMES[(sum + 1) % LAST_NAMES.length]}`,
+    phones: [
+      { number: `+55823333${last4}`, whatsapp: false },
+      { number: `+558299999${last4}`, whatsapp: true },
+    ],
+    address: {
+      postalCode: '57000000',
+      street: 'Rua Fictícia do Teste',
+      number: String(1 + (Number(cpf.slice(0, 3)) % 500)),
+      complement: null,
+      district: 'Bairro Simulado',
+      city: 'Maceió',
+      uf: 'AL',
+    },
+  };
+}
+
+/**
+ * Dados fictícios e determinísticos, só com o CPF e sem custo (ADR-0046 e ADR-0047):
  * - CPF começando com 999 → fornecedor fora do ar;
  * - CPF começando com 000 → CPF não encontrado;
- * - qualquer outro → um nome e uma data de nascimento fictícios, fixos para o mesmo CPF.
+ * - CPF começando com 001 → encontrado sem a mãe, os telefones e o endereço;
+ * - qualquer outro → um nome, uma data de nascimento e os contatos fictícios, fixos para o mesmo CPF.
  */
 export class SimulatedCpfLookupProvider implements CpfLookupProvider {
   readonly source = 'simulated' as const;
@@ -83,6 +126,7 @@ export class SimulatedCpfLookupProvider implements CpfLookupProvider {
       socialName: null,
       birthDate: simulatedBirthDate(cpf),
       situation: null,
+      ...(cpf.startsWith('001') ? { motherName: null, phones: [], address: null } : simulatedContacts(cpf)),
     });
   }
 }
@@ -111,29 +155,147 @@ export interface AssertivaCredentials {
 
 const TokenSchema = z.object({ access_token: z.string().trim().min(1).max(8192), expires_in: z.unknown().optional() });
 
-/** Só o que é usado. `z.object` descarta o resto (telefones, e-mails, endereços, alerta e cabeçalho). */
+/**
+ * Só o que é usado. `z.object` descarta o resto (e-mails, os blocos "adicionados", o alerta, o cabeçalho e os demais
+ * dados cadastrais). Os blocos de contato fora do formato viram vazios: o nome e a data continuam valendo (ADR-0047).
+ */
 const DadosCadastraisSchema = z.object({
   cpf: z.union([z.string(), z.number()]).nullish(),
   nome: z.unknown().optional(),
   dataNascimento: z.unknown().optional(),
+  maeNome: z.unknown().optional(),
 });
 const AssertivaCpfSchema = z.object({
   resposta: z
-    .object({ dadosCadastrais: z.union([DadosCadastraisSchema, z.array(DadosCadastraisSchema)]).nullish() })
+    .object({
+      dadosCadastrais: z.union([DadosCadastraisSchema, z.array(DadosCadastraisSchema)]).nullish(),
+      telefones: z
+        .object({
+          moveis: z.array(z.unknown()).nullish().catch(null),
+          fixos: z.array(z.unknown()).nullish().catch(null),
+        })
+        .nullish()
+        .catch(null),
+      enderecos: z.array(z.unknown()).nullish().catch(null),
+    })
     .nullish(),
 });
+const AssertivaPhoneSchema = z.object({
+  numero: z.union([z.string(), z.number()]),
+  relacao: z.string().nullish().catch(null),
+  aplicativos: z.object({ whatsApp: z.unknown().optional() }).nullish().catch(null),
+});
+const AssertivaAddressSchema = z.object({
+  tipoLogradouro: z.unknown().optional(),
+  logradouro: z.unknown().optional(),
+  numero: z.unknown().optional(),
+  complemento: z.unknown().optional(),
+  bairro: z.unknown().optional(),
+  cidade: z.unknown().optional(),
+  uf: z.unknown().optional(),
+  cep: z.unknown().optional(),
+});
+/** (ADR-0047) Tipos de logradouro abreviados pela Assertiva; outro tipo entra como veio. */
+const STREET_TYPES: Readonly<Record<string, string>> = {
+  R: 'Rua',
+  AV: 'Avenida',
+  TV: 'Travessa',
+  AL: 'Alameda',
+  PC: 'Praça',
+  PCA: 'Praça',
+  EST: 'Estrada',
+  ROD: 'Rodovia',
+  LG: 'Largo',
+};
+
+/** Texto do fornecedor sem caracteres de controle, com os espaços juntados e cortado no tamanho do cadastro. */
+function cleanText(value: unknown, max: number): string | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const text = String(value)
+    // eslint-disable-next-line no-control-regex -- tira os caracteres de controle do texto do fornecedor
+    .replace(/[\u0000-\u001f\u007f-\u009f]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max)
+    .trim();
+  return text || null;
+}
 
 /** Nome sem caracteres de controle, com os espaços juntados e no tamanho do cadastro. */
 function personName(value: unknown): string | null {
-  if (typeof value !== 'string') return null;
-  const name = value
-    // eslint-disable-next-line no-control-regex -- tira os caracteres de controle do texto do fornecedor
-    .replace(/[\u0000-\u001f\u007f]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, NAME_MAX)
-    .trim();
-  return name || null;
+  return typeof value === 'string' ? cleanText(value, NAME_MAX) : null;
+}
+
+/** (ADR-0047) Telefone da própria pessoa: relação `Direto` ou sem relação. */
+const ownPhone = (relacao: string | null | undefined): boolean =>
+  !relacao?.trim() || relacao.normalize('NFD').replace(/\p{M}/gu, '').trim().toLowerCase() === 'direto';
+
+/** Em E.164, pela mesma regra do cadastro; aceita também `55…` sem o `+`. */
+function phoneNumber(value: string | number): string | null {
+  const text = String(value).trim();
+  const digits = text.replace(/\D/g, '');
+  return normalizePhone(text) ?? (/^55\d{10,11}$/.test(digits) ? normalizePhone(`+${digits}`) : null);
+}
+
+/**
+ * (ADR-0047) Até dois telefones da própria pessoa: o WhatsApp é o primeiro celular com WhatsApp; o telefone, o primeiro
+ * outro número (celulares, depois fixos). Número inválido ou repetido fica de fora.
+ */
+function phonesFromAssertiva(moveis: readonly unknown[], fixos: readonly unknown[]): Phone[] {
+  const own = (list: readonly unknown[], mobile: boolean) =>
+    list.flatMap((item) => {
+      const parsed = AssertivaPhoneSchema.safeParse(item);
+      if (!parsed.success || !ownPhone(parsed.data.relacao)) return [];
+      const number = phoneNumber(parsed.data.numero);
+      return number ? [{ number, whatsapp: mobile && parsed.data.aplicativos?.whatsApp === true }] : [];
+    });
+  const mobiles = own(moveis, true);
+  const whatsapp = mobiles.find((phone) => phone.whatsapp)?.number ?? null;
+  const telephone = [...mobiles, ...own(fixos, false)].find((phone) => phone.number !== whatsapp)?.number ?? null;
+  const phones: Phone[] = [
+    ...(telephone ? [{ number: telephone, whatsapp: false }] : []),
+    ...(whatsapp ? [{ number: whatsapp, whatsapp: true }] : []),
+  ];
+  return phones.slice(0, PATIENT_PHONES_MAX);
+}
+
+/** (ADR-0047) O tipo abreviado vira a palavra inteira, na caixa do logradouro, e não se repete. */
+function streetName(type: unknown, name: unknown): string | null {
+  const street = cleanText(name, 150);
+  if (!street) return null;
+  const abbreviation = cleanText(type, 30);
+  if (!abbreviation) return street;
+  const key = abbreviation.replace(/\./g, '').toUpperCase();
+  const word = STREET_TYPES[key] ?? abbreviation;
+  const full = street === street.toUpperCase() ? word.toUpperCase() : word;
+  const upper = street.toUpperCase();
+  if (upper.startsWith(`${word.toUpperCase()} `) || upper.startsWith(`${key} `)) return street;
+  return `${full} ${street}`.slice(0, 150).trim();
+}
+
+/** (ADR-0047) O primeiro endereço da lista, no formato da ficha; sem logradouro e sem CEP, `null`. */
+function addressFromAssertiva(enderecos: readonly unknown[]): Address | null {
+  const first = enderecos.find((item) => AssertivaAddressSchema.safeParse(item).success);
+  const parsed = AssertivaAddressSchema.safeParse(first);
+  if (first === undefined || !parsed.success) return null;
+  const raw = parsed.data;
+  const cepDigits =
+    typeof raw.cep === 'number'
+      ? String(raw.cep).padStart(8, '0')
+      : typeof raw.cep === 'string'
+        ? raw.cep.replace(/\D/g, '')
+        : '';
+  const uf = UfSchema.safeParse(typeof raw.uf === 'string' ? raw.uf.trim().toUpperCase() : null);
+  const address: Address = {
+    postalCode: /^\d{8}$/.test(cepDigits) ? cepDigits : null,
+    street: streetName(raw.tipoLogradouro, raw.logradouro),
+    number: cleanText(raw.numero, 20),
+    complement: cleanText(raw.complemento, 80),
+    district: cleanText(raw.bairro, 80),
+    city: cleanText(raw.cidade, 80),
+    uf: uf.success ? uf.data : null,
+  };
+  return address.street || address.postalCode ? address : null;
 }
 
 /** `dd/mm/aaaa` (ou `AAAA-MM-DD`) → `AAAA-MM-DD`; data inválida, futura ou antes de 1900 → `null`. */
@@ -147,9 +309,9 @@ export function isoBirthDate(value: unknown): string | null {
 }
 
 /**
- * A resposta da consulta no formato do cadastro (exportada para os testes, com respostas sintéticas). Só o nome e a
- * data de nascimento são lidos; sem `dadosCadastrais` ou sem nome, o CPF não foi encontrado. O CPF da resposta,
- * quando vem, tem de ser o pedido.
+ * A resposta da consulta no formato do cadastro (exportada para os testes, com respostas sintéticas). São lidos o nome,
+ * a data de nascimento, o nome da mãe, os telefones e o primeiro endereço (ADR-0047); sem `dadosCadastrais` ou sem nome,
+ * o CPF não foi encontrado. O CPF da resposta, quando vem, tem de ser o pedido.
  */
 export function answerFromAssertiva(cpf: string, payload: unknown): CpfLookupAnswer {
   const parsed = AssertivaCpfSchema.safeParse(payload);
@@ -163,7 +325,18 @@ export function answerFromAssertiva(cpf: string, payload: unknown): CpfLookupAns
   }
   const fullName = personName(dados.nome);
   if (!fullName) return { matched: false };
-  return { matched: true, fullName, socialName: null, birthDate: isoBirthDate(dados.dataNascimento), situation: null };
+  const motherName = personName(dados.maeNome);
+  const telefones = parsed.data.resposta?.telefones;
+  return {
+    matched: true,
+    fullName,
+    socialName: null,
+    birthDate: isoBirthDate(dados.dataNascimento),
+    situation: null,
+    motherName: motherName && motherName.length >= 2 ? motherName : null,
+    phones: phonesFromAssertiva(telefones?.moveis ?? [], telefones?.fixos ?? []),
+    address: addressFromAssertiva(parsed.data.resposta?.enderecos ?? []),
+  };
 }
 
 /** Libera a conexão sem ler o corpo (que pode trazer dados pessoais). */
@@ -172,7 +345,7 @@ async function discard(res: Response): Promise<void> {
 }
 
 /**
- * A Assertiva Localize v3, só com o CPF e a finalidade 1 (ADR-0046):
+ * A Assertiva Localize v3, só com o CPF e a finalidade 1 (ADR-0046; o que se lê da resposta, ADR-0047):
  * - token OAuth2 (`client_credentials`, HTTP Basic) guardado só na memória até perto do `expires_in`; pedidos ao mesmo
  *   tempo esperam o mesmo token; no 401 da consulta, o token é renovado uma vez e a consulta, repetida uma vez;
  * - o `signal` (5 s no serviço) vale para o token e a consulta juntos; sem nova tentativa em 5xx ou tempo esgotado,

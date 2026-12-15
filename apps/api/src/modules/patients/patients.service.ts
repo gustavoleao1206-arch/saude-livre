@@ -534,9 +534,9 @@ export class PatientsService {
   }
 
   /**
-   * (ADR-0012, ADR-0046) Consulta o CPF no fornecedor, fora da transação. Só o CPF sai do servidor: a data de
-   * nascimento, se vier de uma aba antiga, não é usada. Limite próprio; a auditoria guarda só o resultado e a fonte,
-   * nunca o CPF, o nascimento ou o nome.
+   * (ADR-0012, ADR-0046, ADR-0047) Consulta o CPF no fornecedor, fora da transação. Só o CPF sai do servidor: a data
+   * de nascimento, se vier de uma aba antiga, não é usada. Limite próprio; a auditoria guarda só o resultado e a fonte,
+   * nunca o CPF, o nascimento, o nome, a mãe, os telefones ou o endereço.
    */
   async cpfLookup(auth: RequestAuth, client: ClientInfo, input: CpfLookupInput): Promise<PatientCpfLookupResult> {
     const source = this.cpfProvider.source;
@@ -580,9 +580,22 @@ export class PatientsService {
           socialName: answer.socialName,
           birthDate: answer.birthDate,
           situation: answer.situation,
+          motherName: answer.motherName,
+          phones: [...answer.phones],
+          address: answer.address,
           source,
         }
-      : { matched: false, fullName: null, socialName: null, birthDate: null, situation: null, source };
+      : {
+          matched: false,
+          fullName: null,
+          socialName: null,
+          birthDate: null,
+          situation: null,
+          motherName: null,
+          phones: [],
+          address: null,
+          source,
+        };
   }
 
   /** "Mostrar completo": exige a permissão própria (no controller), é auditado e limitado. */

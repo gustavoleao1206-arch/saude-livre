@@ -61,16 +61,40 @@ it("reproduz a indisponibilidade, o CPF não encontrado e o nome e a data fictí
     socialName: null,
     birthDate: null,
     situation: null,
+    motherName: null,
+    phones: [],
+    address: null,
     source: "simulated",
   });
-  // O mesmo CPF da API (apps/api, cpf-lookup.provider.test.ts): nome e data iguais aos da consulta simulada de lá.
+  // O mesmo CPF da API (apps/api, cpf-lookup.provider.test.ts): os mesmos dados da consulta simulada de lá.
   expect(await api().cpfLookup({ cpf: "52998224725" })).toEqual({
     matched: true,
     fullName: "Heitor Exemplo Souza",
     socialName: null,
     birthDate: "1988-11-20",
     situation: null,
+    motherName: "Lúcia Teste Simulado",
+    phones: [
+      { number: "+558233334725", whatsapp: false },
+      { number: "+5582999994725", whatsapp: true },
+    ],
+    address: {
+      postalCode: "57000000",
+      street: "Rua Fictícia do Teste",
+      number: "30",
+      complement: null,
+      district: "Bairro Simulado",
+      city: "Maceió",
+      uf: "AL",
+    },
     source: "simulated",
+  });
+  // (ADR-0047) CPF iniciado em 001: encontrado sem a mãe, os telefones e o endereço.
+  expect(await api().cpfLookup({ cpf: "00123456797" })).toMatchObject({
+    matched: true,
+    motherName: null,
+    phones: [],
+    address: null,
   });
 });
 
