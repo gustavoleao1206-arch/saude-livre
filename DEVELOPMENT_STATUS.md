@@ -2,6 +2,25 @@
 
 _Atualizado em 15/12/2026 pelo Claude._
 
+## Pronta, não publicada (15/12/2026): a consulta de CPF preenche também o sexo e o e-mail (ADR-0048, contratos 0.59.0, T-0089)
+
+**Pedido do proprietário (15/12):** "Falta incluir o sexo e o e-mail atualizado".
+
+- **A mesma consulta à Assertiva** (finalidade 1, sem custo a mais) passa a ler:
+  - **o sexo** (`dadosCadastrais.sexo`): `Masculino`/`M` ou `Feminino`/`F`; outro valor fica vazio, e a consulta
+    nunca devolve "Não informado";
+  - **o primeiro e-mail válido** de `emails[]`, pela regra do cadastro. A Assertiva não informa a data dos e-mails:
+    conferir no teste real se o primeiro é o atual.
+- **Contratos 0.59.0:** `PatientCpfLookupResult` ganha `sex` e `email`.
+- **Tela (T-0089, Codex, aprovada sem ajustes):**
+  - as mesmas regras da T-0088: vazio preenche; diferente vai para "Usar os dados da consulta?", inclusive o sexo
+    "Não informado";
+  - o sexo vale para todas as idades; menor de idade não recebe o e-mail, como já não recebe os telefones.
+- **Sem migração e sem variável nova.** A consulta já está ligada no ar; isto entra na próxima publicação.
+- **LGPD:** a política de privacidade e o inventário passam a citar também o sexo e o e-mail (ADR-0048).
+- **Revisão:** `.ai/reports/T-0089-review.md`. **Relatório:** `.ai/reports/cpf-assertiva-relatorio.md`, seção da tarde
+  de 15/12.
+
 ## No ar desde 15/12/2026, 12h20 (`producao` c36101e5, `main` d9daa8c5): a consulta de CPF preenche também a mãe, os telefones e o endereço (ADR-0047, contratos 0.58.0, T-0088)
 
 **Publicação (15/12):** com o OK do proprietário ("Pode publicar"), a `main` d9daa8c5 (CI 49555325556 verde) foi para o
