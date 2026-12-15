@@ -15,7 +15,12 @@ import {
   unit,
   version,
 } from "@/mocks/commerce/store";
-interface FiscalStore {
+import {
+  createFiscalDescriptionMock,
+  freezeFiscalContent,
+  type FiscalDescriptionStore,
+} from "@/mocks/fiscal/description";
+interface FiscalStore extends FiscalDescriptionStore {
   settings: C.FiscalSettings[];
   documents: C.FiscalDocument[];
   sequences: Record<string, number>;
@@ -52,6 +57,11 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
       cancelReasons: {},
       accountingExportRejections: {},
       downloadRejections: {},
+      descriptions: {},
+      taxRates: [],
+      taxClassifications: [],
+      contents: {},
+      dps: {},
     };
     stores.set(session.tenant.id, store);
   }
@@ -154,6 +164,7 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     });
   }
   return {
+    ...createFiscalDescriptionMock(session, db),
     settings: async () => {
       allow("fiscal.settings.manage", true);
       return parse(C.FiscalSettingsListSchema, clone({ items: db().settings }));
@@ -348,6 +359,18 @@ export function processFiscalQueue(session: C.SessionContext) {
   const db = getFiscalStore(session);
   for (const d of db.documents.filter((d) => d.status === "queued")) {
     d.attempts += 1;
+    // ADR-0049: o retrato da nota e a DPS (série e número) são gravados uma vez, quando ela sai da fila.
+    freezeFiscalContent(session, db, d);
+    const national = db.settings.find((s) => s.legalEntityId === d.legalEntity.id)?.national;
+    if (national && national.environment !== "disabled" && national.dpsSeries && !db.dps[d.id]) {
+      db.dps[d.id] = {
+        environment: national.environment,
+        series: national.dpsSeries,
+        number: national.dpsNextNumber,
+        transmittedAt: now(),
+      };
+      national.dpsNextNumber += 1;
+    }
     if (d.serviceCode === "999999") {
       d.status = "rejected";
       d.rejection = { code: "E0312", message: "Código de tributação nacional inválido para o município (simulação)." };
