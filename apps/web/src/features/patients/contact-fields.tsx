@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useState, type Ref } from "react";
 import { useController, useFormContext } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { FormField } from "@/components/ds/form-field";
@@ -15,9 +15,10 @@ const phoneMask = (value: string) =>
         .replace(/^(\d{2})(\d{4,5})(\d{4})$/, "($1) $2-$3");
 
 type ContactValues = { telephone: string; whatsapp: string };
+export type ContactFieldsHandle = { getValues: () => ContactValues };
 type ContactView = ContactValues & { telephoneIndex: number; whatsappIndex: number };
 
-function displayPhones(phones: C.PhoneInput[]): ContactView {
+export function displayPhones(phones: C.PhoneInput[]): ContactView {
   // Dois WhatsApps existentes conservam a ordem e as duas flags até a primeira edição.
   const whatsappIndex =
     phones.length === 2 && phones.every((phone) => phone.whatsapp) ? 1 : phones.findIndex((phone) => phone.whatsapp);
@@ -31,8 +32,9 @@ function displayPhones(phones: C.PhoneInput[]): ContactView {
   };
 }
 
-function serializePhones({ telephone, whatsapp }: ContactValues) {
-  const same = !!telephone && !!whatsapp && C.onlyDigits(telephone) === C.onlyDigits(whatsapp);
+export function serializePhones({ telephone, whatsapp }: ContactValues) {
+  const same =
+    !!telephone && !!whatsapp && C.onlyDigits(C.formatPhone(telephone)) === C.onlyDigits(C.formatPhone(whatsapp));
   const phones: C.PhoneInput[] = same
     ? [{ number: whatsapp, whatsapp: true }]
     : [
@@ -46,7 +48,15 @@ function serializePhones({ telephone, whatsapp }: ContactValues) {
   };
 }
 
-export function ContactFields({ prefix = "", isMinor }: { prefix?: string; isMinor: boolean }) {
+export function ContactFields({
+  prefix = "",
+  isMinor,
+  ref,
+}: {
+  prefix?: string;
+  isMinor: boolean;
+  ref?: Ref<ContactFieldsHandle>;
+}) {
   const form = useFormContext();
   const name = prefix + "phones";
   const { field } = useController({ control: form.control, name, defaultValue: [] });
@@ -56,6 +66,10 @@ export function ContactFields({ prefix = "", isMinor }: { prefix?: string; isMin
   // mesmo quando a lista enviada tem um único número compartilhado pelos dois.
   const [draft, setDraft] = useState<(ContactView & { source: string }) | null>(null);
   const view = draft?.source === source ? draft : displayPhones(phones);
+  // A consulta precisa comparar os campos visíveis, inclusive um telefone vazio com só WhatsApp digitado.
+  useImperativeHandle(ref, () => ({ getValues: () => ({ telephone: view.telephone, whatsapp: view.whatsapp }) }), [
+    view,
+  ]);
   const id = useId();
 
   useEffect(() => {

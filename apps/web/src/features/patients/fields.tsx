@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type Ref } from "react";
 import Link from "next/link";
 import { useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
@@ -8,7 +8,7 @@ import { FormField } from "@/components/ds/form-field";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { PatientSearch } from "./search";
-import { ContactFields } from "./contact-fields";
+import { ContactFields, type ContactFieldsHandle } from "./contact-fields";
 import { selectClass, unitToday } from "./shared";
 
 export function TextField({
@@ -117,11 +117,13 @@ export function PersonFields({
   editing,
   legal = false,
   cpfFirst = false,
+  contactRef,
 }: {
   prefix?: string;
   editing?: C.Patient;
   legal?: boolean;
   cpfFirst?: boolean;
+  contactRef?: Ref<ContactFieldsHandle>;
 }) {
   const form = useFormContext(),
     session = useSession();
@@ -228,7 +230,7 @@ export function PersonFields({
           />
         </div>
       </div>
-      <ContactFields prefix={prefix} isMinor={isMinor} />
+      <ContactFields prefix={prefix} isMinor={isMinor} ref={contactRef} />
     </div>
   );
 }
