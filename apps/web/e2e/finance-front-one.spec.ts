@@ -9,8 +9,9 @@ import { useProfile } from "./support/env";
 const cid = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 test.use({ reducedMotion: "reduce" });
 
-// Antes de trocar o perfil, a página sai da tela: a leitura que sobra da tela anterior volta 401 depois que os cookies
-// trocam e leva a tela ao login, abortando a navegação seguinte. Depois da troca, cada passo abre a página pelo endereço.
+// Antes de trocar o perfil, a página sai da tela (about:blank) e, depois da troca, cada passo abre a página pelo endereço.
+// A corrida que motivou isso (a leitura que sobrava da tela anterior voltava 401 e levava ao login) foi resolvida na
+// própria troca: `replaceSession` em e2e/support/env.ts substitui o cookie de sessão numa só operação.
 
 async function settled(page: Page) {
   await expect(page.getByText(/Carregando/)).toHaveCount(0);
