@@ -139,6 +139,9 @@ estoque também viu isso): vale rever o `timeout-minutes` ou dividir o E2E num j
 
 ## 15/12/2026 — a consulta preenche também a mãe, os telefones e o endereço (ADR-0047)
 
+**No ar desde 15/12/2026 às 12h20** (`producao` c36101e5, `main` d9daa8c5, deploy 117). A consulta está ligada desde
+14/12 às 22h48, quando o proprietário colou as variáveis no Coolify.
+
 **Pedido do proprietário:** "Quando digitar o cpf deverá também cadastrar o nome da mae os dados telefonicos e
 endereco mais recente".
 
