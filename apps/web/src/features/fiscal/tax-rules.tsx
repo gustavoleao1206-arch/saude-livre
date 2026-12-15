@@ -193,6 +193,11 @@ export function TaxRules({ onChanged }: { onChanged: () => void }) {
           "Ação",
         ]}
       >
+        {state.data && !state.data.rates.length && (
+          <tr>
+            <td colSpan={8}>Nenhuma alíquota cadastrada.</td>
+          </tr>
+        )}
         {state.data?.rates.map((r) => (
           <tr key={r.id}>
             <td>{period(r)}</td>
@@ -240,6 +245,11 @@ export function TaxRules({ onChanged }: { onChanged: () => void }) {
           "Ação",
         ]}
       >
+        {state.data && !state.data.classifications.length && (
+          <tr>
+            <td colSpan={9}>Nenhuma classificação cadastrada.</td>
+          </tr>
+        )}
         {state.data?.classifications.map((r) => (
           <tr key={r.id}>
             <td>

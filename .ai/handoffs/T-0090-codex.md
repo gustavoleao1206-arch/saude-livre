@@ -56,3 +56,41 @@ A simulação de regressão foi verificada na tela: nota de R$ 580,00, ISS de 3%
 2. Fazer a revisão visual no navegador, especialmente em 375 px: rolagem das abas/tabelas, rodapé aderente, diálogo de prévia, foco visível e contraste. A estrutura responsiva foi implementada, mas não houve medição visual real por causa do impedimento de iniciar o servidor local.
 3. O mock fiscal não registra suas mutações no histórico do mock de administração. Por isso, a cobertura da lista de auditoria fornece uma resposta tipada à fachada `listAuditEvents` no teste; a interface usa a fachada de administração normalmente. Se for necessário validar a auditoria fiscal de ponta a ponta no modo fictício, conectar esses eventos é trabalho do Claude.
 4. Nenhuma lacuna de contrato/fachada impediu as telas. Nenhuma solicitação de dependência ou alteração de backend.
+
+## Rodada 2
+
+Correções aplicadas sobre o checkpoint da mesma branch, sem commits, acesso à rede ou dependências novas. O arquivo `.ai/reports/T-0090-review.md` não está presente nesta worktree; foram seguidas as seis correções detalhadas no pedido T-0090-r2. Esta seção atualiza a entrega inicial, inclusive a restauração do botão de cIndOp.
+
+### Alterações por arquivo
+
+| Arquivo | Alteração nesta rodada |
+| --- | --- |
+| `apps/web/src/features/fiscal/sale-preview.tsx` | Retirado `overflow-wrap:anywhere` da raiz; aplicado somente à descrição, informações complementares e nomes do prestador/tomador. Itens da conferência mantêm a semântica de lista, com `role="alert"` no parágrafo interno do erro. Não foi encontrado outro `li` com papel de alerta no escopo fiscal. |
+| `apps/web/src/features/fiscal/note-content.tsx` | Linhas e tributos mantêm tabelas com rolagem na região compartilhada. Contêineres limitados à largura disponível, com quebra normal de palavras; lote, validade, aplicação, quantidade e valores não quebram. A tabela de tributos também mantém suas células sem quebra. Os mesmos componentes atendem ao retrato em `DocumentContent`; a quebra livre continua restrita aos textos da descrição e informações complementares. |
+| `apps/web/src/features/fiscal/national-settings.tsx` | Restaurados o botão “Usar o sugerido (030101)” com `shouldDirty` e `shouldValidate`, sem gravação automática, e a ajuda original do indicador. NBS, CST e cClassTrib voltam a indicar obrigatoriedade quando o ambiente não está desligado. As explicações solicitadas voltaram aos campos via `help`; retiradas as dicas que repetiam a informação. |
+| `apps/web/src/features/fiscal/config-controls.tsx` | `Digits` aceita `required` e transmite `aria-required`; `ToggleField` aceita `help` e o associa pelo `FormField`. |
+| `apps/web/src/features/fiscal/settings.tsx` | Série da DPS e três tributos aproximados acompanham a obrigatoriedade do ambiente observado. Restauradas as ajudas de série e próximo número; mantido apenas o parágrafo da explicação da espera pela aplicação. |
+| `apps/web/src/features/fiscal/tax-rules.tsx` | Mensagens “Nenhuma alíquota cadastrada.” e “Nenhuma classificação cadastrada.” em linhas que abrangem as colunas das tabelas vazias. |
+| `apps/web/src/features/fiscal/config-panels.tsx` | Mensagem “Nenhuma sequência usada ainda.” na tabela de sequências vazia. Links de diagnóstico incluem `aba` e `cnpj` (UUID da entidade); cliques modificados preservam o comportamento nativo de abrir em outra aba. |
+| `apps/web/tests/fiscal/configuration-screens.test.tsx` | Quatro testes novos: sugestão de indicador altera o formulário sem salvar; obrigatoriedade nos dois ambientes e descrições acessíveis; estados vazios; lista da conferência com erro e aviso. O teste existente de diagnóstico agora confere ambos os parâmetros do link. |
+| `apps/web/tests/fiscal/national-screens.test.tsx` | O teste de ativação da Produção Restrita voltou a clicar em “Usar o sugerido (030101)”. |
+| `.ai/handoffs/T-0090-codex.md` | Registro das correções, verificações e pendências da rodada 2. |
+
+### Verificação da rodada 2
+
+| Comando | Saída resumida / resultado final |
+| --- | --- |
+| `pnpm --filter @sl/web lint` | Código 0; `eslint .`, sem erros ou avisos. |
+| `pnpm --filter @sl/web typecheck` | Código 0; `next typegen && tsc --noEmit`, tipos de rotas gerados e TypeScript aprovado. |
+| `pnpm --filter @sl/web test` | Código 0; **214 arquivos e 3.715 testes aprovados**, em 34,47 s. |
+| `pnpm exec prettier --check "apps/web/src/features/fiscal/**" "apps/web/tests/fiscal/**"` | Código 0; `All matched files use Prettier code style!`. |
+| `git diff --check` | Código 0; sem saída, inclusive após atualizar este relatório. |
+
+Verificação direcionada adicional: `pnpm --filter @sl/web test tests/fiscal/configuration-screens.test.tsx tests/fiscal/national-screens.test.tsx` — código 0, 2 arquivos e 39 testes aprovados.
+
+A primeira execução encontrou uma falha no novo teste de descrição acessível: o cenário ligava o emissor com campos vazios e a descrição incluía corretamente a mensagem de validação além da ajuda. O teste passou a partir de uma configuração fictícia válida, mantendo a comparação exata com `toHaveAccessibleDescription`. Depois disso, a suíte completa foi reexecutada com sucesso. Permanecem os avisos já existentes de `HTMLCanvasElement.getContext()` no jsdom e do plugin `vite-tsconfig-paths`.
+
+### Pendências para o Claude
+
+- Executar E2E e revisão visual/axe em 375 px da prévia e do detalhe, incluindo `NoteLines` e `NoteTaxes`. A ausência de rolagem horizontal da página (`document.documentElement.scrollWidth <= innerWidth`) e a rolagem interna das tabelas precisam ser confirmadas no navegador; não foram medidas no jsdom. Conforme o pedido desta rodada, não houve tentativa de iniciar E2E no sandbox que não abre portas.
+- Não há pendências de implementação das seis correções nem solicitações de dependências. Fachada, mocks, E2E e demais arquivos fora do escopo não foram alterados.

@@ -224,7 +224,7 @@ it("estado do certificado mostra carregamento, falha e nova tentativa", async ()
   await region.findByText("Nenhum certificado enviado. Necessário para o emissor nacional.");
 });
 
-it("liga Produção Restrita com os campos e o indicador informado", async () => {
+it("liga Produção Restrita com os campos e o indicador sugerido", async () => {
   await configured();
   const api = apiForSettings();
   await api.uploadCertificate(paidSale().legalEntityId, certificateInput);
@@ -234,9 +234,7 @@ it("liga Produção Restrita com os campos e o indicador informado", async () =>
   expect(screen.getByLabelText("Código NBS")).toHaveAttribute("maxlength", "9");
   expect(screen.getByLabelText("Código NBS")).toHaveAttribute("inputmode", "numeric");
   expect(screen.getByLabelText("Indicador da operação")).toHaveValue("");
-  fireEvent.change(screen.getByLabelText("Indicador da operação"), {
-    target: { value: C.FISCAL_SUGGESTED_OPERATION_INDICATOR },
-  });
+  await userEvent.click(screen.getByRole("button", { name: "Usar o sugerido (030101)" }));
   await userEvent.click(screen.getByLabelText("Informar a alíquota do ISS na DPS"));
   await userEvent.click(screen.getByRole("button", { name: "Salvar configuração" }));
   await screen.findByText(/Configuração de .* salva/);

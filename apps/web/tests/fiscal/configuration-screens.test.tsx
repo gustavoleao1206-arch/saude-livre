@@ -12,7 +12,16 @@ import { FiscalDetailPage } from "@/features/fiscal/detail";
 import { createFiscalMock, processFiscalQueue } from "@/mocks/fiscal/data";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
-import { admin, configured, nationalNote, paidSale, setup } from "./fixtures";
+import {
+  admin,
+  certificateInput,
+  configured,
+  nationalInput,
+  nationalNote,
+  paidSale,
+  settingsInput,
+  setup,
+} from "./fixtures";
 vi.mock("next/navigation", () => ({
   usePathname: () => "/fiscal",
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
@@ -72,7 +81,11 @@ it("exibe os diagnósticos com texto por CNPJ, valida novamente e abre a correç
   expect(await screen.findByText(/Conferência concluída:/)).toHaveAttribute("role", "status");
   expect(diagnostic.mock.calls.length).toBeGreaterThan(2);
   await tab("Diagnóstico fiscal");
-  await userEvent.click(screen.getByRole("link", { name: /Abrir Certificado digital/ }));
+  const correction = screen.getByRole("link", { name: /Abrir Certificado digital/ });
+  const params = new URLSearchParams(correction.getAttribute("href")!.slice(1));
+  expect(params.get("aba")).toBe("certificado");
+  expect(params.get("cnpj")).toBe(paidSale().legalEntityId);
+  await userEvent.click(correction);
   expect(screen.getByRole("tab", { name: /Certificado digital/ })).toHaveAttribute("aria-selected", "true");
 });
 it("mantém as 11 abas em ordem, usa teclado e restaura a aba pelo histórico", async () => {
@@ -357,4 +370,100 @@ it("nota existente impede emitir e o retrato aparece depois do processamento", a
     screen.getByText((_, el) => el?.tagName === "P" && el.textContent === content.snapshot!.description),
   ).toBeVisible();
   expect(screen.getByRole("table", { name: "Linhas da nota" })).toHaveTextContent(content.snapshot!.lines[0]!.name);
+});
+
+it("o indicador sugerido preenche o campo e marca a configuração como alterada sem salvar", async () => {
+  const api = settingsApi();
+  const update = vi.spyOn(api, "updateSettings");
+  mount(<FiscalSettingsPage />);
+  await tab("Configuração da NFS-e");
+  expect(screen.getByLabelText("Indicador da operação")).toHaveValue("");
+  expect(screen.queryByText("Alterações não salvas")).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Usar o sugerido (030101)" }));
+  expect(screen.getByLabelText("Indicador da operação")).toHaveValue("030101");
+  expect(screen.getByText("Alterações não salvas")).toBeVisible();
+  expect(update).not.toHaveBeenCalled();
+});
+
+it("atualiza a obrigatoriedade nas abas conforme o ambiente e descreve os campos", async () => {
+  const api = settingsApi();
+  await api.uploadCertificate(paidSale().legalEntityId, certificateInput);
+  await api.updateSettings(paidSale().legalEntityId, { ...settingsInput, national: nationalInput });
+  mount(<FiscalSettingsPage />);
+  for (const environment of ["homologation", "disabled"]) {
+    await tab("Configuração da NFS-e");
+    await userEvent.selectOptions(screen.getByLabelText("Ambiente"), environment);
+    const required = String(environment !== "disabled");
+    for (const label of ["Código NBS", "CST do IBS e da CBS", "Classificação tributária"])
+      expect(screen.getByLabelText(label)).toHaveAttribute("aria-required", required);
+    expect(screen.getByLabelText("Código NBS")).toHaveAccessibleDescription(
+      "Nomenclatura Brasileira de Serviços: 9 dígitos, informados pelo contador.",
+    );
+    expect(screen.getByLabelText("Regime especial")).toHaveAccessibleDescription(
+      "“Nenhum” na maioria dos casos. Confirme com o contador.",
+    );
+    expect(screen.getByLabelText("Informar a alíquota do ISS na DPS")).toHaveAccessibleDescription(
+      "Só quando o convênio do município com o emissor nacional não está ativo.",
+    );
+    expect(screen.getByLabelText("CST do IBS e da CBS")).toHaveAccessibleDescription(
+      "3 dígitos, informados pelo contador.",
+    );
+    expect(screen.getByLabelText("Classificação tributária")).toHaveAccessibleDescription(
+      "6 dígitos, começando pelo CST; informados pelo contador.",
+    );
+    expect(screen.getByLabelText("Indicador da operação")).toHaveAccessibleDescription(
+      "Opcional. Deixe vazio quando a classificação não tem IBS/CBS a declarar. Confirme com o contador.",
+    );
+    await tab("Transparência tributária");
+    for (const label of ["Federal (%)", "Estadual (%)", "Municipal (%)"])
+      expect(screen.getByLabelText(label)).toHaveAttribute("aria-required", required);
+    await tab("Série e numeração");
+    expect(screen.getByLabelText("Série da DPS")).toHaveAttribute("aria-required", required);
+    expect(screen.getByLabelText("Série da DPS")).toHaveAccessibleDescription(
+      "De 1 a 5 dígitos, do aplicativo próprio; confirmada no primeiro envio.",
+    );
+    expect(screen.getByLabelText("Próximo número da DPS")).toHaveAccessibleDescription(
+      "Só avança. Use para continuar a numeração de outro emissor.",
+    );
+  }
+});
+
+it("explica as listas vazias de alíquotas, classificações e sequências", async () => {
+  const api = settingsApi();
+  vi.spyOn(api, "taxRules").mockResolvedValue({ rates: [], classifications: [] });
+  const dps = await api.dpsState(paidSale().legalEntityId);
+  vi.spyOn(api, "dpsState").mockResolvedValue({ ...dps, sequences: [], history: [] });
+  mount(<FiscalSettingsPage />);
+  await tab("IBS e CBS");
+  expect(await screen.findByText("Nenhuma alíquota cadastrada.")).toBeVisible();
+  expect(screen.getByText("Nenhuma classificação cadastrada.")).toBeVisible();
+  await tab("Série e numeração");
+  expect(await screen.findByText("Nenhuma sequência usada ainda.")).toBeVisible();
+});
+
+it("mantém erros e avisos da conferência como itens de lista e anuncia o erro dentro do item", async () => {
+  await configured();
+  const api = settingsApi();
+  const preview = await api.preview({ saleId: paidSale().id });
+  vi.spyOn(api, "preview").mockResolvedValue({
+    ...preview,
+    canEmit: false,
+    issues: [
+      { level: "error", code: "fiscal.settings_incomplete", message: "Confira os dados do emissor." },
+      { level: "warning", code: "fiscal.lot_pending", message: "Lote a registrar na aplicação." },
+    ],
+  });
+  mount(<SaleFiscalSection sale={paidSale()} />);
+  await userEvent.click(screen.getByRole("button", { name: "Visualizar prévia da nota" }));
+  const conference = within(await screen.findByRole("region", { name: "Conferência" }));
+  const list = conference.getByRole("list");
+  const items = within(list).getAllByRole("listitem");
+  expect(items).toHaveLength(2);
+  expect(Array.from(list.children)).toEqual(items);
+  for (const item of items) expect(item).not.toHaveAttribute("role");
+  const alert = within(items[0]!).getByRole("alert");
+  expect(alert).toHaveTextContent("Erro: Confira os dados do emissor.");
+  expect(alert.tagName).toBe("P");
+  expect(items[1]).toHaveTextContent("Aviso: Lote a registrar na aplicação.");
+  expect(within(items[1]!).queryByRole("alert")).not.toBeInTheDocument();
 });

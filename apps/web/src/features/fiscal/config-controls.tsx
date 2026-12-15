@@ -22,10 +22,10 @@ export function Help({ text }: { text: string }) {
     </TooltipProvider>
   );
 }
-export function ToggleField({ name, label }: { name: string; label: string }) {
+export function ToggleField({ name, label, help }: { name: string; label: string; help?: string }) {
   const { control } = useFormContext();
   return (
-    <FormField control={control} name={name} label={label}>
+    <FormField control={control} name={name} label={label} help={help}>
       {(field, a11y) => (
         <Switch
           {...a11y}
@@ -44,11 +44,13 @@ export function Digits({
   length,
   cnae = false,
   help,
+  required,
 }: {
   name: string;
   label: string;
   length: number;
   cnae?: boolean;
+  required?: boolean;
   help?: string;
 }) {
   const { control } = useFormContext();
@@ -62,6 +64,7 @@ export function Digits({
             {...field}
             {...a11y}
             value={shown}
+            aria-required={required}
             inputMode="numeric"
             maxLength={length + (cnae ? 2 : 0)}
             onChange={(e) => field.onChange(e.target.value.replace(/\D/g, "").slice(0, length))}

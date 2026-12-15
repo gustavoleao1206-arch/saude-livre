@@ -46,7 +46,7 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
   const [message, setMessage] = useState("");
   const environment = p?.environment ? environmentLabels[p.environment] : "Emissão não configurada";
   return (
-    <div className="min-w-0 space-y-5 [overflow-wrap:anywhere]">
+    <div className="min-w-0 space-y-5">
       <div className="sticky top-0 z-10 rounded-lg bg-primary p-4 text-primary-foreground">
         <p className="font-bold">PRÉVIA — SEM VALOR FISCAL</p>
         <p>{environment}</p>
@@ -59,14 +59,14 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
           <div className="grid gap-4 sm:grid-cols-3">
             <section>
               <h3 className="font-semibold">Prestador</h3>
-              <p>{p.provider.corporateName}</p>
+              <p className="[overflow-wrap:anywhere]">{p.provider.corporateName}</p>
               <p>{C.formatCnpj(p.provider.cnpj)}</p>
               <p>Inscrição municipal: {p.provider.municipalRegistration ?? "Não informada"}</p>
               <p>Município (IBGE): {p.provider.municipalityCode ?? "Não informado"}</p>
             </section>
             <section>
               <h3 className="font-semibold">Tomador</h3>
-              <p>{p.taker?.name ?? "Não informado"}</p>
+              <p className="[overflow-wrap:anywhere]">{p.taker?.name ?? "Não informado"}</p>
               <p>{p.taker?.document ?? "Documento não informado"}</p>
             </section>
             <section>
@@ -76,12 +76,14 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
           </div>
           <section>
             <h3 className="font-semibold">Descrição</h3>
-            <p className="whitespace-pre-wrap">{p.description ?? "Descrição indisponível; confira as pendências."}</p>
+            <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+              {p.description ?? "Descrição indisponível; confira as pendências."}
+            </p>
           </section>
           {p.additionalInfo && (
             <section>
               <h3 className="font-semibold">Informações complementares</h3>
-              <p className="whitespace-pre-wrap">{p.additionalInfo}</p>
+              <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{p.additionalInfo}</p>
             </section>
           )}
           <NoteLines lines={p.lines} />
@@ -112,15 +114,16 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
               {p.issues.map((issue, i) => (
                 <li
                   key={`${issue.code}:${i}`}
-                  role={issue.level === "error" ? "alert" : undefined}
                   className={
                     issue.level === "error"
                       ? "rounded-lg border border-danger/40 bg-danger-soft p-3 text-danger"
                       : "rounded-lg border border-amber-400 bg-amber-50 p-3 text-amber-950 dark:bg-amber-950 dark:text-amber-100"
                   }
                 >
-                  <span aria-hidden>{issue.level === "error" ? "⛔" : "⚠"}</span>{" "}
-                  {issue.level === "error" ? "Erro" : "Aviso"}: {issue.message}
+                  <p role={issue.level === "error" ? "alert" : undefined}>
+                    <span aria-hidden>{issue.level === "error" ? "⛔" : "⚠"}</span>{" "}
+                    {issue.level === "error" ? "Erro" : "Aviso"}: {issue.message}
+                  </p>
                 </li>
               ))}
             </ul>

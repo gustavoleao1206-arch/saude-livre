@@ -67,8 +67,9 @@ export function DiagnosticDetails({
           {(c.status === "error" || c.status === "warning") && (
             <a
               className="underline"
-              href={`?aba=${checkTab[c.check]}`}
+              href={`?${new URLSearchParams({ aba: checkTab[c.check], cnpj: item.legalEntityId })}`}
               onClick={(e) => {
+                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
                 e.preventDefault();
                 openTab(checkTab[c.check]);
               }}
@@ -100,6 +101,11 @@ export function DpsPanel({ id, revision }: { id: string; revision: number }) {
             caption="Sequências da DPS"
             labels={["Ambiente / série", "Próximo número", "Último usado", "Última autorizada", "Última transmissão"]}
           >
+            {!state.data.sequences.length && (
+              <tr>
+                <td colSpan={5}>Nenhuma sequência usada ainda.</td>
+              </tr>
+            )}
             {state.data.sequences.map((s) => (
               <tr key={`${s.environment}:${s.series}`}>
                 <td>

@@ -5,37 +5,39 @@ import { useFiscal, useLoad, LoadState, Section, Table, dateTime, formatMoney } 
 import { descriptionModes } from "./description-settings";
 export function NoteLines({ lines }: { lines: readonly C.FiscalNoteLine[] }) {
   return (
-    <Table
-      caption="Linhas da nota"
-      labels={[
-        "Vacina / serviço",
-        "Pacote",
-        "Lote",
-        "Validade",
-        "Aplicada",
-        "Quantidade",
-        "Valor unitário",
-        "Desconto",
-        "Total",
-      ]}
-    >
-      {lines.map((l) => (
-        <tr key={l.number}>
-          <td>{l.name}</td>
-          <td>{l.packageName ?? "—"}</td>
-          <td>{l.lotNumber ?? "Lote: a registrar na aplicação"}</td>
-          <td>{l.expiresOn ? C.formatFiscalDate(l.expiresOn) : "—"}</td>
-          <td>
-            {l.applied ? "Sim" : "Não"}
-            {l.appliedOn && ` · ${C.formatFiscalDate(l.appliedOn)}`}
-          </td>
-          <td>{l.quantity}</td>
-          <td>{formatMoney(l.unitPrice)}</td>
-          <td>{formatMoney(l.discount)}</td>
-          <td>{formatMoney(l.total)}</td>
-        </tr>
-      ))}
-    </Table>
+    <div className="min-w-0 max-w-full break-normal">
+      <Table
+        caption="Linhas da nota"
+        labels={[
+          "Vacina / serviço",
+          "Pacote",
+          "Lote",
+          "Validade",
+          "Aplicada",
+          "Quantidade",
+          "Valor unitário",
+          "Desconto",
+          "Total",
+        ]}
+      >
+        {lines.map((l) => (
+          <tr key={l.number}>
+            <td>{l.name}</td>
+            <td>{l.packageName ?? "—"}</td>
+            <td className="whitespace-nowrap">{l.lotNumber ?? "Lote: a registrar na aplicação"}</td>
+            <td className="whitespace-nowrap">{l.expiresOn ? C.formatFiscalDate(l.expiresOn) : "—"}</td>
+            <td className="whitespace-nowrap">
+              {l.applied ? "Sim" : "Não"}
+              {l.appliedOn && ` · ${C.formatFiscalDate(l.appliedOn)}`}
+            </td>
+            <td className="whitespace-nowrap">{l.quantity}</td>
+            <td className="whitespace-nowrap">{formatMoney(l.unitPrice)}</td>
+            <td className="whitespace-nowrap">{formatMoney(l.discount)}</td>
+            <td className="whitespace-nowrap">{formatMoney(l.total)}</td>
+          </tr>
+        ))}
+      </Table>
+    </div>
   );
 }
 export function NoteTaxes({ taxes }: { taxes: C.FiscalNoteTaxes }) {
@@ -53,23 +55,25 @@ export function NoteTaxes({ taxes }: { taxes: C.FiscalNoteTaxes }) {
             Base IBS/CBS: {formatMoney(taxes.ibsCbs.base)} · CST {taxes.ibsCbs.cst} · cClassTrib{" "}
             {taxes.ibsCbs.classCode}
           </p>
-          <Table caption="Cálculo de IBS e CBS" labels={["Tributo", "Nominal", "Redução", "Efetiva", "Valor"]}>
-            {(
-              [
-                ["CBS", taxes.ibsCbs.cbs],
-                ["IBS estadual", taxes.ibsCbs.ibsState],
-                ["IBS municipal", taxes.ibsCbs.ibsMunicipal],
-              ] as const
-            ).map(([label, tax]) => (
-              <tr key={label}>
-                <td>{label}</td>
-                <td>{C.formatFiscalPercent(tax.nominalRate)}</td>
-                <td>{C.formatFiscalPercent(tax.reduction)}</td>
-                <td>{C.formatFiscalPercent(tax.effectiveRate)}</td>
-                <td>{formatMoney(tax.amount)}</td>
-              </tr>
-            ))}
-          </Table>
+          <div className="min-w-0 max-w-full break-normal">
+            <Table caption="Cálculo de IBS e CBS" labels={["Tributo", "Nominal", "Redução", "Efetiva", "Valor"]}>
+              {(
+                [
+                  ["CBS", taxes.ibsCbs.cbs],
+                  ["IBS estadual", taxes.ibsCbs.ibsState],
+                  ["IBS municipal", taxes.ibsCbs.ibsMunicipal],
+                ] as const
+              ).map(([label, tax]) => (
+                <tr key={label} className="[&_td]:whitespace-nowrap">
+                  <td>{label}</td>
+                  <td>{C.formatFiscalPercent(tax.nominalRate)}</td>
+                  <td>{C.formatFiscalPercent(tax.reduction)}</td>
+                  <td>{C.formatFiscalPercent(tax.effectiveRate)}</td>
+                  <td>{formatMoney(tax.amount)}</td>
+                </tr>
+              ))}
+            </Table>
+          </div>
           <p>Total IBS/CBS: {formatMoney(taxes.ibsCbs.total)}</p>
           <p className="text-sm text-muted-foreground">{taxes.ibsCbs.legalBasis}</p>
         </>

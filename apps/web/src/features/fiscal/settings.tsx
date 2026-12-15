@@ -521,10 +521,7 @@ function SettingsFields({
             type="number"
             help={`De 0 a ${C.FISCAL_APPLICATION_WAIT_MAX_MINUTES.toLocaleString("pt-BR")} minutos.`}
           />
-          <p className="text-sm text-muted-foreground">
-            {waitHelp}
-            <Help text={waitHelp} />
-          </p>
+          <p className="text-sm text-muted-foreground">{waitHelp}</p>
         </>
       );
     case "nfse":
@@ -554,9 +551,21 @@ function SettingsFields({
               </p>
             )}
             <div className="grid gap-4 sm:grid-cols-3">
-              <Field name="national.approximateTaxes.federal" label="Federal (%)" />
-              <Field name="national.approximateTaxes.state" label="Estadual (%)" />
-              <Field name="national.approximateTaxes.municipal" label="Municipal (%)" />
+              <Field
+                name="national.approximateTaxes.federal"
+                label="Federal (%)"
+                required={environment !== "disabled"}
+              />
+              <Field
+                name="national.approximateTaxes.state"
+                label="Estadual (%)"
+                required={environment !== "disabled"}
+              />
+              <Field
+                name="national.approximateTaxes.municipal"
+                label="Municipal (%)"
+                required={environment !== "disabled"}
+              />
             </div>
           </fieldset>
           <p className="rounded-lg bg-muted/40 p-4">
@@ -580,8 +589,19 @@ function SettingsFields({
       return (
         <>
           <div className="grid gap-4 sm:grid-cols-2">
-            <Digits name="national.dpsSeries" label="Série da DPS" length={5} />
-            <Digits name="national.dpsNextNumber" label="Próximo número da DPS" length={15} />
+            <Digits
+              name="national.dpsSeries"
+              label="Série da DPS"
+              length={5}
+              required={environment !== "disabled"}
+              help="De 1 a 5 dígitos, do aplicativo próprio; confirmada no primeiro envio."
+            />
+            <Digits
+              name="national.dpsNextNumber"
+              label="Próximo número da DPS"
+              length={15}
+              help="Só avança. Use para continuar a numeração de outro emissor."
+            />
           </div>
           <p>
             O aplicativo próprio usa as séries 1 a 49999. O número só avança: um valor menor que o atual é ignorado.

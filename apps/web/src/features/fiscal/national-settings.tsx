@@ -1,7 +1,8 @@
 "use client";
+import { useFormContext } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
-import { Digits, Help, ToggleField } from "./config-controls";
+import { Digits, ToggleField } from "./config-controls";
 import { Field } from "./shared";
 
 export function nationalDefaults(n?: C.FiscalNationalSettings) {
@@ -32,6 +33,8 @@ export function NationalSettingsFields({
   certificateConfigured: boolean;
   onUpload: () => void;
 }) {
+  const { watch, setValue } = useFormContext();
+  const required = watch("national.environment") !== "disabled";
   return (
     <section className="min-w-0 space-y-4" aria-label="Emissor nacional da NFS-e">
       <h3 className="font-semibold">Emissor nacional da NFS-e</h3>
@@ -55,26 +58,59 @@ export function NationalSettingsFields({
         </div>
       )}
       <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          <Digits name="national.nbsCode" label="Código NBS" length={9} />
-          <Help text="Código da Nomenclatura Brasileira de Serviços, 9 dígitos. Confirme com o contador." />
-        </div>
-        <Field name="national.specialTaxRegime" label="Regime especial" options={C.FISCAL_SPECIAL_TAX_REGIME_LABELS} />
+        <Digits
+          name="national.nbsCode"
+          label="Código NBS"
+          length={9}
+          required={required}
+          help="Nomenclatura Brasileira de Serviços: 9 dígitos, informados pelo contador."
+        />
+        <Field
+          name="national.specialTaxRegime"
+          label="Regime especial"
+          options={C.FISCAL_SPECIAL_TAX_REGIME_LABELS}
+          help="“Nenhum” na maioria dos casos. Confirme com o contador."
+        />
       </div>
-      <ToggleField name="national.sendIssRate" label="Informar a alíquota do ISS na DPS" />
+      <ToggleField
+        name="national.sendIssRate"
+        label="Informar a alíquota do ISS na DPS"
+        help="Só quando o convênio do município com o emissor nacional não está ativo."
+      />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Digits name="national.ibsCbs.cst" label="CST do IBS e da CBS" length={3} />
-        <div>
-          <Digits name="national.ibsCbs.classCode" label="Classificação tributária" length={6} />
-          <Help text="Os 3 primeiros dígitos são o CST." />
-        </div>
+        <Digits
+          name="national.ibsCbs.cst"
+          label="CST do IBS e da CBS"
+          length={3}
+          required={required}
+          help="3 dígitos, informados pelo contador."
+        />
+        <Digits
+          name="national.ibsCbs.classCode"
+          label="Classificação tributária"
+          length={6}
+          required={required}
+          help="6 dígitos, começando pelo CST; informados pelo contador."
+        />
       </div>
       <Digits
         name="national.ibsCbs.operationIndicator"
         label="Indicador da operação"
         length={6}
-        help="cIndOp. Confirme com o contador."
+        help="Opcional. Deixe vazio quando a classificação não tem IBS/CBS a declarar. Confirme com o contador."
       />
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() =>
+          setValue("national.ibsCbs.operationIndicator", C.FISCAL_SUGGESTED_OPERATION_INDICATOR, {
+            shouldDirty: true,
+            shouldValidate: true,
+          })
+        }
+      >
+        Usar o sugerido ({C.FISCAL_SUGGESTED_OPERATION_INDICATOR})
+      </Button>
     </section>
   );
 }
