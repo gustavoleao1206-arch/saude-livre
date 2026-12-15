@@ -1,4 +1,4 @@
-# NFS-e — descrição automática, retrato da nota e IBS/CBS por vigência: relatório da etapa 1 (API)
+# NFS-e — descrição automática, retrato da nota e IBS/CBS por vigência: relatório da etapa 1 (API e telas)
 
 _15/12/2026, Claude (sessão lateral do fiscal). ADR-0049, contratos 0.60.0. Branch `feature/claude-fiscal-nfse-descricao`._
 
@@ -11,8 +11,11 @@ A parte do servidor da etapa 1 está pronta e testada no banco de teste:
 - as alíquotas e as classificações do IBS/CBS por vigência, sem nada fixo no código;
 - a prévia sem valor fiscal e o painel de diagnóstico.
 
-As telas (as 11 abas, a prévia na venda e o retrato no detalhe da nota) são a T-0090, do Codex. A fachada e a API
-fictícia da web já estão prontas para ela.
+As telas são a T-0090, do Codex, aprovada na rodada 2 depois da revisão do Claude:
+- as 11 abas;
+- a prévia na venda;
+- o retrato no detalhe da nota.
+Detalhes na seção 2.5 e em `.ai/reports/T-0090-review.md`.
 
 **Nada emite nota real.**
 - A produção continua travada no servidor, e a emissão automática não liga sozinha.
@@ -86,6 +89,34 @@ aparece em vermelho no diagnóstico, sem integração inventada. As perguntas es
 - O teste `tests/fiscal/description-mock.test.ts`.
 - **T-0090 preparada:** tarefa, prompt e escopo, que o Codex usa para fazer as telas.
 
+### 2.5 Telas (T-0090, Codex; revisadas pelo Claude em 2 rodadas)
+
+- **Configuração fiscal por CNPJ, em 11 abas:**
+  1. Dados do estabelecimento;
+  2. Certificado digital;
+  3. Configuração da NFS-e;
+  4. Descrição automática;
+  5. ISS;
+  6. IBS e CBS;
+  7. Transparência tributária – IBPT;
+  8. Série e numeração da DPS;
+  9. Integrações;
+  10. Diagnóstico fiscal;
+  11. Histórico de alterações.
+- **No topo da configuração:** o diagnóstico 🟢🟡🔴⚪ e o botão "Validar configuração fiscal". O "Abrir …" de cada item leva à aba certa.
+- **Descrição automática:**
+  - os interruptores dos campos; os 4 dados do paciente desligados, e ligar um deles pede confirmação (LGPD);
+  - os modelos com `{{variáveis}}` e o exemplo fictício ao vivo;
+  - "Restaurar o padrão", que só grava ao salvar.
+- **IBS e CBS:**
+  - alíquotas e classificações por vigência, com revogação e motivo;
+  - "Preencher com os valores de 2026", que só preenche o formulário: quem salva é o administrador;
+  - a simulação da nota de R$ 580,00.
+- **Na venda:**
+  - "Visualizar prévia da nota", com a faixa "PRÉVIA — SEM VALOR FISCAL" e a conferência de erros e avisos;
+  - "Emitir nota fiscal" só aparece quando a API diz que pode, para quem tem `fiscal.write` na unidade, e pede confirmação.
+- **No detalhe da nota:** "O que a nota descreveu", o retrato gravado na emissão.
+
 ## 3. Testes executados (saídas)
 
 Todos no `sl_test`, um arquivo de cada vez. Depois, a migração foi desfeita no `sl_test`.
@@ -107,6 +138,9 @@ Todos no `sl_test`, um arquivo de cada vez. Depois, a migração foi desfeita no
 | API, testes unitários (`src`, inclui `dps.test.ts`) | 419/419 |
 | `packages/contracts` (inclui `fiscal-description.test.ts`, 28) | 478/478 |
 | `apps/web` (inclui a API fictícia nova) | 3.696/3.696 |
+| `apps/web` com as telas da T-0090 (rodada 2) | 3.715/3.715 |
+| E2E com mocks, modo da CI (build de produção, axe claro/escuro em 375, 768 e 1440 px) | 358/358 |
+| Revisão visual em 375 px: as 11 abas nos 2 temas e a prévia, com axe | 3/3 |
 | Formatação, lint e tipos do projeto inteiro | sem erro |
 | OpenAPI regenerado | em dia |
 
@@ -144,7 +178,7 @@ Todos no `sl_test`, um arquivo de cada vez. Depois, a migração foi desfeita no
 
 ## 6. O que falta
 
-- **T-0090 (Codex):** as telas. Depois, a revisão, o E2E e a ida para `develop` e `main` com a CI verde.
+- **Publicação no ccasaude.com:** só pela sessão principal, com backup antes da migração `20261216100000`.
 - **Etapas 2 a 4:** esperam as respostas do proprietário (ADR-0049, seção 7):
   - 2: IBPT, com o cadastro gratuito e o token;
   - 3: o lote escolhido na venda;

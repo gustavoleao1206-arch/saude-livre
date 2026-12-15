@@ -37,3 +37,5 @@ Os caminhos `allowed` de `.ai/scope/T-0090.json`.
 ## Histórico
 - 2026-12-15 — criada (pending)
 - 2026-12-15 — em andamento (in-progress), worktree ../codex-T-0090, base feature/claude-fiscal-nfse-descricao (b7e89ad5)
+- 2026-12-15 — rodada 1 revisada: correções pedidas (`.ai/prompts/codex/T-0090-r2.md`)
+- 2026-12-15 — aprovada na rodada 2 (revisão em `.ai/reports/T-0090-review.md`) e integrada em `feature/claude-fiscal-nfse-descricao`

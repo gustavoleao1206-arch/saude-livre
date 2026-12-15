@@ -2,7 +2,7 @@
 
 _Atualizado em 15/12/2026 pelo Claude._
 
-## Em construção (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
+## Pronta, não publicada (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 
 **Pedido do proprietário (15/12):** configuração fiscal por CNPJ, descrição automática com vacina, lote, validade e
 valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS por ambiente, prévia, diagnóstico e tela em
@@ -10,7 +10,7 @@ valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS
 
 - **Achado principal:** a SEFAZ Maceió mantém o GISS Online; a regra E0039 recusa a DPS do Lucro Real em município não
   parametrizado. O canal do emissor passa a ser configurável por CNPJ, e nada foi inventado para o GISS.
-- **Etapa 1, API pronta** (branch `feature/claude-fiscal-nfse-descricao`):
+- **Etapa 1 pronta** (API e telas; branch `feature/claude-fiscal-nfse-descricao`, depois `develop` e `main`):
   - o motor da descrição em `@sl/contracts` (`fiscal-description.ts`), o mesmo na API e na tela;
   - seis tabelas novas, com RLS e purga (migração `20261216100000`, aditiva: nada já gravado muda);
   - o retrato imutável da nota, com o lote e a validade da aplicação; o CPF do paciente (só com o interruptor ligado)
@@ -19,8 +19,12 @@ valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS
   - a série da DPS por ambiente, que só avança; as regras do IBS/CBS por vigência, sem alíquota no código;
   - a prévia sem valor fiscal e o painel de diagnóstico;
   - 11 rotas novas, todas no teste de isolamento.
-- **Telas:** T-0090 (Codex), as 11 abas, a prévia na venda e o retrato no detalhe da nota. A fachada e a API fictícia
-  já estão prontas.
+- **Telas, T-0090 (Codex), aprovada na rodada 2** (`.ai/reports/T-0090-review.md`):
+  - a configuração fiscal em 11 abas, com o diagnóstico e o "Validar configuração fiscal";
+  - o editor da descrição com o exemplo fictício ao vivo, as alíquotas e classificações do IBS/CBS por vigência, a série da DPS;
+  - a prévia "SEM VALOR FISCAL" na venda;
+  - o retrato no detalhe da nota.
+  Revisada em 375 px (axe, claro e escuro). Os 358 E2E com mocks passaram.
 - **Testes:** `fiscal-description.e2e` (12 cenários, com a regressão de R$ 580,00: ISS 17,40; base 562,60; CBS 2,03; IBS
   estadual 0,23; total 2,26), os outros testes fiscais, o isolamento das rotas e das tabelas, a purga e a exportação da
   rede passaram no `sl_test`.

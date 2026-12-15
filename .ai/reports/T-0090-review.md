@@ -2,6 +2,7 @@
 
 **Tarefa:** configuração fiscal em 11 abas, descrição automática, IBS/CBS por vigência, prévia da nota e retrato no detalhe (ADR-0049, contratos 0.60.0)
 **Branch:** `feature/codex-T-0090-configuracao-fiscal-em-abas` (a partir de `feature/claude-fiscal-nfse-descricao` b05be7fc) · **Data:** 15/12/2026
+**Decisão:** ✅ aprovada na rodada 2.
 
 ## Rodada 1 — ⚠️ correções pedidas (`.ai/prompts/codex/T-0090-r2.md`)
 
@@ -32,7 +33,8 @@ Sobre o teste do caixa, "Gerente consulta cancelamentos e diferenças…" (`comm
 - O teste não passa pelas telas fiscais, e o próprio arquivo registra essa corrida na troca de perfil.
 - Na bateria completa no modo da CI (build de produção), **passou de primeira**. Era a lentidão de compilar no modo de desenvolvimento, não a mudança.
 
-E2E completos com mocks, no modo da CI (`CI=1 playwright test --project=chromium`, build de produção): ver a rodada 2.
+E2E completos com mocks, no modo da CI (`CI=1 playwright test --project=chromium`, build de produção): **358 passaram**,
+nenhum instável, em 2,6 min.
 
 ### 3. Segurança e LGPD
 
@@ -76,3 +78,36 @@ E2E completos com mocks, no modo da CI (`CI=1 playwright test --project=chromium
   auditoria já existe (as 4 entidades são auditadas). Quem decide ligar a auditoria no mock é o Claude, dono dos mocks.
 - O aviso de produção virou texto fixo. Antes aparecia só ao escolher "Produção". Aceito.
 - Em 375 px, a lista de abas rola na horizontal e mostra 2 abas por vez. Aceito: o axe passou e a ordem das abas segue a numeração.
+
+## Rodada 2 — ✅ aprovada
+
+O Codex aplicou as 6 correções sem sair do escopo. Comando do guarda: `scope-guard --base feature/claude-fiscal-nfse-descricao`.
+As mudanças ficaram em 10 arquivos, os mesmos da rodada 1. O que mudou em cada ponto:
+
+1. **Prévia.**
+   - O `overflow-wrap:anywhere` ficou só nos textos livres: descrição, informações complementares, prestador e tomador.
+   - As tabelas de linhas e de tributos rolam dentro da própria região, com as colunas curtas sem quebra.
+2. **Conferência.** O `<li>` voltou a ser item de lista, e o `role="alert"` foi para um `<p>` interno.
+3. **cIndOp.** O botão "Usar o sugerido (030101)" voltou e só preenche o campo. O teste da Produção Restrita volta a clicar nele.
+4. **Campos do emissor.**
+   - Com o emissor ligado, `aria-required` em NBS, série da DPS, CST, cClassTrib e nos 3 tributos aproximados.
+   - As explicações voltaram como `help`, ligadas ao campo. O `Digits` aceita `required`, e o `ToggleField`, `help`.
+   - O balão repetido da espera pela aplicação saiu.
+5. **Tabelas vazias:** "Nenhuma alíquota cadastrada.", "Nenhuma classificação cadastrada." e "Nenhuma sequência usada ainda.".
+6. **Diagnóstico.** O link "Abrir …" leva `aba` e `cnpj` (o UUID). Clique com modificador abre em outra aba, como um link comum.
+
+Testes novos em `configuration-screens.test.tsx` (4): o cIndOp, o obrigatório nos dois ambientes com as descrições
+acessíveis, as tabelas vazias e a lista da conferência.
+
+### Verificação executada pelo Claude (saída conferida)
+
+| Comando | Resultado |
+|---|---|
+| `pnpm --filter @sl/web lint` · `typecheck` | 0 · 0 |
+| `pnpm --filter @sl/web test` | 214 arquivos, **3.715 testes**, todos passando |
+| `prettier --check` (fiscal) · `git diff --check` | 0 · 0 |
+| Teste visual provisório em 375 px: as 11 abas nos 2 temas e a prévia, com axe e largura | **3/3** — a tabela da prévia rola na horizontal, sem palavra quebrada |
+| E2E com mocks, modo da CI (`CI=1 playwright test --project=chromium`, build de produção) | **358 passaram**, nenhum instável |
+
+Aprovada: commit 5e1c330a na branch do Codex ("[T-0090, implementado pelo Codex, revisado pelo Claude]"), integrada em
+`feature/claude-fiscal-nfse-descricao`. Os pontos não bloqueantes da seção 5 continuam valendo.
