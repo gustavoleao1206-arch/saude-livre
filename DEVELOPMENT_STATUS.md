@@ -2,7 +2,32 @@
 
 _Atualizado em 15/12/2026 pelo Claude._
 
-## Pronta, não publicada (15/12/2026): a consulta de CPF preenche também a mãe, os telefones e o endereço (ADR-0047, contratos 0.58.0, T-0088)
+## Pronta, não publicada (15/12/2026): a consulta de CPF preenche também o sexo e o e-mail (ADR-0048, contratos 0.59.0, T-0089)
+
+**Pedido do proprietário (15/12):** "Falta incluir o sexo e o e-mail atualizado".
+
+- **A mesma consulta à Assertiva** (finalidade 1, sem custo a mais) passa a ler:
+  - **o sexo** (`dadosCadastrais.sexo`): `Masculino`/`M` ou `Feminino`/`F`; outro valor fica vazio, e a consulta
+    nunca devolve "Não informado";
+  - **o primeiro e-mail válido** de `emails[]`, pela regra do cadastro. A Assertiva não informa a data dos e-mails:
+    conferir no teste real se o primeiro é o atual.
+- **Contratos 0.59.0:** `PatientCpfLookupResult` ganha `sex` e `email`.
+- **Tela (T-0089, Codex, aprovada sem ajustes):**
+  - as mesmas regras da T-0088: vazio preenche; diferente vai para "Usar os dados da consulta?", inclusive o sexo
+    "Não informado";
+  - o sexo vale para todas as idades; menor de idade não recebe o e-mail, como já não recebe os telefones.
+- **Sem migração e sem variável nova.** A consulta já está ligada no ar; isto entra na próxima publicação.
+- **LGPD:** a política de privacidade e o inventário passam a citar também o sexo e o e-mail (ADR-0048).
+- **Revisão:** `.ai/reports/T-0089-review.md`. **Relatório:** `.ai/reports/cpf-assertiva-relatorio.md`, seção da tarde
+  de 15/12.
+
+## No ar desde 15/12/2026, 12h20 (`producao` c36101e5, `main` d9daa8c5): a consulta de CPF preenche também a mãe, os telefones e o endereço (ADR-0047, contratos 0.58.0, T-0088)
+
+**Publicação (15/12):** com o OK do proprietário ("Pode publicar"), a `main` d9daa8c5 (CI 49555325556 verde) foi para o
+`producao` às 12h04 (c36101e5, deploy 117); os dois builds se alternaram das 12h10 às 12h20; desde as 12h20 só o build
+`LeJgL5bp` (antes `exuia6MA`). Sem migração; contêiner saudável; `/patients/cpf-lookup` responde 401 sem sessão. A
+consulta já está ligada: o proprietário colou no Coolify as duas chaves e `CPF_LOOKUP_PROVIDER=assertiva` (redeploy 116,
+14/12 às 22h48). Falta o primeiro teste real, com o CPF do proprietário.
 
 **Pedido do proprietário (15/12):** "Quando digitar o cpf deverá também cadastrar o nome da mae os dados telefonicos e
 endereco mais recente".
@@ -60,11 +85,11 @@ apresentação e, em parte, sem lote e validade. Relatório em `.ai/reports/esto
 - **Inventário:** a contagem cega também do pendente; zero encerra o pendente sem lote.
 - **Telas (T-0087, Codex, uma rodada, aprovada com um ajuste do revisor; `.ai/reports/T-0087-review.md`).**
 
-## No ar desde 14/12/2026, 20h05 (`producao` c499b6fe, `main` 1415dc76): consulta de CPF pela Assertiva, só com o CPF (ADR-0046, contratos 0.56.0, T-0086), ainda desligada
+## No ar desde 14/12/2026, 20h05 (`producao` c499b6fe, `main` 1415dc76): consulta de CPF pela Assertiva, só com o CPF (ADR-0046, contratos 0.56.0, T-0086), ligada desde 14/12 às 22h48
 
-Publicada junto com o cadastro pendente (acima). Continua desligada (`disabled`) até o proprietário colar no Coolify
-`ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET` e `CPF_LOOKUP_PROVIDER=assertiva`; o primeiro teste real é com o CPF do
-próprio proprietário.
+Publicada junto com o cadastro pendente (acima). O proprietário colou no Coolify `ASSERTIVA_CLIENT_ID`,
+`ASSERTIVA_CLIENT_SECRET` e `CPF_LOOKUP_PROVIDER=assertiva` e refez o deploy (116) às 22h48 de 14/12; o primeiro teste
+real é com o CPF do próprio proprietário.
 
 Na `develop` ff427d40 (merge 62994603 e o prazo do axe da agenda real; CI 49340450955 verde) e na `main` 82b9e470
 (release; CI 49350703304 verde na 2ª tentativa: a 1ª bateu o limite de 60 min do job). Relatório em

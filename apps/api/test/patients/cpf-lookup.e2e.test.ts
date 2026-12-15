@@ -61,6 +61,9 @@ describe('pacientes: consulta de CPF (simulada, sl_test)', () => {
       { number: '+5582999994725', whatsapp: true },
     ]);
     expect(achado.address).toMatchObject({ postalCode: '57000000', city: 'Maceió', uf: 'AL' });
+    // (ADR-0048) O sexo do primeiro nome e o e-mail fictício, também fixos para o CPF.
+    expect(achado.sex).toMatch(/^(female|male)$/);
+    expect(achado.email).toBe('pessoa.4725@exemplo.test');
     // Aba antiga, com a data: aceita, não usada (a mesma resposta).
     expect(PatientCpfLookupResultSchema.parse((await consultar(cpf, '1985-03-02')).body)).toEqual(achado);
 
@@ -71,8 +74,10 @@ describe('pacientes: consulta de CPF (simulada, sl_test)', () => {
       socialName: null,
       birthDate: null,
       situation: null,
+      sex: null,
       motherName: null,
       phones: [],
+      email: null,
       address: null,
       source: 'simulated',
     });
@@ -99,6 +104,7 @@ describe('pacientes: consulta de CPF (simulada, sl_test)', () => {
     expect(texto).not.toContain(achado.motherName!);
     expect(texto).not.toContain('99999');
     expect(texto).not.toContain('57000000');
+    expect(texto).not.toContain('@exemplo.test');
   });
 
   it('limite próprio: 20 consultas por hora por pessoa, depois 429 e um registro do limite', async () => {

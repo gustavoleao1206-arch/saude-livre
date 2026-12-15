@@ -78,24 +78,27 @@ const LOCALIZE = {
       { tipoLogradouro: 'AV', logradouro: 'ANTIGA', numero: '1', cidade: 'RECIFE', uf: 'PE', cep: '50000-000' },
     ],
     enderecosAdicionados: [{ id: 1, logradouro: 'Rua Adicionada', cep: '57000-001' }],
-    emails: [{ email: 'pessoa.ficticia@exemplo.test' }],
+    emails: [{ email: ' Pessoa.Ficticia@Exemplo.TEST ' }, { email: 'antigo@exemplo.test' }],
+    emailsAdicionados: [{ id: 1, email: 'adicionado@exemplo.test' }],
     participacoesEmpresas: [{ cnpj: '11.222.333/0001-81', razaoSocial: 'EMPRESA FICTICIA' }],
     possivelHistoricoProfissional: [{ rendaEstimada: 'R$ 999,99' }],
   },
   alerta: '',
 };
-/** O que a API devolve para a resposta acima (ADR-0047). */
+/** O que a API devolve para a resposta acima (ADR-0047 e ADR-0048). */
 const FOUND = {
   matched: true,
   fullName: NAME,
   socialName: null,
   birthDate: '1985-07-21',
   situation: null,
+  sex: 'female',
   motherName: MOTHER,
   phones: [
     { number: '+558233330000', whatsapp: false },
     { number: '+5582999990000', whatsapp: true },
   ],
+  email: 'pessoa.ficticia@exemplo.test',
   address: {
     postalCode: '57000000',
     street: 'RUA FICTICIA DO TESTE',
@@ -131,8 +134,8 @@ const SENSITIVE = [
 
 const signal = () => AbortSignal.timeout(5_000);
 
-describe('consulta de CPF simulada e desligada (ADR-0046, ADR-0047)', () => {
-  it('simulada: só com o CPF, nome, data e contatos fictícios e fixos; 000 não encontrado; 999 fora do ar', async () => {
+describe('consulta de CPF simulada e desligada (ADR-0046, ADR-0047, ADR-0048)', () => {
+  it('simulada: só com o CPF, nome, data, sexo e contatos fictícios e fixos; 000 não encontrado; 999 fora do ar', async () => {
     const simulated = new SimulatedCpfLookupProvider();
     const found = await simulated.lookup({ cpf: CPF });
     expect(found).toEqual({
@@ -142,11 +145,13 @@ describe('consulta de CPF simulada e desligada (ADR-0046, ADR-0047)', () => {
       socialName: null,
       birthDate: '1988-11-20',
       situation: null,
+      sex: 'male',
       motherName: 'Lúcia Teste Simulado',
       phones: [
         { number: '+558233334725', whatsapp: false },
         { number: '+5582999994725', whatsapp: true },
       ],
+      email: 'pessoa.4725@exemplo.test',
       address: {
         postalCode: '57000000',
         street: 'Rua Fictícia do Teste',
@@ -161,13 +166,21 @@ describe('consulta de CPF simulada e desligada (ADR-0046, ADR-0047)', () => {
     expect(simulatedContacts(CPF)).toEqual({
       motherName: found.matched && found.motherName,
       phones: found.matched && found.phones,
+      email: found.matched && found.email,
       address: found.matched && found.address,
     });
-    // 001: encontrado sem a mãe, os telefones e o endereço.
+    // O sexo acompanha o primeiro nome: 111.444.777-35 é "Elisa Fictício da Silva".
+    expect(await simulated.lookup({ cpf: '11144477735' })).toMatchObject({
+      fullName: 'Elisa Fictício da Silva',
+      sex: 'female',
+    });
+    // 001: encontrado sem a mãe, os telefones, o e-mail e o endereço (o sexo continua).
     expect(await simulated.lookup({ cpf: '00123456797' })).toMatchObject({
       matched: true,
+      sex: expect.stringMatching(/^(female|male)$/) as unknown,
       motherName: null,
       phones: [],
+      email: null,
       address: null,
     });
     expect(await simulated.lookup({ cpf: '00012345690' })).toEqual({ matched: false });
@@ -210,13 +223,14 @@ describe('consulta de CPF simulada e desligada (ADR-0046, ADR-0047)', () => {
   });
 });
 
-describe('Assertiva: leitura da resposta (ADR-0046, ADR-0047)', () => {
-  it('o nome, a data (dd/mm/aaaa → ISO), a mãe, até dois telefones e o primeiro endereço; o resto é descartado', () => {
+describe('Assertiva: leitura da resposta (ADR-0046, ADR-0047, ADR-0048)', () => {
+  it('o nome, a data (dd/mm/aaaa → ISO), o sexo, a mãe, até dois telefones, o 1º e-mail e o 1º endereço; o resto é descartado', () => {
     const answer = answerFromAssertiva(CPF, LOCALIZE);
     expect(answer).toEqual(FOUND);
     const text = JSON.stringify(answer);
     for (const dropped of [
-      'pessoa.ficticia@exemplo.test',
+      'antigo@', // segundo e-mail
+      'adicionado@', // e-mail "adicionado"
       '98888', // celular de parente
       '97777', // telefone "adicionado"
       'Adicionada',
@@ -237,10 +251,12 @@ describe('Assertiva: leitura da resposta (ADR-0046, ADR-0047)', () => {
     expect(Object.keys(answer).sort()).toEqual([
       'address',
       'birthDate',
+      'email',
       'fullName',
       'matched',
       'motherName',
       'phones',
+      'sex',
       'situation',
       'socialName',
     ]);
@@ -334,6 +350,45 @@ describe('Assertiva: leitura da resposta (ADR-0046, ADR-0047)', () => {
     for (const bad of [[], 'texto', null, {}]) expect(address(bad)).toBeNull();
   });
 
+  it('(ADR-0048) o sexo: Masculino/M e Feminino/F, sem diferença de caixa e acento; outro valor, null', () => {
+    const sex = (sexo: unknown) => {
+      const answer = answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { nome: NAME, sexo } } });
+      return answer.matched ? answer.sex : undefined;
+    };
+    for (const male of ['Masculino', 'MASCULINO', ' masculino ', 'M', 'm']) expect(sex(male), male).toBe('male');
+    for (const female of ['Feminino', 'FEMININO', 'F', ' f ']) expect(sex(female), female).toBe('female');
+    for (const other of ['', 'I', 'Indefinido', 'Outro', 'Não informado', 1, null, undefined, { sexo: 'M' }]) {
+      expect(sex(other)).toBeNull();
+    }
+  });
+
+  it('(ADR-0048) o e-mail: o primeiro válido da lista, em minúsculas; inválido, longo demais ou fora do formato, pulado', () => {
+    const email = (emails: unknown) => {
+      const answer = withContacts({ emails });
+      return answer.matched ? answer.email : undefined;
+    };
+    expect(email([{ email: 'Primeiro@Exemplo.test' }, { email: 'segundo@exemplo.test' }])).toBe(
+      'primeiro@exemplo.test',
+    );
+    expect(
+      email([
+        { email: 'sem-arroba' },
+        { email: `${'a'.repeat(250)}@exemplo.test` },
+        { email: 'linha\nquebrada@exemplo.test' },
+        { email: 10 },
+        'solto@exemplo.test',
+        null,
+        { endereco: 'outro@exemplo.test' },
+        { email: 'valido@exemplo.test' },
+      ]),
+    ).toBe('valido@exemplo.test');
+    for (const empty of [[], null, undefined, 'x@exemplo.test', [{ email: '' }]]) expect(email(empty)).toBeNull();
+    // Os e-mails "adicionados" (cadastrados pela conta na Assertiva) não contam.
+    expect(email(undefined)).toBeNull();
+    const answer = withContacts({ emailsAdicionados: [{ id: 1, email: 'adicionado@exemplo.test' }] });
+    expect(answer.matched && answer.email).toBeNull();
+  });
+
   it('a mãe: limpa e cortada; vazia ou com uma letra, null', () => {
     const mother = (maeNome: unknown) => {
       const answer = answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { nome: NAME, maeNome } } });
@@ -366,8 +421,10 @@ describe('Assertiva: leitura da resposta (ADR-0046, ADR-0047)', () => {
       socialName: null,
       birthDate: null,
       situation: null,
+      sex: null,
       motherName: null,
       phones: [],
+      email: null,
       address: null,
     });
     const long = answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { nome: 'A'.repeat(400) } } });
