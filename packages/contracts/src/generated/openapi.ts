@@ -5398,6 +5398,177 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/settings/{legalEntityId}/description': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Descrição automática da nota fiscal do CNPJ */
+    get: operations['getFiscalDescription'];
+    /** Grava a descrição automática da nota do CNPJ */
+    put: operations['updateFiscalDescription'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/settings/{legalEntityId}/dps': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Numeração da DPS do CNPJ por ambiente e série, com o histórico recente */
+    get: operations['getFiscalDpsState'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/tax-rules': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Alíquotas e classificações do IBS e da CBS por vigência */
+    get: operations['listFiscalTaxRules'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/tax-rates': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cadastra as alíquotas do IBS e da CBS de um período */
+    post: operations['createFiscalTaxRate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/tax-rates/{id}/revoke': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Revoga as alíquotas de um período, com motivo */
+    post: operations['revokeFiscalTaxRate'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/tax-classifications': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Cadastra a classificação tributária (CST, cClassTrib) com as reduções de um período */
+    post: operations['createFiscalTaxClassification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/tax-classifications/{id}/revoke': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Revoga a classificação, com motivo */
+    post: operations['revokeFiscalTaxClassification'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/previews': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Prévia da nota de uma venda confirmada (sem valor fiscal; não reserva número nem grava) */
+    post: operations['previewFiscalDocument'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/documents/{id}/content': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Retrato imutável da nota: descrição, linhas com lote e validade, tributos */
+    get: operations['getFiscalDocumentContent'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/diagnostics': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Diagnóstico da configuração fiscal de cada CNPJ (conferências locais, sem ir à Sefin) */
+    get: operations['getFiscalDiagnostics'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/accounting-export/options': {
     parameters: {
       query?: never;
@@ -7140,6 +7311,9 @@ export interface components {
         | 'fiscal.cancel_rejected'
         | 'fiscal.export_limit_reached'
         | 'fiscal.export_too_large'
+        | 'fiscal.tax_rule_overlap'
+        | 'fiscal.tax_rule_revoked'
+        | 'fiscal.preview_unavailable'
         | 'crm.not_in_list'
         | 'crm.void_not_allowed'
         | 'crm.channel_not_allowed'
@@ -8677,6 +8851,11 @@ export interface components {
         | 'fiscal.document_xml_downloaded'
         | 'fiscal.document_danfse_downloaded'
         | 'fiscal.accounting_exported'
+        | 'fiscal.description_updated'
+        | 'fiscal.tax_rate_created'
+        | 'fiscal.tax_rate_revoked'
+        | 'fiscal.tax_classification_created'
+        | 'fiscal.tax_classification_revoked'
         | 'crm.contact_list_viewed'
         | 'crm.contact_registered'
         | 'crm.contact_voided'
@@ -8799,6 +8978,9 @@ export interface components {
         | 'fiscal_settings'
         | 'fiscal_document'
         | 'fiscal_certificate'
+        | 'fiscal_description_settings'
+        | 'fiscal_tax_rate'
+        | 'fiscal_tax_classification'
         | 'vaccine_package'
         | 'package_term'
         | 'appointment'
@@ -16688,6 +16870,7 @@ export interface components {
       /** Format: date-time */
       certificateExpiresAt?: string | null;
       national?: components['schemas']['FiscalNationalSettings'];
+      establishment?: components['schemas']['FiscalEstablishment'];
       version: number;
       updated: {
         /** Format: date-time */
@@ -16716,6 +16899,17 @@ export interface components {
         classCode: string | null;
         operationIndicator: string | null;
       };
+    };
+    FiscalEstablishment: {
+      cnae: string | null;
+      municipalTaxCode: string | null;
+      issWithheld: boolean;
+      /** @enum {string} */
+      operationNature: 'taxable' | 'immune' | 'export' | 'non_incidence';
+      incidenceMunicipalityCode: string | null;
+      /** @enum {string} */
+      issuerChannel: 'national_api' | 'municipal_system';
+      applicationWaitMinutes: number;
     };
     FiscalSettingsUpdateRequest: {
       version: number;
@@ -16749,6 +16943,7 @@ export interface components {
        */
       ibsRate: string;
       national?: components['schemas']['FiscalNationalSettingsUpdate'];
+      establishment?: components['schemas']['FiscalEstablishmentUpdate'];
     };
     FiscalNationalSettingsUpdate: {
       /**
@@ -16802,6 +16997,28 @@ export interface components {
         /** @default null */
         operationIndicator: string | null;
       };
+    };
+    FiscalEstablishmentUpdate: {
+      /** @default null */
+      cnae: string | null;
+      /** @default null */
+      municipalTaxCode: string | null;
+      /** @default false */
+      issWithheld: boolean;
+      /**
+       * @default taxable
+       * @enum {string}
+       */
+      operationNature: 'taxable' | 'immune' | 'export' | 'non_incidence';
+      /** @default null */
+      incidenceMunicipalityCode: string | null;
+      /**
+       * @default national_api
+       * @enum {string}
+       */
+      issuerChannel: 'national_api' | 'municipal_system';
+      /** @default 0 */
+      applicationWaitMinutes: number;
     };
     FiscalCertificateState: {
       certificate: components['schemas']['FiscalCertificate'] | null;
@@ -16918,6 +17135,466 @@ export interface components {
        * @enum {string}
        */
       reasonCode: '1' | '2' | '9';
+    };
+    FiscalDescriptionConfig: {
+      /** Format: uuid */
+      legalEntityId: string;
+      noteTemplate: string;
+      itemTemplate: string;
+      fields: (
+        | 'service_description'
+        | 'vaccine_name'
+        | 'quantity'
+        | 'lot'
+        | 'expiry'
+        | 'unit_price'
+        | 'item_total'
+        | 'manufacturer'
+        | 'application_date'
+        | 'patient_name'
+        | 'patient_cpf'
+        | 'patient_birth_date'
+      )[];
+      groupItems: boolean;
+      isDefault: boolean;
+      version: number;
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+    };
+    FiscalDescriptionConfigUpdate: {
+      version: number;
+      noteTemplate: string;
+      itemTemplate: string;
+      fields: (
+        | 'service_description'
+        | 'vaccine_name'
+        | 'quantity'
+        | 'lot'
+        | 'expiry'
+        | 'unit_price'
+        | 'item_total'
+        | 'manufacturer'
+        | 'application_date'
+        | 'patient_name'
+        | 'patient_cpf'
+        | 'patient_birth_date'
+      )[];
+      /** @default true */
+      groupItems: boolean;
+    };
+    FiscalDpsState: {
+      /** Format: uuid */
+      legalEntityId: string;
+      /** @enum {string} */
+      environment: 'disabled' | 'homologation' | 'production';
+      sequences: {
+        /** @enum {string} */
+        environment: 'homologation' | 'production';
+        series: string;
+        nextNumber: number;
+        lastUsedNumber: number | null;
+        lastAuthorized: {
+          dpsNumber: number;
+          nfseNumber: string;
+          /** Format: date-time */
+          issuedAt: string;
+        } | null;
+        /** Format: date-time */
+        lastTransmissionAt: string | null;
+        current: boolean;
+      }[];
+      history: {
+        /** Format: uuid */
+        documentId: string;
+        /** @enum {string} */
+        environment: 'homologation' | 'production';
+        series: string;
+        dpsNumber: number;
+        /** @enum {string} */
+        status: 'queued' | 'processing' | 'authorized' | 'rejected' | 'cancelled';
+        nfseNumber: string | null;
+        /** Format: date-time */
+        transmittedAt: string | null;
+        /** Format: date-time */
+        issuedAt: string | null;
+      }[];
+    };
+    FiscalTaxRules: {
+      rates: components['schemas']['FiscalTaxRate'][];
+      classifications: components['schemas']['FiscalTaxClassification'][];
+    };
+    FiscalTaxRate: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      validFrom: string;
+      /** Format: date */
+      validTo: string | null;
+      municipalityCode: string | null;
+      cbsRate: string;
+      ibsStateRate: string;
+      ibsMunicipalRate: string;
+      excludeIss: boolean;
+      excludePisCofins: boolean;
+      addsToNoteTotal: boolean;
+      legalBasis: string;
+      source: string | null;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      revoked: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    FiscalTaxClassification: {
+      /** Format: uuid */
+      id: string;
+      cst: string;
+      classCode: string;
+      description: string;
+      cbsReduction: string;
+      ibsStateReduction: string;
+      ibsMunicipalReduction: string;
+      nbsCodes: string[];
+      /** Format: date */
+      validFrom: string;
+      /** Format: date */
+      validTo: string | null;
+      legalBasis: string;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      revoked: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    FiscalTaxRateCreate: {
+      /** Format: date */
+      validFrom: string;
+      /**
+       * Format: date
+       * @default null
+       */
+      validTo: string | null;
+      /** @default null */
+      municipalityCode: string | null;
+      /**
+       * @description Percentual de 0 a 100, texto decimal com ponto
+       * @example 2.49
+       */
+      cbsRate: string;
+      /**
+       * @description Percentual de 0 a 100, texto decimal com ponto
+       * @example 2.49
+       */
+      ibsStateRate: string;
+      /**
+       * @description Percentual de 0 a 100, texto decimal com ponto
+       * @example 2.49
+       */
+      ibsMunicipalRate: string;
+      /** @default true */
+      excludeIss: boolean;
+      /** @default false */
+      excludePisCofins: boolean;
+      /** @default false */
+      addsToNoteTotal: boolean;
+      legalBasis: string;
+      /** @default null */
+      source: string | null;
+    };
+    FiscalTaxRevoke: {
+      reason: string;
+    };
+    FiscalTaxClassificationCreate: {
+      cst: string;
+      classCode: string;
+      description: string;
+      /**
+       * @description Percentual de 0 a 100, texto decimal com ponto
+       * @example 2.49
+       */
+      cbsReduction: string;
+      /**
+       * @description Percentual de 0 a 100, texto decimal com ponto
+       * @example 2.49
+       */
+      ibsStateReduction: string;
+      /**
+       * @description Percentual de 0 a 100, texto decimal com ponto
+       * @example 2.49
+       */
+      ibsMunicipalReduction: string;
+      /** @default [] */
+      nbsCodes: string[];
+      /** Format: date */
+      validFrom: string;
+      /**
+       * Format: date
+       * @default null
+       */
+      validTo: string | null;
+      legalBasis: string;
+    };
+    FiscalPreviewRequest: {
+      /** Format: uuid */
+      saleId: string;
+    };
+    FiscalPreview: {
+      /** @enum {boolean} */
+      preview: true;
+      /** @enum {string|null} */
+      environment: 'simulated' | 'homologation' | 'production' | null;
+      sale: {
+        /** Format: uuid */
+        id: string;
+        number: number | null;
+        paid: boolean;
+      };
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      provider: {
+        /** Format: uuid */
+        legalEntityId: string;
+        cnpj: string;
+        corporateName: string;
+        municipalRegistration: string | null;
+        municipalityCode: string | null;
+      };
+      taker: {
+        /** @enum {string} */
+        kind: 'person' | 'company';
+        name: string;
+        document: string | null;
+      } | null;
+      description: string | null;
+      additionalInfo: string | null;
+      /** @enum {string|null} */
+      mode: 'full' | 'compact' | 'split' | null;
+      lines: {
+        number: number;
+        /** @enum {string} */
+        kind: 'vaccine' | 'service';
+        name: string;
+        manufacturer: string | null;
+        lotNumber: string | null;
+        /** Format: date */
+        expiresOn: string | null;
+        applied: boolean;
+        /** Format: date */
+        appliedOn: string | null;
+        packageName: string | null;
+        quantity: number;
+        unitPrice: string;
+        discount: string;
+        total: string;
+      }[];
+      totals: {
+        gross: string;
+        discount: string;
+        total: string;
+      };
+      taxes: {
+        /** Format: date */
+        competence: string;
+        iss: {
+          base: string;
+          rate: string;
+          amount: string;
+          withheld: boolean;
+        };
+        ibsCbs: {
+          base: string;
+          cbs: {
+            nominalRate: string;
+            reduction: string;
+            effectiveRate: string;
+            amount: string;
+          };
+          ibsState: {
+            nominalRate: string;
+            reduction: string;
+            effectiveRate: string;
+            amount: string;
+          };
+          ibsMunicipal: {
+            nominalRate: string;
+            reduction: string;
+            effectiveRate: string;
+            amount: string;
+          };
+          total: string;
+          cst: string;
+          classCode: string;
+          legalBasis: string;
+        } | null;
+        approximate: {
+          federalRate: string;
+          stateRate: string;
+          municipalRate: string;
+          federal: string;
+          state: string;
+          municipal: string;
+          source: string;
+          version: string | null;
+        } | null;
+      } | null;
+      dps: {
+        /** @enum {string} */
+        environment: 'homologation' | 'production';
+        series: string;
+        nextNumber: number;
+      } | null;
+      existingDocument: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        status: 'queued' | 'processing' | 'authorized' | 'rejected' | 'cancelled';
+      } | null;
+      issues: {
+        /** @enum {string} */
+        level: 'error' | 'warning';
+        code: string;
+        message: string;
+      }[];
+      canEmit: boolean;
+    };
+    FiscalDocumentContent: {
+      /** Format: uuid */
+      documentId: string;
+      snapshot: {
+        /** Format: date-time */
+        createdAt: string;
+        description: string;
+        additionalInfo: string | null;
+        /** @enum {string} */
+        mode: 'full' | 'compact' | 'split';
+        lines: {
+          number: number;
+          /** @enum {string} */
+          kind: 'vaccine' | 'service';
+          name: string;
+          manufacturer: string | null;
+          lotNumber: string | null;
+          /** Format: date */
+          expiresOn: string | null;
+          applied: boolean;
+          /** Format: date */
+          appliedOn: string | null;
+          packageName: string | null;
+          quantity: number;
+          unitPrice: string;
+          discount: string;
+          total: string;
+        }[];
+        taxes: {
+          /** Format: date */
+          competence: string;
+          iss: {
+            base: string;
+            rate: string;
+            amount: string;
+            withheld: boolean;
+          };
+          ibsCbs: {
+            base: string;
+            cbs: {
+              nominalRate: string;
+              reduction: string;
+              effectiveRate: string;
+              amount: string;
+            };
+            ibsState: {
+              nominalRate: string;
+              reduction: string;
+              effectiveRate: string;
+              amount: string;
+            };
+            ibsMunicipal: {
+              nominalRate: string;
+              reduction: string;
+              effectiveRate: string;
+              amount: string;
+            };
+            total: string;
+            cst: string;
+            classCode: string;
+            legalBasis: string;
+          } | null;
+          approximate: {
+            federalRate: string;
+            stateRate: string;
+            municipalRate: string;
+            federal: string;
+            state: string;
+            municipal: string;
+            source: string;
+            version: string | null;
+          } | null;
+        };
+      } | null;
+    };
+    FiscalDiagnostics: {
+      /** Format: date-time */
+      checkedAt: string;
+      items: {
+        /** Format: uuid */
+        legalEntityId: string;
+        cnpj: string;
+        corporateName: string;
+        /** @enum {string} */
+        status: 'ok' | 'warning' | 'error' | 'disabled';
+        checks: {
+          /** @enum {string} */
+          check:
+            | 'certificate'
+            | 'municipal_registration'
+            | 'tax_regime'
+            | 'service_code'
+            | 'nbs'
+            | 'dps_series'
+            | 'dps_numbering'
+            | 'iss'
+            | 'ibs_cbs'
+            | 'tax_classification'
+            | 'approximate_taxes'
+            | 'description'
+            | 'issuer_channel'
+            | 'municipality'
+            | 'environment';
+          label: string;
+          /** @enum {string} */
+          status: 'ok' | 'warning' | 'error' | 'disabled';
+          message: string;
+          fix: string | null;
+        }[];
+      }[];
     };
     FiscalExportOptions: {
       legalEntities: components['schemas']['FiscalExportLegalEntity'][];
@@ -23321,6 +23998,11 @@ export interface operations {
           | 'fiscal.document_xml_downloaded'
           | 'fiscal.document_danfse_downloaded'
           | 'fiscal.accounting_exported'
+          | 'fiscal.description_updated'
+          | 'fiscal.tax_rate_created'
+          | 'fiscal.tax_rate_revoked'
+          | 'fiscal.tax_classification_created'
+          | 'fiscal.tax_classification_revoked'
           | 'crm.contact_list_viewed'
           | 'crm.contact_registered'
           | 'crm.contact_voided'
@@ -23435,6 +24117,9 @@ export interface operations {
           | 'fiscal_settings'
           | 'fiscal_document'
           | 'fiscal_certificate'
+          | 'fiscal_description_settings'
+          | 'fiscal_tax_rate'
+          | 'fiscal_tax_classification'
           | 'vaccine_package'
           | 'package_term'
           | 'appointment'
@@ -45133,6 +45818,713 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `fiscal.provider_unavailable` */
       503: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalDescription: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        legalEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Modelo, campos e agrupamento (ou os padrões) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalDescriptionConfig'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateFiscalDescription: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        legalEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalDescriptionConfigUpdate'];
+      };
+    };
+    responses: {
+      /** @description Descrição gravada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalDescriptionConfig'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalDpsState: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        legalEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sequências e as últimas DPS */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalDpsState'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listFiscalTaxRules: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Regras cadastradas (com as revogadas) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalTaxRules'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createFiscalTaxRate: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalTaxRateCreate'];
+      };
+    };
+    responses: {
+      /** @description Alíquotas cadastradas */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalTaxRate'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `fiscal.tax_rule_overlap` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  revokeFiscalTaxRate: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalTaxRevoke'];
+      };
+    };
+    responses: {
+      /** @description Alíquotas revogadas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalTaxRate'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `fiscal.tax_rule_revoked` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createFiscalTaxClassification: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalTaxClassificationCreate'];
+      };
+    };
+    responses: {
+      /** @description Classificação cadastrada */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalTaxClassification'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `fiscal.tax_rule_overlap` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  revokeFiscalTaxClassification: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalTaxRevoke'];
+      };
+    };
+    responses: {
+      /** @description Classificação revogada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalTaxClassification'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `fiscal.tax_rule_revoked` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  previewFiscalDocument: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalPreviewRequest'];
+      };
+    };
+    responses: {
+      /** @description Prévia da nota */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalPreview'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.preview_unavailable` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalDocumentContent: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Retrato da nota (nulo antes da emissão) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalDocumentContent'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalDiagnostics: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conferências por CNPJ */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalDiagnostics'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

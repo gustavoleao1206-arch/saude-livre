@@ -55,12 +55,14 @@ describe('contratos M13: emissor nacional por CNPJ', () => {
     ]);
   });
 
-  it('formatos da DPS: NBS 9 dígitos, série até 89999 e não zero, número até 15 dígitos, cClassTrib começa pelo CST', () => {
+  it('formatos da DPS: NBS 9 dígitos, série de 1 a 49999 (E0010, 0.60.0), número até 15 dígitos, cClassTrib começa pelo CST', () => {
     const erro = (patch: object) => caminhos(FiscalNationalSettingsUpdateSchema.safeParse({ ...pronto, ...patch }));
     expect(erro({ nbsCode: '1234' })).toEqual(['nbsCode']);
     expect(erro({ dpsSeries: '90000' })).toEqual(['dpsSeries']);
+    expect(erro({ dpsSeries: '50000' })).toEqual(['dpsSeries']);
     expect(erro({ dpsSeries: '0' })).toEqual(['dpsSeries']);
-    expect(erro({ dpsSeries: '89999' })).toEqual([]);
+    expect(erro({ dpsSeries: '49999' })).toEqual([]);
+    expect(erro({ dpsSeries: '10001' })).toEqual([]);
     expect(erro({ dpsNextNumber: 0 })).toEqual(['dpsNextNumber']);
     expect(erro({ dpsNextNumber: 1_000_000_000_000_000 })).toEqual(['dpsNextNumber']);
     expect(erro({ ibsCbs: { cst: '000', classCode: '200001' } })).toEqual(['ibsCbs.classCode']);

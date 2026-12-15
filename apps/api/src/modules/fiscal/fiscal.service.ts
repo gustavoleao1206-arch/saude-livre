@@ -6,7 +6,9 @@ import type {
   FiscalDocumentPage,
   FiscalDocumentStatus,
   FiscalEnvironment,
+  FiscalIssuerChannel,
   FiscalNationalEnvironment,
+  FiscalOperationNature,
   FiscalSettings,
   FiscalSpecialTaxRegime,
   FiscalSettingsList,
@@ -31,6 +33,7 @@ import { FISCAL_PROVIDER, type FiscalProvider } from './fiscal-provider.js';
 import { NationalFiscalProvider, NationalNotReady, type NfseDocumentRef } from './national/national-fiscal-provider.js';
 import { SefinTransportError } from './national/sefin-client.js';
 import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
+import { raiseDpsFloor } from './fiscal-dps-sequence.js';
 
 export type FiscalSettingsInput = z.output<typeof FiscalSettingsUpdateRequestSchema>;
 type FiscalSettingsRow = Prisma.FiscalSettingsGetPayload<object>;
@@ -72,6 +75,29 @@ const DOCUMENT_SELECT = {
 } as const satisfies Prisma.FiscalDocumentSelect;
 type DocumentRow = Prisma.FiscalDocumentGetPayload<{ select: typeof DOCUMENT_SELECT }>;
 
+const DEFAULT_ESTABLISHMENT = {
+  cnae: null,
+  municipalTaxCode: null,
+  issWithheld: false,
+  operationNature: 'taxable' as FiscalOperationNature,
+  incidenceMunicipalityCode: null,
+  issuerChannel: 'national_api' as FiscalIssuerChannel,
+  applicationWaitMinutes: 0,
+};
+
+/** Os dados do estabelecimento gravados (ADR-0049). */
+function establishmentOf(row: FiscalSettingsRow) {
+  return {
+    cnae: row.cnae,
+    municipalTaxCode: row.municipalTaxCode,
+    issWithheld: row.issWithheld,
+    operationNature: row.operationNature as FiscalOperationNature,
+    incidenceMunicipalityCode: row.incidenceMunicipalityCode,
+    issuerChannel: row.issuerChannel as FiscalIssuerChannel,
+    applicationWaitMinutes: row.applicationWaitMinutes,
+  };
+}
+
 /** M13 (ADR-0015): configuração por CNPJ e as NFS-e (fila, reenvio e cancelamento). */
 @Injectable()
 export class FiscalService {
@@ -111,7 +137,10 @@ export class FiscalService {
    * (F7) e da inscrição municipal com até 15 caracteres. Vale também quando o pedido não traz `national` (cliente
    * anterior à 0.24.0) e o emissor já está ligado.
    */
-  private checkNationalReady(input: FiscalSettingsInput): void {
+  private checkNationalReady(
+    input: FiscalSettingsInput,
+    establishment: NonNullable<FiscalSettingsInput['establishment']> | null,
+  ): void {
     const errors: { path: string; message: string }[] = [];
     for (const field of ['municipalityCode', 'serviceCode', 'serviceDescription'] as const) {
       if (!input[field]) errors.push({ path: field, message: 'Obrigatório para o emissor nacional ligado' });
@@ -122,7 +151,45 @@ export class FiscalService {
     if ((input.municipalRegistration?.length ?? 0) > 15) {
       errors.push({ path: 'municipalRegistration', message: 'A DPS aceita até 15 caracteres na inscrição municipal' });
     }
+    // ADR-0049: a DPS v1 declara serviço tributável, no município do CNPJ, pela API nacional.
+    if (establishment) {
+      if (establishment.issuerChannel !== 'national_api') {
+        errors.push({
+          path: 'establishment.issuerChannel',
+          message: 'Com o emissor nacional ligado, o canal de emissão é a API da NFS-e Nacional',
+        });
+      }
+      if (establishment.operationNature !== 'taxable') {
+        errors.push({
+          path: 'establishment.operationNature',
+          message: 'A emissão automática atende só a operação tributável',
+        });
+      }
+      if (
+        establishment.incidenceMunicipalityCode !== null &&
+        establishment.incidenceMunicipalityCode !== input.municipalityCode
+      ) {
+        errors.push({
+          path: 'establishment.incidenceMunicipalityCode',
+          message: 'A emissão automática atende só o ISS devido no município do CNPJ',
+        });
+      }
+    }
     if (errors.length > 0) throw new ProblemException('validation_failed', { errors });
+  }
+
+  /** As colunas do estabelecimento (ADR-0049) a partir do pedido; sem o bloco, mantém o que está. */
+  private establishmentData(input: FiscalSettingsInput['establishment']) {
+    if (!input) return {};
+    return {
+      cnae: input.cnae,
+      municipalTaxCode: input.municipalTaxCode,
+      issWithheld: input.issWithheld,
+      operationNature: input.operationNature,
+      incidenceMunicipalityCode: input.incidenceMunicipalityCode,
+      issuerChannel: input.issuerChannel,
+      applicationWaitMinutes: input.applicationWaitMinutes,
+    };
   }
 
   // ================================================================ configuração
@@ -168,8 +235,9 @@ export class FiscalService {
       if ((current?.version ?? 0) !== input.version) throw new ProblemException('resource.version_conflict');
       const national = input.national ? this.nationalData(input.national, current) : null;
       const environment = national?.nationalEnvironment ?? current?.nationalEnvironment ?? 'disabled';
+      const establishment = input.establishment ?? (current ? establishmentOf(current) : null);
       if (environment !== 'disabled') {
-        this.checkNationalReady(input);
+        this.checkNationalReady(input, establishment);
         if (environment === 'production' && !this.env.NFSE_PRODUCTION_ENABLED) {
           throw new ProblemException('fiscal.national_production_locked');
         }
@@ -177,8 +245,20 @@ export class FiscalService {
           throw new ProblemException('fiscal.national_certificate_required');
         }
       }
+      // A numeração por ambiente e série (ADR-0049): o número pedido vira o piso da sequência, que só sobe.
+      if (national && environment !== 'disabled' && national.dpsSeries && input.national) {
+        national.dpsNextNumber = await raiseDpsFloor(tx, {
+          tenantId: auth.session.tenantId,
+          legalEntityId,
+          environment: environment as 'homologation' | 'production',
+          series: national.dpsSeries,
+          requested: BigInt(input.national.dpsNextNumber),
+          now: this.clock.now(),
+        });
+      }
       const data = {
         ...national,
+        ...this.establishmentData(input.establishment),
         enabled: input.enabled,
         enabledAt: input.enabled ? (current?.enabled ? current.enabledAt : this.clock.now()) : null,
         municipalRegistration: input.municipalRegistration,
@@ -213,6 +293,17 @@ export class FiscalService {
             issRate: input.issRate,
             cbsRate: input.cbsRate,
             ibsRate: input.ibsRate,
+            ...(input.establishment
+              ? {
+                  cnae: input.establishment.cnae,
+                  municipalTaxCode: input.establishment.municipalTaxCode,
+                  issWithheld: input.establishment.issWithheld,
+                  operationNature: input.establishment.operationNature,
+                  incidenceMunicipalityCode: input.establishment.incidenceMunicipalityCode,
+                  issuerChannel: input.establishment.issuerChannel,
+                  applicationWaitMinutes: input.establishment.applicationWaitMinutes,
+                }
+              : {}),
             ...(national
               ? {
                   nationalEnvironment: national.nationalEnvironment,
@@ -466,6 +557,8 @@ export class FiscalService {
           status: 'queued',
           nextAttemptAt: this.clock.now(),
           updatedAt: this.clock.now(),
+          // ADR-0049: o reenvio monta outro retrato (a venda pode ter ganho a aplicação, ou a configuração mudou).
+          snapshotId: null,
           serviceCode: settings.serviceCode,
           issRate: settings.issRate,
           issAmount: tax(settings.issRate),
@@ -601,6 +694,7 @@ export class FiscalService {
       issRate: row ? money(row.issRate) : '0.00',
       cbsRate: row ? money(row.cbsRate) : '0.90',
       ibsRate: row ? money(row.ibsRate) : '0.10',
+      establishment: row ? establishmentOf(row) : DEFAULT_ESTABLISHMENT,
       certificateConfigured: certificateNotAfter !== null,
       certificateExpiresAt: certificateNotAfter?.toISOString() ?? null,
       national: {

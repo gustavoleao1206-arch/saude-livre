@@ -88,6 +88,8 @@ export const FISCAL_SPECIAL_TAX_REGIME_LABELS: Record<FiscalSpecialTaxRegime, st
 export const FISCAL_SUGGESTED_OPERATION_INDICATOR = '030101';
 /** Maior número de DPS (15 dígitos). */
 export const FISCAL_DPS_MAX_NUMBER = 999_999_999_999_999;
+/** Maior série da faixa do aplicativo próprio do contribuinte (Anexo I, E0010; 0.60.0, ADR-0049). */
+export const FISCAL_DPS_OWN_APP_MAX_SERIES = 49_999;
 
 const digits = (n: number, label: string) =>
   z
@@ -145,7 +147,9 @@ export const FiscalNationalSettingsUpdateSchema = z
     dpsSeries: z
       .string({ error: 'Informe a série da DPS' })
       .trim()
-      .regex(/^(?:\d{1,4}|[0-8]\d{4})$/, 'A série vai de 1 a 5 dígitos (até 89999)')
+      // Anexo I v1.01 e v1.02, regra E0010: o aplicativo do contribuinte usa as séries 00001 a 49999 (50000 a 89999 são
+      // do Emissor Móvel, do Emissor Web e da transcrição manual). Até a 0.59.0 aceitava até 89999. 0.60.0, ADR-0049.
+      .regex(/^(?:\d{1,4}|[0-4]\d{4})$/, 'O aplicativo próprio usa as séries 1 a 49999 (E0010)')
       .refine((v) => Number(v) > 0, 'A série não pode ser zero')
       .nullable()
       .default(null),
@@ -193,6 +197,72 @@ export const FiscalNationalSettingsUpdateSchema = z
   .meta({ id: 'FiscalNationalSettingsUpdate' });
 export type FiscalNationalSettingsUpdate = z.input<typeof FiscalNationalSettingsUpdateSchema>;
 
+/*
+ * Dados do estabelecimento (0.60.0, ADR-0049): CNAE, código municipal, ISS retido, natureza, município de incidência,
+ * canal de emissão e espera pela aplicação. Os dados reais da empresa entram só pela tela, em produção.
+ */
+
+/** Natureza da operação do ISS (tribISSQN do leiaute nacional). A v1 da DPS emite só a tributável. */
+export const FISCAL_OPERATION_NATURES = ['taxable', 'immune', 'export', 'non_incidence'] as const;
+export const FiscalOperationNatureSchema = z.enum(FISCAL_OPERATION_NATURES, { error: 'Selecione a natureza' });
+export type FiscalOperationNature = z.infer<typeof FiscalOperationNatureSchema>;
+export const FISCAL_OPERATION_NATURE_LABELS: Record<FiscalOperationNature, string> = {
+  taxable: 'Tributável',
+  immune: 'Imunidade',
+  export: 'Exportação de serviço',
+  non_incidence: 'Não incidência',
+};
+
+/**
+ * Canal de emissão do CNPJ (o provedor fiscal por município e estabelecimento). Só a API nacional (Sefin Nacional)
+ * está integrada; o sistema da prefeitura fica registrado como canal, sem integração, até a confirmação oficial.
+ */
+export const FISCAL_ISSUER_CHANNELS = ['national_api', 'municipal_system'] as const;
+export const FiscalIssuerChannelSchema = z.enum(FISCAL_ISSUER_CHANNELS, { error: 'Selecione o canal de emissão' });
+export type FiscalIssuerChannel = z.infer<typeof FiscalIssuerChannelSchema>;
+export const FISCAL_ISSUER_CHANNEL_LABELS: Record<FiscalIssuerChannel, string> = {
+  national_api: 'API da NFS-e Nacional (Sefin Nacional)',
+  municipal_system: 'Sistema da prefeitura (sem integração)',
+};
+
+/** Espera máxima pela aplicação antes de emitir a nota da venda com aplicação imediata (minutos; 0 = não espera). */
+export const FISCAL_APPLICATION_WAIT_MAX_MINUTES = 24 * 60;
+
+export const FiscalEstablishmentSchema = z
+  .object({
+    /** CNAE (7 dígitos, sem máscara: 8630506 para 8630-5/06). */
+    cnae: z.string().nullable(),
+    /** Código de tributação municipal (cTribMun, 3 dígitos), quando o município pede. */
+    municipalTaxCode: z.string().nullable(),
+    /** ISS retido pelo tomador como padrão (só vale quando o tomador é empresa). */
+    issWithheld: z.boolean(),
+    operationNature: FiscalOperationNatureSchema,
+    /** Município de incidência do ISS (IBGE); nulo = o município do CNPJ. */
+    incidenceMunicipalityCode: z.string().nullable(),
+    issuerChannel: FiscalIssuerChannelSchema,
+    applicationWaitMinutes: z.number().int().min(0).max(FISCAL_APPLICATION_WAIT_MAX_MINUTES),
+  })
+  .meta({ id: 'FiscalEstablishment' });
+export type FiscalEstablishment = z.infer<typeof FiscalEstablishmentSchema>;
+
+export const FiscalEstablishmentUpdateSchema = z
+  .object({
+    cnae: digits(7, 'o CNAE').nullable().default(null),
+    municipalTaxCode: digits(3, 'o código de tributação municipal').nullable().default(null),
+    issWithheld: z.boolean().default(false),
+    operationNature: FiscalOperationNatureSchema.default('taxable'),
+    incidenceMunicipalityCode: digits(7, 'o código IBGE do município de incidência').nullable().default(null),
+    issuerChannel: FiscalIssuerChannelSchema.default('national_api'),
+    applicationWaitMinutes: z
+      .number({ error: 'Informe os minutos' })
+      .int('Use minutos inteiros')
+      .min(0, 'De 0 a 1.440 minutos')
+      .max(FISCAL_APPLICATION_WAIT_MAX_MINUTES, 'De 0 a 1.440 minutos')
+      .default(0),
+  })
+  .meta({ id: 'FiscalEstablishmentUpdate' });
+export type FiscalEstablishmentUpdate = z.input<typeof FiscalEstablishmentUpdateSchema>;
+
 /** Configuração fiscal de um CNPJ (`GET /fiscal/settings`). `configured: false` = ainda sem configuração. */
 export const FiscalSettingsSchema = z
   .object({
@@ -223,6 +293,11 @@ export const FiscalSettingsSchema = z
      * anteriores à 0.24.0.
      */
     national: FiscalNationalSettingsSchema.optional(),
+    /**
+     * Dados do estabelecimento (0.60.0, ADR-0049). A API sempre envia; opcional no contrato para não quebrar clientes e
+     * mocks anteriores à 0.60.0.
+     */
+    establishment: FiscalEstablishmentSchema.optional(),
     version: z.number().int().min(0),
     updated: PersonStampSchema.nullable(),
   })
@@ -251,6 +326,8 @@ export const FiscalSettingsUpdateRequestSchema = z
     ibsRate: PercentSchema.default('0.10'),
     /** Emissor nacional (0.24.0). Ausente: mantém o que está gravado (clientes anteriores à 0.24.0). */
     national: FiscalNationalSettingsUpdateSchema.optional(),
+    /** Dados do estabelecimento (0.60.0). Ausente: mantém o que está gravado (clientes anteriores à 0.60.0). */
+    establishment: FiscalEstablishmentUpdateSchema.optional(),
   })
   .superRefine((v, ctx) => {
     if (v.national && v.national.environment !== 'disabled') {

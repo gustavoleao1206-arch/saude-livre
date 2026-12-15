@@ -169,6 +169,16 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
     open: (o, tenantId, row, sealed) =>
       o.paymentKey.open({ tenantId, kind: 'sale_refund', id: text(row, 'id') }, sealed),
   },
+  // ADR-0049: o texto completo do retrato da nota com o CPF do paciente (a cópia legível sai mascarada).
+  'fiscal_document_snapshots.sealed_text': {
+    as: 'full_text',
+    needs: ['legal_entity_id', 'document_id'],
+    open: (o, tenantId, row, sealed) =>
+      o.fiscalDocument.openSnapshotText(
+        { tenantId, legalEntityId: text(row, 'legal_entity_id'), documentId: text(row, 'document_id') },
+        sealed,
+      ),
+  },
   'fiscal_documents.nfse_xml_sealed': {
     as: 'nfse_xml',
     needs: ['legal_entity_id', 'id'],

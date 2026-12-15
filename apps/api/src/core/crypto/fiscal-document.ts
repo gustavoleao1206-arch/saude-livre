@@ -17,6 +17,9 @@ export interface FiscalDocumentOwner {
 const aadOf = (owner: FiscalDocumentOwner): string =>
   `fiscal_document:${owner.tenantId}:${owner.legalEntityId}:${owner.documentId}:nfse_xml`;
 
+const snapshotAadOf = (owner: FiscalDocumentOwner): string =>
+  `fiscal_snapshot:${owner.tenantId}:${owner.legalEntityId}:${owner.documentId}:text`;
+
 /**
  * XML autorizado da NFS-e em repouso (ADR-0020 §5): traz o CPF ou o CNPJ e o nome do tomador. Mesmo esquema do
  * certificado A1 (AES-256-GCM, subchave HKDF da `DATA_ENCRYPTION_KEY`), com finalidade própria e os dados associados
@@ -36,5 +39,17 @@ export class FiscalDocumentCipher {
 
   open(owner: FiscalDocumentOwner, sealed: Uint8Array): string {
     return gunzipSync(this.box.open(sealed, aadOf(owner))).toString('utf8');
+  }
+
+  /**
+   * ADR-0049: o texto completo do retrato da nota quando a descrição leva o CPF do paciente (a cópia legível no banco
+   * fica com o CPF mascarado). Dados associados próprios (`fiscal_snapshot`), presos à rede, ao CNPJ e à nota.
+   */
+  sealSnapshotText(owner: FiscalDocumentOwner, text: string): Bytes {
+    return this.box.seal(gzipSync(Buffer.from(text, 'utf8')), snapshotAadOf(owner));
+  }
+
+  openSnapshotText(owner: FiscalDocumentOwner, sealed: Uint8Array): string {
+    return gunzipSync(this.box.open(sealed, snapshotAadOf(owner))).toString('utf8');
   }
 }
