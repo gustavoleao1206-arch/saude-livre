@@ -180,6 +180,9 @@ Os números da suíte inteira e da CI estão no `DEVELOPMENT_STATUS.md`.
 
 ## 15/12/2026, tarde — também o sexo e o e-mail (ADR-0048)
 
+**No ar desde 15/12/2026 às 16h51** (`producao` 6019c3a1, `main` 5f4e71a9, deploy 118), junto com o saldo inicial na
+implantação do estoque.
+
 **Pedido do proprietário:** "Falta incluir o sexo e o e-mail atualizado".
 
 **O que entrou:**
