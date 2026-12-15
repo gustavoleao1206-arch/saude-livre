@@ -25,8 +25,10 @@ describe('consulta de CPF (0.56.0, ADR-0046)', () => {
       socialName: null,
       birthDate: '1985-07-21',
       situation: null,
+      sex: null,
       motherName: null,
       phones: [],
+      email: null,
       address: null,
       source: 'assertiva',
     } as const;
@@ -45,11 +47,13 @@ describe('consulta de CPF (0.56.0, ADR-0046)', () => {
       socialName: null,
       birthDate: '1985-07-21',
       situation: null,
+      sex: 'female',
       motherName: 'MAE FICTICIA DA SILVA',
       phones: [
         { number: '+558233330000', whatsapp: false },
         { number: '+5582999990000', whatsapp: true },
       ],
+      email: 'pessoa.ficticia@exemplo.test',
       address: {
         postalCode: '57000000',
         street: 'Rua Fictícia',
@@ -73,6 +77,39 @@ describe('consulta de CPF (0.56.0, ADR-0046)', () => {
       { ...found, phones: [...found.phones, { number: '+5582988880000', whatsapp: false }] },
       { ...found, address: { ...found.address, postalCode: '57000-000' } },
       { ...found, address: { ...found.address, uf: 'XX' } },
+    ];
+    for (const value of bad) expect(PatientCpfLookupResultSchema.safeParse(value).success).toBe(false);
+  });
+
+  it('(0.59.0, ADR-0048) o resultado traz o sexo (só feminino ou masculino) e o e-mail, obrigatórios', () => {
+    const found = {
+      matched: true,
+      fullName: 'PESSOA FICTICIA DA SILVA',
+      socialName: null,
+      birthDate: '1985-07-21',
+      situation: null,
+      sex: 'male',
+      motherName: null,
+      phones: [],
+      email: 'pessoa.ficticia@exemplo.test',
+      address: null,
+      source: 'assertiva',
+    } as const;
+    expect(PatientCpfLookupResultSchema.parse(found)).toEqual(found);
+    expect(PatientCpfLookupResultSchema.parse({ ...found, sex: null, email: null })).toMatchObject({
+      sex: null,
+      email: null,
+    });
+    for (const key of ['sex', 'email'] as const) {
+      const { [key]: _omitted, ...without } = found;
+      expect(PatientCpfLookupResultSchema.safeParse(without).success).toBe(false);
+    }
+    // "Não informado" é escolha de quem cadastra, nunca da consulta; e-mail inválido ou longo demais é recusado.
+    const bad = [
+      { ...found, sex: 'not_informed' },
+      { ...found, sex: 'M' },
+      { ...found, email: 'sem-arroba' },
+      { ...found, email: `${'a'.repeat(250)}@exemplo.test` },
     ];
     for (const value of bad) expect(PatientCpfLookupResultSchema.safeParse(value).success).toBe(false);
   });
