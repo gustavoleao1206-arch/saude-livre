@@ -7,6 +7,7 @@ import {
   StockInventorySchema,
   StockPendingItemDetailSchema,
   StockPendingItemPageSchema,
+  StockRequestPageSchema,
   StockRequestSchema,
   type StockRequest,
 } from '@sl/contracts';
@@ -324,6 +325,73 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
     expect(summary.items.find((i) => i.key === 'registrationPending')?.value).toBe(14);
     expect(summary.items.find((i) => i.key === 'integrityIssues')?.value).toBe(0);
     expect(summary.text).toContain('14 doses com cadastro pendente');
+  });
+
+  it('implantação: sem outra pessoa que aprove o estoque, o administrador da rede decide o próprio saldo inicial e o completar', async () => {
+    const opening = await requestOpening();
+    const awaitingMine = async () =>
+      StockRequestPageSchema.parse(
+        (await admin.get(`/stock/requests?unitId=${unitId}&status=pending&awaitingMyDecision=true`)).body,
+      ).items.map((r) => [r.kind, r.canDecide]);
+    // Com o gerente ativo (outra pessoa com `stock.adjust` na unidade), a regra de sempre.
+    expect(opening.canDecide).toBe(false);
+    expect(await awaitingMine()).toEqual([]);
+    expectProblem(
+      await admin.post(`/stock/requests/${opening.id}/approve`, { reason: null }),
+      403,
+      'stock.self_approval',
+    );
+
+    // O gerente sai: só o administrador da rede aprova o estoque da unidade.
+    const setManager = (status: 'active' | 'disabled') =>
+      inTenant(owner, net.tenantId, (tx) => tx.user.update({ where: { id: net.manager.id }, data: { status } }));
+    await setManager('disabled');
+    expect(await awaitingMine()).toEqual([['opening', true]]);
+    const res = await admin.post(`/stock/requests/${opening.id}/approve`, { reason: null });
+    expectStatus(res, 200);
+    const approved = StockRequestSchema.parse(res.body);
+    expect(approved).toMatchObject({ status: 'approved', canDecide: false });
+    expect(approved.decided?.userId).toBe(approved.requested.userId);
+    expect((await pendingPage()).totalDosesRemaining).toBe(14);
+    expect((await balances()).map((b) => [b.lot.lotNumber, b.onHand])).toEqual([['HB-1', 5]]);
+    const audit = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findFirstOrThrow({
+        where: { action: 'stock.request_approved', entityId: opening.id },
+        select: { changes: true },
+      }),
+    );
+    expect(audit.changes).toMatchObject({ kind: 'opening', selfApproval: 'implantacao', pendingDoses: 14 });
+
+    // Completar o cadastro pendente também é saldo inicial: o administrador decide o próprio pedido.
+    const adulto = await pendingOf('Hepatite A adulto');
+    const complete = async (doses: number) => {
+      const created = await admin.post(
+        `/stock/pending-items/${adulto.id}/completion`,
+        {
+          reason: 'Conferido na geladeira',
+          lines: [{ productId: hepAAdult, lotNumber: 'HAA-77', expiresOn: isoDay(start, 200), doses }],
+        },
+        chave(),
+      );
+      expectStatus(created, 201);
+      return StockRequestSchema.parse(created.body);
+    };
+    const first = await complete(2);
+    expect(first).toMatchObject({ kind: 'pending_completion', canDecide: true });
+    expectStatus(await admin.post(`/stock/requests/${first.id}/approve`, { reason: null }), 200);
+    expect((await balances()).find((b) => b.lot.lotNumber === 'HAA-77')).toMatchObject({ onHand: 2 });
+
+    // Com outra pessoa que aprova de volta, a exceção acaba sozinha.
+    await setManager('active');
+    const second = await complete(1);
+    expect(second.canDecide).toBe(false);
+    expect(await awaitingMine()).toEqual([]);
+    expectProblem(
+      await admin.post(`/stock/requests/${second.id}/approve`, { reason: null }),
+      403,
+      'stock.self_approval',
+    );
+    expectStatus(await manager.post(`/stock/requests/${second.id}/approve`, { reason: null }), 200);
   });
 
   it('completar: a apresentação da mesma vacina, o lote real pelo razão (aprovado por outra pessoa), vencido entra bloqueado', async () => {

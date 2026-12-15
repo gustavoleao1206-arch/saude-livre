@@ -14,6 +14,8 @@
   - **Cadastro pendente no saldo inicial (contratos 0.57.0, T-0087):** aprovado pelo proprietário em 14/12/2026
     ("Criar a pendência"), para a carga da Ponta Verde; pronto, esperando a publicação (relatório em
     `.ai/reports/estoque-cadastro-pendente-relatorio.md`).
+  - **Adendo de 15/12/2026, o saldo inicial na implantação:** decisão do proprietário ("ESTAMOS EM IMPLANTACAO NAO
+    PRECISA DE APROVACAO NESTE MOMENTO CADASTRE"); seção "Adendo (15/12/2026)" abaixo.
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
@@ -487,6 +489,31 @@ doses como **cadastro pendente**, com um alerta até completar.
 Migração `20261214100000_estoque_cadastro_pendente`, aditiva: três tabelas com RLS forçada, as colunas
 `stock_requests.pending_item_id` e `stock_requests.pending_lines`, e o tipo de pedido `pending_completion` no CHECK.
 Nenhum saldo de lote muda; a conciliação antes e depois confere os mesmos totais.
+
+## Adendo (15/12/2026): o saldo inicial na implantação
+
+**Contexto.** O saldo inicial da Ponta Verde (19 linhas pendentes, 207 doses) foi lançado em 15/12 pelo administrador
+da rede e ficou parado: ele era o único usuário da rede, e quem pede não decide o próprio pedido (controle duplo,
+decisão 17 da Etapa 4), nem na API nem no CHECK `stock_requests_decision_check` do banco. O proprietário decidiu:
+"ESTAMOS EM IMPLANTACAO NAO PRECISA DE APROVACAO NESTE MOMENTO CADASTRE".
+
+**Decisão.** Quem pediu decide o próprio pedido só quando tudo isto vale (`apps/api/src/modules/stock/stock-onboarding.ts`):
+1. o pedido é o saldo inicial (`opening`) ou o completar do cadastro pendente dele (`pending_completion`);
+2. quem pediu é o administrador da rede (vínculo de rede com `admin.users.manage` e `admin.roles.manage`);
+3. nenhum outro usuário ativo pode aprovar o estoque da unidade (`stock.adjust` num vínculo de rede ou da unidade).
+
+- **Acaba sozinha:** quando a rede cadastra outra pessoa que aprova o estoque da unidade (o gerente, por exemplo), o
+  controle duplo volta para esses pedidos também, sem configuração.
+- **O resto não muda:** perda, estorno de entrada, devolução, correção de validade, inventário e cadeia de frio
+  continuam sempre com outra pessoa.
+- **Rastro:** a auditoria da decisão marca `selfApproval: 'implantacao'`. A fila "aguardando minha decisão" e o
+  `canDecide` do pedido seguem a mesma regra, e a tela de Aprovações não muda.
+- **Banco:** a migração `20261215150000_estoque_saldo_inicial_implantacao` troca o CHECK
+  `stock_requests_decision_check` para aceitar `decided_by = requested_by` só nesses dois tipos. Nenhum dado muda.
+
+**Testes.** `apps/api/test/supplies/stock-pending.e2e.test.ts`, caso "implantação". Com o gerente ativo, a regra de
+sempre (403 `stock.self_approval`). Com o gerente desativado, o administrador aprova o saldo inicial e o completar, e a
+auditoria fica marcada. Com o gerente de volta, a exceção acaba.
 
 ## O que pede decisão do proprietário
 

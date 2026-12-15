@@ -2,6 +2,23 @@
 
 _Atualizado em 15/12/2026 pelo Claude._
 
+## Pronta, não publicada (15/12/2026): o saldo inicial na implantação, sem outra pessoa que aprove (ADR-0045, adendo de 15/12)
+
+**Decisão do proprietário (15/12):** "ESTAMOS EM IMPLANTACAO NAO PRECISA DE APROVACAO NESTE MOMENTO CADASTRE". O saldo
+inicial da Ponta Verde (19 linhas pendentes, 207 doses) estava parado desde as 10h04: o administrador da rede é o único
+usuário, e quem pede não decide o próprio pedido.
+
+- **A regra:** o administrador da rede decide o próprio saldo inicial (`opening`) e o completar do cadastro pendente
+  (`pending_completion`) só enquanto ninguém mais pode aprovar o estoque da unidade. Quando a rede cadastrar o gerente,
+  o controle duplo volta sozinho. Perda, estorno, devolução, correção de validade e inventário não mudam.
+- **Onde:** `apps/api/src/modules/stock/stock-onboarding.ts`, a decisão, a fila "aguardando minha decisão" e o
+  `canDecide` em `stock-ops.service.ts`. A auditoria marca `selfApproval: 'implantacao'` e passa a gravar também
+  `pendingDoses` e `pendingItemId` (antes saíam como "[oculto]"). A tela de Aprovações não muda.
+- **Migração:** `20261215150000_estoque_saldo_inicial_implantacao` troca o CHECK `stock_requests_decision_check` para
+  aceitar a mesma pessoa só nesses dois tipos. Nenhum dado muda. Publicar pede o backup antes.
+- **Testes:** `stock-pending.e2e.test.ts` com o caso novo; os 20 arquivos de `test/supplies/` (136 testes) passaram no
+  `sl_test`, e o teste da máscara da auditoria também.
+
 ## Pronta, não publicada (15/12/2026): a consulta de CPF preenche também o sexo e o e-mail (ADR-0048, contratos 0.59.0, T-0089)
 
 **Pedido do proprietário (15/12):** "Falta incluir o sexo e o e-mail atualizado".
