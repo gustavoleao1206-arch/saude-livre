@@ -25,6 +25,9 @@ describe('consulta de CPF (0.56.0, ADR-0046)', () => {
       socialName: null,
       birthDate: '1985-07-21',
       situation: null,
+      motherName: null,
+      phones: [],
+      address: null,
       source: 'assertiva',
     } as const;
     expect(PatientCpfLookupResultSchema.parse(found)).toEqual(found);
@@ -33,5 +36,44 @@ describe('consulta de CPF (0.56.0, ADR-0046)', () => {
     expect(PatientCpfLookupResultSchema.safeParse({ ...found, birthDate: '21/07/1985' }).success).toBe(false);
     const { birthDate: _omitted, ...withoutBirthDate } = found;
     expect(PatientCpfLookupResultSchema.safeParse(withoutBirthDate).success).toBe(false);
+  });
+
+  it('(0.58.0, ADR-0047) o resultado traz o nome da mãe, até dois telefones e o endereço, nos formatos da ficha', () => {
+    const found = {
+      matched: true,
+      fullName: 'PESSOA FICTICIA DA SILVA',
+      socialName: null,
+      birthDate: '1985-07-21',
+      situation: null,
+      motherName: 'MAE FICTICIA DA SILVA',
+      phones: [
+        { number: '+558233330000', whatsapp: false },
+        { number: '+5582999990000', whatsapp: true },
+      ],
+      address: {
+        postalCode: '57000000',
+        street: 'Rua Fictícia',
+        number: '10',
+        complement: null,
+        district: 'Centro',
+        city: 'Maceió',
+        uf: 'AL',
+      },
+      source: 'assertiva',
+    } as const;
+    expect(PatientCpfLookupResultSchema.parse(found)).toEqual(found);
+    // Os três campos são obrigatórios na resposta (vazios quando não há).
+    for (const key of ['motherName', 'phones', 'address'] as const) {
+      const { [key]: _omitted, ...without } = found;
+      expect(PatientCpfLookupResultSchema.safeParse(without).success).toBe(false);
+    }
+    // Telefone fora do E.164, mais de dois telefones, CEP com hífen e UF inexistente: recusados.
+    const bad = [
+      { ...found, phones: [{ number: '(82) 99999-0000', whatsapp: true }] },
+      { ...found, phones: [...found.phones, { number: '+5582988880000', whatsapp: false }] },
+      { ...found, address: { ...found.address, postalCode: '57000-000' } },
+      { ...found, address: { ...found.address, uf: 'XX' } },
+    ];
+    for (const value of bad) expect(PatientCpfLookupResultSchema.safeParse(value).success).toBe(false);
   });
 });

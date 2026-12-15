@@ -14,6 +14,7 @@ import {
   isoBirthDate,
   SimulatedCpfLookupProvider,
   simulatedBirthDate,
+  simulatedContacts,
 } from './cpf-lookup.provider.js';
 
 /** CPF sintético com dígitos verificadores válidos (não é de ninguém). */
@@ -23,18 +24,91 @@ const CREDENTIALS = { clientId: 'cliente-ficticio-123', clientSecret: 'segredo-f
 const TOKEN = 'token-ficticio-abc';
 const BASIC = `Basic ${Buffer.from('cliente-ficticio-123:segredo-ficticio-456').toString('base64')}`;
 const NAME = 'Pessoa Fictícia da Silva';
+const MOTHER = 'MAE FICTICIA DA SILVA';
 
-/** Resposta sintética no formato documentado da Localize v3, com os blocos que devem ser descartados. */
+/**
+ * Resposta sintética no formato documentado da Localize v3 (referência lida em 15/12/2026), com os blocos que devem ser
+ * descartados.
+ */
 const LOCALIZE = {
   cabecalho: { protocolo: 'PROTOCOLO-FICTICIO-1', produto: 'Localize', funcionalidade: 'CPF', finalidade: 1 },
   resposta: {
-    dadosCadastrais: { cpf: '529.982.247-25', nome: NAME, dataNascimento: '21/07/1985', sexo: 'F', idade: 41 },
-    telefones: { moveis: [{ numero: '(82) 99999-0000' }], fixos: [{ numero: '(82) 3333-0000' }] },
+    dadosCadastrais: {
+      cpf: '529.982.247-25',
+      nome: NAME,
+      dataNascimento: '21/07/1985',
+      sexo: 'Feminino',
+      idade: 41,
+      rg: '000000000',
+      situacaoCadastral: 'REGULAR',
+      maeNome: MOTHER,
+      maeCpf: '111.444.777-35',
+      maeDataNascimento: '10/09/1963',
+    },
+    telefones: {
+      fixos: [
+        { numero: '(82) 3333-0000', relacao: 'Direto', naoPerturbe: false, aplicativos: { whatsAppBusiness: true } },
+      ],
+      moveis: [
+        { numero: '(82) 98888-0000', relacao: 'Parente', aplicativos: { whatsApp: true } },
+        {
+          numero: '(82) 99999-0000',
+          relacao: 'Direto',
+          naoPerturbe: true,
+          hotphone: true,
+          aplicativos: { whatsApp: true },
+        },
+      ],
+    },
+    telefonesAdicionados: { moveis: [{ id: 2, numero: '(82) 97777-0000', aplicativos: { whatsApp: true } }] },
+    enderecos: [
+      {
+        tipoLogradouro: 'R',
+        logradouro: 'FICTICIA DO TESTE',
+        numero: 100,
+        complemento: '1 ANDAR',
+        bairro: 'CENTRO',
+        cidade: 'MACEIO',
+        uf: 'AL',
+        cep: '57000-000',
+        latitude: '-9.6',
+        longitude: '-35.7',
+        precisaoCep: 'CONFIRMADA',
+      },
+      { tipoLogradouro: 'AV', logradouro: 'ANTIGA', numero: '1', cidade: 'RECIFE', uf: 'PE', cep: '50000-000' },
+    ],
+    enderecosAdicionados: [{ id: 1, logradouro: 'Rua Adicionada', cep: '57000-001' }],
     emails: [{ email: 'pessoa.ficticia@exemplo.test' }],
-    enderecos: [{ logradouro: 'Rua Fictícia', numero: '100', cidade: 'Maceió', uf: 'AL' }],
+    participacoesEmpresas: [{ cnpj: '11.222.333/0001-81', razaoSocial: 'EMPRESA FICTICIA' }],
+    possivelHistoricoProfissional: [{ rendaEstimada: 'R$ 999,99' }],
   },
-  alerta: { mensagem: 'Alerta fictício' },
+  alerta: '',
 };
+/** O que a API devolve para a resposta acima (ADR-0047). */
+const FOUND = {
+  matched: true,
+  fullName: NAME,
+  socialName: null,
+  birthDate: '1985-07-21',
+  situation: null,
+  motherName: MOTHER,
+  phones: [
+    { number: '+558233330000', whatsapp: false },
+    { number: '+5582999990000', whatsapp: true },
+  ],
+  address: {
+    postalCode: '57000000',
+    street: 'RUA FICTICIA DO TESTE',
+    number: '100',
+    complement: '1 ANDAR',
+    district: 'CENTRO',
+    city: 'MACEIO',
+    uf: 'AL',
+  },
+} as const;
+/** Só os dados cadastrais, para os testes das regras dos contatos. */
+const withContacts = (resposta: Record<string, unknown>) =>
+  answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { cpf: CPF, nome: NAME }, ...resposta } });
 const SENSITIVE = [
   CPF,
   '529.982.247-25',
@@ -46,26 +120,56 @@ const SENSITIVE = [
   CREDENTIALS.clientSecret,
   BASIC,
   '99999-0000',
+  '999990000',
+  '3333-0000',
   'pessoa.ficticia@exemplo.test',
-  'Rua Fictícia',
+  'FICTICIA DO TESTE',
+  '57000',
+  MOTHER,
   'PROTOCOLO-FICTICIO-1',
 ];
 
 const signal = () => AbortSignal.timeout(5_000);
 
-describe('consulta de CPF simulada e desligada (ADR-0046)', () => {
-  it('simulada: só com o CPF, um nome e uma data fictícios e fixos; 000 não encontrado; 999 fora do ar', async () => {
+describe('consulta de CPF simulada e desligada (ADR-0046, ADR-0047)', () => {
+  it('simulada: só com o CPF, nome, data e contatos fictícios e fixos; 000 não encontrado; 999 fora do ar', async () => {
     const simulated = new SimulatedCpfLookupProvider();
     const found = await simulated.lookup({ cpf: CPF });
     expect(found).toEqual({
       matched: true,
-      // O mesmo nome e a mesma data da API fictícia da web (apps/web, tests/patients/cpf-lookup-data.test.ts).
+      // Os mesmos dados da API fictícia da web (apps/web, tests/patients/cpf-lookup-data.test.ts).
       fullName: 'Heitor Exemplo Souza',
       socialName: null,
       birthDate: '1988-11-20',
       situation: null,
+      motherName: 'Lúcia Teste Simulado',
+      phones: [
+        { number: '+558233334725', whatsapp: false },
+        { number: '+5582999994725', whatsapp: true },
+      ],
+      address: {
+        postalCode: '57000000',
+        street: 'Rua Fictícia do Teste',
+        number: '30',
+        complement: null,
+        district: 'Bairro Simulado',
+        city: 'Maceió',
+        uf: 'AL',
+      },
     });
     expect(await simulated.lookup({ cpf: CPF })).toEqual(found);
+    expect(simulatedContacts(CPF)).toEqual({
+      motherName: found.matched && found.motherName,
+      phones: found.matched && found.phones,
+      address: found.matched && found.address,
+    });
+    // 001: encontrado sem a mãe, os telefones e o endereço.
+    expect(await simulated.lookup({ cpf: '00123456797' })).toMatchObject({
+      matched: true,
+      motherName: null,
+      phones: [],
+      address: null,
+    });
     expect(await simulated.lookup({ cpf: '00012345690' })).toEqual({ matched: false });
     await expect(simulated.lookup({ cpf: '99912345600' })).rejects.toBeInstanceOf(CpfLookupUnavailableError);
     await expect(new DisabledCpfLookupProvider().lookup()).rejects.toBeInstanceOf(CpfLookupUnavailableError);
@@ -106,21 +210,138 @@ describe('consulta de CPF simulada e desligada (ADR-0046)', () => {
   });
 });
 
-describe('Assertiva: leitura da resposta (ADR-0046)', () => {
-  it('só o nome e a data de nascimento (dd/mm/aaaa → ISO); telefones, e-mails, endereços e alerta descartados', () => {
+describe('Assertiva: leitura da resposta (ADR-0046, ADR-0047)', () => {
+  it('o nome, a data (dd/mm/aaaa → ISO), a mãe, até dois telefones e o primeiro endereço; o resto é descartado', () => {
     const answer = answerFromAssertiva(CPF, LOCALIZE);
-    expect(answer).toEqual({
-      matched: true,
-      fullName: NAME,
-      socialName: null,
-      birthDate: '1985-07-21',
-      situation: null,
-    });
+    expect(answer).toEqual(FOUND);
     const text = JSON.stringify(answer);
-    for (const dropped of ['99999-0000', 'pessoa.ficticia@exemplo.test', 'Rua Fictícia', 'PROTOCOLO', 'Alerta', 'F']) {
-      expect(text).not.toContain(`"${dropped}`);
+    for (const dropped of [
+      'pessoa.ficticia@exemplo.test',
+      '98888', // celular de parente
+      '97777', // telefone "adicionado"
+      'Adicionada',
+      'ANTIGA', // segundo endereço
+      'RECIFE',
+      '-9.6',
+      'CONFIRMADA',
+      'PROTOCOLO',
+      'Feminino',
+      'REGULAR',
+      '111.444.777-35',
+      '1963',
+      'EMPRESA',
+      'R$',
+    ]) {
+      expect(text, dropped).not.toContain(dropped);
     }
-    expect(Object.keys(answer).sort()).toEqual(['birthDate', 'fullName', 'matched', 'situation', 'socialName']);
+    expect(Object.keys(answer).sort()).toEqual([
+      'address',
+      'birthDate',
+      'fullName',
+      'matched',
+      'motherName',
+      'phones',
+      'situation',
+      'socialName',
+    ]);
+  });
+
+  it('telefones: só os da própria pessoa; o WhatsApp é o 1º celular com WhatsApp; o telefone, o 1º outro número', () => {
+    const phones = (telefones: unknown) => {
+      const answer = withContacts({ telefones });
+      return answer.matched ? answer.phones : null;
+    };
+    // Sem celular com WhatsApp: o telefone é o primeiro celular, e não há WhatsApp.
+    expect(phones({ moveis: [{ numero: '(82) 99999-0001' }, { numero: '(82) 99999-0002' }] })).toEqual([
+      { number: '+5582999990001', whatsapp: false },
+    ]);
+    // Só fixos: o primeiro fixo; o whatsAppBusiness do fixo não conta.
+    expect(phones({ fixos: [{ numero: '8233330001', aplicativos: { whatsAppBusiness: true } }] })).toEqual([
+      { number: '+558233330001', whatsapp: false },
+    ]);
+    // O mesmo número com e sem WhatsApp não se repete; o telefone passa ao próximo número.
+    expect(
+      phones({
+        moveis: [
+          { numero: '(82) 99999-0001', aplicativos: { whatsApp: true } },
+          { numero: '82 99999 0001' },
+          { numero: '(82) 99999-0002' },
+        ],
+        fixos: [{ numero: '(82) 3333-0001' }],
+      }),
+    ).toEqual([
+      { number: '+5582999990002', whatsapp: false },
+      { number: '+5582999990001', whatsapp: true },
+    ]);
+    // Relação de outra pessoa fica de fora; "direto" sem acento ou caixa diferente vale; sem relação vale.
+    expect(
+      phones({
+        moveis: [
+          { numero: '(82) 99999-0003', relacao: 'Parente', aplicativos: { whatsApp: true } },
+          { numero: '(82) 99999-0004', relacao: ' DIRETO ', aplicativos: { whatsApp: true } },
+        ],
+        fixos: [{ numero: '(82) 3333-0002', relacao: 'Comercial' }, { numero: '(82) 3333-0003' }],
+      }),
+    ).toEqual([
+      { number: '+558233330003', whatsapp: false },
+      { number: '+5582999990004', whatsapp: true },
+    ]);
+    // Número inválido, sem número, como número ou com 55 na frente.
+    expect(
+      phones({
+        moveis: [{ numero: '(00) 99999-0000' }, { relacao: 'Direto' }, { numero: 'texto' }, 5582999990005],
+        fixos: [{ numero: 558233330005 }],
+      }),
+    ).toEqual([{ number: '+558233330005', whatsapp: false }]);
+    // Blocos fora do formato viram vazios, e o nome continua.
+    for (const bad of [[], 'texto', null, { moveis: 'x', fixos: [1] }]) expect(phones(bad)).toEqual([]);
+  });
+
+  it('endereço: o primeiro da lista, com o tipo por extenso; CEP e UF conferidos; sem rua e sem CEP, nenhum', () => {
+    const address = (enderecos: unknown) => {
+      const answer = withContacts({ enderecos });
+      return answer.matched ? answer.address : undefined;
+    };
+    expect(
+      address([
+        { tipoLogradouro: 'Av.', logradouro: 'Fictícia', numero: '10A', bairro: 'Centro', uf: 'al', cep: 57000000 },
+      ]),
+    ).toEqual({
+      postalCode: '57000000',
+      street: 'Avenida Fictícia',
+      number: '10A',
+      complement: null,
+      district: 'Centro',
+      city: null,
+      uf: 'AL',
+    });
+    // O tipo não se repete; tipo desconhecido entra como veio; CEP como número sem o zero da frente.
+    expect(address([{ tipoLogradouro: 'R', logradouro: 'RUA FICTICIA', cep: 1310100 }])).toMatchObject({
+      street: 'RUA FICTICIA',
+      postalCode: '01310100',
+    });
+    expect(address([{ tipoLogradouro: 'QD', logradouro: 'FICTICIA 1', cep: '57000-000' }])).toMatchObject({
+      street: 'QD FICTICIA 1',
+    });
+    // CEP incompleto e UF inexistente viram null; os textos são limpos e cortados.
+    expect(
+      address([{ logradouro: `RUA\u0000 ${'A'.repeat(200)}`, cep: '570', uf: 'XX', complemento: 'B'.repeat(90) }]),
+    ).toMatchObject({ postalCode: null, uf: null, complement: 'B'.repeat(80) });
+    expect(address([{ logradouro: `RUA ${'A'.repeat(200)}` }])?.street).toHaveLength(150);
+    // Sem rua e sem CEP: nenhum endereço. Item que não é objeto é pulado. Bloco fora do formato: nenhum.
+    expect(address([{ bairro: 'Centro', cidade: 'Maceió' }])).toBeNull();
+    expect(address(['texto', { logradouro: 'Fictícia', cep: '57000-000' }])).toMatchObject({ street: 'Fictícia' });
+    for (const bad of [[], 'texto', null, {}]) expect(address(bad)).toBeNull();
+  });
+
+  it('a mãe: limpa e cortada; vazia ou com uma letra, null', () => {
+    const mother = (maeNome: unknown) => {
+      const answer = answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { nome: NAME, maeNome } } });
+      return answer.matched ? answer.motherName : undefined;
+    };
+    expect(mother(`  ${MOTHER}\n `)).toBe(MOTHER);
+    expect(mother('M'.repeat(200))).toHaveLength(150);
+    for (const empty of ['', ' ', 'M', null, 10, undefined]) expect(mother(empty)).toBeNull();
   });
 
   it('sem dadosCadastrais, sem nome ou com nome vazio: CPF não encontrado', () => {
@@ -139,7 +360,16 @@ describe('Assertiva: leitura da resposta (ADR-0046)', () => {
       answerFromAssertiva(CPF, {
         resposta: { dadosCadastrais: [{ cpf: 52998224725, nome: ` ${NAME}\u0000\n  Filho `, dataNascimento: null }] },
       }),
-    ).toEqual({ matched: true, fullName: `${NAME} Filho`, socialName: null, birthDate: null, situation: null });
+    ).toEqual({
+      matched: true,
+      fullName: `${NAME} Filho`,
+      socialName: null,
+      birthDate: null,
+      situation: null,
+      motherName: null,
+      phones: [],
+      address: null,
+    });
     const long = answerFromAssertiva(CPF, { resposta: { dadosCadastrais: { nome: 'A'.repeat(400) } } });
     expect(long.matched && long.fullName.length).toBe(150);
     // CPF que começa com zero, como número (sem os zeros à esquerda).
@@ -259,13 +489,7 @@ describe('Assertiva: token, consulta e falhas, por um servidor HTTP falso (ADR-0
 
   it('o token por HTTP Basic e client_credentials; a consulta com Bearer, o CPF e a finalidade 1', async () => {
     const answer = await provider().lookup({ cpf: CPF }, signal());
-    expect(answer).toEqual({
-      matched: true,
-      fullName: NAME,
-      socialName: null,
-      birthDate: '1985-07-21',
-      situation: null,
-    });
+    expect(answer).toEqual(FOUND);
     const [token, query] = seen;
     expect(token).toMatchObject({ method: 'POST', path: '/oauth2/v3/token', body: 'grant_type=client_credentials' });
     expect(token!.headers.authorization).toBe(BASIC);

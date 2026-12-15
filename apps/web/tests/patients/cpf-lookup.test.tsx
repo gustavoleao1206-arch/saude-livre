@@ -10,7 +10,13 @@ import { generatedCpf, patientId, patientMockControls, resetPatientsStore } from
 import { getMockSession } from "@/mocks/session";
 import { installBrowserMocks } from "../browser-mocks";
 
-const spies = vi.hoisted(() => ({ lookup: vi.fn(), push: vi.fn(), duplicateCheck: vi.fn(), create: vi.fn() }));
+const spies = vi.hoisted(() => ({
+  lookup: vi.fn(),
+  push: vi.fn(),
+  duplicateCheck: vi.fn(),
+  create: vi.fn(),
+  cep: vi.fn(),
+}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: spies.push }) }));
 vi.mock("@/features/patients/data", async () => {
   const { createPatientsMock } = await import("@/mocks/patients/data");
@@ -27,6 +33,21 @@ vi.mock("@/features/patients/data", async () => {
         duplicateCheck: (input: C.PatientDuplicateCheckRequest) => {
           spies.duplicateCheck(input);
           return api.duplicateCheck(input);
+        },
+      };
+    },
+  };
+});
+
+vi.mock("@/features/addresses/data", async () => {
+  const { createAddressesMock } = await import("@/mocks/addresses/data");
+  return {
+    createAddressesData: (session: C.SessionContext) => {
+      const api = createAddressesMock(session);
+      return {
+        lookupCep: (cep: string) => {
+          spies.cep(cep);
+          return api.lookupCep(cep);
         },
       };
     },
@@ -59,6 +80,9 @@ const answer: C.PatientCpfLookupResult = {
   birthDate: "1988-11-20",
   situation: null,
   source: "simulated",
+  motherName: null,
+  phones: [],
+  address: null,
 };
 
 it("começa com CPF e nascimento só na criação e preserva a ordem na edição", async () => {
@@ -79,8 +103,11 @@ it("começa com CPF e nascimento só na criação e preserva a ordem na edição
   expect(spies.lookup).not.toHaveBeenCalled();
 });
 
-const success = "Nome e data de nascimento preenchidos pela consulta. Confira com o documento da pessoa.";
-const missingDate = "Nome preenchido pela consulta. A data de nascimento não veio: preencha à mão.";
+const success = "Preenchidos pela consulta: nome e data de nascimento. Confira com o documento da pessoa.";
+const fullSuccess =
+  "Preenchidos pela consulta: nome, data de nascimento, nome da mãe, telefone, WhatsApp e endereço. Confira com a pessoa, principalmente o telefone e o endereço, que podem estar desatualizados.";
+const missingDate =
+  "Preenchidos pela consulta: nome. Confira com o documento da pessoa. A data de nascimento não veio: preencha à mão.";
 const kept = "Você manteve o que digitou. Confira com o documento da pessoa.";
 const status = () => within(section()).getByRole("status");
 const birthField = () => screen.getAllByLabelText(/^Data de nascimento/)[0]!;
@@ -89,7 +116,7 @@ it("exibe a ajuda e habilita só com CPF válido, sem consultar ao digitar ou sa
   mount();
   expect(
     within(section()).getByText(
-      "Digite o CPF e clique em Buscar dados do CPF. O nome e a data de nascimento vêm preenchidos, e você confere.",
+      "Digite o CPF e clique em Buscar dados do CPF. O nome, a data de nascimento, o nome da mãe, os telefones e o endereço vêm preenchidos, e você confere.",
     ),
   ).toBeVisible();
   const user = userEvent.setup();
@@ -118,7 +145,7 @@ it.each(["", "1988-11-20"])(
     mount();
     fillQuery("52998224725", birthDate);
     await userEvent.click(button());
-    await waitFor(() => expect(status()).toHaveTextContent(success));
+    await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
     expect(spies.lookup).toHaveBeenCalledExactlyOnceWith({ cpf: "52998224725" });
     expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Heitor Exemplo Souza");
     expect(birthField()).toHaveValue("1988-11-20");
@@ -236,8 +263,8 @@ it("compara sem espaços nas pontas e preenche a data sem diálogo para nomes ig
   await userEvent.click(button());
   await waitFor(() => expect(status()).toHaveTextContent(success));
   expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
-  expect(screen.getByLabelText(/^Nome civil/)).toHaveValue(answer.fullName);
-  expect(screen.getByLabelText(/^Nome social/)).toHaveValue("Ana Exemplo");
+  expect(screen.getByLabelText(/^Nome civil/)).toHaveValue(`  ${answer.fullName}  `);
+  expect(screen.getByLabelText(/^Nome social/)).toHaveValue("Ana Exemplo  ");
   expect(birthField()).toHaveValue(answer.birthDate);
 });
 
@@ -320,9 +347,9 @@ it("mudar a data mantém o resultado, mas mudar o CPF o apaga, sem nova consulta
   mount();
   fillQuery();
   await userEvent.click(button());
-  await waitFor(() => expect(status()).toHaveTextContent(success));
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
   fireEvent.change(birthField(), { target: { value: "1992-02-03" } });
-  expect(status()).toHaveTextContent(success);
+  expect(status()).toHaveTextContent(fullSuccess);
   expect(status()).toHaveTextContent("Consulta simulada");
   fireEvent.change(screen.getByLabelText(/^CPF/), { target: { value: generatedCpf(101) } });
   expect(status()).toBeEmptyDOMElement();
@@ -442,4 +469,398 @@ it("não salva paciente sem data quando a consulta não a trouxe", async () => {
   expect(spies.create).not.toHaveBeenCalled();
   expect(spies.duplicateCheck).not.toHaveBeenCalled();
   expect(spies.push).not.toHaveBeenCalled();
+});
+
+const lookupAddress: C.Address = {
+  postalCode: "57000000",
+  street: "Rua Fictícia do Teste",
+  number: "30",
+  complement: null,
+  district: "Bairro Simulado",
+  city: "Maceió",
+  uf: "AL",
+};
+const completeAnswer: C.PatientCpfLookupResult = {
+  ...answer,
+  fullName: "Heitor Exemplo Souza",
+  motherName: "Lúcia Teste Simulado",
+  phones: [
+    { number: "+558233334725", whatsapp: false },
+    { number: "+5582999994725", whatsapp: true },
+  ],
+  address: lookupAddress,
+};
+const addressLabels = ["CEP", "Logradouro", "Número", "Complemento", "Bairro", "Cidade", "UF"];
+const addressValues = ["57000-000", "Rua Fictícia do Teste", "30", "", "Bairro Simulado", "Maceió", "AL"];
+function expectAddress(values = addressValues) {
+  addressLabels.forEach((label, index) => expect(screen.getByLabelText(label)).toHaveValue(values[index]));
+}
+function change(label: string, value: string) {
+  fireEvent.change(screen.getAllByLabelText(label)[0]!, { target: { value } });
+}
+async function choose(choice: string) {
+  const dialog = await screen.findByRole("dialog", { name: "Usar os dados da consulta?" });
+  await userEvent.click(within(dialog).getByRole("button", { name: choice }));
+  await waitFor(() => expect(button()).toHaveFocus());
+}
+
+it("preenche mãe, contatos e os sete campos de endereço sem disparar a consulta do CEP", async () => {
+  mount();
+  fillQuery("52998224725");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expect(screen.getByLabelText("Nome da mãe")).toHaveValue("Lúcia Teste Simulado");
+  expect(screen.getByLabelText("Telefone")).toHaveValue("(82) 3333-4725");
+  expect(screen.getByLabelText("WhatsApp")).toHaveValue("(82) 99999-4725");
+  expectAddress();
+  await userEvent.click(screen.getByLabelText("CEP"));
+  await userEvent.tab();
+  expect(spies.cep).not.toHaveBeenCalled();
+});
+
+it.each([false, true])("CPF 001 preserva os novos campos, já digitados: %s", async (entered) => {
+  mount();
+  // CPF sintético válido com o prefixo reservado à ausência de dados adicionais.
+  fillQuery("00123456797");
+  if (entered) {
+    change("Nome da mãe", "Mãe Digitada");
+    change("Telefone", "8233330000");
+    change("WhatsApp", "82999990000");
+    change("Logradouro", "Rua Digitada");
+    change("Número", "12");
+    change("Complemento", "Casa");
+    change("Bairro", "Centro");
+    change("Cidade", "Maceió");
+    change("UF", "AL");
+  }
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(success));
+  expect(screen.getByLabelText("Nome da mãe")).toHaveValue(entered ? "Mãe Digitada" : "");
+  expect(screen.getByLabelText("Telefone")).toHaveValue(entered ? "(82) 3333-0000" : "");
+  expect(screen.getByLabelText("WhatsApp")).toHaveValue(entered ? "(82) 99999-0000" : "");
+  expectAddress(entered ? ["", "Rua Digitada", "12", "Casa", "Centro", "Maceió", "AL"] : Array(7).fill(""));
+  expect(status()).not.toHaveTextContent(/telefone|endereço/);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("preserva caixa, acentos e espaços dos nomes equivalentes", async () => {
+  spies.lookup.mockResolvedValue({ ...completeAnswer, socialName: "JOSE EXEMPLO", motherName: "LUCIA TESTE SIMULADO" });
+  mount();
+  fillQuery();
+  change("Nome civil *", "heitor exemplo souza");
+  change("Nome social", " José   Exemplo ");
+  change("Nome da mãe", "Lúcia Teste Simulado");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("heitor exemplo souza");
+  expect(screen.getByLabelText("Nome social")).toHaveValue(" José   Exemplo ");
+  expect(screen.getByLabelText("Nome da mãe")).toHaveValue("Lúcia Teste Simulado");
+});
+
+it.each(["Manter o que digitei", "Usar os dados da consulta"])("nome da mãe diferente: %s", async (choice) => {
+  spies.lookup.mockResolvedValue(completeAnswer);
+  mount();
+  fillQuery();
+  change("Nome da mãe", "Outra Mãe");
+  await userEvent.click(button());
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Nome da mãe digitado: Outra Mãe")).toBeVisible();
+  expect(within(dialog).getByText("Nome da mãe da consulta: Lúcia Teste Simulado")).toBeVisible();
+  await choose(choice);
+  expect(screen.getByLabelText("Nome da mãe")).toHaveValue(
+    choice === "Manter o que digitei" ? "Outra Mãe" : completeAnswer.motherName,
+  );
+  expect(status()).toHaveTextContent(choice === "Manter o que digitei" ? kept : fullSuccess);
+});
+
+it.each(["Manter o que digitei", "Usar os dados da consulta"])("mãe não declarada: %s", async (choice) => {
+  spies.lookup.mockResolvedValue(completeAnswer);
+  mount();
+  fillQuery();
+  await userEvent.click(screen.getByLabelText("Mãe não declarada"));
+  await userEvent.click(button());
+  const dialog = await screen.findByRole("dialog");
+  expect(within(dialog).getByText("Nome da mãe digitado: não declarada")).toBeVisible();
+  expect(within(dialog).getByText("Nome da mãe da consulta: Lúcia Teste Simulado")).toBeVisible();
+  await choose(choice);
+  if (choice === "Manter o que digitei") {
+    expect(screen.getByLabelText("Mãe não declarada")).toBeChecked();
+    expect(screen.queryByLabelText("Nome da mãe")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByLabelText("Mãe não declarada"));
+    expect(screen.getByLabelText("Nome da mãe")).toHaveValue("");
+  } else {
+    expect(screen.getByLabelText("Mãe não declarada")).not.toBeChecked();
+    expect(screen.getByLabelText("Nome da mãe")).toHaveValue(completeAnswer.motherName);
+  }
+});
+
+it.each(["Manter o que digitei", "Usar os dados da consulta"])(
+  "preenche telefone vazio e confirma só WhatsApp: %s",
+  async (choice) => {
+    spies.lookup.mockResolvedValue(completeAnswer);
+    mount();
+    fillQuery("52998224725");
+    change("WhatsApp", "82999990000");
+    expect(screen.getByLabelText("Telefone")).toHaveValue("");
+    await userEvent.click(button());
+    const dialog = await screen.findByRole("dialog");
+    expect(screen.getByLabelText("Telefone")).toHaveValue("(82) 3333-4725");
+    expect(within(dialog).queryByText(/^Telefone/)).not.toBeInTheDocument();
+    expect(within(dialog).getByText("WhatsApp digitado: (82) 99999-0000")).toBeVisible();
+    expect(within(dialog).getByText("WhatsApp da consulta: (82) 99999-4725")).toBeVisible();
+    await choose(choice);
+    const whatsapp = choice === "Manter o que digitei" ? "+5582999990000" : "+5582999994725";
+    expect(screen.getByLabelText("WhatsApp")).toHaveValue(C.formatPhone(whatsapp));
+    await userEvent.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
+    await userEvent.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+    await waitFor(() => expect(spies.create).toHaveBeenCalled());
+    expect(spies.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        phones: [
+          { number: "+558233334725", whatsapp: false },
+          { number: whatsapp, whatsapp: true },
+        ],
+      }),
+    );
+  },
+);
+
+it("compara telefones por dígitos, mantendo a grafia digitada", async () => {
+  spies.lookup.mockResolvedValue(completeAnswer);
+  mount();
+  fillQuery();
+  change("Telefone", "+558233334725");
+  change("WhatsApp", "82999994725");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expect(screen.getByLabelText("Telefone")).toHaveValue("+558233334725");
+  expect(screen.getByLabelText("WhatsApp")).toHaveValue("(82) 99999-4725");
+});
+
+it("completa endereço com número igual sem diálogo", async () => {
+  mount();
+  fillQuery("52998224725");
+  change("Número", "30");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  expectAddress();
+});
+
+it("completa vazios e preserva a grafia equivalente do endereço", async () => {
+  spies.lookup.mockResolvedValue({
+    ...completeAnswer,
+    address: { ...lookupAddress, street: "RUA FICTICIA DO TESTE", city: "MACEIO" },
+  });
+  mount();
+  fillQuery();
+  change("Logradouro", " Rua  Fictícia do Teste ");
+  change("Cidade", "Maceió");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expectAddress(["57000-000", " Rua  Fictícia do Teste ", "30", "", "Bairro Simulado", "Maceió", "AL"]);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it.each(["Manter o que digitei", "Usar os dados da consulta"])(
+  "endereço é um conflito único e indivisível: %s",
+  async (choice) => {
+    spies.lookup.mockResolvedValue(completeAnswer);
+    mount();
+    fillQuery();
+    // Incompleto evita uma busca por evento da pessoa; já é diferente do CEP encontrado.
+    change("CEP", "12345");
+    change("Logradouro", "Rua Digitada");
+    change("Número", "99");
+    change("Complemento", "Casa");
+    await userEvent.click(button());
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getAllByText(/^Endereço digitado:/)).toHaveLength(1);
+    expect(within(dialog).getByText("Endereço digitado: Rua Digitada, 99, Casa, CEP 12345")).toBeVisible();
+    expect(
+      within(dialog).getByText(
+        "Endereço da consulta: Rua Fictícia do Teste, 30 – Bairro Simulado, Maceió/AL, CEP 57000-000",
+      ),
+    ).toBeVisible();
+    expectAddress(["12345", "Rua Digitada", "99", "Casa", "", "", ""]);
+    await choose(choice);
+    expectAddress(
+      choice === "Manter o que digitei" ? ["12345", "Rua Digitada", "99", "Casa", "", "", ""] : addressValues,
+    );
+    expect(spies.cep).not.toHaveBeenCalled();
+  },
+);
+
+it.each(["consulta", "digitada", "mantida"])("não preenche telefones quando a data de menor é %s", async (origin) => {
+  spies.lookup.mockResolvedValue({
+    ...completeAnswer,
+    birthDate: origin === "mantida" ? answer.birthDate : "2020-02-02",
+  });
+  mount();
+  fillQuery(undefined, origin === "consulta" ? "" : "2020-02-02");
+  await userEvent.click(button());
+  if (origin === "mantida") await choose("Manter o que digitei");
+  else
+    await waitFor(() =>
+      expect(status()).toHaveTextContent(
+        "Preenchidos pela consulta: nome, data de nascimento, nome da mãe e endereço.",
+      ),
+    );
+  expect(status()).toHaveTextContent("Os telefones do menor ficam com os responsáveis.");
+  expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("");
+  expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue("");
+});
+
+it.each(["Manter o que digitei", "Usar os dados da consulta"])(
+  "decide contatos depois de escolher entre nascimento adulto e menor: %s",
+  async (choice) => {
+    spies.lookup.mockResolvedValue({ ...completeAnswer, birthDate: "2020-02-02" });
+    mount();
+    fillQuery(undefined, "1988-11-20");
+    await userEvent.click(button());
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).queryByText(/^(Telefone|WhatsApp)/)).not.toBeInTheDocument();
+    expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("");
+    await choose(choice);
+    const keptAdult = choice === "Manter o que digitei";
+    expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue(keptAdult ? "(82) 3333-4725" : "");
+    expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue(keptAdult ? "(82) 99999-4725" : "");
+  },
+);
+
+it("preenche contatos ao escolher a data adulta da consulta", async () => {
+  spies.lookup.mockResolvedValue(completeAnswer);
+  mount();
+  fillQuery(undefined, "2020-02-02");
+  await userEvent.click(button());
+  await screen.findByRole("dialog");
+  expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("");
+  await choose("Usar os dados da consulta");
+  expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("(82) 3333-4725");
+  expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue("(82) 99999-4725");
+  expect(status()).toHaveTextContent(fullSuccess);
+  expect(status()).not.toHaveTextContent("Os telefones do menor");
+});
+
+it("deduplica o mesmo telefone em E.164 e WhatsApp formatado ao completar contatos", async () => {
+  spies.lookup.mockResolvedValue({
+    ...completeAnswer,
+    phones: [{ number: "+5582999994725", whatsapp: true }],
+  });
+  mount();
+  fillQuery("52998224725");
+  change("Telefone", "+5582999994725");
+  await userEvent.click(button());
+  await waitFor(() => expect(screen.getByLabelText("WhatsApp")).toHaveValue("(82) 99999-4725"));
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  await userEvent.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
+  await userEvent.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(spies.create).toHaveBeenCalled());
+  expect(spies.create).toHaveBeenCalledWith(
+    expect.objectContaining({
+      phones: [{ number: "+5582999994725", whatsapp: true }],
+    }),
+  );
+});
+
+it("ordena todos os conflitos no mesmo diálogo e troca o bloco de uma vez", async () => {
+  spies.lookup.mockResolvedValue({ ...completeAnswer, socialName: "Nome Social Encontrado" });
+  mount();
+  fillQuery(undefined, "1990-01-01");
+  change("Nome civil *", "Nome Civil Digitado");
+  change("Nome social", "Nome Social Digitado");
+  change("Nome da mãe", "Mãe Digitada");
+  change("Telefone", "8233330000");
+  change("WhatsApp", "82999990000");
+  change("Logradouro", "Rua Digitada");
+  await userEvent.click(button());
+  const dialog = await screen.findByRole("dialog");
+  expect(
+    [...dialog.querySelectorAll("p")]
+      .filter((p) => /digitad[oa]:/.test(p.textContent ?? ""))
+      .map((p) => p.textContent?.split(":")[0]),
+  ).toEqual([
+    "Nome civil digitado",
+    "Nome social digitado",
+    "Data de nascimento digitada",
+    "Nome da mãe digitado",
+    "Telefone digitado",
+    "WhatsApp digitado",
+    "Endereço digitado",
+  ]);
+  await choose("Usar os dados da consulta");
+  expect(screen.getByLabelText(/^Nome civil/)).toHaveValue(completeAnswer.fullName);
+  expect(screen.getByLabelText("Nome social")).toHaveValue("Nome Social Encontrado");
+  expect(birthField()).toHaveValue(completeAnswer.birthDate);
+  expect(screen.getByLabelText("Nome da mãe")).toHaveValue(completeAnswer.motherName);
+  expect(screen.getByLabelText("Telefone")).toHaveValue("(82) 3333-4725");
+  expect(screen.getByLabelText("WhatsApp")).toHaveValue("(82) 99999-4725");
+  expectAddress();
+});
+
+it("o cadastro embutido da agenda preenche mãe, contatos e endereço pelo mesmo formulário", async () => {
+  const onCreated = vi.fn();
+  render(
+    <SessionProvider session={getMockSession()}>
+      <PatientForm
+        embedded={{ initialName: "Heitor Exemplo Souza", onCreated, onCancel: vi.fn(), onUseExisting: vi.fn() }}
+      />
+    </SessionProvider>,
+  );
+  expect(screen.getByRole("heading", { name: "Comece pelo CPF", level: 3 })).toBeVisible();
+  fillQuery("52998224725");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent(fullSuccess));
+  expect(screen.getByLabelText("Nome da mãe")).toHaveValue("Lúcia Teste Simulado");
+  expect(screen.getByLabelText("Telefone")).toHaveValue("(82) 3333-4725");
+  expect(screen.getByLabelText("WhatsApp")).toHaveValue("(82) 99999-4725");
+  expectAddress();
+  expect(spies.cep).not.toHaveBeenCalled();
+  await userEvent.selectOptions(screen.getByLabelText(/^Sexo/), "not_informed");
+  await userEvent.click(screen.getByRole("button", { name: "Cadastrar pessoa" }));
+  await waitFor(() => expect(onCreated).toHaveBeenCalled());
+  expect(onCreated).toHaveBeenCalledWith(
+    expect.objectContaining({
+      motherName: completeAnswer.motherName,
+      phones: completeAnswer.phones,
+      address: lookupAddress,
+    }),
+  );
+  expect(spies.push).not.toHaveBeenCalled();
+});
+
+it("preserva contatos digitados de menor e não os inclui no diálogo nem na lista de preenchidos", async () => {
+  spies.lookup.mockResolvedValue({ ...completeAnswer, birthDate: null });
+  mount();
+  fillQuery(undefined, "2020-02-02");
+  change("Telefone", "8233330000");
+  change("WhatsApp", "82999990000");
+  await userEvent.click(button());
+  await waitFor(() => expect(status()).toHaveTextContent("Preenchidos pela consulta: nome, nome da mãe e endereço."));
+  expect(status()).toHaveTextContent("A data de nascimento não veio: preencha à mão.");
+  expect(status()).toHaveTextContent("Os telefones do menor ficam com os responsáveis.");
+  expect(screen.getAllByLabelText("Telefone")[0]).toHaveValue("(82) 3333-0000");
+  expect(screen.getAllByLabelText("WhatsApp")[0]).toHaveValue("(82) 99999-0000");
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+});
+
+it("uma resposta atrasada não preenche mãe, contatos ou endereço depois de mudar o CPF", async () => {
+  let resolve!: (value: C.PatientCpfLookupResult) => void;
+  spies.lookup.mockReturnValue(
+    new Promise<C.PatientCpfLookupResult>((done) => {
+      resolve = done;
+    }),
+  );
+  mount();
+  fillQuery();
+  await userEvent.click(button());
+  fillQuery(generatedCpf(101));
+  await act(async () => resolve(completeAnswer));
+  expect(screen.getByLabelText("Nome da mãe")).toHaveValue("");
+  expect(screen.getByLabelText("Telefone")).toHaveValue("");
+  expect(screen.getByLabelText("WhatsApp")).toHaveValue("");
+  expectAddress(Array(7).fill(""));
+  expect(status()).toBeEmptyDOMElement();
 });
