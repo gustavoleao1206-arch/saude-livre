@@ -11,6 +11,8 @@ import {
   SimulatedFiscalProvider,
 } from './fiscal-provider.js';
 import { FiscalCertificatesService } from './fiscal-certificates.service.js';
+import { FiscalConfigController } from './fiscal-config.controller.js';
+import { FiscalConfigService } from './fiscal-config.service.js';
 import { FiscalQueueService } from './fiscal-queue.service.js';
 import { FiscalController } from './fiscal.controller.js';
 import { FiscalService } from './fiscal.service.js';
@@ -22,9 +24,11 @@ import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
  */
 @Module({
   imports: [MaintenanceModule],
-  controllers: [FiscalController, FiscalAccountingExportController],
+  controllers: [FiscalController, FiscalConfigController, FiscalAccountingExportController],
   providers: [
     FiscalService,
+    // ADR-0049: descrição automática, numeração da DPS, IBS/CBS por vigência, prévia, retrato e diagnóstico.
+    FiscalConfigService,
     FiscalAccountingExportService,
     FiscalCertificatesService,
     FiscalQueueService,

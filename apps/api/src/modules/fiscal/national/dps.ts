@@ -1,3 +1,4 @@
+import { fiscalInfoLine } from '@sl/contracts';
 import { cleanText, group, leaf, NFSE_NAMESPACE, XML_DECLARATION } from './xml.js';
 
 /*
@@ -9,12 +10,16 @@ import { cleanText, group, leaf, NFSE_NAMESPACE, XML_DECLARATION } from './xml.j
  *   cadastro da Sefin);
  * - tomador: CPF ou CNPJ e o nome, sem endereço (com cIndOp 030101 o local é o estabelecimento do prestador, e um
  *   endereço informado seria conferido com o cadastro, NT 009 §2.10);
- * - serviço no município do CNPJ, tributável (tribISSQN = 1), sem retenção (tpRetISSQN = 1);
+ * - serviço no município do CNPJ, tributável (tribISSQN = 1); ISS retido pelo tomador (tpRetISSQN = 2) só com a
+ *   configuração do CNPJ mandando e tomador empresa (ADR-0049), senão não retido (tpRetISSQN = 1);
+ * - código de tributação municipal (cTribMun, 3 dígitos) quando configurado, e as informações complementares
+ *   (xInfComp: continuação da descrição e os tributos aproximados da Lei 12.741) quando houver;
  * - alíquota do ISS só quando a configuração manda (E0617: com convênio ativo, a Sefin usa a do município);
  * - tributos aproximados em percentual (pTotTrib): o não optante não pode usar indTotTrib (E0713);
  * - grupo IBS/CBS (obrigatório desde a competência 01/10/2026, E0855) com CST e cClassTrib, e o cIndOp quando a
  *   classificação tem tributação a declarar (E0859, E0860).
- * Fora da v1: Simples Nacional, retenções, descontos, tributos federais (PIS/COFINS), substituição e intermediário.
+ * Fora da v1: Simples Nacional, retenção pelo intermediário, descontos, tributos federais (PIS/COFINS), substituição e
+ * intermediário.
  */
 
 export const DPS_VERSION = '1.01';
@@ -48,10 +53,16 @@ export interface DpsInput {
   readonly service: {
     /** cTribNac (6 dígitos). */
     readonly nationalCode: string;
+    /** cTribMun (3 dígitos); `null` = não informar. */
+    readonly municipalCode?: string | null;
     /** cNBS (9 dígitos). */
     readonly nbsCode: string;
     readonly description: string;
   };
+  /** xInfComp (até 2000 caracteres); `null` = sem informações complementares. */
+  readonly additionalInfo?: string | null;
+  /** ISS retido pelo tomador (só com tomador empresa). */
+  readonly issWithheld?: boolean;
   /** vServ, texto decimal com 2 casas ("150.00"), até o limite da nota no banco (14,2). */
   readonly amount: string;
   /** pAliq; `null` = não informar (convênio do município ativo). */
@@ -119,10 +130,18 @@ export function dpsId(municipalityCode: string, cnpj: string, series: string, nu
 export function buildDps(input: DpsInput): BuiltDps {
   ensure(/^\d{7}$/.test(input.municipalityCode), 'municipalityCode', 'Município sem os 7 dígitos do IBGE');
   ensure(/^[0-9A-Z]{14}$/.test(input.provider.cnpj), 'cnpj', 'CNPJ do prestador inválido');
-  ensure(/^(?:\d{1,4}|[0-8]\d{4})$/.test(input.series) && Number(input.series) > 0, 'series', 'Série da DPS inválida');
+  // E0010: o aplicativo próprio do contribuinte usa as séries 00001 a 49999 (as outras faixas são dos emissores
+  // públicos e da emissão manual).
+  ensure(
+    /^(?:\d{1,4}|[0-4]\d{4})$/.test(input.series) && Number(input.series) > 0,
+    'series',
+    'Série da DPS fora da faixa do aplicativo próprio (1 a 49999, E0010)',
+  );
   ensure(input.number >= 1n && input.number <= 999_999_999_999_999n, 'number', 'Número da DPS fora de 1 a 15 dígitos');
   ensure(/^\d{6}$/.test(input.service.nationalCode), 'serviceCode', 'Código de tributação nacional sem 6 dígitos');
   ensure(/^\d{9}$/.test(input.service.nbsCode), 'nbsCode', 'Código NBS sem 9 dígitos');
+  const municipalCode = input.service.municipalCode?.trim() || null;
+  ensure(municipalCode === null || /^\d{3}$/.test(municipalCode), 'municipalTaxCode', 'Código municipal sem 3 dígitos');
   ensure(/^\d{3}$/.test(input.ibsCbs.cst), 'ibsCbs.cst', 'CST do IBS e da CBS sem 3 dígitos');
   ensure(
     /^\d{6}$/.test(input.ibsCbs.classCode) && input.ibsCbs.classCode.startsWith(input.ibsCbs.cst),
@@ -156,6 +175,8 @@ export function buildDps(input: DpsInput): BuiltDps {
   const issRate = input.issRate === null ? null : decimal(input.issRate, 'issRate', { max: 5 });
   const description = cleanText(input.service.description, 2000, { multiline: true });
   ensure(description.length > 0, 'serviceDescription', 'Descrição do serviço vazia');
+  // xInfComp é TSString: uma linha, só Latin-1 (a descrição já sai assim; aqui só a garantia).
+  const additionalInfo = input.additionalInfo ? cleanText(fiscalInfoLine(input.additionalInfo), 2000) || null : null;
   const appVersion = cleanText(input.appVersion, 20);
   ensure(appVersion.length > 0, 'appVersion', 'Versão do aplicativo vazia');
   const competenceAt = input.competenceAt.getTime() > input.issuedAt.getTime() ? input.issuedAt : input.competenceAt;
@@ -173,6 +194,8 @@ export function buildDps(input: DpsInput): BuiltDps {
       'O tomador é o próprio prestador (E0202)',
     );
   }
+  const withheld = input.issWithheld === true;
+  ensure(!withheld || taker?.kind === 'company', 'issWithheld', 'ISS retido só com tomador empresa identificado');
 
   const infDps = group(
     'infDPS',
@@ -202,14 +225,16 @@ export function buildDps(input: DpsInput): BuiltDps {
         group('locPrest', [leaf('cLocPrestacao', input.municipalityCode)]),
         group('cServ', [
           leaf('cTribNac', input.service.nationalCode),
+          leaf('cTribMun', municipalCode),
           leaf('cNBS', input.service.nbsCode),
           leaf('xDescServ', description),
         ]),
+        additionalInfo ? group('infoCompl', [leaf('xInfComp', additionalInfo)]) : null,
       ]),
       group('valores', [
         group('vServPrest', [leaf('vServ', amount)]),
         group('trib', [
-          group('tribMun', [leaf('tribISSQN', '1'), leaf('tpRetISSQN', '1'), leaf('pAliq', issRate)]),
+          group('tribMun', [leaf('tribISSQN', '1'), leaf('tpRetISSQN', withheld ? '2' : '1'), leaf('pAliq', issRate)]),
           group('totTrib', [
             group('pTotTrib', [
               leaf('pTotTribFed', decimal(input.approximateTaxes.federal, 'approximateTaxes.federal', { max: 100 })),

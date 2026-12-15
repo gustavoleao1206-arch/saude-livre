@@ -145,6 +145,33 @@ Um ZIP por CNPJ e por mês, baixado em **Fiscal › Exportar para o contador**:
 - O nome do tomador pessoa, se o contador exigir.
 - O fechamento do mês (G14 do M06): hoje a exportação é uma foto do momento, auditada com o SHA-256.
 
+## 6. Descrição automática, retrato fiscal e regras por vigência — análise de 15/12/2026
+
+> **Pedido do proprietário (15/12/2026):** configuração fiscal por CNPJ, descrição automática com vacinas, lotes,
+> validades e valores, vínculo permanente venda → lote → nota, IBS/CBS da LC 214/2025, IBPT, série da DPS por ambiente,
+> prévia, diagnóstico e tela em 11 abas. A análise completa, as etapas, os riscos e as perguntas estão no **ADR-0049**.
+
+- **Achado principal:** a SEFAZ Maceió mantém o GISS Online como emissor; a regra E0039 da NFS-e nacional recusa a DPS
+  do Lucro Real em município não parametrizado. A decisão F2 (emissor nacional) não funciona em Maceió hoje. O canal do
+  emissor passa a ser configurável por CNPJ, e o adaptador do GISS só entra com o manual oficial (etapa 4).
+- **Etapa 1 (sem decisão pendente):** dados do estabelecimento, descrição automática (funções puras em `@sl/contracts`),
+  retrato imutável da nota, prévia, série por ambiente, IBS/CBS por vigência e diagnóstico. Contratos 0.60.0, T-0090.
+- **Etapas 2 a 4:** IBPT (T-0091), lote na venda e espera da aplicação, emissor de Maceió. Esperam as respostas do
+  proprietário (ADR-0049, seção 7).
+- **Como a etapa 1 ficou no banco (migração `20261216100000`):**
+  - seis tabelas novas, todas com `tenant_id`, RLS forçado e purga pela ADR-0034: `fiscal_description_settings`,
+    `fiscal_dps_sequences`, `fiscal_tax_rates`, `fiscal_tax_classifications`, `fiscal_document_snapshots` e
+    `fiscal_document_snapshot_items`;
+  - o retrato e os itens só recebem INSERT. O item guarda o item da venda, o direito de dose, a aplicação, a vacina, o
+    produto e o lote de onde veio;
+  - **CPF do paciente no retrato** (só com o interruptor ligado): o banco guarda a descrição com o CPF mascarado
+    (`***.xxx.xxx-**`) e o texto inteiro cifrado em `sealed_text` (mesma chave do XML da nota, `sl:fiscal-doc:v1`, com o
+    retrato no AAD). A emissão e a exportação da rede abrem o cifrado; a tela e a auditoria nunca veem o CPF inteiro;
+  - as alíquotas e as classificações não se sobrepõem no mesmo período (gatilho `fiscal_tax_rule_overlap`); corrigir é
+    revogar e cadastrar de novo;
+  - a sequência da DPS só avança (gatilho), por CNPJ, ambiente e série; o número da DPS é outro que o da NFS-e;
+  - `fiscal_documents` ganhou `snapshot_id` e `dps_environment`, com a trava `fiscal_documents_guard` reescrita.
+
 ## Fontes consultadas (21/11/2026)
 
 - [Thomson Reuters: NFS-e e reforma tributária](https://www.thomsonreuters.com.br/pt/tax-accounting/onesource-mastersaf/blog/nfs-e-reforma-tributaria.html)

@@ -24,6 +24,7 @@ beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.restoreAllMocks();
   setup();
+  window.history.replaceState(null, "", "/fiscal/configuracao");
 });
 function mount(node: ReactNode, session = admin()) {
   return render(<SessionProvider session={session}>{node}</SessionProvider>);
@@ -38,7 +39,11 @@ function apiForSettings() {
   return api;
 }
 const fakeFile = () => new File([new Uint8Array([1, 2, 3, 4])], "ficticio.pfx", { type: "application/x-pkcs12" });
+async function openTab(label: string) {
+  await userEvent.click(await screen.findByRole("tab", { name: new RegExp(label) }));
+}
 async function openUpload() {
+  await openTab("Certificado digital");
   await userEvent.click(await screen.findByRole("button", { name: "Enviar certificado" }));
   return within(screen.getByRole("dialog"));
 }
@@ -49,6 +54,7 @@ async function fillUpload(password = certificateInput.password) {
   return dialog;
 }
 async function fillNational() {
+  await openTab("Configuração da NFS-e");
   await userEvent.selectOptions(await screen.findByLabelText("Ambiente"), "homologation");
   for (const [label, value] of [
     ["Código NBS", "123456789"],
@@ -69,6 +75,7 @@ it("certificado vazio, envio, troca e remoção recarregam os metadados e a conf
   const load = vi.spyOn(api, "certificate");
   const remove = vi.spyOn(api, "removeCertificate");
   mount(<FiscalSettingsPage />);
+  await openTab("Certificado digital");
   await screen.findByText("Nenhum certificado enviado. Necessário para o emissor nacional.");
   await openUpload();
   let dialog = await fillUpload();
@@ -116,6 +123,7 @@ it.each([30, 0, -1])("destaca o vencimento do certificado com %i dias", async (d
   const result = await api.uploadCertificate(paidSale().legalEntityId, certificateInput);
   vi.spyOn(api, "certificate").mockResolvedValue({ certificate: { ...result.certificate!, expiresInDays: days } });
   mount(<FiscalSettingsPage />);
+  await openTab("Certificado digital");
   expect(
     await screen.findByText(days < 0 ? /Certificado vencido/ : new RegExp(`Certificado vence em ${days} dia`)),
   ).toBeVisible();
@@ -200,6 +208,7 @@ it("estado do certificado mostra carregamento, falha e nova tentativa", async ()
   let reject!: (error: unknown) => void;
   vi.spyOn(api, "certificate").mockRejectedValueOnce(new ProblemError(problemFromCode("internal_error")));
   mount(<FiscalSettingsPage />);
+  await openTab("Certificado digital");
   const region = within(await screen.findByRole("region", { name: "Certificado digital A1" }));
   await region.findByRole("button", { name: "Recarregar" });
   vi.mocked(api.certificate).mockImplementationOnce(
@@ -239,7 +248,7 @@ it("liga Produção Restrita com os campos e o indicador sugerido", async () => 
       },
     }),
   );
-  expect(screen.getByText("Produção Restrita (testes)")).toBeVisible();
+  expect(screen.getByLabelText("Ambiente")).toHaveValue("homologation");
 });
 
 it("liga erros national por campo, inclusive o grupo de tributos", async () => {
@@ -276,8 +285,11 @@ it("sem certificado aponta Ambiente e oferece envio; produção avisa e mostra a
   await userEvent.click(screen.getByRole("button", { name: "Enviar certificado A1" }));
   expect(screen.getByRole("dialog")).toBeVisible();
   await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Fechar envio" }));
+  await openTab("Configuração da NFS-e");
   await userEvent.selectOptions(screen.getByLabelText("Ambiente"), "production");
-  expect(screen.getByText("Nota com valor fiscal. Só depois da homologação na Produção Restrita.")).toBeVisible();
+  expect(
+    screen.getByText("Produção emite notas com valor fiscal. Só com o OK do proprietário e do contador."),
+  ).toBeVisible();
   await userEvent.click(screen.getByRole("button", { name: "Salvar configuração" }));
   expect(screen.getByLabelText("Ambiente")).toHaveAccessibleDescription(
     /A produção do emissor nacional ainda não foi liberada/,
@@ -422,6 +434,7 @@ it("erro no grupo de tributos é anunciado junto aos percentuais", async () => {
   mount(<FiscalSettingsPage />);
   await fillNational();
   await userEvent.click(screen.getByRole("button", { name: "Salvar configuração" }));
+  await openTab("Transparência tributária");
   expect(screen.getByRole("group", { name: "Tributos aproximados (%)" })).toHaveAccessibleDescription(
     "Confira os tributos aproximados com o contador",
   );

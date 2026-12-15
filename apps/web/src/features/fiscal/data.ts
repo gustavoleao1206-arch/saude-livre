@@ -90,6 +90,48 @@ export interface FiscalData {
    * `fiscal.export_too_large`. Salve com `saveFiscalFile` (o nome vem da API, só com o CNPJ e o mês).
    */
   downloadAccountingExport(query: C.FiscalAccountingExportQuery): Promise<FiscalFile>;
+
+  // ------------------------------------------------------------ 0.60.0 (ADR-0049): descrição, numeração e IBS/CBS
+
+  /**
+   * `GET /fiscal/settings/:legalEntityId/description` (`fiscal.settings.manage`, rede): os modelos da descrição
+   * automática e os campos ligados do CNPJ. Sem nada salvo, o padrão com `version` 0 (dados do paciente desligados).
+   */
+  descriptionConfig(legalEntityId: string): Promise<C.FiscalDescriptionConfig>;
+  /**
+   * `PUT /fiscal/settings/:legalEntityId/description`: `version` 0 cria; depois, a versão atual
+   * (`resource.version_conflict`). Variável desconhecida no modelo: `validation_failed`. Campo desligado não é erro:
+   * o trecho dele some da nota (a prévia avisa, com `fiscalTemplateHiddenFields`).
+   */
+  updateDescriptionConfig(
+    legalEntityId: string,
+    input: C.FiscalDescriptionConfigUpdate,
+  ): Promise<C.FiscalDescriptionConfig>;
+  /**
+   * `GET /fiscal/settings/:legalEntityId/dps` (`fiscal.settings.manage`, rede): as sequências da DPS por ambiente e
+   * série (o próximo número, o último usado, a última autorizada e a última transmissão) e as 30 DPS mais recentes.
+   */
+  dpsState(legalEntityId: string): Promise<C.FiscalDpsState>;
+  /** `GET /fiscal/tax-rules` (`fiscal.settings.manage`, rede): as alíquotas e as classificações do IBS/CBS. */
+  taxRules(): Promise<C.FiscalTaxRules>;
+  /** `POST /fiscal/tax-rates` (`Idempotency-Key`) → 201. Período que cruza com outro vigente: `fiscal.tax_rule_overlap`. */
+  createTaxRate(input: C.FiscalTaxRateCreate): Promise<C.FiscalTaxRate>;
+  /** `POST /fiscal/tax-rates/:id/revoke` → 200, com o motivo. Já revogada: `fiscal.tax_rule_revoked`. */
+  revokeTaxRate(id: string, input: C.FiscalTaxRevoke): Promise<C.FiscalTaxRate>;
+  /** `POST /fiscal/tax-classifications` (`Idempotency-Key`) → 201. Mesmo código no período: `fiscal.tax_rule_overlap`. */
+  createTaxClassification(input: C.FiscalTaxClassificationCreate): Promise<C.FiscalTaxClassification>;
+  /** `POST /fiscal/tax-classifications/:id/revoke` → 200, com o motivo. Já revogada: `fiscal.tax_rule_revoked`. */
+  revokeTaxClassification(id: string, input: C.FiscalTaxRevoke): Promise<C.FiscalTaxClassification>;
+  /**
+   * `POST /fiscal/previews` (`fiscal.read` na unidade da venda) → 200: a prévia da nota de uma venda confirmada, SEM
+   * valor fiscal (`preview: true`): não reserva número nem grava. CPF do tomador mascarado. Venda em rascunho ou
+   * cancelada: `fiscal.preview_unavailable`.
+   */
+  preview(input: C.FiscalPreviewRequest): Promise<C.FiscalPreview>;
+  /** `GET /fiscal/documents/:id/content` (`fiscal.read`): o retrato da nota (descrição, linhas com lote e tributos). */
+  documentContent(id: string): Promise<C.FiscalDocumentContent>;
+  /** `GET /fiscal/diagnostics` (`fiscal.settings.manage`, rede): o painel 🟢🟡🔴⚪ de cada CNPJ (só conferências locais). */
+  diagnostics(): Promise<C.FiscalDiagnostics>;
 }
 
 export function createFiscalData(session: C.SessionContext): FiscalData {
@@ -196,5 +238,76 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
         FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "exportacao-contabil.zip";
       return { fileName, blob: result.data };
     },
+    descriptionConfig: async (legalEntityId) =>
+      parseData(
+        C.FiscalDescriptionConfigSchema,
+        await browserApi.GET("/api/v1/fiscal/settings/{legalEntityId}/description", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+        }),
+      ),
+    updateDescriptionConfig: async (legalEntityId, input) =>
+      parseData(
+        C.FiscalDescriptionConfigSchema,
+        await browserApi.PUT("/api/v1/fiscal/settings/{legalEntityId}/description", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+          body: parseInput(C.FiscalDescriptionConfigUpdateSchema, input),
+        }),
+      ),
+    dpsState: async (legalEntityId) =>
+      parseData(
+        C.FiscalDpsStateSchema,
+        await browserApi.GET("/api/v1/fiscal/settings/{legalEntityId}/dps", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+        }),
+      ),
+    taxRules: async () =>
+      parseData(C.FiscalTaxRulesSchema, await browserApi.GET("/api/v1/fiscal/tax-rules", { params: { header } })),
+    createTaxRate: async (input) =>
+      parseData(
+        C.FiscalTaxRateSchema,
+        await browserApi.POST("/api/v1/fiscal/tax-rates", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FiscalTaxRateCreateSchema, input),
+        }),
+      ),
+    revokeTaxRate: async (id, input) =>
+      parseData(
+        C.FiscalTaxRateSchema,
+        await browserApi.POST("/api/v1/fiscal/tax-rates/{id}/revoke", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalTaxRevokeSchema, input),
+        }),
+      ),
+    createTaxClassification: async (input) =>
+      parseData(
+        C.FiscalTaxClassificationSchema,
+        await browserApi.POST("/api/v1/fiscal/tax-classifications", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FiscalTaxClassificationCreateSchema, input),
+        }),
+      ),
+    revokeTaxClassification: async (id, input) =>
+      parseData(
+        C.FiscalTaxClassificationSchema,
+        await browserApi.POST("/api/v1/fiscal/tax-classifications/{id}/revoke", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalTaxRevokeSchema, input),
+        }),
+      ),
+    preview: async (input) =>
+      parseData(
+        C.FiscalPreviewSchema,
+        await browserApi.POST("/api/v1/fiscal/previews", {
+          params: { header },
+          body: parseInput(C.FiscalPreviewRequestSchema, input),
+        }),
+      ),
+    documentContent: async (id) =>
+      parseData(
+        C.FiscalDocumentContentSchema,
+        await browserApi.GET("/api/v1/fiscal/documents/{id}/content", { params: { path: { id: pathId(id) }, header } }),
+      ),
+    diagnostics: async () =>
+      parseData(C.FiscalDiagnosticsSchema, await browserApi.GET("/api/v1/fiscal/diagnostics", { params: { header } })),
   };
 }

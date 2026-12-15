@@ -61,8 +61,16 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['finance_movements'],
   ['finance_unit_settings'],
   ['fiscal_certificates'],
+  // ADR-0049: as linhas do retrato apontam o retrato e a venda; a nota aponta o retrato; o retrato aponta as regras do
+  // IBS/CBS e o CNPJ.
+  ['fiscal_document_snapshot_items'],
   ['fiscal_documents'],
+  ['fiscal_document_snapshots'],
+  ['fiscal_description_settings'],
+  ['fiscal_dps_sequences'],
   ['fiscal_settings'],
+  ['fiscal_tax_classifications'],
+  ['fiscal_tax_rates'],
   ['held_message_events'],
   ['idempotency_keys'],
   ['intercompany_closing_entries'],
