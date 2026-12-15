@@ -44,8 +44,8 @@ async function newSale(page: Page, discount = "0,00", quantity = "2") {
   await expect(page.getByText("Rascunho salvo. Confira os valores antes de confirmar a venda.")).toBeVisible();
   await page.getByRole("button", { name: "Confirmar venda", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar operação");
-  // Espera as leituras do detalhe (venda, doses e caixa): trocar o perfil (useProfile limpa os cookies) com uma delas
-  // no ar faz a API responder 401, e a tela volta para o login.
+  // Espera as leituras do detalhe (venda, doses e caixa) antes do passo seguinte. (A troca de perfil com leituras no ar
+  // já não leva ao login: ver `replaceSession` em e2e/support/env.ts.)
   const read = (path: RegExp) =>
     page.waitForResponse((r) => r.request().method() === "GET" && path.test(new URL(r.url()).pathname));
   const loaded = Promise.all([
@@ -325,8 +325,9 @@ test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fech
   await confirm(page.getByRole("dialog"), "Enviar contagem");
   await expect(page.getByText("Contagem enviada: aguardando conferência.")).toBeVisible();
   await useProfile(context, "gerente");
-  // Como na entrega do suprimento acima: navegar pelo menu logo depois de trocar o perfil corre com as leituras
-  // ainda no ar (useProfile limpa os cookies, a API responde 401 e a tela volta ao login). Abre a página direto.
+  // Como na entrega do suprimento acima: a subnavegação ainda é a do Caixa, então abre a página direto. A leitura
+  // encadeada depois de "Contagem enviada" (GET /cash/options) sai durante a troca; com a sessão trocada numa só
+  // operação (`replaceSession` em e2e/support/env.ts) ela vai com um cookie válido e não leva mais ao login.
   await page.goto("/vendas/aprovacoes");
   await settled(page);
   const transfer = page.locator("article").filter({ hasText: "Sangria final para conferência" });
