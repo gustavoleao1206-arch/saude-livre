@@ -3,6 +3,9 @@
 > **Situação:** análise de 15/12/2026, só de leitura. Nenhum módulo novo começou, e nada será construído sem a
 > aprovação do proprietário ("Não iniciar automaticamente novos módulos sem aprovação do proprietário").
 >
+> **Decisão do proprietário (15/12/2026):** "A folha iremos construir depois". A folha será construída no CRM (opção B),
+> mas não agora: nenhuma etapa começa até um novo OK. Quando começar, faltam as respostas FP2 a FP9.
+>
 > **Pedido do proprietário (14/12/2026):** "Consigo neste CRM incluir módulo folha de pagamento e esocial?", e em
 > 15/12, "Sim, analisar".
 >

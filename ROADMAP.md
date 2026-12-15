@@ -168,8 +168,8 @@ Legenda: ✅ homologada pelo proprietário · 🔨 implementada e publicada (có
   - estoque, etapa 5: o canal dos relatórios programados (e-mail, ou WhatsApp depois da E3), o Excel nativo (.xlsx, pacote novo), a pergunta livre com IA no assistente (decisão 4) e se as transferências passam a ter uma etapa de aprovação;
   - C1 (canal e número), C5 (quem atende as respostas), C6 (limites de mensagens) e C8 (contratar a API do WhatsApp), para os modos B e C do M11;
   - o M07b (domicílio), que já tem AG8 a AG10 respondidas e espera o RT;
-  - a folha de pagamento e o eSocial (análise em `docs/analises/folha-esocial.md`, 15/12): integrar com a contabilidade
-    (opção A, recomendada) ou construir no CRM (opção B), e as perguntas FP1 a FP9; nada começa sem o OK;
+  - a folha de pagamento e o eSocial (análise em `docs/analises/folha-esocial.md`, 15/12): o proprietário decidiu em 15/12
+    construir no CRM (opção B) mais tarde ("A folha iremos construir depois"); faltam FP2 a FP9; nada começa sem novo OK;
   - a consulta de CPF pela Assertiva (ADR-0046): no ar desde 14/12 (`producao` c499b6fe), desligada: colar `ASSERTIVA_CLIENT_ID`
     e `ASSERTIVA_CLIENT_SECRET` no Coolify e trocar `CPF_LOOKUP_PROVIDER` para `assertiva`; antes de ligar, o contrato de operadora com a Assertiva,
     o aviso na política de privacidade, o registro no inventário de dados e a confirmação de que a finalidade 1 cobre o preenchimento dos
