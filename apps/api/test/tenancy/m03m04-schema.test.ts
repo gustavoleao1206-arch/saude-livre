@@ -344,16 +344,20 @@ describe('M03/M04: esquema de suprimentos e estoque (sl_test)', () => {
       ).toMatch(/purchase_order_items_edit_only_draft/);
     });
 
-    it('pedido do estoque não é decidido por quem pediu (CHECK)', async () => {
-      const error = await dbError(
+    it('pedido do estoque não é decidido por quem pediu (CHECK), salvo o saldo inicial na implantação', async () => {
+      const selfDecision = (id: string) =>
         asTenant(a, (tx) =>
           tx.stockRequest.update({
-            where: { id: a.stockRequestId },
-            data: { status: 'approved', decidedAt: new Date(), decidedBy: a.userId },
+            where: { id },
+            data: { status: 'rejected', decidedAt: new Date(), decidedBy: a.userId, decisionReason: 'Teste' },
           }),
-        ),
-      );
-      expect(error).toMatch(/stock_requests_decision_check/);
+        );
+      const loss = await newRequest(a, 'loss');
+      expect(await dbError(selfDecision(loss.id))).toMatch(/stock_requests_decision_check/);
+      // ADR-0045, adendo de 15/12: o banco aceita a mesma pessoa só no saldo inicial (e no completar dele); quando, a
+      // API decide (administrador da rede sem outra pessoa que aprove o estoque da unidade).
+      const opening = await newRequest(a);
+      await selfDecision(opening.id);
       await asTenant(a, (tx) =>
         tx.stockRequest.update({
           where: { id: a.stockRequestId },

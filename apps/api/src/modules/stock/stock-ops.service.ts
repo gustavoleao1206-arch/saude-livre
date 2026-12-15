@@ -55,6 +55,7 @@ import {
   moveToNewBlock,
   postStock,
 } from './stock-ledger.js';
+import { mayDecideOwnRequest, ONBOARDING_SELF_DECISION_KINDS, soleApproverUnits } from './stock-onboarding.js';
 import { lockPendingItem } from './stock-pending-rules.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
@@ -369,10 +370,16 @@ export class StockOpsService {
       if (query.kind) filters.push({ kind: query.kind });
       if (query.status) filters.push({ status: query.status });
       if (query.awaitingMyDecision === 'true') {
+        const adjustable = unitsWith(auth.grants, auth.units, 'stock.adjust');
+        // Implantação (ADR-0045, adendo de 15/12): o administrador da rede, sozinho, decide o próprio saldo inicial.
+        const alone = await soleApproverUnits(tx, auth, adjustable);
         filters.push({
           status: 'pending',
-          requestedBy: { not: auth.user.id },
-          unitId: { in: unitsWith(auth.grants, auth.units, 'stock.adjust') },
+          unitId: { in: adjustable },
+          OR: [
+            { requestedBy: { not: auth.user.id } },
+            ...(alone.length > 0 ? [{ kind: { in: [...ONBOARDING_SELF_DECISION_KINDS] }, unitId: { in: alone } }] : []),
+          ],
         });
       }
       if (after) filters.push({ id: { lt: after.id } });
@@ -402,7 +409,9 @@ export class StockOpsService {
       const req = await tx.stockRequest.findUnique({ where: { id } });
       if (!req || !hasAt(auth.grants, req.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
       if (!hasAt(auth.grants, req.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
-      if (req.requestedBy === auth.user.id) throw new ProblemException('stock.self_approval');
+      // Quem pediu não decide, salvo o saldo inicial na implantação (ADR-0045, adendo de 15/12; `stock-onboarding.ts`).
+      const ownRequest = req.requestedBy === auth.user.id;
+      if (ownRequest && !(await mayDecideOwnRequest(tx, auth, req))) throw new ProblemException('stock.self_approval');
       if (req.status !== 'pending') throw new ProblemException('stock.request_decided');
       const lines = req.lines as unknown as RequestLine[];
       const kind = req.kind as StockRequestKind;
@@ -428,6 +437,7 @@ export class StockOpsService {
             kind,
             doses: lines.reduce((s, l) => s + l.doses, 0),
             reason,
+            ...(ownRequest ? { selfApproval: 'implantacao' } : {}),
             ...(expiredHold ? { expiredHold } : {}),
             ...(pendingLinesOf(req.pendingLines).length > 0
               ? { pendingDoses: pendingLinesOf(req.pendingLines).reduce((s, l) => s + l.doses, 0) }
@@ -1749,7 +1759,9 @@ export class StockOpsService {
       requested: stampOf(names, r.requestedAt, r.requestedBy)!,
       decided: r.decidedAt ? { ...stampOf(names, r.decidedAt, r.decidedBy)!, reason: r.decisionReason ?? '' } : null,
       canDecide:
-        r.status === 'pending' && r.requestedBy !== auth.user.id && hasAt(auth.grants, r.unitId, 'stock.adjust'),
+        r.status === 'pending' &&
+        hasAt(auth.grants, r.unitId, 'stock.adjust') &&
+        (r.requestedBy !== auth.user.id || (await mayDecideOwnRequest(tx, auth, r))),
     };
   }
 
