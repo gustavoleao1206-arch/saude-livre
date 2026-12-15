@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { GuardianFields, PersonFields, TextField } from "./fields";
 import { CepLookupField, useCepLookup } from "@/features/addresses/cep-lookup";
 import { CpfLookupSection } from "./cpf-lookup";
+import type { ContactFieldsHandle } from "./contact-fields";
 import {
   DuplicateDialog,
   type DuplicateChoice,
@@ -87,6 +88,7 @@ export function PatientForm({
     defaultValues: { ...defaults(patient), ...(!patient && embedded ? { fullName: embedded.initialName ?? "" } : {}) },
   });
   const cepLookup = useCepLookup(form, "address.");
+  const contactRef = useRef<ContactFieldsHandle>(null);
   const birthDate = useWatch({ control: form.control, name: "birthDate" });
   const notes = useWatch({ control: form.control, name: "notes" });
   const isPatient = useWatch({ control: form.control, name: "isPatient" });
@@ -280,6 +282,7 @@ export function PatientForm({
         <p className="text-sm text-muted-foreground">Campos com * são obrigatórios. Use apenas dados cadastrais.</p>
         {!patient && (
           <CpfLookupSection
+            contactRef={contactRef}
             minor={minor}
             birthRequired={!!isPatient || role === "guardian"}
             headingLevel={embedded ? 3 : 2}
@@ -304,7 +307,7 @@ export function PatientForm({
               </select>
             </label>
           )}
-          <PersonFields editing={patient} legal={role === "guardian"} cpfFirst={!patient} />
+          <PersonFields editing={patient} legal={role === "guardian"} cpfFirst={!patient} contactRef={contactRef} />
         </section>
         <section className="surface space-y-4 p-4 sm:p-6">
           <Heading className="text-lg font-semibold">Endereço</Heading>

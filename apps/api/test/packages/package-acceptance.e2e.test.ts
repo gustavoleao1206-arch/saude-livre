@@ -285,43 +285,6 @@ describe('Pacotes: os 10 testes de aceite do pedido de 28/11/2026 (sl_test)', ()
       expect(await vendas()).toBe(vendasAntes);
     });
 
-    it('2. Agendar A e B na mesma visita e aplicar somente B.', async () => {
-      // Aqui, A = HPV e B = gripe (a vacina com lote na unidade).
-      const paga = await venda();
-      const d = await doses(paga.id);
-      const [doseB, doseA] = [d[0]!, d[2]!];
-      await grade();
-      const ag = agendaDe(t.clock, await tz());
-      const visita = await agendar(ag.horario(3, '10:00'), [doseA.id, doseB.id]);
-      // As duas doses vêm "Cobertas pelo pacote" no próprio agendamento (0.19.4), sem outra leitura.
-      const detalhe = (await recepcao.get(`/appointments/${visita.id}`, na())).body as {
-        items: { entitlementId: string; package: { packageId: string; packageName: string } | null }[];
-      };
-      expect(detalhe.items.map((i) => [i.entitlementId, i.package])).toEqual([
-        [doseA.id, { packageId: pacote, packageName: 'Pacote 1º ano' }],
-        [doseB.id, { packageId: pacote, packageName: 'Pacote 1º ano' }],
-      ]);
-      await aplicar(doseB.id);
-
-      // B consta como aplicada; A permanece disponível, ainda agendada nessa visita.
-      const linha = async (id: string) => (await meusPacotes()).items[0]!.doses.find((x) => x.entitlementId === id)!;
-      expect((await linha(doseB.id)).status).toBe('applied');
-      expect(await linha(doseA.id)).toMatchObject({ status: 'scheduled', scheduled: { appointmentId: visita.id } });
-      // Reagendar: A vai para a nova data.
-      const atual = (await recepcao.get(`/appointments/${visita.id}`, na())).body as { version: number };
-      const nova = await recepcao.post(
-        `/appointments/${visita.id}/reschedule`,
-        { version: atual.version, startsAt: ag.horario(10, '10:00') },
-        na(),
-      );
-      expectStatus(nova, 201);
-      const novoId = (nova.body as { id: string }).id;
-      expect(await linha(doseA.id)).toMatchObject({
-        status: 'scheduled',
-        scheduled: { appointmentId: novoId, startsAt: ag.horario(10, '10:00') },
-      });
-    });
-
     it('4. Vender em três parcelas e receber apenas a primeira.', async () => {
       expectStatus(
         await admin.post(
@@ -588,6 +551,44 @@ describe('Pacotes: os 10 testes de aceite do pedido de 28/11/2026 (sl_test)', ()
   describe('na janela da agenda', () => {
     beforeEach(async () => {
       await montar(relogioDaAgenda());
+    });
+
+    it('2. Agendar A e B na mesma visita e aplicar somente B.', async () => {
+      // Aqui, A = HPV e B = gripe (a vacina com lote na unidade). Na janela da agenda: daqui a 3 e a 10 dias pela data
+      // real caíam num domingo ou feriado (25/12, para quem roda em 15/12), e a agenda fecha nesses dias (M07c).
+      const paga = await venda();
+      const d = await doses(paga.id);
+      const [doseB, doseA] = [d[0]!, d[2]!];
+      await grade();
+      const ag = agendaDe(t.clock, await tz());
+      const visita = await agendar(ag.horario(3, '10:00'), [doseA.id, doseB.id]);
+      // As duas doses vêm "Cobertas pelo pacote" no próprio agendamento (0.19.4), sem outra leitura.
+      const detalhe = (await recepcao.get(`/appointments/${visita.id}`, na())).body as {
+        items: { entitlementId: string; package: { packageId: string; packageName: string } | null }[];
+      };
+      expect(detalhe.items.map((i) => [i.entitlementId, i.package])).toEqual([
+        [doseA.id, { packageId: pacote, packageName: 'Pacote 1º ano' }],
+        [doseB.id, { packageId: pacote, packageName: 'Pacote 1º ano' }],
+      ]);
+      await aplicar(doseB.id);
+
+      // B consta como aplicada; A permanece disponível, ainda agendada nessa visita.
+      const linha = async (id: string) => (await meusPacotes()).items[0]!.doses.find((x) => x.entitlementId === id)!;
+      expect((await linha(doseB.id)).status).toBe('applied');
+      expect(await linha(doseA.id)).toMatchObject({ status: 'scheduled', scheduled: { appointmentId: visita.id } });
+      // Reagendar: A vai para a nova data.
+      const atual = (await recepcao.get(`/appointments/${visita.id}`, na())).body as { version: number };
+      const nova = await recepcao.post(
+        `/appointments/${visita.id}/reschedule`,
+        { version: atual.version, startsAt: ag.horario(10, '10:00') },
+        na(),
+      );
+      expectStatus(nova, 201);
+      const novoId = (nova.body as { id: string }).id;
+      expect(await linha(doseA.id)).toMatchObject({
+        status: 'scheduled',
+        scheduled: { appointmentId: novoId, startsAt: ag.horario(10, '10:00') },
+      });
     });
 
     it('3. Registrar falta e depois remarcar.', async () => {

@@ -1,6 +1,8 @@
 # ADR-0046 — Consulta de CPF pela Assertiva, só com o CPF
 
-- **Situação:** aceita (14/12/2026). Substitui a parte do fornecedor e da ordem da tela do ADR-0012.
+- **Situação:** aceita (14/12/2026). Substitui a parte do fornecedor e da ordem da tela do ADR-0012. Os itens 1, 2
+  e 4 e a seção LGPD foram ampliados pelo ADR-0047 (15/12/2026): a consulta preenche também a mãe, os telefones e o
+  endereço.
 - **Decisões do proprietário (14/12/2026):**
   - contratou a **Assertiva** (produto **Localize**) no lugar do Serpro e já tem o Client ID e a Secret Key;
   - "Na tela, buscar só pelo CPF. O nome e a data de nascimento vêm preenchidos, e a data continua obrigatória para

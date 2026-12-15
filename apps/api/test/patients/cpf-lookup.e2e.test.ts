@@ -8,8 +8,8 @@ import { createOwnerClient } from '../support/db.js';
 import { cpfValido } from '../support/patients.js';
 
 /**
- * ADR-0012 e ADR-0046: consulta de CPF no cadastro, só com o CPF, com o fornecedor simulado (padrão fora de produção),
- * no sl_test.
+ * ADR-0012, ADR-0046 e ADR-0047: consulta de CPF no cadastro, só com o CPF, com o fornecedor simulado (padrão fora de
+ * produção), no sl_test.
  */
 describe('pacientes: consulta de CPF (simulada, sl_test)', () => {
   let owner: PrismaClient;
@@ -54,6 +54,13 @@ describe('pacientes: consulta de CPF (simulada, sl_test)', () => {
       source: 'simulated',
     });
     expect(achado.fullName).toMatch(/\S+ \S+/);
+    // (ADR-0047) A mãe, o telefone, o WhatsApp e o endereço fictícios, fixos para o CPF.
+    expect(achado.motherName).toMatch(/\S+ \S+/);
+    expect(achado.phones).toEqual([
+      { number: '+558233334725', whatsapp: false },
+      { number: '+5582999994725', whatsapp: true },
+    ]);
+    expect(achado.address).toMatchObject({ postalCode: '57000000', city: 'Maceió', uf: 'AL' });
     // Aba antiga, com a data: aceita, não usada (a mesma resposta).
     expect(PatientCpfLookupResultSchema.parse((await consultar(cpf, '1985-03-02')).body)).toEqual(achado);
 
@@ -64,6 +71,9 @@ describe('pacientes: consulta de CPF (simulada, sl_test)', () => {
       socialName: null,
       birthDate: null,
       situation: null,
+      motherName: null,
+      phones: [],
+      address: null,
       source: 'simulated',
     });
     // CPF que começa com 999: fornecedor fora do ar, e o cadastro segue à mão.
@@ -86,6 +96,9 @@ describe('pacientes: consulta de CPF (simulada, sl_test)', () => {
     expect(texto).not.toContain('1988-11-20');
     expect(texto).not.toContain('1985-03-02');
     expect(texto).not.toContain(achado.fullName!);
+    expect(texto).not.toContain(achado.motherName!);
+    expect(texto).not.toContain('99999');
+    expect(texto).not.toContain('57000000');
   });
 
   it('limite próprio: 20 consultas por hora por pessoa, depois 429 e um registro do limite', async () => {

@@ -767,25 +767,6 @@ export const PatientCpfLookupRequestSchema = z
   .meta({ id: 'PatientCpfLookupRequest' });
 export type PatientCpfLookupRequest = z.input<typeof PatientCpfLookupRequestSchema>;
 
-/**
- * Resultado da consulta. `matched: false` quando o CPF não foi encontrado (os demais campos vêm `null`). Nada disso é
- * guardado: só o que a pessoa salva no cadastro.
- * - (0.56.0) `birthDate`: a data de nascimento encontrada (`AAAA-MM-DD`), ou `null` quando a fonte não traz uma data
- *   válida. A pessoa confere antes de salvar.
- * - `socialName` e `situation` ficam `null` com a Assertiva, que não os devolve.
- */
-export const PatientCpfLookupResultSchema = z
-  .object({
-    matched: z.boolean(),
-    fullName: z.string().nullable(),
-    socialName: z.string().nullable(),
-    birthDate: IsoDateSchema.nullable(),
-    situation: CpfSituationSchema.nullable(),
-    source: CpfLookupSourceSchema,
-  })
-  .meta({ id: 'PatientCpfLookupResult' });
-export type PatientCpfLookupResult = z.infer<typeof PatientCpfLookupResultSchema>;
-
 export const PhoneSchema = z.object({ number: PhoneNumberValueSchema, whatsapp: z.boolean() }).meta({ id: 'Phone' });
 export type Phone = z.infer<typeof PhoneSchema>;
 
@@ -801,6 +782,31 @@ export const AddressSchema = z
   })
   .meta({ id: 'Address' });
 export type Address = z.infer<typeof AddressSchema>;
+
+/**
+ * Resultado da consulta. `matched: false` quando o CPF não foi encontrado (os demais campos vêm `null` ou vazios). Nada
+ * disso é guardado: só o que a pessoa salva no cadastro.
+ * - (0.56.0) `birthDate`: a data de nascimento encontrada (`AAAA-MM-DD`), ou `null` quando a fonte não traz uma data
+ *   válida. A pessoa confere antes de salvar.
+ * - `socialName` e `situation` ficam `null` com a Assertiva, que não os devolve.
+ * - (0.58.0, ADR-0047) `motherName`, `phones` e `address`: o nome da mãe, até dois telefones (o telefone e o WhatsApp,
+ *   em E.164) e o primeiro endereço da fonte, nos formatos da ficha. A tela preenche só os campos vazios; o que a pessoa
+ *   já digitou e for diferente vai para a escolha dela.
+ */
+export const PatientCpfLookupResultSchema = z
+  .object({
+    matched: z.boolean(),
+    fullName: z.string().nullable(),
+    socialName: z.string().nullable(),
+    birthDate: IsoDateSchema.nullable(),
+    situation: CpfSituationSchema.nullable(),
+    motherName: z.string().nullable(),
+    phones: z.array(PhoneSchema).max(PATIENT_PHONES_MAX),
+    address: AddressSchema.nullable(),
+    source: CpfLookupSourceSchema,
+  })
+  .meta({ id: 'PatientCpfLookupResult' });
+export type PatientCpfLookupResult = z.infer<typeof PatientCpfLookupResultSchema>;
 
 /** Pessoa resumida dentro de um vínculo. */
 export const PatientRefSchema = z

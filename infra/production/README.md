@@ -84,7 +84,7 @@ Amazon SES...) e define no Coolify:
 
 ## Consulta de CPF (Assertiva)
 
-ADR-0046. Sem as variáveis, a API sobe com `CPF_LOOKUP_PROVIDER=disabled`: o botão "Buscar dados do CPF" avisa que a
+ADR-0046 e ADR-0047. Sem as variáveis, a API sobe com `CPF_LOOKUP_PROVIDER=disabled`: o botão "Buscar dados do CPF" avisa que a
 consulta está indisponível, e o cadastro segue à mão. Para ligar, o **proprietário** define no Coolify:
 
 | Variável | Valor |
@@ -93,15 +93,20 @@ consulta está indisponível, e o cadastro segue à mão. Para ligar, o **propri
 | `ASSERTIVA_CLIENT_ID` | o Client ID da Assertiva (Localize). **Segredo: só o proprietário define, direto no Coolify** |
 | `ASSERTIVA_CLIENT_SECRET` | a Secret Key da Assertiva. **Segredo: só o proprietário define, direto no Coolify** |
 
-- **Antes de ligar (LGPD):** o contrato com a Assertiva como operadora, o aviso na política de privacidade e o registro
-  no inventário de dados.
-- A finalidade é fixa no código: 1 (confirmação de identidade). Só o CPF sai do servidor; só o nome e a data de
-  nascimento da resposta são usados, e nada da resposta é guardado.
+- **Antes de ligar (LGPD):** o contrato com a Assertiva como operadora, o aviso na política de privacidade (o CPF é
+  consultado para confirmar a identidade e completar o cadastro com a mãe, o telefone e o endereço), o registro no
+  inventário de dados e a confirmação, com quem cuida da LGPD, de que a finalidade 1 cobre o preenchimento dos
+  contatos (ADR-0047).
+- A finalidade é fixa no código: 1 (confirmação de identidade). Só o CPF sai do servidor. Da resposta são usados o
+  nome, a data de nascimento, o nome da mãe, até dois telefones e o primeiro endereço (ADR-0047); a pessoa confere
+  antes de salvar, e nada da resposta é guardado.
 - Cada consulta pode ser cobrada. O limite por pessoa continua (20 por hora, 100 por dia), e a auditoria
   (`patient.searched`, `kind: "cpf_lookup"`, `source: "assertiva"`) conta as consultas sem guardar o CPF.
 - Os logs não levam a URL (que tem o CPF), a resposta, o token nem as chaves. Uma falha aparece como `Consulta de CPF
   na Assertiva indisponível`, só com o motivo fixo (por exemplo `token recusado`) e o status HTTP.
 - Depois de ligar: o primeiro teste é com o CPF do próprio proprietário, num cadastro novo, sem salvar se não quiser.
+  Confira também se o endereço preenchido é o atual e se os telefones vieram (a Assertiva não informa a data dos
+  endereços, e só os telefones com relação "Direto" são usados).
   Se o log mostrar `token recusado (401)`, confira as duas chaves; `consulta recusada (403)`, confira com a Assertiva
   a liberação da finalidade 1 no produto Localize.
 

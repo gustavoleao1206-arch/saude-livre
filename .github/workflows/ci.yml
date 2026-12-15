@@ -1,4 +1,4 @@
-# CI do Saúde Livre CRM — qualidade, contratos, escopo dos agentes e segredos.
+# CI do Saúde Livre CRM — qualidade, contratos, E2E, escopo dos agentes e segredos.
 # Ações fixadas por SHA de commit (cadeia de suprimentos).
 name: CI
 
@@ -15,13 +15,35 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Credenciais e segredos EFÊMEROS, válidos só nos bancos descartáveis dos jobs (cada job tem o seu Postgres).
+env:
+  CI: 'true'
+  CHECKPOINT_DISABLE: '1'
+  PGHOST: 127.0.0.1
+  PGPORT: '5433'
+  PGPASSWORD: ci-superuser
+  POSTGRES_USER: postgres
+  SL_OWNER_PASSWORD: ci-owner
+  SL_APP_PASSWORD: ci-app
+  SL_READONLY_PASSWORD: ci-readonly
+  DATABASE_URL: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
+  DATABASE_URL_TEST: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
+  DATABASE_MIGRATION_URL: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
+  DATABASE_MIGRATION_URL_TEST: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
+  API_INTERNAL_URL: http://127.0.0.1:3333
+  SESSION_PEPPER: Y2ktc2Vzc2lvbi1wZXBwZXItbmFvLXNlY3JldG8tMDE=
+  DATA_ENCRYPTION_KEY: Y2ktZGF0YS1lbmNyeXB0aW9uLW5hby1zZWNyZXRvLTE=
+  BLIND_INDEX_KEY: Y2ktYmxpbmQtaW5kZXgta2V5LW5hby1zZWNyZXRhLTE=
+
+# Os testes e o E2E correm em paralelo, em jobs separados. Até 14/12/2026 eram um job só, com limite de 60 min:
+# a preparação e as verificações rápidas levavam ~3 min, os testes de unidade e integração 16 a 23 min e o E2E 26 a
+# 31 min (de 46 a 57 min no total), e uma release foi cancelada no limite no meio do E2E, sem falha nenhuma.
 jobs:
   qualidade:
-    name: Qualidade (lint, tipos, testes, contratos, E2E)
+    name: Qualidade (lint, tipos, testes, contratos)
     runs-on: ubuntu-24.04
-    # A suíte cresceu com a Etapa 4b (o E2E de ponta a ponta passou de 30 min em 16/11/2026). Em 03/12/2026 as
-    # execuções do develop levavam de 34 a 45 min, e uma foi cancelada no limite no meio do E2E: 60 min.
-    timeout-minutes: 60
+    # ~26 min em 14/12/2026 (até 23 min só nos testes).
+    timeout-minutes: 45
     services:
       postgres:
         image: postgres:18.6-alpine3.24
@@ -31,26 +53,6 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres"
           --health-interval 5s --health-timeout 3s --health-retries 20
-    env:
-      CI: 'true'
-      CHECKPOINT_DISABLE: '1'
-      # Credenciais EFÊMERAS, válidas só dentro deste job (banco descartável).
-      PGHOST: 127.0.0.1
-      PGPORT: '5433'
-      PGPASSWORD: ci-superuser
-      POSTGRES_USER: postgres
-      SL_OWNER_PASSWORD: ci-owner
-      SL_APP_PASSWORD: ci-app
-      SL_READONLY_PASSWORD: ci-readonly
-      DATABASE_URL: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
-      DATABASE_URL_TEST: postgresql://sl_app:ci-app@127.0.0.1:5433/sl_test
-      DATABASE_MIGRATION_URL: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
-      DATABASE_MIGRATION_URL_TEST: postgresql://sl_owner:ci-owner@127.0.0.1:5433/sl_test
-      API_INTERNAL_URL: http://127.0.0.1:3333
-      # Segredos EFÊMEROS de teste (não usados fora deste job)
-      SESSION_PEPPER: Y2ktc2Vzc2lvbi1wZXBwZXItbmFvLXNlY3JldG8tMDE=
-      DATA_ENCRYPTION_KEY: Y2ktZGF0YS1lbmNyeXB0aW9uLW5hby1zZWNyZXRvLTE=
-      BLIND_INDEX_KEY: Y2ktYmxpbmQtaW5kZXgta2V5LW5hby1zZWNyZXRhLTE=
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -102,6 +104,42 @@ jobs:
 
       - name: Vulnerabilidades conhecidas (produção)
         run: pnpm audit --prod --audit-level high
+
+  e2e:
+    name: E2E (build de produção + axe; com mocks e de ponta a ponta)
+    runs-on: ubuntu-24.04
+    # ~31 min em 14/12/2026 (26 a 31 min só no E2E).
+    timeout-minutes: 50
+    services:
+      postgres:
+        image: postgres:18.6-alpine3.24
+        env:
+          POSTGRES_PASSWORD: ci-superuser
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Papéis e bancos (mesmo script do Docker local)
+        run: sh infra/docker/postgres/init/01-roles.sh
+
+      - name: Dependências (lockfile congelado + políticas de cadeia de suprimentos)
+        run: pnpm install --frozen-lockfile
+
+      - name: Contratos
+        run: pnpm --filter @sl/contracts build
+
+      - name: Migrações (sl_test)
+        run: pnpm --filter @sl/api db:deploy
 
       # Dois passes, cada um com o seu build do web:
       # 1. com mocks: o web fala com a API fictícia de apps/web/e2e/support (todos os specs, menos
