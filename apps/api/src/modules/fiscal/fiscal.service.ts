@@ -1,4 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
+import { canonicalDpsSeries } from '@sl/contracts';
 import type {
   FiscalDocument,
   FiscalDocumentCancelRequestSchema,
@@ -33,7 +34,7 @@ import { FISCAL_PROVIDER, type FiscalProvider } from './fiscal-provider.js';
 import { NationalFiscalProvider, NationalNotReady, type NfseDocumentRef } from './national/national-fiscal-provider.js';
 import { SefinTransportError } from './national/sefin-client.js';
 import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
-import { raiseDpsFloor } from './fiscal-dps-sequence.js';
+import { dpsSequenceNext, raiseDpsFloor } from './fiscal-dps-sequence.js';
 
 export type FiscalSettingsInput = z.output<typeof FiscalSettingsUpdateRequestSchema>;
 type FiscalSettingsRow = Prisma.FiscalSettingsGetPayload<object>;
@@ -114,13 +115,17 @@ export class FiscalService {
 
   /** Colunas do emissor nacional a partir do pedido. Na mesma série, o próximo número só avança. */
   private nationalData(input: NonNullable<FiscalSettingsInput['national']>, current: FiscalSettingsRow | null) {
-    const sameSeries = current?.dpsSeries === input.dpsSeries;
+    const series = input.dpsSeries && canonicalDpsSeries(input.dpsSeries);
+    const sameSeries =
+      current?.nationalEnvironment === input.environment &&
+      current.dpsSeries &&
+      canonicalDpsSeries(current.dpsSeries) === series;
     const requested = BigInt(input.dpsNextNumber);
     return {
       nationalEnvironment: input.environment,
       nbsCode: input.nbsCode,
       specialTaxRegime: input.specialTaxRegime,
-      dpsSeries: input.dpsSeries,
+      dpsSeries: series,
       dpsNextNumber: sameSeries && current && current.dpsNextNumber > requested ? current.dpsNextNumber : requested,
       sendIssRate: input.sendIssRate,
       approxTaxFederal: input.approximateTaxes?.federal ?? null,
@@ -194,6 +199,19 @@ export class FiscalService {
 
   // ================================================================ configuração
 
+  /** Só para a leitura. Uma configuração legada pode apontar para a grafia de menor piso. */
+  private async withDpsFloor(tx: TenantTransactionClient, row: FiscalSettingsRow): Promise<FiscalSettingsRow> {
+    const environment = row.nationalEnvironment;
+    if (!row.dpsSeries || (environment !== 'homologation' && environment !== 'production')) return row;
+    const dpsNextNumber = await dpsSequenceNext(tx, {
+      legalEntityId: row.legalEntityId,
+      environment,
+      series: row.dpsSeries,
+      floor: row.dpsNextNumber,
+    });
+    return { ...row, dpsNextNumber };
+  }
+
   /** Todos os CNPJs da rede, com a configuração (ou a padrão, ainda não gravada). */
   async settings(): Promise<FiscalSettingsList> {
     return this.db.run(async (tx) => {
@@ -202,7 +220,8 @@ export class FiscalService {
         select: { id: true, cnpj: true, corporateName: true },
       });
       const rows = await tx.fiscalSettings.findMany();
-      const byEntity = new Map(rows.map((r) => [r.legalEntityId, r]));
+      const byEntity = new Map<string, FiscalSettingsRow>();
+      for (const row of rows) byEntity.set(row.legalEntityId, await this.withDpsFloor(tx, row));
       const certificates = await this.activeCertificates(tx);
       const users = await this.userNames(
         tx,
@@ -246,13 +265,13 @@ export class FiscalService {
         }
       }
       // A numeração por ambiente e série (ADR-0049): o número pedido vira o piso da sequência, que só sobe.
-      if (national && environment !== 'disabled' && national.dpsSeries && input.national) {
+      if (national && environment !== 'disabled' && national.dpsSeries) {
         national.dpsNextNumber = await raiseDpsFloor(tx, {
           tenantId: auth.session.tenantId,
           legalEntityId,
           environment: environment as 'homologation' | 'production',
           series: national.dpsSeries,
-          requested: BigInt(input.national.dpsNextNumber),
+          requested: national.dpsNextNumber,
           now: this.clock.now(),
         });
       }
@@ -318,7 +337,8 @@ export class FiscalService {
         tx,
       );
       const certificate = (await this.activeCertificates(tx, legalEntityId)).get(legalEntityId) ?? null;
-      return this.settingsView(entity, row, await this.userNames(tx, [row.updatedBy]), certificate);
+      const view = national ? row : await this.withDpsFloor(tx, row);
+      return this.settingsView(entity, view, await this.userNames(tx, [row.updatedBy]), certificate);
     });
   }
 
@@ -701,7 +721,7 @@ export class FiscalService {
         environment: (row?.nationalEnvironment ?? 'disabled') as FiscalNationalEnvironment,
         nbsCode: row?.nbsCode ?? null,
         specialTaxRegime: (row?.specialTaxRegime ?? '0') as FiscalSpecialTaxRegime,
-        dpsSeries: row?.dpsSeries ?? null,
+        dpsSeries: row?.dpsSeries ? canonicalDpsSeries(row.dpsSeries) : null,
         dpsNextNumber: Number(row?.dpsNextNumber ?? 1),
         sendIssRate: row?.sendIssRate ?? false,
         approximateTaxes:

@@ -271,7 +271,23 @@ it("mostra a sequência e o histórico da DPS nacional", async () => {
   expect(await sequences.findByText("11")).toBeVisible();
   expect(sequences.getByText("10")).toBeVisible();
   expect(sequences.getByText(/DPS 10/)).toHaveTextContent(`NFS-e ${note.number}`);
-  expect(within(screen.getByRole("table", { name: "30 DPS mais recentes" })).getByText("10")).toBeVisible();
+  const history = within(screen.getByRole("table", { name: "30 DPS mais recentes" }));
+  expect(history.getByText("10")).toBeVisible();
+  expect(history.getByText("Produção Restrita")).toBeVisible();
+});
+it("não atribui um ambiente à reserva antiga sem identificação", async () => {
+  await nationalNote();
+  const api = settingsApi();
+  const state = await api.dpsState(paidSale().legalEntityId);
+  vi.spyOn(api, "dpsState").mockResolvedValue({
+    ...state,
+    history: state.history.map((h) => ({ ...h, environment: null })),
+  });
+  mount(<FiscalSettingsPage />);
+  await tab("Série e numeração");
+  const history = within(await screen.findByRole("table", { name: "30 DPS mais recentes" }));
+  expect(await history.findByText("Não identificado")).toBeVisible();
+  expect(history.queryByText("Produção Restrita")).not.toBeInTheDocument();
 });
 it("alerta sobre integração municipal e impede buscar histórico sem permissão", async () => {
   settingsApi();

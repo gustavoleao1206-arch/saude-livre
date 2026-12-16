@@ -17211,8 +17211,8 @@ export interface components {
       history: {
         /** Format: uuid */
         documentId: string;
-        /** @enum {string} */
-        environment: 'homologation' | 'production';
+        /** @enum {string|null} */
+        environment: 'homologation' | 'production' | null;
         series: string;
         dpsNumber: number;
         /** @enum {string} */

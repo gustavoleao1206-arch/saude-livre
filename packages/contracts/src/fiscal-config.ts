@@ -92,7 +92,8 @@ export type FiscalDpsSequence = z.infer<typeof FiscalDpsSequenceSchema>;
 
 export const FiscalDpsHistoryItemSchema = z.object({
   documentId: UuidSchema,
-  environment: FiscalDpsEnvironmentSchema,
+  /** Reservas anteriores ao registro do ambiente podem não ter chegado à autorização. */
+  environment: FiscalDpsEnvironmentSchema.nullable(),
   series: z.string(),
   dpsNumber: z.number().int().min(1),
   status: FiscalDocumentStatusSchema,

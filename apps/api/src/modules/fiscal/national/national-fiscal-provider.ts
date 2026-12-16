@@ -1,3 +1,4 @@
+import { canonicalDpsSeries } from '@sl/contracts';
 import { TenantInactiveError, tenantStillActive } from '../../../core/tenancy/tenant-active.js';
 import { readFileSync } from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
@@ -204,10 +205,10 @@ export class NationalFiscalProvider implements FiscalProvider {
     if (environment === 'production' && !this.env.NFSE_PRODUCTION_ENABLED) {
       throw new NotReady('national_production_locked', 'A produção do emissor nacional ainda não foi liberada.');
     }
-    const a1 = await this.openCertificate(tx, doc.tenantId, doc.legalEntityId);
     const row = await tx.fiscalDocument.findUniqueOrThrow({
       where: { id: doc.documentId },
       select: {
+        dpsEnvironment: true,
         dpsSeries: true,
         dpsNumber: true,
         dpsId: true,
@@ -222,6 +223,23 @@ export class NationalFiscalProvider implements FiscalProvider {
         snapshotId: true,
       },
     });
+    // A configuração pode mudar até depois de um pedido de reenvio. Confira sob a trava do CNPJ,
+    // antes de abrir o certificado ou consultar a Sefin. O Id da DPS não distingue os ambientes.
+    if (row.dpsId !== null) {
+      if (row.dpsEnvironment === null) {
+        throw new NotReady(
+          'dps_environment_unknown',
+          'A DPS foi reservada sem registro do ambiente. Solicite a conferência da reserva antes de reenviar.',
+        );
+      }
+      if (row.dpsEnvironment !== environment) {
+        throw new NotReady(
+          'dps_environment_mismatch',
+          'O ambiente atual difere do ambiente da reserva da DPS. Confira a configuração do CNPJ antes de reenviar.',
+        );
+      }
+    }
+    const a1 = await this.openCertificate(tx, doc.tenantId, doc.legalEntityId);
     // ADR-0049: a descrição e os tributos aproximados vêm do retrato gravado pela fila (o mesmo no reenvio).
     const snapshotRow = row.snapshotId
       ? await tx.fiscalDocumentSnapshot.findUniqueOrThrow({
@@ -262,7 +280,7 @@ export class NationalFiscalProvider implements FiscalProvider {
     let id = row.dpsId;
     const resend = id !== null;
     if (id === null || series === null || number === null) {
-      series = settings.dpsSeries!;
+      series = canonicalDpsSeries(settings.dpsSeries!);
       number = await reserveDpsNumber(tx, {
         tenantId: doc.tenantId,
         legalEntityId: doc.legalEntityId,

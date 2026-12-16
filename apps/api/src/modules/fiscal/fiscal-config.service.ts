@@ -22,6 +22,7 @@ import {
   type FiscalTaxRateCreateSchema,
   type FiscalTaxRules,
   type FiscalTaxRevokeSchema,
+  canonicalDpsSeries,
   centsToMoney,
   formatCnpj,
   maskCpf,
@@ -182,36 +183,35 @@ export class FiscalConfigService {
       await this.entity(tx, legalEntityId);
       const settings = await tx.fiscalSettings.findFirst({ where: { legalEntityId } });
       const environment = (settings?.nationalEnvironment ?? 'disabled') as FiscalNationalEnvironment;
-      const sequences = await tx.fiscalDpsSequence.findMany({
-        where: { legalEntityId },
-        orderBy: [{ environment: 'asc' }, { series: 'asc' }],
-      });
+      // Uma linha por ambiente e série numérica, mesmo que a configuração antiga tenha usado várias grafias.
+      const rows = await tx.$queryRaw<{ environment: string; series: string; next: bigint }[]>`
+        SELECT environment, series::int::text AS series, max(next_number) AS next
+          FROM fiscal_dps_sequences
+         WHERE legal_entity_id = ${legalEntityId}::uuid
+         GROUP BY environment, series::int ORDER BY environment, series::int`;
       const used = await tx.$queryRaw<
-        { environment: string; series: string; last_used: bigint | null; last_change: Date | null }[]
-      >`SELECT dps_environment AS environment, dps_series AS series, max(dps_number) AS last_used,
+        { environment: string | null; series: string; last_used: bigint; last_change: Date }[]
+      >`SELECT dps_environment AS environment, dps_series::int::text AS series, max(dps_number) AS last_used,
                max(updated_at) AS last_change
           FROM fiscal_documents
-         WHERE legal_entity_id = ${legalEntityId}::uuid AND dps_environment IS NOT NULL
-         GROUP BY dps_environment, dps_series`;
+         WHERE legal_entity_id = ${legalEntityId}::uuid AND dps_id IS NOT NULL
+         GROUP BY dps_environment, dps_series::int`;
       const authorized = await tx.$queryRaw<
         { environment: string; series: string; dps_number: bigint; number: string; issued_at: Date }[]
-      >`SELECT DISTINCT ON (dps_environment, dps_series) dps_environment AS environment, dps_series AS series,
+      >`SELECT DISTINCT ON (dps_environment, dps_series::int) dps_environment AS environment, dps_series::int::text AS series,
                dps_number, number, issued_at
           FROM fiscal_documents
          WHERE legal_entity_id = ${legalEntityId}::uuid AND dps_environment IS NOT NULL
            AND status IN ('authorized', 'cancelled') AND number IS NOT NULL AND issued_at IS NOT NULL
-         ORDER BY dps_environment, dps_series, dps_number DESC`;
-      const key = (env: string, series: string) => `${env}|${series}`;
+         ORDER BY dps_environment, dps_series::int, dps_number DESC`;
+      const key = (env: string | null, series: string) => `${env}|${series}`;
       const usedBy = new Map(used.map((u) => [key(u.environment, u.series), u]));
       const authBy = new Map(authorized.map((a) => [key(a.environment, a.series), a]));
-      const rows = sequences.map((s) => ({ environment: s.environment, series: s.series, next: s.nextNumber }));
-      const currentSeries = settings?.dpsSeries ?? null;
-      if (
-        environment !== 'disabled' &&
-        currentSeries &&
-        !rows.some((r) => r.environment === environment && r.series === currentSeries)
-      ) {
-        rows.push({ environment, series: currentSeries, next: settings?.dpsNextNumber ?? 1n });
+      const currentSeries = settings?.dpsSeries ? canonicalDpsSeries(settings.dpsSeries) : null;
+      if (environment !== 'disabled' && currentSeries && settings) {
+        const current = rows.find((r) => r.environment === environment && r.series === currentSeries);
+        if (!current) rows.push({ environment, series: currentSeries, next: settings.dpsNextNumber });
+        else if (settings.dpsNextNumber > current.next) current.next = settings.dpsNextNumber;
       }
       const history = await tx.fiscalDocument.findMany({
         where: { legalEntityId, dpsId: { not: null } },
@@ -220,7 +220,6 @@ export class FiscalConfigService {
         select: {
           id: true,
           dpsEnvironment: true,
-          environment: true,
           dpsSeries: true,
           dpsNumber: true,
           status: true,
@@ -235,10 +234,11 @@ export class FiscalConfigService {
         sequences: rows.map((r) => {
           const u = usedBy.get(key(r.environment, r.series));
           const a = authBy.get(key(r.environment, r.series));
+          const unknown = usedBy.get(key(null, r.series));
           return {
             environment: r.environment as 'homologation' | 'production',
             series: r.series,
-            nextNumber: Number(r.next),
+            nextNumber: Number(unknown && unknown.last_used >= r.next ? unknown.last_used + 1n : r.next),
             lastUsedNumber: u?.last_used ? Number(u.last_used) : null,
             lastAuthorized: a
               ? { dpsNumber: Number(a.dps_number), nfseNumber: a.number, issuedAt: a.issued_at.toISOString() }
@@ -249,7 +249,7 @@ export class FiscalConfigService {
         }),
         history: history.map((h) => ({
           documentId: h.id,
-          environment: (h.dpsEnvironment ?? h.environment ?? 'homologation') as 'homologation' | 'production',
+          environment: h.dpsEnvironment as 'homologation' | 'production' | null,
           series: h.dpsSeries ?? '',
           dpsNumber: Number(h.dpsNumber ?? 1n),
           status: h.status as FiscalDocumentStatus,
@@ -552,13 +552,13 @@ export class FiscalConfigService {
         nationalEnv !== 'disabled' ? nationalEnv : this.provider.name === 'simulated' ? 'simulated' : null;
       let dps: FiscalPreview['dps'] = null;
       if (nationalEnv !== 'disabled' && settings?.dpsSeries) {
-        const seq = await dpsSequenceNext(tx, {
+        const next = await dpsSequenceNext(tx, {
           legalEntityId: sale.legalEntityId,
           environment: nationalEnv,
           series: settings.dpsSeries,
+          floor: settings.dpsNextNumber,
         });
-        const next = seq !== null && seq > settings.dpsNextNumber ? seq : settings.dpsNextNumber;
-        dps = { environment: nationalEnv, series: settings.dpsSeries, nextNumber: Number(next) };
+        dps = { environment: nationalEnv, series: canonicalDpsSeries(settings.dpsSeries), nextNumber: Number(next) };
       }
       return {
         preview: true,
@@ -833,14 +833,18 @@ export class FiscalConfigService {
         'dps_series',
         'Série da DPS',
         'ok',
-        `Série ${s.dpsSeries} (${nationalEnv === 'production' ? 'produção' : 'Produção Restrita'})`,
+        `Série ${canonicalDpsSeries(s.dpsSeries)} (${nationalEnv === 'production' ? 'produção' : 'Produção Restrita'})`,
       );
-      const seq = await dpsSequenceNext(tx, { legalEntityId, environment: nationalEnv, series: s.dpsSeries });
-      const next = seq !== null && seq > s.dpsNextNumber ? seq : s.dpsNextNumber;
+      const next = await dpsSequenceNext(tx, {
+        legalEntityId,
+        environment: nationalEnv,
+        series: s.dpsSeries,
+        floor: s.dpsNextNumber,
+      });
       const [used] = await tx.$queryRaw<{ max: bigint | null }[]>`
         SELECT max(dps_number) AS max FROM fiscal_documents
          WHERE legal_entity_id = ${legalEntityId}::uuid AND dps_environment = ${nationalEnv}
-           AND dps_series = ${s.dpsSeries}`;
+           AND dps_series::int = ${s.dpsSeries}::int`;
       if (used?.max !== null && used?.max !== undefined && used.max >= next) {
         add(
           'dps_numbering',
