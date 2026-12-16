@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/ds/form-field";
 import { SupplyForm } from "@/features/sales/form-errors";
+import { DocumentContent } from "./note-content";
 import { FiscalDownloads } from "./downloads";
 import {
   FiscalPage,
@@ -82,6 +83,7 @@ function FiscalDetail({ id }: { id: string }) {
       </Button>
       {d && (
         <>
+          <DocumentContent id={id} revision={`${d.status}:${d.attempts}`} />
           <Section title={`Nota ${d.number ?? "sem número"}`}>
             <FiscalBadges document={d} />
             <dl className="grid min-w-0 gap-4 text-sm sm:grid-cols-2 [&_dt]:text-muted-foreground [&_dd]:mt-1 [&_dd]:font-medium">

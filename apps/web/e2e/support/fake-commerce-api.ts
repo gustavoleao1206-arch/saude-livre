@@ -280,6 +280,32 @@ const ROUTES = [
   route("GET", "fiscal/documents/:id", 200, (a, [id]) => a.fiscal.document(id!)),
   route("POST", "fiscal/documents/:id/retry", 200, (a, [id]) => a.fiscal.retry(id!), IDEM),
   route("POST", "fiscal/documents/:id/cancel", 200, (a, [id], _q, b) => a.fiscal.cancel(id!, b), IDEM),
+  // 0.60.0 (ADR-0049): descrição automática, numeração da DPS, IBS/CBS por vigência, prévia, retrato e diagnóstico
+  route("GET", "fiscal/settings/:id/description", 200, (a, [id]) => a.fiscal.descriptionConfig(id!)),
+  route("PUT", "fiscal/settings/:id/description", 200, (a, [id], _q, b) =>
+    a.fiscal.updateDescriptionConfig(id!, b as never),
+  ),
+  route("GET", "fiscal/settings/:id/dps", 200, (a, [id]) => a.fiscal.dpsState(id!)),
+  route("GET", "fiscal/tax-rules", 200, (a) => a.fiscal.taxRules()),
+  route("POST", "fiscal/tax-rates", 201, (a, _i, _q, b) => a.fiscal.createTaxRate(b as never), IDEM),
+  route("POST", "fiscal/tax-rates/:id/revoke", 200, (a, [id], _q, b) => a.fiscal.revokeTaxRate(id!, b as never), IDEM),
+  route(
+    "POST",
+    "fiscal/tax-classifications",
+    201,
+    (a, _i, _q, b) => a.fiscal.createTaxClassification(b as never),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "fiscal/tax-classifications/:id/revoke",
+    200,
+    (a, [id], _q, b) => a.fiscal.revokeTaxClassification(id!, b as never),
+    IDEM,
+  ),
+  route("POST", "fiscal/previews", 200, (a, _i, _q, b) => a.fiscal.preview(b as never)),
+  route("GET", "fiscal/documents/:id/content", 200, (a, [id]) => a.fiscal.documentContent(id!)),
+  route("GET", "fiscal/diagnostics", 200, (a) => a.fiscal.diagnostics()),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */

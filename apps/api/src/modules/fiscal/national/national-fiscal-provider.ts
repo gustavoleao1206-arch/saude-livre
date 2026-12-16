@@ -1,3 +1,4 @@
+import { canonicalDpsSeries } from '@sl/contracts';
 import { TenantInactiveError, tenantStillActive } from '../../../core/tenancy/tenant-active.js';
 import { readFileSync } from 'node:fs';
 import { Inject, Injectable } from '@nestjs/common';
@@ -8,6 +9,9 @@ import { PiiCipher } from '../../../core/crypto/pii.js';
 import { TenantDb } from '../../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../../core/tenancy/tenant-transaction.js';
 import { FiscalCertificatesService } from '../fiscal-certificates.service.js';
+import { reserveDpsNumber } from '../fiscal-dps-sequence.js';
+import { snapshotText } from '../fiscal-snapshot.js';
+import { FiscalDocumentCipher } from '../../../core/crypto/fiscal-document.js';
 import type { FiscalProvider, NfseCancel, NfseCancelResult, NfseEmission, NfseResult } from '../fiscal-provider.js';
 import { buildDps, DpsInputError, dpsId, type DpsEnvironment, type DpsInput } from './dps.js';
 import { buildCancelEvent } from './event.js';
@@ -27,6 +31,13 @@ import { signXml } from './xml-signer.js';
 /** verAplic da DPS e do evento (até 20 caracteres). */
 export const NFSE_APP_VERSION = 'SaudeLivreCRM-1.0';
 /** Folga de relógio: dhEmi e dhEvento não podem passar do processamento na Sefin (E0008). */
+/** Os percentuais aproximados gravados no retrato da nota (ADR-0049). */
+interface SnapshotApprox {
+  readonly federalRate: string;
+  readonly stateRate: string;
+  readonly municipalRate: string;
+}
+
 const CLOCK_MARGIN_MS = 60_000;
 /** Duplicidade de DPS: a nota já existe (um envio anterior chegou, mas a resposta se perdeu). */
 const DUPLICATE_DPS = 'E0014';
@@ -69,6 +80,7 @@ export class NationalFiscalProvider implements FiscalProvider {
     private readonly certificates: FiscalCertificatesService,
     private readonly cipher: PiiCipher,
     private readonly clock: ClockService,
+    private readonly textCipher: FiscalDocumentCipher,
     @Inject(APP_ENV)
     private readonly env: Pick<
       Env,
@@ -193,10 +205,10 @@ export class NationalFiscalProvider implements FiscalProvider {
     if (environment === 'production' && !this.env.NFSE_PRODUCTION_ENABLED) {
       throw new NotReady('national_production_locked', 'A produção do emissor nacional ainda não foi liberada.');
     }
-    const a1 = await this.openCertificate(tx, doc.tenantId, doc.legalEntityId);
     const row = await tx.fiscalDocument.findUniqueOrThrow({
       where: { id: doc.documentId },
       select: {
+        dpsEnvironment: true,
         dpsSeries: true,
         dpsNumber: true,
         dpsId: true,
@@ -208,12 +220,59 @@ export class NationalFiscalProvider implements FiscalProvider {
         issRate: true,
         serviceCode: true,
         createdAt: true,
+        snapshotId: true,
       },
     });
+    // A configuração pode mudar até depois de um pedido de reenvio. Confira sob a trava do CNPJ,
+    // antes de abrir o certificado ou consultar a Sefin. O Id da DPS não distingue os ambientes.
+    if (row.dpsId !== null) {
+      if (row.dpsEnvironment === null) {
+        throw new NotReady(
+          'dps_environment_unknown',
+          'A DPS foi reservada sem registro do ambiente. Solicite a conferência da reserva antes de reenviar.',
+        );
+      }
+      if (row.dpsEnvironment !== environment) {
+        throw new NotReady(
+          'dps_environment_mismatch',
+          'O ambiente atual difere do ambiente da reserva da DPS. Confira a configuração do CNPJ antes de reenviar.',
+        );
+      }
+    }
+    const a1 = await this.openCertificate(tx, doc.tenantId, doc.legalEntityId);
+    // ADR-0049: a descrição e os tributos aproximados vêm do retrato gravado pela fila (o mesmo no reenvio).
+    const snapshotRow = row.snapshotId
+      ? await tx.fiscalDocumentSnapshot.findUniqueOrThrow({
+          where: { id: row.snapshotId },
+          select: { documentId: true, description: true, additionalInfo: true, sealedText: true, taxes: true },
+        })
+      : null;
+    const snapshot = snapshotRow && {
+      ...snapshotText(snapshotRow, this.textCipher, { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId }),
+      taxes: snapshotRow.taxes,
+    };
+    const frozenApprox = (snapshot?.taxes as { approximate?: SnapshotApprox | null } | null)?.approximate ?? null;
     const entity = await tx.legalEntity.findUniqueOrThrow({ where: { id: doc.legalEntityId }, select: { cnpj: true } });
     const missing = !settings.dpsSeries || !settings.nbsCode || !settings.ibsCbsCst || !settings.ibsCbsClassCode;
-    if (missing || settings.approxTaxFederal === null || !settings.municipalityCode || !settings.serviceDescription) {
+    const description = snapshot?.description ?? settings.serviceDescription;
+    if (
+      missing ||
+      (frozenApprox === null && settings.approxTaxFederal === null) ||
+      !settings.municipalityCode ||
+      !description
+    ) {
       throw new NotReady('national_incomplete', 'Configuração do emissor nacional incompleta para este CNPJ.');
+    }
+    // ADR-0049: a DPS v1 é de serviço tributável, no município do CNPJ, pela API nacional.
+    if (
+      settings.issuerChannel !== 'national_api' ||
+      settings.operationNature !== 'taxable' ||
+      (settings.incidenceMunicipalityCode !== null && settings.incidenceMunicipalityCode !== settings.municipalityCode)
+    ) {
+      throw new NotReady(
+        'national_unsupported',
+        'O canal de emissão, a natureza da operação ou o município de incidência deste CNPJ não são atendidos pela emissão automática.',
+      );
     }
 
     let series = row.dpsSeries;
@@ -221,16 +280,24 @@ export class NationalFiscalProvider implements FiscalProvider {
     let id = row.dpsId;
     const resend = id !== null;
     if (id === null || series === null || number === null) {
-      series = settings.dpsSeries!;
-      number = settings.dpsNextNumber;
+      series = canonicalDpsSeries(settings.dpsSeries!);
+      number = await reserveDpsNumber(tx, {
+        tenantId: doc.tenantId,
+        legalEntityId: doc.legalEntityId,
+        environment,
+        series,
+        floor: settings.dpsNextNumber,
+        now,
+      });
       id = dpsId(settings.municipalityCode, entity.cnpj, series, number);
+      // O próximo número da configuração acompanha a série em uso (a tela mostra; nunca volta).
       await tx.fiscalSettings.update({
         where: { tenantId_legalEntityId: { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId } },
-        data: { dpsNextNumber: { increment: 1 } },
+        data: { dpsNextNumber: number + 1n > settings.dpsNextNumber ? number + 1n : settings.dpsNextNumber },
       });
       await tx.fiscalDocument.update({
         where: { id: doc.documentId },
-        data: { dpsSeries: series, dpsNumber: number, dpsId: id },
+        data: { dpsSeries: series, dpsNumber: number, dpsId: id, dpsEnvironment: environment },
       });
     }
 
@@ -250,16 +317,24 @@ export class NationalFiscalProvider implements FiscalProvider {
       taker: await this.taker(tx, doc.tenantId, row),
       service: {
         nationalCode: row.serviceCode,
+        municipalCode: settings.municipalTaxCode,
         nbsCode: settings.nbsCode!,
-        description: settings.serviceDescription,
+        description: description,
       },
+      additionalInfo: snapshot?.additionalInfo ?? null,
+      // Retenção só com a configuração mandando e tomador empresa (o retrato guarda a decisão).
+      issWithheld:
+        (snapshot?.taxes as { iss?: { withheld?: boolean } } | null)?.iss?.withheld === true &&
+        row.takerKind === 'company',
       amount: row.amount.toFixed(2),
       issRate: settings.sendIssRate ? row.issRate.toFixed(2) : null,
-      approximateTaxes: {
-        federal: settings.approxTaxFederal.toFixed(2),
-        state: (settings.approxTaxState ?? 0).toFixed(2),
-        municipal: (settings.approxTaxMunicipal ?? 0).toFixed(2),
-      },
+      approximateTaxes: frozenApprox
+        ? { federal: frozenApprox.federalRate, state: frozenApprox.stateRate, municipal: frozenApprox.municipalRate }
+        : {
+            federal: settings.approxTaxFederal!.toFixed(2),
+            state: (settings.approxTaxState ?? 0).toFixed(2),
+            municipal: (settings.approxTaxMunicipal ?? 0).toFixed(2),
+          },
       ibsCbs: {
         cst: settings.ibsCbsCst!,
         classCode: settings.ibsCbsClassCode!,

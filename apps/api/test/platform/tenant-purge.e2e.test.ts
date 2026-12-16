@@ -335,10 +335,12 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     const names = readdirSync(dir)
       .filter((n) => n > '20261202110000_m15_encerramento_e_eliminacao' && !n.endsWith('.toml'))
       .sort();
-    // 74: a do M07c (20261208100000) e as oito do ADR-0045 (20261208120000, 20261208130000, 20261208160000,
+    // 76: a do M07c (20261208100000), as oito do ADR-0045 (20261208120000, 20261208130000, 20261208160000,
     // 20261209100000, 20261209180000, 20261212100000, 20261214100000 e 20261215150000), que só mexem em estrutura
-    // (colunas, tabelas, restrições e funções).
-    expect(names.length).toBe(74);
+    // (colunas, tabelas, restrições e funções), e a do ADR-0049 (20261216100000), que grava a sequência da DPS e o
+    // ambiente das notas só das redes que operam (`job_tenant_ids()`), e a 20261216110000, que refaz essas cópias rede a
+    // rede (com `app.tenant_id` de cada rede de `job_tenant_ids()`, porque o `sl_owner` não passa pelo RLS forçado).
+    expect(names.length).toBe(76);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

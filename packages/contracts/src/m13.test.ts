@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FISCAL_SUGGESTED_OPERATION_INDICATOR,
+  canonicalDpsSeries,
   FiscalDocumentCancelRequestSchema,
   FiscalNationalSettingsUpdateSchema,
   FiscalSettingsSchema,
@@ -22,7 +23,7 @@ import { NETWORK_ONLY_PERMISSION_CODES, PERMISSION_CATALOG, SENSITIVE_PERMISSION
 describe('contratos M13: emissor nacional por CNPJ', () => {
   const pronto = {
     environment: 'homologation',
-    nbsCode: '123012100',
+    nbsCode: '123019900',
     dpsSeries: '1',
     dpsNextNumber: 1,
     approximateTaxes: { federal: '13.45', state: '0.00', municipal: '5.00' },
@@ -30,6 +31,14 @@ describe('contratos M13: emissor nacional por CNPJ', () => {
   };
   const caminhos = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>
     r.success ? [] : r.error!.issues.map((i) => i.path.join('.')).sort();
+
+  it('a série validada tem uma só chave de numeração, com ou sem zeros à esquerda', () => {
+    for (const series of ['1', '01', '00001', '00100', '10001', '49999']) {
+      const input = FiscalNationalSettingsUpdateSchema.parse({ ...pronto, dpsSeries: series });
+      expect(canonicalDpsSeries(input.dpsSeries!)).toBe(String(Number(series)));
+    }
+    expect(FiscalNationalSettingsUpdateSchema.safeParse({ ...pronto, dpsSeries: '00000' }).success).toBe(false);
+  });
 
   it('padrões: desligado, regime especial 0, número 1, sem alíquota na DPS', () => {
     expect(FiscalNationalSettingsUpdateSchema.parse({})).toEqual({
@@ -55,12 +64,14 @@ describe('contratos M13: emissor nacional por CNPJ', () => {
     ]);
   });
 
-  it('formatos da DPS: NBS 9 dígitos, série até 89999 e não zero, número até 15 dígitos, cClassTrib começa pelo CST', () => {
+  it('formatos da DPS: NBS 9 dígitos, série de 1 a 49999 (E0010, 0.60.0), número até 15 dígitos, cClassTrib começa pelo CST', () => {
     const erro = (patch: object) => caminhos(FiscalNationalSettingsUpdateSchema.safeParse({ ...pronto, ...patch }));
     expect(erro({ nbsCode: '1234' })).toEqual(['nbsCode']);
     expect(erro({ dpsSeries: '90000' })).toEqual(['dpsSeries']);
+    expect(erro({ dpsSeries: '50000' })).toEqual(['dpsSeries']);
     expect(erro({ dpsSeries: '0' })).toEqual(['dpsSeries']);
-    expect(erro({ dpsSeries: '89999' })).toEqual([]);
+    expect(erro({ dpsSeries: '49999' })).toEqual([]);
+    expect(erro({ dpsSeries: '10001' })).toEqual([]);
     expect(erro({ dpsNextNumber: 0 })).toEqual(['dpsNextNumber']);
     expect(erro({ dpsNextNumber: 1_000_000_000_000_000 })).toEqual(['dpsNextNumber']);
     expect(erro({ ibsCbs: { cst: '000', classCode: '200001' } })).toEqual(['ibsCbs.classCode']);

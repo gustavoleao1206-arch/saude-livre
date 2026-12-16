@@ -55,10 +55,34 @@ export function profileCookie(profile: MockProfile, suffix = ""): Cookie {
   return sessionCookie(`${PROFILE_TOKEN_PREFIX}${profile}${suffix ? `-${suffix}` : ""}`);
 }
 
+/**
+ * Põe `cookie` como a sessão do contexto NUMA SÓ operação e depois tira os outros cookies.
+ *
+ * Não use `clearCookies()` seguido de `addCookies()`: entre as duas chamadas o contexto fica sem cookie de sessão. A
+ * página que continua aberta segue lendo (ex.: a leitura encadeada que sai logo depois do aviso de sucesso), e uma
+ * leitura que sai nesse intervalo vai sem cookie: a API responde 401 com o `Set-Cookie` que apaga a sessão (o /api/*
+ * do web repassa o Set-Cookie). Essa resposta chega DEPOIS do `addCookies` e apaga o cookie NOVO; a página aberta ainda
+ * vai para o login e o `page.goto` seguinte sai sem sessão e também cai no login (CI 49592020402, 15/12/2026: o trace
+ * mostra o GET /cash/options sem cookie entre o clearCookies e o addCookies).
+ *
+ * `addCookies` com o mesmo nome, domínio e caminho SUBSTITUI o cookie anterior: a página aberta sempre manda uma sessão
+ * válida (a antiga ou a nova; a API fictícia continua aceitando a antiga) e nunca recebe 401 por falta de cookie.
+ */
+async function replaceSession(context: BrowserContext, cookie: Cookie): Promise<void> {
+  await context.addCookies([cookie]);
+  for (const { name } of await context.cookies()) if (name !== cookie.name) await context.clearCookies({ name });
+  // Confere a sessão nova antes de o teste navegar: um cookie com outra chave (domínio ou caminho diferente) não
+  // substituiria o anterior, e o navegador mandaria os dois.
+  const sessions = (await context.cookies()).filter(({ name }) => name === cookie.name);
+  if (sessions.length !== 1 || sessions[0]?.value !== cookie.value)
+    throw new Error(
+      `A troca de sessão do E2E não substituiu o cookie ${cookie.name} (${sessions.length} no contexto).`,
+    );
+}
+
 /** Sessão da API fictícia cujo GET /me falha (só no modo com mocks). */
 export async function useFailingSession(context: BrowserContext, failure: MeFailure): Promise<void> {
-  await context.clearCookies();
-  await context.addCookies([sessionCookie(`${FAILURE_TOKEN_PREFIX}${failure}-${randomUUID()}`)]);
+  await replaceSession(context, sessionCookie(`${FAILURE_TOKEN_PREFIX}${failure}-${randomUUID()}`));
 }
 
 /**
@@ -73,8 +97,10 @@ function worldOf(context: BrowserContext): string {
   return world;
 }
 
-/** Troca a sessão do contexto por uma nova, só deste teste, no perfil de demonstração. */
+/**
+ * Troca a sessão do contexto por uma nova, só deste teste, no perfil de demonstração. Pode ser chamada com a página
+ * aberta e leituras no ar (ver `replaceSession`); a tela aberta continua a do perfil anterior até a próxima navegação.
+ */
 export async function useProfile(context: BrowserContext, profile: MockProfile): Promise<void> {
-  await context.clearCookies();
-  await context.addCookies([profileCookie(profile, `${worldOf(context)}-${randomUUID()}`)]);
+  await replaceSession(context, profileCookie(profile, `${worldOf(context)}-${randomUUID()}`));
 }

@@ -2,6 +2,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
 import { addDocumentReadRows, type DocumentReadFixture } from './document-reads.js';
+import { addFiscalContentRows, type FiscalContentFixture } from './fiscal-content.js';
 import { createTenantFixture, type TenantFixture as BaseFixture } from './fixtures.js';
 import { addHeldMessageRows, type HeldMessageFixture } from './held-messages.js';
 import { addIntercompanyRows, type IntercompanyFixture } from './intercompany.js';
@@ -16,7 +17,7 @@ import { addTransferRows, type TransferFixture } from './transfers.js';
 
 /**
  * A rede de teste com linha em TODA tabela de tenant: a base (M01 a M07) e as linhas do M08 (ADR-0013), do M10a
- * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) da gestão sanitária (ADR-0045 etapa 4), da inteligência gerencial (ADR-0045 etapa 5) e do cadastro pendente (0.57.0). Usada pela matriz de RLS e pela eliminação da rede
+ * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) da gestão sanitária (ADR-0045 etapa 4), da inteligência gerencial (ADR-0045 etapa 5) e do cadastro pendente (0.57.0) e do retrato fiscal (ADR-0049). Usada pela matriz de RLS e pela eliminação da rede
  * (ADR-0034).
  */
 export type FullTenantFixture = BaseFixture &
@@ -32,7 +33,8 @@ export type FullTenantFixture = BaseFixture &
   OpenVialFixture &
   SanitaryFixture &
   StockManagementFixture &
-  StockPendingFixture;
+  StockPendingFixture &
+  FiscalContentFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -57,5 +59,7 @@ export async function createFullTenantFixture(
     ...(await addSanitaryRows(client, { ...base, ...applications })),
     ...(await addStockManagementRows(client, base)),
     ...(await addStockPendingRows(client, base)),
+    // ADR-0049: a descrição automática, a sequência da DPS, as regras do IBS/CBS e o retrato de uma nota.
+    ...(await addFiscalContentRows(client, { ...base, ...applications })),
   };
 }

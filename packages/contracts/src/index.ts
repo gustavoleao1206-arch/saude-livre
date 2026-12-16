@@ -49,6 +49,8 @@ export * from './vaccination-card-adult.js';
 export * from './external-doses.js';
 export * from './vaccination-schedule.js';
 export * from './fiscal.js';
+export * from './fiscal-description.js';
+export * from './fiscal-config.js';
 export * from './fiscal-export.js';
 export * from './crm.js';
 export * from './appointments.js';

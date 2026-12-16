@@ -5950,6 +5950,198 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ).then(() => undefined),
     contencao: na(SEM_ALVO),
   },
+  // M13 — descrição automática, numeração da DPS, IBS/CBS por vigência, prévia e diagnóstico (ADR-0049): o CNPJ, a
+  // venda, a nota e a regra de outra rede são inexistentes; as listas e o diagnóstico só trazem os da própria rede.
+  'GET /fiscal/settings/{legalEntityId}/description': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/description`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'descrição automática do CNPJ de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/settings/${id}/description`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /fiscal/settings/{legalEntityId}/description': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/description`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'descrição automática do CNPJ de outro tenant (alteração)',
+        atk.admin,
+        'put',
+        (id) => `/fiscal/settings/${id}/description`,
+        vic.legalEntityId,
+        {
+          version: 0,
+          noteTemplate: '{{descricao_servico}}\n{{vacinas}}',
+          itemTemplate: '{{numero_item}} – {{nome_vacina}}',
+          fields: ['service_description', 'vaccine_name'],
+        },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/settings/{legalEntityId}/dps': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/dps`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'numeração da DPS do CNPJ de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/settings/${id}/dps`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/tax-rules': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: '/fiscal/tax-rules', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const res = await atk.admin.get('/fiscal/tax-rules');
+      if (!v.status('GET /fiscal/tax-rules', res, 200)) return;
+      const texto = JSON.stringify(res.body);
+      const alheios = [
+        ...(await idsDe(m.owner, vic.tenantId, 'fiscal_tax_rates')),
+        ...(await idsDe(m.owner, vic.tenantId, 'fiscal_tax_classifications')),
+      ];
+      for (const id of alheios) v.verdade('GET /fiscal/tax-rules', !texto.includes(id), `regra ${id} de outro tenant`);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/tax-rates': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: '/fiscal/tax-rates', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk) => {
+      // A vigência é conferida POR tenant: a alíquota de outra rede no mesmo período não bloqueia (nem se revela).
+      const res = await atk.admin.post(
+        '/fiscal/tax-rates',
+        {
+          validFrom: '2031-01-01',
+          validTo: '2031-12-31',
+          cbsRate: '0.90',
+          ibsStateRate: '0.10',
+          ibsMunicipalRate: '0.00',
+          legalBasis: 'Teste de isolamento entre redes',
+        },
+        chave(),
+      );
+      v.status('alíquota no mesmo período de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/tax-rates/{id}/revoke': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/tax-rates/${rnd()}/revoke`, corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) => {
+      const [alvo] = [...(await idsDe(m.owner, vic.tenantId, 'fiscal_tax_rates'))];
+      await semRastro(
+        v,
+        'revogação da alíquota de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/tax-rates/${id}/revoke`,
+        alvo ?? rnd(),
+        { reason: 'Teste de isolamento entre redes' },
+        true,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/tax-classifications': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: '/fiscal/tax-classifications', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk) => {
+      const res = await atk.admin.post(
+        '/fiscal/tax-classifications',
+        {
+          cst: '200',
+          classCode: '200029',
+          description: 'Teste de isolamento',
+          cbsReduction: '60.00',
+          ibsStateReduction: '60.00',
+          ibsMunicipalReduction: '60.00',
+          validFrom: '2031-01-01',
+          validTo: '2031-12-31',
+          legalBasis: 'Teste de isolamento entre redes',
+        },
+        chave(),
+      );
+      v.status('classificação no mesmo período de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/tax-classifications/{id}/revoke': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({
+      caminho: `/fiscal/tax-classifications/${rnd()}/revoke`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) => {
+      const [alvo] = [...(await idsDe(m.owner, vic.tenantId, 'fiscal_tax_classifications'))];
+      await semRastro(
+        v,
+        'revogação da classificação de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/tax-classifications/${id}/revoke`,
+        alvo ?? rnd(),
+        { reason: 'Teste de isolamento entre redes' },
+        true,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/previews': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: '/fiscal/previews', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'prévia da nota da venda de outro tenant',
+        (id) => atk.admin.post('/fiscal/previews', { saleId: id }),
+        vic.comercial.vendaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/documents/{id}/content': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: `/fiscal/documents/${rnd()}/content`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const [alvo] = [...(await idsDe(m.owner, vic.tenantId, 'fiscal_documents'))];
+      await semRastro(
+        v,
+        'conteúdo da nota de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/documents/${id}/content`,
+        alvo ?? rnd(),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/diagnostics': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: '/fiscal/diagnostics', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/fiscal/diagnostics');
+      if (v.status('GET /fiscal/diagnostics', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        v.verdade('GET /fiscal/diagnostics', texto.includes(atk.legalEntityId), 'sem o CNPJ da própria rede');
+        v.verdade('GET /fiscal/diagnostics', !texto.includes(vic.legalEntityId), 'CNPJ de outro tenant');
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
   // M11 modo A — lista de contatos do CRM (ADR-0017)
   'GET /crm/contact-list': {
     acesso: CRM_LER,

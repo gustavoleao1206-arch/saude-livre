@@ -2,7 +2,52 @@
 
 _Atualizado em 15/12/2026 pelo Claude._
 
-## Pronta, não publicada (15/12/2026): o saldo inicial na implantação, sem outra pessoa que aprove (ADR-0045, adendo de 15/12)
+## Pronta, não publicada (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
+
+**Pedido do proprietário (15/12):** configuração fiscal por CNPJ, descrição automática com vacina, lote, validade e
+valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS por ambiente, prévia, diagnóstico e tela em
+11 abas. A análise, as etapas, os riscos e as 10 perguntas ao proprietário estão no **ADR-0049**.
+
+- **Achado principal:** a SEFAZ Maceió mantém o GISS Online; a regra E0039 recusa a DPS do Lucro Real em município não
+  parametrizado. O canal do emissor passa a ser configurável por CNPJ, e nada foi inventado para o GISS.
+- **Etapa 1 pronta** (API e telas; branch `feature/claude-fiscal-nfse-descricao`, depois `develop` e `main`):
+  - o motor da descrição em `@sl/contracts` (`fiscal-description.ts`), o mesmo na API e na tela;
+  - seis tabelas novas, com RLS e purga (migração `20261216100000`, aditiva: nada já gravado muda), e a
+    `20261216110000`, que refaz rede a rede as cópias da numeração (o `sl_owner` não passa pelo RLS forçado);
+  - **NBS de vacinação 123019900** (1.2301.99.00, LC 214/2025, Anexo III, item 20; decisão do proprietário de 15/12) no
+    preenchimento de 2026 e nos testes; o script avulso `infra/production/correcoes/20261215-nbs-vacinacao.sql` corrige
+    o que já foi gravado, só nos perfis de vacinação, e ainda não rodou em produção;
+  - o retrato imutável da nota, com o lote e a validade da aplicação; o CPF do paciente (só com o interruptor ligado)
+    fica mascarado no banco e inteiro só cifrado;
+  - a espera opcional pela aplicação (padrão 0 = como hoje);
+  - a série da DPS por ambiente, que só avança; as regras do IBS/CBS por vigência, sem alíquota no código;
+  - a prévia sem valor fiscal e o painel de diagnóstico;
+  - 11 rotas novas, todas no teste de isolamento.
+- **Telas, T-0090 (Codex), aprovada na rodada 2** (`.ai/reports/T-0090-review.md`):
+  - a configuração fiscal em 11 abas, com o diagnóstico e o "Validar configuração fiscal";
+  - o editor da descrição com o exemplo fictício ao vivo, as alíquotas e classificações do IBS/CBS por vigência, a série da DPS;
+  - a prévia "SEM VALOR FISCAL" na venda;
+  - o retrato no detalhe da nota.
+  Revisada em 375 px (axe, claro e escuro). Os 358 E2E com mocks passaram.
+- **Testes:** `fiscal-description.e2e` (12 cenários, com a regressão de R$ 580,00: ISS 17,40; base 562,60; CBS 2,03; IBS
+  estadual 0,23; total 2,26), os outros testes fiscais, o isolamento das rotas e das tabelas, a purga e a exportação da
+  rede passaram no `sl_test`.
+- **Nada emite nota real.** A produção continua travada; a emissão automática não liga sozinha.
+- **Etapas 2 a 4 esperam o proprietário:** IBPT (cadastro e token), lote escolhido na venda, emissor de Maceió.
+
+## No ar desde 15/12/2026, 16h51 (`producao` 6019c3a1, `main` 5f4e71a9): o saldo inicial na implantação, sem outra pessoa que aprove (ADR-0045, adendo de 15/12)
+
+**Publicação (15/12):** com o backup feito e o OK do proprietário ("Backup feito, pode", que autorizou também a T-0089),
+a `main` 5f4e71a9 (CI 49623329062 verde; na `develop`, a 1ª CI de 2132801e falhou em dois testes antigos que esperavam a
+regra sem a exceção, corrigidos em c3b06b1c, cuja CI passou na 2ª tentativa depois de um teste instável da tela de
+relatórios) foi para o `producao` às 16h34 (6019c3a1, deploy 118). Os dois builds se alternaram até as 16h51; desde
+então, só o build `mufuhjXS` (antes `LeJgL5bp`). Contêiner saudável, migração aplicada.
+
+**Ponta Verde (15/12, 17h05):** o administrador aprovou o próprio saldo inicial pela tela de Aprovações, com o motivo da
+implantação. Conferido pela API: o pedido está aprovado, e as 19 linhas viraram 19 registros no Cadastro pendente (207
+doses, 12 com lote, 1 sem custo, todos abertos). O valor é R$ 48.862,01, igual à planilha. Nenhum lote real ainda: as
+doses entram no físico e no valor, fora do disponível, até completar o cadastro de cada uma (apresentação, lote e
+validade). Esse completar também pode ser aprovado pelo administrador enquanto ele for o único que aprova.
 
 **Decisão do proprietário (15/12):** "ESTAMOS EM IMPLANTACAO NAO PRECISA DE APROVACAO NESTE MOMENTO CADASTRE". O saldo
 inicial da Ponta Verde (19 linhas pendentes, 207 doses) estava parado desde as 10h04: o administrador da rede é o único
@@ -15,11 +60,14 @@ usuário, e quem pede não decide o próprio pedido.
   `canDecide` em `stock-ops.service.ts`. A auditoria marca `selfApproval: 'implantacao'` e passa a gravar também
   `pendingDoses` e `pendingItemId` (antes saíam como "[oculto]"). A tela de Aprovações não muda.
 - **Migração:** `20261215150000_estoque_saldo_inicial_implantacao` troca o CHECK `stock_requests_decision_check` para
-  aceitar a mesma pessoa só nesses dois tipos. Nenhum dado muda. Publicar pede o backup antes.
+  aceitar a mesma pessoa só nesses dois tipos. Nenhum dado muda.
 - **Testes:** `stock-pending.e2e.test.ts` com o caso novo; os 20 arquivos de `test/supplies/` (136 testes) passaram no
   `sl_test`, e o teste da máscara da auditoria também.
 
-## Pronta, não publicada (15/12/2026): a consulta de CPF preenche também o sexo e o e-mail (ADR-0048, contratos 0.59.0, T-0089)
+## No ar desde 15/12/2026, 16h51 (`producao` 6019c3a1, `main` 5f4e71a9): a consulta de CPF preenche também o sexo e o e-mail (ADR-0048, contratos 0.59.0, T-0089)
+
+Publicada junto com o saldo inicial na implantação (acima), com o OK do proprietário. A consulta já está ligada; falta o
+primeiro teste real, com o CPF do proprietário.
 
 **Pedido do proprietário (15/12):** "Falta incluir o sexo e o e-mail atualizado".
 

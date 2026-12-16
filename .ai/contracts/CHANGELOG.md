@@ -1,5 +1,61 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.61.0 — 2026-12-16 (NFS-e, numeração e reenvio da DPS)
+
+- `FiscalDpsHistoryItem.environment` admite `null` quando a reserva antiga ficou sem ambiente identificado.
+  A interface exibe “Não identificado”. Os ambientes das sequências continuam obrigatórios.
+- A configuração e as sequências usam a série numérica sem zeros à esquerda. A função `canonicalDpsSeries`
+  normaliza uma série já validada. O histórico conserva a grafia original da reserva.
+- O reenvio exige o mesmo ambiente da reserva. Os códigos de rejeição `dps_environment_unknown` e
+  `dps_environment_mismatch` indicam, respectivamente, origem desconhecida e divergência de ambiente.
+
+## 0.60.0 — 2026-12-15 (NFS-e: descrição automática, retrato fiscal, numeração da DPS e IBS/CBS por vigência)
+
+ADR-0049, pedido do proprietário em 15/12/2026 (etapa 1 de 4). Migração `20261216100000_m13_descricao_retrato_e_regras_fiscais`,
+aditiva: seis tabelas com RLS forçada (`fiscal_description_settings`, `fiscal_dps_sequences`, `fiscal_tax_rates`,
+`fiscal_tax_classifications`, `fiscal_document_snapshots` e `fiscal_document_snapshot_items`, as duas últimas só com
+INSERT), as colunas `fiscal_documents.snapshot_id` e `fiscal_documents.dps_environment` e as colunas do estabelecimento
+em `fiscal_settings`. Nenhum número de DPS, certificado ou configuração em produção muda: a sequência nasce do maior
+número já usado. Nenhum dado real da empresa entra no repositório; os CNPJs e as inscrições entram só pela tela.
+
+### Novo (`fiscal-description.ts`)
+- **Motor da descrição** (`buildFiscalDescription`): o texto padrão do serviço e as vacinas vendidas (nome, quantidade,
+  lote, validade, valor unitário, desconto e total), uma linha por lote; agrupamento opcional; versão compacta quando a
+  completa passa de 2.000 caracteres e, se ainda não couber, a divisão com o restante nas informações complementares
+  (o lote e a validade nunca somem calados). "Vacinas aplicadas" só com a aplicação registrada.
+- Variáveis `{{…}}` (`FISCAL_NOTE_VARIABLES`, `FISCAL_ITEM_VARIABLES`), modelos padrão, campos (`FISCAL_DESCRIPTION_FIELDS`)
+  com os dados do paciente desligados por padrão (`FISCAL_DESCRIPTION_SENSITIVE_FIELDS`, LGPD) e `validateFiscalTemplates`.
+- **Tributos:** `computeIbsCbs` (base sem o ISS, redução da classificação, CBS, IBS estadual e municipal, em centavos e
+  com arredondamento conferido; regressão de R$ 580,00 → ISS 17,40, base 562,60, CBS 2,03, IBS UF 0,23, total 2,26),
+  `fiscalInfoLine` (informações complementares numa linha, em Latin-1, como o XSD pede) e `formatFiscalCpf`.
+
+### Novo (`fiscal-config.ts`)
+- **Descrição automática por CNPJ:** `FiscalDescriptionConfig` e `FiscalDescriptionConfigUpdate` (com `version`) para
+  `GET/PUT /fiscal/settings/:legalEntityId/description`.
+- **Numeração da DPS:** `FiscalDpsState` (sequências por ambiente e série, o último número usado e o autorizado, a última
+  transmissão e o histórico) para `GET /fiscal/settings/:legalEntityId/dps`.
+- **IBS/CBS por vigência:** `FiscalTaxRate`, `FiscalTaxClassification` (com `nbsCodes`), as criações e `FiscalTaxRevoke`
+  para `GET /fiscal/tax-rules`, `POST /fiscal/tax-rates`, `POST /fiscal/tax-rates/:id/revoke`,
+  `POST /fiscal/tax-classifications` e `POST /fiscal/tax-classifications/:id/revoke` (só inclusão e revogação; nenhuma
+  alíquota fixa no código).
+- **Retrato e prévia:** `FiscalNoteLine`, `FiscalNoteTaxes`, `FiscalDocumentContent` (`GET /fiscal/documents/:id/content`)
+  e `FiscalPreview` (`POST /fiscal/previews`, sempre `preview: true`, sem valor fiscal, com o CPF mascarado).
+- **Diagnóstico:** `FiscalDiagnostics` com 15 verificações por CNPJ e a situação (`ok`, `warning`, `error`, `disabled`)
+  para `GET /fiscal/diagnostics`.
+
+### Alterado (`fiscal.ts`)
+- **Série da DPS:** a faixa do aplicativo próprio é 1 a 49999 (Anexo I, regra E0010; até a 0.59.0 aceitava até 89999).
+  `FISCAL_DPS_OWN_APP_MAX_SERIES`.
+- **Estabelecimento (`FiscalEstablishment`):** CNAE, código de tributação municipal (cTribMun), ISS retido, natureza da
+  operação, município de incidência, canal de emissão (`national_api` ou `municipal_system`, sem integração) e a espera
+  pela aplicação (0 a 1.440 minutos). Entra na configuração fiscal e na atualização (`establishment`, opcional).
+
+### Alterado (`audit.ts`, `problems.ts`)
+- Ações `fiscal.description_updated`, `fiscal.tax_rate_created`, `fiscal.tax_rate_revoked`,
+  `fiscal.tax_classification_created` e `fiscal.tax_classification_revoked`; entidades `fiscal_description_settings`,
+  `fiscal_tax_rate` e `fiscal_tax_classification`.
+- Problemas `fiscal.tax_rule_overlap` (409), `fiscal.tax_rule_revoked` (409) e `fiscal.preview_unavailable` (422).
+
 ## 0.59.0 — 2026-12-15 (consulta de CPF: o sexo e o e-mail)
 
 ADR-0048, pedido do proprietário em 15/12/2026 ("Falta incluir o sexo e o e-mail atualizado"). Sem migração. A consulta

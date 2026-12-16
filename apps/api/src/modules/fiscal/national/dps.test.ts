@@ -47,7 +47,7 @@ const base: DpsInput = {
   taker: { kind: 'person', cpf: '52998224725', name: 'Pessoa Sintética de Teste' },
   service: {
     nationalCode: '040301',
-    nbsCode: '123012100',
+    nbsCode: '123019900',
     description: 'Aplicação de vacina (serviço de vacinação humana).',
   },
   amount: '150.00',
@@ -99,7 +99,7 @@ describe('DPS v1.01 (C-21b): montagem', () => {
       '<prest><CNPJ>11222333000181</CNPJ><IM>123456</IM><regTrib><opSimpNac>1</opSimpNac><regEspTrib>0</regEspTrib></regTrib></prest>',
       '<toma><CPF>52998224725</CPF><xNome>Pessoa Sintética de Teste</xNome></toma><indDest>0</indDest>',
       '<locPrest><cLocPrestacao>2704302</cLocPrestacao></locPrest>',
-      '<cTribNac>040301</cTribNac><cNBS>123012100</cNBS>',
+      '<cTribNac>040301</cTribNac><cNBS>123019900</cNBS>',
       '<vServPrest><vServ>150.00</vServ></vServPrest>',
       '<tribMun><tribISSQN>1</tribISSQN><tpRetISSQN>1</tpRetISSQN></tribMun>',
       '<pTotTrib><pTotTribFed>13.45</pTotTribFed><pTotTribEst>0.00</pTotTribEst><pTotTribMun>5.00</pTotTribMun></pTotTrib>',
@@ -173,6 +173,9 @@ describe('DPS v1.01 (C-21b): montagem', () => {
     expect(field({ amount: '0.00' })).toBe('amount');
     expect(field({ amount: '1.234' })).toBe('amount');
     expect(field({ series: '90000' })).toBe('series');
+    expect(field({ series: '50000' })).toBe('series');
+    expect(field({ service: { ...base.service, municipalCode: '04' } })).toBe('municipalTaxCode');
+    expect(field({ issWithheld: true })).toBe('issWithheld');
     expect(field({ number: 0n })).toBe('number');
     expect(field({ provider: { ...base.provider, municipalRegistration: '1234567890123456' } })).toBe(
       'municipalRegistration',
@@ -180,6 +183,66 @@ describe('DPS v1.01 (C-21b): montagem', () => {
     expect(field({ taker: { kind: 'company', cnpj: CNPJ, name: 'A própria' } })).toBe('taker.cnpj');
     expect(field({ taker: { kind: 'person', cpf: '123', name: 'Sem CPF' } })).toBe('taker.cpf');
     expect(field({ service: { ...base.service, nbsCode: '12345' } })).toBe('nbsCode');
+  });
+});
+
+describe('DPS v1.01 (ADR-0049): código municipal, informações complementares e ISS retido', () => {
+  it('cTribMun depois do cTribNac, infoCompl depois do cServ e tpRetISSQN 2 passam no XSD', () => {
+    const { xml } = buildDps({
+      ...base,
+      series: '10001',
+      taker: { kind: 'company', cnpj: '11444777000161', name: 'Empresa Sintética Ltda' },
+      service: { ...base.service, municipalCode: '004', description: 'Vacinas aplicadas:\n1. Vacina X – Lote: L1' },
+      additionalInfo: 'Continuação da descrição.\nTributos aproximados conforme Lei nº 12.741/2012 – IBPT.',
+      issWithheld: true,
+    });
+    expect(schemaErrors(xml)).toBeNull();
+    expect(xml).toContain('<cTribNac>040301</cTribNac><cTribMun>004</cTribMun><cNBS>123019900</cNBS>');
+    expect(xml).toContain('</cServ><infoCompl><xInfComp>Continuação da descrição. | Tributos aproximados');
+    expect(xml).toContain('<tpRetISSQN>2</tpRetISSQN>');
+    expect(xml).toContain('<serie>10001</serie>');
+  });
+
+  it('sem código municipal nem informação complementar, os elementos ficam de fora', () => {
+    const { xml } = buildDps({ ...base, additionalInfo: '   ' });
+    expect(schemaErrors(xml)).toBeNull();
+    expect(xml).not.toContain('cTribMun');
+    expect(xml).not.toContain('infoCompl');
+    expect(xml).toContain('<tpRetISSQN>1</tpRetISSQN>');
+  });
+});
+
+describe('DPS v1.01 (ADR-0049): NBS de vacinação por CNPJ, matriz e filial', () => {
+  /** CNPJs fictícios (matriz /0001 e filial /0002 da mesma raiz, dígitos válidos); os reais só na tela de produção. */
+  const estabelecimentos = [
+    { nome: 'matriz', cnpj: '11222333000181', series: '10001' },
+    { nome: 'filial', cnpj: '11222333000262', series: '10002' },
+  ] as const;
+
+  it.each(estabelecimentos)('$nome (série $series): cNBS 123019900 com os códigos comuns passa no XSD', (e) => {
+    const { id, xml } = buildDps({
+      ...base,
+      series: e.series,
+      number: 1n,
+      provider: { ...base.provider, cnpj: e.cnpj },
+      service: {
+        nationalCode: '040303',
+        municipalCode: '004',
+        nbsCode: '123019900',
+        description:
+          'VACINAS APLICADAS:\n1. Vacina sintética – Lote: L1 – Validade: 31/12/2027 – 1 x R$ 150,00 = R$ 150,00',
+      },
+      ibsCbs: { cst: '200', classCode: '200029', operationIndicator: '030101' },
+    });
+    expect(schemaErrors(xml)).toBeNull();
+    expect(id).toBe(`DPS27043022${e.cnpj}${e.series}000000000000001`);
+    expect(xml).toContain(`<CNPJ>${e.cnpj}</CNPJ>`);
+    expect(xml).toContain(`<serie>${e.series}</serie>`);
+    // 1.2301.99.00 (LC 214/2025, Anexo III, item 20, "serviços de vacinação"); a 1.2301.19.00 é de serviços hospitalares.
+    expect(xml).toContain('<cTribNac>040303</cTribNac><cTribMun>004</cTribMun><cNBS>123019900</cNBS>');
+    expect(xml).not.toContain('123011900');
+    expect(xml).toContain('<CST>200</CST><cClassTrib>200029</cClassTrib>');
+    expect(xml).toContain('<cIndOp>030101</cIndOp>');
   });
 });
 

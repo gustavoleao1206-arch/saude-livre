@@ -193,6 +193,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'fiscal_documents',
       // M13 (ADR-0020): o certificado só muda as colunas do encerramento (privilégio por coluna).
       'fiscal_certificates',
+      // M13 (ADR-0049): a descrição automática muda só os modelos e os campos; a sequência da DPS só o próximo número;
+      // as regras do IBS/CBS só a revogação (privilégio por coluna); o retrato e as linhas dele são só de inclusão;
+      // nada se apaga.
+      'fiscal_description_settings',
+      'fiscal_dps_sequences',
+      'fiscal_tax_rates',
+      'fiscal_tax_classifications',
+      'fiscal_document_snapshots',
+      'fiscal_document_snapshot_items',
       // M11 (ADR-0017): o contato do CRM é só de inclusão.
       'crm_contacts',
       // M09 (ADR-0016): versões e itens do pacote são só de inclusão; o termo só muda a publicação (por coluna).
@@ -474,8 +483,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         application_screening_answers: 1,
         external_doses: 1,
         fiscal_settings: 1,
-        fiscal_documents: 1,
+        // a nota cancelada do M13 e a nota com o retrato (ADR-0049), também cancelada
+        fiscal_documents: 2,
         fiscal_certificates: 1,
+        fiscal_description_settings: 1,
+        fiscal_dps_sequences: 1,
+        fiscal_tax_rates: 1,
+        fiscal_tax_classifications: 1,
+        fiscal_document_snapshots: 1,
+        fiscal_document_snapshot_items: 1,
         crm_contacts: 1,
         vaccine_packages: 1,
         vaccine_package_versions: 1,
@@ -1260,6 +1276,52 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.legalEntityId,
         t.patientId,
       ],
+      // ADR-0049
+      fiscal_description_settings: (t) => [
+        `INSERT INTO fiscal_description_settings (tenant_id, legal_entity_id, note_template, item_template, fields,
+           updated_by)
+         VALUES ($1::uuid, $2::uuid, '{{descricao_servico}}', '{{nome_vacina}}', ARRAY['vaccine_name']::text[], $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_dps_sequences: (t) => [
+        `INSERT INTO fiscal_dps_sequences (tenant_id, legal_entity_id, environment, series)
+         VALUES ($1::uuid, $2::uuid, 'homologation', '2')`,
+        t.tenantId,
+        t.legalEntityId,
+      ],
+      fiscal_tax_rates: (t) => [
+        `INSERT INTO fiscal_tax_rates (tenant_id, valid_from, valid_to, cbs_rate, ibs_state_rate, ibs_municipal_rate,
+           legal_basis, created_by)
+         VALUES ($1::uuid, DATE '2030-01-01', DATE '2030-12-31', 0.90, 0.10, 0.00, 'Controle do teste', $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      fiscal_tax_classifications: (t) => [
+        `INSERT INTO fiscal_tax_classifications (tenant_id, cst, class_code, description, cbs_reduction,
+           ibs_state_reduction, ibs_municipal_reduction, valid_from, legal_basis, created_by)
+         VALUES ($1::uuid, '200', '200028', 'Controle', 60.00, 60.00, 60.00, DATE '2030-01-01', 'Controle do teste',
+           $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      fiscal_document_snapshots: (t) => [
+        `INSERT INTO fiscal_document_snapshots (tenant_id, document_id, legal_entity_id, competence, description, mode,
+           gross_amount, discount_amount, total_amount, taxes)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, DATE '2026-01-10', 'Controle', 'full', 10.00, 0.00, 10.00, '{}'::jsonb)`,
+        t.tenantId,
+        t.fiscalSnapshotDocumentId,
+        t.legalEntityId,
+      ],
+      fiscal_document_snapshot_items: (t) => [
+        `INSERT INTO fiscal_document_snapshot_items (tenant_id, snapshot_id, position, kind, sale_item_id, name, applied,
+           quantity, unit_price, discount, total)
+         VALUES ($1::uuid, $2::uuid, 2, 'service', $3::uuid, 'Controle', false, 1, 10.00, 0.00, 10.00)`,
+        t.tenantId,
+        t.fiscalSnapshotId,
+        t.saleItemId,
+      ],
       crm_contacts: (t) => [
         `INSERT INTO crm_contacts (tenant_id, unit_id, patient_id, contacted_person_id, list, channel, outcome,
            card_groups, created_by)
@@ -1599,7 +1661,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
             }
             // A configuração fiscal e os parâmetros de rentabilidade são um por CNPJ: o controle usa um CNPJ novo
             // (desfeito com o resto).
-            if (table === 'fiscal_settings' || table === 'stock_margin_settings') {
+            if (
+              table === 'fiscal_settings' ||
+              table === 'stock_margin_settings' ||
+              table === 'fiscal_description_settings'
+            ) {
               const [entity] = await tx.$queryRawUnsafe<{ id: string }[]>(
                 `INSERT INTO legal_entities (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, $2, 'CNPJ de controle')
                  RETURNING id`,
@@ -1607,6 +1673,17 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 cnpjFrom('CONTROLEFISC'),
               );
               params[1] = entity!.id;
+            }
+            // ADR-0049: o retrato entra só na nota em processamento e ainda sem retrato (o controle leva uma nota nova
+            // da fila ao processamento).
+            if (table === 'fiscal_document_snapshots') {
+              const [docSql, ...docParams] = inserts.fiscal_documents(b);
+              const [doc] = await tx.$queryRawUnsafe<{ id: string }[]>(`${docSql} RETURNING id`, ...docParams);
+              await tx.$executeRawUnsafe(
+                `UPDATE fiscal_documents SET status = 'processing' WHERE id = $1::uuid`,
+                doc!.id,
+              );
+              params[1] = doc!.id;
             }
             // A grade é uma por unidade: o controle cria a unidade (desfeita com o resto).
             if (table === 'unit_schedule_settings') {
