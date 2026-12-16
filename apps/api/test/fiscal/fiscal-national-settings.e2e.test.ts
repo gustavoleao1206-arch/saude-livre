@@ -46,7 +46,7 @@ describe('fiscal: emissor nacional na configuração do CNPJ', () => {
 
   const nacional = (extra: object = {}) => ({
     environment: 'homologation',
-    nbsCode: '123012100',
+    nbsCode: '123019900',
     specialTaxRegime: '0',
     dpsSeries: '1',
     dpsNextNumber: 1,
@@ -108,7 +108,7 @@ describe('fiscal: emissor nacional na configuração do CNPJ', () => {
     const salvo = FiscalSettingsSchema.parse(res.body);
     expect(salvo.national).toEqual({
       environment: 'homologation',
-      nbsCode: '123012100',
+      nbsCode: '123019900',
       specialTaxRegime: '0',
       dpsSeries: '1',
       dpsNextNumber: 120,
@@ -121,7 +121,7 @@ describe('fiscal: emissor nacional na configuração do CNPJ', () => {
     );
     expect(auditoria.changes).toMatchObject({
       nationalEnvironment: 'homologation',
-      nbsCode: '123012100',
+      nbsCode: '123019900',
       dpsNextNumber: 120,
     });
 

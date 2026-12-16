@@ -225,7 +225,7 @@ describe('fiscal: exportação contábil do mês (pacote completo, emissor nacio
         issRate: '2.00',
         national: {
           environment: 'homologation',
-          nbsCode: '123012100',
+          nbsCode: '123019900',
           dpsSeries: '1',
           dpsNextNumber: 1,
           approximateTaxes: { federal: '13.45', state: '0.00', municipal: '2.00' },

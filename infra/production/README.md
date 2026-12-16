@@ -254,6 +254,27 @@ docker exec -w /app/apps/api <container> ./node_modules/.bin/prisma migrate reso
 
 Depois, um novo deploy (fora do horário, com a conferência do `pg_stat_activity`).
 
+## Correções de dados avulsas (`correcoes/`)
+
+Scripts SQL que **não** rodam sozinhos no deploy: cada um só roda com o OK do proprietário, depois
+do backup, com o `sl_owner`. Todos começam pela simulação (não gravam) e podem rodar mais de uma vez.
+O `sl_owner` não passa pelo RLS forçado: o script define a rede (`app.tenant_id`) antes de cada
+comando, uma rede de cada vez, só nas que operam (`job_tenant_ids()`).
+
+| Script | O que faz |
+|---|---|
+| `20261215-nbs-vacinacao.sql` | Troca a NBS 123011900 (serviços hospitalares) pela 123019900 (vacinação, LC 214/2025, Anexo III, item 20) só nos CNPJs com perfil de vacinação. Não toca nota autorizada. |
+
+A imagem do app não tem o `psql`: copie o arquivo para o contêiner do PostgreSQL e rode lá, como
+`sl_owner` (a senha é a da `DATABASE_MIGRATION_URL`). Primeiro a simulação; depois, com o OK, a gravação:
+
+```
+docker cp infra/production/correcoes/20261215-nbs-vacinacao.sql <postgres>:/tmp/
+docker exec -it <postgres> psql -U sl_owner -d saude_livre -v ON_ERROR_STOP=1 -f /tmp/20261215-nbs-vacinacao.sql
+docker exec -it -e PGOPTIONS='-c sl.nbs_vacinacao=gravar' <postgres> \
+  psql -U sl_owner -d saude_livre -v ON_ERROR_STOP=1 -f /tmp/20261215-nbs-vacinacao.sql
+```
+
 ## Conferência depois de cada deploy
 
 1. `https://<domínio>/login` → 200 e `https://<domínio>/` → 307 para `/login`.

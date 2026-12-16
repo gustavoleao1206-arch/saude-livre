@@ -12,7 +12,11 @@ valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS
   parametrizado. O canal do emissor passa a ser configurável por CNPJ, e nada foi inventado para o GISS.
 - **Etapa 1 pronta** (API e telas; branch `feature/claude-fiscal-nfse-descricao`, depois `develop` e `main`):
   - o motor da descrição em `@sl/contracts` (`fiscal-description.ts`), o mesmo na API e na tela;
-  - seis tabelas novas, com RLS e purga (migração `20261216100000`, aditiva: nada já gravado muda);
+  - seis tabelas novas, com RLS e purga (migração `20261216100000`, aditiva: nada já gravado muda), e a
+    `20261216110000`, que refaz rede a rede as cópias da numeração (o `sl_owner` não passa pelo RLS forçado);
+  - **NBS de vacinação 123019900** (1.2301.99.00, LC 214/2025, Anexo III, item 20; decisão do proprietário de 15/12) no
+    preenchimento de 2026 e nos testes; o script avulso `infra/production/correcoes/20261215-nbs-vacinacao.sql` corrige
+    o que já foi gravado, só nos perfis de vacinação, e ainda não rodou em produção;
   - o retrato imutável da nota, com o lote e a validade da aplicação; o CPF do paciente (só com o interruptor ligado)
     fica mascarado no banco e inteiro só cifrado;
   - a espera opcional pela aplicação (padrão 0 = como hoje);
