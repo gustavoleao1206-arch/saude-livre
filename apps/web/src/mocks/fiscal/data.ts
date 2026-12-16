@@ -62,6 +62,7 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
       taxClassifications: [],
       contents: {},
       dps: {},
+      dpsSequences: [],
     };
     stores.set(session.tenant.id, store);
   }
@@ -96,6 +97,32 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
     );
   }
   return store;
+}
+function syncDpsSequence(store: FiscalStore, legalEntityId: string, national: C.FiscalNationalSettings) {
+  const { environment, dpsNextNumber } = national;
+  if (!national.dpsSeries) return;
+  const series = C.canonicalDpsSeries(national.dpsSeries);
+  national.dpsSeries = series;
+  if (environment === "disabled") return;
+  let sequence = store.dpsSequences.find(
+    (s) => s.legalEntityId === legalEntityId && s.environment === environment && s.series === series,
+  );
+  if (!sequence) {
+    sequence = { legalEntityId, environment, series, nextNumber: dpsNextNumber };
+    store.dpsSequences.push(sequence);
+  }
+  sequence.nextNumber = Math.max(sequence.nextNumber, dpsNextNumber);
+  for (const doc of store.documents) {
+    const dps = store.dps[doc.id];
+    if (
+      doc.legalEntity.id === legalEntityId &&
+      dps?.environment === null &&
+      C.canonicalDpsSeries(dps.series) === series
+    )
+      sequence.nextNumber = Math.max(sequence.nextNumber, dps.number + 1);
+  }
+  national.dpsNextNumber = sequence.nextNumber;
+  return sequence;
 }
 function taxSnapshot(amount: string, settings: C.FiscalSettings) {
   const tax = (rate: string) =>
@@ -181,8 +208,7 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
           if (!certificate || new Date(certificate.notAfter).getTime() <= Date.now())
             fail("fiscal.national_certificate_required");
         }
-        if (value.national.dpsSeries === row.national?.dpsSeries)
-          value.national.dpsNextNumber = Math.max(value.national.dpsNextNumber, row.national.dpsNextNumber);
+        syncDpsSequence(db(), legalEntityId, value.national);
         if (value.national.approximateTaxes) {
           for (const tax of ["federal", "state", "municipal"] as const)
             value.national.approximateTaxes[tax] = Number(value.national.approximateTaxes[tax]).toFixed(2);
@@ -358,25 +384,42 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
 export function processFiscalQueue(session: C.SessionContext) {
   const db = getFiscalStore(session);
   for (const d of db.documents.filter((d) => d.status === "queued")) {
+    const national = db.settings.find((s) => s.legalEntityId === d.legalEntity.id)?.national;
+    const reserved = db.dps[d.id];
+    if (reserved && (!national || national.environment === "disabled")) continue;
     d.attempts += 1;
     // ADR-0049: o retrato da nota e a DPS (série e número) são gravados uma vez, quando ela sai da fila.
     freezeFiscalContent(session, db, d);
-    const national = db.settings.find((s) => s.legalEntityId === d.legalEntity.id)?.national;
-    if (national && national.environment !== "disabled" && national.dpsSeries && !db.dps[d.id]) {
+    const sequence = national && !reserved ? syncDpsSequence(db, d.legalEntity.id, national) : null;
+    if (national && sequence) {
       db.dps[d.id] = {
-        environment: national.environment,
-        series: national.dpsSeries,
-        number: national.dpsNextNumber,
+        environment: sequence.environment,
+        series: sequence.series,
+        number: sequence.nextNumber,
         transmittedAt: now(),
       };
-      national.dpsNextNumber += 1;
+      sequence.nextNumber += 1;
+      national.dpsNextNumber = sequence.nextNumber;
     }
-    if (d.serviceCode === "999999") {
+    if (reserved?.environment === null) {
+      d.status = "rejected";
+      d.rejection = {
+        code: "dps_environment_unknown",
+        message: "A DPS foi reservada sem registro do ambiente. Solicite a conferência da reserva antes de reenviar.",
+      };
+    } else if (reserved && reserved.environment !== national?.environment) {
+      d.status = "rejected";
+      d.rejection = {
+        code: "dps_environment_mismatch",
+        message:
+          "O ambiente atual difere do ambiente da reserva da DPS. Confira a configuração do CNPJ antes de reenviar.",
+      };
+    } else if (d.serviceCode === "999999") {
       d.status = "rejected";
       d.rejection = { code: "E0312", message: "Código de tributação nacional inválido para o município (simulação)." };
     } else {
       d.status = "authorized";
-      const environment = db.settings.find((s) => s.legalEntityId === d.legalEntity.id)?.national?.environment;
+      const environment = national?.environment;
       d.environment = environment && environment !== "disabled" ? environment : "simulated";
       d.number = String((db.sequences[d.legalEntity.id] = (db.sequences[d.legalEntity.id] ?? 0) + 1));
       d.accessKey = `SIM${d.id.replaceAll("-", "").toUpperCase()}`;

@@ -1,7 +1,7 @@
 // API fictícia das funções 0.60.0 do fiscal (ADR-0049): só dados fictícios.
 import { beforeEach, expect, it } from "vitest";
 import * as C from "@sl/contracts";
-import { createFiscalMock, processFiscalQueue } from "@/mocks/fiscal/data";
+import { createFiscalMock, getFiscalStore, processFiscalQueue } from "@/mocks/fiscal/data";
 import { getMockSession } from "@/mocks/session";
 import { admin, certificateInput, nationalInput, paidSale, settingsInput, setup } from "./fixtures";
 
@@ -126,6 +126,85 @@ it("retrato e DPS: gravados uma vez quando a nota sai da fila; a numeração só
   expect(state.history[0]).toMatchObject({ documentId: d.id, dpsNumber: 7, status: "authorized" });
   const preview = await api.preview({ saleId: paidSale().id });
   expect(preview).toMatchObject({ existingDocument: { id: d.id, status: "authorized" }, canEmit: false });
+});
+
+it("DPS: série com zeros preserva o piso por CNPJ, inclusive ao voltar de outra série", async () => {
+  const api = createFiscalMock(admin());
+  const entity = paidSale().legalEntityId;
+  const other = (await api.settings()).items.find((s) => s.legalEntityId !== entity)!.legalEntityId;
+  const configure = (version: number, dpsSeries: string, dpsNextNumber: number, id = entity) =>
+    api.updateSettings(id, { ...settingsInput, version, national: { ...national, dpsSeries, dpsNextNumber } });
+  await api.uploadCertificate(entity, certificateInput);
+  await api.uploadCertificate(other, certificateInput);
+  await configure(0, "00001", 7);
+  await api.enqueue({ saleId: paidSale().id });
+  processFiscalQueue(admin());
+  expect((await configure(1, "1", 1)).national).toMatchObject({ dpsSeries: "1", dpsNextNumber: 8 });
+  expect((await configure(0, "01", 1, other)).national?.dpsNextNumber).toBe(1);
+  await configure(2, "01", 20);
+  await configure(3, "2", 5);
+  expect((await configure(4, "00001", 1)).national?.dpsNextNumber).toBe(20);
+  const state = await api.dpsState(entity);
+  expect(state.sequences).toEqual([
+    expect.objectContaining({ series: "1", current: true, nextNumber: 20, lastUsedNumber: 7 }),
+    expect.objectContaining({ series: "2", current: false, nextNumber: 5, lastUsedNumber: null }),
+  ]);
+  expect(state.history[0]).toMatchObject({ series: "1", dpsNumber: 7 });
+});
+
+it("DPS: o reenvio espera o nacional, recusa outro ambiente e conserva a reserva ao voltar", async () => {
+  const api = createFiscalMock(admin());
+  const entity = paidSale().legalEntityId;
+  await api.uploadCertificate(entity, certificateInput);
+  await api.updateSettings(entity, { ...settingsInput, national, serviceCode: "999999" });
+  const d = await api.enqueue({ saleId: paidSale().id });
+  processFiscalQueue(admin());
+  expect(await api.document(d.id)).toMatchObject({ status: "rejected", attempts: 1 });
+  await api.updateSettings(entity, { ...settingsInput, version: 1, national: { environment: "disabled" } });
+  await api.retry(d.id);
+  processFiscalQueue(admin());
+  expect(await api.document(d.id)).toMatchObject({ status: "queued", attempts: 1, environment: null });
+
+  // Só no estado fictício, pois a configuração da tela mantém a produção travada.
+  const settings = getFiscalStore(admin()).settings.find((s) => s.legalEntityId === entity)!;
+  settings.national = { ...C.FiscalNationalSettingsUpdateSchema.parse(national), environment: "production" };
+  processFiscalQueue(admin());
+  expect(await api.document(d.id)).toMatchObject({
+    status: "rejected",
+    attempts: 2,
+    rejection: { code: "dps_environment_mismatch" },
+    number: null,
+    environment: null,
+  });
+  await api.updateSettings(entity, { ...settingsInput, version: 2, national });
+  await api.retry(d.id);
+  processFiscalQueue(admin());
+  expect(await api.document(d.id)).toMatchObject({ status: "authorized", environment: "homologation" });
+  const state = await api.dpsState(entity);
+  expect(state.sequences).toEqual([expect.objectContaining({ nextNumber: 8 })]);
+  expect(state.history).toEqual([expect.objectContaining({ dpsNumber: 7, environment: "homologation" })]);
+});
+
+it("DPS legada sem ambiente: conserva o histórico e o piso e bloqueia o reenvio", async () => {
+  const api = await nationalOn();
+  const entity = paidSale().legalEntityId;
+  await api.updateSettings(entity, { ...settingsInput, version: 1, serviceCode: "999999" });
+  const d = await api.enqueue({ saleId: paidSale().id });
+  processFiscalQueue(admin());
+  Object.assign(getFiscalStore(admin()).dps[d.id]!, { environment: null, series: "00001", number: 25 });
+  const saved = await api.updateSettings(entity, {
+    ...settingsInput,
+    version: 2,
+    national: { ...national, dpsSeries: "1" },
+  });
+  expect(saved.national?.dpsNextNumber).toBe(26);
+  await api.retry(d.id);
+  processFiscalQueue(admin());
+  expect(await api.document(d.id)).toMatchObject({
+    status: "rejected",
+    rejection: { code: "dps_environment_unknown" },
+  });
+  expect((await api.dpsState(entity)).history[0]).toMatchObject({ environment: null, series: "00001", dpsNumber: 25 });
 });
 
 it("diagnóstico: um painel por CNPJ, com o desligado e o configurado", async () => {

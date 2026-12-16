@@ -23,7 +23,12 @@ export interface FiscalDescriptionStore {
   /** O retrato de cada nota, gravado uma vez quando ela sai da fila (imutável). */
   contents: Record<string, Snapshot>;
   /** A DPS de cada nota do emissor nacional (série e número reservados uma vez). */
-  dps: Record<string, { environment: C.FiscalDpsEnvironment; series: string; number: number; transmittedAt: string }>;
+  dps: Record<
+    string,
+    { environment: C.FiscalDpsEnvironment | null; series: string; number: number; transmittedAt: string }
+  >;
+  /** O piso sobrevive à troca de série, mesmo antes da primeira reserva. */
+  dpsSequences: { legalEntityId: string; environment: C.FiscalDpsEnvironment; series: string; nextNumber: number }[];
 }
 
 export type FiscalDescriptionData = Pick<
@@ -258,7 +263,6 @@ export function createFiscalDescriptionMock(
       const history = docs
         .map((d) => ({ d, dps: db().dps[d.id]! }))
         .sort((a, b) => b.dps.transmittedAt.localeCompare(a.dps.transmittedAt))
-        .slice(0, 30)
         .map(({ d, dps }) => ({
           documentId: d.id,
           environment: dps.environment,
@@ -269,22 +273,18 @@ export function createFiscalDescriptionMock(
           transmittedAt: dps.transmittedAt,
           issuedAt: d.issuedAt,
         }));
-      const keys = new Map<string, { environment: C.FiscalDpsEnvironment; series: string }>();
-      for (const h of history) keys.set(`${h.environment}:${h.series}`, h);
-      if (national?.dpsSeries && national.environment !== "disabled")
-        keys.set(`${national.environment}:${national.dpsSeries}`, {
-          environment: national.environment,
-          series: national.dpsSeries,
-        });
-      const sequences = [...keys.values()].map(({ environment, series }) => {
-        const mine = history.filter((h) => h.environment === environment && h.series === series);
+      const rows = db()
+        .dpsSequences.filter((s) => s.legalEntityId === legalEntityId)
+        .sort((a, b) => a.environment.localeCompare(b.environment) || Number(a.series) - Number(b.series));
+      const sequences = rows.map(({ environment, series, nextNumber }) => {
+        const mine = history.filter((h) => h.environment === environment && C.canonicalDpsSeries(h.series) === series);
         const lastUsed = mine.reduce<number | null>((m, h) => (m === null || h.dpsNumber > m ? h.dpsNumber : m), null);
         const current = national?.environment === environment && national.dpsSeries === series;
         const authorized = mine.filter((h) => h.nfseNumber && h.issuedAt).sort((a, b) => b.dpsNumber - a.dpsNumber)[0];
         return {
           environment,
           series,
-          nextNumber: current ? national!.dpsNextNumber : (lastUsed ?? 0) + 1,
+          nextNumber,
           lastUsedNumber: lastUsed,
           lastAuthorized: authorized
             ? { dpsNumber: authorized.dpsNumber, nfseNumber: authorized.nfseNumber!, issuedAt: authorized.issuedAt! }
@@ -297,7 +297,7 @@ export function createFiscalDescriptionMock(
         legalEntityId,
         environment: national?.environment ?? "disabled",
         sequences,
-        history,
+        history: history.slice(0, 30),
       });
     },
     taxRules: async () => {

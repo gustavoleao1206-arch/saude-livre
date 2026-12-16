@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   FISCAL_SUGGESTED_OPERATION_INDICATOR,
+  canonicalDpsSeries,
   FiscalDocumentCancelRequestSchema,
   FiscalNationalSettingsUpdateSchema,
   FiscalSettingsSchema,
@@ -30,6 +31,14 @@ describe('contratos M13: emissor nacional por CNPJ', () => {
   };
   const caminhos = (r: { success: boolean; error?: { issues: { path: PropertyKey[] }[] } }) =>
     r.success ? [] : r.error!.issues.map((i) => i.path.join('.')).sort();
+
+  it('a série validada tem uma só chave de numeração, com ou sem zeros à esquerda', () => {
+    for (const series of ['1', '01', '00001', '00100', '10001', '49999']) {
+      const input = FiscalNationalSettingsUpdateSchema.parse({ ...pronto, dpsSeries: series });
+      expect(canonicalDpsSeries(input.dpsSeries!)).toBe(String(Number(series)));
+    }
+    expect(FiscalNationalSettingsUpdateSchema.safeParse({ ...pronto, dpsSeries: '00000' }).success).toBe(false);
+  });
 
   it('padrões: desligado, regime especial 0, número 1, sem alíquota na DPS', () => {
     expect(FiscalNationalSettingsUpdateSchema.parse({})).toEqual({
