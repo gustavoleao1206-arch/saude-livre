@@ -21,13 +21,13 @@ const classification: C.FiscalTaxClassificationCreate = {
   cbsReduction: "60",
   ibsStateReduction: "60",
   ibsMunicipalReduction: "60",
-  nbsCodes: ["123011900"],
+  nbsCodes: ["123019900"],
   validFrom: "2026-01-01",
   legalBasis: "LC 214/2025, art. 130 (fictício para teste)",
 };
 const national: C.FiscalNationalSettingsUpdate = {
   ...nationalInput,
-  nbsCode: "123011900",
+  nbsCode: "123019900",
   dpsSeries: "10001",
   dpsNextNumber: 7,
   approximateTaxes: { federal: "13.45", state: "0.00", municipal: "3.00" },

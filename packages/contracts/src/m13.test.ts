@@ -22,7 +22,7 @@ import { NETWORK_ONLY_PERMISSION_CODES, PERMISSION_CATALOG, SENSITIVE_PERMISSION
 describe('contratos M13: emissor nacional por CNPJ', () => {
   const pronto = {
     environment: 'homologation',
-    nbsCode: '123012100',
+    nbsCode: '123019900',
     dpsSeries: '1',
     dpsNextNumber: 1,
     approximateTaxes: { federal: '13.45', state: '0.00', municipal: '5.00' },

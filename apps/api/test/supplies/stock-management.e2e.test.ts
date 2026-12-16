@@ -556,6 +556,10 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
 
   describe('histórico das movimentações', () => {
     it('saldo antes e depois, documento, filtros, páginas e CSV auditado', async () => {
+      // O relógio do app está fixo em NOW, mas o banco grava a movimentação na data real: sem período explícito, o
+      // padrão (até "hoje" pelo relógio do app) deixaria de fora a movimentação de um dia depois de NOW. O período cobre
+      // a data real (um dia antes e um depois, por causa do fuso).
+      const periodo = `from=${isoDay(new Date(), -1)}&to=${isoDay(new Date(), 1)}`;
       await receive(mcz, 1001, 20, 'M');
       const m1 = await lotIdOf(mcz, 'M1');
       expectStatus(
@@ -563,7 +567,9 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
         201,
       );
 
-      const page = StockAuditMovementPageSchema.parse((await admin.get(`/stock/audit/movements?unitId=${mcz}`)).body);
+      const page = StockAuditMovementPageSchema.parse(
+        (await admin.get(`/stock/audit/movements?unitId=${mcz}&${periodo}`)).body,
+      );
       expect(page.items.map((m) => [m.kind, m.lotNumber, m.before.onHand, m.after.onHand])).toEqual([
         ['loss', 'M1', 10, 8],
         expect.arrayContaining(['entry']),
@@ -585,13 +591,19 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
         });
       }
 
-      const losses = StockAuditMovementPageSchema.parse((await admin.get('/stock/audit/movements?kind=loss')).body);
+      const losses = StockAuditMovementPageSchema.parse(
+        (await admin.get(`/stock/audit/movements?kind=loss&${periodo}`)).body,
+      );
       expect(losses.items.map((m) => m.id)).toEqual([loss!.id]);
-      const lot = StockAuditMovementPageSchema.parse((await admin.get(`/stock/audit/movements?lotId=${m1}`)).body);
+      const lot = StockAuditMovementPageSchema.parse(
+        (await admin.get(`/stock/audit/movements?lotId=${m1}&${periodo}`)).body,
+      );
       expect(lot.items).toHaveLength(2);
-      const one = StockAuditMovementPageSchema.parse((await admin.get('/stock/audit/movements?limit=1')).body);
+      const one = StockAuditMovementPageSchema.parse(
+        (await admin.get(`/stock/audit/movements?limit=1&${periodo}`)).body,
+      );
       const next = StockAuditMovementPageSchema.parse(
-        (await admin.get(`/stock/audit/movements?limit=5&cursor=${one.nextCursor!}`)).body,
+        (await admin.get(`/stock/audit/movements?limit=5&cursor=${one.nextCursor!}&${periodo}`)).body,
       );
       expect([...one.items, ...next.items].map((m) => m.id)).toEqual(page.items.map((m) => m.id));
 
@@ -608,7 +620,7 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
       expectStatus(await apl.get('/stock/audit/movements', h), 200);
       expectProblem(await apl.get('/stock/audit/movements/export', h), 403, 'access.forbidden');
 
-      const csv = await admin.get(`/stock/audit/movements/export?unitId=${mcz}`);
+      const csv = await admin.get(`/stock/audit/movements/export?unitId=${mcz}&${periodo}`);
       expectStatus(csv, 200);
       const text = Buffer.isBuffer(csv.body) ? csv.body.toString('utf8') : String(csv.text);
       expect(text).toContain('Físico antes');

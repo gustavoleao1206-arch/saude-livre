@@ -176,9 +176,43 @@ Todos no `sl_test`, um arquivo de cada vez. Depois, a migração foi desfeita no
 - **O valor local do IBS/CBS é informativo:** na nota nacional, quem calcula é a Sefin.
 - **O emissor nacional segue no leiaute v1.01.** A v1.02 só importa se o canal for o nacional.
 
+## 5.1 Correção de 15/12/2026, à noite: NBS de vacinação e cópias rede a rede
+
+Pedido do proprietário: para vacinação, a NBS é a **1.2301.99.00 (`123019900`)**, conforme o Anexo III, item 20, da LC
+214/2025. A 1.2301.19.00 (`123011900`) é de serviços hospitalares. Detalhes no ADR-0049, seção 4.10.
+
+- **Onde a 123011900 tinha entrado:** no botão "Preencher com os valores de 2026", na aba das regras do IBS/CBS, e nos
+  testes. A emissão nunca teve NBS fixa: a DPS leva a NBS gravada no CNPJ. O botão e os testes passaram à `123019900`.
+  Os testes antigos de vacinação que usavam a `123012100` também passaram.
+- **IBPT:** a consulta ainda não existe (etapa 2). Quando existir, usa a NBS gravada no CNPJ.
+- **Valores já gravados:** o script avulso `infra/production/correcoes/20261215-nbs-vacinacao.sql` corrige.
+  - Só mexe nos perfis de vacinação: CNAE 8630-5/06, ou a descrição do serviço com "vacin" ou "imuniz".
+  - Simula por padrão e pode rodar mais de uma vez.
+  - Audita cada troca e deixa para depois o CNPJ com nota em envio.
+  - Não toca nota autorizada, retrato, numeração, certificado, ambiente nem emissão automática.
+  - **Não roda no deploy e não foi rodado em produção.**
+- **Achado no caminho:** o `sl_owner` não passa pelo RLS forçado, então as cópias da migração `20261216100000` (o
+  ambiente da DPS já reservada e a numeração nas sequências) não gravavam nada.
+  - A migração nova `20261216110000_m13_numeracao_dps_por_rede` refaz as cópias rede a rede.
+  - Ela é aditiva e pode rodar mais de uma vez.
+  - Na prática o risco era pequeno: a reserva já usa o próximo número da configuração como piso.
+- **Pacote antecipado:** a nota sai no pagamento com "VACINAS CONTRATADAS" e "Lote: a registrar na aplicação", sem lote
+  inventado.
+  - A aplicação depois não cria cobrança, pagamento, venda nem nota nova.
+  - O pedido de nota repetida é recusado (409).
+  - O retrato não muda.
+- **XML por CNPJ:** matriz (série 10001) e filial (série 10002), com CNPJs fictícios e os códigos comuns, passam no XSD
+  oficial v1.01. A Sefin falsa local confere o XSD e a assinatura a cada envio.
+  - Os códigos comuns: 040303, 004, 123019900, CST 200, cClassTrib 200029 e cIndOp 030101.
+  - Na Produção Restrita de verdade, a validação depende do A1 e dos dados reais de cada CNPJ, que só existem em produção, e
+    do OK do proprietário.
+
 ## 6. O que falta
 
-- **Publicação no ccasaude.com:** só pela sessão principal, com backup antes da migração `20261216100000`.
+- **Publicação no ccasaude.com:** só pela sessão principal, com backup antes das migrações `20261216100000` e
+  `20261216110000`. O script da NBS só depois, com o OK do proprietário, a partir da simulação.
+- **Validação na Produção Restrita, por CNPJ:** precisa do A1 e dos dados reais de cada CNPJ, cadastrados na tela de
+  produção, e do OK do proprietário. Pela regra E0039, Maceió pode recusar a DPS do Lucro Real (pergunta 1 do ADR).
 - **Etapas 2 a 4:** esperam as respostas do proprietário (ADR-0049, seção 7):
   - 2: IBPT, com o cadastro gratuito e o token;
   - 3: o lote escolhido na venda;

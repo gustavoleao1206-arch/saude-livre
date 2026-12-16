@@ -25,7 +25,7 @@ const classPreset = {
   cbsReduction: "60",
   ibsStateReduction: "60",
   ibsMunicipalReduction: "60",
-  nbsCodes: "123011900",
+  nbsCodes: "123019900",
   validFrom: "2026-01-01",
   validTo: "",
   legalBasis: "LC 214/2025, art. 128, II, art. 130 e Anexo III, item 20",

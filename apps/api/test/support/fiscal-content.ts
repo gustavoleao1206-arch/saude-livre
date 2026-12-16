@@ -62,7 +62,7 @@ export async function addFiscalContentRows(
         cbsReduction: '60.00',
         ibsStateReduction: '60.00',
         ibsMunicipalReduction: '60.00',
-        nbsCodes: ['123011900'],
+        nbsCodes: ['123019900'],
         validFrom: new Date('2026-01-01'),
         legalBasis: 'Redução de teste (sintética)',
         createdBy: f.userId,
