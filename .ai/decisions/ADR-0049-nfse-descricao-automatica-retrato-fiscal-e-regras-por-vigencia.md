@@ -61,7 +61,9 @@
   (Anexo B v1.01). Não há código só para vacinação. Enquadramento: **a confirmar com o contador**.
 - **NBS 1.2301.19.00:** existe ("serviços hospitalares não classificados em subposições anteriores") e está no Anexo III
   da LC 214, item 6. Mas o **item 20 do Anexo III, "Serviços de vacinação", cita a NBS 1.2301.99.00**. As duas têm a
-  redução de 60%. Qual usar: **pergunta ao contador**.
+  redução de 60%.
+  **Decisão do proprietário (15/12/2026):** para vacinação, a NBS é a **1.2301.99.00 (`123019900`)**, conforme o Anexo III,
+  item 20. A 1.2301.19.00 (`123011900`) é de serviços hospitalares e não serve de padrão para vacinação (ver 4.10).
 - **cClassTrib 200029** ("fornecimento dos serviços de saúde humana do Anexo III", redução de 60% no IBS e na CBS, desde
   01/01/2026) e **CST 200** (alíquota reduzida): confirmados na tabela oficial (IT 2025.002 v1.71, 30/10/2026).
 - **cIndOp 030101:** confirmado (Anexo VII). O 030102 é para serviço em casa ou na empresa.
@@ -193,11 +195,33 @@ gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com
 
 ### 4.9 IBPT (item 6) — etapa 2
 
+- A consulta de serviço usa a NBS gravada na configuração do CNPJ (`123019900` para vacinação), nunca um código fixo no
+  programa.
+
 - `fiscal_ibpt_settings` (por CNPJ, token cifrado como o A1, nunca devolvido) e `fiscal_ibpt_rates` (histórico: API, CSV
   ou manual autorizado, com versão, vigência e fonte).
 - Sem tabela vigente, a nota não traz percentual inventado nem zero: o diagnóstico fica amarelo e o texto sai sem a linha
   dos tributos aproximados, até o administrador atualizar.
 - O teste com a API real só depois que o proprietário colar o token na tela.
+
+### 4.10 Correção da NBS de vacinação e cópias de dados rede a rede (15/12/2026)
+
+- **Onde a 123011900 tinha entrado:** só no botão "Preencher com os valores de 2026" da aba das regras do IBS/CBS
+  (`apps/web/src/features/fiscal/tax-rules.tsx`) e nos testes. A emissão nunca teve NBS fixa: a DPS (`cNBS`) leva a NBS
+  gravada na configuração de cada CNPJ. O botão e os testes passaram a usar a `123019900`. Os testes antigos de vacinação,
+  que usavam a `123012100`, também.
+- **Valores já gravados:** a NBS pode estar na configuração do CNPJ (`fiscal_settings.nbs_code`, na tela desde a 0.24.0) e
+  nas classificações (`fiscal_tax_classifications.nbs_codes`, a partir da 0.60.0). O script avulso
+  `infra/production/correcoes/20261215-nbs-vacinacao.sql` troca a 123011900 pela 123019900 só nos perfis de vacinação
+  (CNAE 8630-5/06, ou a descrição do serviço com "vacin" ou "imuniz"). Ele simula por padrão, pode rodar mais de uma vez,
+  audita cada troca, deixa para depois o CNPJ com nota em envio e não toca nota autorizada nem o retrato. As classificações
+  só são contadas: uma regra só se revoga por quem está na sessão (a guarda pede o usuário), então se refazem pela tela. Não
+  roda sozinho no deploy: só com o OK do proprietário, depois do backup.
+- **Cópias de dados rede a rede:** o `sl_owner` não passa pelo RLS forçado (NOBYPASSRLS). Um comando de migração sem
+  `app.tenant_id` não vê nenhuma linha e não grava nada. Por isso as cópias da 20261216100000 (o ambiente da DPS já
+  reservada e a numeração em uso nas sequências) não faziam nada. A migração `20261216110000_m13_numeracao_dps_por_rede`
+  refaz as cópias com a rede definida, uma de cada vez, só nas redes que operam. Ela pode rodar mais de uma vez: preenche
+  só o ambiente vazio, e a sequência só sobe. O script da NBS segue o mesmo jeito.
 
 ## 5. Etapas e prazos
 
@@ -241,8 +265,8 @@ nos testes da API, no banco de teste.
    sistema atual enquanto o CRM prepara tudo; (b) ligar o CRM ao GISS Online (precisa do manual do webservice e do acesso
    de homologação da prefeitura; ver se tem custo); (c) pedir à prefeitura a liberação do emissor nacional. Recomendação:
    (b) e (c) juntos, pelo contador.
-2. **NBS:** 1.2301.19.00 (do pedido, "serviços hospitalares não classificados") ou 1.2301.99.00 (a que o Anexo III da LC
-   214 cita para "serviços de vacinação")?
+2. ~~**NBS:** 1.2301.19.00 ou 1.2301.99.00?~~ **Respondida em 15/12/2026:** 1.2301.99.00 (`123019900`), Anexo III,
+   item 20 (ver 4.10).
 3. **Códigos e ISS:** o 04.03.03 vale para vacinação? O código municipal é mesmo "004"? O ISS é 3%?
 4. **PIS e COFINS na nota:** vão informados? Se forem, a base do IBS/CBS fica menor que a do exemplo.
 5. **2027:** a partir de 01/01/2027 a CBS e o IBS somam ao total da nota. O preço de tabela passa a incluir ou o valor
@@ -262,8 +286,8 @@ nos testes da API, no banco de teste.
   caminhos.
 - **Leiaute v1.02:** se o canal for o nacional, o emissor precisa migrar até a data de fim da v1.01 (ainda sem data).
 - **IBPT sem garantia de disponibilidade:** cache com vigência, aviso de tabela vencida e preenchimento manual autorizado.
-- **Classificação errada (NBS, cTribNac):** a nota pode sair com a redução errada. Por isso as perguntas 2 e 3 vêm antes
-  da produção.
+- **Classificação errada (cTribNac, código municipal e ISS):** a nota pode sair com o enquadramento errado. Por isso a
+  pergunta 3 vem antes da produção. A NBS já foi decidida (pergunta 2).
 - **Texto longo:** vendas com muitas vacinas usam a versão compacta ou a continuação; acima de ~60 doses a nota não sai e
   pede para dividir a venda.
 - **Dose cancelada depois do pagamento e antes da emissão:** a soma das linhas deixa de bater com o valor da nota (o valor

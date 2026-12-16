@@ -55,7 +55,7 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
       issRate: '2.00',
       national: {
         environment,
-        nbsCode: '123012100',
+        nbsCode: '123019900',
         dpsSeries: '1',
         dpsNextNumber: 1,
         approximateTaxes: { federal: '13.45', state: '0.00', municipal: '2.00' },

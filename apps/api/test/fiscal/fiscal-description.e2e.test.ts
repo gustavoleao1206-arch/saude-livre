@@ -10,7 +10,11 @@ import {
   FiscalPreviewSchema,
   FiscalTaxRulesSchema,
   SaleSchema,
+  VaccinePackageDetailSchema,
+  VaccineSchema,
 } from '@sl/contracts';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
@@ -22,6 +26,7 @@ import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixt
 import { expectNoInternalFields, signInAdmin } from '../support/admin.js';
 import { semearComercial } from '../support/commerce.js';
 import { createAppClient, createOwnerClient, dbError } from '../support/db.js';
+import { sqlStatements } from '../support/migration-rules.js';
 import { type FakeSefin, startFakeSefin } from '../support/fake-sefin.js';
 import { chave, cpfValido, type Familia, nascidoHa, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
@@ -130,7 +135,7 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
       issRate: '3.00',
       national: {
         environment: 'homologation',
-        nbsCode: '123011900',
+        nbsCode: '123019900',
         dpsSeries: o.series ?? '10001',
         dpsNextNumber: o.next ?? 1,
         approximateTaxes: { federal: '13.45', state: '0.00', municipal: '3.00' },
@@ -176,7 +181,7 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
           cbsReduction: '60.00',
           ibsStateReduction: '60.00',
           ibsMunicipalReduction: '60.00',
-          nbsCodes: ['123011900'],
+          nbsCodes: ['123019900'],
           validFrom: '2026-01-01',
           legalBasis: 'LC 214/2025, art. 130 (teste)',
         },
@@ -300,7 +305,9 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
     expect(texto).toContain('Valor total: R$ 150,00');
     expect(texto).not.toContain(familia.nomeMae);
     const dps = sefin.dpsReceived.at(-1)!.xml;
-    expect(dps).toContain('<cTribNac>040303</cTribNac><cTribMun>004</cTribMun>');
+    // NBS de vacinação: 1.2301.99.00 (LC 214/2025, Anexo III, item 20), e não a 1.2301.19.00 (serviços hospitalares).
+    expect(dps).toContain('<cTribNac>040303</cTribNac><cTribMun>004</cTribMun><cNBS>123019900</cNBS>');
+    expect(dps).not.toContain('123011900');
     expect(dps).toContain('<xInfComp>Tributos aproximados conforme Lei nº 12.741/2012');
     const row = await linha(id);
     expect(row).toMatchObject({ dpsSeries: '10001', dpsNumber: 1n, dpsEnvironment: 'homologation' });
@@ -763,5 +770,241 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
     expect(check(comRegras, 'ibs_cbs').status).toBe('ok');
     expect(check(comRegras, 'tax_classification').status).toBe('ok');
     expect(check(comRegras, 'nbs').status).toBe('ok');
+  });
+
+  // ---------------------------------------------------------------- pacote antecipado
+
+  it('pacote antecipado: a nota sai no pagamento sem lote inventado; a aplicação depois não cobra nem gera outra nota', async () => {
+    await aplicador();
+    await configurar({ wait: 60 });
+    // A vacina do pacote precisa da linha do cartão.
+    const v = VaccineSchema.parse((await admin.get(`/vaccines/${sup.vacinaId}`)).body);
+    expectStatus(await admin.patch(`/vaccines/${sup.vacinaId}`, { version: v.version, cardGroup: 'influenza' }), 200);
+    const criado = await admin.post(
+      '/vaccine-packages',
+      { name: 'Pacote sintético da nota', items: [{ vaccineId: sup.vacinaId, doses: 2, intervalDays: 30 }] },
+      chave(),
+    );
+    expectStatus(criado, 201);
+    const pacote = VaccinePackageDetailSchema.parse(criado.body).id;
+    expectStatus(
+      await admin.post('/sale-prices', { itemKind: 'package', itemId: pacote, unitId: null, price: '280.00' }, chave()),
+      201,
+    );
+    const termo = await admin.post('/package-terms', { body: 'Termo de adesão ao pacote de vacinação (teste).' });
+    expectStatus(await admin.post(`/package-terms/${(termo.body as { id: string }).id}/publish`), 200);
+
+    const rascunho = await admin.post(
+      '/sales',
+      {
+        unitId: unidade,
+        payerPersonId: familia.maeId,
+        items: [{ itemKind: 'package', itemId: pacote, beneficiaryPersonId: familia.filhoId, quantity: 1 }],
+      },
+      naUnidade(),
+    );
+    expectStatus(rascunho, 201);
+    const venda0 = SaleSchema.parse(rascunho.body);
+    expectStatus(await admin.post(`/sales/${venda0.id}/confirm`, { version: venda0.version }, naUnidade()), 200);
+    expectStatus(
+      await admin.post(
+        `/sales/${venda0.id}/payments`,
+        { method: 'cash', amount: '280.00', tendered: '280.00' },
+        naUnidade(),
+      ),
+      201,
+    );
+    const id = await notaDa(venda0.id);
+
+    // Dose de pacote não espera a aplicação (mesmo com a espera ligada): a nota sai já, com "VACINAS CONTRATADAS".
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    const texto = descricaoEnviada();
+    expect(texto).toContain('VACINAS CONTRATADAS:');
+    expect(texto).toContain('Lote: a registrar na aplicação');
+    expect(texto).not.toContain('Validade:');
+    expect(sefin.dpsReceived.at(-1)!.xml).toContain('<cNBS>123019900</cNBS>');
+    const row = await linha(id);
+    const itensAntes = await db((tx) =>
+      tx.fiscalDocumentSnapshotItem.findMany({ where: { snapshotId: row.snapshotId! }, orderBy: { position: 'asc' } }),
+    );
+    expect(itensAntes.length).toBeGreaterThan(0);
+    for (const item of itensAntes) {
+      expect(item).toMatchObject({
+        applied: false,
+        lotId: null,
+        lotNumber: null,
+        expiresOn: null,
+        applicationId: null,
+      });
+    }
+    const pagaAntes = SaleSchema.parse((await admin.get(`/sales/${venda0.id}`, naUnidade())).body);
+    const vendasAntes = await db((tx) => tx.sale.count());
+
+    // A aplicação da 1ª dose do pacote (com lote): nenhuma cobrança nova, nenhuma nota nova, o retrato não muda.
+    await aplicar(venda0.id);
+    t.clock.advance(5 * 60_000);
+    expect(await fila()).toMatchObject({ authorized: 0 });
+    expect(sefin.dpsReceived).toHaveLength(1);
+    const notas = FiscalDocumentPageSchema.parse(
+      (await admin.get(`/fiscal/documents?unitId=${unidade}&saleId=${venda0.id}`, naUnidade())).body,
+    ).items;
+    expect(notas.map((n) => n.id)).toEqual([id]);
+    expectProblem(
+      await admin.post('/fiscal/documents', { saleId: venda0.id }, naUnidade()),
+      409,
+      'fiscal.document_exists',
+    );
+    const pagaDepois = SaleSchema.parse((await admin.get(`/sales/${venda0.id}`, naUnidade())).body);
+    expect(pagaDepois).toMatchObject({
+      total: pagaAntes.total,
+      paidTotal: pagaAntes.paidTotal,
+      openBalance: '0.00',
+      paymentStatus: 'paid',
+    });
+    expect(pagaDepois.payments).toHaveLength(pagaAntes.payments.length);
+    expect(await db((tx) => tx.sale.count())).toBe(vendasAntes);
+    expect(await linha(id)).toMatchObject({ status: 'authorized', snapshotId: row.snapshotId });
+    const itensDepois = await db((tx) =>
+      tx.fiscalDocumentSnapshotItem.findMany({ where: { snapshotId: row.snapshotId! }, orderBy: { position: 'asc' } }),
+    );
+    expect(itensDepois).toEqual(itensAntes);
+  });
+
+  // ---------------------------------------------------------------- correções de dados
+
+  /** Roda um script SQL como o `sl_owner` (sem a rede definida, como no deploy); `gravar` liga a gravação. */
+  const comoDono = (arquivo: string, ajuste?: string) =>
+    owner.$transaction(async (tx) => {
+      if (ajuste) await tx.$queryRawUnsafe(`SELECT set_config('${ajuste}', 'gravar', true)`);
+      const sql = readFileSync(resolve(import.meta.dirname, arquivo), 'utf8');
+      for (const comando of sqlStatements(sql)) {
+        if (/^(BEGIN|COMMIT)$/i.test(comando.trim())) continue;
+        await tx.$executeRawUnsafe(comando);
+      }
+    });
+  const SCRIPT_NBS = '../../../../infra/production/correcoes/20261215-nbs-vacinacao.sql';
+  const corrigirNbs = (gravar: boolean) => comoDono(SCRIPT_NBS, gravar ? 'sl.nbs_vacinacao' : undefined);
+  const nbsDe = async (legalEntityId: string) =>
+    db((tx) =>
+      tx.fiscalSettings.findUniqueOrThrow({
+        where: { tenantId_legalEntityId: { tenantId: net.tenantId, legalEntityId } },
+        select: { nbsCode: true, version: true },
+      }),
+    );
+  const auditoriaDoScript = () =>
+    db((tx) =>
+      tx.auditEvent.findMany({
+        where: { tenantId: net.tenantId, action: 'fiscal.settings_updated', actorUserId: null },
+        select: { entityId: true, changes: true },
+      }),
+    );
+
+  it('correção da NBS gravada: só o perfil de vacinação; simulação não grava; nota em envio espera; autorizada intacta; roda 2 vezes', async () => {
+    await configurar();
+    // O estado antigo: a matriz (vacinação) com a 123011900; a filial com a 123011900 e outro perfil (hospitalar).
+    await db((tx) =>
+      tx.fiscalSettings.update({
+        where: { tenantId_legalEntityId: { tenantId: net.tenantId, legalEntityId: cnpj } },
+        data: { nbsCode: '123011900' },
+      }),
+    );
+    await db((tx) =>
+      tx.fiscalSettings.create({
+        data: {
+          tenantId: net.tenantId,
+          legalEntityId: outroCnpj,
+          enabled: false,
+          serviceCode: '040303',
+          serviceDescription: 'Serviços hospitalares de internação (teste)',
+          nbsCode: '123011900',
+          cnae: '8610101',
+          updatedBy: net.admin.id,
+        },
+      }),
+    );
+
+    // Uma nota autorizada com a NBS antiga (antes da correção): o XML dela fica como foi.
+    const autorizada = await notaDa((await venda()).id);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect(sefin.dpsReceived.at(-1)!.xml).toContain('<cNBS>123011900</cNBS>');
+    const antes = await linha(autorizada);
+
+    // Uma nota em envio: a matriz fica para depois.
+    const emEnvio = await notaDa((await venda()).id);
+    await db((tx) => tx.$executeRaw`UPDATE fiscal_documents SET status = 'processing' WHERE id = ${emEnvio}::uuid`);
+    const v0 = (await nbsDe(cnpj)).version;
+    await corrigirNbs(true);
+    expect(await nbsDe(cnpj)).toEqual({ nbsCode: '123011900', version: v0 });
+    expect(await auditoriaDoScript()).toEqual([]);
+
+    // Sem nota em envio: a simulação não grava nada.
+    await db((tx) => tx.$executeRaw`UPDATE fiscal_documents SET status = 'queued' WHERE id = ${emEnvio}::uuid`);
+    await corrigirNbs(false);
+    expect(await nbsDe(cnpj)).toEqual({ nbsCode: '123011900', version: v0 });
+    expect(await auditoriaDoScript()).toEqual([]);
+
+    // Gravando: a matriz passa à 123019900 (versão sobe, auditado); a filial de outro perfil fica.
+    await corrigirNbs(true);
+    expect(await nbsDe(cnpj)).toEqual({ nbsCode: '123019900', version: v0 + 1 });
+    expect((await nbsDe(outroCnpj)).nbsCode).toBe('123011900');
+    const auditoria = await auditoriaDoScript();
+    expect(auditoria.map((a) => a.entityId)).toEqual([cnpj]);
+    expect(auditoria[0]!.changes).toMatchObject({
+      nbsCode: '123019900',
+      previousNbsCode: '123011900',
+      source: 'correcao_nbs_vacinacao_20261215',
+    });
+
+    // De novo: nada muda nem é auditado outra vez.
+    await corrigirNbs(true);
+    expect(await nbsDe(cnpj)).toEqual({ nbsCode: '123019900', version: v0 + 1 });
+    expect(await auditoriaDoScript()).toHaveLength(1);
+
+    // A nota autorizada não mudou; a da fila sai com a NBS de vacinação.
+    expect(await linha(autorizada)).toEqual(antes);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect(sefin.dpsReceived.at(-1)!.xml).toContain('<cNBS>123019900</cNBS>');
+  });
+
+  it('numeração por rede (migração 20261216110000): preenche o ambiente e as sequências com a rede definida; roda 2 vezes', async () => {
+    await configurar({ series: '10001', next: 1 });
+    const id = await notaDa((await venda()).id);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    const nota = await linha(id);
+    expect(nota).toMatchObject({ dpsSeries: '10001', dpsNumber: 1n, dpsEnvironment: 'homologation' });
+
+    // O estado de antes da 0.60.0: a nota sem o ambiente da DPS, numa série sem sequência (a 10009, nº 41), e a
+    // configuração numa série nova (a 10005, próximo nº 7) ainda sem sequência.
+    const outroId = `${nota.dpsId!.slice(0, 25)}10009${'41'.padStart(15, '0')}`;
+    await db(
+      (tx) =>
+        tx.$executeRaw`UPDATE fiscal_documents SET dps_environment = NULL, dps_series = '10009', dps_number = 41,
+                       dps_id = ${outroId} WHERE id = ${id}::uuid`,
+    );
+    await db((tx) =>
+      tx.fiscalSettings.update({
+        where: { tenantId_legalEntityId: { tenantId: net.tenantId, legalEntityId: cnpj } },
+        data: { dpsSeries: '10005', dpsNextNumber: 7n },
+      }),
+    );
+    const sequencias = () =>
+      db((tx) =>
+        tx.fiscalDpsSequence.findMany({
+          where: { legalEntityId: cnpj },
+          orderBy: { series: 'asc' },
+          select: { environment: true, series: true, nextNumber: true },
+        }),
+      );
+    const esperado = [
+      { environment: 'homologation', series: '10001', nextNumber: 2n },
+      { environment: 'homologation', series: '10005', nextNumber: 7n },
+      { environment: 'homologation', series: '10009', nextNumber: 42n },
+    ];
+    const MIGRACAO = '../../prisma/migrations/20261216110000_m13_numeracao_dps_por_rede/migration.sql';
+    for (let vez = 1; vez <= 2; vez += 1) {
+      await comoDono(MIGRACAO);
+      expect((await linha(id)).dpsEnvironment).toBe('homologation');
+      expect(await sequencias()).toEqual(esperado);
+    }
   });
 });
