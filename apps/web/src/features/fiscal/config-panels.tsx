@@ -131,10 +131,17 @@ export function DpsPanel({ id, revision }: { id: string; revision: number }) {
           </Table>
           <Table
             caption="30 DPS mais recentes"
-            labels={["Série", "Número da DPS", "Situação", "Número da NFS-e", "Transmissão", "Emissão"]}
+            labels={["Ambiente", "Série", "Número da DPS", "Situação", "Número da NFS-e", "Transmissão", "Emissão"]}
           >
             {state.data.history.map((h) => (
               <tr key={h.documentId}>
+                <td>
+                  {h.environment === null
+                    ? "Não identificado"
+                    : h.environment === "homologation"
+                      ? "Produção Restrita"
+                      : "Produção"}
+                </td>
                 <td>{h.series}</td>
                 <td>{h.dpsNumber}</td>
                 <td>{C.FISCAL_DOCUMENT_STATUS_LABELS[h.status]}</td>

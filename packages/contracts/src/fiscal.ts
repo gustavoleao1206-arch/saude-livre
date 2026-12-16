@@ -91,6 +91,11 @@ export const FISCAL_DPS_MAX_NUMBER = 999_999_999_999_999;
 /** Maior série da faixa do aplicativo próprio do contribuinte (Anexo I, E0010; 0.60.0, ADR-0049). */
 export const FISCAL_DPS_OWN_APP_MAX_SERIES = 49_999;
 
+/** Para séries já validadas. O identificador nacional preenche a série com zeros até cinco posições. */
+export function canonicalDpsSeries(series: string): string {
+  return series.replace(/^0+(?=\d)/, '');
+}
+
 const digits = (n: number, label: string) =>
   z
     .string({ error: `Informe ${label}` })

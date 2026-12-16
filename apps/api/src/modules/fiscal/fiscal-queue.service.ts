@@ -109,14 +109,14 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       await tx.$executeRaw`
         UPDATE fiscal_documents SET status = 'queued', processing_started_at = NULL, updated_at = ${now}
          WHERE status = 'processing' AND processing_started_at < ${new Date(now.getTime() - STALE_MINUTES * 60_000)}`;
-      // Com o emissor padrão desligado, só as notas dos CNPJs com o emissor nacional ligado saem da fila.
+      // Uma DPS já reservada aguarda o emissor nacional. Nunca a encaminhe ao emissor simulado.
       const fallback = this.provider.name !== 'disabled';
       return tx.$queryRaw<Claimed[]>`
         WITH picked AS (
           SELECT f.id FROM fiscal_documents f
             JOIN fiscal_settings fs ON fs.tenant_id = f.tenant_id AND fs.legal_entity_id = f.legal_entity_id
            WHERE f.status = 'queued' AND f.next_attempt_at <= ${now}
-             AND (${fallback} OR fs.national_environment <> 'disabled')
+             AND (fs.national_environment <> 'disabled' OR (${fallback} AND f.dps_id IS NULL))
            ORDER BY f.created_at
            LIMIT ${BATCH}
            FOR UPDATE OF f SKIP LOCKED

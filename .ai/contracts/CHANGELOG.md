@@ -1,5 +1,14 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.61.0 — 2026-12-16 (NFS-e, numeração e reenvio da DPS)
+
+- `FiscalDpsHistoryItem.environment` admite `null` quando a reserva antiga ficou sem ambiente identificado.
+  A interface exibe “Não identificado”. Os ambientes das sequências continuam obrigatórios.
+- A configuração e as sequências usam a série numérica sem zeros à esquerda. A função `canonicalDpsSeries`
+  normaliza uma série já validada. O histórico conserva a grafia original da reserva.
+- O reenvio exige o mesmo ambiente da reserva. Os códigos de rejeição `dps_environment_unknown` e
+  `dps_environment_mismatch` indicam, respectivamente, origem desconhecida e divergência de ambiente.
+
 ## 0.60.0 — 2026-12-15 (NFS-e: descrição automática, retrato fiscal, numeração da DPS e IBS/CBS por vigência)
 
 ADR-0049, pedido do proprietário em 15/12/2026 (etapa 1 de 4). Migração `20261216100000_m13_descricao_retrato_e_regras_fiscais`,

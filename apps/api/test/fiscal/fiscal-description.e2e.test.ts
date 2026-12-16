@@ -8,6 +8,7 @@ import {
   FiscalDocumentPageSchema,
   FiscalDpsStateSchema,
   FiscalPreviewSchema,
+  FiscalSettingsListSchema,
   FiscalTaxRulesSchema,
   SaleSchema,
   VaccinePackageDetailSchema,
@@ -80,6 +81,9 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
         FISCAL_PROVIDER: 'disabled',
         NFSE_SEFIN_URL_HOMOLOGATION: sefin.url,
         NFSE_ADN_URL_HOMOLOGATION: sefin.adnUrl,
+        // A troca de ambiente também usa exclusivamente os servidores falsos locais.
+        NFSE_SEFIN_URL_PRODUCTION: sefin.url,
+        NFSE_ADN_URL_PRODUCTION: sefin.adnUrl,
         NFSE_SEFIN_CA_FILE: sefin.caFile,
       },
     });
@@ -118,7 +122,9 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
   // ---------------------------------------------------------------- apoio
 
   /** Configuração nacional em Produção Restrita, com os dados comuns do pedido (sintéticos fora o código público). */
-  const configurar = async (o: { wait?: number; series?: string; next?: number } = {}) => {
+  const configurar = async (
+    o: { wait?: number; series?: string; next?: number; environment?: 'homologation' | 'production' | 'disabled' } = {},
+  ) => {
     const atual = await db((tx) =>
       tx.fiscalSettings.findUnique({
         where: { tenantId_legalEntityId: { tenantId: net.tenantId, legalEntityId: cnpj } },
@@ -134,7 +140,7 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
       serviceDescription: 'Serviços de vacinação e imunização humana',
       issRate: '3.00',
       national: {
-        environment: 'homologation',
+        environment: o.environment ?? 'homologation',
         nbsCode: '123019900',
         dpsSeries: o.series ?? '10001',
         dpsNextNumber: o.next ?? 1,
@@ -415,6 +421,77 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
     expect(await db((tx) => tx.fiscalDocumentSnapshot.count({ where: { documentId: id } }))).toBe(2);
   });
 
+  it('com o nacional desligado, a DPS já reservada aguarda e nunca passa ao emissor simulado', async () => {
+    await configurar();
+    const id = await notaDa((await venda()).id);
+    sefin.emitPlan.push('reject');
+    expect(await fila()).toMatchObject({ rejected: 1 });
+    const original = await linha(id);
+    await configurar({ environment: 'disabled' });
+    expectStatus(await admin.post(`/fiscal/documents/${id}/retry`, {}, naUnidade()), 200);
+    const simulado = await createTestApp({ clock: t.clock, env: { ...t.env, FISCAL_PROVIDER: 'simulated' } });
+    try {
+      expect(await simulado.app.get(FiscalQueueService).runOnce()).toMatchObject({ authorized: 0, rejected: 0 });
+      expect(await linha(id)).toMatchObject({ status: 'queued', attempts: original.attempts, dpsId: original.dpsId });
+    } finally {
+      await simulado.close();
+    }
+    await configurar();
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect(sefin.dpsLookups).toEqual([original.dpsId]);
+  });
+
+  it.each(['dps_environment_mismatch', 'dps_environment_unknown'])(
+    'reenvio: %s preserva a reserva e impede tanto a consulta quanto o envio à Sefin',
+    async (code) => {
+      await configurar();
+      const id = await notaDa((await venda()).id);
+      sefin.emitPlan.push('reject');
+      expect(await fila()).toMatchObject({ rejected: 1 });
+      const original = await linha(id);
+      expect(original).toMatchObject({ dpsEnvironment: 'homologation', dpsNumber: 1n, dpsSeries: '10001' });
+      expect(original.dpsId).not.toBeNull();
+      const reenviar = async () =>
+        expectStatus(await admin.post(`/fiscal/documents/${id}/retry`, {}, naUnidade()), 200);
+      await reenviar();
+      if (code === 'dps_environment_mismatch') {
+        // A mudança pode acontecer depois do pedido de reenvio, antes de a fila processá-lo.
+        t.env.NFSE_PRODUCTION_ENABLED = true;
+        await configurar({ environment: 'production' });
+      } else {
+        // Nota legada rejeitada antes da 0.60.0, sem ambiente conhecido na reserva nem na nota.
+        await db((tx) => tx.fiscalDocument.update({ where: { id }, data: { dpsEnvironment: null } }));
+      }
+
+      expect(await fila()).toMatchObject({ rejected: 1, authorized: 0, postponed: 0 });
+      expect(await linha(id)).toMatchObject({
+        status: 'rejected',
+        rejectionCode: code,
+        dpsId: original.dpsId,
+        dpsNumber: original.dpsNumber,
+        dpsSeries: original.dpsSeries,
+        dpsEnvironment: code === 'dps_environment_mismatch' ? 'homologation' : null,
+        number: null,
+        environment: null,
+      });
+      expect(sefin.dpsLookups).toHaveLength(0);
+      expect(sefin.dpsReceived).toHaveLength(1);
+      expect(sefin.issued.size).toBe(0);
+      const painel = FiscalDpsStateSchema.parse((await admin.get(`/fiscal/settings/${cnpj}/dps`)).body);
+      expect(painel.history[0]?.environment).toBe(code === 'dps_environment_mismatch' ? 'homologation' : null);
+
+      if (code === 'dps_environment_mismatch') {
+        await configurar({ environment: 'homologation' });
+        await reenviar();
+        expect(await fila()).toMatchObject({ authorized: 1 });
+        expect(sefin.dpsLookups).toEqual([original.dpsId]);
+        expect(sefin.dpsReceived).toHaveLength(2);
+        expect([...sefin.issued.keys()]).toEqual([original.dpsId]);
+        expect(await linha(id)).toMatchObject({ environment: 'homologation', dpsId: original.dpsId, dpsNumber: 1n });
+      }
+    },
+  );
+
   // ---------------------------------------------------------------- IBS/CBS por vigência
 
   it('IBS/CBS pela vigência: R$ 580,00 → ISS 17,40, base 562,60, CBS 2,03, IBS UF 0,23, total 2,26 (regressão)', async () => {
@@ -540,6 +617,121 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
 
   // ---------------------------------------------------------------- numeração da DPS
 
+  it('séries 1 e 00001 compartilham a numeração, inclusive ao elevar o piso e voltar à grafia anterior', async () => {
+    const emitir = async () => {
+      const id = await notaDa((await venda()).id);
+      expect(await fila()).toMatchObject({ authorized: 1 });
+      return (await linha(id)).dpsNumber;
+    };
+    await configurar({ series: '1', next: 1 });
+    expect(await emitir()).toBe(1n);
+    await configurar({ series: '00001', next: 1 });
+    expect(await emitir()).toBe(2n);
+    await configurar({ series: '00001', next: 41 });
+    await configurar({ series: '1', next: 1 });
+    expect(await emitir()).toBe(41n);
+    expect(sefin.issued.size).toBe(3);
+
+    const estado = FiscalDpsStateSchema.parse((await admin.get(`/fiscal/settings/${cnpj}/dps`)).body);
+    expect(estado.sequences).toMatchObject([
+      {
+        environment: 'homologation',
+        current: true,
+        nextNumber: 42,
+        lastUsedNumber: 41,
+        lastAuthorized: { dpsNumber: 41 },
+      },
+    ]);
+  });
+
+  it('séries legadas: painel e reserva usam o maior piso entre grafias do mesmo ambiente, sem alterar a nota antiga', async () => {
+    await configurar({ series: '1' });
+    const id = await notaDa((await venda()).id);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    const original = await linha(id);
+    // A rede tinha uma sequência "1" (próximo 2), outra "00001" com piso maior e uma nota com a grafia antiga.
+    const entidade = { tenantId: net.tenantId, legalEntityId: cnpj };
+    await db(async (tx) => {
+      await tx.fiscalDocument.update({ where: { id }, data: { dpsSeries: '00001' } });
+      await tx.fiscalDpsSequence.createMany({
+        data: [
+          { ...entidade, environment: 'homologation', series: '00001', nextNumber: 41n },
+          { ...entidade, environment: 'production', series: '00001', nextNumber: 7n },
+        ],
+      });
+    });
+    const painel = async () => FiscalDpsStateSchema.parse((await admin.get(`/fiscal/settings/${cnpj}/dps`)).body);
+    const antes = await painel();
+    const lista = FiscalSettingsListSchema.parse((await admin.get('/fiscal/settings')).body);
+    const existente = lista.items.find((item) => item.legalEntityId === cnpj)!;
+    expect(existente.national?.dpsNextNumber).toBe(41);
+    // Um cliente antigo grava o ISS sem mandar a seção national. O retorno deve respeitar o mesmo piso do GET.
+    const antiga = await admin.put(`/fiscal/settings/${cnpj}`, {
+      version: existente.version,
+      enabled: true,
+      municipalRegistration: existente.municipalRegistration,
+      municipalityCode: existente.municipalityCode,
+      taxRegime: existente.taxRegime,
+      serviceCode: existente.serviceCode,
+      serviceDescription: existente.serviceDescription,
+      issRate: '3.00',
+    });
+    expectStatus(antiga, 200);
+    expect(antiga.body).toMatchObject({ national: { dpsSeries: '1', dpsNextNumber: 41 } });
+    expect(antes.sequences).toMatchObject([
+      {
+        environment: 'homologation',
+        current: true,
+        nextNumber: 41,
+        lastUsedNumber: 1,
+        lastAuthorized: { dpsNumber: 1, nfseNumber: original.number },
+      },
+      { environment: 'production', current: false, nextNumber: 7, lastUsedNumber: null },
+    ]);
+
+    // Na produção fictícia há somente a linha com zeros. O piso de um ambiente não passa para o outro.
+    t.env.NFSE_PRODUCTION_ENABLED = true;
+    await configurar({ environment: 'production', series: '1', next: 1 });
+    expect((await painel()).sequences).toMatchObject([
+      { environment: 'homologation', current: false, nextNumber: 41 },
+      { environment: 'production', current: true, nextNumber: 7 },
+    ]);
+    await configurar({ environment: 'production', series: '00001', next: 80 });
+    await configurar({ series: '1', next: 1 });
+    const nova = await notaDa((await venda()).id);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect(await linha(nova)).toMatchObject({ dpsEnvironment: 'homologation', dpsNumber: 41n });
+    expect(await linha(id)).toMatchObject({ dpsSeries: '00001', dpsNumber: 1n, dpsId: original.dpsId });
+    expect((await painel()).sequences).toMatchObject([
+      {
+        environment: 'homologation',
+        current: true,
+        nextNumber: 42,
+        lastUsedNumber: 41,
+        lastAuthorized: { dpsNumber: 41 },
+      },
+      { environment: 'production', current: false, nextNumber: 80, lastUsedNumber: null },
+    ]);
+  });
+
+  it('uma reserva legada sem ambiente impede a reutilização do número em ambos os ambientes', async () => {
+    await configurar({ series: '1', next: 25 });
+    const id = await notaDa((await venda()).id);
+    sefin.emitPlan.push('reject');
+    expect(await fila()).toMatchObject({ rejected: 1 });
+    await db((tx) => tx.fiscalDocument.update({ where: { id }, data: { dpsEnvironment: null, dpsSeries: '00001' } }));
+    // Não há nenhuma sequência de produção. A origem da reserva é incerta, logo o próximo número deve ser 26.
+    t.env.NFSE_PRODUCTION_ENABLED = true;
+    await configurar({ environment: 'production', series: '01', next: 1 });
+    const painel = FiscalDpsStateSchema.parse((await admin.get(`/fiscal/settings/${cnpj}/dps`)).body);
+    expect(painel.sequences).toMatchObject([
+      { environment: 'homologation', nextNumber: 26, lastUsedNumber: null },
+      { environment: 'production', nextNumber: 26, lastUsedNumber: null },
+    ]);
+    expect(painel.history[0]).toMatchObject({ environment: null, series: '00001', dpsNumber: 25 });
+    expect(sefin.dpsReceived).toHaveLength(1);
+  });
+
   it('numeração por ambiente e série: sem reutilizar, a série nova começa do número pedido, o banco recusa voltar', async () => {
     await configurar({ series: '10001', next: 1 });
     await notaDa((await venda()).id);
@@ -593,19 +785,19 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
     ).toMatch(/permission denied/);
   });
 
-  it('concorrência: reservas ao mesmo tempo recebem números diferentes e seguidos', async () => {
-    const reservar = () =>
+  it('concorrência: reservas simultâneas com e sem zeros à esquerda recebem números diferentes e seguidos', async () => {
+    const reservar = (series: string) =>
       runInTenantTransaction(appDb, { tenantId: net.tenantId, userId: net.admin.id }, (tx) =>
         reserveDpsNumber(tx, {
           tenantId: net.tenantId,
           legalEntityId: cnpj,
           environment: 'homologation',
-          series: '10001',
+          series,
           floor: 1n,
           now: t.clock.now(),
         }),
       );
-    const numeros = await Promise.all(Array.from({ length: 8 }, reservar));
+    const numeros = await Promise.all(Array.from({ length: 8 }, (_, i) => reservar(i % 2 ? '1' : '00001')));
     expect([...numeros].sort((a, b) => Number(a - b))).toEqual([1n, 2n, 3n, 4n, 5n, 6n, 7n, 8n]);
   });
 
