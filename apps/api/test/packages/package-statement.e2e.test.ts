@@ -2,11 +2,13 @@ import {
   addDays,
   ApplicationLotPatientListSchema,
   ApplicationOptionsSchema,
+  CrmContactListPageSchema,
   type DoseEntitlement,
   DoseEntitlementPageSchema,
   instantOf,
   localDateTimeOf,
   PatientPackageListSchema,
+  PackageJourneyPageSchema,
   SaleSchema,
   SessionContextSchema,
   VaccineApplicationListSchema,
@@ -18,7 +20,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
-import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
+import { createUser, systemRoleIds, expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
 import { diaAberto } from '../support/appointments.js';
 import { semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
@@ -113,6 +115,34 @@ describe('Pacotes: "Meus pacotes", estorno com descarte e pacientes por lote (sl
       tx.auditEvent.findMany({ where: { action }, orderBy: { occurredAt: 'asc' }, select: { changes: true } }),
     );
 
+  const agendar = async (entitlementId: string) => {
+    const me = SessionContextSchema.parse((await admin.get('/me')).body);
+    const unit = me.units.find((u) => u.id === mcz)!;
+    expectStatus(
+      await admin.put(
+        `/appointment-schedules/${mcz}`,
+        {
+          version: 0,
+          slotMinutes: 30,
+          capacityPerSlot: 5,
+          minNoticeMinutes: 0,
+          maxAdvanceDays: 90,
+          hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: '08:00', end: '18:00' })),
+        },
+        { headers: { 'X-Unit-Id': mcz } },
+      ),
+      200,
+    );
+    const dia = diaAberto(addDays(localDateTimeOf(t.clock.now(), unit.timezone).date, 3), unit);
+    const horario = instantOf(dia, '09:00', unit.timezone).toISOString();
+    const agenda = await admin.post(
+      '/appointments',
+      { unitId: mcz, patientId: familia.filhoId, startsAt: horario, items: [{ entitlementId }] },
+      na(),
+    );
+    expectStatus(agenda, 201);
+    return { horario, id: (agenda.body as { id: string }).id };
+  };
   beforeAll(() => {
     owner = createOwnerClient();
   });
@@ -179,31 +209,7 @@ describe('Pacotes: "Meus pacotes", estorno com descarte e pacientes por lote (sl
     const d = await doses(paga.id);
     const aplicada = await aplicar(d[0]!.id);
     // A 2ª dose da gripe agendada daqui a 3 dias ou no próximo dia aberto, às 9h na unidade.
-    const me = SessionContextSchema.parse((await admin.get('/me')).body);
-    const unit = me.units.find((u) => u.id === mcz)!;
-    expectStatus(
-      await admin.put(
-        `/appointment-schedules/${mcz}`,
-        {
-          version: 0,
-          slotMinutes: 30,
-          capacityPerSlot: 5,
-          minNoticeMinutes: 0,
-          maxAdvanceDays: 90,
-          hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: '08:00', end: '18:00' })),
-        },
-        { headers: { 'X-Unit-Id': mcz } },
-      ),
-      200,
-    );
-    const dia = diaAberto(addDays(localDateTimeOf(t.clock.now(), unit.timezone).date, 3), unit);
-    const horario = instantOf(dia, '09:00', unit.timezone).toISOString();
-    const agenda = await admin.post(
-      '/appointments',
-      { unitId: mcz, patientId: familia.filhoId, startsAt: horario, items: [{ entitlementId: d[1]!.id }] },
-      na(),
-    );
-    expectStatus(agenda, 201);
+    const { horario } = await agendar(d[1]!.id);
     // Outra venda, confirmada e sem pagamento: tudo a receber.
     const aberta = await venda(false);
 
@@ -254,6 +260,221 @@ describe('Pacotes: "Meus pacotes", estorno com descarte e pacientes por lote (sl
         'validation_failed',
       ).errors?.[0]?.path,
     ).toBe('unitId');
+  });
+
+  it('fila da recepção separa pagamento, aplicação e agendamento e não expõe ficha de outra unidade', async () => {
+    const request = (fields: object = {}) => recepcao.post('/package-journeys/query', { unitId: mcz, ...fields }, na());
+    const journey = async (fields: object = {}) => {
+      const res = await request(fields);
+      expectStatus(res, 200);
+      return PackageJourneyPageSchema.parse(res.body);
+    };
+    expect((await journey()).total).toBe(0);
+    const model = VaccinePackageDetailSchema.parse((await admin.get(`/vaccine-packages/${pacote}`)).body);
+    expectStatus(
+      await admin.post(`/vaccine-packages/${pacote}/versions`, {
+        version: model.version,
+        usageMonths: 1,
+        items: [
+          { vaccineId: sup.vacinaId, doses: 3 },
+          { vaccineId: hpv, doses: 2 },
+        ],
+      }),
+      200,
+    );
+    const sale = await venda(true);
+    const d = await doses(sale.id);
+    await aplicar(d[0]!.id);
+    await aplicar(d[1]!.id);
+    const { horario: startsAt } = await agendar(d[2]!.id);
+    const saleItemId = sale.items[0]!.id;
+    const queue = await journey({ filter: 'unscheduled', text: 'mÁria' });
+    expect(queue).toMatchObject({
+      total: 1,
+      unscheduled: 1,
+      expired: 0,
+      detail: null,
+      rows: [
+        {
+          saleItemId,
+          person: 'Joana Isolamento A',
+          contracted: 5,
+          applied: 2,
+          scheduled: 1,
+          unscheduled: 2,
+          expired: 0,
+          review: 0,
+          cancelled: 0,
+          nextAt: startsAt,
+          incomplete: false,
+          payment: 'paid',
+        },
+      ],
+    });
+    expect(JSON.stringify(queue)).not.toContain(familia.filhoId);
+    expect((await journey({ text: 'JOANA' })).total).toBe(1);
+    expect((await journey({ text: '#' + String(sale.number) })).total).toBe(1);
+    expect((await journey({ filter: 'completed' })).total).toBe(0);
+    expect((await journey({ text: 'Inexistente' })).total).toBe(0);
+    expect((await journey({ offset: 20 })).rows).toEqual([]);
+    expect((await journey({ saleItemId })).detail).toMatchObject({
+      personId: familia.filhoId,
+      termVersion: 1,
+      reserved: [d[2]!.id],
+      statement: { versionNumber: 2, applied: 2, available: 3, paid: '333.33', toReceive: '0.00' },
+    });
+    expect((await movimentosDoLote()).filter((m) => m.kind === 'consume')).toHaveLength(2);
+    expectProblem(await request({ saleItemId: crypto.randomUUID() }), 404, 'resource.not_found');
+    expectProblem(await request({ unitId: net.manager.unitIds[1] }), 404, 'resource.not_found');
+    expectStatus(await request({ text: 'a'.repeat(91) }), 400);
+    const log = await auditoria('package.journey_viewed');
+    expect(log.some((row) => JSON.stringify(row.changes).includes('Isolamento'))).toBe(false);
+    expect(log.some((row) => (row.changes as { detail: boolean }).detail)).toBe(true);
+
+    t.clock.advance(40 * 86400_000);
+    recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    const expired = await journey({ filter: 'expired' });
+    expect(expired).toMatchObject({
+      total: 1,
+      rows: [{ payment: 'paid', applied: 2, expired: 3, scheduled: 0, unscheduled: 0, nextAt: null }],
+    });
+    expect((await movimentosDoLote()).filter((m) => m.kind === 'consume')).toHaveLength(2);
+  });
+
+  it('perfil de caixa fica só com o estado da agenda, sem horário, unidade, reserva ou identificador', async () => {
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const caixa = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.cashier, unitId: mcz }] }, { login: true })
+    ).browser!;
+    const sale = await venda(true);
+    const d = await doses(sale.id);
+    const { id, horario } = await agendar(d[0]!.id);
+    const item = sale.items[0]!;
+    const res = await caixa.post('/package-journeys/query', { unitId: mcz, saleItemId: item.id }, na());
+    expectStatus(res, 200);
+    const queue = PackageJourneyPageSchema.parse(res.body);
+    expect(queue.rows[0]).toMatchObject({ scheduled: 1, unscheduled: 2, nextAt: null, today: false });
+    expect(queue.detail?.reserved).toEqual([]);
+    for (const statement of [queue.detail?.statement, (await meusPacotes(caixa)).items[0]]) {
+      expect(statement).toMatchObject({ nextReturn: null, paid: '333.33' });
+      expect(statement!.doses[0]).toMatchObject({ scheduled: null, status: 'reserved', scheduledRestricted: true });
+      expect(JSON.stringify(statement)).not.toContain(id);
+      expect(JSON.stringify(statement)).not.toContain(horario);
+    }
+    expect((await meusPacotes()).items[0]!.doses[0]!.scheduled?.appointmentId).toBe(id);
+  });
+
+  it('intercâmbio entre CNPJs libera o saldo só na unidade da versão, sem expor a venda ou os eventos da origem', async () => {
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const ssa = net.units.find((u) => u.code === 'SSA-01')!.id;
+    const fortaleza = net.units.find((u) => u.code === 'FOR-01')!.id;
+    const local = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.reception, unitId: ssa }] }, { login: true })
+    ).browser!;
+    const original = VaccinePackageDetailSchema.parse((await admin.get(`/vaccine-packages/${pacote}`)).body);
+    expectStatus(
+      await admin.post(`/vaccine-packages/${pacote}/versions`, {
+        version: original.version,
+        unitIds: [ssa],
+        items: [{ vaccineId: sup.vacinaId, doses: 3 }],
+      }),
+      200,
+    );
+    const sale = await venda(true);
+    const d = await doses(sale.id);
+    const app = await aplicar(d[0]!.id);
+    const slot = await agendar(d[1]!.id);
+    const lista = async (nav: TestBrowser, unitId: string) => {
+      const response = await nav.get(`/patients/${familia.filhoId}/packages?unitId=${unitId}`, {
+        headers: { 'X-Unit-Id': unitId },
+      });
+      expectStatus(response, 200);
+      return PatientPackageListSchema.parse(response.body).items;
+    };
+    expect(await lista(local, ssa)).toHaveLength(0);
+    expectStatus(await admin.patch('/finance/intercompany/settings', { version: 0, crossEntityEnabled: true }), 200);
+    expect(await lista(admin, fortaleza)).toHaveLength(0);
+    const [statement] = await lista(local, ssa);
+    expect(statement).toMatchObject({
+      nextReturn: null,
+      contracted: 3,
+      applied: 1,
+      available: 2,
+      total: null,
+      paid: null,
+      toReceive: null,
+      payer: null,
+    });
+    expect(statement!.doses[0]).toMatchObject({ status: 'applied', application: null, applicationRestricted: true });
+    expect(statement!.doses[1]).toMatchObject({ status: 'reserved', scheduled: null, scheduledRestricted: true });
+    expect(JSON.stringify(statement)).not.toContain(slot.id);
+    expect(JSON.stringify(statement)).not.toContain(slot.horario);
+    expect(JSON.stringify(statement)).not.toContain(app.id);
+    expect(JSON.stringify(statement)).not.toContain('333.33');
+    expect((await lista(admin, ssa))[0]).toMatchObject({ paid: '333.33', nextReturn: { at: slot.horario } });
+    expectProblem(
+      await local.post(
+        '/package-journeys/query',
+        { unitId: ssa, saleItemId: sale.items[0]!.id },
+        { headers: { ...chave().headers, 'X-Unit-Id': ssa } },
+      ),
+      404,
+      'resource.not_found',
+    );
+  });
+
+  it('retornos no CRM separam avulsas, retiram a dose agendada e revalidam o vencimento antes de registrar contato', async () => {
+    const contatos = async () => {
+      const res = await recepcao.get(`/crm/contact-list?unitId=${mcz}&list=purchased&origin=package`, {
+        ...na(),
+        csrf: true,
+      });
+      expectStatus(res, 200);
+      return CrmContactListPageSchema.parse(res.body).items.flatMap((r) =>
+        r.lines.flatMap((line) => line.purchased.map((dose) => dose.entitlementId)),
+      );
+    };
+    expect(await contatos()).toEqual([]);
+    const model = VaccinePackageDetailSchema.parse((await admin.get(`/vaccine-packages/${pacote}`)).body);
+    expectStatus(
+      await admin.post(`/vaccine-packages/${pacote}/versions`, {
+        version: model.version,
+        usageMonths: 1,
+        items: [{ vaccineId: sup.vacinaId, doses: 2 }],
+      }),
+      200,
+    );
+    const sale = await venda(true);
+    const d = await doses(sale.id);
+    expect(await contatos()).toEqual(d.map((e) => e.id));
+    const { horario, id } = await agendar(d[0]!.id);
+    // A segunda dose da mesma linha não dispara um segundo lembrete enquanto há horário.
+    expect(await contatos()).toEqual([]);
+    const registrar = () =>
+      recepcao.post(
+        '/crm/contacts',
+        {
+          unitId: mcz,
+          list: 'purchased',
+          origin: 'package',
+          personId: familia.filhoId,
+          channel: 'whatsapp',
+          groups: ['influenza'],
+          outcome: 'no_answer',
+        },
+        na(),
+      );
+    expectProblem(await registrar(), 409, 'crm.not_in_list');
+    t.clock.advance(Date.parse(horario) - t.clock.now().getTime() + 3600_000);
+    recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    const { version } = (await recepcao.get(`/appointments/${id}`, na())).body as { version: number };
+    expectStatus(await recepcao.post(`/appointments/${id}/no-show`, { version }, na()), 200);
+    expect(await contatos()).toEqual(d.map((e) => e.id));
+    expect((await movimentosDoLote()).filter((m) => m.kind === 'consume')).toHaveLength(0);
+    t.clock.advance(40 * 86400_000);
+    recepcao = await signInWith(t, net.reception.email, net.reception.password);
+    expect(await contatos()).toEqual([]);
+    expectProblem(await registrar(), 409, 'crm.not_in_list');
   });
 
   it('estorno com o produto descartado: a pessoa recupera a dose, o lote registra a perda e a correção fica auditada', async () => {

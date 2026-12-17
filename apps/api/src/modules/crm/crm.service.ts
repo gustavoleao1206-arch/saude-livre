@@ -129,13 +129,17 @@ export class CrmService {
     const now = this.clock.now();
     const today = todayIn(this.timezoneOf(auth, query.unitId), now);
     return this.db.run(async (tx) => {
-      let entries = await this.evaluate(tx, query.unitId, query.list, today, now, null);
+      let entries = await this.evaluate(tx, query.unitId, query.list, today, now, null, query.origin === 'package');
       if (query.group) {
         entries = entries
           .map((e) => ({ ...e, item: { ...e.item, lines: e.item.lines.filter((l) => l.group === query.group) } }))
           .filter((e) => e.item.lines.length > 0)
           .map((e) => ({ ...e, key: sortKeyOf(e.item) }))
           .sort(compareItems);
+      }
+      // Mantenha irmãos e outros beneficiários do mesmo contato juntos na lista específica.
+      if (query.origin === 'package') {
+        entries = entries.map((entry) => ({ ...entry, key: entry.item.contact.personId })).sort(compareItems);
       }
       if (after) entries = entries.filter((e) => compareItems(e, { key: after.name, id: after.id }) > 0);
       const page = pageFrom(entries, query.limit, (last) =>
@@ -172,7 +176,15 @@ export class CrmService {
     return this.db.run(async (tx) => {
       // Trava a pessoa: o consentimento lido é o que vale até o fim (a revogação concorrente espera).
       await tx.$executeRaw`SELECT 1 FROM patients WHERE id = ${input.personId}::uuid FOR UPDATE`;
-      const [entry] = await this.evaluate(tx, input.unitId, input.list, today, now, input.personId);
+      const [entry] = await this.evaluate(
+        tx,
+        input.unitId,
+        input.list,
+        today,
+        now,
+        input.personId,
+        input.origin === 'package',
+      );
       if (!entry) throw new ProblemException('crm.not_in_list');
       if (!entry.item.channels.includes(input.channel)) throw new ProblemException('crm.channel_not_allowed');
       const lines = new Set(entry.item.lines.map((l) => l.group));
@@ -300,7 +312,9 @@ export class CrmService {
     today: string,
     now: Date,
     onlyPersonId: string | null,
+    packagesOnly = false,
   ): Promise<Entry[]> {
+    if (packagesOnly && list !== 'purchased') throw fieldError('origin', 'Escolha a lista de doses compradas');
     const purpose = CRM_LIST_PURPOSE[list];
     // ADR-0043: o cadastro autoriza a comunicação. Entram as pessoas ativas; só sai quem pediu para não
     // receber (último registro da finalidade sem canais). Nas doses compradas, só quem tem dose a contatar
@@ -308,7 +322,12 @@ export class CrmService {
     let scope: string[] | null = onlyPersonId ? [onlyPersonId] : null;
     if (!onlyPersonId && list === 'purchased') {
       const buyers = await tx.doseEntitlement.findMany({
-        where: { soldUnitId: unitId, status: TO_CONTACT, beneficiaryPersonId: { not: null } },
+        where: {
+          soldUnitId: unitId,
+          status: TO_CONTACT,
+          beneficiaryPersonId: { not: null },
+          ...(packagesOnly ? { packageItemPosition: { not: null } } : {}),
+        },
         select: { beneficiaryPersonId: true },
         distinct: ['beneficiaryPersonId'],
       });
@@ -434,6 +453,7 @@ export class CrmService {
         saleId: true,
         vaccineId: true,
         doseIndex: true,
+        packageItemPosition: true,
         soldUnitId: true,
         beneficiaryPersonId: true,
         status: true,
@@ -573,7 +593,13 @@ export class CrmService {
           if (bought.length > 0) continue;
           lines.push({ ...due, prices: prices.get(due.group) ?? [], purchased: [] });
         } else {
-          const here = bought.filter((e) => e.soldUnitId === unitId && e.status === TO_CONTACT);
+          // Se a mesma linha do cartão já tem retorno, a próxima dose pendente
+          // continua no saldo comercial, sem nova abordagem sobre a mesma indicação.
+          if (packagesOnly && bought.some((e) => e.status !== TO_CONTACT)) continue;
+          const here = bought.filter(
+            (e) =>
+              e.soldUnitId === unitId && e.status === TO_CONTACT && (!packagesOnly || e.packageItemPosition !== null),
+          );
           if (here.length === 0) continue;
           lines.push({
             group: due.group,

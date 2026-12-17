@@ -5794,6 +5794,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/package-journeys/query': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Pacotes vendidos na unidade e próximas ações */
+    post: operations['queryPackageJourneys'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/vaccine-packages': {
     parameters: {
       query?: never;
@@ -5806,6 +5823,23 @@ export interface paths {
     put?: never;
     /** Cadastra um pacote com a primeira composição */
     post: operations['createVaccinePackage'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/vaccine-packages/offers': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preços, termo, disponibilidade e referências de custo autorizadas na unidade */
+    get: operations['getPackageOfferBook'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -8958,6 +8992,7 @@ export interface components {
         | 'package.version_created'
         | 'package_term.drafted'
         | 'package_term.published'
+        | 'package.journey_viewed'
         | 'package.statement_viewed'
         | 'application.lot_patients_viewed'
         | 'application.official_record_confirmed'
@@ -15221,6 +15256,19 @@ export interface components {
         itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
+        packageQuote?: {
+          /** Format: uuid */
+          unitId: string;
+          /** Format: uuid */
+          versionId: string;
+          /** Format: uuid */
+          termId: string;
+          price: string;
+          /** Format: date-time */
+          validFrom: string;
+          /** Format: date */
+          expires: string | null;
+        };
         /** Format: uuid */
         sourceAppointmentItemId?: string;
         /**
@@ -15391,6 +15439,19 @@ export interface components {
       /** Format: uuid */
       itemId: string;
       itemName: string;
+      packageQuote?: {
+        /** Format: uuid */
+        unitId: string;
+        /** Format: uuid */
+        versionId: string;
+        /** Format: uuid */
+        termId: string;
+        price: string;
+        /** Format: date-time */
+        validFrom: string;
+        /** Format: date */
+        expires: string | null;
+      };
       /** Format: uuid */
       sourceAppointmentItemId?: string;
       beneficiary: {
@@ -15617,6 +15678,19 @@ export interface components {
         itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
+        packageQuote?: {
+          /** Format: uuid */
+          unitId: string;
+          /** Format: uuid */
+          versionId: string;
+          /** Format: uuid */
+          termId: string;
+          price: string;
+          /** Format: date-time */
+          validFrom: string;
+          /** Format: date */
+          expires: string | null;
+        };
         /** Format: uuid */
         sourceAppointmentItemId?: string;
         /**
@@ -15769,6 +15843,19 @@ export interface components {
         itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
+        packageQuote?: {
+          /** Format: uuid */
+          unitId: string;
+          /** Format: uuid */
+          versionId: string;
+          /** Format: uuid */
+          termId: string;
+          price: string;
+          /** Format: date-time */
+          validFrom: string;
+          /** Format: date */
+          expires: string | null;
+        };
         /** Format: uuid */
         sourceAppointmentItemId?: string;
         /**
@@ -18245,6 +18332,8 @@ export interface components {
       /** @enum {string} */
       list: 'purchased' | 'offers';
       /** @enum {string} */
+      origin?: 'package';
+      /** @enum {string} */
       channel: 'whatsapp' | 'sms' | 'email' | 'phone_call';
       /** @enum {string} */
       outcome: 'will_come' | 'bought' | 'no_answer' | 'not_interested' | 'wrong_number' | 'opted_out';
@@ -18343,6 +18432,158 @@ export interface components {
     CrmContactPage: {
       items: components['schemas']['CrmContact'][];
       nextCursor: string | null;
+    };
+    PackageJourneyRequest: {
+      /** Format: uuid */
+      unitId: string;
+      text?: string;
+      /** @enum {string} */
+      filter?: 'all' | 'today' | 'unscheduled' | 'due' | 'expired' | 'completed';
+      offset?: number;
+      /** Format: uuid */
+      saleItemId?: string;
+    };
+    PackageJourneyPage: {
+      /** Format: date-time */
+      asOf: string;
+      today: number;
+      unscheduled: number;
+      due: number;
+      expired: number;
+      total: number;
+      rows: components['schemas']['PackageJourneyRow'][];
+      detail: {
+        /** Format: uuid */
+        personId: string;
+        statement: components['schemas']['PatientPackage'];
+        reserved: string[];
+        termVersion: number | null;
+      } | null;
+    };
+    PackageJourneyRow: {
+      /** Format: uuid */
+      saleItemId: string;
+      saleNumber: number;
+      person: string;
+      packageName: string;
+      /** @enum {string} */
+      payment: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded';
+      /** Format: date */
+      usableUntil: string | null;
+      contracted: number;
+      applied: number;
+      scheduled: number;
+      unscheduled: number;
+      cancelled: number;
+      expired: number;
+      review: number;
+      incomplete: boolean;
+      /** Format: date-time */
+      nextAt: string | null;
+      today: boolean;
+      due: boolean;
+    };
+    PatientPackage: {
+      /** Format: uuid */
+      saleId: string;
+      saleNumber: number;
+      /** Format: uuid */
+      saleItemId: string;
+      soldUnit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      sold: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      payer: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+      } | null;
+      /** Format: uuid */
+      packageId: string;
+      packageName: string;
+      versionNumber: number;
+      /** Format: date */
+      usableUntil: string | null;
+      contracted: number;
+      applied: number;
+      available: number;
+      cancelled: number;
+      nextReturn: {
+        /** @enum {string} */
+        kind: 'scheduled' | 'due';
+        /** Format: date-time */
+        at: string;
+        unit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        } | null;
+      } | null;
+      total: string | null;
+      paid: string | null;
+      toReceive: string | null;
+      doses: components['schemas']['PatientPackageDose'][];
+    };
+    PatientPackageDose: {
+      /** Format: uuid */
+      entitlementId: string;
+      /** Format: uuid */
+      vaccineId: string;
+      vaccineName: string;
+      position: number;
+      doseIndex: number;
+      vaccineDoses: number;
+      /** @enum {string} */
+      status: 'pending' | 'scheduled' | 'reserved' | 'applied' | 'cancelled' | 'expired';
+      /** Format: date-time */
+      dueAt: string;
+      expired: boolean;
+      scheduledRestricted?: boolean;
+      applicationRestricted?: boolean;
+      scheduled: {
+        /** Format: uuid */
+        appointmentId: string;
+        /** Format: date-time */
+        startsAt: string;
+        unit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+      } | null;
+      application: {
+        /** Format: uuid */
+        applicationId: string;
+        /** Format: date-time */
+        appliedAt: string;
+        /** @enum {string} */
+        dose: 'D1' | 'D2' | 'D3' | 'D4' | 'D5' | 'REF' | 'REF2' | 'DU' | 'DA';
+        unit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        lot: {
+          /** Format: uuid */
+          id: string;
+          number: string;
+        };
+        professional: {
+          /** Format: uuid */
+          userId: string;
+          name: string;
+        };
+      } | null;
+      /** Format: date-time */
+      cancelledAt: string | null;
     };
     VaccinePackagePage: {
       items: components['schemas']['VaccinePackage'][];
@@ -18454,6 +18695,35 @@ export interface components {
       updatedAt: string;
       versions: components['schemas']['VaccinePackageVersion'][];
     };
+    PackageOfferBook: {
+      /** Format: uuid */
+      unitId: string;
+      intercompany?: boolean;
+      /** Format: date-time */
+      asOf: string;
+      /** Format: uuid */
+      termId: string | null;
+      discountLimitPercent: string;
+      vaccines: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        price: string | null;
+        available: number;
+        cost: string | null;
+        /** Format: date-time */
+        costAt: string | null;
+      }[];
+      packages: {
+        /** Format: uuid */
+        id: string;
+        price: string | null;
+        /** Format: date-time */
+        validFrom: string | null;
+        /** @enum {string|null} */
+        source: 'network' | 'unit' | null;
+      }[];
+    };
     VaccinePackageUpdateRequest: {
       name: string;
       /** @default null */
@@ -18534,106 +18804,6 @@ export interface components {
       unitId: string;
       items: components['schemas']['PatientPackage'][];
     };
-    PatientPackage: {
-      /** Format: uuid */
-      saleId: string;
-      saleNumber: number;
-      /** Format: uuid */
-      saleItemId: string;
-      soldUnit: {
-        /** Format: uuid */
-        id: string;
-        name: string;
-      };
-      sold: {
-        /** Format: date-time */
-        at: string;
-        /** Format: uuid */
-        userId: string | null;
-        name: string;
-      };
-      payer: {
-        /** Format: uuid */
-        personId: string;
-        name: string;
-      } | null;
-      /** Format: uuid */
-      packageId: string;
-      packageName: string;
-      versionNumber: number;
-      /** Format: date */
-      usableUntil: string | null;
-      contracted: number;
-      applied: number;
-      available: number;
-      cancelled: number;
-      nextReturn: {
-        /** @enum {string} */
-        kind: 'scheduled' | 'due';
-        /** Format: date-time */
-        at: string;
-        unit: {
-          /** Format: uuid */
-          id: string;
-          name: string;
-        } | null;
-      } | null;
-      total: string;
-      paid: string;
-      toReceive: string;
-      doses: components['schemas']['PatientPackageDose'][];
-    };
-    PatientPackageDose: {
-      /** Format: uuid */
-      entitlementId: string;
-      /** Format: uuid */
-      vaccineId: string;
-      vaccineName: string;
-      position: number;
-      doseIndex: number;
-      vaccineDoses: number;
-      /** @enum {string} */
-      status: 'pending' | 'scheduled' | 'reserved' | 'applied' | 'cancelled' | 'expired';
-      /** Format: date-time */
-      dueAt: string;
-      expired: boolean;
-      scheduled: {
-        /** Format: uuid */
-        appointmentId: string;
-        /** Format: date-time */
-        startsAt: string;
-        unit: {
-          /** Format: uuid */
-          id: string;
-          name: string;
-        };
-      } | null;
-      application: {
-        /** Format: uuid */
-        applicationId: string;
-        /** Format: date-time */
-        appliedAt: string;
-        /** @enum {string} */
-        dose: 'D1' | 'D2' | 'D3' | 'D4' | 'D5' | 'REF' | 'REF2' | 'DU' | 'DA';
-        unit: {
-          /** Format: uuid */
-          id: string;
-          name: string;
-        };
-        lot: {
-          /** Format: uuid */
-          id: string;
-          number: string;
-        };
-        professional: {
-          /** Format: uuid */
-          userId: string;
-          name: string;
-        };
-      } | null;
-      /** Format: date-time */
-      cancelledAt: string | null;
-    };
     PackageReport: {
       /** Format: uuid */
       unitId: string;
@@ -18710,6 +18880,45 @@ export interface components {
           available: number;
         }[];
         missingForScheduled: number;
+        coverage?: {
+          scheduled: number;
+          reserved: number;
+          fromFreeStock: number;
+          missing: number;
+          fromOrders: number;
+          projectedMissing: number;
+          withoutDate: number;
+          /** Format: date */
+          firstShortage: string | null;
+          /** Format: date */
+          firstProjectedShortage: string | null;
+          units: {
+            scheduled: number;
+            reserved: number;
+            fromFreeStock: number;
+            missing: number;
+            fromOrders: number;
+            projectedMissing: number;
+            /** Format: uuid */
+            unitId: string;
+            unitName: string;
+            withoutDate: number;
+            /** Format: date */
+            firstShortage: string | null;
+            /** Format: date */
+            firstProjectedShortage: string | null;
+            days: {
+              /** Format: date */
+              date: string;
+              scheduled: number;
+              reserved: number;
+              fromFreeStock: number;
+              missing: number;
+              fromOrders: number;
+              projectedMissing: number;
+            }[];
+          }[];
+        };
       }[];
     };
     ReportCatalog: {
@@ -24490,6 +24699,7 @@ export interface operations {
           | 'package.version_created'
           | 'package_term.drafted'
           | 'package_term.published'
+          | 'package.journey_viewed'
           | 'package.statement_viewed'
           | 'application.lot_patients_viewed'
           | 'application.official_record_confirmed'
@@ -47711,6 +47921,7 @@ export interface operations {
         limit?: number;
         unitId: string;
         list: 'purchased' | 'offers';
+        origin?: 'package';
         group?:
           | 'bcg'
           | 'hepatitis_b'
@@ -47990,6 +48201,73 @@ export interface operations {
       };
     };
   };
+  queryPackageJourneys: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PackageJourneyRequest'];
+      };
+    };
+    responses: {
+      /** @description Consulta auditada de pacotes vendidos */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageJourneyPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listVaccinePackages: {
     parameters: {
       query?: {
@@ -48107,6 +48385,61 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `package.name_duplicate`, `conflict.idempotency` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getPackageOfferBook: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Posição comercial dos pacotes */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageOfferBook'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

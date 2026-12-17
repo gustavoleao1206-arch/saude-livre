@@ -7,6 +7,8 @@ import {
   localDateTimeOf,
   PackageDemandSchema,
   PackageReportSchema,
+  PurchaseOrderSchema,
+  ReportTableSchema,
   SaleSchema,
   SessionContextSchema,
   VaccineApplicationSchema,
@@ -167,14 +169,10 @@ describe('Pacotes: relatórios e demanda para as compras (sl_test)', () => {
     return PackageReportSchema.parse(res.body);
   };
 
-  it('resumo: vendidos, recebido e a receber, doses aplicadas, pendentes e agendadas, e as pessoas a chamar', async () => {
-    const paga = await venda(true);
-    const d = await doses(paga.id);
-    await aplicar(d[0]!.id);
-    const { unit, dia } = await hoje();
+  const abrirGrade = async (unitId = mcz) => {
     expectStatus(
       await admin.put(
-        `/appointment-schedules/${mcz}`,
+        `/appointment-schedules/${unitId}`,
         {
           version: 0,
           slotMinutes: 30,
@@ -183,10 +181,242 @@ describe('Pacotes: relatórios e demanda para as compras (sl_test)', () => {
           maxAdvanceDays: 90,
           hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: '08:00', end: '18:00' })),
         },
-        { headers: { 'X-Unit-Id': mcz } },
+        { headers: { 'X-Unit-Id': unitId } },
       ),
       200,
     );
+  };
+
+  it('calcula 8 − 2 − 3 na agenda real de teste, revalida a projeção na expedição e não movimenta o estoque', async () => {
+    const { unit, dia } = await hoje();
+    const perto = diaAberto(addDays(dia, 1), unit);
+    const depois = diaAberto(addDays(dia, 10), unit);
+    await abrirGrade();
+    // 20 recebidas, 11 já bloqueadas na preparação. A perda de 4 deixa 5 aptas antes das reservas.
+    expectStatus(
+      await admin.post('/stock/losses', { unitId: mcz, lotId: sup.loteId, doses: 4, reason: 'broken' }, na()),
+      201,
+    );
+    const d = await doses((await venda(true)).id);
+    const marcar = async (date: string, time: string, entitlementId?: string) => {
+      const startsAt = instantOf(date, time, unit.timezone).toISOString();
+      const items = [entitlementId ? { entitlementId } : { vaccineId: sup.vacinaId }];
+      expectStatus(
+        await admin.post('/appointments', { unitId: mcz, patientId: familia.filhoId, startsAt, items }, na()),
+        201,
+      );
+    };
+    await marcar(perto, '08:00', d[0]!.id);
+    await marcar(perto, '09:00', d[1]!.id);
+    for (const time of ['08:00', '09:00', '10:00', '11:00', '12:00', '13:00']) await marcar(depois, time);
+    const query = `from=${dia}&to=${depois}&vaccineId=${sup.vacinaId}`;
+    const consultar = async () => {
+      const res = await admin.get(`/package-reports/demand?${query}`, na());
+      expectStatus(res, 200);
+      return PackageDemandSchema.parse(res.body).items[0];
+    };
+    const estoque = () =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.stockBalance.findMany({
+          where: { unitId: mcz, lotId: sup.loteId },
+          select: { onHand: true, reserved: true, blocked: true },
+        }),
+      );
+    const antes = await estoque();
+    expect(antes).toEqual([{ onHand: 16, reserved: 2, blocked: 11 }]);
+    const inicial = await consultar();
+    expect(inicial).toMatchObject({
+      toDeliver: { packages: 2, single: 2 },
+      scheduled: 8,
+      stock: [{ unitId: mcz, available: 3 }],
+      missingForScheduled: 3,
+      coverage: {
+        reserved: 2,
+        fromFreeStock: 3,
+        withoutDate: 2,
+        firstShortage: depois,
+        projectedMissing: 3,
+        fromOrders: 0,
+        units: [
+          {
+            unitId: mcz,
+            days: [
+              { date: perto, reserved: 2, missing: 0 },
+              { date: depois, fromFreeStock: 3, missing: 3 },
+            ],
+          },
+        ],
+      },
+    });
+    const res = await gerente.post(
+      '/purchase-orders',
+      {
+        unitId: mcz,
+        supplierId: sup.fornecedorId,
+        expectedOn: addDays(depois, -1),
+        items: [{ productId: sup.apresentacaoId, packs: 1, packPrice: '10.00' }],
+      },
+      na(),
+    );
+    expectStatus(res, 201);
+    const path = '/purchase-orders/' + PurchaseOrderSchema.parse(res.body).id;
+    expectStatus(await gerente.post(path + '/submit', { version: 1 }, na()), 200);
+    expectStatus(await admin.post(path + '/approve', { version: 2 }, na()), 200);
+    expect(await consultar()).toEqual(inicial);
+    expectStatus(await admin.post(path + '/send', { version: 3 }, na()), 200);
+    expect(await consultar()).toMatchObject({
+      missingForScheduled: 3,
+      coverage: { firstShortage: depois, projectedMissing: 0, fromOrders: 3, firstProjectedShortage: null },
+    });
+    const print = await admin.get(`/reports/package-demand/print?unitIds=${mcz}&${query}`, na());
+    expectStatus(print, 200);
+    expect(ReportTableSchema.parse(print.body).rows[0]?.values).toMatchObject({
+      firstShortage: depois,
+      scheduled: 8,
+      reserved: 2,
+      fromFreeStock: 3,
+      missingForScheduled: 3,
+      fromOrders: 3,
+      projectedMissing: 0,
+    });
+    const exportPath = `/reports/package-demand/export?unitIds=${mcz}&${query}`;
+    expectProblem(await recepcao.get(exportPath, na()), 403, 'access.forbidden');
+    expectProblem(await recepcao.get(exportPath.replace('/export?', '/print?'), na()), 403, 'access.forbidden');
+    const csv = await admin.get(exportPath, na());
+    expectStatus(csv, 200);
+    expect(csv.headers['content-type']).toBe('text/csv; charset=utf-8');
+    expect(csv.headers['cache-control']).toBe('no-store');
+    expect(csv.text.startsWith('\uFEFFRelatório;')).toBe(true);
+    expect(csv.text).toContain(`\r\n${sup.vacinaNome};2;2;8;3;3;2;3;`);
+    for (const output of [JSON.stringify(inicial), JSON.stringify(print.body), csv.text]) {
+      for (const secret of [
+        familia.filhoId,
+        familia.maeId,
+        familia.nomeMae,
+        familia.maeCpf,
+        sup.fornecedorNome,
+        sup.fornecedorCnpj,
+        d[0]!.id,
+        sup.loteId,
+      ]) {
+        expect(output).not.toContain(secret);
+      }
+      expect(output).not.toMatch(/unitCost|packPrice|margin|profit|purchasePrice/i);
+    }
+    const exported = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({
+        where: { action: 'report.exported', entityId: 'package-demand' },
+        select: { changes: true },
+      }),
+    );
+    for (const format of ['csv', 'print']) {
+      expect(exported.map((e) => e.changes)).toContainEqual(
+        expect.objectContaining({
+          format,
+          unitIds: [mcz],
+          from: dia,
+          to: depois,
+          vaccineId: sup.vacinaId,
+          rows: 1,
+        }),
+      );
+    }
+    expect(exported).toHaveLength(2);
+    expect(await estoque()).toEqual(antes);
+  });
+
+  it('a venda fica na origem, a falta no destino e a soma não duplica a dose nem usa o saldo de outra unidade', async () => {
+    const rec = net.units.find((u) => u.code === 'REC-01')!.id;
+    const original = VaccinePackageDetailSchema.parse((await admin.get(`/vaccine-packages/${pacote}`)).body);
+    expectStatus(
+      await admin.post(`/vaccine-packages/${pacote}/versions`, {
+        version: original.version,
+        unitIds: [rec],
+        items: [{ vaccineId: sup.vacinaId, doses: 2 }],
+      }),
+      200,
+    );
+    const [dose] = await doses((await venda(true)).id);
+    const me = SessionContextSchema.parse((await admin.get('/me')).body);
+    const destination = me.units.find((u) => u.id === rec)!;
+    const { dia } = await hoje();
+    await abrirGrade(rec);
+    const day = diaAberto(addDays(dia, 3), destination);
+    const startsAt = instantOf(day, '09:00', destination.timezone).toISOString();
+    expectStatus(
+      await admin.post(
+        '/appointments',
+        {
+          unitId: rec,
+          patientId: familia.filhoId,
+          startsAt,
+          items: [{ entitlementId: dose!.id }],
+        },
+        { headers: { ...chave().headers, 'X-Unit-Id': rec } },
+      ),
+      201,
+    );
+    const query = `from=${dia}&to=${day}&vaccineId=${sup.vacinaId}`;
+    const result = async (who: TestBrowser, selected?: string) => {
+      const res = await who.get(`/package-reports/demand?${query}${selected ? '&unitId=' + selected : ''}`, na());
+      expectStatus(res, 200);
+      return PackageDemandSchema.parse(res.body);
+    };
+    const origem = await result(recepcao);
+    expect(origem.unitIds).toEqual([mcz]);
+    expect(origem.items[0]).toMatchObject({
+      toDeliver: { packages: 2, single: 2 },
+      scheduled: 0,
+      stock: [{ unitId: mcz, available: 9 }],
+      coverage: { withoutDate: 3, units: [{ unitId: mcz }] },
+    });
+    expect(JSON.stringify(origem)).not.toContain(rec);
+    const destino = await result(admin, rec);
+    expect(destino.items[0]).toMatchObject({
+      toDeliver: { packages: 0, single: 0 },
+      scheduled: 1,
+      missingForScheduled: 1,
+      stock: [],
+      coverage: { withoutDate: 0, firstShortage: day, units: [{ unitId: rec, missing: 1 }] },
+    });
+    const rede = await result(admin);
+    expect(rede.items[0]).toMatchObject({
+      toDeliver: { packages: 2, single: 2 },
+      scheduled: 1,
+      missingForScheduled: 1,
+      coverage: {
+        withoutDate: 3,
+        firstShortage: day,
+        fromFreeStock: 0,
+        units: [
+          { unitId: mcz, missing: 0 },
+          { unitId: rec, missing: 1 },
+        ],
+      },
+    });
+    const exportTable = await gerente.get(`/reports/package-demand/print?unitIds=${mcz},${rec}&${query}`, na());
+    expectStatus(exportTable, 200);
+    expect(ReportTableSchema.parse(exportTable.body).rows[0]!.values).toMatchObject({
+      scheduled: 1,
+      missingForScheduled: 1,
+      firstShortage: day,
+      available: 9,
+      withoutDate: 3,
+    });
+    const ssa = net.units.find((u) => u.code === 'SSA-01')!.id;
+    expectProblem(
+      await gerente.get(`/reports/package-demand/export?unitIds=${mcz},${ssa}&${query}`, na()),
+      403,
+      'access.unit_not_allowed',
+    );
+  });
+
+  it('resumo: vendidos, recebido e a receber, doses aplicadas, pendentes e agendadas, e as pessoas a chamar', async () => {
+    const paga = await venda(true);
+    const d = await doses(paga.id);
+    await aplicar(d[0]!.id);
+    const { unit, dia } = await hoje();
+    await abrirGrade();
     const horario = instantOf(diaAberto(addDays(dia, 3), unit), '09:00', unit.timezone).toISOString();
     expectStatus(
       await admin.post(
@@ -256,18 +486,58 @@ describe('Pacotes: relatórios e demanda para as compras (sl_test)', () => {
     expectStatus(res, 200);
     const demanda = PackageDemandSchema.parse(res.body);
     const gripe = demanda.items.find((i) => i.vaccineId === sup.vacinaId)!;
-    // 2ª dose da venda paga (reservada) e as 2 da venda aberta; 20 recebidas − 1 aplicada − 1 reservada − 11 bloqueadas.
+    // 2ª dose da venda paga (reservada) e as 2 da venda aberta; 2 avulsas da preparação sem agendamento. 20 recebidas − 1 aplicada − 1 reservada − 11 bloqueadas.
     expect(gripe).toMatchObject({
-      toDeliver: { packages: 3 },
+      toDeliver: { packages: 3, single: 2 },
       scheduled: 1,
       stock: [{ unitId: mcz, available: 7 }],
       missingForScheduled: 0,
+      coverage: {
+        reserved: 1,
+        fromFreeStock: 0,
+        withoutDate: 4,
+        missing: 0,
+        projectedMissing: 0,
+        firstShortage: null,
+        units: [{ unitId: mcz, scheduled: 1, days: [{ scheduled: 1, reserved: 1 }] }],
+      },
     });
     expect(demanda.items.find((i) => i.vaccineId === hpv)).toMatchObject({
       toDeliver: { packages: 2, single: 0 },
       scheduled: 0,
       stock: [],
       missingForScheduled: 0,
+      coverage: { withoutDate: 2, scheduled: 0, reserved: 0, firstShortage: null },
     });
+    const query = `from=${dia}&to=${addDays(dia, 7)}&vaccineId=${sup.vacinaId}`;
+    const print = await admin.get(`/reports/package-demand/print?unitIds=${mcz}&${query}`, na());
+    expectStatus(print, 200);
+    const { rows } = ReportTableSchema.parse(print.body);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.values).toMatchObject({
+      available: 7,
+      scheduled: 1,
+      reserved: 1,
+      missingForScheduled: 0,
+      withoutDate: 4,
+      fromFreeStock: 0,
+      projectedMissing: 0,
+      firstShortage: null,
+    });
+    // A reserva de outra data não é estoque livre, nem transforma doses sem data em agendadas.
+    const before = await admin.get(
+      `/package-reports/demand?unitId=${mcz}&from=${dia}&to=${dia}&vaccineId=${sup.vacinaId}`,
+      na(),
+    );
+    expect(PackageDemandSchema.parse(before.body).items[0]?.coverage).toMatchObject({
+      reserved: 0,
+      scheduled: 0,
+      withoutDate: 4,
+    });
+    expectProblem(
+      await recepcao.get(`/package-reports/demand?unitId=${net.manager.unitIds[1]!}&${query}`, na()),
+      400,
+      'validation_failed',
+    );
   });
 });

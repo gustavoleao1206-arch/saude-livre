@@ -1,4 +1,5 @@
 "use client";
+import { CircleAlert } from "lucide-react";
 import { useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { formatMoney, GroupError } from "@/features/sales/shared";
@@ -43,6 +44,15 @@ export function PackageCancelFields({
         Marque as doses a aplicar que saem. As doses aplicadas e as que ficam valem pelo preço avulso da data da venda,
         sem multa e nunca acima do pago.
       </p>
+      {rows.some((d) => d.package?.expired) && (
+        <p className="inline-flex items-start gap-2 rounded-md bg-warning-soft p-3 text-warning">
+          <CircleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />O vencimento não estorna valores. Confira as
+          doses e registre o motivo para aprovação por outra pessoa.
+        </p>
+      )}
+      {rows.some((d) => d.status === "scheduled" || d.status === "reserved") && (
+        <p>Para cancelar uma dose agendada, confira antes o compromisso e a reserva com a equipe da agenda.</p>
+      )}
       {rows.map((d) => (
         <label className="flex min-h-11 items-center gap-3 rounded border p-3" key={d.id}>
           <input
@@ -59,6 +69,7 @@ export function PackageCancelFields({
           <span>
             {d.vaccineName} · dose {d.doseIndex} de {d.package!.vaccineDoses} ·{" "}
             {C.DOSE_ENTITLEMENT_STATUS_LABELS[d.status]}
+            {d.package!.expired && " · Prazo vencido"}
           </span>
         </label>
       ))}

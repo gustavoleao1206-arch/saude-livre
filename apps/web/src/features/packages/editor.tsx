@@ -232,7 +232,12 @@ function DoseFields({ index }: { index: number }) {
     </div>
   );
 }
+import { usePackageWorkspace } from "./rollout";
+import { PlanWizard } from "./plan-wizard";
 export function NewPackagePage() {
+  return usePackageWorkspace() ? <PlanWizard /> : <ClassicNewPackage />;
+}
+function ClassicNewPackage() {
   const [saved, setSaved] = useState<C.VaccinePackageDetail>();
   return (
     <PackagesPage title="Novo pacote" manage>

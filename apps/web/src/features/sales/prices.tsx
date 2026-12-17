@@ -6,7 +6,10 @@ import { Badge } from "@/components/ui/badge";
 import { usePackages } from "@/features/packages/shared";
 import { SupplyForm, CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
-import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import { suggestedPrice, suggestPrice } from "@/features/packages/price-transfer";
+import { usePackageWorkspace } from "@/features/packages/rollout";
+import { useCallback, useEffect, useState, Suspense } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -35,16 +38,31 @@ import {
 export function PricesPage() {
   return (
     <CommercePage title="Preços e serviços">
-      <Prices />
+      <Suspense fallback={<p>Carregando tabela…</p>}>
+        <Prices />
+      </Suspense>
     </CommercePage>
   );
 }
 function Prices() {
+  const enabled = usePackageWorkspace();
+  return enabled ? <PackagePriceStart /> : <PricesTable />;
+}
+function PackagePriceStart() {
+  const { unitId, network } = useCommerce();
+  const params = useSearchParams();
+  const id = C.UuidSchema.safeParse(params.get("pacote"));
+  const target = id.success && params.get("unidade") === unitId && network("sales.prices.manage") ? id.data : undefined;
+  return <PricesTable key={target} target={target} />;
+}
+function PricesTable({ target }: { target?: string }) {
   const { sales, unitId, timezone, network } = useCommerce();
   const state = useLoad(useCallback(() => sales.currentPrices({ unitId }), [sales, unitId]));
   const services = useCursor(useCallback((cursor?: string) => sales.services({ cursor }), [sales]));
   const [tab, setTab] = useState("prices"),
-    [price, setPrice] = useState<C.SaleCurrentPrice | C.SalePriceEntry | "new" | null>(null),
+    [price, setPrice] = useState<C.SaleCurrentPrice | C.SalePriceEntry | "new" | "offer" | null>(
+      target ? "offer" : null,
+    ),
     [history, setHistory] = useState<C.SaleCurrentPrice | null>(null),
     [service, setService] = useState<C.SaleService | "new" | null>(null),
     [toggle, setToggle] = useState<C.SaleService | null>(null),
@@ -53,7 +71,10 @@ function Prices() {
   return (
     <>
       <Tabs value={tab} onValueChange={setTab}>
-        <TabsList aria-label="Preços, serviços e alçadas" className="h-auto flex-wrap">
+        <TabsList
+          aria-label="Preços, serviços e alçadas"
+          className="h-auto flex-wrap [&_button]:flex-none [&_button]:whitespace-nowrap!"
+        >
           <TabsTrigger value="prices">Preços</TabsTrigger>
           <TabsTrigger value="services">Serviços</TabsTrigger>
           {network("admin.settings.manage") && <TabsTrigger value="limits">Alçadas</TabsTrigger>}
@@ -64,6 +85,12 @@ function Prices() {
             <Section title="Preços vigentes">
               <LoadState state={state} />
               {manage && <Button onClick={() => setPrice("new")}>Novo preço</Button>}
+              {state.data && !state.data.items.length && (
+                <p className="text-sm text-muted-foreground">
+                  Sem preços vigentes.{" "}
+                  {manage ? "Cadastre um preço para liberar o item no balcão." : "Consulte a gestão da rede."}
+                </p>
+              )}
               <Table caption="Tabela vigente da unidade" labels={["Item", "Preço", "Origem", "Vigência", "Histórico"]}>
                 {state.data?.items.map((p) => (
                   <tr key={`${p.itemKind}:${p.itemId}`}>
@@ -139,7 +166,8 @@ function Prices() {
       {price && (
         <Modal title="Novo preço" onClose={() => setPrice(null)}>
           <PriceForm
-            initial={price === "new" ? undefined : price}
+            initial={typeof price === "string" ? undefined : price}
+            target={price === "offer" ? target : undefined}
             onDone={() => {
               setPrice(null);
               state.reload();
@@ -302,8 +330,17 @@ export const futureDate = z.string().transform((v, ctx) => {
   }
   return d.toISOString();
 });
-function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice | C.SalePriceEntry; onDone: () => void }) {
-  const { sales, catalog, unitId } = useCommerce();
+function PriceForm({
+  initial,
+  onDone,
+  target,
+}: {
+  target?: string;
+  initial?: C.SaleCurrentPrice | C.SalePriceEntry;
+  onDone: () => void;
+}) {
+  const { sales, catalog, unitId, session } = useCommerce();
+  const [suggestion] = useState(() => (target ? suggestedPrice(session, target) : undefined));
   const state = useLoad(
     useCallback(
       async () => ({
@@ -328,6 +365,9 @@ function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice | C.SaleP
     .transform(contractInput(C.SalePriceCreateRequestSchema));
   return (
     <>
+      {suggestion && (
+        <Notice>Valor sugerido pelo assistente. Confira o pacote, o preço e a unidade antes de cadastrar.</Notice>
+      )}
       {initial && "created" in initial && (
         <Notice>Alterar cria um preço novo, com a vigência que você escolher; o atual continua no histórico.</Notice>
       )}
@@ -336,15 +376,16 @@ function PriceForm({ initial, onDone }: { initial?: C.SaleCurrentPrice | C.SaleP
         <CommerceForm
           schema={schema}
           defaults={{
-            itemKind: initial?.itemKind ?? "vaccine",
-            itemId: initial?.itemId ?? "",
+            itemKind: initial?.itemKind ?? (target ? "package" : "vaccine"),
+            itemId: initial?.itemId ?? target ?? "",
             scope: initial && "unitId" in initial && initial.unitId === null ? "network" : "unit",
-            price: initial ? moneyInput(initial.price) : "",
+            price: initial ? moneyInput(initial.price) : suggestion ? moneyInput(suggestion) : "",
             validFrom: "",
           }}
           label="Cadastrar preço"
           onSave={async (v) => {
             await sales.createPrice(v);
+            if (target) suggestPrice(session, target, null);
             onDone();
           }}
         >

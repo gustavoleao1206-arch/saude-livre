@@ -62,7 +62,8 @@ function db(session: C.SessionContext) {
 }
 export function createCrmMock(session: C.SessionContext): CrmData {
   const store = () => db(session);
-  const eligible = (unitId: string, list: C.CrmList) => {
+  const eligible = (unitId: string, list: C.CrmList, origin?: "package") => {
+    if (origin && list !== "purchased") fail("validation_failed", "origin");
     if (unitId !== store().unitId) return [];
     return store()
       .lists[list].filter(
@@ -83,6 +84,8 @@ export function createCrmMock(session: C.SessionContext): CrmData {
           .sort((a, b) => b.created.at.localeCompare(a.created.at))[0];
         return {
           ...item,
+          // A gripe da primeira pessoa é uma compra avulsa neste cenário.
+          lines: origin ? item.lines.filter((l) => l.group !== "influenza") : item.lines,
           lastContact: latest ? { at: latest.created.at, channel: latest.channel, outcome: latest.outcome } : null,
         };
       })
@@ -100,7 +103,7 @@ export function createCrmMock(session: C.SessionContext): CrmData {
       await authorize(session, "crm.read");
       const q = parse(C.CrmContactListQuerySchema, input);
       unit(session, q.unitId, "crm.read");
-      const rows = eligible(q.unitId, q.list)
+      const rows = eligible(q.unitId, q.list, q.origin)
         .map((item) => ({ ...item, lines: item.lines.filter((line) => !q.group || line.group === q.group) }))
         .filter((item) => !q.group || item.lines.some((line) => line.group === q.group));
       const result = page(
@@ -118,7 +121,8 @@ export function createCrmMock(session: C.SessionContext): CrmData {
       await authorize(session, "crm.contact");
       const v = parse(C.CrmContactCreateRequestSchema, input);
       unit(session, v.unitId, "crm.contact", false);
-      const item = eligible(v.unitId, v.list).find((row) => row.person.id === v.personId) ?? fail("crm.not_in_list");
+      const item =
+        eligible(v.unitId, v.list, v.origin).find((row) => row.person.id === v.personId) ?? fail("crm.not_in_list");
       if (!item.channels.includes(v.channel)) fail("crm.channel_not_allowed", "channel");
       if (v.groups.some((group) => !item.lines.some((line) => line.group === group)))
         fail("validation_failed", "groups", "Escolha apenas as vacinas desta pessoa.");

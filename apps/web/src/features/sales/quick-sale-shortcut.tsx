@@ -14,7 +14,15 @@ const owner = (s: SessionContext) => [s.tenant.id, s.activeUnitId, s.user.id].jo
 export function readShortcut(session: SessionContext, origin: string) {
   if (pending?.origin === origin && pending.owner === owner(session) && pending.expires > Date.now()) return pending;
 }
-export function ScheduleDose({ personId, entitlementId }: { personId: string; entitlementId: string }) {
+export function ScheduleDose({
+  personId,
+  entitlementId,
+  label = "Agendar dose",
+}: {
+  personId: string;
+  entitlementId: string;
+  label?: string;
+}) {
   const session = useSession();
   if (!session.permissions.includes("appointments.manage") || !session.permissions.includes("patients.read"))
     return null;
@@ -27,7 +35,7 @@ export function ScheduleDose({ personId, entitlementId }: { personId: string; en
         pending = { origin: "dose:" + entitlementId, owner: owner(session), personId, expires: Date.now() + 120000 };
       }}
     >
-      Agendar dose
+      {label}
     </Link>
   );
 }

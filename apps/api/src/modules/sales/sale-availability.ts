@@ -134,6 +134,18 @@ async function promises(
   return new Map(rows.map((row) => [row.vaccineId, row.doses]));
 }
 
+/** Saldo para uma nova oferta sem beneficiário. Não expõe produtos, reservas ou saldos de outras unidades. */
+export async function saleFreeDoses(tx: TenantTransactionClient, day: SaleDay) {
+  const lots = await balances(tx, day, null, null, null);
+  const committed = await promises(tx, day, null, null);
+  const free = new Map<string, number>();
+  for (const lot of lots) {
+    free.set(lot.vaccineId, (free.get(lot.vaccineId) ?? 0) + saleLotSplit(lot).available);
+  }
+  for (const [id, doses] of committed) free.set(id, Math.max(0, (free.get(id) ?? 0) - doses));
+  return free;
+}
+
 /** Leituras por conjunto, sem consulta individual por vacina ou apresentação. */
 export async function saleStock(
   tx: TenantTransactionClient,

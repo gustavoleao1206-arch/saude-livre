@@ -29,7 +29,7 @@ export interface PackageRef {
 }
 
 const itemProblem = (
-  code: 'package.inactive' | 'package.vaccine_without_price' | 'package.term_missing',
+  code: 'package.inactive' | 'package.vaccine_without_price' | 'package.term_missing' | 'validation_failed',
   i: number,
   message: string,
 ) => new ProblemException(code, { errors: [{ path: `items.${String(i)}.itemId`, message }] });
@@ -56,6 +56,34 @@ async function currentTerm(tx: TenantTransactionClient): Promise<string | null> 
   return row?.id ?? null;
 }
 
+const invalidComposition =
+  'Confira a composição do pacote. Todas as vacinas precisam estar ativas e ter linha do cartão.';
+
+/**
+ * O preço pode continuar vigente depois que uma vacina foi desativada ou perdeu sua linha do cartão.
+ * Na venda, lê as composições de uma vez e mantém o cadastro estável até o fim da transação.
+ * Só devolve versões completas e aptas. Não altera as doses de contratos existentes.
+ */
+async function eligibleCompositions(tx: TenantTransactionClient, versions: Map<string, string>) {
+  const rows = await tx.$queryRaw<{ versionId: string; vaccineId: string; eligible: boolean }[]>`
+    SELECT i.version_id AS "versionId", v.id AS "vaccineId",
+           (v.status = 'active' AND v.card_group IS NOT NULL) AS eligible
+      FROM vaccine_package_items i
+      JOIN vaccines v ON v.tenant_id = i.tenant_id AND v.id = i.vaccine_id
+     WHERE i.version_id = ANY (${[...versions.values()]}::uuid[])
+     ORDER BY v.id FOR SHARE OF v`;
+  const result = new Map<string, string[]>();
+  const invalid = new Set<string>();
+  for (const row of rows) {
+    if (!row.eligible) invalid.add(row.versionId);
+    const ids = result.get(row.versionId) ?? [];
+    ids.push(row.vaccineId);
+    result.set(row.versionId, ids);
+  }
+  for (const id of invalid) result.delete(id);
+  return result;
+}
+
 /**
  * Para cada item de pacote do rascunho: o pacote está ativo, há termo publicado e todas as vacinas da composição têm
  * preço avulso na unidade. Devolve a versão e o termo a gravar (nulo nos outros itens).
@@ -72,20 +100,16 @@ export async function resolvePackages(
     currentVersions(tx, packageIds),
     currentTerm(tx),
   ]);
-  const compositions = await tx.vaccinePackageItem.findMany({
-    where: { versionId: { in: [...versions.values()] } },
-    select: { versionId: true, vaccineId: true },
-  });
+  const compositions = await eligibleCompositions(tx, versions);
   const active = new Set(packages.filter((p) => p.status === 'active').map((p) => p.id));
   return items.map((item, i) => {
     if (item.itemKind !== 'package') return null;
     if (!active.has(item.itemId)) throw itemProblem('package.inactive', i, 'Selecione um pacote ativo');
     if (!termId) throw itemProblem('package.term_missing', i, 'Não há termo do pacote publicado');
-    const versionId = versions.get(item.itemId)!;
-    const missing = compositions.filter(
-      (c) => c.versionId === versionId && !prices.has(priceKey('vaccine', c.vaccineId)),
-    );
-    if (missing.length) {
+    const versionId = versions.get(item.itemId);
+    const vaccines = versionId && compositions.get(versionId);
+    if (!versionId || !vaccines) throw itemProblem('validation_failed', i, invalidComposition);
+    if (vaccines.some((id) => !prices.has(priceKey('vaccine', id)))) {
       throw itemProblem('package.vaccine_without_price', i, 'Uma vacina do pacote está sem preço avulso nesta unidade');
     }
     return { versionId, termId };
@@ -111,9 +135,19 @@ export async function packagesStillCurrent(
     currentTerm(tx),
   ]);
   const active = new Set(packages.filter((p) => p.status === 'active').map((p) => p.id));
-  return own.every(
-    (i) => active.has(i.packageId!) && versions.get(i.packageId!) === i.packageVersionId && termId === i.packageTermId,
-  );
+  if (
+    !termId ||
+    !own.every(
+      (i) =>
+        active.has(i.packageId!) && versions.get(i.packageId!) === i.packageVersionId && termId === i.packageTermId,
+    )
+  )
+    return false;
+  const compositions = await eligibleCompositions(tx, versions);
+  if (own.some((i) => !compositions.has(i.packageVersionId!))) {
+    throw new ProblemException('sale.price_changed', { detail: invalidComposition });
+  }
+  return true;
 }
 
 /**
@@ -311,15 +345,18 @@ async function timelines(
   ]);
   const [composition, applications, packages, units] = await Promise.all([
     tx.vaccinePackageItem.findMany({
-      where: { versionId: { in: items.map((i) => i.packageVersionId!) } },
+      where: { versionId: { in: [...new Set(items.map((i) => i.packageVersionId!))] } },
       select: { versionId: true, position: true, doses: true, intervalDays: true },
     }),
-    tx.vaccineApplication.findMany({
-      where: { entitlementId: { in: doses.map((d) => d.id) }, reversedAt: null },
-      select: { entitlementId: true, appliedAt: true },
-    }),
+    // Um item pode ter 200 doses. Passe os itens em um só parâmetro, sem expandir a lista de doses.
+    tx.$queryRaw<{ entitlementId: string; appliedAt: Date }[]>`
+      SELECT a.entitlement_id AS "entitlementId", a.applied_at AS "appliedAt"
+      FROM vaccine_applications a
+      JOIN dose_entitlements d ON d.tenant_id = a.tenant_id AND d.id = a.entitlement_id
+      WHERE a.reversed_at IS NULL AND d.sale_item_id = ANY(${[...itemIds]}::uuid[])
+        AND d.package_item_position IS NOT NULL`,
     tx.vaccinePackage.findMany({
-      where: { id: { in: items.map((i) => i.packageId!) } },
+      where: { id: { in: [...new Set(items.map((i) => i.packageId!))] } },
       select: { id: true, name: true },
     }),
     tx.unit.findMany({
@@ -327,15 +364,21 @@ async function timelines(
       select: { id: true, timezone: true },
     }),
   ]);
-  const zone = new Map(units.map((u) => [u.id, u.timezone]));
+  const dayByUnit = new Map(units.map((u) => [u.id, localDateTimeOf(now, u.timezone).date]));
   const step = new Map(composition.map((c) => [`${c.versionId}:${String(c.position)}`, c]));
   const applied = new Map(applications.map((a) => [a.entitlementId, a.appliedAt]));
   const name = new Map(packages.map((p) => [p.id, p.name]));
+  const byItem = new Map<string, typeof doses>();
+  for (const dose of doses) {
+    const group = byItem.get(dose.saleItemId) ?? [];
+    group.push(dose);
+    byItem.set(dose.saleItemId, group);
+  }
   for (const item of items) {
-    const own = doses.filter((d) => d.saleItemId === item.id);
+    const own = byItem.get(item.id) ?? [];
     const soldAt = item.sale.confirmedAt ?? item.sale.createdAt;
     // O prazo vence no fuso da unidade da venda.
-    const today = localDateTimeOf(now, zone.get(item.sale.unitId) ?? 'America/Sao_Paulo').date;
+    const today = dayByUnit.get(item.sale.unitId) ?? localDateTimeOf(now, 'America/Sao_Paulo').date;
     const timing = own.map((d) => {
       const c = step.get(`${item.packageVersionId!}:${String(d.packageItemPosition)}`);
       return {
@@ -368,6 +411,21 @@ async function timelines(
     });
   }
   return out;
+}
+
+/** Agenda de retorno para indicadores agregados, sem depender dos preços de registros antigos. */
+export async function packageDueById(
+  tx: TenantTransactionClient,
+  rows: readonly { saleItemId: string }[],
+  now: Date,
+): Promise<Map<string, string>> {
+  const result = new Map<string, string>();
+  const ids = [...new Set(rows.map((r) => r.saleItemId))];
+  const lines = await timelines(tx, ids, now);
+  for (const line of lines.values()) {
+    for (const d of line.doses) result.set(d.id, d.dueAt);
+  }
+  return result;
 }
 
 /** Dose de pacote na visão do direito de dose: o pacote, a posição da vacina, as doses dela, os valores e a previsão. */

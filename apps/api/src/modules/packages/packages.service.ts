@@ -1,3 +1,4 @@
+import { packageOffers } from './package-offers.js';
 import { Injectable } from '@nestjs/common';
 import {
   type ActiveStatus,
@@ -476,6 +477,9 @@ export class PackagesService {
   }
 
   /** Resumo comercial na unidade, pela versão atual: avulso × doses, a soma, o preço do pacote e o desconto. */
+  async offers(auth: RequestAuth, unitId: string) {
+    return this.db.run((tx) => packageOffers(tx, auth, unitId, this.clock.now()));
+  }
   async pricing(auth: RequestAuth, id: string, unitId: string): Promise<VaccinePackagePricing> {
     if (!auth.units.some((u) => u.id === unitId)) {
       throw fieldError('unitId', 'Selecione uma unidade a que você tem acesso');
