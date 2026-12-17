@@ -20,8 +20,8 @@ const counters = [
   ["pending", "Aguardando"],
   ["processing", "Enviando"],
   ["error", "Com erro"],
-  ["confirmed", "Confirmados"],
-  ["late", `Atrasados (mais de ${C.OFFICIAL_RECORD_DEADLINE_HOURS} horas)`],
+  ["confirmed", "Concluídos nos ambientes"],
+  ["late", "Atrasados"],
 ] as const;
 
 export function OfficialRecordsPage() {
@@ -30,7 +30,7 @@ export function OfficialRecordsPage() {
     <div className="min-w-0 space-y-6">
       <PageHeader
         title="Envios ao DataSUS (RNDS)"
-        description={`A Portaria GM/MS 5.663/2024 pede o envio em até ${C.OFFICIAL_RECORD_DEADLINE_HOURS} horas.`}
+        description="Prazo para envio à RNDS de 24 horas em salas conectadas e 15 dias nas salas permanentemente sem conexão."
         breadcrumb={[{ label: "Aplicações", href: "/aplicacoes" }, { label: "Envios ao DataSUS" }]}
       />
       {session.activeUnitId && session.permissions.includes("applications.read") ? (
@@ -52,8 +52,11 @@ function Panel() {
   return (
     <div className="min-w-0 space-y-5">
       <p className="text-sm text-muted-foreground">
-        O envio é automático. Confira a situação de cada registro: envios simulados não confirmam o recebimento pela
-        RNDS.
+        {summary.data?.provider === "disabled"
+          ? "Envio oficial desativado. A equipe responsável deve conferir a fila e o credenciamento da unidade."
+          : summary.data?.provider === "simulated"
+            ? "Modo simulado. Nenhum registro sai para a RNDS."
+            : "Confira o ambiente de cada envio. Simulações e homologação não comprovam o registro oficial."}
       </p>
       <Loading loading={summary.loading} />
       <LoadState loading={false} error={summary.error} retry={summary.refresh} />
@@ -80,6 +83,18 @@ function Panel() {
               </Button>
             ))}
           </div>
+          {summary.data.simulated || summary.data.homologation ? (
+            <p className="text-sm">
+              Concluídos sem valor oficial · {summary.data.simulated ?? 0} em simulação e{" "}
+              {summary.data.homologation ?? 0} em homologação
+            </p>
+          ) : null}
+          {!!(summary.data.dueSoon || summary.data.review || summary.data.late) && (
+            <p aria-live="polite" className="rounded-lg border border-warning p-3 text-sm">
+              {summary.data.late} em atraso · {summary.data.dueSoon ?? 0} perto do prazo · {summary.data.review ?? 0} a
+              conferir. Avise o responsável técnico da unidade.
+            </p>
+          )}
           {summary.data.oldestUnconfirmedAt && (
             <p className="text-sm">
               Mais antiga sem confirmação: {dateTime(summary.data.oldestUnconfirmedAt, timezone)}
@@ -194,9 +209,9 @@ function Records({ query, onRetried }: { query: Query; onRetried: (r: C.Official
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const latch = useRef(false);
-  const errors = list.items.filter((i) => i.status === "error");
+  const errors = list.items.filter((i) => i.status === "error" && !C.officialRecordNeedsReview(i));
   const select = (row: C.OfficialRecordItem) =>
-    canWrite && row.status === "error" ? (
+    canWrite && row.status === "error" && !C.officialRecordNeedsReview(row) ? (
       <Checkbox
         className="size-6"
         aria-label={`Selecionar ${row.kind === "cancel" ? "cancelamento" : "registro"} de ${row.patient.name}, ${dateTime(row.appliedAt, timezone)}`}
@@ -217,7 +232,12 @@ function Records({ query, onRetried }: { query: Query; onRetried: (r: C.Official
   );
   const status = (row: C.OfficialRecordItem) => (
     <div className="space-y-2">
-      <p>{C.officialRecordLabel(row)}</p>
+      <p>{C.officialRecordNeedsReview(row) ? "A conferir" : C.officialRecordLabel(row)}</p>
+      {row.deadlineAt && !["confirmed", "skipped"].includes(row.status) && (
+        <p className="text-sm">
+          {row.dueSoon ? "Perto do prazo" : "Prazo"} · {dateTime(row.deadlineAt, timezone)}
+        </p>
+      )}
       {row.late && (
         <Badge variant="outline" className="border-warning text-warning">
           Atrasado
@@ -227,6 +247,9 @@ function Records({ query, onRetried }: { query: Query; onRetried: (r: C.Official
   );
   const returned = (row: C.OfficialRecordItem) => (
     <div className="space-y-2 [overflow-wrap:anywhere]">
+      {row.lastAttemptAt && <p>Última tentativa · {dateTime(row.lastAttemptAt, timezone)}</p>}
+      {row.nextAttemptAt && <p>Próxima tentativa · {dateTime(row.nextAttemptAt, timezone)}</p>}
+      {!!row.missing?.length && <p>Conferir com a equipe clínica · {row.missing.join(", ")}</p>}
       {row.externalId && <p>Identificador: {row.externalId}</p>}
       {row.error && (
         <p className="text-danger">

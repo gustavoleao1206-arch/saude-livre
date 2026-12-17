@@ -163,6 +163,8 @@ model Unit {
   /// Fuso IANA da unidade (BR_TIMEZONES em @sl/contracts).
   timezone      String
   cnes          String?  @db.Char(7)
+  /// Sala permanentemente sem conectividade, nunca uma indisponibilidade ocasional.
+  rndsOffline   Boolean  @default(false) @map("rnds_offline")
   /// Endereço da unidade (ADR-0022), preenchido à mão; a cidade e a UF ficam acima.
   street        String?  @map("street")
   number        String?  @map("number")
@@ -1977,6 +1979,8 @@ model SaleItem {
   packageId           String?  @map("package_id") @db.Uuid
   packageVersionId    String?  @map("package_version_id") @db.Uuid
   packageTermId       String?  @map("package_term_id") @db.Uuid
+  /// Origem do item no agendamento. A venda efetiva é vinculada pelo direito ao confirmar.
+  sourceAppointmentItemId String? @map("source_appointment_item_id") @db.Uuid
   beneficiaryPersonId String?  @map("beneficiary_person_id") @db.Uuid
   quantity            Int
   cancelledQuantity   Int      @default(0) @map("cancelled_quantity")
@@ -1994,6 +1998,7 @@ model SaleItem {
 
   sale         Sale              @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   entitlements DoseEntitlement[]
+  sourceAppointmentItem AppointmentItem? @relation(fields: [tenantId, sourceAppointmentItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "sale_items_source_appointment_item_fkey")
 
   @@unique([tenantId, id])
   @@unique([tenantId, saleId, position])
@@ -3001,6 +3006,8 @@ model FiscalSettings {
   legalEntityId             String    @map("legal_entity_id") @db.Uuid
   enabled                   Boolean   @default(false)
   enabledAt                 DateTime? @map("enabled_at") @db.Timestamptz(6)
+  /// Corte para conciliação, definido pelo banco na ativação ou troca do canal.
+  channelEnabledAt          DateTime? @map("channel_enabled_at") @db.Timestamptz(6)
   municipalRegistration     String?   @map("municipal_registration")
   municipalityCode          String?   @map("municipality_code")
   /// lucro_real | lucro_presumido | simples_nacional
@@ -3256,6 +3263,8 @@ model FiscalDocument {
   snapshotId          String?   @map("snapshot_id") @db.Uuid
   /// Ambiente da DPS reservada (homologation | production), junto com a reserva.
   dpsEnvironment      String?   @map("dps_environment")
+  /// Retomada manual após conferir uma obrigação anterior à ativação.
+  channelReviewedAt   DateTime? @map("channel_reviewed_at") @db.Timestamptz(6)
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
@@ -3394,6 +3403,7 @@ model AppointmentItem {
 
   appointment  Appointment              @relation(fields: [tenantId, appointmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   reservations AppointmentReservation[]
+  saleItems    SaleItem[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, appointmentId, position])
@@ -3562,6 +3572,12 @@ model RndsOutbox {
   environment         String?
   externalId          String?   @map("external_id")
   attempts            Int       @default(0)
+  /// Contexto da aplicação (condição maternal e grupo), cifrado e vinculado à dose.
+  contextSealed       Bytes?    @map("context_sealed")
+  /// Início efetivo da última tentativa. Ausente no legado.
+  lastAttemptAt       DateTime? @map("last_attempt_at") @db.Timestamptz(6)
+  /// Prazo na classificação da sala ao registrar a dose, em horas (24 ou 360).
+  deadlineHours       Int       @default(24) @map("deadline_hours")
   lastErrorCode       String?   @map("last_error_code")
   lastErrorMessage    String?   @map("last_error_message")
   nextAttemptAt       DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz(6)

@@ -17,15 +17,20 @@ export interface OtherUnitSalesData {
   find(query: C.SaleOtherUnitQuery): Promise<C.SaleOtherUnitList>;
 }
 
-export function createOtherUnitSalesData(session: C.SessionContext): OtherUnitSalesData {
+export function createOtherUnitSalesData(session: C.SessionContext, desk = false): OtherUnitSalesData {
   const header = unitHeaders(session);
   return {
     find: async (query) =>
       parseData(
         C.SaleOtherUnitListSchema,
-        await browserApi.GET("/api/v1/sales/other-units", {
-          params: { query: queryOf(C.SaleOtherUnitQuerySchema, query), header },
-        }),
+        desk
+          ? await browserApi.POST("/api/v1/sales-desk/counter", {
+              params: { header },
+              body: queryOf(C.SaleOtherUnitQuerySchema, query),
+            })
+          : await browserApi.GET("/api/v1/sales/other-units", {
+              params: { query: queryOf(C.SaleOtherUnitQuerySchema, query), header },
+            }),
       ),
   };
 }

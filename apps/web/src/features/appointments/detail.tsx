@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { createSalesData } from "@/features/sales/data";
+import { useFrontDesk } from "@/features/sales/rollout";
 import { createPatientsData } from "@/features/patients/data";
 import { AppointmentActions } from "./actions";
 import { AppointmentSummary } from "./list";
@@ -59,6 +60,7 @@ export function AppointmentDetailPage({ id }: { id: string }) {
   );
 }
 function Detail({ id }: { id: string }) {
+  const desk = useFrontDesk();
   const { api, unit, can } = useAppointments();
   const state = useLoad(useCallback(() => api.get(id), [api, id]));
   const [sell, setSell] = useState(false);
@@ -130,9 +132,15 @@ function Detail({ id }: { id: string }) {
             <Button variant="outline" onClick={state.reload}>
               Atualizar agendamento
             </Button>
-            {a.status === "arrived" && a.items.some((i) => i.toSell && i.status === "open") && can("sales.write") && (
-              <Button onClick={() => setSell(true)}>Vender as doses</Button>
-            )}
+            {a.items.some((i) => i.toSell && i.status === "open") &&
+              can("sales.write") &&
+              (desk && ["scheduled", "confirmed", "arrived", "in_service"].includes(a.status) ? (
+                <Button asChild>
+                  <Link href={`/vendas/nova?agendamento=${a.id}`}>Vender as doses</Link>
+                </Button>
+              ) : (
+                a.status === "arrived" && <Button onClick={() => setSell(true)}>Vender as doses</Button>
+              ))}
           </section>
           {can("appointments.manage") &&
             C.APPOINTMENT_ACTIVE_STATUSES.some((status) => status === a.status) &&

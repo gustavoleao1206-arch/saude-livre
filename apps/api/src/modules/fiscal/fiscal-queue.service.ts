@@ -29,7 +29,11 @@ export interface FiscalQueueResult {
   postponed: number;
 }
 
-type Claimed = NfseEmission & { readonly attempts: number; readonly nationalEnvironment: string };
+type Claimed = NfseEmission & {
+  readonly attempts: number;
+  readonly nationalEnvironment: string;
+  readonly requiresReview: boolean;
+};
 
 /**
  * Processa a fila de NFS-e (ADR-0015) a cada 30 s, por rede: reserva até 20 notas (`processing`), emite fora da
@@ -86,7 +90,14 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
   /** A rede continua ativa? Se não, desfaz a reserva da nota. */
   private stillActiveOrRelease(doc: Claimed): Promise<boolean> {
     return this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
-      if (await this.jobTenants.stillActive(tx, doc.tenantId)) return true;
+      if (await this.jobTenants.stillActive(tx, doc.tenantId)) {
+        const [active] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT d.id FROM fiscal_documents d
+          JOIN fiscal_settings s ON s.tenant_id = d.tenant_id AND s.legal_entity_id = d.legal_entity_id
+          WHERE d.id = ${doc.documentId}::uuid AND d.status = 'processing' AND d.attempts = ${doc.attempts}
+            AND s.enabled AND s.national_environment = ${doc.nationalEnvironment}`;
+        if (active) return true;
+      }
       await this.release(tx, doc);
       return false;
     });
@@ -98,7 +109,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       UPDATE fiscal_documents
          SET status = 'queued', attempts = greatest(attempts - 1, 0), processing_started_at = NULL,
              updated_at = ${this.clock.now()}
-       WHERE id = ${doc.documentId}::uuid AND status = 'processing'`;
+       WHERE id = ${doc.documentId}::uuid AND status = 'processing' AND attempts = ${doc.attempts}`;
   }
 
   private claim(tenantId: string): Promise<Claimed[]> {
@@ -107,7 +118,9 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       if (!(await this.jobTenants.stillActive(tx, tenantId))) return [];
       const now = this.clock.now();
       await tx.$executeRaw`
-        UPDATE fiscal_documents SET status = 'queued', processing_started_at = NULL, updated_at = ${now}
+        UPDATE fiscal_documents SET status = 'queued', processing_started_at = NULL, updated_at = ${now},
+          rejection_code = CASE WHEN dps_id IS NOT NULL THEN 'NFSE-CONFERIR' ELSE rejection_code END,
+          rejection_message = CASE WHEN dps_id IS NOT NULL THEN 'Processamento interrompido. Consultando a DPS de origem.' ELSE rejection_message END
          WHERE status = 'processing' AND processing_started_at < ${new Date(now.getTime() - STALE_MINUTES * 60_000)}`;
       // Uma DPS já reservada aguarda o emissor nacional. Nunca a encaminhe ao emissor simulado.
       const fallback = this.provider.name !== 'disabled';
@@ -115,7 +128,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
         WITH picked AS (
           SELECT f.id FROM fiscal_documents f
             JOIN fiscal_settings fs ON fs.tenant_id = f.tenant_id AND fs.legal_entity_id = f.legal_entity_id
-           WHERE f.status = 'queued' AND f.next_attempt_at <= ${now}
+           WHERE f.status = 'queued' AND fs.enabled AND f.next_attempt_at <= ${now}
              AND (fs.national_environment <> 'disabled' OR (${fallback} AND f.dps_id IS NULL))
            ORDER BY f.created_at
            LIMIT ${BATCH}
@@ -129,6 +142,11 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
         RETURNING d.tenant_id AS "tenantId", d.id AS "documentId", d.legal_entity_id AS "legalEntityId",
                   d.attempts AS "attempts", e.cnpj AS "cnpj", d.created_at AS "createdAt",
                   s.national_environment AS "nationalEnvironment",
+                  (d.dps_id IS NULL AND coalesce(greatest(d.created_at,d.channel_reviewed_at) <
+                    coalesce(s.channel_enabled_at,s.enabled_at), d.channel_reviewed_at IS NULL)) AS "requiresReview",
+                  (coalesce(d.rejection_code = 'NFSE-CONFERIR', false) OR (d.dps_id IS NOT NULL AND
+                    d.dps_environment = s.national_environment AND d.rejection_code IS NULL AND
+                    d.created_at < coalesce(s.channel_enabled_at,s.enabled_at,'infinity'::timestamptz))) AS "consultOnly",
                   coalesce(s.municipal_registration, '') AS "municipalRegistration",
                   coalesce(s.municipality_code, '') AS "municipalityCode", d.service_code AS "serviceCode",
                   coalesce(s.service_description, '') AS "serviceDescription", d.amount::text AS "amount",
@@ -140,6 +158,20 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     // Rede suspensa depois da reserva: a nota não é emitida e a reserva é desfeita (sem contar a tentativa); ela volta
     // à fila quando a rede for reativada.
     if (!(await this.stillActiveOrRelease(doc))) return;
+    if (doc.requiresReview) {
+      await this.finish(
+        doc,
+        {
+          ok: false,
+          retryable: false,
+          code: 'NFSE-FILA-ANTIGA',
+          message:
+            'A obrigação é anterior à ativação do canal. Confira a competência e procure notas já emitidas fora do sistema antes de liberar esta venda.',
+        },
+        result,
+      );
+      return;
+    }
     // ADR-0049: o retrato da nota (descrição, linhas com lote e tributos) é gravado antes de emitir, na sua transação.
     const frozen = await this.db
       .runAs({ tenantId: doc.tenantId, userId: null }, (tx) =>
@@ -189,11 +221,16 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
     }
     const provider = doc.nationalEnvironment !== 'disabled' ? this.national : this.provider;
     const outcome = await provider
-      .emit({ ...doc, serviceDescription: frozen.note.description }, this.clock.now())
+      .emit({ ...doc, claimAttempt: doc.attempts, serviceDescription: frozen.note.description }, this.clock.now())
       .catch((error: unknown) =>
         error instanceof TenantInactiveError
           ? SUSPENDED
-          : ({ ok: false, retryable: true, code: 'provider_error', message: String(error).slice(0, 200) } as const),
+          : ({
+              ok: false,
+              retryable: true,
+              code: 'provider_error',
+              message: 'Falha de comunicação. Confira o retorno do emissor.',
+            } as const),
       );
     // O emissor nacional confere a rede na transação que reserva o número da DPS: suspensa ali, nada foi à Sefin, e a
     // reserva é desfeita mesmo que a rede já tenha sido reativada (ela sai na próxima rodada).
@@ -208,6 +245,11 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
   private async finish(doc: Claimed, outcome: NfseResult, result: FiscalQueueResult): Promise<void> {
     await this.db.runAs({ tenantId: doc.tenantId, userId: null }, async (tx) => {
       const now = this.clock.now();
+      // Uma resposta atrasada de outro processo nunca sobrescreve uma tentativa mais recente.
+      const [claim] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM fiscal_documents WHERE id = ${doc.documentId}::uuid AND status = 'processing'
+          AND attempts = ${doc.attempts} FOR UPDATE`;
+      if (!claim) return;
       if (outcome.ok) {
         let number = outcome.number;
         if (number === null) {
@@ -245,13 +287,24 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
         result.authorized += 1;
         return;
       }
-      if (outcome.retryable) {
+      if (outcome.retryable && doc.attempts <= BACKOFF_MINUTES.length) {
         const wait = BACKOFF_MINUTES[Math.min(doc.attempts, BACKOFF_MINUTES.length) - 1] ?? 60;
+        const uncertain =
+          doc.consultOnly ||
+          ['sefin_unreachable', 'sefin_no_key', 'sefin_wrong_key', 'sefin_wrong_xml', 'E0014', 'http_408'].includes(
+            outcome.code,
+          );
         await tx.fiscalDocument.update({
           where: { id: doc.documentId },
           data: {
             status: 'queued',
             nextAttemptAt: new Date(now.getTime() + wait * 60_000),
+            ...(uncertain
+              ? {
+                  rejectionCode: 'NFSE-CONFERIR',
+                  rejectionMessage: 'Aguardando confirmação do emissor. Consultando a mesma DPS.',
+                }
+              : {}),
             processingStartedAt: null,
             updatedAt: now,
           },
@@ -259,17 +312,23 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
         result.postponed += 1;
         return;
       }
+      const review =
+        doc.consultOnly ||
+        (outcome.retryable && doc.nationalEnvironment !== 'disabled' && outcome.code !== 'snapshot_error');
+      const rejectionCode = review ? 'NFSE-CONFERIR' : outcome.code;
       await tx.fiscalDocument.update({
         where: { id: doc.documentId },
         data: {
           status: 'rejected',
-          rejectionCode: outcome.code,
-          rejectionMessage: outcome.message,
+          rejectionCode,
+          rejectionMessage: review
+            ? 'Sem confirmação do emissor após as tentativas automáticas. Consulte a DPS antes de emitir qualquer documento.'
+            : outcome.message,
           processingStartedAt: null,
           updatedAt: now,
         },
       });
-      await this.record(doc, 'fiscal.document_rejected', { code: outcome.code }, tx);
+      await this.record(doc, 'fiscal.document_rejected', { code: rejectionCode }, tx);
       result.rejected += 1;
     });
   }

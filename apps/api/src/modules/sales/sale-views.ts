@@ -362,6 +362,7 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
         itemKind: i.itemKind as SaleItemKind,
         itemId,
         itemName: names.item.get(itemId) ?? '',
+        ...(i.sourceAppointmentItemId ? { sourceAppointmentItemId: i.sourceAppointmentItemId } : {}),
         beneficiary: i.beneficiaryPersonId
           ? { personId: i.beneficiaryPersonId, name: names.person.get(i.beneficiaryPersonId) ?? '' }
           : null,

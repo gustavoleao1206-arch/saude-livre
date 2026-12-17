@@ -7,6 +7,8 @@ import {
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { RiaAssembler } from '../../src/modules/official-records/ria-assembler.js';
+import { RndsQueueService } from '../../src/modules/official-records/rnds-queue.service.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
@@ -51,7 +53,7 @@ describe('painel dos envios oficiais: lista, contagens, prazo de 24 horas e repr
     await owner.$disconnect();
   });
 
-  it('lista com a pessoa, a vacina e o vacinador; conta; marca o atraso; reprocessa só os com erro; audita sem nomes', async () => {
+  const aplicar = async () => {
     expectStatus(
       await admin.put(`/users/${net.manager.id}/professional-registry`, {
         registry: { council: 'COREN', number: '123456', uf: 'AL' },
@@ -80,7 +82,126 @@ describe('painel dos envios oficiais: lista, contagens, prazo de 24 horas e repr
       chave(),
     );
     expectStatus(res, 201);
-    const aplicacao = VaccineApplicationSchema.parse(res.body);
+    return VaccineApplicationSchema.parse(res.body);
+  };
+
+  it('completa contexto somente pelo aplicador, uma vez, com motivo protegido e sem alterar a aplicação', async () => {
+    const app = await aplicar();
+    expect(app.officialRecord?.contextPending).toBe(true);
+    const path = `/applications/${app.id.toUpperCase()}/official-record/context`;
+    const input = {
+      unitId: unidade,
+      ria: { group: '000210', maternal: '1' },
+      reason: 'Conferência de prontuário sintético',
+    };
+    const before = await inTenant(owner, net.tenantId, (tx) =>
+      tx.vaccineApplication.findUniqueOrThrow({ where: { id: app.id } }),
+    );
+    expectProblem(await admin.post(path, input, chave()), 404, 'resource.not_found');
+    expectProblem(
+      await gerente.post(path, { ...input, ria: { group: '999999', maternal: '1' } }, chave()),
+      400,
+      'validation_failed',
+    );
+    const result = await gerente.post(path, input, chave());
+    expectStatus(result, 200);
+    expect(VaccineApplicationSchema.parse(result.body).officialRecord).toMatchObject({
+      status: 'pending',
+      contextPending: false,
+      attempts: 0,
+    });
+    const assembled = await t.app.get(RiaAssembler).load({ tenantId: net.tenantId, applicationId: app.id });
+    expect(assembled.context).toEqual(input.ria);
+    expectProblem(await gerente.post(path, input, chave()), 409, 'application.official_record_not_retryable');
+    await inTenant(owner, net.tenantId, async (tx) => {
+      expect(await tx.vaccineApplication.findUniqueOrThrow({ where: { id: app.id } })).toEqual(before);
+      const rows = await tx.rndsOutbox.findMany({ where: { applicationId: app.id } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.contextSealed).toBeTruthy();
+      expect(Buffer.from(rows[0]!.contextSealed!).toString()).not.toContain(input.reason);
+      const events = await tx.auditEvent.findMany({
+        where: { entityId: app.id, action: 'application.official_context_completed' },
+      });
+      expect(events).toMatchObject([{ actorUserId: net.manager.id, changes: { kind: 'register', attempts: 0 } }]);
+      expect(JSON.stringify(events)).not.toContain(input.reason);
+      expect(JSON.stringify(events)).not.toContain(input.ria.group);
+    });
+  });
+
+  it('calcula quinze dias em sala sem conexão, preserva o prazo e bloqueia repetição de resultado incerto', async () => {
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.unit.update({ where: { id: unidade }, data: { rndsOffline: true } }),
+    );
+    const app = await aplicar();
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.unit.update({ where: { id: unidade }, data: { rndsOffline: false } }),
+    );
+    const at = new Date(t.clock.now().getTime() - 336 * 3_600_000);
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.vaccineApplication.update({ where: { id: app.id }, data: { appliedAt: at } }),
+    );
+    const summary = async () =>
+      OfficialRecordSummarySchema.parse((await gerente.get(`/official-records/summary?unitId=${unidade}`)).body);
+    const page = OfficialRecordPageSchema.parse((await gerente.get(`/official-records?unitId=${unidade}`)).body);
+    const row = page.items[0]!;
+    expect(row).toMatchObject({
+      dueSoon: true,
+      late: false,
+      deadlineAt: new Date(at.getTime() + 360 * 3_600_000).toISOString(),
+    });
+    expect(row.missing).toContain('grupo de atendimento e condição maternal');
+    expect(await summary()).toMatchObject({ late: 0, dueSoon: 1 });
+    await inTenant(owner, net.tenantId, async (tx) => {
+      await tx.vaccineApplication.update({
+        where: { id: app.id },
+        data: { appliedAt: new Date(at.getTime() - 24 * 3_600_000) },
+      });
+      await tx.rndsOutbox.update({
+        where: { id: row.outboxId },
+        data: { status: 'error', lastErrorCode: 'RNDS-CONFERIR' },
+      });
+    });
+    expect(await summary()).toMatchObject({ late: 1, review: 1, dueSoon: 0 });
+    expectProblem(
+      await gerente.post(
+        `/applications/${app.id}/official-record/context`,
+        {
+          unitId: unidade,
+          ria: { group: '000210', maternal: '1' },
+          reason: 'Conferência de prontuário sintético',
+        },
+        chave(),
+      ),
+      409,
+      'application.official_record_not_retryable',
+    );
+
+    const bulk = await gerente.post('/official-records/retry', { unitId: unidade, outboxIds: [row.outboxId] }, chave());
+    expect(OfficialRecordRetryResponseSchema.parse(bulk.body)).toEqual({ retried: 0, skipped: 1 });
+    expectProblem(
+      await gerente.post(`/applications/${app.id}/official-record/retry`, {}, chave()),
+      409,
+      'application.official_record_not_retryable',
+    );
+    expectStatus(
+      await admin.post(
+        `/applications/${app.id}/reversal`,
+        { reason: 'Registro errado conferido pelo responsável' },
+        chave(),
+      ),
+      200,
+    );
+    const records = await inTenant(owner, net.tenantId, (tx) =>
+      tx.rndsOutbox.findMany({ where: { applicationId: app.id }, orderBy: { kind: 'desc' } }),
+    );
+    expect(records).toMatchObject([
+      { kind: 'register', status: 'error', deadlineHours: 360 },
+      { kind: 'cancel', status: 'pending', deadlineHours: 360 },
+    ]);
+  });
+
+  it('lista com a pessoa, a vacina e o vacinador, conta, marca o atraso e audita sem nomes', async () => {
+    const aplicacao = await aplicar();
 
     const lista = OfficialRecordPageSchema.parse((await gerente.get(`/official-records?unitId=${unidade}`)).body);
     expect(lista.items).toHaveLength(1);
@@ -160,5 +281,23 @@ describe('painel dos envios oficiais: lista, contagens, prazo de 24 horas e repr
       { kind: 'register', attempts: 0, batch: true },
     ]);
     expect(JSON.stringify(eventos)).not.toContain(aplicacao.patient.name);
+    await t.app.get(RndsQueueService).runOnce();
+    const confirmed = await inTenant(owner, net.tenantId, (tx) =>
+      tx.rndsOutbox.findUniqueOrThrow({ where: { id: envio.outboxId } }),
+    );
+    expect(confirmed).toMatchObject({ status: 'confirmed', environment: 'simulated', contextSealed: null });
+    expectProblem(
+      await gerente.post(
+        `/applications/${aplicacao.id}/official-record/context`,
+        {
+          unitId: unidade,
+          ria: { group: '000210', maternal: '1' },
+          reason: 'Conferência de prontuário sintético',
+        },
+        chave(),
+      ),
+      409,
+      'application.official_record_not_retryable',
+    );
   });
 });

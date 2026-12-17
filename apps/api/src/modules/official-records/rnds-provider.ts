@@ -16,6 +16,8 @@ export interface RndsSubmission {
   readonly lotNumber: string;
   /** Tentativa em curso (1 na primeira). */
   readonly attempt: number;
+  /** Uma resposta ambígua deve produzir apenas consultas, nunca outro POST. */
+  readonly reconcileOnly?: boolean;
   /** Identificador do registro, para o cancelamento. */
   readonly registeredId: string | null;
 }
@@ -27,6 +29,7 @@ export type RndsResult =
 /** Transmissor por adaptador, como o emissor de NFS-e (ADR-0015). */
 export interface RndsProvider {
   readonly name: 'simulated' | 'disabled' | 'fhir';
+  readonly environment?: OfficialRecordEnvironment;
   submit(input: RndsSubmission): Promise<RndsResult>;
 }
 
@@ -40,6 +43,7 @@ export const SIMULATED_RNDS_FAILING_LOT_PREFIX = 'RNDSFALHA';
  */
 export class SimulatedRndsProvider implements RndsProvider {
   readonly name = 'simulated' as const;
+  readonly environment = 'simulated' as const;
 
   submit(input: RndsSubmission): Promise<RndsResult> {
     if (

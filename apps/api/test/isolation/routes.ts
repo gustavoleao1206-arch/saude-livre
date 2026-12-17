@@ -5527,6 +5527,30 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  'POST /applications/{id}/official-record/context': {
+    acesso: APLIC_ESCREVER,
+    inocua: () => ({
+      caminho: `/applications/${rnd()}/official-record/context`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      const path = `/applications/${rnd()}/official-record/context`;
+      await comoInexistente(
+        v,
+        'contexto clínico de unidade de outra rede',
+        (unitId) =>
+          atk.admin.post(
+            path,
+            { unitId, ria: { group: '000210', maternal: '1' }, reason: 'Conferência da unidade' },
+            chave(),
+          ),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   // M09 (C-27b): reprocessar o envio oficial com erro.
   'POST /applications/{id}/official-record/retry': {
     acesso: APLIC_ESCREVER,
@@ -8356,6 +8380,25 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   // ---------------------------------------------------------------- Etapa 4a (C-13): vendas
   // M10b (decisão M10-3): o caixa acha a venda de outra unidade do mesmo CNPJ.
+  'POST /sales-desk/counter': {
+    acesso: CAIXA_OPERAR,
+    inocua: () => ({ caminho: '/sales-desk/counter', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'consulta protegida do caixa por pessoa de outra rede',
+        (personId) => atk.admin.post('/sales-desk/counter', { unitId: atk.unitId, number: 1, personId }),
+        vic.familia.maeId,
+      );
+      await comoInexistente(
+        v,
+        'consulta protegida do caixa em unidade de outra rede',
+        (unitId) => atk.admin.post('/sales-desk/counter', { unitId, number: 1, personId: atk.familia.maeId }),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /sales/other-units': {
     acesso: CAIXA_OPERAR,
     inocua: () => ({ caminho: '/sales/other-units', status: [400] }),
@@ -8388,6 +8431,38 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.comercial.empresaId,
       );
       vazia(v, 'vendas filtradas pela empresa de outro tenant', porEmpresa);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/context': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: '/sales/context', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'contexto de venda em unidade de outro tenant',
+        (unitId) => atk.admin.post('/sales/context', { unitId }),
+        vic,
+      );
+      await comoInexistente(
+        v,
+        'contexto de venda de pessoa de outro tenant',
+        (personId) => atk.admin.post('/sales/context', { unitId: atk.unitId, personId }),
+        vic.familia.maeId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales-desk/query': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: '/sales-desk/query', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'fila de vendas de unidade de outro tenant',
+        (unitId) => atk.admin.post('/sales-desk/query', { unitId }),
+        vic.unitId,
+      );
     },
     contencao: na(SEM_ALVO),
   },

@@ -147,6 +147,8 @@ export type FiscalNationalSettings = z.infer<typeof FiscalNationalSettingsSchema
 export const FiscalNationalSettingsUpdateSchema = z
   .object({
     environment: FiscalNationalEnvironmentSchema.default('disabled'),
+    /** Confirmação do gestor para o CNPJ, regime e competência na gravação em produção. Nunca herdada. */
+    productionChannelConfirmed: z.boolean().optional(),
     nbsCode: digits(9, 'o código NBS').nullable().default(null),
     specialTaxRegime: FiscalSpecialTaxRegimeSchema.default('0'),
     dpsSeries: z
@@ -504,7 +506,9 @@ export const FiscalDocumentCancelRequestSchema = z
 export type FiscalDocumentCancelRequest = z.input<typeof FiscalDocumentCancelRequestSchema>;
 
 /** `POST /fiscal/documents/:id/retry` (`fiscal.write`): a rejeitada volta para a fila. */
-export const FiscalDocumentRetryRequestSchema = z.object({ version: VersionSchema.optional() }).meta({
-  id: 'FiscalDocumentRetryRequest',
-});
+export const FiscalDocumentRetryRequestSchema = z
+  .object({ version: VersionSchema.optional(), channelReviewed: z.literal(true).optional() })
+  .meta({
+    id: 'FiscalDocumentRetryRequest',
+  });
 export type FiscalDocumentRetryRequest = z.input<typeof FiscalDocumentRetryRequestSchema>;

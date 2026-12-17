@@ -9,6 +9,10 @@ import {
   EntitlementBeneficiaryRequestSchema,
   type Sale,
   SaleCancelRequestSchema,
+  type SaleContext,
+  SaleContextSchema,
+  type SaleContextRequest,
+  SaleContextRequestSchema,
   SaleExchangeRequestSchema,
   type SaleRefund,
   SaleRefundExecuteRequestSchema,
@@ -152,6 +156,23 @@ export class SalesController {
     @Query({ schema: SaleListQuerySchema }) query: SaleListQueryParsed,
   ): Promise<SalePage> {
     return this.sales.list(auth, query);
+  }
+
+  @Post('context')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('sales.write')
+  @ApiOperation({
+    operationId: 'getSaleContext',
+    summary: 'Disponibilidade na unidade, direitos, agenda e rascunhos para uma nova venda',
+    description: 'Consulta sem efeito comercial. A pessoa é opcional e vai no corpo. Sem custos ou dados fiscais.',
+  })
+  @ResponseSchema(SaleContextSchema, { description: 'Posição para a venda. O servidor confere de novo ao confirmar.' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
+  context(
+    @CurrentAuth() auth: RequestAuth,
+    @Body({ schema: SaleContextRequestSchema }) body: SaleContextRequest,
+  ): Promise<SaleContext> {
+    return this.sales.context(auth, body);
   }
 
   @Get('other-units')

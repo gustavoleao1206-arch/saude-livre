@@ -89,7 +89,11 @@ export function FiscalPage({
 export function FiscalBadges({ document: d }: { document: C.FiscalDocument }) {
   return (
     <div className="flex flex-wrap gap-2">
-      <SupplyBadge warning={d.status === "rejected"}>{C.FISCAL_DOCUMENT_STATUS_LABELS[d.status]}</SupplyBadge>
+      <SupplyBadge warning={d.status === "rejected"}>
+        {d.rejection?.code === "NFSE-CONFERIR" || (d.status === "rejected" && d.rejection?.code === "NFSE-FILA-ANTIGA")
+          ? "A conferir"
+          : C.FISCAL_DOCUMENT_STATUS_LABELS[d.status]}
+      </SupplyBadge>
       {d.environment && (
         <SupplyBadge warning={d.environment !== "production"}>
           {d.environment === "simulated"

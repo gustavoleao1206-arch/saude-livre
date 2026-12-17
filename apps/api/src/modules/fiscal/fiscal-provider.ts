@@ -8,6 +8,9 @@ export interface NfseEmission {
   readonly tenantId: string;
   readonly legalEntityId: string;
   readonly documentId: string;
+  /** Na conferência de uma DPS de resultado incerto, só é permitida a consulta. */
+  readonly consultOnly?: boolean;
+  readonly claimAttempt?: number;
   /** Quando a nota entrou na fila (a venda ficou paga): a competência da DPS. */
   readonly createdAt: Date;
   readonly cnpj: string;

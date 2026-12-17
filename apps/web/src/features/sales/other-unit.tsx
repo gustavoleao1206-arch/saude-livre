@@ -1,4 +1,5 @@
 "use client";
+import { useFrontDesk } from "./rollout";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -37,7 +38,8 @@ export function OtherUnitSalesPage() {
 }
 function OtherUnitSales() {
   const { session, unitId, sales } = useCommerce();
-  const data = useMemo(() => createOtherUnitSalesData(session), [session]);
+  const desk = useFrontDesk();
+  const data = useMemo(() => createOtherUnitSalesData(session, desk), [session, desk]);
   const [results, setResults] = useState<C.SaleOtherUnitSummary[]>();
   const [selected, setSelected] = useState<C.SaleOtherUnitSummary>();
   const [receipt, setReceipt] = useState<C.SaleReceipt>();
@@ -128,7 +130,9 @@ function OtherUnitSales() {
               setSelected(undefined);
               setResults((rows) =>
                 rows?.map((r) =>
-                  r.id === sale.id ? { ...r, paid: sale.paidTotal, openBalance: sale.openBalance } : r,
+                  r.id === sale.id
+                    ? { ...r, paid: sale.paidTotal, openBalance: sale.openBalance, version: sale.version }
+                    : r,
                 ),
               );
               setMessage("Pagamento recebido na unidade ativa do caixa.");
@@ -225,7 +229,7 @@ export function OtherUnitPaymentForm({
             setSessionRequired(false);
             let result: C.Sale;
             try {
-              result = await sales.pay(sale.id, v);
+              result = await sales.pay(sale.id, sale.version ? { ...v, saleVersion: sale.version } : v);
             } catch (error) {
               if (error instanceof ProblemError && error.code === "cash.session_required") setSessionRequired(true);
               throw error;

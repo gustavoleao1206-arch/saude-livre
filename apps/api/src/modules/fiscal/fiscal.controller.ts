@@ -278,12 +278,12 @@ export class FiscalController {
   )
   retry(
     @Param('id', { schema: UuidSchema }) id: string,
-    @Body({ schema: FiscalDocumentRetryRequestSchema }) body: object,
+    @Body({ schema: FiscalDocumentRetryRequestSchema }) body: { channelReviewed?: true },
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ) {
     return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
-      this.fiscal.retry(auth, meta.client, id),
+      this.fiscal.retry(auth, meta.client, id, body.channelReviewed),
     );
   }
 

@@ -341,7 +341,10 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // ambiente das notas só das redes que operam (`job_tenant_ids()`), e a 20261216110000, que refaz essas cópias rede a
     // rede (com `app.tenant_id` de cada rede de `job_tenant_ids()`, porque o `sl_owner` não passa pelo RLS forçado).
     // 77: a 20261216220000 adiciona carimbos de aprovação e de chegada e atualiza as guardas, sem DML.
-    expect(names.length).toBe(77);
+    // 78 a 80: prazos da RNDS e corte fiscal, contexto da RIA e vínculo comercial com a agenda.
+    // As três acrescentam estrutura e guardas sem atualizar registros da rede.
+    // 81: guarda de complementação da RIA só para o aplicador, sem DML.
+    expect(names.length).toBe(81);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));
@@ -544,6 +547,13 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
         const fingerprint = await takeFingerprint(tx, a.tenantId);
         expect(fingerprint.version).toBe(FINGERPRINT_VERSION);
         expect(fingerprint.tables.held_message_events).toBeUndefined();
+        // A tentativa é transitória. Contexto da dose, prazo, decisão fiscal e origem da venda permanecem no lacre.
+        expect(fingerprint.tables.rnds_outbox?.columns).not.toContain('last_attempt_at');
+        expect(fingerprint.tables.rnds_outbox?.columns).toEqual(
+          expect.arrayContaining(['context_sealed', 'deadline_hours']),
+        );
+        expect(fingerprint.tables.fiscal_documents?.columns).toContain('channel_reviewed_at');
+        expect(fingerprint.tables.sale_items?.columns).toContain('source_appointment_item_id');
         // A reserva e a nova tentativa mexem só na situação transitória e nas colunas da tentativa.
         await tx.$executeRaw`
           UPDATE rnds_outbox SET status = 'processing', processing_started_at = now(), attempts = attempts + 1,

@@ -1,4 +1,6 @@
 "use client";
+import { DeskShell } from "./desk-shell";
+import { useDeskView } from "./rollout";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Combobox } from "@/components/ui/combobox";
@@ -45,6 +47,22 @@ export function CommercePage({
   const pathname = usePathname();
   const allowed = session.permissions.includes(permission);
   const companies = permission.startsWith("companies.");
+  const view = useDeskView();
+  if (view.enabled && allowed && !companies && !finance)
+    return (
+      <DeskShell
+        key={[
+          session.tenant.id,
+          session.user.id,
+          session.activeUnitId,
+          session.permissions.join(),
+          session.networkPermissions.join(),
+        ].join(":")}
+        title={title}
+      >
+        {children}
+      </DeskShell>
+    );
   const links = companies
     ? [
         ["/empresas", "Empresas"],
@@ -118,6 +136,11 @@ export function CommercePage({
                 </Link>
               ))}
           </nav>
+          {pathname === "/vendas" && view.available && (
+            <Button variant="outline" onClick={view.toggle}>
+              Voltar ao novo balcão
+            </Button>
+          )}
           {children}
         </div>
       ) : (
