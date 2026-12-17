@@ -56,6 +56,9 @@ function FiscalDetail({ id }: { id: string }) {
   const d = state.data;
   const canWrite = d ? canWriteAt(d.unit.id) : false;
   const timezone = session.units.find((u) => u.id === d?.unit.id)?.timezone ?? "America/Maceio";
+  const [reviewedId, setReviewedId] = useState<string | null>(null);
+  const review = d?.rejection?.code === "NFSE-FILA-ANTIGA";
+  const consult = d?.rejection?.code === "NFSE-CONFERIR";
   async function retry() {
     if (latch.current) return;
     latch.current = true;
@@ -63,8 +66,11 @@ function FiscalDetail({ id }: { id: string }) {
     setError(undefined);
     setMessage("");
     try {
-      await api.retry(id);
-      setMessage("Nota reenviada para a fila.");
+      await api.retry(id, review && reviewedId === id);
+      setReviewedId(null);
+      setMessage(
+        consult ? "Consulta da DPS encaminhada. Aguarde o resultado do emissor." : "Nota reenviada para a fila.",
+      );
       state.reload();
     } catch (e) {
       setError(e);
@@ -159,11 +165,28 @@ function FiscalDetail({ id }: { id: string }) {
             <div className="space-y-3">
               {d.status === "rejected" && (
                 <>
-                  <p className="text-sm text-muted-foreground">
-                    A nota volta para a fila com a configuração fiscal atual do CNPJ
-                  </p>
-                  <Button disabled={busy || state.loading} onClick={() => void retry()}>
-                    Reenviar
+                  {review ? (
+                    <label className="flex items-start gap-2 text-sm">
+                      <input
+                        type="checkbox"
+                        className="mt-1 size-4 shrink-0"
+                        checked={reviewedId === id}
+                        onChange={(e) => setReviewedId(e.target.checked ? id : null)}
+                      />
+                      Conferi a competência e o canal deste CNPJ. Não há outra nota emitida para esta venda.
+                    </label>
+                  ) : (
+                    <p className="text-sm text-muted-foreground">
+                      {consult
+                        ? "A consulta preserva a DPS e não emite uma nova nota."
+                        : "A nota volta para a fila com a configuração fiscal atual do CNPJ"}
+                    </p>
+                  )}
+                  <Button
+                    disabled={busy || state.loading || (review && reviewedId !== id)}
+                    onClick={() => void retry()}
+                  >
+                    {consult ? "Consultar DPS" : review ? "Liberar esta nota" : "Reenviar"}
                   </Button>
                 </>
               )}

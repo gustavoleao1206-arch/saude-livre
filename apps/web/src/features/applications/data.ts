@@ -39,6 +39,7 @@ export interface ApplicationsData {
    * RNDS com erro volta para a fila, na mesma linha (`application.official_record_not_retryable` fora do erro).
    */
   retryOfficialRecord(id: string): Promise<C.VaccineApplication>;
+  completeRiaContext(id: string, input: C.RiaContextCompletion): Promise<C.VaccineApplication>;
   /**
    * (0.26.1) `GET /official-records` (`applications.read` na unidade ativa; LEITURA AUDITADA): os envios à RNDS da
    * unidade, da aplicação mais recente à mais antiga, com a pessoa, a vacina, o vacinador, o erro e o atraso.
@@ -111,6 +112,14 @@ export function createApplicationsData(session: C.SessionContext): ApplicationsD
         C.ApplicationLotPatientListSchema,
         await browserApi.GET("/api/v1/applications/by-lot", {
           params: { header: unit, query: parseInput(C.ApplicationLotQuerySchema, { lotId }) },
+        }),
+      ),
+    completeRiaContext: async (id, input) =>
+      parseData(
+        C.VaccineApplicationSchema,
+        await browserApi.POST("/api/v1/applications/{id}/official-record/context", {
+          params: { path: { id: uuid(id) }, header: creation() },
+          body: parseInput(C.RiaContextCompletionSchema, input),
         }),
       ),
     retryOfficialRecord: async (id) =>

@@ -26,6 +26,8 @@ import {
   brazilianMoneySchema,
 } from "./shared";
 import { SaleActions } from "./detail";
+import { useFrontDesk } from "./rollout";
+import { QuickSale } from "./quick-sale";
 
 export const discountInput = z
   .object({ kind: C.DiscountKindSchema, value: brazilianMoneySchema() })
@@ -33,6 +35,7 @@ export const discountInput = z
   .nullable();
 export const itemInput = z
   .object({
+    sourceAppointmentItemId: C.UuidSchema.optional(),
     itemKind: C.SaleItemKindSchema,
     itemId: z.string(),
     beneficiaryPersonId: z
@@ -86,6 +89,7 @@ export function draftDefaults(sale?: C.Sale) {
     contractId: sale?.company?.contractId ?? "",
     payerPersonId: sale?.payer?.personId ?? "",
     items: sale?.items.map((i) => ({
+      ...(i.sourceAppointmentItemId && { sourceAppointmentItemId: i.sourceAppointmentItemId }),
       itemKind: i.itemKind,
       itemId: i.itemId,
       beneficiaryPersonId: i.beneficiary?.personId ?? "",
@@ -98,9 +102,10 @@ export function draftDefaults(sale?: C.Sale) {
   };
 }
 export function SaleFormPage({ id }: { id?: string }) {
+  const desk = useFrontDesk();
   return (
     <CommercePage title={id ? "Editar rascunho" : "Nova venda"} permission="sales.write">
-      <SaleEditor id={id} />
+      {desk ? <QuickSale id={id} /> : <SaleEditor id={id} />}
     </CommercePage>
   );
 }

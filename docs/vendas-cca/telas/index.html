@@ -1,0 +1,301 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' file:; base-uri 'none'; form-action 'none'"
+    />
+    <title>Vendas e caixa · Saúde Livre</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      :root {
+        font:
+          15px/1.5 system-ui,
+          sans-serif;
+        color: #142e54;
+        background: #f4f6fa;
+      }
+      body {
+        margin: 0 auto;
+        max-width: 1700px;
+        padding: clamp(14px, 3vw, 44px);
+      }
+      header,
+      .tools,
+      nav,
+      .group,
+      figcaption,
+      footer {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+      header,
+      footer,
+      .tools,
+      figcaption {
+        justify-content: space-between;
+      }
+      header {
+        border-bottom: 1px solid #d3dce8;
+        padding-bottom: 18px;
+      }
+      .brand {
+        font-size: 12px;
+        font-weight: 750;
+        letter-spacing: 0.09em;
+        text-transform: uppercase;
+        display: flex;
+        align-items: center;
+        gap: 0.8em;
+      }
+      .brand:before {
+        content: '';
+        height: 18px;
+        width: 5px;
+        background: #bd9246;
+        border-radius: 2px;
+      }
+      h1 {
+        font-size: clamp(25px, 3vw, 38px);
+        letter-spacing: -0.04em;
+        line-height: 1.18;
+        margin: 7px 0 0;
+      }
+      small,
+      footer {
+        color: #49627d;
+        font-size: 13px;
+      }
+      nav {
+        margin: 19px 0;
+      }
+      button,
+      select {
+        appearance: auto;
+        font: inherit;
+        font-weight: 550;
+        cursor: pointer;
+        background: white;
+        color: inherit;
+        min-height: 42px;
+        padding: 8px 14px;
+        border-radius: 9px;
+        border: 1px solid #c3cedc;
+      }
+      button:hover,
+      select:hover {
+        border-color: #244975;
+      }
+      [aria-pressed='true'] {
+        color: white;
+        background: #15365e;
+        border-color: #15365e;
+      }
+      :focus-visible {
+        outline: 3px solid #08759b;
+        outline-offset: 3px;
+      }
+      a {
+        color: #174d81;
+        text-underline-offset: 4px;
+      }
+      p {
+        max-width: 88ch;
+        margin: 10px 0 16px;
+      }
+      .tools {
+        min-height: 44px;
+      }
+      #gallery {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 20px;
+        align-items: start;
+      }
+      #gallery.dual {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+      }
+      figure {
+        margin: 0;
+        display: grid;
+        justify-items: center;
+        min-width: 0;
+      }
+      figcaption {
+        width: 100%;
+        padding-bottom: 9px;
+        font-size: 14px;
+      }
+      img {
+        height: auto;
+        max-width: 100%;
+        display: block;
+        border-radius: 12px;
+        box-shadow:
+          0 3px 12px #112f5414,
+          0 0 0 1px #ccd7e4;
+      }
+      footer {
+        border-top: 1px solid #d3dce8;
+        margin-top: 26px;
+        padding-top: 15px;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      @media (max-width: 860px) {
+        #gallery.dual {
+          grid-template-columns: 1fr;
+        }
+        nav button,
+        .group button {
+          font-size: 14px;
+          padding: 7px 10px;
+        }
+        .tools {
+          gap: 14px;
+        }
+        select {
+          max-width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div>
+        <div class="brand">Saúde Livre &nbsp; / &nbsp; CCA Saúde</div>
+        <h1>Vendas e caixa</h1>
+      </div>
+      <small>17 de dezembro de 2026 · 28 capturas locais · Dados fictícios</small>
+    </header>
+    <main>
+      <nav id="views" aria-label="Telas"></nav>
+      <div class="tools" id="tools">
+        <div class="group" id="compare" role="group" aria-label="Versão"></div>
+        <label class="group"
+          >Tela
+          <select id="size">
+            <option value="1280">Computador · 1280 × 800</option>
+            <option value="1366">Computador · 1366 × 768</option>
+            <option value="768">Tablet · 768 × 1024</option>
+            <option value="390">Celular · 390 × 844</option>
+          </select></label
+        >
+      </div>
+      <p id="description" aria-live="polite"></p>
+      <section id="gallery" aria-label="Capturas para conferência"></section>
+      <noscript
+        >Para alternar as telas, habilite o JavaScript local.
+        <a href="depois-balcao-1280.png">Abrir o balcão</a></noscript
+      >
+    </main>
+    <footer>
+      <span>As capturas documentam a interface. Os dados e as unidades pertencem aos cenários de teste.</span
+      ><a href="../README.md">Relatório técnico</a>
+    </footer>
+    <script>
+      const views = [
+        [
+          'Balcão',
+          'balcao',
+          'A sessão do operador, a fila e as próximas ações ficam juntas. Compare o espaço dos filtros e a primeira venda visível.',
+        ],
+        [
+          'Nova venda',
+          'nova',
+          'Os dados do paciente, o pagador e os itens ficam ao lado do resumo. No celular, o total acompanha o preenchimento.',
+        ],
+        [
+          'Meu caixa',
+          'caixa',
+          'A recepção escolhe o caixa e informa o valor contado. A abertura continua exigindo conferência explícita.',
+        ],
+        [
+          'Histórico',
+          'historico-1280',
+          'A lateral reúne as etapas da venda e os vínculos de origem, preservando a posição na fila.',
+        ],
+        [
+          'Carrinho',
+          'carrinho-real',
+          'Ensaio com API e banco locais. O serviço de R$ 300,00 já está salvo como rascunho. O caixa ainda não recebeu.',
+        ],
+        [
+          'Recebimento',
+          'recebimento-real',
+          'O cliente entregou R$ 350,00. A conferência exibe R$ 50,00 de troco e o saldo após receber. O teste verificou a quitação e a contagem final no servidor local.',
+        ],
+        [
+          'Tema escuro',
+          'escuro-1280',
+          'Balcão no tema escuro do sistema. Rótulos e indicadores distinguem as etapas do atendimento.',
+        ],
+      ];
+      const versions = ['Nova versão', 'Antes', 'Comparar'];
+      const get = (id) => document.getElementById(id);
+      let view = 0,
+        mode = 0;
+      function buttons(id, values, select) {
+        values.forEach((text, i) => {
+          const b = document.createElement('button');
+          b.textContent = text;
+          b.onclick = () => {
+            select(i);
+            render();
+          };
+          get(id).append(b);
+        });
+      }
+      function mark(id, current) {
+        Array.from(get(id).children).forEach((b, i) => b.setAttribute('aria-pressed', String(i === current)));
+      }
+      function render() {
+        const [title, key, desc] = views[view];
+        const single = view > 2;
+        mark('views', view);
+        mark('compare', mode);
+        get('tools').hidden = single;
+        get('description').textContent = desc;
+        const target = get('gallery');
+        target.replaceChildren();
+        target.classList.toggle('dual', !single && mode === 2);
+        for (const old of single ? [false] : mode === 2 ? [true, false] : [mode === 1]) {
+          const src = (old ? 'antes-' : 'depois-') + key + (single ? '' : '-' + get('size').value) + '.png';
+          const fig = document.createElement('figure');
+          const label = title + ' · ' + (old ? 'Antes' : 'Nova versão');
+          const cap = document.createElement('figcaption');
+          const name = document.createElement('strong');
+          name.textContent = label;
+          const a = document.createElement('a');
+          a.href = src;
+          a.target = '_blank';
+          a.rel = 'noopener';
+          a.textContent = 'Abrir em tamanho original ↗';
+          a.setAttribute('aria-label', label + ' em tamanho original, nova aba');
+          cap.append(name, a);
+          const img = document.createElement('img');
+          img.alt = label + '. ' + (old ? 'Tela da versão de referência.' : desc);
+          img.src = src;
+          fig.append(cap, img);
+          target.append(fig);
+        }
+      }
+      buttons(
+        'views',
+        views.map((v) => v[0]),
+        (i) => (view = i),
+      );
+      buttons('compare', versions, (i) => (mode = i));
+      get('size').onchange = render;
+      render();
+    </script>
+  </body>
+</html>

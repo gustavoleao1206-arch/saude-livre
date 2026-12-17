@@ -136,7 +136,6 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['usage_counters'],
   ['usage_subjects'],
   ['vaccine_package_items'],
-  ['appointment_items'],
   ['cash_expenses'],
   ['cash_incomes'],
   ['consent_events'],
@@ -149,17 +148,18 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['screening_questions'],
   ['tenant_exports'],
   ['unit_schedule_settings'],
-  ['appointments'],
   ['consent_terms'],
   ['finance_settlement_batches'],
   ['finance_titles', 'sale_payments', 'sale_refunds', 'sale_requests'],
   ['stock_transfer_lines'],
-  ['vaccine_applications'],
+  // M05: a origem da venda aponta a dose da agenda, que aponta o direito e a aplicação.
+  // O direito aponta o item da venda. As quatro tabelas formam um único ciclo de chaves.
+  ['appointment_items', 'vaccine_applications', 'dose_entitlements', 'sale_items'],
+  ['appointments'],
   // ADR-0038: o frasco aberto é apontado pela aplicação e aponta o lançamento, o pedido e o inventário.
   ['stock_open_vials'],
   ['card_acquirers'],
   ['cash_sessions'],
-  ['dose_entitlements'],
   ['finance_recurring_payables'],
   ['intercompany_closings'],
   ['screening_questionnaires'],
@@ -167,7 +167,6 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['stock_transfers'],
   ['finance_accounts'],
   ['finance_categories'],
-  ['sale_items'],
   ['stock_blocks'],
   // ADR-0045 etapa 4: a quarentena aponta a leitura que a motivou.
   ['temperature_readings'],

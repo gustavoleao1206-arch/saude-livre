@@ -260,7 +260,14 @@ export class FiscalService {
         if (environment === 'production' && !this.env.NFSE_PRODUCTION_ENABLED) {
           throw new ProblemException('fiscal.national_production_locked');
         }
-        if (!(await this.activeCertificates(tx, legalEntityId)).has(legalEntityId)) {
+        if (environment === 'production' && input.enabled && !input.national?.productionChannelConfirmed) {
+          throw fieldError(
+            'national.productionChannelConfirmed',
+            'Confirme com a prefeitura e a contabilidade se este CNPJ pode emitir pela API nacional nesta competência e regime.',
+          );
+        }
+        const validUntil = (await this.activeCertificates(tx, legalEntityId)).get(legalEntityId);
+        if (!validUntil || validUntil <= this.clock.now()) {
           throw new ProblemException('fiscal.national_certificate_required');
         }
       }
@@ -306,6 +313,7 @@ export class FiscalService {
           entityLabel: entity.corporateName,
           changes: {
             enabled: input.enabled,
+            ...(input.enabled && environment === 'production' ? { productionChannelConfirmed: true } : {}),
             taxRegime: input.taxRegime,
             municipalityCode: input.municipalityCode,
             serviceCode: input.serviceCode,
@@ -562,10 +570,13 @@ export class FiscalService {
    * A rejeitada volta para a fila com o código de serviço e as alíquotas da configuração ATUAL do CNPJ (a rejeição
    * costuma ser de configuração); valor e tomador não mudam.
    */
-  async retry(auth: RequestAuth, client: ClientInfo, id: string): Promise<FiscalDocument> {
+  async retry(auth: RequestAuth, client: ClientInfo, id: string, channelReviewed = false): Promise<FiscalDocument> {
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id);
       if (row.status !== 'rejected') throw new ProblemException('fiscal.invalid_status');
+      const review = row.rejectionCode === 'NFSE-FILA-ANTIGA';
+      const consultOnly = row.rejectionCode === 'NFSE-CONFERIR';
+      if (review && !channelReviewed) throw new ProblemException('fiscal.invalid_status');
       const settings = await tx.fiscalSettings.findUnique({
         where: { tenantId_legalEntityId: { tenantId: auth.session.tenantId, legalEntityId: row.legalEntityId } },
       });
@@ -577,15 +588,20 @@ export class FiscalService {
           status: 'queued',
           nextAttemptAt: this.clock.now(),
           updatedAt: this.clock.now(),
-          // ADR-0049: o reenvio monta outro retrato (a venda pode ter ganho a aplicação, ou a configuração mudou).
-          snapshotId: null,
-          serviceCode: settings.serviceCode,
-          issRate: settings.issRate,
-          issAmount: tax(settings.issRate),
-          cbsRate: settings.cbsRate,
-          cbsAmount: tax(settings.cbsRate),
-          ibsRate: settings.ibsRate,
-          ibsAmount: tax(settings.ibsRate),
+          // Na consulta preservamos o retrato que realmente foi transmitido.
+          ...(consultOnly
+            ? {}
+            : {
+                // ADR-0049: o reenvio monta outro retrato (a venda pode ter ganho a aplicação, ou a configuração mudou).
+                snapshotId: null,
+                serviceCode: settings.serviceCode,
+                issRate: settings.issRate,
+                issAmount: tax(settings.issRate),
+                cbsRate: settings.cbsRate,
+                cbsAmount: tax(settings.cbsRate),
+                ibsRate: settings.ibsRate,
+                ibsAmount: tax(settings.ibsRate),
+              }),
         },
         select: DOCUMENT_SELECT,
       });
@@ -597,7 +613,7 @@ export class FiscalService {
           entityType: 'fiscal_document',
           entityId: id,
           entityLabel: null,
-          changes: {},
+          changes: review ? { channelReviewed: true } : consultOnly ? { consultOnly: true } : {},
         },
         tx,
       );

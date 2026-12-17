@@ -55,7 +55,7 @@ export class OfficialRecordsController {
   @Get('summary')
   @RequirePermission('applications.read')
   @ApiOperation({ operationId: 'getOfficialRecordSummary', summary: 'Contagens dos envios à RNDS da unidade' })
-  @ResponseSchema(OfficialRecordSummarySchema, { description: 'Contagens, com os que passaram das 24 horas' })
+  @ResponseSchema(OfficialRecordSummarySchema, { description: 'Contagens, com os que passaram do prazo da sala' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
   summary(
     @Query({ schema: SummaryQuerySchema }) query: { unitId: string },

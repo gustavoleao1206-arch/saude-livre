@@ -1,3 +1,4 @@
+import { SalesDeskController } from './sales-desk.controller.js';
 import { Module } from '@nestjs/common';
 import {
   SaleDiscountLimitsController,
@@ -20,6 +21,7 @@ import { SalesService } from './sales.service.js';
 /** M05 — vendas (Etapa 4a): configuração (C-12), venda, pedidos e direitos de dose, pagamentos e recibos (C-13). */
 @Module({
   controllers: [
+    SalesDeskController,
     SaleServicesController,
     SalePricesController,
     SaleDiscountLimitsController,

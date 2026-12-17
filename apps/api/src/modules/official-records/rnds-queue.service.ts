@@ -1,5 +1,5 @@
 import { Inject, Injectable, Logger, type OnApplicationBootstrap, type OnModuleDestroy } from '@nestjs/common';
-import type { AuditAction } from '@sl/contracts';
+import { OFFICIAL_RECORD_REVIEW_CODES, type AuditAction } from '@sl/contracts';
 import { AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { APP_ENV } from '../../core/config/config.module.js';
@@ -79,27 +79,30 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
       if (!(await this.jobTenants.stillActive(tx, tenantId))) return [];
       const now = this.clock.now();
       await tx.$executeRaw`
-        UPDATE rnds_outbox SET status = 'pending', processing_started_at = NULL, updated_at = ${now}
+        UPDATE rnds_outbox SET status = 'pending', processing_started_at = NULL, updated_at = ${now},
+          last_error_code = 'RNDS-CONFERIR', last_error_message = 'Processamento interrompido. Consulte o registro de origem.'
          WHERE status = 'processing' AND processing_started_at < ${new Date(now.getTime() - STALE_MINUTES * 60_000)}`;
       // O cancelamento espera o registro confirmado (o identificador vai junto).
       return tx.$queryRaw<Claimed[]>`
         WITH picked AS (
           SELECT o.id FROM rnds_outbox o
            WHERE o.status = 'pending' AND o.next_attempt_at <= ${now}
+             AND (o.environment IS NULL OR o.environment = ${this.provider.environment ?? null})
              AND (o.kind = 'register' OR EXISTS (
                SELECT 1 FROM rnds_outbox r
                 WHERE r.tenant_id = o.tenant_id AND r.application_id = o.application_id
-                  AND r.kind = 'register' AND r.status = 'confirmed'))
+                  AND r.kind = 'register' AND r.status = 'confirmed' AND r.environment = ${this.provider.environment ?? null}))
            ORDER BY o.created_at, o.id
            LIMIT ${BATCH}
            FOR UPDATE OF o SKIP LOCKED
         )
         UPDATE rnds_outbox d
-           SET status = 'processing', attempts = d.attempts + 1, processing_started_at = ${now}, updated_at = ${now}
+           SET status = 'processing', environment = ${this.provider.environment ?? null}, attempts = d.attempts + 1, processing_started_at = ${now}, updated_at = ${now}
           FROM picked, vaccine_applications a, stock_lots l
          WHERE d.id = picked.id AND a.tenant_id = d.tenant_id AND a.id = d.application_id
            AND l.tenant_id = a.tenant_id AND l.id = a.lot_id
         RETURNING d.tenant_id AS "tenantId", d.id AS "outboxId", d.kind AS "kind", d.application_id AS "applicationId",
+                  coalesce(d.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]),false) AS "reconcileOnly",
                   d.unit_id AS "unitId", l.lot_number AS "lotNumber", d.attempts AS "attempt",
                   (SELECT r.external_id FROM rnds_outbox r
                     WHERE r.tenant_id = d.tenant_id AND r.application_id = d.application_id AND r.kind = 'register')
@@ -111,23 +114,38 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
     // Rede suspensa depois da reserva: nada vai ao Ministério, e a reserva é desfeita (sem contar a tentativa); o
     // envio volta à fila quando a rede for reativada.
     const active = await this.db.runAs({ tenantId: item.tenantId, userId: null }, async (tx) => {
-      if (await this.jobTenants.stillActive(tx, item.tenantId)) return true;
+      if (await this.jobTenants.stillActive(tx, item.tenantId)) {
+        return !!(await tx.rndsOutbox.findFirst({
+          where: { id: item.outboxId, status: 'processing', attempts: item.attempt },
+          select: { id: true },
+        }));
+      }
       await tx.$executeRaw`
         UPDATE rnds_outbox
            SET status = 'pending', attempts = greatest(attempts - 1, 0), processing_started_at = NULL,
                updated_at = ${this.clock.now()}
-         WHERE id = ${item.outboxId}::uuid AND status = 'processing'`;
+         WHERE id = ${item.outboxId}::uuid AND status = 'processing' AND attempts = ${item.attempt}`;
       return false;
     });
     if (!active) return;
-    const outcome = await this.provider
-      .submit(item)
-      .catch(
-        (error: unknown) =>
-          ({ ok: false, retryable: true, code: 'provider_error', message: String(error).slice(0, 200) }) as const,
-      );
+    const review = {
+      ok: false,
+      retryable: false,
+      code: 'RNDS-CONFERIR',
+      message: 'Retorno incerto. Confira o registro de origem antes de reenviar.',
+    } as const;
+    const response =
+      item.reconcileOnly && this.provider.name !== 'fhir'
+        ? review
+        : await this.provider.submit(item).catch(() => review);
+    // Uma consulta sem autenticação ou sem resposta não converte a pendência em uma nova criação.
+    const outcome = item.reconcileOnly && !response.ok && response.code !== 'RNDS-CONFERIR' ? review : response;
     await this.db.runAs({ tenantId: item.tenantId, userId: null }, async (tx) => {
       const now = this.clock.now();
+      const [claim] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM rnds_outbox WHERE id = ${item.outboxId}::uuid AND status = 'processing'
+          AND attempts = ${item.attempt} FOR UPDATE`;
+      if (!claim) return;
       if (outcome.ok) {
         await tx.rndsOutbox.update({
           where: { id: item.outboxId },
@@ -136,6 +154,8 @@ export class RndsQueueService implements OnApplicationBootstrap, OnModuleDestroy
             environment: outcome.environment,
             externalId: outcome.externalId,
             confirmedAt: now,
+            lastErrorCode: null,
+            lastErrorMessage: null,
             processingStartedAt: null,
             updatedAt: now,
           },

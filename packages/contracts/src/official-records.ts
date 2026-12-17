@@ -5,12 +5,16 @@ import { IsoDateSchema } from './patients.js';
 
 /**
  * Envio ao DataSUS (RNDS), F3 (contratos 0.26.1; `.ai/architecture/M08-datasus.md`): o painel dos envios da fila
- * `rnds_outbox`, por unidade. A Portaria GM/MS 5.663/2024 pede o envio em até 24 horas: o painel mostra o que passou
+ * `rnds_outbox`, por unidade. A Portaria GM/MS 5.663/2024 pede o envio conforme a conectividade da sala: o painel mostra o que passou
  * do prazo e reprocessa os erros em lote. Dado de saúde (o nome da pessoa e a vacina): a leitura é auditada.
  */
 
 /** Prazo da portaria para as salas com internet. */
 export const OFFICIAL_RECORD_DEADLINE_HOURS = 24;
+export const OFFICIAL_RECORD_OFFLINE_HOURS = 15 * 24;
+export const OFFICIAL_RECORD_REVIEW_CODES = ['RNDS-CONFERIR', 'RNDS-SEM-ID', 'RNDS-REDE', 'provider_error'];
+export const officialRecordNeedsReview = (value: { status: string; error?: { code: string } | null }) =>
+  ['pending', 'error'].includes(value.status) && OFFICIAL_RECORD_REVIEW_CODES.includes(value.error?.code ?? '');
 
 export const OfficialRecordKindSchema = z.enum(['register', 'cancel']).meta({ id: 'OfficialRecordKind' });
 export type OfficialRecordKind = z.infer<typeof OfficialRecordKindSchema>;
@@ -20,7 +24,7 @@ export const OfficialRecordListQuerySchema = CursorQuerySchema.extend({
   unitId: UuidSchema,
   status: OfficialRecordStatusSchema.optional(),
   kind: OfficialRecordKindSchema.optional(),
-  /** Só os que passaram das 24 horas sem confirmação (aguardando, enviando ou com erro). */
+  /** Só os que passaram do prazo da sala sem confirmação (aguardando, enviando ou com erro). */
   late: booleanQuery().optional(),
   /** Período pela data da aplicação, no fuso da unidade (AAAA-MM-DD, inclusive). */
   from: IsoDateSchema.optional(),
@@ -37,8 +41,13 @@ export const OfficialRecordItemSchema = z
     externalId: z.string().nullable(),
     attempts: z.number().int().min(0),
     error: z.object({ code: z.string(), message: z.string() }).nullable(),
-    /** Passou das 24 horas da aplicação sem confirmação. */
+    /** Passou do prazo da sala sem confirmação. */
     late: z.boolean(),
+    deadlineAt: IsoDateTimeSchema.optional(),
+    dueSoon: z.boolean().optional(),
+    nextAttemptAt: IsoDateTimeSchema.nullable().optional(),
+    lastAttemptAt: IsoDateTimeSchema.nullable().optional(),
+    missing: z.array(z.string()).optional(),
     applicationId: UuidSchema,
     appliedAt: IsoDateTimeSchema,
     patient: z.object({ personId: UuidSchema, name: z.string() }),
@@ -61,7 +70,12 @@ export const OfficialRecordSummarySchema = z
     error: z.number().int().min(0),
     confirmed: z.number().int().min(0),
     skipped: z.number().int().min(0),
-    /** Sem confirmação depois das 24 horas (aguardando, enviando ou com erro). */
+    simulated: z.number().int().min(0).optional(),
+    homologation: z.number().int().min(0).optional(),
+    review: z.number().int().min(0).optional(),
+    dueSoon: z.number().int().min(0).optional(),
+    provider: z.enum(['disabled', 'simulated', 'fhir']).optional(),
+    /** Sem confirmação depois do prazo da sala (aguardando, enviando ou com erro). */
     late: z.number().int().min(0),
     /** A aplicação mais antiga ainda sem confirmação, ou nulo. */
     oldestUnconfirmedAt: IsoDateTimeSchema.nullable(),

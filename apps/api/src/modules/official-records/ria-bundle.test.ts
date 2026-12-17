@@ -4,11 +4,13 @@ import { buildRiaBundle, RIA_R_PROFILES, type RiaRecord } from './ria-bundle.js'
 /** Dados fictícios: CPF e CNS sintéticos, CNES e solicitante inventados. */
 const base: RiaRecord = {
   requesterId: '99',
+  context: { maternal: '1', group: '000210' },
+  recordedAt: new Date('2026-11-29T12:30:00.000Z'),
   localId: '019a0000-0000-7000-8000-000000000001',
   generatedAt: new Date('2026-11-29T13:00:00.000Z'),
   patient: { cpf: '52998224725', cns: '987654321098766' },
   cnes: '7654321',
-  professionalCns: '898001160660037',
+  professionalCns: '898001160660036',
   sipniCode: '107',
   manufacturerCode: '142',
   lotNumber: 'LOTE-FICTICIO-1',
@@ -27,7 +29,7 @@ describe('RIA-R: Bundle do Registro de Imunobiológico Administrado em Rotina', 
     const r = buildRiaBundle(base);
     expect(r.ok).toBe(true);
     if (!r.ok) return;
-    expect(r.professionalCns).toBe('898001160660037');
+    expect(r.professionalCns).toBe('898001160660036');
     expect(r.bundle).toMatchObject({
       resourceType: 'Bundle',
       type: 'document',
@@ -58,7 +60,7 @@ describe('RIA-R: Bundle do Registro de Imunobiológico Administrado em Rotina', 
       expirationDate: '2027-06-30',
       site: { coding: [{ code: '2' }] },
       route: { coding: [{ code: '10890' }] },
-      performer: [{ actor: { reference: 'Practitioner/898001160660037' } }],
+      performer: [{ actor: { reference: 'Practitioner/898001160660036' } }],
       protocolApplied: [{ doseNumberString: '1', extension: [{ valueCodeableConcept: { coding: [{ code: '8' }] } }] }],
     });
   });
@@ -71,16 +73,30 @@ describe('RIA-R: Bundle do Registro de Imunobiológico Administrado em Rotina', 
     expect(immunization!.resource).not.toHaveProperty('expirationDate');
   });
 
-  it('cancelamento: o mesmo identificador local, entered-in-error e relatesTo para o registro da RNDS', () => {
-    const r = buildRiaBundle({ ...base, cancels: { rndsId: 'RNDS-ABC' } });
-    if (!r.ok) throw new Error('esperava o documento');
-    expect(r.bundle).toMatchObject({ identifier: { value: base.localId } });
-    const [composition, immunization] = entries(r.bundle);
-    expect(composition!.resource).toMatchObject({
-      status: 'entered-in-error',
-      relatesTo: [{ code: 'replaces', targetReference: { reference: 'Composition/RNDS-ABC' } }],
+  it('recusa dados inválidos ou ausentes sem assumir grupo, condição ou documento do pagador', () => {
+    expect(
+      buildRiaBundle({
+        ...base,
+        context: null,
+        patient: { cpf: '00000000000', cns: '123' },
+        professionalCns: '123',
+        manufacturerCode: '999999',
+        sipniCode: '999999',
+      }),
+    ).toEqual({
+      ok: false,
+      missing: ['patient_identifier', 'professional_cns', 'sipni_code', 'manufacturer_code', 'context'],
     });
-    expect(immunization!.resource).toMatchObject({ status: 'entered-in-error' });
+    const valid = buildRiaBundle({ ...base, patient: { cpf: '00000000000', cns: '987654321098766' } });
+    if (!valid.ok) throw new Error('CNS válido esperado');
+    expect(entries(valid.bundle)[1]!.resource).toMatchObject({
+      patient: { identifier: { value: '987654321098766' } },
+      primarySource: true,
+      extension: [
+        { valueCodeableConcept: { coding: [{ code: '000210' }] } },
+        { valueCodeableConcept: { coding: [{ code: '1' }] } },
+      ],
+    });
   });
 
   it('nunca monta documento incompleto: devolve tudo o que falta', () => {

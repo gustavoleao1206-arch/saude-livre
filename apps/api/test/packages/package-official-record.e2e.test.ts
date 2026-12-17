@@ -1,3 +1,4 @@
+import { SalesDeskPageSchema } from '@sl/contracts';
 import {
   ApplicationOptionsSchema,
   type DoseEntitlement,
@@ -13,10 +14,11 @@ import {
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
+import { createTestApp, expectProblem, expectStatus, type TestApp, TestBrowser, signIn } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
 import { semearComercial } from '../support/commerce.js';
+import { FiscalQueueService } from '../../src/modules/fiscal/fiscal-queue.service.js';
 import { RndsQueueService } from '../../src/modules/official-records/rnds-queue.service.js';
 import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { createOwnerClient } from '../support/db.js';
@@ -33,6 +35,7 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
   let net: NetworkFixture;
   let admin: TestBrowser;
   let gerente: TestBrowser;
+  let managerMfa: string | undefined;
   let recepcao: TestBrowser;
   let mcz: string;
   let familia: Familia;
@@ -41,13 +44,13 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
   let pacote: string;
 
   const na = () => ({ headers: { ...chave().headers, 'X-Unit-Id': mcz } });
-  const venda = async (pagar: boolean) => {
+  const venda = async (pagar: boolean, packageId = pacote, price = '333.33') => {
     const res = await admin.post(
       '/sales',
       {
         unitId: mcz,
         payerPersonId: familia.maeId,
-        items: [{ itemKind: 'package', itemId: pacote, beneficiaryPersonId: familia.filhoId, quantity: 1 }],
+        items: [{ itemKind: 'package', itemId: packageId, beneficiaryPersonId: familia.filhoId, quantity: 1 }],
       },
       na(),
     );
@@ -58,7 +61,7 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
     if (!pagar) return SaleSchema.parse(confirmada.body);
     const paga = await admin.post(
       `/sales/${rascunho.id}/payments`,
-      { method: 'cash', amount: '333.33', tendered: '333.33' },
+      { method: 'cash', amount: price, tendered: price },
       na(),
     );
     expectStatus(paga, 201);
@@ -68,7 +71,7 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
     DoseEntitlementPageSchema.parse(
       (await admin.get(`/dose-entitlements?unitId=${mcz}&saleId=${saleId}`, na())).body,
     ).items.sort((a, b) => a.package!.position - b.package!.position || a.doseIndex - b.doseIndex);
-  const aplicar = async (id: string, lote?: string) => {
+  const aplicar = async (id: string, lote?: string, dose: 'D1' | 'D2' | 'D3' = 'D1') => {
     const o = ApplicationOptionsSchema.parse(
       (await gerente.get(`/applications/options?unitId=${mcz}&entitlementId=${id}`, na())).body,
     );
@@ -80,7 +83,7 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
         entitlementId: id,
         lotId,
         ...(lotId === o.lots[0]!.lotId ? {} : { lotReason: 'Lote escolhido no teste do envio oficial' }),
-        dose: 'D1',
+        dose,
         route: 'intramuscular',
         site: 'left_vastus_lateralis',
         screeningVersion: o.screening.version,
@@ -102,8 +105,16 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
   beforeEach(async () => {
     t = await createTestApp();
     net = await seedNetwork(owner, t.clock.now());
+    managerMfa = undefined;
     admin = await signInAdmin(t, net);
-    gerente = await signInWith(t, net.manager.email, net.manager.password);
+    gerente = new TestBrowser(t);
+    managerMfa = (
+      await signIn(gerente, t.clock, {
+        email: net.manager.email,
+        password: net.manager.password,
+        ...(managerMfa ? { secret: managerMfa } : {}),
+      })
+    ).secret;
     recepcao = await signInWith(t, net.reception.email, net.reception.password);
     mcz = net.manager.unitIds[0]!;
     const cnpj = (await inTenant(owner, net.tenantId, (tx) => tx.unit.findUniqueOrThrow({ where: { id: mcz } })))
@@ -202,6 +213,130 @@ describe('Aplicações: envio oficial à RNDS simulado (sl_test)', () => {
     inTenant(owner, net.tenantId, (tx) =>
       tx.auditEvent.findMany({ where: { action }, select: { changes: true, actorUserId: true } }),
     );
+
+  it('pacote de R$ 900 para dependente gera uma cobrança, uma nota e três saídas e registros somente nas aplicações', async () => {
+    const db = <T>(fn: Parameters<typeof inTenant<T>>[2]) => inTenant(owner, net.tenantId, fn);
+    const unit = await db((tx) => tx.unit.findUniqueOrThrow({ where: { id: mcz } }));
+    expectStatus(
+      await admin.put(`/fiscal/settings/${unit.legalEntityId}`, {
+        version: 0,
+        enabled: true,
+        municipalRegistration: '123456',
+        municipalityCode: '2704302',
+        taxRegime: 'lucro_real',
+        serviceCode: '040301',
+        serviceDescription: 'Aplicação de vacina',
+        issRate: '2.00',
+      }),
+      200,
+    );
+    const product = await admin.post(
+      '/vaccine-packages',
+      { name: 'Pacote três aplicações', items: [{ vaccineId: sup.vacinaId, doses: 3, intervalDays: 30 }] },
+      chave(),
+    );
+    expectStatus(product, 201);
+    const packageId = VaccinePackageDetailSchema.parse(product.body).id;
+    expectStatus(
+      await admin.post(
+        '/sale-prices',
+        { itemKind: 'package', itemId: packageId, unitId: null, price: '900.00' },
+        chave(),
+      ),
+      201,
+    );
+    const stock = () => db((tx) => tx.stockBalance.findFirstOrThrow({ where: { unitId: mcz, lotId: sup.loteId } }));
+    const initial = await stock();
+    const paid = await venda(true, packageId, '900.00');
+    expect(paid).toMatchObject({
+      paymentStatus: 'paid',
+      paidTotal: '900.00',
+      openBalance: '0.00',
+      payments: [{ amount: '900.00' }],
+    });
+    const rights = await doses(paid.id);
+    expect(rights).toHaveLength(3);
+    expect(rights.every((d) => d.intent === 'scheduled' && d.package?.allocatedAmount === '300.00')).toBe(true);
+    const fiscal = () => db((tx) => tx.fiscalDocument.findMany({ where: { saleId: paid.id } }));
+    const before = await fiscal();
+    expect(before).toMatchObject([{ status: 'queued', number: null, takerPersonId: familia.maeId }]);
+    expect(before[0]!.amount.toFixed(2)).toBe('900.00');
+    expect((await stock()).onHand).toBe(initial.onHand);
+    expect(await db((tx) => tx.rndsOutbox.count())).toBe(0);
+    const queue = t.app.get(FiscalQueueService);
+    expect(await queue.runOnce()).toMatchObject({ authorized: 1 });
+    const [issued] = await fiscal();
+    expect(issued).toMatchObject({ status: 'authorized', environment: 'simulated' });
+    const sequence = ['D1', 'D2', 'D3'] as const;
+    for (const [index, dose] of sequence.entries()) {
+      if (index > 0) {
+        t.clock.advance(30 * 86_400_000);
+        gerente = new TestBrowser(t);
+        managerMfa = (
+          await signIn(gerente, t.clock, {
+            email: net.manager.email,
+            password: net.manager.password,
+            ...(managerMfa ? { secret: managerMfa } : {}),
+          })
+        ).secret;
+      }
+      const application = await aplicar(rights[index]!.id, sup.loteId, dose);
+      expect(application.patient.personId).toBe(familia.filhoId);
+      const total = index + 1;
+      if (index === 0) {
+        t.env.SALES_DESK_UNITS = mcz;
+        const result = await admin.post('/sales-desk/query', { unitId: mcz, saleId: paid.id }, na());
+        expectStatus(result, 200);
+        const queue = SalesDeskPageSchema.parse(result.body);
+        expect(queue.rows).toMatchObject([
+          {
+            total: '900.00',
+            balance: '0.00',
+            applied: 1,
+            planned: 2,
+            waiting: 0,
+            fiscal: { state: 'simulated' },
+            rnds: { state: 'pending' },
+          },
+        ]);
+        expect(queue.events?.some((e) => e.label === 'Sala · Aplicação registrada')).toBe(true);
+        t.env.SALES_DESK_UNITS = '';
+      }
+      await db(async (tx) => {
+        const apps = await tx.vaccineApplication.findMany({
+          where: { entitlementId: { in: rights.map((d) => d.id) } },
+        });
+        expect(apps).toHaveLength(total);
+        expect(
+          apps.every(
+            (app) =>
+              app.patientPersonId === familia.filhoId && app.productId === sup.apresentacaoId && app.unitId === mcz,
+          ),
+        ).toBe(true);
+        expect(
+          await tx.stockMovement.count({
+            where: { id: { in: apps.map((a) => a.stockMovementId) }, unitId: mcz, lotId: sup.loteId, onHandDelta: -1 },
+          }),
+        ).toBe(total);
+        expect(
+          await tx.doseEntitlement.count({
+            where: { saleId: paid.id, status: { in: ['pending', 'reserved', 'scheduled'] } },
+          }),
+        ).toBe(3 - total);
+        expect(
+          await tx.rndsOutbox.count({ where: { applicationId: { in: apps.map((a) => a.id) }, kind: 'register' } }),
+        ).toBe(total);
+        expect(await tx.salePayment.count({ where: { saleId: paid.id } })).toBe(1);
+      });
+      expect((await stock()).onHand).toBe(initial.onHand - total);
+      expect(await fila()).toMatchObject({ confirmed: 1, failed: 0 });
+      expect(await fila()).toMatchObject({ confirmed: 0 });
+      expect(await queue.runOnce()).toMatchObject({ authorized: 0 });
+      expect(await fiscal()).toMatchObject([
+        { id: issued!.id, number: issued!.number, status: 'authorized', snapshotId: issued!.snapshotId },
+      ]);
+    }
+  });
 
   it('erro, reprocessar e confirmar: um único envio e uma única aplicação; "simulado" nunca aparece como confirmado', async () => {
     const falha = await loteQueFalha();

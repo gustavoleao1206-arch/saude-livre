@@ -1,6 +1,6 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
-  OFFICIAL_RECORD_DEADLINE_HOURS,
+  OFFICIAL_RECORD_REVIEW_CODES,
   type OfficialRecordEnvironment,
   type OfficialRecordItem,
   type OfficialRecordKind,
@@ -12,6 +12,7 @@ import {
   type OfficialRecordSummary,
 } from '@sl/contracts';
 import type { z } from 'zod';
+import { RNDS_PROVIDER, type RndsProvider } from './rnds-provider.js';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
@@ -38,6 +39,12 @@ interface Row {
   updated_at: Date;
   application_id: string;
   applied_at: Date;
+  deadline_at: Date;
+  deadline_hours: number;
+  next_attempt_at: Date;
+  processing_started_at: Date | null;
+  last_attempt_at: Date | null;
+  missing: string[];
   person_id: string;
   person_name: string;
   vaccine_id: string;
@@ -60,40 +67,50 @@ export class OfficialRecordsService {
     private readonly clock: ClockService,
     private readonly audit: AuditService,
     private readonly cursors: CursorCodec,
+    @Inject(RNDS_PROVIDER) private readonly provider: RndsProvider,
   ) {}
-
-  private deadline(): Date {
-    return new Date(this.clock.now().getTime() - OFFICIAL_RECORD_DEADLINE_HOURS * 3_600_000);
-  }
 
   async list(auth: RequestAuth, client: ClientInfo, query: OfficialRecordListInput): Promise<OfficialRecordPage> {
     const unit = requireUnit(auth, query.unitId, 'applications.read', 'ver os envios oficiais');
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('official_records', owner, query.cursor) : null;
+    const now = this.clock.now();
     const late = query.late === 'true';
     return this.db.run(async (tx) => {
       const { timezone } = await tx.unit.findUniqueOrThrow({ where: { id: unit.id }, select: { timezone: true } });
       const rows = await tx.$queryRaw<Row[]>`
         SELECT d.id, d.kind, d.status, d.environment, d.external_id, d.attempts, d.last_error_code,
                d.last_error_message, d.confirmed_at, d.updated_at, a.id AS application_id, a.applied_at,
+               d.next_attempt_at, d.processing_started_at, d.last_attempt_at, d.deadline_hours,
+               timing.event_at + d.deadline_hours * interval '1 hour' AS deadline_at,
+               array_remove(ARRAY[
+                 CASE WHEN p.cpf_ciphertext IS NULL AND p.cns_ciphertext IS NULL THEN 'CPF ou CNS do paciente' END,
+                 CASE WHEN d.context_sealed IS NULL THEN 'grupo de atendimento e condição maternal' END,
+                 CASE WHEN un.cnes IS NULL THEN 'CNES da unidade' END,
+                 CASE WHEN a.vaccinator_cns_ciphertext IS NULL THEN 'CNS do vacinador na aplicação' END,
+                 CASE WHEN coalesce(vp.sipni_code, v.sipni_code) IS NULL THEN 'código SI-PNI da vacina' END,
+                 CASE WHEN vp.rnds_manufacturer_code IS NULL THEN 'código do fabricante' END
+               ], NULL) AS missing,
                p.id AS person_id, COALESCE(p.social_name, p.full_name) AS person_name,
                v.id AS vaccine_id, v.name AS vaccine_name, u.id AS vaccinator_id, u.name AS vaccinator_name
           FROM rnds_outbox d
           JOIN vaccine_applications a ON a.tenant_id = d.tenant_id AND a.id = d.application_id
+          CROSS JOIN LATERAL (SELECT CASE WHEN d.kind='register' THEN a.applied_at ELSE d.created_at END AS event_at) timing
+          JOIN units un ON un.tenant_id = a.tenant_id AND un.id = a.unit_id
+          JOIN vaccine_products vp ON vp.tenant_id = a.tenant_id AND vp.id = a.product_id
           JOIN patients p ON p.tenant_id = a.tenant_id AND p.id = a.patient_person_id
           JOIN vaccines v ON v.tenant_id = a.tenant_id AND v.id = a.vaccine_id
           JOIN users u ON u.tenant_id = a.tenant_id AND u.id = a.applied_by
          WHERE d.unit_id = ${unit.id}::uuid
            AND (${query.status ?? null}::text IS NULL OR d.status = ${query.status ?? null})
            AND (${query.kind ?? null}::text IS NULL OR d.kind = ${query.kind ?? null})
-           AND (NOT ${late} OR (d.status = ANY(${UNCONFIRMED}::text[]) AND a.applied_at < ${this.deadline()}))
+           AND (NOT ${late} OR (d.status = ANY(${UNCONFIRMED}::text[]) AND timing.event_at + d.deadline_hours * interval '1 hour' <= ${now}))
            AND (${query.from ?? null}::date IS NULL OR (a.applied_at AT TIME ZONE ${timezone})::date >= ${query.from ?? null}::date)
            AND (${query.to ?? null}::date IS NULL OR (a.applied_at AT TIME ZONE ${timezone})::date <= ${query.to ?? null}::date)
            AND (${after?.name ?? null}::timestamptz IS NULL
                 OR (a.applied_at, d.id) < (${after?.name ?? null}::timestamptz, ${after?.id ?? null}::uuid))
          ORDER BY a.applied_at DESC, d.id DESC
          LIMIT ${query.limit + 1}`;
-      const deadline = this.deadline();
       const page = pageFrom(rows, query.limit, (last) =>
         this.cursors.encodeName('official_records', owner, { name: last.applied_at.toISOString(), id: last.id }),
       );
@@ -117,13 +134,17 @@ export class OfficialRecordsService {
         },
         tx,
       );
-      return { items: page.items.map((r) => toItem(r, deadline)), nextCursor: page.nextCursor };
+      return {
+        items: page.items.map((r) => toItem(r, now, this.provider.name !== 'disabled')),
+        nextCursor: page.nextCursor,
+      };
     });
   }
 
   async summary(auth: RequestAuth, unitId: string): Promise<OfficialRecordSummary> {
     const unit = requireUnit(auth, unitId, 'applications.read', 'ver os envios oficiais');
     return this.db.run(async (tx) => {
+      const now = this.clock.now();
       const [row] = await tx.$queryRaw<
         {
           pending: number;
@@ -133,17 +154,29 @@ export class OfficialRecordsService {
           skipped: number;
           late: number;
           oldest: Date | null;
+          review: number;
+          simulated: number;
+          homologation: number;
+          due_soon: number;
         }[]
       >`
         SELECT count(*) FILTER (WHERE d.status = 'pending')::int AS pending,
                count(*) FILTER (WHERE d.status = 'processing')::int AS processing,
                count(*) FILTER (WHERE d.status = 'error')::int AS error,
                count(*) FILTER (WHERE d.status = 'confirmed')::int AS confirmed,
+               count(*) FILTER (WHERE d.status = 'confirmed' AND d.environment = 'simulated')::int AS simulated,
+               count(*) FILTER (WHERE d.status = 'confirmed' AND d.environment = 'homologation')::int AS homologation,
+               count(*) FILTER (WHERE d.status IN ('error','pending') AND d.last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]))::int AS review,
+               count(*) FILTER (WHERE d.status = ANY(${UNCONFIRMED}::text[])
+                   AND timing.event_at + d.deadline_hours * interval '1 hour' > ${now}
+                   AND timing.event_at + d.deadline_hours * interval '1 hour' <= ${now}::timestamptz +
+                     CASE WHEN d.deadline_hours = 360 THEN interval '24 hours' ELSE interval '2 hours' END)::int AS due_soon,
                count(*) FILTER (WHERE d.status = 'skipped')::int AS skipped,
-               count(*) FILTER (WHERE d.status = ANY(${UNCONFIRMED}::text[]) AND a.applied_at < ${this.deadline()})::int AS late,
-               min(a.applied_at) FILTER (WHERE d.status = ANY(${UNCONFIRMED}::text[])) AS oldest
+               count(*) FILTER (WHERE d.status = ANY(${UNCONFIRMED}::text[]) AND timing.event_at + d.deadline_hours * interval '1 hour' <= ${now})::int AS late,
+               min(timing.event_at) FILTER (WHERE d.status = ANY(${UNCONFIRMED}::text[])) AS oldest
           FROM rnds_outbox d
           JOIN vaccine_applications a ON a.tenant_id = d.tenant_id AND a.id = d.application_id
+          CROSS JOIN LATERAL (SELECT CASE WHEN d.kind='register' THEN a.applied_at ELSE d.created_at END AS event_at) timing
          WHERE d.unit_id = ${unit.id}::uuid`;
       return {
         pending: row?.pending ?? 0,
@@ -151,6 +184,11 @@ export class OfficialRecordsService {
         error: row?.error ?? 0,
         confirmed: row?.confirmed ?? 0,
         skipped: row?.skipped ?? 0,
+        simulated: row?.simulated ?? 0,
+        homologation: row?.homologation ?? 0,
+        review: row?.review ?? 0,
+        dueSoon: row?.due_soon ?? 0,
+        provider: this.provider.name,
         late: row?.late ?? 0,
         oldestUnconfirmedAt: row?.oldest ? row.oldest.toISOString() : null,
       };
@@ -167,15 +205,24 @@ export class OfficialRecordsService {
     const ids = [...new Set(input.outboxIds)];
     return this.db.run(async (tx) => {
       const rows = await tx.$queryRaw<
-        { id: string; kind: string; status: string; attempts: number; application_id: string }[]
+        {
+          id: string;
+          kind: string;
+          status: string;
+          attempts: number;
+          application_id: string;
+          last_error_code: string | null;
+        }[]
       >`
-        SELECT id, kind, status, attempts, application_id FROM rnds_outbox
+        SELECT id, kind, status, attempts, application_id, last_error_code FROM rnds_outbox
          WHERE id = ANY(${ids}::uuid[]) AND unit_id = ${unit.id}::uuid
          ORDER BY id FOR UPDATE`;
       if (rows.length !== ids.length) throw new ProblemException('resource.not_found');
       const now = this.clock.now();
       let retried = 0;
-      for (const r of rows.filter((x) => x.status === 'error')) {
+      for (const r of rows.filter(
+        (x) => x.status === 'error' && !OFFICIAL_RECORD_REVIEW_CODES.includes(x.last_error_code ?? ''),
+      )) {
         await tx.rndsOutbox.update({
           where: { id: r.id },
           data: { status: 'pending', nextAttemptAt: now, updatedAt: now },
@@ -209,7 +256,9 @@ export class OfficialRecordsService {
   }
 }
 
-function toItem(r: Row, deadline: Date): OfficialRecordItem {
+function toItem(r: Row, now: Date, active: boolean): OfficialRecordItem {
+  const open = UNCONFIRMED.includes(r.status);
+  const remainingMs = r.deadline_at.getTime() - now.getTime();
   return {
     outboxId: r.id,
     kind: r.kind as OfficialRecordKind,
@@ -218,7 +267,18 @@ function toItem(r: Row, deadline: Date): OfficialRecordItem {
     externalId: r.external_id,
     attempts: r.attempts,
     error: r.last_error_code ? { code: r.last_error_code, message: r.last_error_message ?? '' } : null,
-    late: UNCONFIRMED.includes(r.status) && r.applied_at < deadline,
+    late: open && remainingMs <= 0,
+    dueSoon: open && remainingMs > 0 && remainingMs <= (r.deadline_hours === 360 ? 24 : 2) * 3_600_000,
+    deadlineAt: r.deadline_at.toISOString(),
+    nextAttemptAt: active && r.status === 'pending' ? r.next_attempt_at.toISOString() : null,
+    lastAttemptAt:
+      (
+        r.last_attempt_at ??
+        r.processing_started_at ??
+        r.confirmed_at ??
+        (r.status === 'error' ? r.updated_at : null)
+      )?.toISOString() ?? null,
+    missing: open && r.kind === 'register' ? r.missing : [],
     applicationId: r.application_id,
     appliedAt: r.applied_at.toISOString(),
     patient: { personId: r.person_id, name: r.person_name },

@@ -79,6 +79,15 @@ it("mostra contagens, fuso local, pessoa, erro e rótulo simulado sem confirmaç
   expect(table.getAllByRole("link")[0]).toHaveAttribute("href", `/pacientes/${original.patient.personId}`);
   expect(table.getByText(/RNDS-FALTA/)).toHaveTextContent("Falta o CNS do vacinador.");
 });
+it("não permite reprocessar um envio sem confirmação do destino", async () => {
+  db.applications[0]!.officialRecord!.error = { code: "RNDS-CONFERIR", message: "Consulte o registro de origem." };
+  mount();
+  await ready();
+  const table = within(screen.getByRole("table"));
+  expect(table.getByText("A conferir")).toBeVisible();
+  expect(table.queryByRole("checkbox")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Reprocessar/ })).not.toBeInTheDocument();
+});
 it("filtra por situação, tipo, atraso e período local sem URL", async () => {
   const user = userEvent.setup();
   mount();

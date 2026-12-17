@@ -9,6 +9,8 @@ import {
   ApplicationOptionsQuerySchema,
   ApplicationOptionsSchema,
   ApplicationReversalRequestSchema,
+  type RiaContextCompletion,
+  RiaContextCompletionSchema,
   type ScreeningQuestionnaire,
   ScreeningQuestionnaireSchema,
   UuidSchema,
@@ -137,6 +139,32 @@ export class ApplicationsController {
   ) {
     return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
       this.applications.reverse(auth, meta.client, id, body),
+    );
+  }
+
+  @Post('applications/:id/official-record/context')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('applications.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'completeApplicationRiaContext',
+    summary: 'O aplicador completa o contexto da RNDS ainda pendente',
+  })
+  @ResponseSchema(VaccineApplicationSchema, { description: 'Aplicação com o contexto oficial completo' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'conflict.idempotency',
+    'resource.not_found',
+    'application.official_record_not_retryable',
+  )
+  completeRiaContext(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: RiaContextCompletionSchema }) body: RiaContextCompletion,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<VaccineApplication> {
+    return this.idempotency.run({ auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...ACT }, () =>
+      this.applications.completeRiaContext(auth, meta.client, id, body),
     );
   }
 

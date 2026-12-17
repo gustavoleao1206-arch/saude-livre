@@ -168,7 +168,14 @@ describe('fiscal: emissor nacional na configuração do CNPJ', () => {
     await t.close();
     await iniciar({ NFSE_PRODUCTION_ENABLED: true });
     await enviarA1();
-    const res = await gravar(configuracao(0, { national: nacional({ environment: 'production' }) }));
+    expectProblem(
+      await gravar(configuracao(0, { national: nacional({ environment: 'production' }) })),
+      400,
+      'validation_failed',
+    );
+    const res = await gravar(
+      configuracao(0, { national: nacional({ environment: 'production', productionChannelConfirmed: true }) }),
+    );
     expectStatus(res, 200);
     expect(FiscalSettingsSchema.parse(res.body).national!.environment).toBe('production');
   });

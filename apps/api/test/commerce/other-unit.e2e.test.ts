@@ -345,6 +345,16 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
     expect(achadas.items).toHaveLength(1);
     expect(achadas.items[0]).toMatchObject({ id: aberta.id, total: '150.00', paid: '0.00', openBalance: '150.00' });
     expect(achadas.items[0]!.unit.id).toBe(mcz);
+    t.env.SALES_DESK_UNITS = rec;
+    const privateSearch = await caixaRec.post(
+      '/sales-desk/counter',
+      { unitId: rec, number: aberta.number, personId: familia.maeId },
+      na(rec),
+    );
+    expectStatus(privateSearch, 200);
+    expect(SaleOtherUnitListSchema.parse(privateSearch.body)).toEqual(achadas);
+    expect(achadas.items[0]!.version).toBe(aberta.version);
+    t.env.SALES_DESK_UNITS = '';
 
     const paga = await caixaRec.post(
       `/sales/${aberta.id}/payments`,
@@ -372,7 +382,11 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
         select: { action: true, changes: true },
       }),
     );
-    expect(eventos.map((e) => e.action).sort()).toEqual(['sale.payment_received', 'sale.viewed_from_other_unit']);
+    expect(eventos.map((e) => e.action).sort()).toEqual([
+      'sale.payment_received',
+      'sale.viewed_from_other_unit',
+      'sale.viewed_from_other_unit',
+    ]);
     expect(eventos.every((e) => (e.changes as { saleUnitId?: string }).saleUnitId === mcz)).toBe(true);
   });
 

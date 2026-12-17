@@ -22,6 +22,10 @@ const PATIENTS_REAL_SPEC = /patients-real\.spec\.ts$/;
 const SUPPLIES_REAL_SPEC = /supplies-real\.spec\.ts$/;
 // (M05/M06, Etapa 4a) Vendas e caixa contra a API real: continua com a conta do administrador.
 const COMMERCE_REAL_SPEC = /commerce-real\.spec\.ts$/;
+const DESK_REAL_SPEC = /vendas-balcao-real\.spec\.ts$/;
+// O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
+if (FULLSTACK && process.env.SALES_DESK_UNITS === "*" && process.env.CCA_EVIDENCE)
+  process.env.E2E_ADMIN_NAME = "Marina Exemplo";
 // (M05/M06, Etapa 4b) Empresas e financeiro contra a API real: continua com a conta do administrador.
 const FINANCE_REAL_SPEC = /finance-real\.spec\.ts$/;
 const APPLICATIONS_REAL_SPEC = /applications-real\.spec\.ts$/;
@@ -93,6 +97,17 @@ export default defineConfig({
           dependencies: ["fullstack-supplies"],
           use: { ...devices["Desktop Chrome"] },
         },
+        ...(process.env.SALES_DESK_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-desk",
+                testMatch: DESK_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
         {
           name: "fullstack-finance",
           testMatch: FINANCE_REAL_SPEC,
@@ -200,6 +215,7 @@ export default defineConfig({
             PATIENTS_REAL_SPEC,
             SUPPLIES_REAL_SPEC,
             COMMERCE_REAL_SPEC,
+            DESK_REAL_SPEC,
             FINANCE_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,
             APPOINTMENTS_REAL_SPEC,

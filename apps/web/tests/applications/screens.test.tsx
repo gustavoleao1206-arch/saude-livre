@@ -643,6 +643,24 @@ describe("Cartão e registro profissional", () => {
 });
 
 describe("M09: origem, descarte e envio simulado", () => {
+  it("o aplicador completa o contexto pendente com justificativa, sem segunda aplicação", async () => {
+    const a = await applied();
+    mount(<ApplicationRecord application={a} timezone="America/Maceio" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: "Completar dados da RNDS" }));
+    const save = screen.getByRole("button", { name: "Confirmar complementação" });
+    expect(save).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("Condição maternal na aplicação"), "1");
+    await user.type(screen.getByLabelText("Grupo de atendimento do PNI"), "000210");
+    await user.type(screen.getByLabelText(/Motivo da complementação/), "Conferência sintética");
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Completar dados da RNDS" })).not.toBeInTheDocument(),
+    );
+    expect(db.applications).toHaveLength(1);
+    expect(db.applications[0]!.officialRecord).toMatchObject({ status: "pending", contextPending: false });
+  });
   it("cria o envio pendente e simula falha, reprocessamento e confirmação sem duplicar aplicação", async () => {
     db.lots[0]!.lotNumber = "RNDSFALHA-EXEMPLO";
     const a = await applied();

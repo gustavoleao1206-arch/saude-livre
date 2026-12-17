@@ -287,6 +287,9 @@ it("sem certificado aponta Ambiente e oferece envio; produção avisa e mostra a
   await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Fechar envio" }));
   await openTab("Configuração da NFS-e");
   await userEvent.selectOptions(screen.getByLabelText("Ambiente"), "production");
+  const approval = screen.getByRole("switch", { name: /Confirmei a autorização da API nacional/ });
+  expect(approval).not.toBeChecked();
+  await userEvent.click(approval);
   expect(
     screen.getByText("Produção emite notas com valor fiscal. Só com o OK do proprietário e do contador."),
   ).toBeVisible();

@@ -28,4 +28,8 @@ echo "==> Catálogo de permissões"
 pnpm --dir "$ROOT" --filter @sl/api db:seed
 
 echo "==> Rede de demonstração + administrador (senha provisória em $CREDENTIALS)"
-pnpm --dir "$ROOT" --filter @sl/api admin:bootstrap --demo --non-interactive --credentials-file "$CREDENTIALS"
+bootstrap=(--demo --non-interactive --credentials-file "$CREDENTIALS")
+if [[ "${SALES_DESK_UNITS:-}" == "*" && -n "${CCA_EVIDENCE:-}" ]]; then
+  bootstrap+=(--admin-name "Marina Exemplo")
+fi
+pnpm --dir "$ROOT" --filter @sl/api admin:bootstrap "${bootstrap[@]}"

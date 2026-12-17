@@ -1,5 +1,11 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { CashSessionMineSchema, SaleReceiptSchema, SaleSchema } from '@sl/contracts';
+import {
+  normalizePersonName,
+  SalesDeskPageSchema,
+  CashSessionMineSchema,
+  SaleReceiptSchema,
+  SaleSchema,
+} from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { addDays, isBusinessDay, nextBusinessDay } from '../../src/modules/finance/business-days.js';
@@ -46,7 +52,7 @@ describe('Etapa 4a: pagamentos e recibos (sl_test)', () => {
           id,
           fullName: name,
           nameKey: name.toLowerCase(),
-          searchName: name.toLowerCase(),
+          searchName: normalizePersonName(name),
           registeredUnitId: MCZ(),
           cpfIndex: randomBytes(32),
           cpfCiphertext: randomBytes(48),
@@ -149,6 +155,83 @@ describe('Etapa 4a: pagamentos e recibos (sl_test)', () => {
   });
   afterAll(async () => {
     await owner.$disconnect();
+  });
+
+  it('balcão respeita unidade, busca beneficiário e separa pagamento de aplicação', async () => {
+    const sale = await confirmedSale();
+    const query = (filters: object = {}) => post(admin, '/sales-desk/query', { unitId: MCZ(), ...filters });
+    expectStatus(await query(), 404);
+    t.env.SALES_DESK_UNITS = MCZ();
+    expectStatus(await query({ unitId: randomUUID() }), 404);
+    expectStatus(await query({ from: '2026-12-10', to: '2026-12-09' }), 400);
+    const res = await query({ text: 'Criança' });
+    expectStatus(res, 200);
+    const desk = SalesDeskPageSchema.parse(res.body);
+    expect(desk).toMatchObject({
+      total: 1,
+      open: 1,
+      room: 1,
+      rows: [{ id: sale.id, number: sale.number, waiting: 2, balance: '300.00', rnds: null }],
+    });
+    expect(SalesDeskPageSchema.parse((await query({ text: '#' + String(sale.number) })).body).total).toBe(1);
+    expect(SalesDeskPageSchema.parse((await query({ quick: 'late' })).body).total).toBe(0);
+    expect(SalesDeskPageSchema.parse((await query({ offset: 25 })).body).rows).toEqual([]);
+    const restricted = await post(reception, '/sales-desk/query', { unitId: MCZ() });
+    expectStatus(restricted, 200);
+    expect(JSON.stringify(restricted.body)).not.toMatch(
+      /(openingExpected|closingExpected|cpf|phone1|search_name|issuerChannel|cnpj|externalId)/i,
+    );
+  });
+
+  it('dois envios concorrentes da mesma versão não repetem uma parcela em dinheiro', async () => {
+    const sale = await confirmedSale();
+    await openSession(reception);
+    const input = { method: 'cash', amount: '50.00', tendered: '60.00', saleVersion: sale.version };
+    const replies = await Promise.all([pay(reception, sale.id, input), pay(reception, sale.id, input)]);
+    expect(replies.map((r) => r.status).sort()).toEqual([201, 409]);
+    expect(await balance(registerId)).toBe('50.00');
+    expect(await divergences()).toEqual([]);
+  });
+
+  it('balcão permite Pix e crédito na mesma venda, repetição do Pix não afeta títulos nem gaveta', async () => {
+    await receivingAccount();
+    await feeRule({
+      mode: 'installment_merchant',
+      installmentsFrom: 2,
+      installmentsTo: 6,
+      feePercent: '4.00',
+      firstSettlementDays: 30,
+      intervalDays: 30,
+    });
+    const sale = await confirmedSale();
+    await openSession(reception);
+    const pix = { method: 'pix', amount: '100.00', pixE2eId: E2E(12), saleVersion: sale.version };
+    const request = opts();
+    const send = () => reception.post(`/sales/${sale.id}/payments`, pix, request);
+    const part = SaleSchema.parse((await send()).body);
+    expect(SaleSchema.parse((await send()).body).paidTotal).toBe('100.00');
+    const card = await pay(reception, sale.id, {
+      method: 'credit_card',
+      acquirerId,
+      cardBrand: 'visa',
+      nsu: 'Z1A456',
+      cardMode: 'installment_merchant',
+      installments: 2,
+      amount: '200.00',
+      saleVersion: part.version,
+    });
+    expectStatus(card, 201);
+    expect(SaleSchema.parse(card.body)).toMatchObject({
+      paymentStatus: 'paid',
+      openBalance: '0.00',
+      paidTotal: '300.00',
+    });
+    expect(SaleSchema.parse((await send()).body).payments).toHaveLength(2);
+    expect(await balance(registerId)).toBe('0.00');
+    expect(await divergences()).toEqual([]);
+    t.env.SALES_DESK_UNITS = '*';
+    const desk = SalesDeskPageSchema.parse((await post(admin, '/sales-desk/query', { unitId: MCZ() })).body);
+    expect(desk).toMatchObject({ open: 0, room: 1, rows: [{ balance: '0.00', payment: 'paid', rnds: null }] });
   });
 
   it('dinheiro com troco entra no caixa; PIX fica a confirmar; recibo e 2ª via; limite do saldo', async () => {

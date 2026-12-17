@@ -5,6 +5,7 @@ import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { createPatientsData } from "@/features/patients/data";
+import { readShortcut } from "@/features/sales/quick-sale-shortcut";
 import { DosePicker, useDoseOptions, type SelectedDose } from "./dose-picker";
 import { PatientPicker } from "./patient-picker";
 import { z } from "zod";
@@ -39,6 +40,7 @@ function NewAppointment() {
   const { api, unitId, session } = useAppointments();
   const search = useSearchParams();
   const linkedId = search.get("patientId");
+  const linkedDose = search.get("entitlementId");
   const fromAppointmentId = search.get("fromAppointmentId");
   const schedule = useLoad(useCallback(() => api.schedule(unitId), [api, unitId]));
   const patients = useMemo(() => createPatientsData(session), [session]);
@@ -49,8 +51,13 @@ function NewAppointment() {
         const source = await api.get(fromAppointmentId);
         return patients.get(source.patient.id);
       }
-      return linkedId && C.UuidSchema.safeParse(linkedId).success ? patients.get(linkedId) : null;
-    }, [api, patients, linkedId, fromAppointmentId]),
+      const personId =
+        linkedId ??
+        (linkedDose && session.permissions.includes("patients.read")
+          ? readShortcut(session, "dose:" + linkedDose)?.personId
+          : null);
+      return personId && C.UuidSchema.safeParse(personId).success ? patients.get(personId) : null;
+    }, [api, patients, linkedId, linkedDose, fromAppointmentId, session]),
   );
   const [dismissLinked, setDismissLinked] = useState(false);
   const selectedPatient = patient ?? (dismissLinked ? undefined : linked.data);

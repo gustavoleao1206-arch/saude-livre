@@ -49,6 +49,21 @@ export function NationalSettingsFields({
       <p className="rounded-lg border p-3">
         Produção emite notas com valor fiscal. Só com o OK do proprietário e do contador.
       </p>
+      {watch("national.environment") === "production" && watch("enabled") && (
+        <div className="space-y-2 rounded-lg border border-warning p-3">
+          {watch("municipalityCode") === "2704302" && (
+            <p className="text-sm">
+              A SEFAZ de Maceió orienta o uso do GissOnline. A adesão ao padrão nacional, por si só, não habilita a API
+              nacional para este CNPJ.
+            </p>
+          )}
+          <ToggleField
+            name="national.productionChannelConfirmed"
+            label="Confirmei a autorização da API nacional para este CNPJ, regime e competência"
+            help="Confira a habilitação com o município e a contabilidade. A confirmação fica na auditoria. Concilie obrigações antigas individualmente."
+          />
+        </div>
+      )}
       {!certificateConfigured && (
         <div className="space-y-2">
           <p>Envie o certificado A1 deste CNPJ para ligar o emissor nacional.</p>

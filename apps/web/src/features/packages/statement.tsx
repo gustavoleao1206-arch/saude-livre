@@ -5,6 +5,7 @@ import * as C from "@sl/contracts";
 import { useCommerce, useLoad, LoadState, formatMoney } from "@/features/sales/shared";
 import { date, dateTime } from "@/features/applications/shared";
 import { usePackages } from "./shared";
+import { SaleShortcut } from "@/features/sales/quick-sale-shortcut";
 export function PackageTable({
   caption,
   labels,
@@ -93,6 +94,9 @@ export function PackageStatementContent({
               <strong className="rounded border border-danger px-2 text-danger">Vencido</strong>
             )}
           </p>
+          {!print && p.soldUnit.id === unitId && p.available > 0 && (
+            <SaleShortcut personId={personId} saleItemId={p.saleItemId} />
+          )}
           <details open={print || undefined}>
             <summary className="cursor-pointer py-2 font-medium">Detalhes</summary>
             <p>Pagador: {p.payer?.name ?? "Não informado"}</p>

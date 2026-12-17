@@ -13,7 +13,13 @@
 //   requisição;
 // - `Idempotency-Key` é obrigatório nas rotas que o exigem (`validation_failed`); a repetição não é
 //   simulada.
-import type { SessionContext } from "@sl/contracts";
+import {
+  SalesDeskPageSchema,
+  SalesDeskRequestSchema,
+  SaleContextRequestSchema,
+  SaleContextSchema,
+  type SessionContext,
+} from "@sl/contracts";
 import type { CashData } from "../../src/features/cash/data";
 import type { CompaniesData } from "../../src/features/companies/data";
 import type { FinanceData } from "../../src/features/finance/data";
@@ -29,9 +35,12 @@ import type { PackagesData } from "../../src/features/packages/data";
 import type { CrmData } from "../../src/features/crm/data";
 import { createCrmMock } from "../../src/mocks/crm/data";
 import { createPackagesMock } from "../../src/mocks/packages/data";
-import { commerceMockControls } from "../../src/mocks/commerce/store";
+import { commerceMockControls, getCommerceStore } from "../../src/mocks/commerce/store";
+import { getSuppliesStore } from "../../src/mocks/supplies/store";
+import { balances, getStockState, pendingByVaccine } from "../../src/mocks/supplies/stock-state";
 
 interface Apis {
+  session: SessionContext;
   sales: SalesData;
   cash: CashData;
   finance: FinanceData;
@@ -48,8 +57,163 @@ const route = (method: string, path: string, status: number, handler: Handler, i
   ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
 const IDEM = true;
 
+// O mesmo estoque e os mesmos direitos sintéticos usados nos cenários de suprimentos e comércio.
+function context(session: SessionContext, body: unknown) {
+  const { unitId, personId } = SaleContextRequestSchema.parse(body);
+  const allowed = (p: SessionContext["permissions"][number]) => session.permissions.includes(p);
+  if (
+    unitId !== session.activeUnitId ||
+    !allowed("sales.write") ||
+    (personId && (!allowed("patients.read") || !allowed("sales.read")))
+  ) {
+    throw new ProblemError(problemFromCode("access.forbidden"));
+  }
+  const store = getCommerceStore(session);
+  const stock = getStockState(session);
+  const catalog = getSuppliesStore(session);
+  const lots = balances(stock, session, unitId);
+  const incomplete = pendingByVaccine(stock, unitId);
+  const vaccines = catalog.vaccines
+    .filter((v) => v.status === "active")
+    .map((v) => {
+      const positions = lots.filter((l) => l.lot.product.vaccineId === v.id);
+      const pending = incomplete.get(v.id)?.doses ?? 0;
+      const sum = (value: (l: (typeof positions)[number]) => number) => positions.reduce((n, l) => n + value(l), 0);
+      return {
+        vaccineId: v.id,
+        vaccineName: v.name,
+        physical: sum((l) => l.onHand) + pending,
+        pending,
+        available: sum((l) => (l.recallActive ? 0 : l.available)),
+        reserved: sum((l) => l.reserved),
+        blocked: sum((l) => l.blocked),
+        recalled: sum((l) => (l.recallActive ? l.onHand : 0)),
+        expired: sum((l) => (l.expired ? l.onHand : 0)),
+        quarantine: 0,
+        promised: 0,
+        ownReserved: 0,
+        inTransit: 0,
+        products: catalog.products
+          .filter((p) => p.vaccineId === v.id)
+          .map((p) => ({
+            id: p.id,
+            name: p.tradeName + " · " + p.manufacturer,
+            gtin: p.gtin,
+            available: sum((l) => (!l.recallActive && l.lot.product.id === p.id ? l.available : 0)),
+          })),
+      };
+    });
+  const drafts = store.sales
+    .filter(
+      (s) =>
+        personId &&
+        s.unitId === unitId &&
+        s.status === "draft" &&
+        (s.payer?.personId === personId || s.items.some((i) => i.beneficiary?.personId === personId)),
+    )
+    .map((s) => ({ id: s.id, updatedAt: s.created.at }));
+  const entitlements = store.entitlements
+    .filter(
+      (e) =>
+        personId &&
+        e.beneficiary?.personId === personId &&
+        e.soldUnitId === unitId &&
+        ["pending", "scheduled", "reserved"].includes(e.status) &&
+        !e.package?.expired,
+    )
+    .map((e) => ({ ...e, paid: store.sales.find((s) => s.id === e.saleId)?.paymentStatus === "paid" }));
+  return SaleContextSchema.parse({ unitId, vaccines, entitlements, drafts, appointments: [], truncated: false });
+}
+
 // As rotas fixas (`sales/summary`, `cash/sessions/current`, …) vêm antes das com `:id`, como na API real.
+// Apenas para os testes do navegador. A API real tem a cobertura PostgreSQL em test/commerce.
+async function desk(api: Apis, body: unknown) {
+  const q = SalesDeskRequestSchema.parse(body);
+  if (q.unitId !== api.session.activeUnitId) throw new ProblemError(problemFromCode("access.forbidden"));
+  const store = getCommerceStore(api.session);
+  const items = (
+    await api.sales.list({
+      unitId: q.unitId,
+      limit: 100,
+      from: q.from,
+      to: q.to,
+      status: q.status,
+      paymentStatus: q.payment,
+      companyId: q.companyId,
+    })
+  ).items;
+  const rows = items.flatMap((s) => {
+    if (q.saleId && s.id !== q.saleId) return [];
+    const sale = store.sales.find((x) => x.id === s.id)!;
+    const doses = store.entitlements.filter((e) => e.saleId === s.id && e.status !== "cancelled");
+    const pending = doses.filter((e) => e.status === "pending");
+    const name = s.payerName ?? s.companyName ?? "Atendimento";
+    if (
+      q.text &&
+      ![name, s.number?.toString(), ...doses.map((d) => d.beneficiary?.name)].some((n) =>
+        n?.toLowerCase().includes(q.text!.toLowerCase()),
+      )
+    )
+      return [];
+    return [
+      {
+        id: s.id,
+        name,
+        number: s.number,
+        at: s.createdAt,
+        items: s.itemsLabel,
+        status: s.status,
+        payment: s.paymentStatus,
+        billing: sale.billing,
+        total: s.total,
+        balance: s.openBalance,
+        appointment: null,
+        doses: doses.length,
+        applied: doses.filter((d) => d.status === "applied").length,
+        planned: pending.length,
+        waiting: pending.filter((d) => d.intent === "immediate").length,
+        fiscal: api.session.permissions.includes("fiscal.read")
+          ? {
+              id: null,
+              state: "waiting",
+              attention: false,
+              attempts: 0,
+              next: null,
+              updated: null,
+              deadline: null,
+              kind: null,
+            }
+          : null,
+        rnds: null,
+      },
+    ];
+  });
+  const open = rows.filter((r) => r.status === "confirmed" && r.billing === "counter" && r.balance !== "0.00"),
+    room = rows.filter((r) => r.waiting);
+  const day = (stamp: string) => new Date(stamp).toLocaleDateString("pt-BR", { timeZone: "America/Maceio" });
+  const asOf = new Date().toISOString();
+  const today = rows.filter((r) => day(r.at) === day(asOf));
+  const chosen = {
+    today,
+    open,
+    room,
+    all: rows,
+    late: open.filter((r) => r.payment === "unpaid" && Date.parse(r.at) < Date.now() - 86400000),
+    issues: [],
+  }[q.quick ?? "all"];
+  return SalesDeskPageSchema.parse({
+    today: today.length,
+    open: open.length,
+    room: room.length,
+    issues: 0,
+    total: chosen.length,
+    asOf,
+    rows: chosen.slice(q.offset ?? 0, (q.offset ?? 0) + 25),
+  });
+}
+
 const ROUTES = [
+  route("POST", "sales-desk/query", 200, (api, _i, _q, b) => desk(api, b)),
   // --- empresas clientes e contratos (4.1, Etapa 4b)
   route("GET", "client-companies", 200, (a, _i, q) => a.companies.companies(q)),
   route("POST", "client-companies/search", 200, (a, _i, _q, b) => a.companies.companies(b)),
@@ -93,6 +257,7 @@ const ROUTES = [
   route("PUT", "settings/sale-discount-limits", 200, (a, _i, _q, b) => a.sales.updateDiscountLimits(b)),
   // --- vendas (4.2)
   route("GET", "sales", 200, (a, _i, q) => a.sales.list(q as never)),
+  route("POST", "sales/context", 200, async (a, _i, _q, b) => context(a.session, b)),
   route("POST", "sales", 201, (a, _i, _q, b) => a.sales.create(b), IDEM),
   route("GET", "sales/summary", 200, (a, _i, q) => a.sales.summary(q as never)),
   route("GET", "sales/alerts", 200, (a, _i, q) => a.sales.alerts(q as never)),
@@ -350,6 +515,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
     }
     const scoped: SessionContext = { ...session, tenant: { ...session.tenant, id: tenantOf(world) } };
     const apis: Apis = {
+      session: scoped,
       sales: createSalesMock(scoped),
       cash: createCashMock(scoped),
       finance: createFinanceMock(scoped),
