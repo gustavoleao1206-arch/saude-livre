@@ -18,8 +18,12 @@ const mocks = vi.hoisted(() => ({
   orders: vi.fn(),
   push: vi.fn(),
   session: vi.fn(),
+  params: vi.fn(() => new URLSearchParams()),
 }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push: mocks.push, refresh: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: mocks.params,
+  useRouter: () => ({ push: mocks.push, refresh: vi.fn() }),
+}));
 vi.mock("@/lib/session/server", () => ({ requireSession: mocks.session }));
 vi.mock("@/features/purchases/suggestions-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/purchases/suggestions-data")>()),
@@ -113,6 +117,7 @@ const submit = () => fireEvent.click(screen.getByRole("button", { name: "Criar r
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mocks.params.mockImplementation(() => new URLSearchParams());
   resetSuppliesStore();
   mocks.list.mockReset().mockImplementation(async ({ coverageDays }) => ({
     coverageDays,
@@ -484,5 +489,80 @@ it("Pedir cotação preenche apresentações e embalagens sem exigir preço e ab
   fireEvent.click(within(dialog).getByLabelText(seller().tradeName ?? seller().corporateName));
   fireEvent.click(within(dialog).getByRole("button", { name: "Criar cotação" }));
   await waitFor(() => expect(mocks.push).toHaveBeenCalledWith(expect.stringMatching(/^\/compras\/cotacoes\//)));
+  expect(mocks.create).not.toHaveBeenCalled();
+});
+
+it("compara unidades e encaminha só o remanejamento da vacina, destino e prazo escolhidos", async () => {
+  const unit: C.PurchasePlanningUnit = {
+    unitId: session.activeUnitId,
+    unitName: "Serraria",
+    today: "2026-12-09",
+    history: "none",
+    physical: 8,
+    free: 0,
+    blocked: 8,
+    expired: 0,
+    reserved: 0,
+    scheduledReserved: 0,
+    usable: 0,
+    demand: 0,
+    minimum: 20,
+    ideal: 25,
+    maximum: 35,
+    transferable: 0,
+    coverageDays: null,
+    ruptureOn: null,
+  };
+  const other = {
+    ...unit,
+    unitId: supplyId(731),
+    unitName: "Ponta Verde",
+    blocked: 0,
+    physical: 26,
+    free: 26,
+    usable: 26,
+    transferable: 6,
+  };
+  const item = {
+    ...suggestion,
+    history: "none" as const,
+    historyDays: 0,
+    demand: 0,
+    usable: 0,
+    suggestedBeforeTransfers: 20,
+    transferable: 6,
+    suggestedDoses: 14,
+    planning: {
+      unitId: unit.unitId,
+      historyFrom: "2026-09-10",
+      horizonUntil: "2027-04-08",
+      projectedDoses: 20,
+      aboveMaximum: false,
+      belowIdeal: true,
+      units: [unit, other],
+    },
+  };
+  mocks.params.mockImplementation(() => new URLSearchParams({ vaccineId: item.vaccineId, coverageDays: "120" }));
+  mocks.list.mockResolvedValue({ coverageDays: 120, today: unit.today, financial: false, items: [item, zero] });
+  mount();
+  expect(await screen.findByText(/8 doses físicas estão bloqueadas/)).toBeVisible();
+  expect(screen.getByText(/Cobertura atual · Sem estimativa/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Preparar pedido manual" })).toHaveAttribute("href", "/compras/novo");
+  expect(screen.getByText("14 para comprar.")).toBeVisible();
+  expect(screen.queryByText("Vacina sem compra")).not.toBeInTheDocument();
+  const link = screen.getByRole("link", { name: "Remanejar até 6 doses" });
+  expect(link).toHaveAttribute(
+    "href",
+    `/estoque/transferencias/sugestoes?vaccineId=${item.vaccineId}&toUnitId=${unit.unitId}&horizonDays=120`,
+  );
+  fireEvent.click(screen.getByText(/Como calculamos/, { selector: "summary" }));
+  expect(screen.getByRole("heading", { name: "Ponta Verde" })).toBeVisible();
+  expect(screen.getByText("Pode enviar até 6 doses")).toBeVisible();
+  expect(screen.getByText(/As aplicações de 10\/09\/2026 a 09\/12\/2026/)).toBeVisible();
+  expect(screen.getByText(/abaixo do ideal de 25/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Ver todas" }));
+  expect(screen.getByText("Vacina sem compra")).toBeVisible();
+  fireEvent.change(screen.getByLabelText("Filtrar por vacina"), { target: { value: "desconhecida" } });
+  expect(screen.getByText(/Nenhuma vacina encontrada/)).toBeVisible();
   expect(mocks.create).not.toHaveBeenCalled();
 });

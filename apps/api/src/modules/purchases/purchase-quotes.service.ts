@@ -495,6 +495,9 @@ export class PurchaseQuotesService {
       ? await lastReceipts(
           tx,
           products.map((p) => p.vaccine.id),
+          auth.units
+            .filter((u) => hasAt(auth.grants, u.id, 'stock.read') && hasAt(auth.grants, u.id, 'stock.costs.read'))
+            .map((u) => u.id),
         )
       : new Map<string, { supplierId: string; supplierName: string; ticks: bigint }>();
     const itemOf = new Map(q.items.map((i) => [i.id, i]));

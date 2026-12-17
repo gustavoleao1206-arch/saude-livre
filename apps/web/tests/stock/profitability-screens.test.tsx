@@ -404,7 +404,13 @@ describe("curva ABC", () => {
     change("Critério", "capital");
     const table = await screen.findByRole("table", { name: "Curva ABC por vacina" });
     expect(screen.getByText(/A: até 80 % do acumulado; B: até 95 %; C: o resto/)).toBeVisible();
-    expected.rows.forEach((r) => expect(within(table).getByText(formatMoney(r.value))).toBeVisible());
+    expected.rows.forEach((r) => {
+      expect(within(table).getByText(formatMoney(r.value))).toBeVisible();
+      expect(within(table).getByRole("link", { name: r.vaccineName })).toHaveAttribute(
+        "href",
+        `/estoque/atual?unidade=${unitId}&periodo=90&vacina=${r.vaccineId}`,
+      );
+    });
     for (const c of expected.classes) expect(screen.getAllByText(`Classe ${c.abcClass}`).length).toBeGreaterThan(0);
     expect(screen.getByRole("option", { name: "Margem de contribuição" })).toBeInTheDocument();
   });
@@ -451,4 +457,50 @@ describe("curva ABC", () => {
     expect(await screen.findByText("Sem movimento neste período")).toBeVisible();
     expect(screen.queryByRole("table", { name: "Curva ABC por vacina" })).not.toBeInTheDocument();
   });
+});
+
+it("links dos gráficos selecionam a vacina e o período e permitem remover a seleção", async () => {
+  const api = apiFor();
+  const expected = await api.profitability({ unitId, periodDays: "180" });
+  const vaccine = expected.rows[0]!;
+  window.history.replaceState(
+    null,
+    "",
+    `/estoque/rentabilidade?unitId=${unitId}&periodDays=180&vaccineId=${vaccine.vaccineId}`,
+  );
+  mount(<ProfitabilityPage />);
+  const table = await screen.findByRole("region", { name: "Rentabilidade por vacina" });
+  expect(screen.getByLabelText("Período")).toHaveValue("180");
+  expect(within(table).getByText(vaccine.vaccineName)).toBeVisible();
+  if (expected.rows[1]) expect(within(table).queryByText(expected.rows[1].vaccineName)).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Ver todas as vacinas" }));
+  expect(window.location.search).not.toContain("vaccineId");
+  if (expected.rows[1]) expect(within(table).getByText(expected.rows[1].vaccineName)).toBeVisible();
+});
+
+it("seleciona e limpa o detalhamento mensal também pelo teclado", async () => {
+  const api = apiFor();
+  const data = await api.profitability({ unitId });
+  const month = {
+    key: "2026-11",
+    label: "novembro",
+    revenue: "500.00",
+    cardFees: "0.00",
+    contribution: "100.00",
+    contributionMarginPct: 20,
+    grossMarginPct: 25,
+  };
+  vi.spyOn(api, "profitability").mockResolvedValue({
+    ...data,
+    byMonth: [month, { ...month, key: "2026-10", revenue: "300.00" }],
+  });
+  mount(<ProfitabilityPage />);
+  const table = await screen.findByRole("table", { name: "Por mês" });
+  const button = within(table).getByRole("button", { name: /novembro/ });
+  button.focus();
+  await userEvent.keyboard("{Enter}");
+  expect(window.location.search).toContain("month=2026-11");
+  expect(within(table).queryByRole("button", { name: /outubro/ })).not.toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Ver todos os meses" }));
+  expect(within(table).getByRole("button", { name: /outubro/ })).toBeVisible();
 });

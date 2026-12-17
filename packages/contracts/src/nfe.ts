@@ -178,6 +178,8 @@ export const NfeDraftItemSchema = z
     other: z.string(),
     ipi: z.string(),
     icmsSt: z.string(),
+    /** Destaques fiscais do XML para conferência. Não somar novamente ao custo de aquisição. */
+    taxDetails: z.array(z.object({ label: z.string(), amount: z.string() })).optional(),
     lots: z.array(
       z.object({
         lotNumber: z.string(),

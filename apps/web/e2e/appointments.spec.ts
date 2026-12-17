@@ -100,7 +100,14 @@ test("a agenda abre na semana no computador e no dia no celular, e guarda a vis�
 
   await view(page, "Dia");
   await expect(page.getByRole("region", { name: "Grade do dia" })).toBeVisible();
+  // Depois das 23h já passou o último início da grade. Confira as vagas de amanhã
+  // e volte a hoje para validar o agendamento semeado nas demais visões.
+  await expect(page.getByRole("button", { name: ENTRY })).toBeVisible();
+  await page.getByRole("button", { name: "Próximo período", exact: true }).click();
+  await expect(page.getByRole("button", { name: ENTRY })).toHaveCount(0);
   await expect(page.getByRole("link", { name: /^Livre · / }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Hoje", exact: true }).click();
+  await expect(page.getByRole("button", { name: ENTRY })).toBeVisible();
   await view(page, "Mês");
   await expect(page.getByRole("region", { name: "Calendário do mês" })).toBeVisible();
   await view(page, "Lista");

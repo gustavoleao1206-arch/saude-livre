@@ -240,7 +240,7 @@ it("detalhe mostra razão ordenado, mesma vacina, saldo restante e conclusão po
   change("Apresentação", supplyId(101));
   change("Doses", "2");
   change("Motivo", "Conferência sintética");
-  expect(screen.getByText("Continuarão pendentes: 1 doses")).toBeVisible();
+  expect(screen.getByText("Continuará pendente 1 dose.")).toBeVisible();
   await confirm("Completar o cadastro");
   expect(await screen.findByText(/Pedido enviado para aprovação de outra pessoa/)).toBeVisible();
   await screen.findByText(/Já há um pedido aguardando aprovação/);
@@ -397,4 +397,111 @@ it("lista exibe esqueleto, erro recuperável e vazio após tentar novamente", as
   expect(screen.getAllByRole("status", { name: "Carregando dados" }).length).toBeGreaterThan(0);
   await userEvent.click(await screen.findByRole("button", { name: "Tentar de novo" }));
   expect(await screen.findByText("Nenhum cadastro pendente.")).toBeVisible();
+});
+
+it("assistente do alerta mantém unidade e vacina, filtra as origens sem custo e limpa a consulta", async () => {
+  const { api, item } = await seed([
+    { vaccineId: supplyId(1), sourceDescription: "Origem com valor", doses: 2, unitCostPerDose: "132.0000" },
+    { vaccineId: supplyId(1), sourceDescription: "Origem nova", doses: 5 },
+  ]);
+  const query = vi.spyOn(api, "pendingItems");
+  const filters = `?unidade=${item.unitId}&vacina=${item.vaccine.id}&regularizar=1&semCusto=1`;
+  window.history.replaceState(null, "", `/estoque/cadastro-pendente${filters}`);
+  mount(<PendingItemsPage />, session(), api);
+  expect(await screen.findByText("5 doses pendentes")).toBeVisible();
+  expect(query).toHaveBeenCalledWith(
+    expect.objectContaining({ unitId: item.unitId, vaccineId: item.vaccine.id, withoutCost: "true" }),
+  );
+  expect(screen.getByRole("heading", { name: "Escolha a origem para regularizar" })).toBeVisible();
+  expect(screen.getAllByRole("link", { name: "Regularizar" })[0]).toHaveAttribute(
+    "href",
+    `/estoque/cadastro-pendente/${item.id}${filters}`,
+  );
+  await userEvent.click(screen.getByRole("button", { name: "Limpar filtros" }));
+  await screen.findByText("7 doses pendentes");
+  expect(window.location.search).not.toMatch(/semCusto|vacina/);
+});
+
+it("prévia aceita dividir 80 em dois lotes, exige documento e trata cada custo sem preencher o saldo faltante", async () => {
+  const { api, item } = await seed([{ vaccineId: supplyId(1), sourceDescription: "Origem nova", doses: 80 }]);
+  const save = vi.spyOn(api, "requestPendingCompletion");
+  const view = mount(<PendingItemPage id={item.id} />, session(), api);
+  const first = within(await screen.findByRole("group", { name: "Lote real 1" }));
+  change("Apresentação", supplyId(101), first);
+  change("Lote", "TESTE-A", first);
+  change("Validade (aaaa-mm-dd ou mês/ano)", "12/2099", first);
+  change("Doses", "50", first);
+  change("Custo por dose (opcional)", "143,0975", first);
+  expect(screen.getByText("Continuarão pendentes: 30 doses")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Adicionar lote real" }));
+  const second = within(screen.getByRole("group", { name: "Lote real 2" }));
+  expect(second.getByLabelText("Doses")).toHaveValue(30);
+  change("Apresentação", supplyId(101), second);
+  change("Lote", "TESTE-B", second);
+  change("Validade (aaaa-mm-dd ou mês/ano)", "12/2099", second);
+  expect(screen.getByText("A origem ficará sem doses pendentes.")).toBeVisible();
+  change("Motivo", "Conferência sintética");
+  await confirm("Completar o cadastro");
+  expect(save).not.toHaveBeenCalled();
+  expect(first.getByLabelText("Documento de origem")).toHaveAttribute("aria-invalid", "true");
+  change("Documento de origem", "Ficha de origem 322", first);
+  expect(screen.getByLabelText("Conferi os dados e confirmo esta operação")).not.toBeChecked();
+  await confirm("Completar o cadastro");
+  await screen.findByText(/Pedido enviado para aprovação de outra pessoa/);
+  expect(save).toHaveBeenCalledWith(
+    item.id,
+    expect.objectContaining({
+      expectedDosesRemaining: 80,
+      expectedMovementCount: 1,
+      lines: [
+        expect.objectContaining({
+          doses: 50,
+          documentedCost: { unitCostPerDose: "143.0975", reference: "Ficha de origem 322" },
+        }),
+        expect.objectContaining({ doses: 30 }),
+      ],
+    }),
+  );
+  expect(save.mock.calls[0]![1].lines[1]!.documentedCost).toBeUndefined();
+  view.unmount();
+  mount(<ApprovalsPage />, approver());
+  expect(await screen.findByText(/Custo documentado de R\$ 143,0975 por dose · Ficha de origem 322/)).toBeVisible();
+});
+
+it("perfil sem acesso financeiro não vê filtros, entrada de custo ou indicação do valor da origem", async () => {
+  const { item } = await seed();
+  const s = session();
+  s.permissions = s.permissions.filter((p) => p !== "stock.costs.read");
+  s.networkPermissions = s.networkPermissions.filter((p) => p !== "stock.costs.read");
+  s.units = s.units.map((u) => ({ ...u, permissions: u.permissions?.filter((p) => p !== "stock.costs.read") }));
+  window.history.replaceState(null, "", "/estoque/cadastro-pendente?semCusto=1");
+  const view = mount(<PendingItemsPage />, s);
+  await screen.findByText("3 doses pendentes");
+  expect(screen.queryByRole("button", { name: "Sem custo informado" })).not.toBeInTheDocument();
+  view.unmount();
+  const detail = mount(<PendingItemPage id={item.id} />, s);
+  await screen.findByLabelText("Apresentação");
+  expect(screen.queryByLabelText("Custo por dose (opcional)")).not.toBeInTheDocument();
+  expect(detail.container.textContent).not.toMatch(/R\$|Custo documentado|Sem custo informado|169,1234/);
+});
+
+it("a conferência em outra unidade leva ao pedido correto sem alterar a unidade ativa", async () => {
+  const { item, api } = await seed();
+  const request = await api.requestPendingCompletion(item.id, {
+    reason: "Lote conferido",
+    lines: [{ productId: supplyId(101), lotNumber: "OUTRA", expiresOn: "2099-10-31", doses: 1 }],
+  });
+  const viewer = admin();
+  expect(viewer.activeUnitId).not.toBe(item.unitId);
+  const view = mount(<PendingItemPage id={item.id} />, viewer);
+  const href = `/estoque/aprovacoes?unidade=${item.unitId}#${request.id}`;
+  expect(await screen.findByRole("link", { name: "Aguardando aprovação" })).toHaveAttribute("href", href);
+  view.unmount();
+  const approvals = createStockMock(viewer);
+  const query = vi.spyOn(approvals, "requests");
+  window.history.replaceState(null, "", href);
+  mount(<ApprovalsPage />, viewer, approvals);
+  await waitFor(() => expect(query).toHaveBeenCalledWith(expect.objectContaining({ unitId: item.unitId })));
+  expect(await screen.findByRole("link", { name: "Voltar à unidade ativa" })).toBeVisible();
+  await waitFor(() => expect(document.getElementById(request.id)).toHaveTextContent("OUTRA"));
 });

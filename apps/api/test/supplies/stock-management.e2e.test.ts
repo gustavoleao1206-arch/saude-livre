@@ -9,6 +9,7 @@ import {
   StockBalancePageSchema,
   StockDailySummarySchema,
   StockRoutineListSchema,
+  StockRequestSchema,
   StockRoutineRunPageSchema,
   StockRoutineRunSchema,
   StockScheduledReportPageSchema,
@@ -31,6 +32,7 @@ import {
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
+import { seedStockManagement } from '../support/stock-management.js';
 
 const DAY = 86_400_000;
 const isoDay = (date: Date, plusDays: number) => new Date(date.getTime() + plusDays * DAY).toISOString().slice(0, 10);
@@ -516,6 +518,112 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
   });
 
   describe('relatórios programados', () => {
+    it('a posição semanal soma o pendente uma vez, distingue o custo parcial e preserva as colunas antigas', async () => {
+      const legacy = await seedStockManagement(owner, { tenantId: net.tenantId, userId: net.admin.id, unitId: mcz });
+      const other = (await admin.post('/vaccines', { name: 'Vacina sem custo', route: 'intramuscular' }, chave()))
+        .body as { id: string };
+      const opening = await admin.post(
+        '/stock/openings',
+        {
+          unitId: mcz,
+          reason: 'Conferência de implantação',
+          lines: [{ productId, lotNumber: 'NOVO-1', expiresOn: isoDay(NOW, 180), doses: 5, unitCostPerDose: '2.00' }],
+          pendingLines: [
+            { vaccineId, sourceDescription: 'Origem 1', doses: 1, unitCostPerDose: '1.0050' },
+            { vaccineId, sourceDescription: 'Origem 2', doses: 1, unitCostPerDose: '1.0050' },
+            { vaccineId, sourceDescription: 'Origem 3', doses: 2 },
+            { vaccineId: other.id, sourceDescription: 'Sem preço', doses: 4 },
+          ],
+        },
+        chave(),
+      );
+      expectStatus(opening, 201);
+      const id = StockRequestSchema.parse(opening.body).id;
+      const manager = await user('unit_manager', [mcz]);
+      const h = { headers: { 'X-Unit-Id': mcz } };
+      expectStatus(await manager.post(`/stock/requests/${id}/approve`, { reason: null }, h), 200);
+      const before = await movementCount();
+      expect(await job().runOnce()).toMatchObject({ failed: 0 });
+      expect(await job().runOnce()).toMatchObject({ runs: 0 });
+      expect(await movementCount()).toBe(before);
+      const reports = StockScheduledReportPageSchema.parse(
+        (await admin.get('/stock/scheduled-reports?kind=weekly_stock')).body,
+      );
+      const current = reports.items.find((r) => r.periodKey === '2026-W51')!;
+      const path = `/stock/scheduled-reports/${current.id}`;
+      const weekly = StockScheduledReportSchema.parse((await admin.get(path)).body);
+      expect(weekly.rows).toEqual([
+        expect.objectContaining({
+          vaccine: 'Hepatite B',
+          onHand: 9,
+          available: 5,
+          pendingRegistration: 4,
+          unknownCostDoses: 2,
+          stockValue: '12.01',
+        }),
+        expect.objectContaining({
+          vaccine: 'Vacina sem custo',
+          onHand: 4,
+          available: 0,
+          pendingRegistration: 4,
+          unknownCostDoses: 4,
+          stockValue: null,
+          status: 'Cadastro pendente',
+        }),
+      ]);
+      expect(weekly.totals).toMatchObject({
+        onHand: 13,
+        available: 5,
+        pendingRegistration: 8,
+        unknownCostDoses: 6,
+        stockValue: '12.01',
+      });
+      const apl = await user('vaccinator', [mcz]);
+      const limited = StockScheduledReportSchema.parse((await apl.get(path, h)).body);
+      expect(limited.rows[0]).toMatchObject({ pendingRegistration: 4 });
+      expect(JSON.stringify(limited)).not.toMatch(/unknownCostDoses|stockValue|12\.01/);
+      const old = StockScheduledReportSchema.parse(
+        (await admin.get(`/stock/scheduled-reports/${legacy.scheduledReportId}`)).body,
+      );
+      expect(old.columns.map((c) => c.key)).toEqual(['onHand']);
+      expect(old.totals).toEqual({ onHand: 1 });
+    });
+
+    it('CSV por unidade · gestor em uma unidade e leitor na outra só exporta a primeira', async () => {
+      await receive(mcz, 1001, 20, 'M');
+      await receive(rec, 1002, 10, 'R');
+      await job().runOnce();
+      const roles = await systemRoleIds(owner, net.tenantId);
+      const mixed = (
+        await createUser(
+          t,
+          admin,
+          {
+            memberships: [
+              { roleId: roles.unit_manager, unitId: mcz },
+              { roleId: roles.vaccinator, unitId: rec },
+            ],
+          },
+          { login: true },
+        )
+      ).browser!;
+      const h = { headers: { 'X-Unit-Id': mcz } };
+      const list = StockScheduledReportPageSchema.parse((await mixed.get('/stock/scheduled-reports', h)).body);
+      const report = list.items.find((r) => r.kind === 'weekly_stock')!;
+      expect(report.rowCount).toBe(2);
+      const path = `/stock/scheduled-reports/${report.id}`;
+      const preview = StockScheduledReportSchema.parse((await mixed.get(path, h)).body);
+      expect(preview).toMatchObject({ costsHidden: true, rowCount: 2 });
+      const csv = await mixed.get(path + '/export', h);
+      expectStatus(csv, 200);
+      const text = Buffer.isBuffer(csv.body) ? csv.body.toString('utf8') : String(csv.text);
+      expect(text).toContain(net.units.find((u) => u.id === mcz)!.name);
+      expect(text).not.toContain(net.units.find((u) => u.id === rec)!.name);
+      expect(await audits('report.exported')).toEqual([
+        expect.objectContaining({ changes: expect.objectContaining({ format: 'csv', rows: 1 }) as unknown }),
+      ]);
+    });
+
     it('sem custos, sem as colunas de custo; a unidade de fora some; o CSV é auditado', async () => {
       await receive(mcz, 1001, 20, 'M');
       await receive(rec, 1002, 10, 'R');
@@ -524,6 +632,7 @@ describe('ADR-0045 etapa 5: inteligência gerencial do estoque (sl_test)', () =>
       const h = { headers: { 'X-Unit-Id': mcz } };
       const list = StockScheduledReportPageSchema.parse((await apl.get('/stock/scheduled-reports', h)).body);
       expect(list.items.map((r) => r.kind).sort()).toEqual(['monthly_losses', 'weekly_stock']);
+      expect(list.items.find((r) => r.kind === 'weekly_stock')?.rowCount).toBe(1);
       const weeklyId = list.items.find((r) => r.kind === 'weekly_stock')!.id;
       const weekly = StockScheduledReportSchema.parse((await apl.get(`/stock/scheduled-reports/${weeklyId}`, h)).body);
       expect(weekly).toMatchObject({ costsHidden: true, unitsHidden: true, rowCount: 1 });

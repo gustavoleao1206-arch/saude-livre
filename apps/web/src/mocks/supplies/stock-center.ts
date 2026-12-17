@@ -1,3 +1,4 @@
+import { mockLotCosts } from "./stock-lot-cost";
 // API fictícia da CENTRAL DO ESTOQUE (ADR-0045, etapa 1; 0.50.0), em memória, com as mesmas regras da API real
 // (`apps/api/src/modules/stock/stock-center.service.ts`): cada dose física numa só situação (`splitDoses`), nível pelo
 // contrato (`stockLevelOf`), faixas de validade sem sobreposição, risco de vencer pelo FEFO (`expiryRiskOf`), custo do
@@ -18,6 +19,17 @@ const money = (cents: bigint) => C.centsToMoney(cents < 0n ? 0n : cents);
 const signedMoney = (cents: bigint) => (cents < 0n ? `-${C.centsToMoney(-cents)}` : C.centsToMoney(cents));
 const oneDecimal = (value: number) => Math.round(value * 10) / 10;
 const pct = (part: bigint, whole: bigint) => (whole > 0n ? oneDecimal(Number((part * 10_000n) / whole) / 100) : null);
+
+/** Mesma distribuição dos centavos por unidade e vacina da API. */
+export function mockPendingCostShares() {
+  const totals = new Map<string, bigint>();
+  return (group: string, ticks: bigint) => {
+    const before = totals.get(group) ?? 0n;
+    const after = before + ticks;
+    totals.set(group, after);
+    return (after + 50n) / 100n - (before + 50n) / 100n;
+  };
+}
 
 interface Acc {
   unitId: string | null;
@@ -142,20 +154,7 @@ export function createStockCenterMock(
     );
   }
   /** Custo por dose de cada lote (décimos de milésimo): média ponderada dos recebimentos não estornados. */
-  function lotCosts() {
-    const sums = new Map<string, { ticks: bigint; doses: bigint }>();
-    for (const r of db.receipts.filter((r) => !r.reversed))
-      for (const item of r.items)
-        for (const l of item.lots) {
-          const s = sums.get(l.lot.id) ?? { ticks: 0n, doses: 0n };
-          s.ticks += BigInt(l.doses) * C.unitPriceToTicks(item.unitCostPerDose);
-          s.doses += BigInt(l.doses);
-          sums.set(l.lot.id, s);
-        }
-    const out = new Map<string, bigint>();
-    for (const [id, s] of sums) if (s.doses > 0n) out.set(id, (s.ticks + s.doses / 2n) / s.doses);
-    return out;
-  }
+  const lotCosts = () => mockLotCosts(db);
   /** O recebimento mais recente (não estornado) de cada lote. */
   function lotOrigins() {
     const out = new Map<string, C.StockReceipt>();
@@ -325,7 +324,12 @@ export function createStockCenterMock(
       }
       // (0.57.0, como a API) O cadastro pendente: no físico e no valor, numa coluna própria (não é lote: fora do
       // disponível e das faixas de validade).
-      for (const i of db.pendingItems.filter((i) => unitIds.has(i.unitId) && i.dosesRemaining > 0)) {
+      const pending = db.pendingItems
+        .filter((i) => unitIds.has(i.unitId) && i.dosesRemaining > 0)
+        .sort((a, b) => a.id.localeCompare(b.id));
+      const share = mockPendingCostShares();
+      const pendingCosts = new Map<string, string>();
+      for (const i of pending) {
         const acc = accOf(i.unitId, i.vaccineId, i.vaccineName);
         acc.physical += i.dosesRemaining;
         acc.pendingRegistration += i.dosesRemaining;
@@ -334,7 +338,11 @@ export function createStockCenterMock(
           acc.unknownCostDoses += i.dosesRemaining;
           continue;
         }
-        const cost = valueCents(i.dosesRemaining, BigInt(Math.round(Number(i.unitCostPerDose) * 10_000)));
+        const cost = share(
+          `${i.unitId}:${i.vaccineId}`,
+          BigInt(i.dosesRemaining) * C.unitPriceToTicks(i.unitCostPerDose),
+        );
+        pendingCosts.set(i.id, money(cost));
         acc.knownCostDoses += i.dosesRemaining;
         acc.costCents += cost;
         acc.pendingCostCents += cost;
@@ -472,6 +480,40 @@ export function createStockCenterMock(
         doses,
       });
       return C.StockCenterSchema.parse({
+        ...(q.detail === "workspace"
+          ? {
+              workspace: {
+                units: session.units.filter((u) => hasAt(session, u.id, "stock.read")),
+                catalog: supplies.vaccines.filter((v) => v.status === "active"),
+                products: supplies.products
+                  .filter((p) => p.status === "active" || all.some((b) => b.lot.product.id === p.id))
+                  .map((p) => ({
+                    ...p,
+                    codes: db.supplierCodes.filter((c) => c.productId === p.id).map((c) => c.code),
+                  })),
+                lots: all.map((b) => {
+                  const ticks = costs.get(b.lot.id);
+                  return {
+                    ...b,
+                    physical: b.onHand,
+                    daysToExpiry: Math.round((Date.parse(b.lot.expiresOn) - Date.parse(sc.today)) / DAY),
+                    money: sc.financial
+                      ? {
+                          unitCost: ticks === undefined ? null : C.ticksToUnitPrice(ticks),
+                          costValue: ticks === undefined ? null : money(valueCents(b.onHand, ticks)),
+                        }
+                      : null,
+                  };
+                }),
+                pending: pending.map((p) => ({
+                  ...p,
+                  doses: p.dosesRemaining,
+                  daysToExpiry: p.expiresOn ? Math.round((Date.parse(p.expiresOn) - Date.parse(sc.today)) / DAY) : null,
+                  money: sc.financial ? { costValue: pendingCosts.get(p.id) ?? null } : null,
+                })),
+              },
+            }
+          : {}),
         scope: {
           units: sc.units.map((u) => ({ id: u.id, name: u.name })),
           consolidated: sc.units.length > 1,

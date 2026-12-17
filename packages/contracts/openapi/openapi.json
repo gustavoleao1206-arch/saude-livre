@@ -6088,6 +6088,7 @@
                 "stock.block_discarded",
                 "stock.transfer_requested",
                 "stock.transfer_rejected",
+                "stock.transfer_approved",
                 "stock.transfer_dispatched",
                 "stock.transfer_cancelled",
                 "stock.transfer_received",
@@ -14457,6 +14458,18 @@
                 "completed"
               ]
             }
+          },
+          {
+            "name": "withoutCost",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ]
+            }
           }
         ],
         "responses": {
@@ -14726,7 +14739,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `conflict.idempotency`, `stock.pending_item_closed`, `stock.pending_doses_exceeded`, `stock.pending_completion_open`",
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `stock.pending_item_closed`, `stock.pending_doses_exceeded`, `stock.pending_completion_open`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15156,7 +15169,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.request_decided`, `stock.receipt_not_reversible`, `stock.pending_item_closed`, `stock.pending_doses_exceeded`",
+            "description": "Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.request_decided`, `stock.receipt_not_reversible`, `resource.version_conflict`, `stock.pending_item_closed`, `stock.pending_doses_exceeded`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19180,6 +19193,143 @@
         ]
       }
     },
+    "/api/v1/stock/transfers/{id}/approve": {
+      "post": {
+        "operationId": "approveStockTransfer",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockTransferApprove"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Pedido aprovado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockTransfer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `stock.transfer_state`, `conflict.idempotency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A origem aprova o pedido sem movimentar o estoque",
+        "tags": [
+          "suprimentos: estoque"
+        ]
+      }
+    },
     "/api/v1/stock/transfers/{id}/dispatch": {
       "post": {
         "operationId": "dispatchRequestedStockTransfer",
@@ -19634,7 +19784,7 @@
         },
         "responses": {
           "200": {
-            "description": "Transferência recebida ou com diferença",
+            "description": "Transferência recebida em parte, concluída ou com diferença",
             "content": {
               "application/json": {
                 "schema": {
@@ -19895,6 +20045,17 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "detail",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "workspace"
+              ]
             }
           },
           {
@@ -20275,7 +20436,7 @@
               "default": 30,
               "type": "integer",
               "minimum": 7,
-              "maximum": 90
+              "maximum": 180
             }
           },
           {
@@ -23927,7 +24088,8 @@
                 "best_turnover_unit",
                 "cost_increase",
                 "price_review",
-                "no_movement"
+                "no_movement",
+                "idle_over_60d"
               ]
             }
           },
@@ -61073,6 +61235,7 @@
               "stock.block_discarded",
               "stock.transfer_requested",
               "stock.transfer_rejected",
+              "stock.transfer_approved",
               "stock.transfer_dispatched",
               "stock.transfer_cancelled",
               "stock.transfer_received",
@@ -65471,6 +65634,25 @@
           "icmsSt": {
             "type": "string"
           },
+          "taxDetails": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "label": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "label",
+                "amount"
+              ],
+              "additionalProperties": false
+            }
+          },
           "lots": {
             "type": "array",
             "items": {
@@ -65854,6 +66036,41 @@
       "StockReceiptMatchRequest": {
         "type": "object",
         "properties": {
+          "invoiceKey": {
+            "type": "string",
+            "maxLength": 64,
+            "description": "Chave de acesso da NF-e (44 posições)",
+            "example": "27261111222333000181550010000012341000012342"
+          },
+          "orderChecks": {
+            "minItems": 1,
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "orderItemId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "productId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "unitCostPerDose": {
+                  "type": "string",
+                  "pattern": "^\\d{1,10}\\.\\d{4}$"
+                }
+              },
+              "required": [
+                "orderItemId",
+                "productId",
+                "unitCostPerDose"
+              ]
+            }
+          },
           "unitId": {
             "type": "string",
             "format": "uuid",
@@ -65865,7 +66082,6 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "items": {
-            "minItems": 1,
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -65909,6 +66125,18 @@
       "StockReceiptMatch": {
         "type": "object",
         "properties": {
+          "existingReceiptId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "aboveOrder": {
+            "type": "array",
+            "items": {
+              "nullable": true,
+              "type": "boolean"
+            }
+          },
           "items": {
             "type": "array",
             "items": {
@@ -67140,6 +67368,7 @@
             "maximum": 9007199254740991
           },
           "invoiceTotal": {
+            "nullable": true,
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },
@@ -67260,6 +67489,7 @@
                   "type": "string"
                 },
                 "packPrice": {
+                  "nullable": true,
                   "type": "string",
                   "pattern": "^\\d{1,10}\\.\\d{4}$"
                 },
@@ -67317,6 +67547,9 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reservationSyncPending": {
+            "type": "boolean"
           },
           "unitId": {
             "type": "string",
@@ -67380,6 +67613,7 @@
                 "pattern": "^[0-9A-Z]{12}\\d{2}$"
               },
               "total": {
+                "nullable": true,
                 "type": "string",
                 "pattern": "^\\d{1,12}\\.\\d{2}$"
               }
@@ -67487,10 +67721,12 @@
                   "type": "boolean"
                 },
                 "acquisitionCost": {
+                  "nullable": true,
                   "type": "string",
                   "pattern": "^\\d{1,12}\\.\\d{2}$"
                 },
                 "unitCostPerDose": {
+                  "nullable": true,
                   "type": "string",
                   "pattern": "^\\d{1,10}\\.\\d{4}$"
                 },
@@ -68116,6 +68352,23 @@
                   "type": "string",
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "documentedCost": {
+                  "type": "object",
+                  "properties": {
+                    "unitCostPerDose": {
+                      "type": "string",
+                      "pattern": "^\\d{1,10}\\.\\d{4}$"
+                    },
+                    "reference": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "unitCostPerDose",
+                    "reference"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -68965,6 +69218,18 @@
             "minLength": 3,
             "maxLength": 500
           },
+          "expectedDosesRemaining": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991
+          },
+          "expectedMovementCount": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 9007199254740991
+          },
           "lines": {
             "minItems": 1,
             "maxItems": 20,
@@ -68997,6 +69262,26 @@
                   "type": "integer",
                   "minimum": 1,
                   "maximum": 1000000
+                },
+                "documentedCost": {
+                  "type": "object",
+                  "properties": {
+                    "unitCostPerDose": {
+                      "type": "string",
+                      "pattern": "^\\d{1,10}(\\.\\d{1,4})?$",
+                      "description": "Preço unitário, texto decimal com ponto",
+                      "example": "89.9000"
+                    },
+                    "reference": {
+                      "type": "string",
+                      "minLength": 3,
+                      "maxLength": 120
+                    }
+                  },
+                  "required": [
+                    "unitCostPerDose",
+                    "reference"
+                  ]
                 }
               },
               "required": [
@@ -71457,6 +71742,32 @@
             ],
             "additionalProperties": false
           },
+          "approved": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
           "rejected": {
             "nullable": true,
             "type": "object",
@@ -71607,6 +71918,9 @@
           "can": {
             "type": "object",
             "properties": {
+              "approve": {
+                "type": "boolean"
+              },
               "dispatch": {
                 "type": "boolean"
               },
@@ -71715,6 +72029,61 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "receipts": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "version": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "temperature": {
+                  "type": "number",
+                  "minimum": -90,
+                  "maximum": 60
+                },
+                "doses": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                },
+                "received": {
+                  "type": "object",
+                  "properties": {
+                    "at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "userId": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "at",
+                    "userId",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "version",
+                "temperature",
+                "doses",
+                "received"
+              ],
+              "additionalProperties": false
+            }
           },
           "expiredInTransit": {
             "type": "boolean"
@@ -71900,6 +72269,19 @@
           "temperature"
         ]
       },
+      "StockTransferApprove": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
       "StockTransferDispatch": {
         "type": "object",
         "properties": {
@@ -71988,6 +72370,9 @@
             "type": "number",
             "minimum": -90,
             "maximum": 60
+          },
+          "partial": {
+            "type": "boolean"
           },
           "counts": {
             "minItems": 1,
@@ -72129,6 +72514,265 @@
               "to",
               "financial",
               "generatedAt"
+            ],
+            "additionalProperties": false
+          },
+          "workspace": {
+            "type": "object",
+            "properties": {
+              "units": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "catalog": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "products": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "vaccineId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "manufacturer": {
+                      "type": "string"
+                    },
+                    "tradeName": {
+                      "type": "string"
+                    },
+                    "gtin": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "codes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "dosesPerVial": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "vialsPerPack": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "vaccineId",
+                    "manufacturer",
+                    "tradeName",
+                    "gtin",
+                    "codes",
+                    "dosesPerVial",
+                    "vialsPerPack"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "lots": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "unitId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "lot": {
+                      "$ref": "#/components/schemas/StockLotRef"
+                    },
+                    "physical": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "available": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "reserved": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "quarantine": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "expired": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "daysToExpiry": {
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "money": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "costValue": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^\\d{1,12}\\.\\d{2}$"
+                        },
+                        "unitCost": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^\\d{1,10}\\.\\d{4}$"
+                        }
+                      },
+                      "required": [
+                        "costValue",
+                        "unitCost"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "unitId",
+                    "lot",
+                    "physical",
+                    "available",
+                    "reserved",
+                    "quarantine",
+                    "expired",
+                    "daysToExpiry",
+                    "money"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "pending": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "unitId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "vaccineId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "lotNumber": {
+                      "nullable": true,
+                      "type": "string"
+                    },
+                    "expiresOn": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "daysToExpiry": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": -9007199254740991,
+                      "maximum": 9007199254740991
+                    },
+                    "doses": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "money": {
+                      "nullable": true,
+                      "type": "object",
+                      "properties": {
+                        "costValue": {
+                          "nullable": true,
+                          "type": "string",
+                          "pattern": "^\\d{1,12}\\.\\d{2}$"
+                        }
+                      },
+                      "required": [
+                        "costValue"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "unitId",
+                    "vaccineId",
+                    "lotNumber",
+                    "expiresOn",
+                    "daysToExpiry",
+                    "doses",
+                    "money"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "units",
+              "catalog",
+              "products",
+              "lots",
+              "pending"
             ],
             "additionalProperties": false
           },
@@ -78018,7 +78662,8 @@
               "best_turnover_unit",
               "cost_increase",
               "price_review",
-              "no_movement"
+              "no_movement",
+              "idle_over_60d"
             ]
           },
           "label": {
@@ -86414,6 +87059,171 @@
           "vaccineName": {
             "type": "string"
           },
+          "planning": {
+            "type": "object",
+            "properties": {
+              "unitId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "historyFrom": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "horizonUntil": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "projectedDoses": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "aboveMaximum": {
+                "type": "boolean"
+              },
+              "belowIdeal": {
+                "type": "boolean"
+              },
+              "units": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "unitId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "unitName": {
+                      "type": "string"
+                    },
+                    "today": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
+                    "history": {
+                      "type": "string",
+                      "enum": [
+                        "none",
+                        "short",
+                        "ok"
+                      ]
+                    },
+                    "physical": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "free": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "blocked": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "expired": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "reserved": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "scheduledReserved": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "usable": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "demand": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "minimum": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "ideal": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "maximum": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "transferable": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "coverageDays": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
+                    },
+                    "ruptureOn": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    }
+                  },
+                  "required": [
+                    "unitId",
+                    "unitName",
+                    "today",
+                    "history",
+                    "physical",
+                    "free",
+                    "blocked",
+                    "expired",
+                    "reserved",
+                    "scheduledReserved",
+                    "usable",
+                    "demand",
+                    "minimum",
+                    "ideal",
+                    "maximum",
+                    "transferable",
+                    "coverageDays",
+                    "ruptureOn"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "unitId",
+              "historyFrom",
+              "horizonUntil",
+              "projectedDoses",
+              "aboveMaximum",
+              "belowIdeal",
+              "units"
+            ],
+            "additionalProperties": false
+          },
           "usedLast90Days": {
             "type": "integer",
             "minimum": 0,
@@ -89140,6 +89950,21 @@
               "$ref": "#/components/schemas/ApplicationLotOption"
             }
           },
+          "lotUnavailability": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "empty",
+                "pending",
+                "reserved",
+                "blocked",
+                "recalled",
+                "expired",
+                "expired_vial"
+              ]
+            }
+          },
           "screening": {
             "$ref": "#/components/schemas/ScreeningQuestionnaire"
           },
@@ -89375,6 +90200,25 @@
             "type": "string",
             "minLength": 3,
             "maxLength": 300
+          },
+          "verifiedLot": {
+            "type": "object",
+            "properties": {
+              "lotNumber": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "expiresOn": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              }
+            },
+            "required": [
+              "lotNumber",
+              "expiresOn"
+            ]
           },
           "guardianId": {
             "default": null,

@@ -186,7 +186,11 @@ function InsightCharts({ data, unitId }: { data: C.StockInsights; unitId?: strin
           dosesWithoutCost: r.dosesWithoutCost,
         }))}
         series={stockSeries}
-        columns={[...stockSeries, { key: "dosesWithoutCost", label: "Doses sem custo", type: "integer" }]}
+        columns={
+          financial
+            ? [...stockSeries, { key: "dosesWithoutCost", label: "Doses sem custo", type: "integer" }]
+            : stockSeries
+        }
       />
       <DataChart
         title="Preço médio de aquisição"

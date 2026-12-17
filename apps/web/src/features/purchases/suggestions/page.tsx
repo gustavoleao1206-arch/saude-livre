@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -12,7 +12,15 @@ import { problemFieldErrors, problemMessage } from "@/lib/api/problem";
 import { createPurchasesData } from "@/features/purchases/data";
 import { createSuppliersData } from "@/features/suppliers/data";
 import { createPurchaseSuggestionsData, draftDoses, suggestionDraft } from "@/features/purchases/suggestions-data";
-import { allPages, Modal, selectClass, SupplyPage, useDebounced, useLoad } from "@/features/purchases/shared";
+import {
+  allPages,
+  dateLabel,
+  Modal,
+  selectClass,
+  SupplyPage,
+  useDebounced,
+  useLoad,
+} from "@/features/purchases/shared";
 import { parseBrazilianMoney } from "@/features/purchases/money";
 import { QuoteCreateForm } from "../quotes/create";
 import { ResourceState } from "../quotes/common";
@@ -29,6 +37,11 @@ export function PurchaseSuggestionsPage() {
 function SuggestionsForm() {
   const session = useSession();
   const router = useRouter();
+  const params = useSearchParams();
+  const requestedUnit = params.get("unitId");
+  const mismatch = requestedUnit && requestedUnit !== "0" && requestedUnit !== session.activeUnitId;
+  const [vaccineId, setVaccineId] = useState(() => params.get("vaccineId") ?? "");
+  const [name, setName] = useState("");
   const api = useMemo(
     () => ({
       suggestions: createPurchaseSuggestionsData(session),
@@ -38,7 +51,9 @@ function SuggestionsForm() {
     [session],
   );
   const [quoting, setQuoting] = useState(false);
-  const [coverage, setCoverage] = useState(String(C.PURCHASE_SUGGESTION_DEFAULT_COVERAGE_DAYS));
+  const [coverage, setCoverage] = useState(
+    () => params.get("coverageDays") ?? String(C.PURCHASE_SUGGESTION_DEFAULT_COVERAGE_DAYS),
+  );
   const validation = C.PurchaseSuggestionQuerySchema.safeParse({
     unitId: session.activeUnitId,
     coverageDays: coverage,
@@ -83,8 +98,13 @@ function SuggestionsForm() {
     if (failure) errorRef.current?.focus();
   }, [failure]);
   const errors = failure?.fields ?? {};
-  const items = [...(list.data?.items ?? [])].sort(
+  const allItems = [...(list.data?.items ?? [])].sort(
     (a, b) => Number(a.suggestedDoses === 0) - Number(b.suggestedDoses === 0),
+  );
+  const normalize = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("pt-BR").trim();
+  const term = normalize(name);
+  const items = allItems.filter((item) =>
+    vaccineId ? item.vaccineId === vaccineId : !term || normalize(item.vaccineName).includes(term),
   );
   const products = items.filter((item) => item.suggestedDoses > 0).flatMap((item) => item.products);
   const selected = products.filter((product) => {
@@ -233,6 +253,71 @@ function SuggestionsForm() {
               </div>
             </div>
           </div>
+          {mismatch && (
+            <p role="status" className="rounded-xl border bg-muted p-4 text-sm">
+              O link aponta para outra unidade. A previsão e os pedidos usam a unidade ativa acima. Troque de unidade no
+              seletor para conferir a outra previsão.
+            </p>
+          )}
+          {list.data && allItems.length > 0 && (
+            <div className="space-y-4">
+              <section className="grid gap-3 sm:grid-cols-3" aria-label="Reposição no período">
+                {(
+                  [
+                    ["Falta antes do remanejamento", "suggestedBeforeTransfers"],
+                    ["Possível remanejar", "transferable"],
+                    ["Compra residual", "suggestedDoses"],
+                  ] as const
+                ).map(([title, key]) => (
+                  <div
+                    className={`surface p-4 ${key === "suggestedDoses" ? "border-primary/40 bg-primary/5" : ""}`}
+                    key={key}
+                  >
+                    <p className="text-sm text-muted-foreground">{title}</p>
+                    <p className="mt-1 text-xl font-semibold tabular-nums">
+                      {items.some((item) => item.history !== "none" || item.minimum > 0 || item.demand > 0)
+                        ? `${numberLabel(items.reduce((sum, item) => sum + item[key], 0))} doses`
+                        : "A conferir"}
+                    </p>
+                  </div>
+                ))}
+              </section>
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="min-w-0 flex-1 space-y-1 text-sm font-medium">
+                  <span>Filtrar por vacina</span>
+                  <Input
+                    type="search"
+                    value={
+                      vaccineId ? (allItems.find((item) => item.vaccineId === vaccineId)?.vaccineName ?? "") : name
+                    }
+                    placeholder="Nome da vacina"
+                    onChange={(event) => {
+                      setVaccineId("");
+                      setName(event.target.value);
+                    }}
+                  />
+                </label>
+                {(vaccineId || name) && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => {
+                      setVaccineId("");
+                      setName("");
+                    }}
+                  >
+                    Ver todas
+                  </Button>
+                )}
+              </div>
+              <p className="text-sm text-muted-foreground" aria-live="polite">
+                {numberLabel(items.length)} de {numberLabel(allItems.length)} vacinas em {dateLabel(list.data.today)}.{" "}
+                {numberLabel(items.filter((i) => i.history === "none").length)} sem saída recente.
+                {(vaccineId || term) && " Os totais, o rascunho e a cotação incluem somente as vacinas exibidas."}
+              </p>
+              {!items.length && <p role="status">Nenhuma vacina encontrada. Revise o filtro.</p>}
+            </div>
+          )}
           <div className="min-h-96 min-w-0" aria-busy={list.loading}>
             <ResourceState state={list} />
             {!list.loading && !list.error && list.data?.items.length === 0 && (

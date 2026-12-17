@@ -1,0 +1,30 @@
+# Validade, seleção de lotes e alertas
+
+## Auditoria e continuidade
+
+Na base `fa463cce`, o lote já tinha validade obrigatória. As linhas de implantação ainda sem lote ou validade pertenciam ao cadastro pendente. O cadastro pendente compunha o físico e permanecia fora da seleção de doses. A agenda, a aplicação e a tela de lotes tinham critérios específicos. A conferência no frasco ainda dependia de uma revisão visual do operador. O alerta saía da fila ativa após a resolução e o histórico de movimentos ficava em outra tela.
+
+| Recurso e situação inicial | Entrada anterior e acesso preservado | Validação | Teste |
+| --- | --- | --- | --- |
+| Faixas de validade, existente | Estoque → Lotes e vencimentos, `/estoque/lotes` | `stock.read`, filtros de unidade, vacina, faixa e risco | `stock-center.test.ts`, `stock-center.e2e.test.ts` |
+| Próximo lote elegível, existente | `GET /stock/summary`, estoque atual e leitura por lote | Saldo positivo após reservas e bloqueios, data civil da unidade | Cenário F da central |
+| Reserva pelo vencimento na data do agendamento, parcial | Agenda, aba Movimentações → Reservas | `appointments` conforme ação, consulta das reservas com `stock.read` | `appointments.e2e.test.ts`, `package-acceptance.e2e.test.ts` |
+| Lote aplicado, leitura de código e motivo da escolha, parcial | `/aplicacoes` e `GET /applications/options` | `applications.write`, registro profissional e vínculo com a unidade. A aplicação revalida a elegibilidade e o lote conferido | `applications.e2e.test.ts`, `open-vials.e2e.test.ts`, `applications/screens.test.tsx`, `automation-application.test.tsx` |
+| Causas da indisponibilidade e acesso ao estoque, ausente no fluxo profissional | Etapa Lote do registro de aplicação | Expõe só as causas. A consulta do estoque depende de `stock.read` | Cenário de recolhimento após a seleção e ausência de lote |
+| Alertas, filtros e agrupamento, existente | Estoque → Alertas, `/estoque/alertas` | `stock.read` por unidade. Configuração de rede com `stock.settings.manage` | `stock-management.e2e.test.ts`, `management-screens.test.tsx` |
+| Histórico dentro da central de alertas, ausente | Livro-razão da tela de lotes e Movimentações → Histórico. Novo atalho em Estoque → Alertas → Histórico de validade | Leitura por unidade, inclusive dos lotes com saldo zerado, sem alterar o alerta | Cenário F na API e na tela de alertas |
+
+## Regras mantidas e ajustes
+
+- A data de validade é uma data civil. Vence hoje continua válido hoje. A partir do dia seguinte, o lote vencido é inelegível. As faixas são vencido, 0 a 7, 8 a 15, 16 a 30, 31 a 60, 61 a 90, 91 a 180 e 181 dias ou mais. Doses sem validade conhecida ficam separadas da distribuição por faixa.
+- [Agenda](../../apps/api/src/modules/appointments/reservations.ts) e [aplicação](../../apps/api/src/modules/applications/applications.service.ts) preservam a precedência do frasco aberto válido e da reserva da própria pessoa, conforme ADR-0038 e ADR-0018. Na agenda vale a data marcada. Na aplicação vale a data da unidade. O saldo bloqueado, em quarentena ou reservado para outra pessoa fica de fora. Em bloqueios de parte de um lote, as doses livres continuam elegíveis. Um recolhimento do lote por vacina ou fabricante impede sua seleção.
+- A [consulta compartilhada](../../apps/api/src/modules/stock/lot-eligibility.ts) desconta da seleção a sobra do frasco aberto vencido até a equipe decidir a perda ou o inventário. O físico permanece intacto. O alerta de frasco aberto segue sua própria rotina. Central, resumo FEFO, leitor, saldo por lote, previsão e remanejamento excluem a sobra vencida do livre. A expedição confere o saldo remanescente ainda na transação. Em um lote válido com 19 doses físicas e 9 vencidas em um frasco aberto, 10 continuam disponíveis. A expedição de 11 é recusada e a perda conferida de 9 deixa 10 físicas e 10 livres. A faixa de validade impressa do lote permanece separada da validade do frasco após abertura.
+- A [tela de aplicação](../../apps/web/src/features/applications/flow.tsx) exige a confirmação do número do lote e da validade no frasco. Mudar de lote ou ler outro código elimina a confirmação. Validade divergente na leitura impede o avanço. A API recebe o número e a data conferidos em `verifiedLot`, compara com a seleção recalculada e rejeita uma opção desatualizada. O campo é opcional no contrato para clientes anteriores, que continuam sujeitos à validação pelo identificador. Outro lote apto exige motivo. O lote utilizado, a aplicação, a baixa e o responsável permanecem vinculados.
+- O [servidor de alertas](../../apps/api/src/modules/stock/stock-alerts.service.ts) mantém um aviso por tipo, unidade e entidade. Com saldo, um vencido tem prioridade crítica. O aviso de vencimento vai até 90 dias, com prioridade padrão alta até 30 e informativa de 31 a 90. Bloquear doses preserva o aviso de validade enquanto houver saldo. A tela atualiza em 60 segundos e na volta à aba. As regras configuráveis e os filtros de acesso continuam em vigor.
+- [Histórico de validade](../../apps/web/src/features/stock/management/alerts.tsx) consulta o razão por unidade e lote, com as variações de físico, reserva e bloqueio, horário local e autor. Pode-se reabrir a consulta após o lote zerar. O sistema calcula os alertas com base no estado corrente. A prova histórica é a sequência de operações. A base anterior não registra quando cada alerta foi exibido pela primeira vez.
+
+## Evidência do cenário F
+
+A prova de integração usa 14 lotes com dez doses nos dias 0, 1, 7, 8, 15, 16, 30, 31, 60, 61, 90, 91, 180 e 181 e três doses pendentes sem validade. As 143 físicas incluem 140 com vencimento conhecido. O bloqueio integral do lote de hoje mantém o alerta e desloca a sugestão para amanhã. A perda autorizada das dez doses de amanhã remove somente esse aviso, deixa o próximo lote no dia 7 e conserva a entrada e a perda no histórico. Há teste específico de recolhimento posterior à seleção e de divergência da validade na gravação, sem consumo do direito ou da dose.
+
+Arquivos de teste e resultados consolidados estão na [matriz](MATRIZ.md) e no [relatório da entrega](README.md).

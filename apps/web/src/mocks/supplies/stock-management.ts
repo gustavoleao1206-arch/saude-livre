@@ -450,12 +450,17 @@ export function createStockManagementMock(
     const costs = canSeeCosts();
     return C.STOCK_SCHEDULED_REPORT_KINDS.filter((k) => costs || !C.STOCK_SCHEDULED_REPORT_CATALOG[k].costsRequired);
   }
-  function reportView(id: string): C.StockScheduledReport {
+  function reportView(id: string, exporting = false): C.StockScheduledReport {
     const r = state.reports.find((x) => x.id === id);
     if (!r || !reportKinds().includes(r.kind)) fail("resource.not_found");
-    const readIds = new Set(readable().map((u) => u.id));
+    const readIds = new Set(
+      readable()
+        .filter((u) => !exporting || hasAt(session, u.id, "reports.export"))
+        .map((u) => u.id),
+    );
     const costIds = new Set(costUnits());
     const costsRequired = C.STOCK_SCHEDULED_REPORT_CATALOG[r.kind].costsRequired;
+    if (exporting && ![...readIds].some((unit) => !costsRequired || costIds.has(unit))) fail("access.forbidden");
     const visible = r.rows.filter((row) => readIds.has(row.unitId) && (!costsRequired || costIds.has(row.unitId)));
     const showCosts = visible.length ? visible.every((row) => costIds.has(row.unitId)) : canSeeCosts();
     const columns = COLUMNS[r.kind].filter((c) => showCosts || !c.cost);
@@ -755,7 +760,7 @@ export function createStockManagementMock(
           periodFrom: r.periodFrom,
           periodTo: r.periodTo,
           generatedAt: r.generatedAt,
-          rowCount: r.rows.length,
+          rowCount: reportView(r.id).rowCount,
         })),
         nextCursor: start + page.length < rows.length ? page.at(-1)!.id : null,
       });
@@ -766,8 +771,7 @@ export function createStockManagementMock(
     },
     async exportScheduledReport(id) {
       await read();
-      const report = reportView(id);
-      if (!session.units.some((u) => hasAt(session, u.id, "reports.export"))) fail("access.forbidden");
+      const report = reportView(id, true);
       const blob = csvOf(
         report.columns.map((c) => c.label),
         [

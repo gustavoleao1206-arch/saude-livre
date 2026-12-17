@@ -13,6 +13,8 @@ import { LotActions } from "./lot-actions";
 import { PendingOpeningLines, PendingOpeningNotice, pendingOpeningInput } from "./pending/opening";
 import { PendingLoadState } from "./pending/states";
 import { LinesError, PendingIdentity, pendingHref } from "./pending/common";
+import { unitsWithPermission } from "@/lib/session/unit-permissions";
+import { useStockLocation, validId } from "./center/url";
 import {
   StockPage,
   useStock,
@@ -28,6 +30,7 @@ import {
   Stamp,
   doseLabel,
   dateLabel,
+  formatMoney,
   SupplyBadge,
   useLoad,
   LoadState,
@@ -45,7 +48,10 @@ export function ApprovalsPage() {
   );
 }
 function Approvals() {
-  const { stock, unitId, session } = useStock();
+  const { stock, unitId: activeUnitId, session } = useStock();
+  const requested = validId(useStockLocation().params.get("unidade"));
+  const unit = unitsWithPermission(session, "stock.read").find((u) => u.id === requested);
+  const unitId = unit?.id ?? activeUnitId;
   const [kind, setKind] = useState(""),
     [status, setStatus] = useState("pending"),
     [mine, setMine] = useState(() => session.permissions.includes("stock.adjust")),
@@ -92,6 +98,14 @@ function Approvals() {
     <>
       <Result>{result}</Result>
       <Notice>A decisão altera o estoque. Quem pediu não aprova.</Notice>
+      {unit && unit.id !== activeUnitId && (
+        <p className="rounded-xl bg-secondary p-3 text-sm text-secondary-foreground">
+          Consulta de <strong>{unit.name}</strong>.{" "}
+          <Link className="underline" href="/estoque/aprovacoes">
+            Voltar à unidade ativa
+          </Link>
+        </p>
+      )}
       <div className="grid gap-3 sm:grid-cols-2">
         <Filter
           label="Tipo de pedido"
@@ -184,6 +198,7 @@ function Approvals() {
           </p>
           <StockForm
             schema={decision.approve ? C.StockRequestDecisionRequestSchema : C.StockRequestRejectRequestSchema}
+            confirmationUnit={decision.row.unitId}
             defaults={{ reason: "" }}
             onSave={async (v) => {
               if (decision.approve) await stock.approveRequest(decision.row.id, v);
@@ -313,6 +328,12 @@ function RequestDetails({ request: r }: { request: C.StockRequest }) {
                   </span>
                 )}
                 Lote {l.lotNumber} · Validade {dateLabel(l.expiresOn)} · {doseLabel(l.doses)}
+                {l.documentedCost && (
+                  <p className="break-words text-sm">
+                    Custo documentado de {formatMoney(l.documentedCost.unitCostPerDose, 4)} por dose ·{" "}
+                    {l.documentedCost.reference}
+                  </p>
+                )}
               </li>
             );
           })}

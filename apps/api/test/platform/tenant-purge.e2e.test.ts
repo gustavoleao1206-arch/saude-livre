@@ -340,7 +340,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // (colunas, tabelas, restrições e funções), e a do ADR-0049 (20261216100000), que grava a sequência da DPS e o
     // ambiente das notas só das redes que operam (`job_tenant_ids()`), e a 20261216110000, que refaz essas cópias rede a
     // rede (com `app.tenant_id` de cada rede de `job_tenant_ids()`, porque o `sl_owner` não passa pelo RLS forçado).
-    expect(names.length).toBe(76);
+    // 77: a 20261216220000 adiciona carimbos de aprovação e de chegada e atualiza as guardas, sem DML.
+    expect(names.length).toBe(77);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

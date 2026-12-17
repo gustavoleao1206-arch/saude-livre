@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CommercialUnitSchema } from './nfe.js';
+import { CommercialUnitSchema, NfeAccessKeySchema } from './nfe.js';
 import {
   CursorSchema,
   IsoDateTimeSchema,
@@ -135,6 +135,14 @@ export const STOCK_MATCH_METHOD_LABELS: Record<StockMatchMethod, string> = {
  */
 export const StockReceiptMatchRequestSchema = z
   .object({
+    /** Somente no corpo da prévia. A chave jamais integra a URL. */
+    invoiceKey: NfeAccessKeySchema.optional(),
+    /** Consulta operacional em lote. O preço da nota é informado pela própria pessoa. */
+    orderChecks: z
+      .array(z.object({ orderItemId: UuidSchema, productId: UuidSchema, unitCostPerDose: UnitPriceValueSchema }))
+      .min(1)
+      .max(50)
+      .optional(),
     unitId: z.uuid({ error: 'Selecione a unidade' }),
     supplierId: z.uuid({ error: 'Selecione o fornecedor' }),
     items: z
@@ -146,8 +154,11 @@ export const StockReceiptMatchRequestSchema = z
           description: z.string().max(500).default(''),
         }),
       )
-      .min(1)
       .max(50),
+  })
+  .refine((v) => v.items.length > 0 || !!v.orderChecks?.length, {
+    path: ['items'],
+    message: 'Informe os itens da nota',
   })
   .meta({ id: 'StockReceiptMatchRequest' });
 export type StockReceiptMatchRequest = z.input<typeof StockReceiptMatchRequestSchema>;
@@ -162,6 +173,10 @@ const MatchProductSchema = z.object({
 
 export const StockReceiptMatchSchema = z
   .object({
+    /** Só a entrada não estornada da unidade consultada, com stock.read. */
+    existingReceiptId: UuidSchema.optional(),
+    /** Na mesma ordem. Nulo quando o pedido não pode mais ser comparado. */
+    aboveOrder: z.array(z.boolean().nullable()).optional(),
     items: z.array(
       z.object({
         /** A apresentação escolhida pelo método; nula quando nenhum método achou ou quando dois discordam. */

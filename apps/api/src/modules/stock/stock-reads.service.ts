@@ -1,3 +1,4 @@
+import { expiredDosesByLot } from './lot-eligibility.js';
 import { Injectable } from '@nestjs/common';
 import type {
   StockBalance,
@@ -65,7 +66,13 @@ export class StockReadsService {
     private readonly clock: ClockService,
   ) {}
 
-  private balanceOf(row: BalanceRow, unitName: string, today: string, recall: boolean): StockBalance {
+  private balanceOf(
+    row: BalanceRow,
+    unitName: string,
+    today: string,
+    recall: boolean,
+    vialDoses: number,
+  ): StockBalance {
     const expiresOn = dateOf(row.lot.expiresOn);
     const expired = expiresOn < today;
     return {
@@ -75,7 +82,7 @@ export class StockReadsService {
       onHand: row.onHand,
       reserved: row.reserved,
       blocked: row.blocked,
-      available: expired ? 0 : Math.max(0, row.onHand - row.reserved - row.blocked),
+      available: expired || recall ? 0 : Math.max(0, row.onHand - row.reserved - row.blocked - vialDoses),
       expired,
       daysToExpiry: daysBetween(today, expiresOn),
       recallActive: recall,
@@ -103,9 +110,10 @@ export class StockReadsService {
       });
       const minimums = await tx.stockMinimum.findMany({
         where: { unitId },
-        select: { vaccineId: true, minDoses: true },
+        select: { vaccineId: true, minDoses: true, vaccine: { select: { name: true } } },
       });
       const minOf = new Map(minimums.map((m) => [m.vaccineId, m.minDoses]));
+      const expiredOf = await expiredDosesByLot(tx, [unit.id], this.clock.now());
       const recalls = await this.recallLots(
         tx,
         unitId,
@@ -113,7 +121,7 @@ export class StockReadsService {
       );
       const byVaccine = new Map<string, StockSummaryList['items'][number]>();
       for (const row of rows) {
-        const b = this.balanceOf(row, unit.name, today, recalls.has(row.lotId));
+        const b = this.balanceOf(row, unit.name, today, recalls.has(row.lotId), expiredOf(row.unitId, row.lotId));
         const vaccineId = b.lot.product.vaccineId;
         const entry =
           byVaccine.get(vaccineId) ??
@@ -134,8 +142,11 @@ export class StockReadsService {
         entry.reserved += b.reserved;
         entry.blocked += b.blocked;
         entry.available += b.available;
-        if (b.expired) entry.expiredWithBalance += b.onHand;
-        else if (entry.nearestExpiry === null) entry.nearestExpiry = b.lot.expiresOn;
+        const expired = b.expired
+          ? b.onHand
+          : Math.min(expiredOf(row.unitId, row.lotId), Math.max(0, b.onHand - b.reserved - b.blocked));
+        entry.expiredWithBalance += expired;
+        if (expired < b.onHand && entry.nearestExpiry === null) entry.nearestExpiry = b.lot.expiresOn;
         // FEFO (2.1.8): o primeiro lote elegível (não vencido, com disponível) na ordem de validade.
         if (!entry.nextFefoLot && b.available > 0) entry.nextFefoLot = b.lot;
         byVaccine.set(vaccineId, entry);
@@ -143,10 +154,9 @@ export class StockReadsService {
       // Vacinas com mínimo e sem saldo também aparecem (abaixo do mínimo).
       for (const m of minimums) {
         if (byVaccine.has(m.vaccineId)) continue;
-        const vaccine = await tx.vaccine.findUnique({ where: { id: m.vaccineId }, select: { name: true } });
         byVaccine.set(m.vaccineId, {
           vaccineId: m.vaccineId,
-          vaccineName: vaccine?.name ?? '',
+          vaccineName: m.vaccine.name,
           onHand: 0,
           reserved: 0,
           blocked: 0,
@@ -194,13 +204,16 @@ export class StockReadsService {
       const page = pageFrom(rows, query.limit, (last) =>
         this.cursors.encodeName('stock_balances', owner, { name: dateOf(last.lot.expiresOn), id: last.lotId }),
       );
+      const expiredOf = await expiredDosesByLot(tx, [unit.id], this.clock.now());
       const recalls = await this.recallLots(
         tx,
         unit.id,
         page.items.map((r) => r.lotId),
       );
       return {
-        items: page.items.map((row) => this.balanceOf(row, unit.name, today, recalls.has(row.lotId))),
+        items: page.items.map((row) =>
+          this.balanceOf(row, unit.name, today, recalls.has(row.lotId), expiredOf(row.unitId, row.lotId)),
+        ),
         nextCursor: page.nextCursor,
       };
     });
@@ -215,12 +228,23 @@ export class StockReadsService {
         select: { unitId: true, vaccineId: true, minDoses: true, vaccine: { select: { name: true } } },
       });
       const minOf = new Map(minimums.map((m) => [`${m.unitId}:${m.vaccineId}`, m.minDoses]));
+      const expiredOf = await expiredDosesByLot(
+        tx,
+        auth.units.map((u) => u.id),
+        this.clock.now(),
+      );
       type Unit = StockNetworkSummaryList['items'][number]['units'][number];
       const byVaccine = new Map<string, { vaccineId: string; vaccineName: string; units: Map<string, Unit> }>();
       for (const row of rows) {
         const unit = unitOf(auth, row.unitId);
         if (!unit) continue;
-        const b = this.balanceOf(row, unit.name, todayIn(unit.timezone, this.clock.now()), false);
+        const b = this.balanceOf(
+          row,
+          unit.name,
+          todayIn(unit.timezone, this.clock.now()),
+          false,
+          expiredOf(row.unitId, row.lotId),
+        );
         const vaccine = byVaccine.get(b.lot.product.vaccineId) ?? {
           vaccineId: b.lot.product.vaccineId,
           vaccineName: b.lot.product.vaccineName,

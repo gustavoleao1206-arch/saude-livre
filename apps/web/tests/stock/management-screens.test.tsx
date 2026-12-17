@@ -82,6 +82,60 @@ it("central conta, agrupa e filtra prioridades, tipos e unidades; oferece o link
   await waitFor(() => expect(spy).toHaveBeenLastCalledWith({ unitId: undefined }));
   expect(screen.queryByRole("button", { name: /enviar/i })).not.toBeInTheDocument();
 });
+it("F · abre histórico de validade na unidade do lote e mantém o acesso após a resolução", async () => {
+  const api = createStockMock(admin());
+  const balance = (await api.balances({ unitId })).items[0]!;
+  const { lot } = balance;
+  const entry = {
+    ...alert("lot_expiring", "high"),
+    entityType: "lot" as const,
+    entityId: lot.id,
+    dueOn: lot.expiresOn,
+  };
+  vi.spyOn(api, "alerts")
+    .mockResolvedValueOnce({ items: [entry] })
+    .mockResolvedValue({ items: [] });
+  const source = vi
+    .spyOn(api, "balances")
+    .mockResolvedValue({ items: [{ ...balance, onHand: 0, available: 0, blocked: 0, reserved: 0 }], nextCursor: null });
+  const history = vi.spyOn(api, "movements").mockResolvedValue({
+    items: [
+      {
+        id: supplyId(7090),
+        unitId,
+        unitName: balance.unitName,
+        lot,
+        kind: "consume",
+        onHandDelta: -1,
+        blockedDelta: 0,
+        reservedDelta: 0,
+        recorded: { name: "Equipe de teste", userId: supplyId(7089), at: "2026-11-13T14:30:00Z" },
+        note: null,
+        reason: null,
+        receiptId: null,
+        blockId: null,
+        inventoryId: null,
+        requestId: null,
+        reversesId: null,
+      },
+    ],
+    nextCursor: null,
+  });
+  mount(<AlertsPage />, admin(), api);
+  await userEvent.click(await screen.findByRole("button", { name: "Histórico do lote" }));
+  expect(await screen.findByText(/Equipe de teste/)).toBeVisible();
+  expect(source).toHaveBeenCalledWith(
+    expect.objectContaining({ unitId, includeEmpty: "true", expiringWithinDays: 90 }),
+  );
+  expect(history).toHaveBeenCalledWith(expect.objectContaining({ unitId, lotId: lot.id }));
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(screen.getByRole("button", { name: "Atualizar alertas" }));
+  expect(await screen.findByText("Nenhum alerta com estes filtros")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Histórico de validade" }));
+  await userEvent.selectOptions(await screen.findByLabelText("Lotes vencidos ou a vencer em até 90 dias"), lot.id);
+  expect(await screen.findByText(/Saldo zerado/)).toBeVisible();
+  expect(await screen.findByText(/Equipe de teste/)).toBeVisible();
+});
 it("erros permitem tentar de novo e carregamento mostra esqueleto", async () => {
   const api = createStockMock(admin());
   vi.spyOn(api, "alerts").mockRejectedValueOnce(new Error()).mockResolvedValue({ items: [] });
@@ -388,4 +442,27 @@ it("resumo completo inclui os seis destinos e não mostra rotinas faltantes", as
   ]) {
     expect(screen.getByRole("link", { name: new RegExp(label!) })).toHaveAttribute("href", href);
   }
+});
+
+it("resumo da unidade abre pendências, validade e transferências com filtros, sem mostrar uma unidade anterior ao recarregar", async () => {
+  const api = createStockMock(admin());
+  for (const routine of C.STOCK_ROUTINES.filter((r) => C.STOCK_ROUTINE_CATALOG[r].cadence === "daily"))
+    await api.runRoutine(routine);
+  const data = await api.dailySummary({ unitId });
+  const props = { unit: unitId, timezone: "America/Maceio" };
+  const view = render(<DailySummary {...props} state={{ data, loading: false, reload: vi.fn() }} />);
+  expect(screen.getByRole("link", { name: /Doses que vencem em 30 dias/ })).toHaveAttribute(
+    "href",
+    `/estoque/lotes?unidade=${unitId}&faixa=d0_7,d8_15,d16_30`,
+  );
+  expect(screen.getByRole("link", { name: /Transferências pendentes/ })).toHaveAttribute(
+    "href",
+    `/estoque/transferencias?unidade=${unitId}&abertas=1`,
+  );
+  expect(screen.getByRole("link", { name: /Vacinas que podem faltar em 7 dias/ })).toHaveAttribute(
+    "href",
+    `/estoque/assistente?unidade=${unitId}&pergunta=rupture_7d`,
+  );
+  view.rerender(<DailySummary {...props} state={{ data, loading: true, reload: vi.fn() }} />);
+  expect(screen.queryByText(data.text!)).not.toBeInTheDocument();
 });

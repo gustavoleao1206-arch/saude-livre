@@ -1,6 +1,8 @@
 import {
   APPOINTMENT_RESERVATION_DAYS,
   addDays,
+  centsToMoney,
+  moneyToCents,
   instantOf,
   localDateTimeOf,
   STOCK_LOSS_REASON_LABELS,
@@ -18,6 +20,7 @@ import {
 import type { AccessibleUnit } from '../../core/auth/request-auth.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { intercompanyConfig } from '../finance/intercompany-ledger.js';
+import { pendingByUnitVaccine } from './stock-center.service.js';
 import { LOT_COST_SQL } from './lot-cost.js';
 import type { StockIntelligenceService } from './stock-intelligence.service.js';
 import { transferPlan, type UnitVaccinePlan } from './stock-planning.js';
@@ -97,6 +100,7 @@ export const REPORT_COLUMNS: Record<StockScheduledReportKind, readonly ReportCol
     col('unit', 'Unidade', 'text'),
     col('vaccine', 'Vacina', 'text'),
     col('onHand', 'Físico', 'integer', { sum: true }),
+    col('pendingRegistration', 'Cadastro pendente', 'integer', { sum: true }),
     col('reserved', 'Reservado', 'integer', { sum: true }),
     col('blocked', 'Bloqueado', 'integer', { sum: true }),
     col('available', 'Disponível', 'integer', { sum: true }),
@@ -106,6 +110,7 @@ export const REPORT_COLUMNS: Record<StockScheduledReportKind, readonly ReportCol
     col('maximum', 'Máximo', 'integer'),
     col('ruptureOn', 'Pode faltar em', 'date'),
     col('status', 'Situação', 'text'),
+    col('unknownCostDoses', 'Doses sem custo informado', 'integer', { cost: true, sum: true }),
     col('stockValue', 'Valor em estoque (custo)', 'money', { cost: true, sum: true }),
   ],
   monthly_losses: [
@@ -138,7 +143,8 @@ export const REPORT_COLUMNS: Record<StockScheduledReportKind, readonly ReportCol
 
 const REPORT_NOTES: Record<StockScheduledReportKind, readonly string[]> = {
   weekly_stock: [
-    'Posição do estoque no momento da rotina, por unidade e vacina. Disponível = físico − reservado − bloqueado nos lotes que não venceram.',
+    'Posição por unidade e vacina no momento da rotina. O físico inclui o cadastro pendente. Só doses livres aptas entram no disponível.',
+    'O valor soma somente custos conhecidos. É parcial quando há doses sem custo informado e fica em branco quando nenhum custo é conhecido.',
     '"Pode faltar em" usa a saída média dos últimos 90 dias e as doses comprometidas (agenda e pacotes), como a sugestão de transferência.',
   ],
   monthly_losses: [
@@ -156,6 +162,16 @@ export function totalsOf(columns: readonly ReportColumnDef[], rows: readonly Rep
   for (const c of columns) {
     if (!c.sum) continue;
     if (c.type === 'money') {
+      if (c.key === 'stockValue' && columns.some((column) => column.key === 'unknownCostDoses')) {
+        // Só as novas posições distinguem custo ausente de um custo documentado igual a zero.
+        const withStock = rows.filter((r) => Number(r.cells.onHand) > 0);
+        const amounts = withStock.map((r) => r.cells.stockValue).filter((v): v is string => typeof v === 'string');
+        out[c.key] =
+          withStock.length > 0 && !amounts.length
+            ? null
+            : centsToMoney(amounts.reduce((n, v) => n + moneyToCents(v), 0n));
+        continue;
+      }
       let cents = 0n;
       for (const r of rows) {
         const v = r.cells[c.key];
@@ -220,7 +236,7 @@ export async function purchaseNeeds(
   const out = new Map<string, number>();
   for (const p of plans) {
     const k = `${p.unitId}:${p.vaccineId}`;
-    const before = Math.max(0, p.demand + p.minimum - p.usable - p.onOrder - p.incoming);
+    const before = p.shortage;
     out.set(k, Math.max(0, before - Math.min(before, transferable.get(k) ?? 0)));
   }
   return out;
@@ -385,7 +401,7 @@ async function weeklyStockRows(ctx: RoutineContext): Promise<{ rows: ReportRow[]
       expired: number;
       expiring30: number;
       value: string;
-      missing_cost: boolean;
+      unknown_cost_doses: number;
     }[]
   >`
     SELECT b.unit_id::text, p.vaccine_id::text, v.name AS vaccine,
@@ -393,8 +409,8 @@ async function weeklyStockRows(ctx: RoutineContext): Promise<{ rows: ReportRow[]
            coalesce(sum(b.on_hand) FILTER (WHERE l.expires_on < (${now}::timestamptz AT TIME ZONE u.timezone)::date), 0)::int AS expired,
            coalesce(sum(b.on_hand) FILTER (WHERE l.expires_on >= (${now}::timestamptz AT TIME ZONE u.timezone)::date
                                              AND l.expires_on <= (${now}::timestamptz AT TIME ZONE u.timezone)::date + 30), 0)::int AS expiring30,
-           round(coalesce(sum(b.on_hand * c.per_dose), 0), 2)::text AS value,
-           bool_or(c.per_dose IS NULL AND b.on_hand > 0) AS missing_cost
+           coalesce(sum(round(b.on_hand * round(c.per_dose, 4), 2)), 0)::text AS value,
+           coalesce(sum(b.on_hand) FILTER (WHERE c.per_dose IS NULL), 0)::int AS unknown_cost_doses
       FROM stock_balances b
       JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
       JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
@@ -404,51 +420,67 @@ async function weeklyStockRows(ctx: RoutineContext): Promise<{ rows: ReportRow[]
      WHERE b.unit_id = ANY(${ids}::uuid[]) AND (b.on_hand > 0 OR b.reserved > 0 OR b.blocked > 0)
      GROUP BY b.unit_id, p.vaccine_id, v.name`;
   const plans = new Map((await loadPlans(tx, units, now)).map((p) => [`${p.unitId}:${p.vaccineId}`, p]));
+  const pending = new Map(
+    (await pendingByUnitVaccine(tx, ids, now)).filter((r) => r.doses > 0).map((r) => [`${r.unitId}:${r.vaccineId}`, r]),
+  );
   const keys = new Set<string>([
+    ...pending.keys(),
     ...balances.map((b) => `${b.unit_id}:${b.vaccine_id}`),
     ...[...plans.values()].filter((p) => stockLevelOf(p).inUse).map((p) => `${p.unitId}:${p.vaccineId}`),
   ]);
   const balanceOf = new Map(balances.map((b) => [`${b.unit_id}:${b.vaccine_id}`, b]));
-  let missingCost = false;
   const rows: ReportRow[] = [];
   for (const key of keys) {
     const b = balanceOf.get(key);
     const p = plans.get(key);
     const [unitId] = key.split(':') as [string];
     const level = p ? stockLevelOf(p) : null;
-    const status = level?.outOfStock
-      ? 'Zerado'
-      : level?.belowMinimum
-        ? 'Abaixo do mínimo'
-        : level?.aboveMaximum
-          ? 'Acima do máximo'
-          : level && level.ruptureInDays !== null && level.ruptureInDays <= 7
-            ? 'Pode faltar em 7 dias'
-            : (b?.expired ?? 0) > 0
-              ? 'Vencido com saldo'
-              : 'Normal';
-    if (b?.missing_cost) missingCost = true;
+    const pend = pending.get(key);
+    const physical = (b?.on_hand ?? 0) + (pend?.doses ?? 0);
+    const missing = (b?.unknown_cost_doses ?? 0) + (pend?.unknownCostDoses ?? 0);
+    const cost = moneyToCents(b?.value ?? '0') + (pend?.costCents ?? 0n);
+    const expired = p?.expired ?? b?.expired ?? 0;
+    const status =
+      physical === 0
+        ? 'Zerado'
+        : expired > 0
+          ? 'Vencido com saldo'
+          : pend && !b?.on_hand
+            ? 'Cadastro pendente'
+            : level?.outOfStock
+              ? 'Indisponível'
+              : level?.belowMinimum
+                ? 'Abaixo do mínimo'
+                : level?.aboveMaximum
+                  ? 'Acima do máximo'
+                  : level && level.ruptureInDays !== null && level.ruptureInDays <= 7
+                    ? 'Pode faltar em 7 dias'
+                    : pend
+                      ? 'Cadastro pendente'
+                      : 'Normal';
     rows.push({
       unitId,
       cells: {
         unit: nameOf.get(unitId) ?? '',
-        vaccine: b?.vaccine ?? p?.vaccineName ?? '',
-        onHand: b?.on_hand ?? 0,
+        vaccine: b?.vaccine ?? pend?.vaccineName ?? p?.vaccineName ?? '',
+        onHand: physical,
+        pendingRegistration: pend?.doses ?? 0,
         reserved: b?.reserved ?? 0,
         blocked: b?.blocked ?? 0,
         available: p?.free ?? 0,
         expiring30: b?.expiring30 ?? 0,
-        expired: b?.expired ?? 0,
+        expired,
         minimum: p && p.minimum > 0 ? p.minimum : null,
         maximum: p?.maximum ?? null,
         ruptureOn: level && level.ruptureInDays !== null ? p!.ruptureOn : null,
         status,
-        stockValue: b?.value ?? '0.00',
+        unknownCostDoses: missing,
+        stockValue: physical > 0 && missing === physical ? null : centsToMoney(cost),
       },
     });
   }
   rows.sort(byName);
-  return { rows, notes: missingCost ? ['Há lote sem custo conhecido: ele entra no valor em estoque como zero.'] : [] };
+  return { rows, notes: [] };
 }
 
 async function lossRows(ctx: RoutineContext): Promise<{ rows: ReportRow[]; notes: string[] }> {

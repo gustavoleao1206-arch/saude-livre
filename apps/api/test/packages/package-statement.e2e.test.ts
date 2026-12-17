@@ -8,6 +8,7 @@ import {
   localDateTimeOf,
   PatientPackageListSchema,
   SaleSchema,
+  SessionContextSchema,
   VaccineApplicationListSchema,
   VaccineApplicationSchema,
   VaccinePackageDetailSchema,
@@ -18,6 +19,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
+import { diaAberto } from '../support/appointments.js';
 import { semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
@@ -176,9 +178,9 @@ describe('Pacotes: "Meus pacotes", estorno com descarte e pacientes por lote (sl
     const paga = await venda(true);
     const d = await doses(paga.id);
     const aplicada = await aplicar(d[0]!.id);
-    // A 2ª dose da gripe agendada daqui a 3 dias, 9h na unidade.
-    const tz = (await admin.get('/me')).body as { units: { id: string; timezone: string }[] };
-    const zona = tz.units.find((u) => u.id === mcz)!.timezone;
+    // A 2ª dose da gripe agendada daqui a 3 dias ou no próximo dia aberto, às 9h na unidade.
+    const me = SessionContextSchema.parse((await admin.get('/me')).body);
+    const unit = me.units.find((u) => u.id === mcz)!;
     expectStatus(
       await admin.put(
         `/appointment-schedules/${mcz}`,
@@ -194,7 +196,8 @@ describe('Pacotes: "Meus pacotes", estorno com descarte e pacientes por lote (sl
       ),
       200,
     );
-    const horario = instantOf(addDays(localDateTimeOf(t.clock.now(), zona).date, 3), '09:00', zona).toISOString();
+    const dia = diaAberto(addDays(localDateTimeOf(t.clock.now(), unit.timezone).date, 3), unit);
+    const horario = instantOf(dia, '09:00', unit.timezone).toISOString();
     const agenda = await admin.post(
       '/appointments',
       { unitId: mcz, patientId: familia.filhoId, startsAt: horario, items: [{ entitlementId: d[1]!.id }] },
