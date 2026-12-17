@@ -10,6 +10,7 @@ export const countLabel = (count: number, singular: string, plural = singular + 
 export type Row = {
   key: string;
   sourceAppointmentItemId?: string;
+  packageQuote?: C.PackageQuote;
   itemKind: C.SaleItemKind;
   itemId: string;
   itemName: string;
@@ -44,7 +45,18 @@ export function asCart(sale?: C.Sale): Cart {
     notes: sale?.notes ?? "",
     rows:
       sale?.items.map(
-        ({ id, itemId, itemKind, itemName, quantity, beneficiary, intent, discount, sourceAppointmentItemId }) => ({
+        ({
+          id,
+          itemId,
+          itemKind,
+          itemName,
+          quantity,
+          beneficiary,
+          intent,
+          discount,
+          sourceAppointmentItemId,
+          packageQuote,
+        }) => ({
           key: id,
           itemId,
           itemKind,
@@ -54,6 +66,7 @@ export function asCart(sale?: C.Sale): Cart {
           intent,
           discount: asDiscount(discount),
           sourceAppointmentItemId,
+          ...(packageQuote && { packageQuote }),
         }),
       ) ?? [],
   };
@@ -111,6 +124,7 @@ export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, u
     gross += base;
     amounts.push(base - own.amount);
     items.push({
+      ...(row.packageQuote && { packageQuote: row.packageQuote }),
       ...(row.sourceAppointmentItemId && { sourceAppointmentItemId: row.sourceAppointmentItemId }),
       itemId: row.itemId,
       itemKind: row.itemKind,
@@ -183,7 +197,7 @@ export function catalogSearch(prices: C.SaleCurrentPrice[], stock: Stock[], quer
   return { results };
 }
 
-export function matchingRights(row: Choice, context?: C.SaleContext) {
+export function matchingRights(row: Choice, context?: C.SaleContext, included?: readonly string[]) {
   return (
     context?.entitlements.filter(
       (e) =>
@@ -191,7 +205,7 @@ export function matchingRights(row: Choice, context?: C.SaleContext) {
         ["pending", "scheduled", "reserved"].includes(e.status) &&
         (row.itemKind === "vaccine"
           ? e.vaccineId === row.itemId
-          : row.itemKind === "package" && e.package?.packageId === row.itemId),
+          : row.itemKind === "package" && (e.package?.packageId === row.itemId || !!included?.includes(e.vaccineId))),
     ) ?? []
   );
 }

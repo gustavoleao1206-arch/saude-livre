@@ -344,3 +344,31 @@ it("histórico da unidade mostra também o responsável do menor", async () => {
   expect(await screen.findByText("Quem foi contatado: Daniela Responsável Exemplo · Responsável legal")).toBeVisible();
   expect(screen.getByRole("heading", { name: "Bia Menor Exemplo" })).toBeVisible();
 });
+
+it("pacotes preservam a fila do CRM em caso de indisponibilidade, sem mensagem ou contato duplicado", async () => {
+  const api = createCrmMock(reception());
+  const read = vi.spyOn(api, "contactList").mockRejectedValueOnce(new ProblemError(problemFromCode("internal_error")));
+  const register = vi.spyOn(api, "registerContact");
+  vi.spyOn(data, "createCrmData").mockReturnValue(api);
+  mount(<CrmContactListPage packagesOnly />);
+  await screen.findByRole("alert");
+  expect(screen.queryByText("Ninguém para contatar nesta lista hoje.")).toBeNull();
+  await userEvent.click(screen.getByRole("button", { name: "Recarregar" }));
+  const card = await screen.findByRole("article", { name: "Ana Exemplo CRM" });
+  expect(read).toHaveBeenLastCalledWith(expect.objectContaining({ origin: "package", list: "purchased" }));
+  expect(within(card).queryByText(/Influenza/)).toBeNull();
+  await userEvent.click(screen.getAllByText(/Prévia do contato/)[0]!);
+  const preview = screen.getAllByText(/Podemos combinar um horário/)[0]!;
+  expect(preview).toBeVisible();
+  expect(preview.textContent).not.toMatch(/hepatite|ana|exemplo|vacina|dose/i);
+  expect(register).not.toHaveBeenCalled();
+  await open();
+  change("Resultado", "will_come");
+  await userEvent.click(screen.getByRole("button", { name: "Salvar contato" }));
+  await screen.findByText("Contato registrado. Sai das listas por 30 dias.");
+  await waitFor(() => expect(screen.queryByRole("article", { name: "Ana Exemplo CRM" })).toBeNull());
+  expect(register).toHaveBeenCalledTimes(1);
+  expect(register).toHaveBeenCalledWith(
+    expect.objectContaining({ origin: "package", list: "purchased", groups: ["hepatitis_b"] }),
+  );
+});

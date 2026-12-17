@@ -25,6 +25,8 @@ import { parseBrazilianMoney } from "@/features/purchases/money";
 import { QuoteCreateForm } from "../quotes/create";
 import { ResourceState } from "../quotes/common";
 import { defaultFields, FieldError, numberLabel, SuggestionsTable, type DraftFields, type Product } from "./table";
+import { PackageReview } from "./package-review";
+import { usePackageWorkspace } from "@/features/packages/rollout";
 
 export function PurchaseSuggestionsPage() {
   return (
@@ -38,6 +40,7 @@ function SuggestionsForm() {
   const session = useSession();
   const router = useRouter();
   const params = useSearchParams();
+  const packageWorkspace = usePackageWorkspace();
   const requestedUnit = params.get("unitId");
   const mismatch = requestedUnit && requestedUnit !== "0" && requestedUnit !== session.activeUnitId;
   const [vaccineId, setVaccineId] = useState(() => params.get("vaccineId") ?? "");
@@ -181,6 +184,19 @@ function SuggestionsForm() {
       <Link href="/compras" className="text-link underline">
         Voltar aos pedidos
       </Link>
+      {packageWorkspace &&
+        params.get("origem") === "pacotes" &&
+        requestedUnit &&
+        !mismatch &&
+        vaccineId &&
+        params.get("vaccineId") === vaccineId && (
+          <PackageReview
+            unitId={requestedUnit}
+            vaccineId={vaccineId}
+            from={params.get("from") ?? ""}
+            to={params.get("to") ?? ""}
+          />
+        )}
       <form
         method="post"
         noValidate

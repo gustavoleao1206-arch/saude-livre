@@ -24,12 +24,13 @@ import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params"
 import { parseData, parseInput } from "@/lib/api/response";
 
 export interface PackagesData {
+  offers(unitId: string): Promise<C.PackageOfferBook>;
   /** `GET /vaccine-packages?q&status&cursor&limit`: com a composição atual, em ordem de nome. */
   list(query: C.VaccinePackageListQuery): Promise<C.VaccinePackagePage>;
   /** `GET /vaccine-packages/:id`: com todas as versões da composição, da mais nova para a mais antiga. */
   get(id: string): Promise<C.VaccinePackageDetail>;
   /** `POST /vaccine-packages` → 201 (`packages.manage`): com a primeira composição; nome único (`package.name_duplicate`). */
-  create(input: C.VaccinePackageCreateRequest): Promise<C.VaccinePackageDetail>;
+  create(input: C.VaccinePackageCreateRequest, key?: string): Promise<C.VaccinePackageDetail>;
   /** `PATCH /vaccine-packages/:id`: nome, descrição e faixa etária, com a versão do cadastro. */
   update(id: string, input: C.VaccinePackageUpdateRequest): Promise<C.VaccinePackageDetail>;
   /** `POST /vaccine-packages/:id/versions`: composição nova (a próxima versão); igual à atual é recusada. */
@@ -83,6 +84,13 @@ export interface PackagesData {
 export function createPackagesData(session: C.SessionContext): PackagesData {
   const header = unitHeaders(session);
   return {
+    offers: async (unitId) =>
+      parseData(
+        C.PackageOfferBookSchema,
+        await browserApi.GET("/api/v1/vaccine-packages/offers", {
+          params: { query: { unitId: pathId(unitId) }, header },
+        }),
+      ),
     list: async (query) =>
       parseData(
         C.VaccinePackagePageSchema,
@@ -95,11 +103,11 @@ export function createPackagesData(session: C.SessionContext): PackagesData {
         C.VaccinePackageDetailSchema,
         await browserApi.GET("/api/v1/vaccine-packages/{id}", { params: { path: { id: pathId(id) }, header } }),
       ),
-    create: async (input) =>
+    create: async (input, key) =>
       parseData(
         C.VaccinePackageDetailSchema,
         await browserApi.POST("/api/v1/vaccine-packages", {
-          params: { header: creationHeaders(session) },
+          params: { header: key ? { ...header, "Idempotency-Key": pathId(key) } : creationHeaders(session) },
           body: parseInput(C.VaccinePackageCreateRequestSchema, input),
         }),
       ),

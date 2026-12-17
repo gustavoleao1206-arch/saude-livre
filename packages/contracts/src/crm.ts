@@ -95,6 +95,8 @@ export const CRM_REACHED_OUTCOMES: readonly CrmContactOutcome[] = ['will_come', 
 export const CrmContactListQuerySchema = CursorQuerySchema.extend({
   unitId: z.uuid({ error: 'Selecione a unidade' }),
   list: CrmListSchema,
+  /** Contatos autorizados com dose pendente de pacote, antes da paginação. */
+  origin: z.literal('package').optional(),
   /** Só as pessoas com dose desta linha do cartão. */
   group: VaccineCardGroupSchema.optional(),
 });
@@ -198,6 +200,8 @@ export const CrmContactCreateRequestSchema = z
     unitId: z.uuid({ error: 'Selecione a unidade' }),
     personId: z.uuid({ error: 'Selecione a pessoa' }),
     list: CrmListSchema,
+    /** Revalida a mesma origem do contato mostrado à recepção. */
+    origin: z.literal('package').optional(),
     channel: ConsentChannelSchema,
     outcome: CrmContactOutcomeSchema,
     /** As linhas do cartão de que se falou no contato. */

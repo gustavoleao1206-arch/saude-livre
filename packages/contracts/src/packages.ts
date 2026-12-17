@@ -409,6 +409,9 @@ export const PatientPackageDoseSchema = z
     dueAt: IsoDateTimeSchema,
     /** Prazo vencido com a dose a aplicar (Q2): o valor volta pelo cancelamento. */
     expired: z.boolean(),
+    /** Só o estado é visível sem acesso na unidade do evento. Não confundir com vínculo ausente. */
+    scheduledRestricted: z.boolean().optional(),
+    applicationRestricted: z.boolean().optional(),
     scheduled: z.object({ appointmentId: UuidSchema, startsAt: IsoDateTimeSchema, unit: UnitRefSchema }).nullable(),
     application: z
       .object({
@@ -452,9 +455,10 @@ export const PatientPackageSchema = z
      * Valores do item do pacote: o total, o pago (a parte do pago líquido da venda, pelo rateio dos totais dos itens)
      * e o que falta receber da pessoa. As parcelas do cartão são do financeiro (recebíveis da credenciadora).
      */
-    total: MoneyValueSchema,
-    paid: MoneyValueSchema,
-    toReceive: MoneyValueSchema,
+    // Sem leitura da venda na unidade de origem os valores são restritos. Nulo não representa uma venda gratuita.
+    total: MoneyValueSchema.nullable(),
+    paid: MoneyValueSchema.nullable(),
+    toReceive: MoneyValueSchema.nullable(),
     doses: z.array(PatientPackageDoseSchema),
   })
   .meta({ id: 'PatientPackage' });
@@ -539,6 +543,35 @@ export const PackageDemandQuerySchema = z.object({
 });
 export type PackageDemandQuery = z.input<typeof PackageDemandQuerySchema>;
 
+const demandCount = z.number().int().nonnegative();
+const demandCoverage = {
+  scheduled: demandCount,
+  reserved: demandCount,
+  fromFreeStock: demandCount,
+  missing: demandCount,
+  fromOrders: demandCount,
+  projectedMissing: demandCount,
+};
+/** Cobertura da agenda, sem expor pacientes, horários, contratos ou dados comerciais do fornecedor. */
+const PackageCoverageSchema = z.object({
+  ...demandCoverage,
+  withoutDate: demandCount,
+  firstShortage: z.iso.date().nullable(),
+  firstProjectedShortage: z.iso.date().nullable(),
+  units: z.array(
+    z.object({
+      ...demandCoverage,
+      unitId: UuidSchema,
+      unitName: z.string(),
+      withoutDate: demandCount,
+      firstShortage: z.iso.date().nullable(),
+      firstProjectedShortage: z.iso.date().nullable(),
+      days: z.array(z.object({ date: z.iso.date(), ...demandCoverage })),
+    }),
+  ),
+});
+export type PackageCoverage = z.infer<typeof PackageCoverageSchema>;
+
 export const PackageDemandSchema = z
   .object({
     from: z.iso.date(),
@@ -554,8 +587,10 @@ export const PackageDemandSchema = z
         scheduled: z.number().int().min(0),
         /** Disponível hoje por unidade: em mãos, menos reservado e bloqueado, nos lotes não vencidos. */
         stock: z.array(z.object({ unitId: UuidSchema, unitName: z.string(), available: z.number().int() })),
-        /** O que falta para o agendado do período: agendadas menos o disponível (nunca negativo). */
+        /** Soma da falta por unidade e dia. Sem compensar com outro local ou contar uma reserva duas vezes. */
         missingForScheduled: z.number().int().min(0),
+        /** Opcional por compatibilidade com respostas anteriores. A API atual sempre envia a memória. */
+        coverage: PackageCoverageSchema.optional(),
       }),
     ),
   })

@@ -6391,6 +6391,25 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     contencao: na(SEM_ALVO),
   },
   // M09 (C-25, Q1/Q2): o resumo comercial na unidade e a duplicação do modelo.
+  'GET /vaccine-packages/offers': {
+    acesso: PACOTES_LER,
+    inocua: (m) => ({ caminho: `/vaccine-packages/offers?unitId=${m.un.MCZ}`, status: [200, 400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'ofertas da unidade alheia',
+        (unitId) => atk.admin.get(`/vaccine-packages/offers?unitId=${unitId}`),
+        vic.unitId,
+      );
+      const res = await atk.admin.get(`/vaccine-packages/offers?unitId=${atk.unitId}`);
+      if (v.status('ofertas do próprio tenant', res, 200)) {
+        for (const key of [vic.pacotes.pacoteId, vic.pacotes.vacinaId, vic.unitId]) {
+          if (JSON.stringify(res.body).includes(key)) v.falha('ofertas', 'inclui dados da outra rede');
+        }
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /vaccine-packages/{id}/pricing': {
     acesso: PACOTES_LER,
     inocua: (m) => ({ caminho: `/vaccine-packages/${rnd()}/pricing?unitId=${m.un.MCZ}`, status: [400, 404] }),
@@ -8431,6 +8450,25 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic.comercial.empresaId,
       );
       vazia(v, 'vendas filtradas pela empresa de outro tenant', porEmpresa);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /package-journeys/query': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: '/package-journeys/query', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'pacotes vendidos em unidade de outro tenant',
+        (unitId) => atk.admin.post('/package-journeys/query', { unitId }),
+        vic.unitId,
+      );
+      await comoInexistente(
+        v,
+        'ficha de pacote de outro tenant',
+        (saleItemId) => atk.admin.post('/package-journeys/query', { unitId: atk.unitId, saleItemId }),
+        vic.familia.filhoId,
+      );
     },
     contencao: na(SEM_ALVO),
   },

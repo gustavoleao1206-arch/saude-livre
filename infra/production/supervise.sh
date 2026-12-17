@@ -25,6 +25,7 @@ env -i PATH="$PATH" HOME=/tmp NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 \
   API_INTERNAL_URL="${API_INTERNAL_URL:-http://127.0.0.1:3333}" \
   STOCK_CENTRAL_UNITS="${STOCK_CENTRAL_UNITS:-}" \
   SALES_DESK_UNITS="${SALES_DESK_UNITS:-}" \
+  PACKAGE_WORKSPACE_UNITS="${PACKAGE_WORKSPACE_UNITS:-}" \
   WEB_TRUSTED_PROXY_HOPS="${WEB_TRUSTED_PROXY_HOPS:-1}" \
   "${sem_privilegio[@]}" --reuid=slweb --regid=slweb -- \
   node --max-old-space-size=512 node_modules/next/dist/bin/next start --hostname 0.0.0.0 --port 3100 \

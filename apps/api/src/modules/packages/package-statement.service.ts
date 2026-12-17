@@ -16,13 +16,22 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { displayNameOf } from '../patients/patient-rules.js';
-import { hasAt } from '../purchases/purchase-rules.js';
+import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { packageDoses } from '../sales/sale-packages.js';
 import { personAliases } from '../sales/sales.service.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
 import { userNames } from '../stock/stock-views.js';
 import { packageItemAmounts } from './package-amounts.js';
 
+// A permissão para utilizar uma dose compartilhada não libera o financeiro ou a agenda de outra unidade.
+export function packageAccess(auth: RequestAuth, unitId: string) {
+  const units = (code: string) => unitsWith(auth.grants, auth.units, code);
+  return {
+    sales: new Set(units('sales.read')),
+    appointments: hasAt(auth.grants, unitId, 'appointments.read') ? units('appointments.read') : [],
+    applications: new Set(units('applications.read')),
+  };
+}
 const OPEN = ['pending', 'scheduled', 'reserved'];
 const ACTIVE_APPOINTMENT = ['scheduled', 'confirmed', 'arrived', 'in_service'];
 const m2 = (v: { toFixed(d: number): string }) => v.toFixed(2);
@@ -30,7 +39,7 @@ const m2 = (v: { toFixed(d: number): string }) => v.toFixed(2);
 /**
  * M09, C-26 (pedido de 28/11/2026): a aba "Meus pacotes" da ficha da pessoa. Para a recepção responder, no balcão ou na
  * ligação: o que foi comprado, o que já foi aplicado, o que ainda está disponível, o próximo retorno e quanto falta
- * pagar. Vale para a unidade da venda e para as autorizadas do mesmo CNPJ (Q1), que veem o mesmo saldo.
+ * pagar. A unidade autorizada vê o saldo de doses conforme a versão e a política de uso entre CNPJs.
  */
 @Injectable()
 export class PackageStatementService {
@@ -49,7 +58,7 @@ export class PackageStatementService {
       const patient = await tx.patient.findUnique({ where: { id: personId }, select: { id: true } });
       if (!patient) throw new ProblemException('resource.not_found');
       const aliases = await personAliases(tx, personId);
-      const items = await this.packagesOf(tx, unit.id, aliases);
+      const items = await this.packagesOf(tx, unit.id, aliases, packageAccess(auth, unit.id));
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -67,10 +76,12 @@ export class PackageStatementService {
   }
 
   /** Itens de pacote confirmados da pessoa: vendidos na unidade ou que valem nela (Q1), do mais recente ao mais antigo. */
-  private async packagesOf(
+  async packagesOf(
     tx: TenantTransactionClient,
     unitId: string,
     personIds: readonly string[],
+    access: ReturnType<typeof packageAccess>,
+    saleItemId?: string,
   ): Promise<PatientPackage[]> {
     const found = await tx.$queryRaw<{ id: string }[]>`
       SELECT i.id
@@ -80,8 +91,9 @@ export class PackageStatementService {
         LEFT JOIN vaccine_package_versions v ON v.tenant_id = i.tenant_id AND v.id = i.package_version_id
        WHERE i.item_kind = 'package' AND i.beneficiary_person_id = ANY (${[...personIds]}::uuid[])
          AND s.confirmed_at IS NOT NULL
+         AND (${saleItemId ?? null}::uuid IS NULL OR i.id = ${saleItemId ?? null}::uuid)
          AND (s.unit_id = ${unitId}::uuid
-              OR (${unitId}::uuid = ANY (v.unit_ids) AND u.legal_entity_id = s.legal_entity_id))
+              OR (${unitId}::uuid = ANY (v.unit_ids) AND (u.legal_entity_id = s.legal_entity_id OR intercompany_enabled(i.tenant_id))))
        ORDER BY s.confirmed_at DESC, s.number DESC, i.id
        LIMIT 200`;
     if (found.length === 0) return [];
@@ -110,7 +122,10 @@ export class PackageStatementService {
         where: { saleItemId: { in: itemIds } },
         orderBy: [{ packageItemPosition: 'asc' }, { doseIndex: 'asc' }],
       }),
-      packageItemAmounts(tx, itemIds),
+      packageItemAmounts(
+        tx,
+        items.filter((item) => access.sales.has(item.sale.unitId)).map((item) => item.id),
+      ),
       tx.vaccinePackageVersion.findMany({
         where: { id: { in: items.map((i) => i.packageVersionId!) } },
         select: { id: true, number: true },
@@ -183,6 +198,9 @@ export class PackageStatementService {
         const info = timeline.get(d.id);
         const app = appliedOf.get(d.id);
         const slot = slotOf.get(d.id);
+        const hideAppointment = !!slot && !access.appointments.includes(slot.unitId);
+        // O extrato já permite à recepção conferir a aplicação local. Fora da unidade, vale a permissão do evento.
+        const hideApplication = !!app && app.unitId !== unitId && !access.applications.has(app.unitId);
         return {
           entitlementId: d.id,
           vaccineId: d.vaccineId,
@@ -193,29 +211,34 @@ export class PackageStatementService {
           status: d.status as DoseEntitlementStatus,
           dueAt: info?.dueAt ?? (sale.confirmedAt ?? new Date(0)).toISOString(),
           expired: info?.expired ?? false,
-          scheduled: slot
-            ? { appointmentId: slot.id, startsAt: slot.startsAt.toISOString(), unit: unitRef(slot.unitId) }
-            : null,
-          application: app
-            ? {
-                applicationId: app.id,
-                appliedAt: app.appliedAt.toISOString(),
-                dose: app.dose as ApplicationDose,
-                unit: unitRef(app.unitId),
-                lot: { id: app.lotId, number: lotNumber.get(app.lotId) ?? '' },
-                professional: { userId: app.appliedBy, name: users.get(app.appliedBy) ?? '' },
-              }
-            : null,
+          ...(hideAppointment ? { scheduledRestricted: true } : {}),
+          ...(hideApplication ? { applicationRestricted: true } : {}),
+          scheduled:
+            slot && !hideAppointment
+              ? { appointmentId: slot.id, startsAt: slot.startsAt.toISOString(), unit: unitRef(slot.unitId) }
+              : null,
+          application:
+            app && !hideApplication
+              ? {
+                  applicationId: app.id,
+                  appliedAt: app.appliedAt.toISOString(),
+                  dose: app.dose as ApplicationDose,
+                  unit: unitRef(app.unitId),
+                  lot: { id: app.lotId, number: lotNumber.get(app.lotId) ?? '' },
+                  professional: { userId: app.appliedBy, name: users.get(app.appliedBy) ?? '' },
+                }
+              : null,
           cancelledAt: d.cancelledAt?.toISOString() ?? null,
         };
       });
       const usable = lines.filter((l) => OPEN.includes(l.status));
       // Próximo retorno: o agendamento mais próximo; sem agendamento, a menor previsão das doses ainda a usar.
       const nextSlot = usable
-        .filter((l) => l.scheduled)
+        .filter((l) => l.scheduled && !l.expired)
         .sort((a, b) => a.scheduled!.startsAt.localeCompare(b.scheduled!.startsAt))[0];
       const nextDue = usable.filter((l) => !l.expired).sort((a, b) => a.dueAt.localeCompare(b.dueAt))[0];
-      const value = amounts.get(item.id)!;
+      const value = amounts.get(item.id);
+      const hiddenSlot = usable.some((d) => d.scheduledRestricted && !d.expired);
       return {
         saleId: item.saleId,
         saleNumber: sale.number ?? 0,
@@ -223,12 +246,13 @@ export class PackageStatementService {
         soldUnit: unitRef(sale.unitId),
         sold: {
           at: (sale.confirmedAt ?? new Date(0)).toISOString(),
-          userId: sale.confirmedBy,
-          name: sale.confirmedBy ? (users.get(sale.confirmedBy) ?? '') : '',
+          userId: value ? sale.confirmedBy : null,
+          name: value && sale.confirmedBy ? (users.get(sale.confirmedBy) ?? '') : '',
         },
-        payer: sale.payerPersonId
-          ? { personId: sale.payerPersonId, name: payerName.get(sale.payerPersonId) ?? '' }
-          : null,
+        payer:
+          value && sale.payerPersonId
+            ? { personId: sale.payerPersonId, name: payerName.get(sale.payerPersonId) ?? '' }
+            : null,
         packageId: item.packageId!,
         packageName: timeline.get(own[0]?.id ?? '')?.packageName ?? '',
         versionNumber: versionNumber.get(item.packageVersionId!) ?? 1,
@@ -239,12 +263,12 @@ export class PackageStatementService {
         cancelled: lines.filter((l) => l.status === 'cancelled').length,
         nextReturn: nextSlot
           ? { kind: 'scheduled', at: nextSlot.scheduled!.startsAt, unit: nextSlot.scheduled!.unit }
-          : nextDue
+          : !hiddenSlot && nextDue
             ? { kind: 'due', at: nextDue.dueAt, unit: null }
             : null,
-        total: m2(item.total),
-        paid: centsToMoney(value.paid),
-        toReceive: centsToMoney(value.toReceive),
+        total: value ? m2(item.total) : null,
+        paid: value ? centsToMoney(value.paid) : null,
+        toReceive: value ? centsToMoney(value.toReceive) : null,
         doses: lines,
       };
     });

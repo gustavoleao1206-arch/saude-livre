@@ -277,10 +277,21 @@ export const MAX_DOSES_PER_ITEM = 50;
  * contrato (venda à empresa, 4b). Vacina exige a intenção; o beneficiário (paciente ativo) é obrigatório
  * na venda a pessoa e opcional na venda à empresa (decisão 9) — a regra fica no pedido da venda.
  */
+/** Conferência de proposta. O preço faturado vem sempre da tabela do servidor. */
+export const PackageQuoteSchema = z.object({
+  unitId: UuidSchema,
+  versionId: UuidSchema,
+  termId: UuidSchema,
+  price: MoneyValueSchema,
+  validFrom: IsoDateTimeSchema,
+  expires: IsoDateSchema.nullable(),
+});
+export type PackageQuote = z.infer<typeof PackageQuoteSchema>;
 export const SaleItemRequestSchema = z
   .object({
     itemKind: SaleItemKindSchema,
     itemId: z.uuid({ error: 'Selecione a vacina ou o serviço' }),
+    packageQuote: PackageQuoteSchema.optional(),
     sourceAppointmentItemId: UuidSchema.optional(),
     beneficiaryPersonId: z.uuid({ error: 'Selecione o beneficiário' }).nullable().default(null),
     quantity: z.number({ error: 'Informe a quantidade' }).int().min(1).max(MAX_DOSES_PER_ITEM),
@@ -288,6 +299,9 @@ export const SaleItemRequestSchema = z
     discount: DiscountRequestSchema.nullable().default(null),
   })
   .superRefine((v, ctx) => {
+    if (v.packageQuote && v.itemKind !== 'package') {
+      ctx.addIssue({ code: 'custom', path: ['packageQuote'], message: 'A proposta é exclusiva de pacote' });
+    }
     if (v.sourceAppointmentItemId && (v.itemKind !== 'vaccine' || v.quantity !== 1 || !v.beneficiaryPersonId)) {
       ctx.addIssue({
         code: 'custom',
@@ -412,6 +426,7 @@ export const SaleItemSchema = z
     itemKind: SaleItemKindSchema,
     itemId: UuidSchema,
     itemName: z.string(),
+    packageQuote: PackageQuoteSchema.optional(),
     sourceAppointmentItemId: UuidSchema.optional(),
     beneficiary: PersonRefSchema.nullable(),
     quantity: z.number().int().min(1),

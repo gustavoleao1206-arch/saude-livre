@@ -286,6 +286,7 @@ export const AUDIT_ACTIONS = [
   'package_term.drafted',
   'package_term.published',
   // M09 (0.19.1, C-26): as leituras da ficha ("Meus pacotes") e das pessoas de um lote.
+  'package.journey_viewed',
   'package.statement_viewed',
   'application.lot_patients_viewed',
   // M09 (0.19.3, C-27b): o envio oficial à RNDS (confirmado e com erro, sem ator; reprocessado, por quem pediu).
@@ -691,6 +692,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'package.version_created': 'Nova composição do pacote de vacinação',
   'package_term.drafted': 'Rascunho do termo do pacote criado',
   'package_term.published': 'Termo do pacote publicado',
+  'package.journey_viewed': 'Pacotes vendidos consultados',
   'package.statement_viewed': 'Pacotes da pessoa abertos',
   'application.lot_patients_viewed': 'Pessoas vacinadas com um lote consultadas',
   'application.official_record_confirmed': 'Envio oficial da aplicação confirmado',
