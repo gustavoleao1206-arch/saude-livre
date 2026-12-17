@@ -3,9 +3,26 @@
 // termo: o Administrador monta o pacote e publica o termo pela tela, e a venda usa o pagador sintético do mock.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Locator, type Page } from "@playwright/test";
+import { getMockSession } from "../src/mocks/session";
 import { useProfile } from "./support/env";
 
 test.use({ reducedMotion: "reduce" });
+
+// Este arquivo preserva a regressão clássica inclusive quando a nova central está disponível.
+test.beforeEach(async ({ page }) => {
+  if (process.env.PACKAGE_WORKSPACE_UNITS !== "*" && process.env.SALES_DESK_UNITS !== "*") return;
+  const keys = (["admin", "recepcao"] as const).map((profile) => {
+    const s = getMockSession(profile);
+    return [s.tenant.id, s.user.id, s.activeUnitId].join(".");
+  });
+  await page.addInitScript((keys) => {
+    for (const key of keys) {
+      sessionStorage.setItem("sales-view." + key, "classic");
+      if (location.pathname === "/pacotes/vendidos") sessionStorage.removeItem("package-view." + key);
+      else sessionStorage.setItem("package-view." + key, "classic");
+    }
+  }, keys);
+});
 
 async function settled(page: Page) {
   await expect(page.getByText(/Carregando/)).toHaveCount(0);
@@ -171,6 +188,55 @@ test("vende o pacote: preço, rascunho com a composição, doses com a previsão
   await expect(page.getByText("Termo de adesão ao pacote de vacinação (texto de teste).")).toBeVisible();
   await expect(page.getByText(/Este documento não é nota fiscal/)).toBeVisible();
   const termUrl = page.url();
+
+  // A mesma venda alimenta Pacotes vendidos. O filtro e o foco sobrevivem à ficha.
+  if (process.env.PACKAGE_WORKSPACE_UNITS === "*")
+    for (const theme of ["light", "dark"] as const)
+      for (const width of [390, 768, 1280]) {
+        await page.evaluate((t) => localStorage.setItem("theme", t), theme);
+        await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1280 ? 800 : 1024 });
+        await page.goto("/pacotes/vendidos");
+        await expect(page.locator("html")).toHaveClass(new RegExp(theme));
+        const search = page.getByRole("searchbox", { name: /Buscar por paciente/ });
+        await page.getByRole("button", { name: "Localizar paciente" }).click();
+        await expect(search).toBeFocused();
+        await search.fill("ana familia");
+        const open = page.getByRole("button", { name: /Abrir ficha de Ana Família Exemplo/ });
+        await expect(open).toBeVisible();
+        const capture = async (name: string) => {
+          await fits(page);
+          await axe(page);
+          if (process.env.CCA_EVIDENCE)
+            await page.screenshot({
+              path: process.env.CCA_EVIDENCE + "/pacotes-" + name + "-" + theme + "-" + width + ".png",
+              fullPage: false,
+              animations: "disabled",
+            });
+        };
+        await capture("vendidos");
+        await open.focus();
+        await page.keyboard.press("Enter");
+        const detail = page.getByRole("dialog");
+        await expect(detail.getByText(/0 de 2 doses aplicadas · 2 a agendar/)).toBeVisible();
+        await expect(detail.getByText(/A definir pela equipe clínica/)).toHaveCount(2);
+        await expect(detail.getByRole("link", { name: "Usar dose do pacote" })).toHaveCount(0);
+        await capture("ficha");
+        await detail.getByRole("button", { name: "Agendar próxima dose" }).click();
+        await expect(detail.getByRole("region", { name: "Linha do tempo por dose" })).toBeFocused();
+        await expect(detail.getByRole("link", { name: "Agendar dose" })).toHaveCount(2);
+        await capture("linha-do-tempo");
+        await page.keyboard.press("Escape");
+        await expect(open).toBeFocused();
+        await expect(search).toHaveValue("ana familia");
+        await page.getByRole("link", { name: "Retornos no CRM" }).click();
+        await expect(page.getByLabel("Somente doses de pacotes")).toBeChecked();
+        await page
+          .getByText(/Prévia do contato/)
+          .first()
+          .click();
+        await expect(page.getByText(/Nenhuma mensagem foi enviada/).first()).toBeVisible();
+        await capture("retornos-crm");
+      }
 
   // A venda com as doses e o termo, nos dois temas e nas três larguras.
   for (const theme of ["light", "dark"] as const)

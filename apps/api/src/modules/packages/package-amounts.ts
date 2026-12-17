@@ -32,19 +32,27 @@ export async function packageItemAmounts(
       select: { id: true, total: true, paidTotal: true, refundedTotal: true, refundPendingTotal: true },
     }),
   ]);
-  const saleOf = new Map(sales.map((s) => [s.id, s]));
-  for (const item of items) {
-    const sale = saleOf.get(item.saleId)!;
-    const siblings = lines.filter((l) => l.saleId === item.saleId).sort((a, b) => a.id.localeCompare(b.id));
+  const requested = new Set(itemIds);
+  const bySale = new Map<string, typeof lines>();
+  for (const line of lines) {
+    const group = bySale.get(line.saleId) ?? [];
+    group.push(line);
+    bySale.set(line.saleId, group);
+  }
+  for (const sale of sales) {
+    const siblings = (bySale.get(sale.id) ?? []).sort((a, b) => a.id.localeCompare(b.id));
     const weights = siblings.map((l) => moneyToCents(m2(l.total)));
-    const at = siblings.findIndex((l) => l.id === item.id);
     const netPaid =
       moneyToCents(m2(sale.paidTotal)) -
       moneyToCents(m2(sale.refundedTotal)) -
       moneyToCents(m2(sale.refundPendingTotal));
     const open = moneyToCents(m2(sale.total)) - netPaid;
-    const share = (cents: bigint) => allocateLargestRemainder(cents > 0n ? cents : 0n, weights)[at] ?? 0n;
-    out.set(item.id, { total: weights[at] ?? 0n, paid: share(netPaid), toReceive: share(open) });
+    const paid = allocateLargestRemainder(netPaid > 0n ? netPaid : 0n, weights);
+    const toReceive = allocateLargestRemainder(open > 0n ? open : 0n, weights);
+    siblings.forEach((line, i) => {
+      if (requested.has(line.id))
+        out.set(line.id, { total: weights[i] ?? 0n, paid: paid[i] ?? 0n, toReceive: toReceive[i] ?? 0n });
+    });
   }
   return out;
 }

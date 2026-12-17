@@ -1,5 +1,9 @@
 "use client";
-import { Suspense, useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } from "react";
+import { UsePackageDose } from "@/features/packages/use-package-dose";
+import { usePackages } from "@/features/packages/shared";
+import { usePackageWorkspace } from "@/features/packages/rollout";
+import { ReviewQuote, type ChosenOffer } from "@/features/packages/offer-checkout";
+import { Fragment, Suspense, useState, useEffect, useMemo, useRef, useCallback, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { RefreshCw } from "lucide-react";
@@ -33,16 +37,23 @@ import { Commitments, Identification } from "./quick-sale-people";
 import { CartItem, ItemFinder } from "./quick-sale-items";
 import { SaleReview, Summary } from "./quick-sale-summary";
 
-export function QuickSale({ id }: { id?: string }) {
+export function QuickSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   return (
     <Suspense fallback={<p>Carregando venda…</p>}>
-      <StartSale key={id} id={id} />
+      <StartSale key={id ?? offer?.id} id={id} offer={offer} />
     </Suspense>
   );
 }
-type Seed = { sale?: C.Sale; cart: Cart; person: Person | null; packageId?: string; info?: string };
+type Seed = {
+  offer?: ChosenOffer;
+  sale?: C.Sale;
+  cart: Cart;
+  person: Person | null;
+  packageId?: string;
+  info?: string;
+};
 
-function StartSale({ id }: { id?: string }) {
+function StartSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   const params = useSearchParams();
   // A gravação automática inclui o id na URL sem desmontar o carrinho aberto.
   const [start] = useState(() => ({
@@ -60,6 +71,20 @@ function StartSale({ id }: { id?: string }) {
         return { sale, cart: asCart(sale), person: sale.items.find((i) => i.beneficiary)?.beneficiary ?? null };
       }
       const cart = asCart();
+      if (offer) {
+        cart.rows = [
+          {
+            ...newRow({ itemKind: "package", itemId: offer.id, itemName: offer.name }, idempotencyKey(), null),
+            packageQuote: offer.quote,
+          },
+        ];
+        return {
+          cart,
+          person: null,
+          offer,
+          info: "Pacote do catálogo · Confira o beneficiário e o pagador antes de cobrar.",
+        };
+      }
       if (start.appointment) {
         if (!can("appointments.read") || !can("patients.read") || !can("sales.read")) throw forbidden();
         const a = await createAppointmentsData(session).get(start.appointment);
@@ -87,7 +112,7 @@ function StartSale({ id }: { id?: string }) {
         return { cart, person: asPerson(patient), packageId: source.saleItemId };
       }
       return { cart, person: null };
-    }, [start, sales, can, patients, session, unitId, timezone]),
+    }, [start, sales, can, patients, session, unitId, timezone, offer]),
   );
   const seed = state.data;
   if (!seed)
@@ -177,12 +202,12 @@ function useContexts(cart: Cart, person: Person | null) {
   return { state, load };
 }
 
-function warnings(cart: Cart, contexts: Contexts, id: string) {
+function warnings(cart: Cart, contexts: Contexts, id: string, compositions?: Map<string, string[]>) {
   const messages = new Set<string>();
   const seen = new Set<string>();
   for (const r of cart.rows) {
     const data = contexts.get(r.beneficiary?.personId ?? "");
-    if (matchingRights(r, data).length)
+    if (matchingRights(r, data, compositions?.get(r.itemId)).length)
       messages.add(r.itemName + " · " + r.beneficiary?.name + " já tem uma compra com saldo de doses.");
     if (r.itemKind !== "service") {
       const key = itemKey(r) + ":" + r.beneficiary?.personId;
@@ -226,6 +251,39 @@ function Editor({ seed }: { seed: Seed }) {
   );
   const company = cart.customerKind === "company";
   const { table, contracts, contract, prices, limit, active } = useTables(cart);
+  const pack = usePackages();
+  const enhanced = usePackageWorkspace();
+  const packageIds =
+    enhanced && can("packages.read")
+      ? [...new Set(cart.rows.filter((r) => r.itemKind === "package").map((r) => r.itemId))].sort().join(",")
+      : "";
+  const compositions = useLoad(
+    useCallback(async () => {
+      const map = new Map<string, string[]>();
+      const ids = packageIds ? packageIds.split(",") : [];
+      for (let at = 0; at < ids.length; at += 4) {
+        await Promise.all(
+          ids.slice(at, at + 4).map(async (id) => {
+            const data = await pack.get(id);
+            map.set(
+              id,
+              data.current.items.map((i) => i.vaccineId),
+            );
+          }),
+        );
+      }
+      return map;
+    }, [packageIds, pack]),
+  );
+  const hasOffer = cart.rows.some((r) => r.packageQuote);
+  const stale =
+    !!table.data &&
+    cart.rows.some(
+      (r) =>
+        r.packageQuote &&
+        !prices.some((p) => p.itemKind === "package" && p.itemId === r.itemId && p.price === r.packageQuote?.price),
+    );
+  const needsComposition = !!packageIds && !compositions.data;
   const { state, load } = useContexts(cart, person);
   const contexts: Contexts = state.data?.map ?? new Map();
   const selected = contexts.get(person?.personId ?? "") ?? contexts.get("") ?? contexts.values().next().value;
@@ -237,24 +295,37 @@ function Editor({ seed }: { seed: Seed }) {
     cart,
     value,
     prices,
-    !online || !!review || busy || !!outcome || reprice || conflict || !!table.error || !!contract.error,
+    !online ||
+      !!stale ||
+      needsComposition ||
+      !!review ||
+      busy ||
+      !!outcome ||
+      reprice ||
+      conflict ||
+      !!table.error ||
+      !!contract.error,
   );
   const blocked = conflict || draft.conflict;
   const lock = busy || draft.uncertain || blocked;
   const invalidContract = company && cart.contractId && !active;
-  const block = !online
-    ? "Aguardando conexão para salvar ou confirmar."
-    : reprice
-      ? "Revise a tabela e salve o rascunho novamente."
-      : invalidContract
-        ? "O contrato não está vigente nesta unidade."
-        : table.error || contract.error
-          ? "Confira a tabela de preços."
-          : state.error || !state.data
-            ? "Confira a disponibilidade da unidade."
-            : stockIssues.size
-              ? "Confira os itens sinalizados antes de continuar."
-              : undefined;
+  const block = stale
+    ? "O preço mudou. Use Revisar proposta no item do carrinho."
+    : needsComposition
+      ? "Confira a composição dos pacotes."
+      : !online
+        ? "Aguardando conexão para salvar ou confirmar."
+        : reprice
+          ? "Revise a tabela e salve o rascunho novamente."
+          : invalidContract
+            ? "O contrato não está vigente nesta unidade."
+            : table.error || contract.error
+              ? "Confira a tabela de preços."
+              : state.error || !state.data
+                ? "Confira a disponibilidade da unidade."
+                : stockIssues.size
+                  ? "Confira os itens sinalizados antes de continuar."
+                  : undefined;
   useDraftGuard(!outcome && !blocked && (draft.changed || draft.uncertain), !outcome && (busy || draft.saving));
   const { reload: reloadContext } = state,
     { reload: reloadTable } = table,
@@ -363,11 +434,32 @@ function Editor({ seed }: { seed: Seed }) {
       sale.items.some((i) => prices.find((p) => itemKey(p) === itemKey(i))?.price !== i.listPrice)
     )
       throw new ProblemError(problemFromCode("sale.price_changed"));
+    if (hasOffer) {
+      const book = await pack.offers(unitId);
+      const today = C.localDateTimeOf(new Date(book.asOf), timezone).date;
+      for (const line of sale.items) {
+        const q = line.packageQuote;
+        if (!q) continue;
+        const active = book.packages.find((p) => p.id === line.itemId);
+        if (
+          book.termId !== q.termId ||
+          active?.price !== q.price ||
+          active.validFrom !== q.validFrom ||
+          (q.expires && q.expires < today) ||
+          line.package?.versionId !== q.versionId
+        )
+          throw new ProblemError(
+            problemFromCode("sale.price_changed", {
+              detail: "A oferta mudou ou venceu. Use Revisar proposta no item do carrinho.",
+            }),
+          );
+      }
+    }
     const { map: latest } = await load();
     if (!live.current) return;
     const issues = itemIssues(cart.rows, latest);
     if (issues.size) throw new ProblemError(problemFromCode("validation_failed", { detail: [...issues.values()][0] }));
-    setReview({ sale, overlap: warnings(cart, latest, sale.id), approval: value.totals.approval });
+    setReview({ sale, overlap: warnings(cart, latest, sale.id, compositions.data), approval: value.totals.approval });
   }
   async function confirm() {
     if (!review) return;
@@ -438,6 +530,12 @@ function Editor({ seed }: { seed: Seed }) {
         )}
         <div className="surface min-w-0 space-y-4 p-4">
           <LoadState state={table} />
+          {!!packageIds && <LoadState state={compositions} />}
+          {(stale || reprice) && hasOffer && (
+            <Link className="text-link underline" href="/pacotes">
+              Revisar oferta no catálogo
+            </Link>
+          )}
           <LoadState state={state} />
           <ItemFinder
             key={cart.customerKind}
@@ -473,42 +571,61 @@ function Editor({ seed }: { seed: Seed }) {
             const change = (patch: Partial<Row>) =>
               edit({ rows: cart.rows.map((r) => (r.key === row.key ? { ...r, ...patch } : r)) });
             return (
-              <CartItem
-                key={row.key}
-                row={row}
-                index={i + 1}
-                prices={prices}
-                stock={stock}
-                company={company}
-                change={change}
-                remove={() => edit({ rows: cart.rows.filter((r) => r.key !== row.key) })}
-                split={
-                  row.itemKind === "vaccine" &&
-                  !row.sourceAppointmentItemId &&
-                  !row.discount.value &&
-                  Number(row.quantity) > 1 &&
-                  Number.isInteger(Number(row.quantity)) &&
-                  Number(row.quantity) <= C.MAX_DOSES_PER_ITEM &&
-                  cart.rows.length < C.MAX_SALE_ITEMS
-                    ? () => {
-                        const rows = [...cart.rows];
-                        rows.splice(
-                          i,
-                          1,
-                          { ...row, quantity: String(Number(row.quantity) - 1) },
-                          newRow(row, idempotencyKey(), row.beneficiary),
-                        );
-                        edit({ rows });
-                      }
-                    : undefined
-                }
-                availablePeople={[...people.values()]}
-                total={value.totals?.lines[i]}
-                duplicate={!!matchingRights(row, context).length}
-                canApply={canApply}
-                canIdentify={can("patients.read")}
-                problem={stockIssues.get(row.key)}
-              />
+              <Fragment key={row.key}>
+                <CartItem
+                  row={row}
+                  index={i + 1}
+                  prices={prices}
+                  stock={stock}
+                  company={company}
+                  change={change}
+                  remove={() => edit({ rows: cart.rows.filter((r) => r.key !== row.key) })}
+                  split={
+                    row.itemKind === "vaccine" &&
+                    !row.sourceAppointmentItemId &&
+                    !row.discount.value &&
+                    Number(row.quantity) > 1 &&
+                    Number.isInteger(Number(row.quantity)) &&
+                    Number(row.quantity) <= C.MAX_DOSES_PER_ITEM &&
+                    cart.rows.length < C.MAX_SALE_ITEMS
+                      ? () => {
+                          const rows = [...cart.rows];
+                          rows.splice(
+                            i,
+                            1,
+                            { ...row, quantity: String(Number(row.quantity) - 1) },
+                            newRow(row, idempotencyKey(), row.beneficiary),
+                          );
+                          edit({ rows });
+                        }
+                      : undefined
+                  }
+                  availablePeople={[...people.values()]}
+                  total={value.totals?.lines[i]}
+                  duplicate={!!matchingRights(row, context, compositions.data?.get(row.itemId)).length}
+                  canApply={canApply}
+                  canIdentify={can("patients.read")}
+                  problem={stockIssues.get(row.key)}
+                />
+                {row.packageQuote && (
+                  <ReviewQuote
+                    model={row.itemId}
+                    quote={row.packageQuote}
+                    accept={(next) => {
+                      change({ packageQuote: next });
+                      setReprice(false);
+                      refresh();
+                      compositions.reload();
+                    }}
+                  />
+                )}
+                {row.beneficiary && (
+                  <UsePackageDose
+                    personId={row.beneficiary.personId}
+                    rights={matchingRights(row, context, compositions.data?.get(row.itemId))}
+                  />
+                )}
+              </Fragment>
             );
           })}
           <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2">

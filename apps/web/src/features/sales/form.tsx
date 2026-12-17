@@ -4,7 +4,7 @@ import { PackageWarnings } from "@/features/packages/shared";
 import { SupplyForm } from "@/features/sales/form-errors";
 import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
 import Link from "next/link";
-import { useCallback, useState } from "react";
+import { useCallback, useState, Suspense } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -27,6 +27,8 @@ import {
 } from "./shared";
 import { SaleActions } from "./detail";
 import { useFrontDesk } from "./rollout";
+import { usePackageWorkspace } from "@/features/packages/rollout";
+import { ReviewQuote, PackageStart, type ChosenOffer } from "@/features/packages/offer-checkout";
 import { QuickSale } from "./quick-sale";
 
 export const discountInput = z
@@ -36,6 +38,7 @@ export const discountInput = z
 export const itemInput = z
   .object({
     sourceAppointmentItemId: C.UuidSchema.optional(),
+    packageQuote: C.PackageQuoteSchema.optional(),
     itemKind: C.SaleItemKindSchema,
     itemId: z.string(),
     beneficiaryPersonId: z
@@ -89,6 +92,7 @@ export function draftDefaults(sale?: C.Sale) {
     contractId: sale?.company?.contractId ?? "",
     payerPersonId: sale?.payer?.personId ?? "",
     items: sale?.items.map((i) => ({
+      ...(i.packageQuote && { packageQuote: i.packageQuote }),
       ...(i.sourceAppointmentItemId && { sourceAppointmentItemId: i.sourceAppointmentItemId }),
       itemKind: i.itemKind,
       itemId: i.itemId,
@@ -103,13 +107,22 @@ export function draftDefaults(sale?: C.Sale) {
 }
 export function SaleFormPage({ id }: { id?: string }) {
   const desk = useFrontDesk();
+  const packages = usePackageWorkspace();
+  const form = (offer?: ChosenOffer) =>
+    desk ? <QuickSale id={id} offer={offer} /> : <SaleEditor id={id} offer={offer} />;
   return (
     <CommercePage title={id ? "Editar rascunho" : "Nova venda"} permission="sales.write">
-      {desk ? <QuickSale id={id} /> : <SaleEditor id={id} />}
+      {packages && !id ? (
+        <Suspense fallback={<p>Carregando venda…</p>}>
+          <PackageStart>{form}</PackageStart>
+        </Suspense>
+      ) : (
+        form()
+      )}
     </CommercePage>
   );
 }
-function SaleEditor({ id }: { id?: string }) {
+function SaleEditor({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   const { sales, unitId } = useCommerce();
   const state = useLoad(useCallback(async () => (id ? sales.get(id) : null), [sales, id]));
   const prices = useLoad(useCallback(() => sales.currentPrices({ unitId }), [sales, unitId]));
@@ -138,7 +151,16 @@ function SaleEditor({ id }: { id?: string }) {
             <SupplyForm
               key={`${sale?.id ?? "new"}:${sale?.version ?? 0}:${prices.data.items.map((p) => p.price).join()}`}
               schema={formSchema}
-              defaults={draftDefaults(sale)}
+              defaults={
+                !sale && offer
+                  ? {
+                      ...draftDefaults(),
+                      items: [
+                        { ...newItem(), itemKind: "package", itemId: offer.id, packageQuote: offer.quote, intent: "" },
+                      ],
+                    }
+                  : draftDefaults(sale)
+              }
               label={result.startsWith("A tabela mudou") ? "Gravar o rascunho de novo" : "Salvar rascunho"}
               onSave={async (v) => {
                 const input = {
@@ -232,15 +254,16 @@ function ItemFields({
   company?: boolean;
   excludePackages?: boolean;
 }) {
-  const { control } = useFormContext();
-  const kind = useWatch({ control, name: `${prefix}.itemKind` });
+  const { control, setValue } = useFormContext();
+  const packageQuote = useWatch({ control, name: prefix + ".packageQuote" }) as C.PackageQuote | undefined;
+  const kind = useWatch({ control, name: prefix + ".itemKind" });
   const itemId = useWatch({ control, name: `${prefix}.itemId` });
   const p = prices.find((p) => p.itemId === itemId && p.itemKind === kind);
   return (
     <>
-      <div className="grid gap-3 sm:grid-cols-2">
+      <fieldset disabled={!!packageQuote} className="grid gap-3 sm:grid-cols-2">
         <Field
-          name={`${prefix}.itemKind`}
+          name={prefix + ".itemKind"}
           label="Tipo do item"
           options={
             company || excludePackages
@@ -253,7 +276,14 @@ function ItemFields({
           label={kind === "package" ? "Pacote" : "Vacina ou serviço"}
           options={Object.fromEntries(prices.filter((p) => p.itemKind === kind).map((p) => [p.itemId, p.itemName]))}
         />
-      </div>
+      </fieldset>
+      {packageQuote && (
+        <ReviewQuote
+          model={itemId}
+          quote={packageQuote}
+          accept={(q) => setValue(prefix + ".packageQuote", q, { shouldDirty: true })}
+        />
+      )}
       {p ? (
         <p>
           {company ? "Preço fixo do contrato:" : "Preço vigente:"} <strong>{formatMoney(p.price)}</strong> por{" "}

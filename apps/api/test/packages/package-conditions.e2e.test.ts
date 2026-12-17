@@ -10,6 +10,7 @@ import {
   packageUsableUntil,
   SaleSchema,
   SalesAlertListSchema,
+  PackageOfferBookSchema,
   VaccinePackageDetailSchema,
   VaccinePackagePricingSchema,
   VaccineSchema,
@@ -260,6 +261,71 @@ describe('Pacotes: condições, prazo de uso e uso entre unidades (sl_test)', ()
   });
   afterAll(async () => {
     await owner.$disconnect();
+  });
+
+  it('consulta a tabela da rede e restringe referências de custo e unidades no servidor', async () => {
+    const path = '/vaccine-packages/offers?unitId=';
+    const result = await admin.get(path + mcz, na());
+    expectStatus(result, 200);
+    const book = PackageOfferBookSchema.parse(result.body);
+    expect(book.unitId).toBe(mcz);
+    expect(book.termId).not.toBeNull();
+    expect(book.packages.find((i) => i.id === pacote)).toMatchObject({ price: '333.33', source: 'network' });
+    expect(book.vaccines.find((i) => i.id === hpv)).toMatchObject({
+      price: '89.90',
+      cost: null,
+      costAt: null,
+      available: 0,
+    });
+    const stock = book.vaccines.find((i) => i.id === sup.vacinaId)!;
+    expect(stock.price).toBe('150.00');
+    expect(stock.cost).toMatch(/^\d+\.\d{4}$/);
+    expect(stock.available).toBeGreaterThan(0);
+    const reception = await signInWith(t, net.reception.email, net.reception.password);
+    const publicBook = PackageOfferBookSchema.parse((await reception.get(path + mcz, na())).body);
+    expect(publicBook.vaccines.every((v) => v.cost === null && v.costAt === null)).toBe(true);
+    expectProblem(await reception.get(path + rec, na()), 400, 'validation_failed');
+    expectProblem(await admin.get(path + crypto.randomUUID(), na()), 400, 'validation_failed');
+  });
+
+  it('disponibilidade do catálogo acompanha o balcão após compromisso imediato e recolhimento', async () => {
+    const saldo = async () => {
+      const result = await admin.get('/vaccine-packages/offers?unitId=' + mcz, na());
+      expectStatus(result, 200);
+      return PackageOfferBookSchema.parse(result.body).vaccines.find((v) => v.id === sup.vacinaId)!.available;
+    };
+    const antes = await saldo();
+    expect(antes).toBeGreaterThan(1);
+    const criada = await admin.post(
+      '/sales',
+      {
+        unitId: mcz,
+        payerPersonId: familia.maeId,
+        items: [
+          {
+            itemKind: 'vaccine',
+            itemId: sup.vacinaId,
+            beneficiaryPersonId: familia.filhoId,
+            quantity: 1,
+            intent: 'immediate',
+          },
+        ],
+      },
+      na(),
+    );
+    expectStatus(criada, 201);
+    const rascunho = SaleSchema.parse(criada.body);
+    expectStatus(await admin.post(`/sales/${rascunho.id}/confirm`, { version: rascunho.version }, na()), 200);
+    expect(await saldo()).toBe(antes - 1);
+    expectStatus(
+      await admin.post(
+        '/stock/recalls',
+        { vaccineId: sup.vacinaId, lotNumber: 'LA1', reason: 'Recolhimento no catálogo' },
+        chave(),
+      ),
+      201,
+    );
+    expect(await saldo()).toBe(0);
   });
 
   it('condições na versão, duplicar o modelo e o resumo comercial na unidade', async () => {

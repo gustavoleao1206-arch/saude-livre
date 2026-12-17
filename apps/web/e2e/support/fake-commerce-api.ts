@@ -34,6 +34,7 @@ import { createSalesMock } from "../../src/mocks/commerce/sales";
 import type { PackagesData } from "../../src/features/packages/data";
 import type { CrmData } from "../../src/features/crm/data";
 import { createCrmMock } from "../../src/mocks/crm/data";
+import { mockJourney } from "../../src/mocks/packages/journey";
 import { createPackagesMock } from "../../src/mocks/packages/data";
 import { commerceMockControls, getCommerceStore } from "../../src/mocks/commerce/store";
 import { getSuppliesStore } from "../../src/mocks/supplies/store";
@@ -213,6 +214,7 @@ async function desk(api: Apis, body: unknown) {
 }
 
 const ROUTES = [
+  route("POST", "package-journeys/query", 200, (api, _i, _q, b) => mockJourney(api.session, b)),
   route("POST", "sales-desk/query", 200, (api, _i, _q, b) => desk(api, b)),
   // --- empresas clientes e contratos (4.1, Etapa 4b)
   route("GET", "client-companies", 200, (a, _i, q) => a.companies.companies(q)),
@@ -288,6 +290,7 @@ const ROUTES = [
   route("GET", "patients/:id/packages", 200, (a, [id], q) =>
     a.packages.statement(id!, (q as { unitId: string }).unitId),
   ),
+  route("GET", "vaccine-packages/offers", 200, (a, _i, q) => a.packages.offers((q as { unitId: string }).unitId)),
   route("GET", "vaccine-packages/:id/pricing", 200, (a, [id], q) =>
     a.packages.pricing(id!, (q as { unitId: string }).unitId),
   ),

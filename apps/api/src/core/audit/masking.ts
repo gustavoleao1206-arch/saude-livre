@@ -236,6 +236,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'package_term.drafted': ['version'],
   'package_term.published': ['version'],
   // M09 (C-26): leituras da ficha e do lote, só contagens.
+  'package.journey_viewed': ['packages', 'detail'],
   'package.statement_viewed': ['packages', 'doses'],
   'application.lot_patients_viewed': ['results'],
   // M09 (C-27b): o envio à RNDS, sem dado da pessoa (o tipo, o ambiente, o código do erro e as tentativas).
@@ -639,7 +640,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'sale_price.cancelled': ['itemKind', 'itemId', 'unitId', 'price', 'validFrom'],
   'sale_discount_limit.updated': ['limits.roleId', 'limits.maxPercent'],
   'sale.created': ['unitId', 'itemCount', 'total'],
-  'sale.updated': ['itemCount', 'total'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'sale.updated': ['itemCount', 'total', 'offerUntil', 'renewed'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'sale.discarded': [],
   'sale.confirmed': ['number', 'total', 'discountPercent', 'entitlements'],
   'sale.cancelled': ['number', 'reason', 'requestId'],

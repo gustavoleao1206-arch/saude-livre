@@ -7,17 +7,21 @@ import { useCommerce, useLoad, LoadState, formatMoney, Filter } from "@/features
 import { PackagesPage, usePackages } from "./shared";
 import { PackageTable } from "./statement";
 import { PackageReportExport, usePackageReportExport } from "./report-export";
+import { usePackageWorkspace } from "./rollout";
+import { PackageReportWorkspace } from "./report-workspace";
 export function PackageReportsPage() {
+  const workspace = usePackageWorkspace();
   return (
     <PackagesPage title="Pacotes" reports>
-      <Reports demand={false} />
+      {workspace ? <PackageReportWorkspace demand={false} /> : <Reports demand={false} />}
     </PackagesPage>
   );
 }
 export function PackageDemandPage() {
+  const workspace = usePackageWorkspace();
   return (
     <PackagesPage title="Pacotes" demand>
-      <Reports demand />
+      {workspace ? <PackageReportWorkspace demand /> : <Reports demand />}
     </PackagesPage>
   );
 }

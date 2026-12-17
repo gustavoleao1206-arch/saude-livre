@@ -1,3 +1,5 @@
+import { balances, getStockState } from "@/mocks/supplies/stock-state";
+import { currentPrice, discountLimit } from "@/mocks/commerce/store";
 import { createPackageReads } from "./reads";
 import * as C from "@sl/contracts";
 import type { PackagesData } from "@/features/packages/data";
@@ -69,6 +71,42 @@ export function createPackagesMock(s: C.SessionContext): PackagesData {
     });
   };
   return {
+    async offers(unitId) {
+      await authorize(s, "packages.read");
+      unit(s, unitId, "packages.read");
+      const stock = balances(getStockState(s), s, unitId);
+      const price = (kind: C.SaleItemKind, key: string) => {
+        try {
+          return currentPrice(db(), s, unitId, kind, key);
+        } catch {
+          return null;
+        }
+      };
+      return C.PackageOfferBookSchema.parse({
+        unitId,
+        asOf: now(),
+        discountLimitPercent: discountLimit(db(), s, unitId),
+        termId: db().packageTerms.find((t) => t.current)?.id ?? null,
+        vaccines: getSuppliesStore(s)
+          .vaccines.filter((v) => v.cardGroup && v.status === "active")
+          .map((v) => ({
+            id: v.id,
+            name: v.name,
+            price: price("vaccine", v.id)?.price ?? null,
+            available: stock
+              .filter((b) => b.lot.product.vaccineId === v.id && !b.expired)
+              .reduce((sum, b) => sum + b.available, 0),
+            cost: null,
+            costAt: null,
+          })),
+        packages: db()
+          .packages.filter((p) => p.status === "active")
+          .map(({ id }) => {
+            const p = price("package", id);
+            return { id, price: p?.price ?? null, source: p?.source ?? null, validFrom: p?.validFrom ?? null };
+          }),
+      });
+    },
     async list(input) {
       await authorize(s, "packages.read");
       const q = parse(C.VaccinePackageListQuerySchema, input);

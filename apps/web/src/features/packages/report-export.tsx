@@ -23,11 +23,13 @@ export function PackageReportExport({
   code,
   query,
   item,
+  compact = false,
 }: {
   api: ReportsData;
   code: PackageReportCode;
   query: C.ReportQuery;
   item: C.ReportCatalogItem;
+  compact?: boolean;
 }) {
   const reasonId = useId();
   const lock = useRef(false);
@@ -35,7 +37,9 @@ export function PackageReportExport({
   const [notice, setNotice] = useState("");
   const [error, setError] = useState<unknown>();
   const selected = query.unitIds?.split(",").map((id) => id.trim().toLowerCase()) ?? [];
-  const canExport = selected.length > 0 && selected.every((id) => item.exportUnitIds.includes(id));
+  const allowed = selected.length > 0 && selected.every((id) => item.exportUnitIds.includes(id));
+  const valid = C.reportQuerySchema(code).safeParse(query);
+  const canExport = allowed && valid.success;
   const queryString = canExport ? new URLSearchParams(reportQueryParams(code, query)).toString() : "";
   async function exportCsv() {
     if (lock.current || !canExport) return;
@@ -54,8 +58,8 @@ export function PackageReportExport({
     }
   }
   return (
-    <div className="space-y-2">
-      <h3 className="font-semibold">Resultado dos filtros aplicados</h3>
+    <div className="min-w-0 space-y-2">
+      {!compact && <h3 className="font-semibold">Resultado dos filtros aplicados</h3>}
       <div className="flex flex-wrap gap-3">
         <Button
           type="button"
@@ -84,11 +88,13 @@ export function PackageReportExport({
       </div>
       {!canExport && (
         <p id={reasonId} className="text-sm text-muted-foreground">
-          Você não tem permissão para exportar em todas as unidades escolhidas.
+          {!allowed
+            ? "Você não tem permissão para exportar em todas as unidades escolhidas."
+            : (valid.error?.issues[0]?.message ?? "Confira os filtros para gerar o arquivo.")}
         </p>
       )}
-      <p className="text-sm text-muted-foreground">
-        CSV e impressão ficam na auditoria. Limite de 30 por hora por pessoa.
+      <p className={compact ? "text-xs text-muted-foreground" : "text-sm text-muted-foreground"}>
+        CSV e impressão ficam na auditoria. Limite de {C.REPORT_EXPORTS_PER_HOUR} por hora por pessoa.
       </p>
       <div aria-live="polite" aria-atomic="true">
         {exporting && <p role="status">Preparando arquivo…</p>}

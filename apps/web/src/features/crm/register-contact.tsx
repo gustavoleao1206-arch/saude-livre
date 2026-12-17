@@ -10,11 +10,13 @@ import { useCrm } from "./shared";
 export function RegisterContact({
   item,
   list,
+  packagesOnly,
   onClose,
   onDone,
 }: {
   item: C.CrmContactListItem;
   list: C.CrmList;
+  packagesOnly?: boolean;
   onClose: () => void;
   onDone: (message: string, forbidden?: boolean) => void;
 }) {
@@ -48,6 +50,7 @@ export function RegisterContact({
       personId: item.person.id,
       list,
       channel,
+      ...(packagesOnly ? { origin: "package" } : {}),
       outcome,
       groups,
     });
