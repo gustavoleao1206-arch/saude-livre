@@ -19,6 +19,7 @@ import {
   leadTimeSamples,
   loadPlanning,
   planOf,
+  planKey,
   transferPlan,
 } from '../stock/stock-planning.js';
 import { daysBetween, todayIn } from '../stock/stock-views.js';
@@ -54,28 +55,18 @@ export class PurchaseSuggestionsService {
     // A transferência possível olha as unidades em que o usuário lê o estoque (a própria sempre entra).
     const readable = auth.units.filter((u) => u.id === unit.id || hasAt(auth.grants, u.id, 'stock.read'));
     return this.db.run(async (tx) => {
-      const raw = await loadPlanning(tx, readable, now, coverage);
-      const plans = [...raw.values()].map((r) => {
-        const u = readable.find((x) => x.id === r.unitId)!;
-        return planOf(r, todayIn(u.timezone, now), coverage);
-      });
+      const raw = await loadPlanning(tx, readable, now, coverage, undefined, true);
+      const days = new Map(readable.map((u) => [u.id, todayIn(u.timezone, now)]));
+      const plans = [...raw.values()].map((r) => planOf(r, days.get(r.unitId)!, coverage));
+      const byKey = new Map(plans.map((p) => [planKey(p.unitId, p.vaccineId), p]));
       const entityOf = new Map(readable.map((u) => [u.id, u.legalEntityId]));
       const cross = (await intercompanyConfig(tx)).enabled;
       const transfers = transferPlan(plans, entityOf, cross).items.filter((t) => t.to.unitId === unit.id);
-      const transferable = new Map<string, number>();
-      for (const t of transfers) transferable.set(t.vaccineId, (transferable.get(t.vaccineId) ?? 0) + t.doses);
-
-      const mine = plans.filter(
-        (p) =>
-          p.unitId === unit.id &&
-          (p.d90 > 0 ||
-            p.available > 0 ||
-            p.scheduled > 0 ||
-            p.pending > 0 ||
-            p.minimum > 0 ||
-            p.onOrder > 0 ||
-            p.incoming > 0),
-      );
+      const byOrigin = new Map(transfers.map((t) => [planKey(t.from.unitId, t.vaccineId), t.doses]));
+      const mine = plans.filter((p) => p.unitId === unit.id);
+      const sourceIds = readable
+        .filter((u) => !financial || hasAt(auth.grants, u.id, 'stock.costs.read'))
+        .map((u) => u.id);
       const vaccineIds = mine.map((p) => p.vaccineId);
       // (ADR-0045 etapa 4) A perda por vencimento dos últimos 90 dias na unidade, por vacina (só informação).
       const since = new Date(now.getTime() - 90 * 86_400_000);
@@ -104,13 +95,44 @@ export class PurchaseSuggestionsService {
           },
           orderBy: [{ tradeName: 'asc' }, { id: 'asc' }],
         }),
-        lastReceipts(tx, vaccineIds),
-        leadTimeSamples(tx, now),
+        lastReceipts(tx, vaccineIds, sourceIds),
+        leadTimeSamples(
+          tx,
+          now,
+          readable.map((u) => u.id),
+        ),
       ]);
       const items: PurchaseSuggestion[] = mine.map((p) => {
         const coverageNeed = p.dailyAverage > 0 ? Math.ceil(p.dailyAverage * coverage - 1e-9) : 0;
-        const before = Math.max(0, p.demand + p.minimum - p.usable - p.onOrder - p.incoming);
-        const canTransfer = Math.min(before, transferable.get(p.vaccineId) ?? 0);
+        const before = p.shortage;
+        const units = readable.map((u) => {
+          const key = planKey(u.id, p.vaccineId);
+          const row = byKey.get(key)!;
+          return {
+            unitId: u.id,
+            unitName: u.name,
+            today: row.today,
+            history: row.history,
+            physical: row.available + row.blocked + row.expired,
+            free: row.free,
+            blocked: row.blocked,
+            reserved: row.reserved,
+            scheduledReserved: row.scheduledReserved,
+            expired: row.expired,
+            usable: row.usable,
+            demand: row.demand,
+            minimum: row.minimum,
+            ideal: row.ideal,
+            maximum: row.maximum,
+            transferable: byOrigin.get(key) ?? 0,
+            coverageDays: row.coverageDays,
+            ruptureOn: row.ruptureOn,
+          };
+        });
+        const canTransfer = Math.min(
+          before,
+          units.reduce((sum, u) => sum + u.transferable, 0),
+        );
         const suggestedDoses = Math.max(0, before - canTransfer);
         const lr = last.get(p.vaccineId) ?? null;
         const lead = leadTimeOf(samples, lr?.supplierId ?? null, p.vaccineId);
@@ -123,14 +145,23 @@ export class PurchaseSuggestionsService {
                 return d < today ? today : d;
               })()
             : null;
-        const coverageAfterDays =
-          p.rate > 0 ? Math.floor((p.usable + p.incoming + p.onOrder + canTransfer + suggestedDoses) / p.rate) : null;
+        const projectedDoses = p.usable + p.incoming + p.onOrder + canTransfer + suggestedDoses;
+        const coverageAfterDays = p.rate > 0 ? Math.floor(projectedDoses / p.rate) : null;
         const ticks = financial && lr ? lr.ticks : null;
         const lost = expiryLosses.get(p.vaccineId) ?? 0;
         const lossPercent = lost + p.d90 > 0 ? Math.round((lost / (lost + p.d90)) * 1000) / 10 : null;
         return {
           vaccineId: p.vaccineId,
           vaccineName: p.vaccineName,
+          planning: {
+            unitId: unit.id,
+            historyFrom: todayIn(unit.timezone, since),
+            horizonUntil: todayIn(unit.timezone, new Date(now.getTime() + coverage * DAY_MS)),
+            projectedDoses,
+            aboveMaximum: p.maximum !== null && projectedDoses > p.maximum,
+            belowIdeal: p.ideal !== null && projectedDoses < p.ideal,
+            units,
+          },
           usedLast90Days: p.d90,
           outflow: { d30: p.d30, d60: p.d60, d90: p.d90, d365: p.d365 },
           historyDays: p.historyDays,

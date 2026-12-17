@@ -153,11 +153,15 @@ export function splitDoses(balance: {
   reserved: number;
   blocked: number;
   expired: boolean;
+  /** Sobra aberta que venceu antes do lote. Somente o que ainda estaria livre. */
+  expiredVialDoses?: number;
 }): DoseSplit {
   if (balance.expired) return { available: 0, reserved: 0, quarantine: 0, expired: balance.onHand };
   const reserved = Math.min(balance.reserved, balance.onHand);
   const quarantine = Math.min(balance.blocked, balance.onHand - reserved);
-  return { available: balance.onHand - reserved - quarantine, reserved, quarantine, expired: 0 };
+  const free = balance.onHand - reserved - quarantine;
+  const expired = Math.min(free, Math.max(0, balance.expiredVialDoses ?? 0));
+  return { available: free - expired, reserved, quarantine, expired };
 }
 
 /**
@@ -179,6 +183,8 @@ export function expiryRiskOf(lots: readonly { doses: number; daysToExpiry: numbe
 // ---------------------------------------------------------------- consulta
 
 export const StockCenterQuerySchema = z.object({
+  /** Inclui o detalhamento para a tela de estoque, na mesma leitura dos indicadores. */
+  detail: z.literal('workspace').optional(),
   /** Vazio = todas as unidades em que o usuário lê o estoque (visão consolidada). */
   unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
   periodDays: StockCenterPeriodSchema.default(STOCK_CENTER_DEFAULT_PERIOD),
@@ -366,9 +372,53 @@ export const StockCenterUnitSchema = z.object({
 });
 
 /** `GET /stock/center` (`stock.read`): painel, tabela por unidade × vacina, faixas de validade e comparativo. */
+export const StockWorkspaceSchema = z.object({
+  units: z.array(z.object({ id: UuidSchema, name: z.string() })),
+  catalog: z.array(z.object({ id: UuidSchema, name: z.string() })),
+  products: z.array(
+    z.object({
+      id: UuidSchema,
+      vaccineId: UuidSchema,
+      manufacturer: z.string(),
+      tradeName: z.string(),
+      gtin: z.string().nullable(),
+      codes: z.array(z.string()),
+      dosesPerVial: Doses,
+      vialsPerPack: Doses,
+    }),
+  ),
+  lots: z.array(
+    z.object({
+      unitId: UuidSchema,
+      lot: StockLotRefSchema,
+      physical: Doses,
+      available: Doses,
+      reserved: Doses,
+      quarantine: Doses,
+      expired: Doses,
+      daysToExpiry: z.number().int(),
+      money: z.object({ costValue: Money.nullable(), unitCost: UnitPriceValueSchema.nullable() }).nullable(),
+    }),
+  ),
+  pending: z.array(
+    z.object({
+      id: UuidSchema,
+      unitId: UuidSchema,
+      vaccineId: UuidSchema,
+      lotNumber: z.string().nullable(),
+      expiresOn: IsoDateSchema.nullable(),
+      daysToExpiry: z.number().int().nullable(),
+      doses: Doses,
+      money: z.object({ costValue: Money.nullable() }).nullable(),
+    }),
+  ),
+});
+export type StockWorkspace = z.infer<typeof StockWorkspaceSchema>;
+
 export const StockCenterSchema = z
   .object({
     scope: StockCenterScopeSchema,
+    workspace: StockWorkspaceSchema.optional(),
     kpis: StockCenterKpisSchema,
     /** Uma linha por unidade × vacina com saldo, mínimo, trânsito, pedido ou saída no período. */
     rows: z.array(StockCenterRowSchema),

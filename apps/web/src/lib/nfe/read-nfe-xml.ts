@@ -14,6 +14,7 @@
 // - (4b) Duplicatas da cobrança: `cobr/dup` (número, vencimento e valor).
 // - Nenhum dado da nota vai para console, storage ou URL.
 import {
+  MONEY_PATTERN,
   type NfeDraft,
   type NfeDraftItem,
   normalizeCnpj,
@@ -38,8 +39,46 @@ const text = (parent: Element | Document | null, tag: string): string | null => 
   const value = first(parent, tag)?.textContent?.trim();
   return value ? value : null;
 };
-/** Valor decimal da nota ("1234.56"); ausente = "0.00". */
-const money = (parent: Element | null, tag: string): string => text(parent, tag) ?? "0.00";
+function child(parent: Element | null, tag: string): Element | null {
+  const fields = Array.from(parent?.children ?? []).filter((e) => e.localName === tag);
+  if (fields.length > 1) throw new NfeXmlError("O XML tem campos fiscais repetidos. Confira o arquivo original.");
+  return fields[0] ?? null;
+}
+function field(parent: Element | null, tag: string) {
+  const value = child(parent, tag);
+  if (value?.childElementCount) throw new NfeXmlError("Campo fiscal com conteúdo inválido no XML.");
+  return value?.textContent?.trim() || null;
+}
+/** Só componentes opcionais ausentes valem zero. Não converter texto inválido em valor monetário. */
+function money(parent: Element | null, tag: string, optional = true): string {
+  const value = field(parent, tag);
+  if (value === null) return optional ? "0.00" : "";
+  if (!MONEY_PATTERN.test(value)) throw new NfeXmlError("Valor monetário inválido no XML. Confira a nota original.");
+  return value;
+}
+
+function quantity(parent: Element | null, tag: string) {
+  const value = field(parent, tag);
+  if (value && !/^\d{1,12}(?:\.\d{1,4})?$/.test(value))
+    throw new NfeXmlError("Quantidade inválida no XML. Confira a nota original.");
+  return value ?? "";
+}
+
+const taxCodes = [
+  ["vICMS", "ICMS"],
+  ["vPIS", "PIS"],
+  ["vCOFINS", "COFINS"],
+  ["vFCPST", "FCP-ST"],
+  ["vIBS", "IBS"],
+  ["vCBS", "CBS"],
+  ["vTotTrib", "Total estimado de tributos"],
+] as const;
+function detailsOf(imposto: Element | null) {
+  return taxCodes.flatMap(([tag, label]) => {
+    const amount = text(imposto, tag);
+    return amount && MONEY_PATTERN.test(amount) ? [{ label, amount }] : [];
+  });
+}
 /** Data AAAA-MM-DD a partir de "2026-11-10" ou "2026-11-10T09:30:00-03:00". */
 const dateOf = (value: string | null): string | null =>
   value && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : null;
@@ -47,7 +86,7 @@ const dateOf = (value: string | null): string | null =>
 /** GTIN da nota: "SEM GTIN" e vazio viram nulo; só dígitos. */
 function gtinOf(prod: Element | null): string | null {
   for (const tag of ["cEAN", "cEANTrib"]) {
-    const value = text(prod, tag);
+    const value = field(prod, tag);
     if (value && /^\d{8,14}$/.test(value)) return value;
   }
   return null;
@@ -55,13 +94,13 @@ function gtinOf(prod: Element | null): string | null {
 
 /** Código do produto no fornecedor (`cProd`): só o que o recebimento aceita (ASCII visível, até 60). */
 function supplierCodeOf(prod: Element | null): string | null {
-  const value = text(prod, "cProd")?.replace(/\s+/g, " ");
+  const value = field(prod, "cProd")?.replace(/\s+/g, " ");
   return value && value.length <= 60 && /^[\x21-\x7E]+(?: [\x21-\x7E]+)*$/.test(value) ? value : null;
 }
 
 /** Só dígitos, e só no tamanho certo (NCM 8, CFOP 4); fora disso, nulo. */
 const digitsOf = (prod: Element | null, tag: string, length: number): string | null => {
-  const value = text(prod, tag)?.replace(/\D/g, "") ?? "";
+  const value = field(prod, tag)?.replace(/\D/g, "") ?? "";
   return value.length === length ? value : null;
 };
 
@@ -80,83 +119,105 @@ export function readNfeXml(xml: string): NfeDraft {
   }
   const infNFe = first(doc, "infNFe");
   if (!infNFe) throw new NfeXmlError("O XML não é de uma NF-e (falta o grupo infNFe).");
+  const root = doc.documentElement;
+  const note = root.localName === "nfeProc" ? child(root, "NFe") : root;
+  if (note?.localName !== "NFe" || child(note, "infNFe") !== infNFe || all(doc, "infNFe").length !== 1)
+    throw new NfeXmlError("Envie um único documento NF-e por arquivo.");
   const warnings: string[] = [];
 
   const idAttr = infNFe.getAttribute("Id") ?? "";
-  const accessKey =
-    normalizeNfeAccessKey(idAttr.replace(/^NFe/i, "")) || normalizeNfeAccessKey(text(doc, "chNFe") ?? "");
+  const id = normalizeNfeAccessKey(idAttr.replace(/^NFe/i, ""));
+  const protocol = child(child(root, "protNFe"), "infProt");
+  const protocolKey = normalizeNfeAccessKey(field(protocol, "chNFe") ?? "");
+  if (id && protocolKey && id !== protocolKey)
+    throw new NfeXmlError("A chave do protocolo diverge da chave da NF-e. Confira o arquivo original.");
+  const accessKey = id || protocolKey;
   if (accessKey.length !== 44) warnings.push("Chave de acesso não encontrada no XML: digite-a.");
 
-  const ide = first(infNFe, "ide");
-  const model = text(ide, "mod");
+  const ide = child(infNFe, "ide");
+  const model = field(ide, "mod");
   if (model && model !== "55") warnings.push(`Modelo ${model}: o recebimento aceita só NF-e modelo 55.`);
-  const emit = first(infNFe, "emit");
-  const dest = first(infNFe, "dest");
-  const issuerCnpj = normalizeCnpj(text(emit, "CNPJ") ?? "");
-  const recipientCnpj = normalizeCnpj(text(dest, "CNPJ") ?? "");
+  const emit = child(infNFe, "emit");
+  const dest = child(infNFe, "dest");
+  const issuerCnpj = normalizeCnpj(field(emit, "CNPJ") ?? "");
+  const recipientCnpj = normalizeCnpj(field(dest, "CNPJ") ?? "");
   if (!issuerCnpj) warnings.push("CNPJ do emitente não encontrado.");
   if (!recipientCnpj) warnings.push("CNPJ do destinatário não encontrado (nota para CPF não é aceita).");
-  const issuedOn = dateOf(text(ide, "dhEmi") ?? text(ide, "dEmi"));
+  const issuedOn = dateOf(field(ide, "dhEmi") ?? field(ide, "dEmi"));
   if (!issuedOn) warnings.push("Data de emissão não encontrada.");
-  const icmsTot = first(infNFe, "ICMSTot");
-
-  const items: NfeDraftItem[] = all(infNFe, "det").map((det, index) => {
-    const prod = first(det, "prod");
-    const imposto = first(det, "imposto");
-    const itemNumber = Number(det.getAttribute("nItem") ?? index + 1);
+  const icmsTot = child(child(infNFe, "total"), "ICMSTot");
+  const total = money(icmsTot, "vNF", false);
+  if (!total) warnings.push("Total da nota ausente. Informe o valor documentado.");
+  const itemNumbers = new Set<number>();
+  const lines = Array.from(infNFe.children).filter((e) => e.localName === "det");
+  const items: NfeDraftItem[] = lines.map((det, index) => {
+    const prod = child(det, "prod");
+    const imposto = child(det, "imposto");
+    const number = det.getAttribute("nItem") ?? String(index + 1);
+    const itemNumber = Number(number);
+    if (!/^\d{1,4}$/.test(number) || itemNumber < 1 || itemNumbers.has(itemNumber))
+      throw new NfeXmlError("O XML tem numeração de itens inválida ou repetida.");
+    itemNumbers.add(itemNumber);
+    const productValue = money(prod, "vProd", false);
+    if (!productValue) warnings.push(`Item ${itemNumber} sem valor de produto. Confira a nota antes de receber.`);
+    const taxDetails = detailsOf(imposto);
     const lots = all(prod ?? det, "rastro").map((rastro) => ({
-      lotNumber: normalizeLotNumber(text(rastro, "nLote") ?? ""),
-      quantity: text(rastro, "qLote") ?? "0",
-      manufacturedOn: dateOf(text(rastro, "dFab")),
-      expiresOn: dateOf(text(rastro, "dVal")) ?? "",
+      lotNumber: normalizeLotNumber(field(rastro, "nLote") ?? ""),
+      quantity: quantity(rastro, "qLote"),
+      manufacturedOn: dateOf(field(rastro, "dFab")),
+      expiresOn: dateOf(field(rastro, "dVal")) ?? "",
     }));
     if (lots.length === 0)
       warnings.push(`Item ${String(itemNumber)}: a nota não traz o lote (grupo rastro); informe lote e validade.`);
-    const med = first(prod ?? det, "med");
+    const med = child(prod, "med");
+    const unitPrice = field(prod, "vUnCom") ?? "";
+    if (unitPrice && !/^\d{1,11}(?:\.\d{1,10})?$/.test(unitPrice))
+      throw new NfeXmlError("Preço unitário inválido no XML. Confira a nota original.");
     return {
       itemNumber,
       gtin: gtinOf(prod),
       supplierCode: supplierCodeOf(prod),
       ncm: digitsOf(prod, "NCM", 8),
       cfop: digitsOf(prod, "CFOP", 4),
-      description: text(prod, "xProd") ?? "",
-      anvisaCode: text(med, "cProdANVISA"),
-      commercialUnitText: text(prod, "uCom") ?? "",
-      quantity: text(prod, "qCom") ?? "0",
-      unitPrice: text(prod, "vUnCom") ?? "0",
-      productValue: money(prod, "vProd"),
+      description: field(prod, "xProd") ?? "",
+      anvisaCode: field(med, "cProdANVISA"),
+      commercialUnitText: field(prod, "uCom") ?? "",
+      quantity: quantity(prod, "qCom"),
+      unitPrice,
+      productValue,
       discount: money(prod, "vDesc"),
       freight: money(prod, "vFrete"),
       insurance: money(prod, "vSeg"),
       other: money(prod, "vOutro"),
       ipi: money(first(imposto ?? det, "IPITrib"), "vIPI"),
-      icmsSt: money(first(imposto ?? det, "ICMS"), "vICMSST"),
+      icmsSt: money(first(imposto ?? det, "vICMSST")?.parentElement ?? null, "vICMSST"),
+      ...(taxDetails.length ? { taxDetails } : {}),
       lots,
     };
   });
   if (items.length === 0) warnings.push("A nota não tem itens (grupo det).");
 
   // (4b) Duplicatas da cobrança (`cobr/dup`): viram as contas a pagar da nota, conferidas pelo Financeiro.
-  const cobr = first(infNFe, "cobr");
+  const cobr = child(infNFe, "cobr");
   const installments = (cobr ? all(cobr, "dup") : []).flatMap((dup, i) => {
-    const dueOn = dateOf(text(dup, "dVenc"));
-    const amount = text(dup, "vDup");
+    const dueOn = dateOf(field(dup, "dVenc"));
+    const amount = money(dup, "vDup", false);
     if (!dueOn || !amount) {
       warnings.push(`Duplicata ${String(i + 1)}: sem vencimento ou valor; confira com o Financeiro.`);
       return [];
     }
-    return [{ number: text(dup, "nDup") ?? String(i + 1).padStart(3, "0"), dueOn, amount }];
+    return [{ number: field(dup, "nDup") ?? String(i + 1).padStart(3, "0"), dueOn, amount }];
   });
 
   return {
     accessKey,
-    number: Number(text(ide, "nNF") ?? 0),
-    series: Number(text(ide, "serie") ?? 0),
+    number: Number(field(ide, "nNF") ?? 0),
+    series: Number(field(ide, "serie") ?? 0),
     issuedOn: issuedOn ?? "",
     issuerCnpj,
-    issuerName: text(emit, "xNome") ?? "",
+    issuerName: field(emit, "xNome") ?? "",
     recipientCnpj,
-    total: money(icmsTot, "vNF"),
+    total,
     items,
     installments,
     warnings,

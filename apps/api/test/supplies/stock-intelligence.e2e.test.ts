@@ -21,7 +21,14 @@ import { chave } from '../support/patients.js';
 import { postStock } from '../support/stock.js';
 
 const DAY = 86_400_000;
-const isoDay = (date: Date, plusDays: number) => new Date(date.getTime() + plusDays * DAY).toISOString().slice(0, 10);
+// A data comercial da unidade ainda não virou quando já é meia-noite UTC.
+const localDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Maceio',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const isoDay = (date: Date, plusDays: number) => localDay.format(new Date(date.getTime() + plusDays * DAY));
 const CNPJ_1 = '11444777000161';
 const CNPJ_2 = '45723174000110';
 const nfeKey = (cnpj: string, number: number) => {
@@ -222,6 +229,13 @@ describe('ADR-0045 etapa 3: inteligência comercial e financeira do estoque (sl_
     expect(s.suggestedBeforeTransfers).toBeGreaterThan(40);
     // A REC (mesmo CNPJ) tem 40 doses sem uso: entram como transferência possível e saem da compra.
     expect(s.transferable).toBe(40);
+    expect(s.planning?.units.find((u) => u.unitId === rec)).toMatchObject({ physical: 40, free: 40, transferable: 40 });
+    expect(s.planning?.units.find((u) => u.unitId === mcz)).toMatchObject({
+      physical: 50,
+      usable: s.usable,
+      minimum: 80,
+      coverageDays: Math.floor(s.usable / s.dailyAverage),
+    });
     expect(s.suggestedDoses).toBe(s.suggestedBeforeTransfers - 40);
     expect(s.ruptureOn).not.toBeNull();
     expect(s.leadTime).toBeNull();
@@ -233,6 +247,66 @@ describe('ADR-0045 etapa 3: inteligência comercial e financeira do estoque (sl_
     expect(s.products[0]!.suggestedPacks).toBe(Math.ceil(s.suggestedDoses / 10));
     // Só leitura: nenhuma transferência nem pedido criado.
     expect(await transfersCount()).toBe(0);
+  });
+
+  it('G · sugere somente o residual depois de preservar o mínimo da origem', async () => {
+    await receive(rec, supplier2, CNPJ_2, 2001, '640.00', [{ lotNumber: 'L-REC', days: 300, doses: 40 }]);
+    const minimo = async (unitId: string, minDoses: number) => {
+      expectStatus(
+        await admin.put(
+          '/stock/minimums',
+          { unitId, minimums: [{ vaccineId, minDoses }] },
+          { headers: { 'X-Unit-Id': unitId } },
+        ),
+        200,
+      );
+    };
+    const consulta = async () => {
+      const res = await admin.get(`/purchase-suggestions?unitId=${mcz}&coverageDays=120`, {
+        headers: { 'X-Unit-Id': mcz },
+      });
+      expectStatus(res, 200);
+      return PurchaseSuggestionListSchema.parse(res.body).items.find((i) => i.vaccineId === vaccineId)!;
+    };
+    await minimo(mcz, 20);
+    await minimo(rec, 12);
+    expect(await consulta()).toMatchObject({ suggestedBeforeTransfers: 20, transferable: 20, suggestedDoses: 0 });
+    await minimo(rec, 35);
+    expect(await consulta()).toMatchObject({ suggestedBeforeTransfers: 20, transferable: 5, suggestedDoses: 15 });
+    const detalhe = await admin.get(
+      `/stock/transfer-suggestions?toUnitId=${mcz}&vaccineId=${vaccineId}&horizonDays=120`,
+    );
+    expectStatus(detalhe, 200);
+    expect(StockTransferSuggestionListSchema.parse(detalhe.body).items).toMatchObject([
+      { doses: 5, from: { unitId: rec, minimum: 35 } },
+    ]);
+    expect(await transfersCount()).toBe(0);
+  });
+
+  it('G · restringe prazo, último fornecedor, custo e unidades ao acesso do gerente', async () => {
+    await scenario();
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const manager = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.unit_manager, unitId: mcz }] }, { login: true })
+    ).browser!;
+    const res = await manager.get(`/purchase-suggestions?unitId=${mcz}`, { headers: { 'X-Unit-Id': mcz } });
+    expectStatus(res, 200);
+    const list = PurchaseSuggestionListSchema.parse(res.body);
+    const item = list.items.find((i) => i.vaccineId === vaccineId)!;
+    expect(item.planning?.units.map((u) => u.unitId)).toEqual([mcz]);
+    expect(item.transferable).toBe(0);
+    expect(item.supplier?.id).toBe(supplier1);
+    expect(item.lastCostPerDose).toBe(list.financial ? '10.0000' : null);
+    expect(JSON.stringify(res.body)).not.toContain(supplier2);
+    if (list.financial) {
+      const margins = await manager.get(`/stock/profitability?unitId=${mcz}&periodDays=30`, {
+        headers: { 'X-Unit-Id': mcz },
+      });
+      expectStatus(margins, 200);
+      expect(StockProfitabilitySchema.parse(margins.body).rows.find((r) => r.vaccineId === vaccineId)?.lastCost).toBe(
+        '10.0000',
+      );
+    }
   });
 
   it('mínimo sugerido: a conta com o prazo informado, sem prazo, e nada muda no mínimo gravado', async () => {

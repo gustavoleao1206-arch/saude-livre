@@ -113,6 +113,7 @@ async function screening(user: ReturnType<typeof userEvent.setup>, risk = false)
   );
 }
 async function finish(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByRole("checkbox", { name: /Conferi o lote/ }));
   await next(user); // lote → dose
   await user.selectOptions(screen.getByLabelText("Local da aplicação"), "left_deltoid");
   await next(user);
@@ -430,6 +431,25 @@ describe("Fila e aplicação M08", () => {
     expect(storage).not.toHaveBeenCalled();
     expect(window.location.href).toBe(url);
     storage.mockRestore();
+  });
+  it("requer conferência do frasco e invalida a confirmação anterior quando o lote muda", async () => {
+    const user = userEvent.setup();
+    await start(user);
+    await screening(user);
+    await next(user);
+    await next(user);
+    expect(await screen.findByText(/Confirme o lote e a validade/)).toBeVisible();
+    await user.click(screen.getByRole("checkbox", { name: /Conferi o lote/ }));
+    await user.selectOptions(screen.getByLabelText("Lote"), db.lots[1]!.lotId);
+    expect(screen.getByRole("checkbox", { name: /Conferi o lote/ })).not.toBeChecked();
+    await user.type(screen.getByLabelText("Motivo para escolher outro lote"), "Justificativa sintética.");
+    await finish(user);
+    expect(calls.apply).toHaveBeenCalledWith(
+      expect.objectContaining({
+        lotId: db.lots[1]!.lotId,
+        verifiedLot: { lotNumber: db.lots[1]!.lotNumber, expiresOn: db.lots[1]!.expiresOn },
+      }),
+    );
   });
   it("sem lotes disponíveis, impede seguir para o registro", async () => {
     db.lots.forEach((lot) => {

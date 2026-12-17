@@ -17,8 +17,8 @@ describe('gráficos e assistente do estoque (ADR-0045, etapa 5)', () => {
     expect(STOCK_INSIGHT_FORECAST_METHOD).toContain('90 dias');
     expect(STOCK_INSIGHT_FORECAST_METHOD).toContain('30 dias');
   });
-  it('a lista fechada: 14 perguntas, cada uma com a fonte e a tela de origem; nada fora da lista', () => {
-    expect(STOCK_ASSISTANT_QUESTIONS).toHaveLength(14);
+  it('a lista fechada: 15 perguntas, cada uma com a fonte e a tela de origem; nada fora da lista', () => {
+    expect(STOCK_ASSISTANT_QUESTIONS).toHaveLength(15);
     for (const q of STOCK_ASSISTANT_QUESTIONS) {
       const def = STOCK_ASSISTANT_CATALOG[q];
       expect(def.label).toMatch(/\?$/);

@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { ReceiptFormPage } from "@/features/stock/receipt-form";
 import * as data from "@/features/stock/data";
+import { getMockSession } from "@/mocks/session";
 import { createStockMock } from "@/mocks/supplies/stock";
 import { resetSuppliesStore, suppliesMockControls, supplyId } from "@/mocks/supplies/store";
 import { admin, receipt, xml } from "./fixtures";
@@ -47,6 +48,33 @@ async function confirm() {
   await userEvent.setup().click(screen.getByLabelText("Conferi os dados e confirmo esta operação"));
   await userEvent.setup().click(screen.getByRole("button", { name: "Confirmar recebimento" }));
 }
+it("o aplicador confere o XML sem acessar os custos gerenciais no formulário, lançamento e histórico", async () => {
+  const session = getMockSession("aplicador");
+  const api = createStockMock(session);
+  vi.spyOn(data, "createStockData").mockReturnValue(api);
+  render(
+    <SessionProvider session={session}>
+      <ReceiptFormPage />
+    </SessionProvider>,
+  );
+  await upload([file(2001)]);
+  await screen.findByText(/Pela GTIN/);
+  expect(screen.getByLabelText("Número da nota")).toHaveValue(2001);
+  expect(screen.queryByText(/Custo de aquisição|Custo por dose|Variação sobre o pedido/)).not.toBeInTheDocument();
+  const created = await api.createReceipt(receipt(2002));
+  expect(created.invoice.total).toBeNull();
+  expect((await api.receipt(created.id)).items[0]).toMatchObject({
+    acquisitionCost: null,
+    unitCostPerDose: null,
+    priceVariancePercent: null,
+    doses: 20,
+  });
+  expect(
+    (await api.receipts({ unitId: created.unitId })).items.find((row) => row.id === created.id)?.invoiceTotal,
+  ).toBeNull();
+  expect((await createStockMock(admin()).receipt(created.id)).invoice.total).toBe("300.00");
+});
+
 it("dois XML avançam na fila após confirmação, sem lançar o segundo; repetido é identificado", async () => {
   const api = mount(),
     save = vi.spyOn(api, "createReceipt");
@@ -150,15 +178,21 @@ it("conferência marca lote, avisa divergência de validade e lote fora da nota"
 });
 it("nota já lançada fica identificada na fila e não é lançada novamente", async () => {
   const api = createStockMock(admin());
-  await api.createReceipt(receipt(2001));
+  const existing = await api.createReceipt(receipt(2001));
   mount(api);
   const save = vi.spyOn(api, "createReceipt");
   await upload([file(2001), file(2002)]);
+  expect(await screen.findByText("Já lançada")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Ver recebimento" })).toHaveAttribute(
+    "href",
+    `/estoque/recebimentos/${existing.id}`,
+  );
+  await waitFor(() => expect(screen.getByLabelText("Número da nota")).toHaveValue(2002));
+  expect(save).not.toHaveBeenCalled();
   await screen.findByText(/Pela GTIN/);
   await confirm();
-  expect(await screen.findByText("Já lançada")).toBeVisible();
-  await waitFor(() => expect(screen.getByLabelText("Número da nota")).toHaveValue(2002));
-  expect(save).toHaveBeenCalledOnce();
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0]![0].invoice.number).toBe(2002);
 });
 it("troca de nota pede confirmação das mudanças e mantém fila só em memória", async () => {
   mount();
@@ -196,4 +230,71 @@ it("não confirma retenção sem motivo e não recebe enquanto identifica produt
   await confirm();
   expect(await screen.findByText("Informe o motivo da retenção com 3 a 300 caracteres")).toBeVisible();
   expect(save).not.toHaveBeenCalled();
+});
+
+it("retoma a conferência incompleta na fila sem herdar confirmação nem movimentar o estoque", async () => {
+  const api = mount();
+  const save = vi.spyOn(api, "createReceipt");
+  await upload([file(2001), file(2002)]);
+  await screen.findByText(/Pela GTIN/);
+  change("Temperatura de chegada (°C)", "4");
+  change("Doses do lote 1", "7");
+  fireEvent.click(screen.getByLabelText("Conferi os dados e confirmo esta operação"));
+  expect(screen.getByText(/Faltam 3 doses/)).toBeVisible();
+  fireEvent.click(screen.getByRole("button", { name: "Conferir nota 2002" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(screen.getByLabelText("Número da nota")).toHaveValue(2002));
+  await screen.findByText(/Pela GTIN/);
+  fireEvent.click(screen.getByRole("button", { name: "Retomar nota 2001" }));
+  const modal = screen.queryByRole("button", { name: "Confirmar" });
+  if (modal) fireEvent.click(modal);
+  await screen.findByText(/Conferência retomada/);
+  await waitFor(() => expect(screen.getByLabelText("Temperatura de chegada (°C)")).toBeEnabled());
+  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(7);
+  expect(screen.getByLabelText("Temperatura de chegada (°C)")).toHaveValue(4);
+  expect(screen.getByLabelText("Conferi os dados e confirmo esta operação")).not.toBeChecked();
+  expect(save).not.toHaveBeenCalled();
+});
+
+it("sem apresentação cadastrada não presume fator e converte os lotes só depois da escolha", async () => {
+  mount();
+  await upload([file(2201, (note) => note.replace("7891234567895", "SEM GTIN"))]);
+  await screen.findByText(/Apresentação pendente/);
+  await waitFor(() => expect(screen.getByLabelText("Apresentação")).toBeEnabled());
+  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(null);
+  change("Apresentação", supplyId(101));
+  fireEvent.click(await screen.findByRole("button", { name: "Aplicar quantidades da nota aos lotes" }));
+  expect(screen.getByLabelText("Doses do lote 1")).toHaveValue(10);
+  expect(screen.getByLabelText("Doses do lote 2")).toHaveValue(10);
+  expect(screen.getByText(/20 de 20 doses distribuídas/)).toBeVisible();
+});
+
+it("mostra aviso de reserva pendente e permite abrir a nota recebida sem refazer a entrada", async () => {
+  const api = mount();
+  const create = api.createReceipt.bind(api);
+  const save = vi.spyOn(api, "createReceipt").mockImplementation(async (input) => ({
+    ...(await create(input)),
+    reservationSyncPending: true,
+  }));
+  await upload([file(2400)]);
+  await screen.findByText(/Pela GTIN/);
+  await confirm();
+  expect(await screen.findByText(/A agenda tentará reservar as doses/)).toBeVisible();
+  expect(screen.getByRole("link", { name: "Ver recebimento" })).toBeVisible();
+  expect(save).toHaveBeenCalledOnce();
+});
+
+it("uma entrada feita em outra tela após a prévia devolve acesso à nota já lançada", async () => {
+  const api = mount();
+  await upload([file(2500)]);
+  await screen.findByText(/Pela GTIN/);
+  const existing = await api.createReceipt(receipt(2500));
+  const save = vi.spyOn(api, "createReceipt");
+  await confirm();
+  expect(await screen.findByText("Já lançada")).toBeVisible();
+  expect(save).toHaveBeenCalledOnce();
+  expect(screen.getByRole("link", { name: "Ver recebimento" })).toHaveAttribute(
+    "href",
+    `/estoque/recebimentos/${existing.id}`,
+  );
 });

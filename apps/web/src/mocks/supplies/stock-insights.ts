@@ -1,3 +1,6 @@
+import { mockLotCosts } from "./stock-lot-cost";
+import { mockPendingCostShares } from "./stock-center";
+import { createStockIntelligenceMock } from "./stock-intelligence";
 import * as C from "@sl/contracts";
 import type { StockData } from "@/features/stock/data";
 import { authorize, fail, now, parse, type SuppliesStore } from "./store";
@@ -58,19 +61,7 @@ export function createStockInsightsMock(
     if (units.length === 0) fail("access.forbidden");
     return units;
   }
-  /** Custo por dose de cada lote (centavos): média ponderada dos recebimentos não estornados. */
-  function lotCosts() {
-    const sums = new Map<string, { cents: number; doses: number }>();
-    for (const r of db.receipts.filter((r) => !r.reversed))
-      for (const i of r.items)
-        for (const l of i.lots) {
-          const s = sums.get(l.lot.id) ?? { cents: 0, doses: 0 };
-          s.cents += Number(i.unitCostPerDose) * 100 * l.doses;
-          s.doses += l.doses;
-          sums.set(l.lot.id, s);
-        }
-    return new Map([...sums].map(([id, s]) => [id, s.doses ? s.cents / s.doses : null]));
-  }
+  const lotCosts = () => new Map([...mockLotCosts(db)].map(([id, ticks]) => [id, Number(ticks) / 100]));
   /** Saída média por dia (aplicações dos últimos 90 dias ÷ 90), por unidade e vacina. */
   function dailyAverage(unitId: string, vaccineId: string) {
     const since = Date.parse(now()) - 90 * DAY;
@@ -146,10 +137,25 @@ export function createStockInsightsMock(
         (mv) => ids.has(mv.unitId) && (!q.vaccineId || mv.lot.product.vaccineId === q.vaccineId),
       );
       const monthOf = (at: string, unitId: string) => dateInUnit(session, at, unitId).slice(0, 7);
-      const costs = lotCosts();
-
+      const costs = mockLotCosts(db);
+      const origins = new Map(
+        db.pendingItems
+          .filter((i) => ids.has(i.unitId) && (!q.vaccineId || i.vaccineId === q.vaccineId))
+          .map((i) => [i.id, i]),
+      );
+      for (const item of origins.values())
+        if (item.unitCostPerDose !== null) costs.set(item.id, C.unitPriceToTicks(item.unitCostPerDose));
+      const pending = db.pendingMovements.flatMap((m) => {
+        const item = origins.get(m.itemId);
+        return item ? [{ ...m, unitId: item.unitId, onHandDelta: m.dosesDelta }] : [];
+      });
+      const regularizations = new Set(pending.filter((m) => m.kind === "completion").map((m) => m.requestId));
+      const physical = [
+        ...moves.filter((mv) => !mv.requestId || !regularizations.has(mv.requestId)),
+        ...pending.filter((m) => m.kind !== "completion"),
+      ];
       const flows = monthKeys.map((month) => {
-        const ms = moves.filter((mv) => mv.onHandDelta !== 0 && monthOf(mv.recorded.at, mv.unitId) === month);
+        const ms = physical.filter((mv) => mv.onHandDelta !== 0 && monthOf(mv.recorded.at, mv.unitId) === month);
         const byKind: Record<string, number> = {};
         for (const mv of ms) byKind[mv.kind] = (byKind[mv.kind] ?? 0) + mv.onHandDelta;
         for (const k of Object.keys(byKind)) if (byKind[k] === 0) delete byKind[k];
@@ -161,26 +167,33 @@ export function createStockInsightsMock(
         };
       });
       const stock = monthKeys.map((month) => {
+        const share = mockPendingCostShares();
         const perLot = new Map<string, number>();
         for (const mv of moves.filter((mv) => monthOf(mv.recorded.at, mv.unitId) <= month))
           perLot.set(mv.lot.id, (perLot.get(mv.lot.id) ?? 0) + mv.onHandDelta);
+        for (const m of pending.filter((m) => monthOf(m.recorded.at, m.unitId) <= month))
+          perLot.set(m.itemId, (perLot.get(m.itemId) ?? 0) + m.onHandDelta);
         let doses = 0;
         let costed = 0;
-        let cents = 0;
+        let ticks = 0n;
+        let cents = 0n;
         for (const [lotId, n] of perLot) {
           if (n <= 0) continue;
           doses += n;
           const c = costs.get(lotId);
           if (c === null || c === undefined) continue;
           costed += n;
-          cents += c * n;
+          ticks += c * BigInt(n);
+          const origin = origins.get(lotId);
+          cents += origin ? share(`${origin.unitId}:${origin.vaccineId}`, c * BigInt(n)) : (c * BigInt(n) + 50n) / 100n;
         }
         return {
           month,
           doses,
-          value: financial ? money(cents) : null,
-          averageCost: financial && costed > 0 ? unitPrice((cents / costed) * 100) : null,
-          dosesWithoutCost: doses - costed,
+          value: financial && (doses === 0 || costed > 0) ? C.centsToMoney(cents) : null,
+          averageCost:
+            financial && costed > 0 ? C.ticksToUnitPrice((ticks + BigInt(costed) / 2n) / BigInt(costed)) : null,
+          dosesWithoutCost: financial ? doses - costed : 0,
         };
       });
       const acquisition = monthKeys.map((month) => {
@@ -370,7 +383,23 @@ export function createStockInsightsMock(
             const c = costs.get(b.lot.id);
             g.doses += b.onHand;
             if (c == null) g.noCost += b.onHand;
-            else g.cents += c * b.onHand;
+            else g.cents += Math.round(c * b.onHand);
+            groups.set(key, g);
+          }
+          const allowed = new Set(units.map((u) => u.id));
+          const share = mockPendingCostShares();
+          for (const item of db.pendingItems.filter((i) => i.dosesRemaining > 0 && allowed.has(i.unitId))) {
+            const key = `${item.unitId}:${item.vaccineId}`;
+            const g = groups.get(key) ?? {
+              vaccine: item.vaccineName,
+              unit: unitName(item.unitId),
+              doses: 0,
+              cents: 0,
+              noCost: 0,
+            };
+            g.doses += item.dosesRemaining;
+            if (item.unitCostPerDose === null) g.noCost += item.dosesRemaining;
+            else g.cents += Number(share(key, BigInt(item.dosesRemaining) * C.unitPriceToTicks(item.unitCostPerDose)));
             groups.set(key, g);
           }
           const list = [...groups.values()].sort((a, b) => b.cents - a.cents);
@@ -378,7 +407,12 @@ export function createStockInsightsMock(
           const doses = list.reduce((s, g) => s + g.doses, 0);
           const noCost = list.reduce((s, g) => s + g.noCost, 0);
           built = {
-            answer: `Há ${reais(total)} investidos em estoque, em ${plural(doses, "dose", "doses")} no físico.`,
+            answer:
+              noCost > 0
+                ? noCost === doses
+                  ? "Todas as doses em estoque ainda estão sem custo informado."
+                  : `Investimento parcial de ${reais(total)}. Faltam os custos de ${plural(noCost, "dose", "doses")} das ${plural(doses, "dose", "doses")} no físico.`
+                : `Há ${reais(total)} investidos em estoque, em ${plural(doses, "dose", "doses")} no físico.`,
             method:
               "Doses no físico (inclui as reservadas, as bloqueadas e as vencidas ainda não descartadas) × custo por dose do lote: a média dos recebimentos não estornados, ou o custo do saldo inicial.",
             period: { from: today, to: today, label: `Saldo de hoje (${brDate(today)})` },
@@ -445,7 +479,7 @@ export function createStockInsightsMock(
             const noCost = atRisk.filter((x) => x.cents === null).reduce((s, x) => s + x.doses, 0);
             built = {
               answer: atRisk.length
-                ? `Pela saída média, ${plural(atRiskDoses, "dose pode", "doses podem")} vencer sem uso nos próximos 30 dias: ${reais(total)} pelo custo do lote (estimativa).`
+                ? `Pela saída média, ${plural(atRiskDoses, "dose pode", "doses podem")} vencer sem uso nos próximos 30 dias. ${noCost === atRiskDoses ? "Sem custo informado para estimar o valor." : `Valor estimado${noCost ? " parcial" : ""} de ${reais(total)}.`}`
                 : "Pela saída média, nenhuma dose deve vencer sem uso nos próximos 30 dias (estimativa).",
               method:
                 "Estimativa, não número certo: as doses de cada lote que não seriam usadas antes de vencer, saindo pelo FEFO no ritmo da saída média dos últimos 90 dias (ou do comprometido, se for maior), × o custo por dose do lote.",
@@ -475,9 +509,61 @@ export function createStockInsightsMock(
           }
           break;
         }
+        case "top_margin": {
+          const data = await createStockIntelligenceMock(session, db, supplies).profitability({
+            unitId: q.unitId,
+            periodDays: "90",
+          });
+          const rows = data.rows
+            .filter((r) => r.contributionMarginPct !== null)
+            .sort((a, b) => b.contributionMarginPct! - a.contributionMarginPct!);
+          const best = rows[0];
+          built = {
+            answer: best
+              ? `A maior margem de contribuição é de ${best.vaccineName}, com ${best.contributionMarginPct!.toLocaleString("pt-BR")}%.`
+              : "Nenhuma vacina tem margem de contribuição calculada. Confira o preço, o custo e os tributos.",
+            method:
+              "A margem de contribuição considera o preço vigente, o custo médio e as despesas variáveis cadastradas no CNPJ.",
+            period: { from: data.from, to: data.to, label: "Últimos 90 dias" },
+            columns: [col("vaccine", "Vacina", "text"), col("margin", "Margem de contribuição", "percent", true)],
+            rows: rows.map((r) => ({ vaccine: r.vaccineName, margin: r.contributionMarginPct })),
+            notes: data.notes,
+          };
+          break;
+        }
+        case "transfer_options": {
+          const list =
+            units.length < 2
+              ? []
+              : (await createStockIntelligenceMock(session, db, supplies).transferSuggestions({})).items;
+          built = {
+            answer:
+              units.length < 2
+                ? "Selecione todas as unidades para comparar as sobras e faltas."
+                : list.length
+                  ? `${plural(list.length, "transferência sugerida", "transferências sugeridas")} para conferência.`
+                  : "Nenhuma unidade tem sobra para a falta de outra.",
+            method: "Estimativa em 30 dias pela demanda e pelo mínimo de cada unidade. Lotes em ordem de validade.",
+            period: planPeriod(30),
+            columns: [
+              col("vaccine", "Vacina", "text"),
+              col("from", "Origem", "text"),
+              col("to", "Destino", "text"),
+              col("doses", "Doses", "integer"),
+            ],
+            rows: list.map((r) => ({
+              vaccine: r.vaccineName,
+              from: r.from.unitName,
+              to: r.to.unitName,
+              doses: r.doses,
+            })),
+          };
+          break;
+        }
+        case "idle_over_60d":
         case "no_movement": {
           // A regra da API (`noMovementRows`): por unidade e vacina com saldo, a última saída (ou o primeiro movimento).
-          const limit = C.STOCK_ALERT_RULE_CATALOG.no_movement.threshold?.default ?? 60;
+          const limit = qn === "idle_over_60d" ? 61 : (C.STOCK_ALERT_RULE_CATALOG.no_movement.threshold?.default ?? 60);
           const groups = new Map<string, { unitId: string; vaccine: string; vaccineId: string; onHand: number }>();
           for (const b of units.flatMap((u) => balances(db, session, u.id).filter((x) => x.onHand > 0))) {
             const key = `${b.unitId}:${b.lot.product.vaccineId}`;
@@ -507,7 +593,10 @@ export function createStockInsightsMock(
             answer: list.length
               ? `${plural(list.length, "vacina com saldo está", "vacinas com saldo estão")} sem saída há ${String(limit)} dias ou mais.`
               : `Nenhuma vacina com saldo está sem saída há ${String(limit)} dias ou mais.`,
-            method: `Vacinas com saldo e sem nenhum movimento que tire do físico há pelo menos ${String(limit)} dias (o limite da regra do alerta).`,
+            method:
+              qn === "idle_over_60d"
+                ? "Por unidade, doses físicas em lote sem saída há mais de 60 dias completos. Conta desde a última saída ou a primeira movimentação."
+                : `Vacinas com saldo e sem nenhum movimento que tire do físico há pelo menos ${String(limit)} dias (o limite da regra do alerta).`,
             period: { from: addDays(today, -limit), to: today, label: `Sem saída nos últimos ${String(limit)} dias` },
             columns: [
               col("vaccine", "Vacina", "text"),

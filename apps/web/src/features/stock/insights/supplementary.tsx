@@ -142,12 +142,17 @@ export function ComplementaryCharts({
               title={title}
               summary="aplicações líquidas nos últimos 90 dias"
               rowLabel="Vacina"
-              rows={rows.map((r) => ({
-                id: r.vaccineId,
-                label: r.vaccineName,
-                href: detailHref("/estoque/atual", unitId, { vacina: r.vaccineId, periodo: "90" }),
-                values: { doses: r.doses },
-              }))}
+              empty="Sem aplicações líquidas neste período para formar uma classificação."
+              rows={
+                !rows.some((r) => r.doses > 0)
+                  ? []
+                  : rows.map((r) => ({
+                      id: r.vaccineId,
+                      label: r.vaccineName,
+                      href: detailHref("/estoque/atual", unitId, { vacina: r.vaccineId, periodo: "90" }),
+                      values: { doses: r.doses },
+                    }))
+              }
               series={[doses]}
             />
           ))}

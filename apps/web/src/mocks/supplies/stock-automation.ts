@@ -231,7 +231,37 @@ export function createStockAutomationMock(
           suggestions: scored.map((s) => matchProduct(s.product)),
         };
       });
-      return C.StockReceiptMatchSchema.parse({ items });
+      const existing =
+        data.invoiceKey && hasAt(session, data.unitId, "stock.read")
+          ? db.receipts.find(
+              (r) =>
+                !r.reversed &&
+                r.unitId === data.unitId &&
+                r.supplier.id === data.supplierId &&
+                r.invoice.accessKey === data.invoiceKey,
+            )
+          : undefined;
+      const aboveOrder = data.orderChecks?.map((i) => {
+        const order = supplies.orders.find(
+          (o) =>
+            o.supplier.id === supplier.id &&
+            o.unitId === data.unitId &&
+            C.RECEIVABLE_PURCHASE_ORDER_STATUSES.includes(o.status) &&
+            o.items.some((line) => line.id === i.orderItemId),
+        );
+        const oi = order?.items.find((o) => o.id === i.orderItemId && o.productId === i.productId);
+        if (supplier.status !== "active" || !oi || oi.receivedDoses >= oi.doses) return null;
+        const percent = C.priceVariancePercent(
+          C.unitPriceToTicks(i.unitCostPerDose) * BigInt(oi.dosesPerPack),
+          C.unitPriceToTicks(oi.packPrice),
+        );
+        return percent === null ? null : percent > 5;
+      });
+      return C.StockReceiptMatchSchema.parse({
+        items,
+        ...(existing ? { existingReceiptId: existing.id } : {}),
+        ...(aboveOrder ? { aboveOrder } : {}),
+      });
     },
 
     async supplierCodes(input) {

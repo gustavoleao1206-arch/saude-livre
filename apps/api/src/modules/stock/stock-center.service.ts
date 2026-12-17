@@ -1,3 +1,4 @@
+import { expiredDosesByLot } from './lot-eligibility.js';
 import { Injectable } from '@nestjs/common';
 import {
   centsToMoney,
@@ -13,6 +14,7 @@ import {
   unitPriceToTicks,
   type StockBlockOrigin,
   type StockCenter,
+  type StockWorkspace,
   type StockCenterLot,
   type StockCenterLotList,
   type StockCenterLotsQueryParsed,
@@ -172,6 +174,19 @@ const newAcc = (unitId: string | null, unitName: string, vaccineId: string, vacc
 
 /** doses × custo por dose (décimos de milésimo) → centavos, arredondado. */
 const valueCents = (doses: number, ticks: bigint): bigint => (BigInt(doses) * ticks + 50n) / 100n;
+
+/** O custo pendente é arredondado por unidade e vacina em pendingByUnitVaccine.
+ * Cada origem leva a diferença dos acumulados, sem perder nem duplicar centavos. */
+export function pendingCostShares() {
+  const totals = new Map<string, bigint>();
+  return (group: string, ticks: bigint): bigint => {
+    const before = totals.get(group) ?? 0n;
+    const after = before + ticks;
+    totals.set(group, after);
+    return (after + 50n) / 100n - (before + 50n) / 100n;
+  };
+}
+
 const money = (cents: bigint): string => centsToMoney(cents < 0n ? 0n : cents);
 const signedMoney = (cents: bigint): string => (cents < 0n ? `-${centsToMoney(-cents)}` : centsToMoney(cents));
 const oneDecimal = (value: number): number => Math.round(value * 10) / 10;
@@ -227,6 +242,7 @@ export class StockCenterService {
       orderBy: [{ lot: { expiresOn: 'asc' } }, { lotId: 'asc' }],
     });
     const todayOf = new Map(scope.units.map((u) => [u.id, todayIn(u.timezone, scope.now)]));
+    const expiredOf = await expiredDosesByLot(tx, unitIds, scope.now);
     return rows.map((r) => {
       const daysToExpiry = daysBetween(todayOf.get(r.unitId) ?? scope.today, dateOf(r.lot.expiresOn));
       const split = splitDoses({
@@ -234,6 +250,7 @@ export class StockCenterService {
         reserved: r.reserved,
         blocked: r.blocked,
         expired: daysToExpiry < 0,
+        expiredVialDoses: expiredOf(r.unitId, r.lot.id),
       });
       return {
         unitId: r.unitId,
@@ -336,7 +353,11 @@ export class StockCenterService {
   }
 
   /** Custo por dose do último recebimento de cada vacina (na rede, sem bonificação). */
-  private async lastCosts(tx: TenantTransactionClient, vaccineIds: readonly string[]): Promise<Map<string, bigint>> {
+  private async lastCosts(
+    tx: TenantTransactionClient,
+    vaccineIds: readonly string[],
+    allowedUnits: string[],
+  ): Promise<Map<string, bigint>> {
     const out = new Map<string, bigint>();
     if (vaccineIds.length === 0) return out;
     const rows = await tx.$queryRaw<{ vaccine_id: string; cost: string }[]>`
@@ -344,7 +365,7 @@ export class StockCenterService {
         FROM stock_receipt_items ri
         JOIN stock_receipts r ON r.tenant_id = ri.tenant_id AND r.id = ri.receipt_id
         JOIN vaccine_products p ON p.tenant_id = ri.tenant_id AND p.id = ri.product_id
-       WHERE p.vaccine_id = ANY(${[...new Set(vaccineIds)]}::uuid[]) AND r.reversed_at IS NULL AND NOT ri.is_bonus
+       WHERE p.vaccine_id = ANY(${[...new Set(vaccineIds)]}::uuid[]) AND r.reversed_at IS NULL AND NOT ri.is_bonus AND r.unit_id = ANY(${allowedUnits}::uuid[])
        ORDER BY p.vaccine_id, r.received_at DESC, ri.id DESC`;
     for (const r of rows) out.set(r.vaccine_id, unitPriceToTicks(Number(r.cost).toFixed(4)));
     return out;
@@ -379,405 +400,514 @@ export class StockCenterService {
 
   // ------------------------------------------------------------------ central
 
+  /** Projeção da mesma posição de estoque. Sem uma consulta por vacina ou por lote. */
+  private async details(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    scope: Scope,
+    balances: LotBalance[],
+    costs: Map<string, bigint>,
+  ): Promise<StockWorkspace> {
+    const units = auth.units
+      .filter((u) => hasAt(auth.grants, u.id, 'stock.read'))
+      .map(({ id, name }) => ({ id, name }));
+    const catalog = await tx.vaccine.findMany({
+      where: { status: 'active' },
+      select: { id: true, name: true },
+      orderBy: { name: 'asc' },
+    });
+    const products = await tx.vaccineProduct.findMany({
+      where: { OR: [{ status: 'active' }, { id: { in: [...new Set(balances.map((b) => b.lot.product.id))] } }] },
+      select: {
+        id: true,
+        vaccineId: true,
+        tradeName: true,
+        manufacturer: true,
+        gtin: true,
+        dosesPerVial: true,
+        vialsPerPack: true,
+        supplierCodes: { select: { code: true } },
+      },
+    });
+    const today = new Map(scope.units.map((u) => [u.id, todayIn(u.timezone, scope.now)]));
+    const pending = await tx.stockPendingItem.findMany({
+      where: { unitId: { in: [...today.keys()] }, dosesRemaining: { gt: 0 } },
+      select: {
+        id: true,
+        unitId: true,
+        vaccineId: true,
+        lotNumber: true,
+        expiresOn: true,
+        dosesRemaining: true,
+        unitCostPerDose: scope.financial,
+      },
+      orderBy: { id: 'asc' },
+    });
+    const share = pendingCostShares();
+    return {
+      units,
+      catalog,
+      products: products.map(({ supplierCodes, ...p }) => ({ ...p, codes: supplierCodes.map((c) => c.code) })),
+      lots: balances.map((b) => {
+        const ticks = costs.get(b.lot.id);
+        return {
+          unitId: b.unitId,
+          lot: toLotRef(b.lot),
+          physical: b.onHand,
+          available: b.available,
+          reserved: b.reserved,
+          quarantine: b.quarantine,
+          expired: b.expired,
+          daysToExpiry: b.daysToExpiry,
+          money: scope.financial
+            ? {
+                costValue: ticks === undefined ? null : money(valueCents(b.onHand, ticks)),
+                unitCost: ticks === undefined ? null : ticksToUnitPrice(ticks),
+              }
+            : null,
+        };
+      }),
+      pending: pending.map((p) => {
+        const expiresOn = p.expiresOn ? dateOf(p.expiresOn) : null;
+        return {
+          id: p.id,
+          unitId: p.unitId,
+          vaccineId: p.vaccineId,
+          lotNumber: p.lotNumber,
+          expiresOn,
+          daysToExpiry: expiresOn ? daysBetween(today.get(p.unitId)!, expiresOn) : null,
+          doses: p.dosesRemaining,
+          money: scope.financial
+            ? {
+                costValue:
+                  p.unitCostPerDose === null || p.unitCostPerDose === undefined
+                    ? null
+                    : money(
+                        share(
+                          `${p.unitId}:${p.vaccineId}`,
+                          BigInt(p.dosesRemaining) * unitPriceToTicks(p.unitCostPerDose.toFixed(4)),
+                        ),
+                      ),
+              }
+            : null,
+        };
+      }),
+    };
+  }
+
   async center(auth: RequestAuth, query: StockCenterQueryParsed): Promise<StockCenter> {
     const scope = this.scope(auth, query.unitId, query.periodDays);
     const unitIds = scope.units.map((u) => u.id);
     const unitName = new Map(scope.units.map((u) => [u.id, u.name]));
-    return this.db.run(async (tx) => {
-      const balances = await this.lotBalances(tx, scope);
-      const minimums = await tx.stockMinimum.findMany({
-        where: { unitId: { in: unitIds } },
-        select: {
-          unitId: true,
-          vaccineId: true,
-          minDoses: true,
-          idealDoses: true,
-          maxDoses: true,
-          vaccine: { select: { name: true } },
-        },
-      });
-      const { period, lastOut, lastIn } = await this.ledger(tx, scope);
-      const inTransit = await tx.stockTransferLine.findMany({
-        where: { transfer: { status: 'in_transit', toUnitId: { in: unitIds } } },
-        select: { lotId: true, dosesSent: true, transfer: { select: { toUnitId: true } } },
-      });
-      const requested = await tx.stockTransferItem.findMany({
-        where: { transfer: { status: 'requested', fromUnitId: { in: unitIds } } },
-        select: { doses: true, productId: true, transfer: { select: { fromUnitId: true } } },
-      });
-      const requestedProducts = new Map(
-        (
-          await tx.vaccineProduct.findMany({
-            where: { id: { in: [...new Set(requested.map((r) => r.productId))] } },
-            select: { id: true, vaccineId: true, vaccine: { select: { name: true } } },
-          })
-        ).map((p) => [p.id, p]),
-      );
-      const pendingTransfers = await tx.stockTransfer.count({
-        where: {
-          status: { in: OPEN_TRANSFER_STATUSES },
-          OR: [{ fromUnitId: { in: unitIds } }, { toUnitId: { in: unitIds } }],
-        },
-      });
-      const orders = await tx.purchaseOrder.findMany({
-        where: { unitId: { in: unitIds }, status: { in: OPEN_ORDER_STATUSES } },
-        select: {
-          unitId: true,
-          items: {
-            select: {
-              id: true,
-              doses: true,
-              product: { select: { vaccineId: true, vaccine: { select: { name: true } } } },
+    return this.db.run(
+      async (tx) => {
+        const balances = await this.lotBalances(tx, scope);
+        const minimums = await tx.stockMinimum.findMany({
+          where: { unitId: { in: unitIds } },
+          select: {
+            unitId: true,
+            vaccineId: true,
+            minDoses: true,
+            idealDoses: true,
+            maxDoses: true,
+            vaccine: { select: { name: true } },
+          },
+        });
+        const { period, lastOut, lastIn } = await this.ledger(tx, scope);
+        const inTransit = await tx.stockTransferLine.findMany({
+          where: { transfer: { status: 'in_transit', toUnitId: { in: unitIds } } },
+          select: { lotId: true, dosesSent: true, dosesReceived: true, transfer: { select: { toUnitId: true } } },
+        });
+        const requested = await tx.stockTransferItem.findMany({
+          where: { transfer: { status: 'requested', fromUnitId: { in: unitIds } } },
+          select: { doses: true, productId: true, transfer: { select: { fromUnitId: true } } },
+        });
+        const requestedProducts = new Map(
+          (
+            await tx.vaccineProduct.findMany({
+              where: { id: { in: [...new Set(requested.map((r) => r.productId))] } },
+              select: { id: true, vaccineId: true, vaccine: { select: { name: true } } },
+            })
+          ).map((p) => [p.id, p]),
+        );
+        const pendingTransfers = await tx.stockTransfer.count({
+          where: {
+            status: { in: OPEN_TRANSFER_STATUSES },
+            OR: [{ fromUnitId: { in: unitIds } }, { toUnitId: { in: unitIds } }],
+          },
+        });
+        const orders = await tx.purchaseOrder.findMany({
+          where: { unitId: { in: unitIds }, status: { in: OPEN_ORDER_STATUSES } },
+          select: {
+            unitId: true,
+            items: {
+              select: {
+                id: true,
+                doses: true,
+                product: { select: { vaccineId: true, vaccine: { select: { name: true } } } },
+              },
             },
           },
-        },
-      });
-      const received = await this.receivedByOrderItem(
-        tx,
-        orders.flatMap((o) => o.items.map((i) => i.id)),
-      );
-      const activeVaccines = await tx.vaccine.count({ where: { status: 'active' } });
-
-      // Lotes que aparecem só no razão (zerados hoje) ou no trânsito: vacina de cada um.
-      const knownLots = new Map(balances.map((b) => [b.lot.id, b.lot]));
-      const extraIds = [
-        ...period.map((p) => p.lotId),
-        ...lastOut.map((p) => p.lotId),
-        ...lastIn.map((p) => p.lotId),
-        ...inTransit.map((t) => t.lotId),
-      ].filter((id) => !knownLots.has(id));
-      for (const [id, lot] of await this.lotsByIds(tx, extraIds)) knownLots.set(id, lot);
-
-      const lossLots = period
-        .filter((p) => p.kind === 'loss')
-        .map((p) => knownLots.get(p.lotId))
-        .filter((l): l is LotRow => !!l);
-      const costs = scope.financial
-        ? await this.lotCosts(tx, [...balances.map((b) => b.lot), ...lossLots])
-        : new Map<string, bigint>();
-      const origins = await this.lotOrigins(
-        tx,
-        balances.map((b) => b.lot.id),
-      );
-      const prices = new Map<string, Map<string, CurrentPrice>>();
-      if (scope.financial) for (const u of scope.units) prices.set(u.id, await currentPrices(tx, u.id, scope.now));
-      const priceOf = (unitId: string, vaccineId: string): bigint | null => {
-        const price = prices.get(unitId)?.get(priceKey('vaccine', vaccineId));
-        return price ? moneyToCents(price.price) : null;
-      };
-
-      // ---- linhas por unidade × vacina
-      const rows = new Map<string, RowAcc>();
-      const accOf = (unitId: string, vaccineId: string, vaccineName: string): RowAcc => {
-        const key = `${unitId}:${vaccineId}`;
-        let acc = rows.get(key);
-        if (!acc) {
-          acc = newAcc(unitId, unitName.get(unitId) ?? '', vaccineId, vaccineName);
-          rows.set(key, acc);
-        }
-        return acc;
-      };
-      const expiringDays = STOCK_CENTER_RULES.expiringDays;
-      const bands = new Map<StockExpiryBand, { doses: number; lots: number; cost: bigint; sale: bigint }>(
-        STOCK_EXPIRY_BANDS.map((b) => [b, { doses: 0, lots: 0, cost: 0n, sale: 0n }]),
-      );
-      let unpricedDoses = 0;
-      let grossProfitCents = 0n;
-      let grossSaleCents = 0n;
-      for (const b of balances) {
-        const acc = accOf(b.unitId, b.lot.product.vaccine.id, b.lot.product.vaccine.name);
-        acc.manufacturers.add(b.lot.product.manufacturer);
-        const origin = origins.get(b.lot.id);
-        if (origin) acc.suppliers.set(origin.supplierId, origin.supplierName);
-        acc.physical += b.onHand;
-        acc.available += b.available;
-        acc.reserved += b.reserved;
-        acc.quarantine += b.quarantine;
-        acc.expired += b.expired;
-        const usable = b.available + b.reserved;
-        acc.usable += usable;
-        if (b.daysToExpiry >= 0 && (acc.nextExpiry === null || b.daysToExpiry < acc.nextExpiry.daysToExpiry)) {
-          acc.nextExpiry = {
-            lotId: b.lot.id,
-            lotNumber: b.lot.lotNumber,
-            expiresOn: dateOf(b.lot.expiresOn),
-            daysToExpiry: b.daysToExpiry,
-            doses: b.onHand,
-          };
-        }
-        const band = bands.get(expiryBandOf(b.daysToExpiry))!;
-        band.doses += b.onHand;
-        band.lots += 1;
-        if (!scope.financial) continue;
-        const priceCents = priceOf(b.unitId, b.lot.product.vaccine.id);
-        if (priceCents === null) unpricedDoses += usable;
-        else {
-          band.sale += BigInt(usable) * priceCents;
-          acc.saleCents += BigInt(usable) * priceCents;
-        }
-        const ticks = costs.get(b.lot.id);
-        if (ticks === undefined) {
-          acc.unknownCostDoses += b.onHand;
-          continue;
-        }
-        const cost = valueCents(b.onHand, ticks);
-        acc.costCents += cost;
-        acc.knownCostDoses += b.onHand;
-        acc.quarantineCostCents += valueCents(b.quarantine, ticks);
-        acc.expiredCostCents += valueCents(b.expired, ticks);
-        acc.reservedCostCents += valueCents(b.reserved, ticks);
-        if (b.daysToExpiry >= 0 && b.daysToExpiry <= expiringDays) acc.expiringCostCents += valueCents(b.onHand, ticks);
-        band.cost += cost;
-        acc.usableKnownCostCents += valueCents(usable, ticks);
-        acc.usableKnownCostDoses += usable;
-        if (priceCents !== null && usable > 0) {
-          grossSaleCents += BigInt(usable) * priceCents;
-          grossProfitCents += BigInt(usable) * priceCents - valueCents(usable, ticks);
-        }
-      }
-      // (0.57.0) O cadastro pendente: no físico e no valor da unidade, numa coluna própria (bloqueado: não é lote, não
-      // está disponível nem entra nas faixas de validade).
-      const pending = await pendingByUnitVaccine(tx, unitIds, scope.since);
-      for (const p of pending) {
-        const acc = accOf(p.unitId, p.vaccineId, p.vaccineName);
-        acc.deltaSince += p.deltaSince;
-        if (p.doses === 0) continue;
-        acc.physical += p.doses;
-        acc.pendingRegistration += p.doses;
-        if (!scope.financial) continue;
-        acc.unknownCostDoses += p.unknownCostDoses;
-        acc.knownCostDoses += p.doses - p.unknownCostDoses;
-        acc.costCents += p.costCents;
-        acc.pendingCostCents += p.costCents;
-      }
-      for (const m of minimums) {
-        const acc = accOf(m.unitId, m.vaccineId, m.vaccine.name);
-        acc.minimum = m.minDoses;
-        acc.ideal = m.idealDoses;
-        acc.maximum = m.maxDoses;
-      }
-      for (const p of period) {
-        const lot = knownLots.get(p.lotId);
-        if (!lot) continue;
-        const delta = p._sum.onHandDelta ?? 0;
-        const acc = accOf(p.unitId, lot.product.vaccine.id, lot.product.vaccine.name);
-        acc.deltaSince += delta;
-        if (p.kind === 'consume' || p.kind === 'application_reversal') acc.outflow -= delta;
-        if (p.kind === 'loss') {
-          acc.lossDoses -= delta;
-          const ticks = costs.get(p.lotId);
-          if (ticks !== undefined) acc.lossCostCents += valueCents(-delta, ticks);
-        }
-      }
-      for (const m of lastOut) {
-        const lot = knownLots.get(m.lotId);
-        if (!lot) continue;
-        const acc = rows.get(`${m.unitId}:${lot.product.vaccine.id}`);
-        if (acc) acc.lastOutflowAt = later(acc.lastOutflowAt, m._max.recordedAt);
-      }
-      for (const m of lastIn) {
-        const lot = knownLots.get(m.lotId);
-        if (!lot) continue;
-        const acc = rows.get(`${m.unitId}:${lot.product.vaccine.id}`);
-        if (acc) acc.lastEntryAt = later(acc.lastEntryAt, m._max.recordedAt);
-      }
-      for (const t of inTransit) {
-        const lot = knownLots.get(t.lotId);
-        if (!lot) continue;
-        accOf(t.transfer.toUnitId, lot.product.vaccine.id, lot.product.vaccine.name).inTransit += t.dosesSent;
-      }
-      for (const r of requested) {
-        const product = requestedProducts.get(r.productId);
-        if (!product) continue;
-        accOf(r.transfer.fromUnitId, product.vaccineId, product.vaccine.name).transferRequested += r.doses;
-      }
-      let pendingPurchaseOrders = 0;
-      let pendingPurchaseDoses = 0;
-      for (const o of orders) {
-        let open = 0;
-        for (const item of o.items) {
-          const missing = Math.max(0, item.doses - (received.get(item.id) ?? 0));
-          if (missing === 0) continue;
-          open += missing;
-          accOf(o.unitId, item.product.vaccineId, item.product.vaccine.name).onOrder += missing;
-        }
-        if (open > 0) {
-          pendingPurchaseOrders += 1;
-          pendingPurchaseDoses += open;
-        }
-      }
-      // Preço vigente e último custo da vacina (rede).
-      if (scope.financial) {
-        for (const acc of rows.values()) acc.priceCents = priceOf(acc.unitId!, acc.vaccineId);
-        const last = await this.lastCosts(
+        });
+        const received = await this.receivedByOrderItem(
           tx,
-          [...rows.values()].map((r) => r.vaccineId),
+          orders.flatMap((o) => o.items.map((i) => i.id)),
         );
-        for (const acc of rows.values()) acc.lastCostTicks = last.get(acc.vaccineId) ?? null;
-      }
+        const activeVaccines = await tx.vaccine.count({ where: { status: 'active' } });
 
-      const unitRows = [...rows.values()].sort(
-        (a, b) => a.vaccineName.localeCompare(b.vaccineName, 'pt-BR') || a.unitName.localeCompare(b.unitName, 'pt-BR'),
-      );
-      const finished = unitRows.map((acc) => this.finish(acc, scope));
+        // Lotes que aparecem só no razão (zerados hoje) ou no trânsito: vacina de cada um.
+        const knownLots = new Map(balances.map((b) => [b.lot.id, b.lot]));
+        const extraIds = [
+          ...period.map((p) => p.lotId),
+          ...lastOut.map((p) => p.lotId),
+          ...lastIn.map((p) => p.lotId),
+          ...inTransit.map((t) => t.lotId),
+        ].filter((id) => !knownLots.has(id));
+        for (const [id, lot] of await this.lotsByIds(tx, extraIds)) knownLots.set(id, lot);
 
-      // ---- consolidado por vacina (mais de uma unidade)
-      let vaccines: StockCenterRow[] = [];
-      if (scope.units.length > 1) {
-        const byVaccine = new Map<string, RowAcc>();
-        for (const acc of unitRows) {
-          const v = byVaccine.get(acc.vaccineId) ?? newAcc(null, 'Todas as unidades', acc.vaccineId, acc.vaccineName);
-          mergeInto(v, acc);
-          byVaccine.set(acc.vaccineId, v);
+        const lossLots = period
+          .filter((p) => p.kind === 'loss')
+          .map((p) => knownLots.get(p.lotId))
+          .filter((l): l is LotRow => !!l);
+        const costs = scope.financial
+          ? await this.lotCosts(tx, [...balances.map((b) => b.lot), ...lossLots])
+          : new Map<string, bigint>();
+        const origins = await this.lotOrigins(
+          tx,
+          balances.map((b) => b.lot.id),
+        );
+        const prices = new Map<string, Map<string, CurrentPrice>>();
+        if (scope.financial) for (const u of scope.units) prices.set(u.id, await currentPrices(tx, u.id, scope.now));
+        const priceOf = (unitId: string, vaccineId: string): bigint | null => {
+          const price = prices.get(unitId)?.get(priceKey('vaccine', vaccineId));
+          return price ? moneyToCents(price.price) : null;
+        };
+
+        // ---- linhas por unidade × vacina
+        const rows = new Map<string, RowAcc>();
+        const accOf = (unitId: string, vaccineId: string, vaccineName: string): RowAcc => {
+          const key = `${unitId}:${vaccineId}`;
+          let acc = rows.get(key);
+          if (!acc) {
+            acc = newAcc(unitId, unitName.get(unitId) ?? '', vaccineId, vaccineName);
+            rows.set(key, acc);
+          }
+          return acc;
+        };
+        const expiringDays = STOCK_CENTER_RULES.expiringDays;
+        const bands = new Map<StockExpiryBand, { doses: number; lots: number; cost: bigint; sale: bigint }>(
+          STOCK_EXPIRY_BANDS.map((b) => [b, { doses: 0, lots: 0, cost: 0n, sale: 0n }]),
+        );
+        let unpricedDoses = 0;
+        let grossProfitCents = 0n;
+        let grossSaleCents = 0n;
+        for (const b of balances) {
+          const acc = accOf(b.unitId, b.lot.product.vaccine.id, b.lot.product.vaccine.name);
+          acc.manufacturers.add(b.lot.product.manufacturer);
+          const origin = origins.get(b.lot.id);
+          if (origin) acc.suppliers.set(origin.supplierId, origin.supplierName);
+          acc.physical += b.onHand;
+          acc.available += b.available;
+          acc.reserved += b.reserved;
+          acc.quarantine += b.quarantine;
+          acc.expired += b.expired;
+          const usable = b.available + b.reserved;
+          acc.usable += usable;
+          if (
+            b.onHand > b.expired &&
+            b.daysToExpiry >= 0 &&
+            (acc.nextExpiry === null || b.daysToExpiry < acc.nextExpiry.daysToExpiry)
+          ) {
+            acc.nextExpiry = {
+              lotId: b.lot.id,
+              lotNumber: b.lot.lotNumber,
+              expiresOn: dateOf(b.lot.expiresOn),
+              daysToExpiry: b.daysToExpiry,
+              doses: b.onHand - b.expired,
+            };
+          }
+          const band = bands.get(expiryBandOf(b.daysToExpiry))!;
+          band.doses += b.onHand;
+          band.lots += 1;
+          if (!scope.financial) continue;
+          const priceCents = priceOf(b.unitId, b.lot.product.vaccine.id);
+          if (priceCents === null) unpricedDoses += usable;
+          else {
+            band.sale += BigInt(usable) * priceCents;
+            acc.saleCents += BigInt(usable) * priceCents;
+          }
+          const ticks = costs.get(b.lot.id);
+          if (ticks === undefined) {
+            acc.unknownCostDoses += b.onHand;
+            continue;
+          }
+          const cost = valueCents(b.onHand, ticks);
+          acc.costCents += cost;
+          acc.knownCostDoses += b.onHand;
+          acc.quarantineCostCents += valueCents(b.quarantine, ticks);
+          acc.expiredCostCents += valueCents(b.expired, ticks);
+          acc.reservedCostCents += valueCents(b.reserved, ticks);
+          if (b.daysToExpiry >= 0 && b.daysToExpiry <= expiringDays)
+            acc.expiringCostCents += valueCents(b.onHand - b.expired, ticks);
+          band.cost += cost;
+          acc.usableKnownCostCents += valueCents(usable, ticks);
+          acc.usableKnownCostDoses += usable;
+          if (priceCents !== null && usable > 0) {
+            grossSaleCents += BigInt(usable) * priceCents;
+            grossProfitCents += BigInt(usable) * priceCents - valueCents(usable, ticks);
+          }
         }
-        vaccines = [...byVaccine.values()].map((acc) => this.finish(acc, scope));
-      }
+        // (0.57.0) O cadastro pendente: no físico e no valor da unidade, numa coluna própria (bloqueado: não é lote, não
+        // está disponível nem entra nas faixas de validade).
+        const pending = await pendingByUnitVaccine(tx, unitIds, scope.since);
+        for (const p of pending) {
+          const acc = accOf(p.unitId, p.vaccineId, p.vaccineName);
+          acc.deltaSince += p.deltaSince;
+          if (p.doses === 0) continue;
+          acc.physical += p.doses;
+          acc.pendingRegistration += p.doses;
+          if (!scope.financial) continue;
+          acc.unknownCostDoses += p.unknownCostDoses;
+          acc.knownCostDoses += p.doses - p.unknownCostDoses;
+          acc.costCents += p.costCents;
+          acc.pendingCostCents += p.costCents;
+        }
+        for (const m of minimums) {
+          const acc = accOf(m.unitId, m.vaccineId, m.vaccine.name);
+          acc.minimum = m.minDoses;
+          acc.ideal = m.idealDoses;
+          acc.maximum = m.maxDoses;
+        }
+        for (const p of period) {
+          const lot = knownLots.get(p.lotId);
+          if (!lot) continue;
+          const delta = p._sum.onHandDelta ?? 0;
+          const acc = accOf(p.unitId, lot.product.vaccine.id, lot.product.vaccine.name);
+          acc.deltaSince += delta;
+          if (p.kind === 'consume' || p.kind === 'application_reversal') acc.outflow -= delta;
+          if (p.kind === 'loss') {
+            acc.lossDoses -= delta;
+            const ticks = costs.get(p.lotId);
+            if (ticks !== undefined) acc.lossCostCents += valueCents(-delta, ticks);
+          }
+        }
+        for (const m of lastOut) {
+          const lot = knownLots.get(m.lotId);
+          if (!lot) continue;
+          const acc = rows.get(`${m.unitId}:${lot.product.vaccine.id}`);
+          if (acc) acc.lastOutflowAt = later(acc.lastOutflowAt, m._max.recordedAt);
+        }
+        for (const m of lastIn) {
+          const lot = knownLots.get(m.lotId);
+          if (!lot) continue;
+          const acc = rows.get(`${m.unitId}:${lot.product.vaccine.id}`);
+          if (acc) acc.lastEntryAt = later(acc.lastEntryAt, m._max.recordedAt);
+        }
+        for (const t of inTransit) {
+          const lot = knownLots.get(t.lotId);
+          if (!lot) continue;
+          accOf(t.transfer.toUnitId, lot.product.vaccine.id, lot.product.vaccine.name).inTransit +=
+            t.dosesSent - (t.dosesReceived ?? 0);
+        }
+        for (const r of requested) {
+          const product = requestedProducts.get(r.productId);
+          if (!product) continue;
+          accOf(r.transfer.fromUnitId, product.vaccineId, product.vaccine.name).transferRequested += r.doses;
+        }
+        let pendingPurchaseOrders = 0;
+        let pendingPurchaseDoses = 0;
+        for (const o of orders) {
+          let open = 0;
+          for (const item of o.items) {
+            const missing = Math.max(0, item.doses - (received.get(item.id) ?? 0));
+            if (missing === 0) continue;
+            open += missing;
+            accOf(o.unitId, item.product.vaccineId, item.product.vaccine.name).onOrder += missing;
+          }
+          if (open > 0) {
+            pendingPurchaseOrders += 1;
+            pendingPurchaseDoses += open;
+          }
+        }
+        // Preço vigente e último custo da vacina (rede).
+        if (scope.financial) {
+          for (const acc of rows.values()) acc.priceCents = priceOf(acc.unitId!, acc.vaccineId);
+          const last = await this.lastCosts(
+            tx,
+            [...rows.values()].map((r) => r.vaccineId),
+            auth.units
+              .filter((u) => hasAt(auth.grants, u.id, 'stock.read') && hasAt(auth.grants, u.id, 'stock.costs.read'))
+              .map((u) => u.id),
+          );
+          for (const acc of rows.values()) acc.lastCostTicks = last.get(acc.vaccineId) ?? null;
+        }
 
-      // ---- indicadores
-      const levelCount = (level: string) => finished.filter((r) => r.level === level).length;
-      const sum = (pick: (r: RowAcc) => number) => unitRows.reduce((s, r) => s + pick(r), 0);
-      const sumBig = (pick: (r: RowAcc) => bigint) => unitRows.reduce((s, r) => s + pick(r), 0n);
-      const outflowTotal = sum((r) => r.outflow);
-      const lossTotal = sum((r) => r.lossDoses);
-      const availableTotal = sum((r) => r.available);
-      const physicalTotal = sum((r) => r.physical);
-      const startPhysical = physicalTotal - sum((r) => r.deltaSince);
-      const averagePhysical = (startPhysical + physicalTotal) / 2;
-      const expiringSoon = balances
-        .filter((b) => b.daysToExpiry >= 0 && b.daysToExpiry <= expiringDays)
-        .reduce((s, b) => s + b.onHand, 0);
-      const noMovementRows = finished.filter((r) => r.flags.includes('no_movement'));
-      const ruptureLimit = addDays(scope.today, STOCK_CENTER_RULES.ruptureSoonDays);
-      const outflowByVaccine = new Map<
-        string,
-        { vaccineId: string; vaccineName: string; doses: number; physical: number }
-      >();
-      for (const r of unitRows) {
-        const v = outflowByVaccine.get(r.vaccineId) ?? {
-          vaccineId: r.vaccineId,
-          vaccineName: r.vaccineName,
-          doses: 0,
-          physical: 0,
-        };
-        v.doses += r.outflow;
-        v.physical += r.physical;
-        outflowByVaccine.set(r.vaccineId, v);
-      }
-      const ranked = [...outflowByVaccine.values()];
-      const topOutflow = ranked
-        .filter((v) => v.doses > 0)
-        .sort((a, b) => b.doses - a.doses || a.vaccineName.localeCompare(b.vaccineName, 'pt-BR'))
-        .slice(0, 5)
-        .map(({ vaccineId, vaccineName, doses }) => ({ vaccineId, vaccineName, doses }));
-      const bottomOutflow = ranked
-        .filter((v) => v.physical > 0)
-        .sort((a, b) => a.doses - b.doses || a.vaccineName.localeCompare(b.vaccineName, 'pt-BR'))
-        .slice(0, 5)
-        .map(({ vaccineId, vaccineName, doses }) => ({ vaccineId, vaccineName, doses }));
-      const immobilizedCents =
-        sumBig((r) => r.quarantineCostCents + r.expiredCostCents + r.pendingCostCents) +
-        unitRows.filter((r) => r.physical > 0 && r.outflow <= 0).reduce((s, r) => s + r.usableKnownCostCents, 0n);
+        const unitRows = [...rows.values()].sort(
+          (a, b) =>
+            a.vaccineName.localeCompare(b.vaccineName, 'pt-BR') || a.unitName.localeCompare(b.unitName, 'pt-BR'),
+        );
+        const finished = unitRows.map((acc) => this.finish(acc, scope));
 
-      const kpis: StockCenter['kpis'] = {
-        quantity: {
-          vaccines: activeVaccines,
-          physical: physicalTotal,
-          available: availableTotal,
-          reserved: sum((r) => r.reserved),
-          quarantine: sum((r) => r.quarantine),
-          inTransit: sum((r) => r.inTransit),
-          expired: sum((r) => r.expired),
-          pendingRegistration: sum((r) => r.pendingRegistration),
-          expiringSoon,
-          out: levelCount('out'),
-          critical: levelCount('critical'),
-          low: levelCount('low'),
-          excess: levelCount('excess'),
-        },
-        money: scope.financial
-          ? {
-              costValue: money(sumBig((r) => r.costCents)),
-              saleValue: money([...bands.values()].reduce((s, b) => s + b.sale, 0n)),
-              immobilizedValue: money(immobilizedCents),
-              grossProfit: signedMoney(grossProfitCents),
-              weightedMarginPct: pct(grossProfitCents, grossSaleCents),
-              contributionMarginPct: null,
-              reservedValue: money(sumBig((r) => r.reservedCostCents)),
-              expiringValue: money(sumBig((r) => r.expiringCostCents)),
-              quarantineValue: money(sumBig((r) => r.quarantineCostCents)),
-              expiredValue: money(sumBig((r) => r.expiredCostCents)),
-              lossValue: money(sumBig((r) => r.lossCostCents)),
-              unknownCostDoses: sum((r) => r.unknownCostDoses),
-              unpricedDoses,
-            }
-          : null,
-        management: {
-          turnover: averagePhysical > 0 ? oneDecimal(outflowTotal / averagePhysical) : null,
-          coverageDays: coverageDaysOf(availableTotal, outflowTotal / scope.periodDays),
-          ruptureSoon: finished.filter(
-            (r) => r.outflowDoses > 0 && (r.available === 0 || (r.ruptureOn !== null && r.ruptureOn <= ruptureLimit)),
-          ).length,
-          topOutflow,
-          bottomOutflow,
-          noMovement: noMovementRows.length,
-          pendingPurchaseOrders,
-          pendingPurchaseDoses,
-          pendingTransfers,
-          lossDoses: lossTotal,
-          lossIndexPct:
-            outflowTotal + lossTotal > 0 ? oneDecimal((lossTotal / (outflowTotal + lossTotal)) * 100) : null,
-        },
-      };
+        // ---- consolidado por vacina (mais de uma unidade)
+        let vaccines: StockCenterRow[] = [];
+        if (scope.units.length > 1) {
+          const byVaccine = new Map<string, RowAcc>();
+          for (const acc of unitRows) {
+            const v = byVaccine.get(acc.vaccineId) ?? newAcc(null, 'Todas as unidades', acc.vaccineId, acc.vaccineName);
+            mergeInto(v, acc);
+            byVaccine.set(acc.vaccineId, v);
+          }
+          vaccines = [...byVaccine.values()].map((acc) => this.finish(acc, scope));
+        }
 
-      const units: StockCenter['units'] = scope.units.map((u) => {
-        const mine = unitRows.filter((r) => r.unitId === u.id);
-        const mineFinished = finished.filter((r) => r.unitId === u.id);
-        const s = (pick: (r: RowAcc) => number) => mine.reduce((acc, r) => acc + pick(r), 0);
-        const physical = s((r) => r.physical);
-        const avg = (physical - s((r) => r.deltaSince) + physical) / 2;
-        return {
-          unitId: u.id,
-          unitName: u.name,
-          physical,
-          available: s((r) => r.available),
-          reserved: s((r) => r.reserved),
-          quarantine: s((r) => r.quarantine),
-          expired: s((r) => r.expired),
-          outflowDoses: s((r) => r.outflow),
-          lossDoses: s((r) => r.lossDoses),
-          turnover: avg > 0 ? oneDecimal(s((r) => r.outflow) / avg) : null,
-          needsRestock: mineFinished.filter((r) => ['out', 'critical', 'low'].includes(r.level)).length,
-          costValue: scope.financial ? money(mine.reduce((acc, r) => acc + r.costCents, 0n)) : null,
-          saleValue: scope.financial ? money(mine.reduce((acc, r) => acc + r.saleCents, 0n)) : null,
-        };
-      });
-
-      return {
-        scope: {
-          units: scope.units.map((u) => ({ id: u.id, name: u.name })),
-          consolidated: scope.units.length > 1,
-          periodDays: scope.periodDays,
-          from: scope.from,
-          to: scope.today,
-          financial: scope.financial,
-          generatedAt: scope.now.toISOString(),
-        },
-        kpis,
-        rows: finished,
-        vaccines,
-        expiryBands: STOCK_EXPIRY_BANDS.map((band) => {
-          const b = bands.get(band)!;
-          return {
-            band,
-            doses: b.doses,
-            lots: b.lots,
-            costValue: scope.financial ? money(b.cost) : null,
-            saleValue: scope.financial ? money(b.sale) : null,
+        // ---- indicadores
+        const levelCount = (level: string) => finished.filter((r) => r.level === level).length;
+        const sum = (pick: (r: RowAcc) => number) => unitRows.reduce((s, r) => s + pick(r), 0);
+        const sumBig = (pick: (r: RowAcc) => bigint) => unitRows.reduce((s, r) => s + pick(r), 0n);
+        const outflowTotal = sum((r) => r.outflow);
+        const lossTotal = sum((r) => r.lossDoses);
+        const availableTotal = sum((r) => r.available);
+        const physicalTotal = sum((r) => r.physical);
+        const startPhysical = physicalTotal - sum((r) => r.deltaSince);
+        const averagePhysical = (startPhysical + physicalTotal) / 2;
+        const expiringSoon = balances
+          .filter((b) => b.daysToExpiry >= 0 && b.daysToExpiry <= expiringDays)
+          .reduce((s, b) => s + b.onHand - b.expired, 0);
+        const noMovementRows = finished.filter((r) => r.flags.includes('no_movement'));
+        const ruptureLimit = addDays(scope.today, STOCK_CENTER_RULES.ruptureSoonDays);
+        const outflowByVaccine = new Map<
+          string,
+          { vaccineId: string; vaccineName: string; doses: number; physical: number }
+        >();
+        for (const r of unitRows) {
+          const v = outflowByVaccine.get(r.vaccineId) ?? {
+            vaccineId: r.vaccineId,
+            vaccineName: r.vaccineName,
+            doses: 0,
+            physical: 0,
           };
-        }),
-        units,
-      };
-    });
+          v.doses += r.outflow;
+          v.physical += r.physical;
+          outflowByVaccine.set(r.vaccineId, v);
+        }
+        const ranked = [...outflowByVaccine.values()];
+        const topOutflow = ranked
+          .filter((v) => v.doses > 0)
+          .sort((a, b) => b.doses - a.doses || a.vaccineName.localeCompare(b.vaccineName, 'pt-BR'))
+          .slice(0, 5)
+          .map(({ vaccineId, vaccineName, doses }) => ({ vaccineId, vaccineName, doses }));
+        const bottomOutflow = ranked
+          .filter((v) => v.physical > 0)
+          .sort((a, b) => a.doses - b.doses || a.vaccineName.localeCompare(b.vaccineName, 'pt-BR'))
+          .slice(0, 5)
+          .map(({ vaccineId, vaccineName, doses }) => ({ vaccineId, vaccineName, doses }));
+        const immobilizedCents =
+          sumBig((r) => r.quarantineCostCents + r.expiredCostCents + r.pendingCostCents) +
+          unitRows.filter((r) => r.physical > 0 && r.outflow <= 0).reduce((s, r) => s + r.usableKnownCostCents, 0n);
+
+        const kpis: StockCenter['kpis'] = {
+          quantity: {
+            vaccines: activeVaccines,
+            physical: physicalTotal,
+            available: availableTotal,
+            reserved: sum((r) => r.reserved),
+            quarantine: sum((r) => r.quarantine),
+            inTransit: sum((r) => r.inTransit),
+            expired: sum((r) => r.expired),
+            pendingRegistration: sum((r) => r.pendingRegistration),
+            expiringSoon,
+            out: levelCount('out'),
+            critical: levelCount('critical'),
+            low: levelCount('low'),
+            excess: levelCount('excess'),
+          },
+          money: scope.financial
+            ? {
+                costValue: money(sumBig((r) => r.costCents)),
+                saleValue: money([...bands.values()].reduce((s, b) => s + b.sale, 0n)),
+                immobilizedValue: money(immobilizedCents),
+                grossProfit: signedMoney(grossProfitCents),
+                weightedMarginPct: pct(grossProfitCents, grossSaleCents),
+                contributionMarginPct: null,
+                reservedValue: money(sumBig((r) => r.reservedCostCents)),
+                expiringValue: money(sumBig((r) => r.expiringCostCents)),
+                quarantineValue: money(sumBig((r) => r.quarantineCostCents)),
+                expiredValue: money(sumBig((r) => r.expiredCostCents)),
+                lossValue: money(sumBig((r) => r.lossCostCents)),
+                unknownCostDoses: sum((r) => r.unknownCostDoses),
+                unpricedDoses,
+              }
+            : null,
+          management: {
+            turnover: averagePhysical > 0 ? oneDecimal(outflowTotal / averagePhysical) : null,
+            coverageDays: coverageDaysOf(availableTotal, outflowTotal / scope.periodDays),
+            ruptureSoon: finished.filter(
+              (r) => r.outflowDoses > 0 && (r.available === 0 || (r.ruptureOn !== null && r.ruptureOn <= ruptureLimit)),
+            ).length,
+            topOutflow,
+            bottomOutflow,
+            noMovement: noMovementRows.length,
+            pendingPurchaseOrders,
+            pendingPurchaseDoses,
+            pendingTransfers,
+            lossDoses: lossTotal,
+            lossIndexPct:
+              outflowTotal + lossTotal > 0 ? oneDecimal((lossTotal / (outflowTotal + lossTotal)) * 100) : null,
+          },
+        };
+
+        const units: StockCenter['units'] = scope.units.map((u) => {
+          const mine = unitRows.filter((r) => r.unitId === u.id);
+          const mineFinished = finished.filter((r) => r.unitId === u.id);
+          const s = (pick: (r: RowAcc) => number) => mine.reduce((acc, r) => acc + pick(r), 0);
+          const physical = s((r) => r.physical);
+          const avg = (physical - s((r) => r.deltaSince) + physical) / 2;
+          return {
+            unitId: u.id,
+            unitName: u.name,
+            physical,
+            available: s((r) => r.available),
+            reserved: s((r) => r.reserved),
+            quarantine: s((r) => r.quarantine),
+            expired: s((r) => r.expired),
+            outflowDoses: s((r) => r.outflow),
+            lossDoses: s((r) => r.lossDoses),
+            turnover: avg > 0 ? oneDecimal(s((r) => r.outflow) / avg) : null,
+            needsRestock: mineFinished.filter((r) => ['out', 'critical', 'low'].includes(r.level)).length,
+            costValue: scope.financial ? money(mine.reduce((acc, r) => acc + r.costCents, 0n)) : null,
+            saleValue: scope.financial ? money(mine.reduce((acc, r) => acc + r.saleCents, 0n)) : null,
+          };
+        });
+
+        return {
+          ...(query.detail === 'workspace' ? { workspace: await this.details(tx, auth, scope, balances, costs) } : {}),
+          scope: {
+            units: scope.units.map((u) => ({ id: u.id, name: u.name })),
+            consolidated: scope.units.length > 1,
+            periodDays: scope.periodDays,
+            from: scope.from,
+            to: scope.today,
+            financial: scope.financial,
+            generatedAt: scope.now.toISOString(),
+          },
+          kpis,
+          rows: finished,
+          vaccines,
+          expiryBands: STOCK_EXPIRY_BANDS.map((band) => {
+            const b = bands.get(band)!;
+            return {
+              band,
+              doses: b.doses,
+              lots: b.lots,
+              costValue: scope.financial ? money(b.cost) : null,
+              saleValue: scope.financial ? money(b.sale) : null,
+            };
+          }),
+          units,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
   }
 
   /** Fecha a linha: cobertura, ruptura, nível, marcas e dinheiro. */

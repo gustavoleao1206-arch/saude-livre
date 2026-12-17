@@ -251,6 +251,7 @@ test("a dose aparece na fila e a aplicação passa pelos passos até o comprovan
   await vac.getByRole("button", { name: "Continuar" }).click();
   // Lote: o primeiro do FEFO já vem escolhido.
   await expect(vac.getByText("O primeiro lote é sugerido por vencer antes (FEFO).")).toBeVisible();
+  await vac.getByRole("checkbox", { name: /Conferi o lote/ }).check();
   await vac.getByRole("button", { name: "Continuar" }).click();
   await vac.getByLabel("Dose").selectOption("D1");
   await vac.getByLabel("Local da aplicação").selectOption("left_deltoid");

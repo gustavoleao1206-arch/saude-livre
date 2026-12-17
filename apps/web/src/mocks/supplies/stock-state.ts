@@ -1,5 +1,5 @@
 import * as C from "@sl/contracts";
-import { receive } from "./stock-receipts";
+import { receive, type StoredReceipt } from "./stock-receipts";
 import { fail, getSuppliesStore, now, supplyId, today, type SuppliesStore } from "./store";
 
 export interface StockState {
@@ -7,9 +7,9 @@ export interface StockState {
   lots: C.StockLotRef[];
   movements: C.StockMovement[];
   blocks: C.StockBlock[];
-  receipts: C.StockReceipt[];
+  receipts: StoredReceipt[];
   requests: C.StockRequest[];
-  openings: Record<string, C.StockOpeningRequest>;
+  openings: Record<string, C.StockOpeningRequest & { expectedMovementCount?: number }>;
   inventories: C.StockInventory[];
   counters: Record<string, string[]>;
   /** ADR-0038: frascos multidose abertos (as doses que restam e o "vencido" saem na leitura). */

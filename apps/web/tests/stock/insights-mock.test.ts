@@ -89,7 +89,7 @@ describe("assistente sem IA", () => {
 
   it("o investido em estoque conta o físico inteiro e diz quantas doses ficaram sem custo", async () => {
     const a = await createStockMock(admin()).assistantAnswer("stock_investment", { unitId });
-    expect(a.answer).toBe("Há R$ 300,00 investidos em estoque, em 718 doses no físico.");
+    expect(a.answer).toBe("Investimento parcial de R$ 300,00. Faltam os custos de 698 doses das 718 doses no físico.");
     expect(a.notes).toEqual(["698 doses de lotes sem custo ficaram fora do valor."]);
     expect(a.columns.find((c) => c.key === "value")).toMatchObject({ type: "money", cost: true });
     // A vacina sem nenhuma dose com custo fica com o valor vazio, não com zero.

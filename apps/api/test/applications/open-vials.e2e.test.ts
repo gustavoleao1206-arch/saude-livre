@@ -4,6 +4,8 @@ import {
   NotificationSettingListSchema,
   nfeAccessKeyCheckDigit,
   StockAlertListSchema,
+  StockCenterSchema,
+  StockBalancePageSchema,
   StockInventorySchema,
   StockLossResultSchema,
   StockOpenVialPageSchema,
@@ -277,6 +279,23 @@ describe('ADR-0038: o frasco multidose aberto e a conferência do dia na aplica�
         entityId: v1,
       }),
     ]);
+    // Sobra vencida no lote ainda válido. Não permite transferir sequer uma dose a mais.
+    const posicao = async () =>
+      StockCenterSchema.parse(
+        (await admin.get(`/stock/center?unitId=${unidade}&detail=workspace`)).body,
+      ).workspace!.lots.find((l) => l.lot.id === md1);
+    expect(await posicao()).toMatchObject({ physical: 19, available: 10, expired: 9 });
+    expectProblem(
+      await admin.post(
+        '/stock/transfers',
+        { fromUnitId: unidade, toUnitId: net.manager.unitIds[1], lines: [{ lotId: md1, doses: 11 }], temperature: 5 },
+        { headers: { ...chave().headers, 'X-Unit-Id': unidade } },
+      ),
+      409,
+      'stock.insufficient_available',
+    );
+    const lotes = StockBalancePageSchema.parse((await admin.get(`/stock/balances?unitId=${unidade}`)).body);
+    expect(lotes.items.find((l) => l.lot.id === md1)).toMatchObject({ onHand: 19, available: 10 });
     // O frasco vencido não entra na escolha do lote.
     expect((await opcoes(await novoDireito())).lots.map((l) => [l.lotId, l.openVial])).toEqual([
       [sup.loteId, null],
@@ -307,6 +326,7 @@ describe('ADR-0038: o frasco multidose aberto e a conferência do dia na aplica�
     expectStatus(perda, 201);
     const lancada = StockLossResultSchema.parse(perda.body);
     expect(lancada.outcome).toBe('posted');
+    expect(await posicao()).toMatchObject({ physical: 10, available: 10, expired: 0 });
     expect(await frasco(v1)).toMatchObject({
       status: 'discarded',
       closeReason: 'loss',

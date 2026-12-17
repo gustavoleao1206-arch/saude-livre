@@ -1,5 +1,7 @@
 "use client";
 import Link from "next/link";
+import { StockTabs, UnitGuard } from "./workspace/navigation";
+import { useWorkspace } from "./workspace/rollout";
 import { useStockLocation } from "./center/url";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import { useFormContext, type FieldValues } from "react-hook-form";
@@ -14,61 +16,8 @@ export { formatMoney, moneyInput, brazilianMoneySchema } from "@/features/purcha
 export const temperatureLabel = (n: number) =>
   new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(n);
 export const doseLabel = (n: number) => `${new Intl.NumberFormat("pt-BR").format(n)} doses`;
-export const stockLinks = [
-  {
-    label: "Visão",
-    links: [
-      ["", "Visão geral"],
-      ["/alertas", "Alertas"],
-      ["/atual", "Estoque atual"],
-      ["/lotes", "Lotes e vencimentos"],
-    ],
-  },
-  {
-    label: "Entradas e saídas",
-    links: [
-      ["/recebimentos", "Recebimentos"],
-      ["/saidas", "Saídas"],
-      ["/transferencias", "Transferências"],
-      ["/saldo-inicial", "Saldo inicial"],
-    ],
-  },
-  {
-    label: "Controle",
-    links: [
-      ["/reservas", "Reservas"],
-      ["/aprovacoes", "Aprovações"],
-      ["/cadastro-pendente", "Cadastro pendente"],
-      ["/bloqueios", "Bloqueios"],
-      ["/recolhimentos", "Recolhimentos"],
-      ["/perdas", "Perdas"],
-      ["/descartes", "Descartes"],
-      ["/inventarios", "Inventários"],
-      ["/cadeia-de-frio", "Cadeia de frio"],
-      ["/historico", "Histórico"],
-    ],
-  },
-  {
-    label: "Resultados",
-    links: [
-      ["/graficos", "Gráficos"],
-      ["/assistente", "Assistente"],
-      ["/rentabilidade", "Rentabilidade"],
-      ["/curva-abc", "Curva ABC"],
-      ["/margens", "Margens e tributos"],
-      ["/relatorios-programados", "Relatórios programados"],
-    ],
-  },
-  {
-    label: "Configurações",
-    links: [
-      ["/minimos", "Mínimo, ideal e máximo"],
-      ["/codigos-do-fornecedor", "Códigos do fornecedor"],
-      ["/alertas/regras", "Regras dos alertas"],
-      ["/rotinas", "Rotinas automáticas"],
-    ],
-  },
-] as const;
+import { stockLinks } from "./workspace/links";
+export { stockLinks };
 export function StockPage({
   title,
   children,
@@ -81,7 +30,8 @@ export function StockPage({
   network?: boolean;
 }) {
   const session = useSession();
-  const pathname = useStockLocation().pathname;
+  const { pathname, params } = useStockLocation();
+  const view = useWorkspace();
   const can = (code: C.PermissionCode) => session.permissions.includes(code);
   // No celular a navegação rola para o lado: a aba da página atual fica à vista.
   const nav = useRef<HTMLElement>(null);
@@ -93,8 +43,45 @@ export function StockPage({
       l = link.getBoundingClientRect();
     if (l.left < b.left || l.right > b.right) box.scrollLeft += l.left - b.left - (b.width - l.width) / 2;
   }, [pathname]);
+  if (view.enabled && (network ? session.networkPermissions : session.permissions).includes(permission)) {
+    const home = title === "Central do estoque";
+    return (
+      <div
+        data-stock-page
+        key={[
+          session.tenant.id,
+          session.user.id,
+          session.activeUnitId,
+          ...session.permissions,
+          "network",
+          ...session.networkPermissions,
+        ].join(":")}
+        className="min-w-0 space-y-5"
+      >
+        <UnitGuard />
+        <StockTabs />
+        {(!home || params.get("painel") === "indicadores") && (
+          <div className="flex items-center gap-4">
+            <Link href="/estoque" className="text-sm text-link hover:underline">
+              Estoque
+            </Link>
+            <span aria-hidden="true" className="text-muted-foreground">
+              /
+            </span>
+            <h1 className="text-xl font-bold tracking-tight">{home ? "Indicadores e resumo diário" : title}</h1>
+          </div>
+        )}
+        {children}
+      </div>
+    );
+  }
   return (
     <SupplyPage title={title} permission={permission} network={network}>
+      {view.available && title === "Central do estoque" && (
+        <button className="rounded-lg border bg-card px-3 py-2 text-sm text-link" onClick={view.toggle}>
+          Usar nova central
+        </button>
+      )}
       <nav
         ref={nav}
         aria-label="Estoque"
@@ -186,6 +173,7 @@ export function StockForm<S extends z.ZodType>({
   onSave,
   children,
   label = "Confirmar",
+  confirmationUnit,
   disabled,
 }: {
   schema: S;
@@ -194,7 +182,11 @@ export function StockForm<S extends z.ZodType>({
   children: ReactNode;
   label?: string;
   disabled?: boolean;
+  confirmationUnit?: string;
 }) {
+  const session = useSession();
+  const unitId = session.activeUnitId;
+  const view = useWorkspace();
   const confirmed = z.unknown().transform((value, ctx): z.output<S> => {
     const confirmation = z
       .object({ confirmation: z.literal(true, { error: "Confirme os dados antes de continuar" }) })
@@ -216,6 +208,12 @@ export function StockForm<S extends z.ZodType>({
     >
       <fieldset disabled={disabled} className="min-w-0 space-y-5">
         {children}
+        {view.enabled && (
+          <p className="rounded-lg bg-muted p-3 text-sm">
+            Unidade ·{" "}
+            <strong>{session.units.find((u) => u.id === (confirmationUnit ?? defaults.unitId ?? unitId))?.name}</strong>
+          </p>
+        )}
         <Check name="confirmation" label="Conferi os dados e confirmo esta operação" />
       </fieldset>
     </SupplyForm>

@@ -58,14 +58,16 @@ import type { z } from 'zod';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
+import { ProblemException } from '../../core/errors/problem.exception.js';
 import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
+import { hasAt } from '../purchases/purchase-rules.js';
 import { ReceiptsService } from './receipts.service.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { StockPendingService } from './stock-pending.service.js';
-import { StockReadsService } from './stock-reads.service.js';
+import { requireUnit, StockReadsService } from './stock-reads.service.js';
 
 export const LEDGER_PROBLEMS = [
   'stock.insufficient_available',
@@ -192,15 +194,18 @@ export class StockController {
     'stock.lot_mismatch',
     'stock.short_expiry_unconfirmed',
   )
-  createReceipt(
+  async createReceipt(
     @Body({ schema: StockReceiptCreateRequestSchema }) body: StockReceiptCreateRequestParsed,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ) {
-    return this.idempotency.run(
+    // A chave pode ter sido emitida antes de uma alteração nas concessões do usuário.
+    requireUnit(auth, body.unitId, 'stock.receive', 'receber vacinas');
+    const receipt = await this.idempotency.run(
       { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...CREATE },
       () => this.receipts.create(auth, meta.client, body),
     );
+    return this.receipts.protect(auth, receipt);
   }
 
   // ---------------------------------------------------------------- pedidos com controle duplo
@@ -300,20 +305,26 @@ export class StockController {
     'resource.not_found',
     'conflict.idempotency',
     'stock.lot_mismatch',
+    'resource.version_conflict',
     'stock.pending_item_closed',
     'stock.pending_doses_exceeded',
     'stock.pending_completion_open',
   )
-  pendingCompletion(
+  async pendingCompletion(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: StockPendingCompletionRequestSchema }) body: z.output<typeof StockPendingCompletionRequestSchema>,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ) {
-    return this.idempotency.run(
+    const request = await this.idempotency.run(
       { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...CREATE },
       () => this.ops.requestPendingCompletion(auth, meta.client, id, body),
     );
+    // Uma repetição pode devolver a resposta gravada antes de o perfil ou a unidade mudar.
+    requireUnit(auth, request.unitId, 'stock.receive', 'receber vacinas');
+    if (request.lines.some((l) => l.documentedCost) && !hasAt(auth.grants, request.unitId, 'stock.costs.read'))
+      throw new ProblemException('access.forbidden');
+    return request;
   }
 
   @Post('lots/:id/expiry-correction')
@@ -358,6 +369,7 @@ export class StockController {
     'stock.request_decided',
     'stock.receipt_not_reversible',
     'stock.lot_mismatch',
+    'resource.version_conflict',
     'stock.pending_item_closed',
     'stock.pending_doses_exceeded',
   )

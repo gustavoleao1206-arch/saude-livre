@@ -14,7 +14,14 @@ import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
 
 const DAY = 86_400_000;
-const isoDay = (date: Date, plusDays: number) => new Date(date.getTime() + plusDays * DAY).toISOString().slice(0, 10);
+// A data comercial da unidade ainda não virou quando já é meia-noite UTC.
+const localDay = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Maceio',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const isoDay = (date: Date, plusDays: number) => localDay.format(new Date(date.getTime() + plusDays * DAY));
 
 /**
  * ADR-0045, etapa 3, decisão 5: cotação de compra. Dois itens e três fornecedores; as propostas são registradas à mão,

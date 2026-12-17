@@ -48,6 +48,7 @@ Variáveis (runtime, **sem interpolação**, nenhuma de build):
 | `TRUST_PROXY` | `loopback` |
 | `API_INTERNAL_URL` | `http://127.0.0.1:3333` |
 | `WEB_TRUSTED_PROXY_HOPS` | `1` (o Traefik é o único salto; DNS sem proxy da Cloudflare) |
+| `STOCK_CENTRAL_UNITS` | Opcional. Lista de UUIDs de unidades ativas separados por vírgulas. Vazio mantém a tela clássica. Consulte a [ativação por unidade](../../docs/estoque-cca/IMPLANTACAO.md). |
 | `LOG_LEVEL` | `info` |
 | `DATABASE_URL` | `postgresql://sl_app:<senha>@pg18:5432/saude_livre` |
 | `DATABASE_MIGRATION_URL` | `postgresql://sl_owner:<senha>@pg18:5432/saude_livre` |

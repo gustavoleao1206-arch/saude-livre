@@ -21,6 +21,8 @@ import {
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
+import { noMovementRows } from '../../src/modules/stock/stock-signals.js';
+import { todayIn } from '../../src/modules/stock/stock-views.js';
 
 const DAY = 86_400_000;
 const CNPJ = '11444777000161';
@@ -33,7 +35,7 @@ const nfeKey = (number: number) => {
  * bater com ele.
  */
 const NOW = new Date();
-const isoDay = (plusDays: number) => new Date(NOW.getTime() + plusDays * DAY).toISOString().slice(0, 10);
+const isoDay = (plusDays: number) => todayIn('America/Maceio', new Date(NOW.getTime() + plusDays * DAY));
 const thisMonth = () =>
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Maceio', year: 'numeric', month: '2-digit' })
     .format(NOW)
@@ -296,6 +298,33 @@ describe('ADR-0045 etapa 5: gráficos e assistente do estoque (sl_test)', () => 
       expect(invested.columns.find((c) => c.key === 'value')).toMatchObject({ type: 'money', cost: true });
     });
 
+    it('inatividade acima de 60 dias mantém o limite configurável em outra pergunta', async () => {
+      await receive(rec, 1, 10, 'INATIVA');
+      const answer = StockAssistantAnswerSchema.parse(
+        (await admin.get(`/stock/assistant/idle_over_60d?unitId=${rec}`)).body,
+      );
+      expect(answer.rows).toEqual([]);
+      expect(answer.method).toContain('mais de 60 dias');
+      // Avança a data de referência só na leitura do razão. Sessões e movimentos gravados continuam intactos.
+      await inTenant(owner, net.tenantId, async (tx) => {
+        const { recordedAt } = await tx.stockMovement.findFirstOrThrow({
+          where: { unitId: rec },
+          select: { recordedAt: true },
+        });
+        const at = (days: number) => new Date(recordedAt.getTime() + days * DAY);
+        expect(await noMovementRows(tx, [rec], at(60), 61)).toEqual([]);
+        expect(await noMovementRows(tx, [rec], at(61), 61)).toMatchObject([{ idleDays: 61, onHand: 10 }]);
+      });
+    });
+    it('o aviso inclui hoje e o 30º dia sem atingir o 31º', async () => {
+      await receive(rec, 1, 10, 'HOJE', 0);
+      await receive(rec, 2, 10, 'LIMITE', 30);
+      await receive(rec, 3, 10, 'FORA', 31);
+      const answer = StockAssistantAnswerSchema.parse(
+        (await admin.get(`/stock/assistant/near_expiry?unitId=${rec}`)).body,
+      );
+      expect(answer.rows.map((r) => r.lot)).toEqual(['HOJE1', 'LIMITE1']);
+    });
     it('custo só com stock.costs.read: a pergunta de custo é recusada, a de doses responde', async () => {
       await scenario();
       const nav = await vaccinator([mcz]);

@@ -5,6 +5,7 @@ import { dateLabel, SupplyBadge } from "../shared";
 import { formatMoney } from "../money";
 import { Input } from "@/components/ui/input";
 import { draftDoses } from "@/features/purchases/suggestions-data";
+import { ForecastAdvice, ForecastDetails } from "./forecast";
 import "./suggestions-table.css";
 
 export type DraftFields = { packs: string; packPrice: string };
@@ -82,7 +83,7 @@ export function SuggestionsTable({
                   <SupplyBadge warning>Histórico de {numberLabel(item.historyDays)} dias</SupplyBadge>
                 )}
                 {item.history === "none" && <SupplyBadge warning>Sem saída em 90 dias</SupplyBadge>}
-                {item.suggestedDoses === 0 && (
+                {item.suggestedDoses === 0 && item.history !== "none" && (
                   <p className="mt-2 text-sm font-normal text-muted-foreground">Sem compra nesta cobertura</p>
                 )}
               </th>
@@ -91,7 +92,15 @@ export function SuggestionsTable({
                   <span className="purchase-suggestions-label" aria-hidden="true">
                     {label}
                   </span>
-                  <span className="tabular-nums">{numberLabel(item[key])}</span>
+                  <span className="tabular-nums">
+                    {item.planning &&
+                    item.history === "none" &&
+                    key !== "usable" &&
+                    item.demand === 0 &&
+                    item.minimum === 0
+                      ? "A conferir"
+                      : numberLabel(item[key])}
+                  </span>
                 </td>
               ))}
               <td>
@@ -106,6 +115,7 @@ export function SuggestionsTable({
             </tr>
             <tr role="row" className="purchase-suggestions-details">
               <td role="cell" colSpan={6}>
+                <ForecastAdvice item={item} days={coverageDays} />
                 <div className="mb-3 flex flex-wrap items-center gap-2">
                   <p className="text-sm font-normal text-muted-foreground">
                     {numberLabel(item.expiryLoss.doses)}{" "}
@@ -118,7 +128,7 @@ export function SuggestionsTable({
                   {item.expiryLoss.warning && <SupplyBadge warning>Atenção: perda por vencimento</SupplyBadge>}
                 </div>
                 <details className="rounded-lg border p-3 text-sm">
-                  <summary className="min-h-6 cursor-pointer font-medium text-link focus-visible:outline-2 focus-visible:outline-ring">
+                  <summary className="min-h-9 cursor-pointer font-medium text-link focus-visible:outline-2 focus-visible:outline-ring">
                     Como calculamos<span className="sr-only">: {item.vaccineName}</span>
                   </summary>
                   <div className="mt-3 space-y-2">
@@ -137,6 +147,7 @@ export function SuggestionsTable({
                       A demanda é a maior entre a média na cobertura e agendadas + vendidas sem agendamento. Pedidos não
                       são estoque físico disponível.
                     </p>
+                    <ForecastDetails item={item} />
                     <dl className="grid gap-2 sm:grid-cols-2">
                       {([30, 60, 90, 365] as const).map((days) => (
                         <div key={days}>
@@ -176,7 +187,7 @@ export function SuggestionsTable({
                         <p>Pelo último recebimento; não é cotação.</p>
                       </div>
                     )}
-                    {item.transferable > 0 && (
+                    {item.transferable > 0 && !item.planning && (
                       <Link
                         className="text-link underline"
                         href={`/estoque/transferencias/sugestoes?vaccineId=${item.vaccineId}`}

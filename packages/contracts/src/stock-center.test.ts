@@ -65,6 +65,12 @@ describe('ADR-0045: regras da central do estoque', () => {
   });
 
   it('cada dose física numa só situação; lote vencido conta inteiro como vencido', () => {
+    expect(splitDoses({ onHand: 10, reserved: 2, blocked: 3, expired: false, expiredVialDoses: 9 })).toEqual({
+      available: 0,
+      reserved: 2,
+      quarantine: 3,
+      expired: 5,
+    });
     expect(splitDoses({ onHand: 10, reserved: 2, blocked: 3, expired: false })).toEqual({
       available: 5,
       reserved: 2,

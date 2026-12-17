@@ -8,13 +8,15 @@ import { ensureLot, getStockState, post } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore, resetSuppliesStore, suppliesMockControls } from "@/mocks/supplies/store";
 import { admin, unitId } from "./fixtures";
 import { installBrowserMocks } from "../browser-mocks";
+const params = vi.hoisted(() => vi.fn(() => new URLSearchParams()));
 vi.mock("next/navigation", () => ({
-  useSearchParams: () => new URLSearchParams(),
+  useSearchParams: params,
   useRouter: () => ({ push: vi.fn() }),
 }));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.restoreAllMocks();
+  params.mockImplementation(() => new URLSearchParams());
   resetSuppliesStore();
   suppliesMockControls.latencyMs = 0;
   suppliesMockControls.now = "2026-12-09T15:00:00Z";
@@ -75,3 +77,21 @@ it.each([true, false])(
     expect(within(screen.getByRole("table")).getByRole("columnheader", { name: "Venceriam na origem" })).toBeVisible();
   },
 );
+
+it("preserva destino, vacina e o mesmo horizonte do link da compra", async () => {
+  const { api, item, s } = await fixture();
+  params.mockImplementation(
+    () => new URLSearchParams({ vaccineId: item.vaccineId, toUnitId: item.to.unitId, horizonDays: "120" }),
+  );
+  render(
+    <SessionProvider session={s}>
+      <TransferSuggestionsPage />
+    </SessionProvider>,
+  );
+  await screen.findByText(/SOBRA-ARA/);
+  expect(api.transferSuggestions).toHaveBeenCalledWith({
+    vaccineId: item.vaccineId,
+    toUnitId: item.to.unitId,
+    horizonDays: 120,
+  });
+});

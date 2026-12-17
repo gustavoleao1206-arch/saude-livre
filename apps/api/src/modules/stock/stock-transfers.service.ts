@@ -1,3 +1,4 @@
+import { expiredDosesByLot } from './lot-eligibility.js';
 import { Injectable } from '@nestjs/common';
 import {
   isTransferTemperatureInRange,
@@ -13,6 +14,7 @@ import {
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type {
+  StockTransferApproveSchema,
   StockTransferDispatchCreateSchema,
   StockTransferDispatchSchema,
   StockTransferReasonRequestSchema,
@@ -38,6 +40,7 @@ import { requireUnit } from './stock-reads.service.js';
 import { dateOf, daysBetween, LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from './stock-views.js';
 
 type RequestInput = z.output<typeof StockTransferRequestCreateSchema>;
+type ApproveInput = z.output<typeof StockTransferApproveSchema>;
 type DispatchCreateInput = z.output<typeof StockTransferDispatchCreateSchema>;
 type DispatchInput = z.output<typeof StockTransferDispatchSchema>;
 type ReasonInput = z.output<typeof StockTransferReasonRequestSchema>;
@@ -63,6 +66,8 @@ const TRANSFER_SELECT = {
   requestNote: true,
   requestedAt: true,
   requestedBy: true,
+  approvedAt: true,
+  approvedBy: true,
   rejectedAt: true,
   rejectedBy: true,
   rejectReason: true,
@@ -93,11 +98,24 @@ const TRANSFER_SELECT = {
       dosesReceived: true,
       expiredInTransit: true,
       resolution: true,
+      movements: {
+        where: { role: 'receipt', receiptVersion: { not: null } },
+        orderBy: { receiptVersion: 'asc' },
+        select: {
+          receiptVersion: true,
+          arrivalTemperature: true,
+          movement: { select: { recordedBy: true, recordedAt: true, onHandDelta: true } },
+        },
+      },
     },
     orderBy: { lotId: 'asc' },
   },
 } as const satisfies Prisma.StockTransferSelect;
 type TransferRow = Prisma.StockTransferGetPayload<{ select: typeof TRANSFER_SELECT }>;
+
+const hasReceipts = (t: TransferRow) => t.lines.some((l) => (l.dosesReceived ?? 0) > 0);
+const receivedBy = (t: TransferRow, userId: string) =>
+  t.receivedBy === userId || t.lines.some((l) => l.movements.some((m) => m.movement.recordedBy === userId));
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
@@ -225,6 +243,36 @@ export class StockTransfersService {
     });
   }
 
+  async approve(auth: RequestAuth, client: ClientInfo, id: string, input: ApproveInput): Promise<StockTransfer> {
+    return this.db.run(async (tx) => {
+      const t = await this.lockVisible(tx, auth, id, input.version);
+      this.requireStatus(t, ['requested']);
+      if (!hasAt(auth.grants, t.fromUnitId, 'stock.transfer.request')) throw new ProblemException('access.forbidden');
+      if (t.approvedAt) throw new ProblemException('stock.transfer_state');
+      await this.unitPair(tx, t.fromUnitId, t.toUnitId);
+      await tx.stockTransfer.update({
+        where: { id },
+        data: {
+          approvedAt: this.clock.now(),
+          approvedBy: auth.user.id,
+          version: { increment: 1 },
+        },
+      });
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, t.fromUnitId),
+          action: 'stock.transfer_approved',
+          entityType: 'stock_transfer',
+          entityId: id,
+          entityLabel: `Transferência nº ${String(t.number)}`,
+          changes: { number: t.number, fromUnitId: t.fromUnitId, toUnitId: t.toUnitId },
+        },
+        tx,
+      );
+      return this.viewById(tx, auth, id);
+    });
+  }
+
   async reject(auth: RequestAuth, client: ClientInfo, id: string, input: ReasonInput): Promise<StockTransfer> {
     return this.db.run(async (tx) => {
       const t = await this.lockVisible(tx, auth, id, input.version);
@@ -315,6 +363,7 @@ export class StockTransfersService {
           ? hasAt(auth.grants, t.toUnitId, 'stock.transfer.request')
           : hasAt(auth.grants, t.fromUnitId, 'stock.transfer');
       if (!allowed) throw new ProblemException('access.forbidden');
+      if (hasReceipts(t)) throw new ProblemException('stock.transfer_state');
       // Em trânsito: as doses voltam para a origem (o estorno do envio, nunca apagado).
       for (const line of t.lines) {
         const movementId = await postStock(tx, {
@@ -366,7 +415,15 @@ export class StockTransfersService {
       if (counts.size !== t.lines.length || t.lines.some((l) => !counts.has(l.id))) {
         throw new ProblemException('stock.transfer_counts_incomplete');
       }
-      if (t.lines.some((l) => counts.get(l.id)! > l.dosesSent)) {
+      // Clientes anteriores enviavam o total da caixa. Após a primeira parcela só
+      // aceitamos uma ação explícita para não somar a mesma conferência duas vezes.
+      if (hasReceipts(t) && input.partial === undefined) {
+        throw fieldError('partial', 'Atualize a tela e informe apenas a nova chegada');
+      }
+      if (input.partial && !input.counts.some((c) => c.doses > 0)) {
+        throw fieldError('counts', 'Conte ao menos uma dose na parcela ou finalize a conferência');
+      }
+      if (t.lines.some((l) => (l.dosesCounted ?? 0) + counts.get(l.id)! > l.dosesSent)) {
         throw new ProblemException('stock.transfer_count_above_sent');
       }
       const [, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId, { allowInactive: true });
@@ -380,12 +437,12 @@ export class StockTransfersService {
       for (const line of t.lines) {
         const counted = counts.get(line.id)!;
         const lot = lots.get(line.lotId)!;
-        const expired = dateOf(lot.expiresOn) < today;
+        const previous = line.dosesReceived ?? 0;
+        const expired = previous < line.dosesSent && dateOf(lot.expiresOn) < today;
+        if (expired && counted > 0 && input.partial) {
+          throw fieldError('counts', 'Lote vencido em trânsito. Registre a contagem na conferência final');
+        }
         const received = expired ? 0 : counted;
-        await tx.stockTransferLine.update({
-          where: { id: line.id },
-          data: { dosesCounted: counted, dosesReceived: received, expiredInTransit: expired },
-        });
         if (received > 0) {
           await this.enterAtDestination(
             tx,
@@ -400,19 +457,31 @@ export class StockTransfersService {
             input.temperature,
           );
         }
+        await tx.stockTransferLine.update({
+          where: { id: line.id },
+          data: {
+            dosesCounted: (line.dosesCounted ?? 0) + counted,
+            dosesReceived: previous + received,
+            expiredInTransit: expired && !input.partial,
+          },
+        });
         summary.push({ lotId: line.lotId, counted, received, expired });
       }
-      const discrepancy = t.lines.some((l) => summary.find((s) => s.lotId === l.lotId)!.received < l.dosesSent);
+      const remains = t.lines.some((l, index) => (l.dosesReceived ?? 0) + summary[index]!.received < l.dosesSent);
+      const partial = input.partial === true && remains;
+      const discrepancy = !partial && remains;
       await tx.stockTransfer.update({
         where: { id },
-        data: {
-          status: discrepancy ? 'discrepancy' : 'received',
-          receivedAt: this.clock.now(),
-          receivedBy: auth.user.id,
-          arrivalTemperature: input.temperature,
-          arrivalOutOfRange: outOfRange,
-          version: { increment: 1 },
-        },
+        data: partial
+          ? { version: { increment: 1 } }
+          : {
+              status: discrepancy ? 'discrepancy' : 'received',
+              receivedAt: this.clock.now(),
+              receivedBy: auth.user.id,
+              arrivalTemperature: input.temperature,
+              arrivalOutOfRange: outOfRange,
+              version: { increment: 1 },
+            },
       });
       await this.audit.record(
         {
@@ -421,7 +490,14 @@ export class StockTransfersService {
           entityType: 'stock_transfer',
           entityId: id,
           entityLabel: `Transferência nº ${String(t.number)}`,
-          changes: { number: t.number, temperature: input.temperature, outOfRange, lines: summary, discrepancy },
+          changes: {
+            number: t.number,
+            temperature: input.temperature,
+            outOfRange,
+            lines: summary,
+            discrepancy,
+            partial,
+          },
         },
         tx,
       );
@@ -445,7 +521,7 @@ export class StockTransfersService {
       ) {
         throw new ProblemException('access.forbidden');
       }
-      if (t.dispatchedBy === auth.user.id || t.receivedBy === auth.user.id) {
+      if (t.dispatchedBy === auth.user.id || receivedBy(t, auth.user.id)) {
         throw new ProblemException('stock.transfer_self');
       }
       const pending = t.lines.filter((l) => (l.dosesReceived ?? 0) < l.dosesSent);
@@ -631,6 +707,21 @@ export class StockTransfersService {
       });
       await this.link(tx, auth, movementId, line.id, 'dispatch');
     }
+    // stock_post já serializou as linhas de saldo. Ainda na mesma transação, a sobra
+    // vencida deve permanecer na origem para perda conferida ou inventário.
+    const expiredOf = await expiredDosesByLot(tx, [fromUnitId], this.clock.now());
+    const restricted = lines.filter((l) => expiredOf(fromUnitId, l.lotId) > 0);
+    if (restricted.length) {
+      const balances = await tx.stockBalance.findMany({
+        where: { unitId: fromUnitId, lotId: { in: restricted.map((l) => l.lotId) } },
+        select: { lotId: true, onHand: true, reserved: true, blocked: true },
+      });
+      if (
+        balances.length !== restricted.length ||
+        balances.some((b) => b.onHand - b.reserved - b.blocked < expiredOf(fromUnitId, b.lotId))
+      )
+        throw new ProblemException('stock.insufficient_available');
+    }
   }
 
   private async auditDispatch(
@@ -692,7 +783,14 @@ export class StockTransfersService {
       note: `Transferência nº ${String(t.number)}`,
       recordedBy: auth.user.id,
     });
-    await this.link(tx, auth, movementId, lineId, role);
+    await this.link(
+      tx,
+      auth,
+      movementId,
+      lineId,
+      role,
+      role === 'receipt' ? { arrivalTemperature: temperature, receiptVersion: t.version + 1 } : undefined,
+    );
     // M10c (ADR-0030): entre CNPJs, o destino deve à origem o custo das doses que entraram (fora da faixa também).
     await postTransferRepasse(tx, {
       tenantId: auth.session.tenantId,
@@ -755,9 +853,10 @@ export class StockTransfersService {
     movementId: string,
     lineId: string,
     role: 'dispatch' | 'receipt' | 'found' | 'returned' | 'cancel_return' | 'block',
+    receipt?: { arrivalTemperature: number; receiptVersion: number },
   ): Promise<void> {
     await tx.stockTransferMovement.create({
-      data: { tenantId: auth.session.tenantId, movementId, lineId, role },
+      data: { tenantId: auth.session.tenantId, movementId, lineId, role, ...receipt },
     });
   }
 
@@ -839,7 +938,16 @@ export class StockTransfersService {
     );
     const names = await userNames(
       tx,
-      rows.flatMap((t) => [t.requestedBy, t.rejectedBy, t.dispatchedBy, t.receivedBy, t.resolvedBy, t.cancelledBy]),
+      rows.flatMap((t) => [
+        t.requestedBy,
+        t.approvedBy,
+        t.rejectedBy,
+        t.dispatchedBy,
+        t.receivedBy,
+        t.resolvedBy,
+        t.cancelledBy,
+        ...t.lines.flatMap((l) => l.movements.map((m) => m.movement.recordedBy)),
+      ]),
     );
     return rows.map((t) => this.view(auth, t, units, lots, products, names));
   }
@@ -854,18 +962,19 @@ export class StockTransfersService {
   ): StockTransfer {
     const me = auth.user.id;
     const can = {
+      approve: t.status === 'requested' && !t.approvedAt && hasAt(auth.grants, t.fromUnitId, 'stock.transfer.request'),
       dispatch: t.status === 'requested' && hasAt(auth.grants, t.fromUnitId, 'stock.transfer'),
       reject: t.status === 'requested' && hasAt(auth.grants, t.fromUnitId, 'stock.transfer.request'),
       receive: t.status === 'in_transit' && hasAt(auth.grants, t.toUnitId, 'stock.transfer') && t.dispatchedBy !== me,
       cancel:
         (t.status === 'requested' && hasAt(auth.grants, t.toUnitId, 'stock.transfer.request')) ||
-        (t.status === 'in_transit' && hasAt(auth.grants, t.fromUnitId, 'stock.transfer')),
+        (t.status === 'in_transit' && !hasReceipts(t) && hasAt(auth.grants, t.fromUnitId, 'stock.transfer')),
       resolve:
         t.status === 'discrepancy' &&
         (hasAt(auth.grants, t.toUnitId, 'stock.transfer.resolve') ||
           hasAt(auth.grants, t.fromUnitId, 'stock.transfer.resolve')) &&
         t.dispatchedBy !== me &&
-        t.receivedBy !== me,
+        !receivedBy(t, me),
     };
     // Conferência cega (M10-1): enquanto viaja, quem pode receber no destino e não enviou não vê o enviado.
     const blind =
@@ -885,10 +994,10 @@ export class StockTransfersService {
       dispatchTemperature: temperatureOf(t.dispatchTemperature),
       arrivalTemperature: temperatureOf(t.arrivalTemperature),
       arrivalOutOfRange: t.arrivalOutOfRange,
-      requestNote: t.requestNote,
-      // A observação do envio pode trazer quantidades: também fica fora da conferência cega.
+      // As observações e o pedido também podem antecipar quantidades ao conferente.
+      requestNote: blind ? null : t.requestNote,
       dispatchNote: blind ? null : t.dispatchNote,
-      items: t.items.map((i) => {
+      items: (blind ? [] : t.items).map((i) => {
         const p = products.get(i.productId);
         return {
           productId: i.productId,
@@ -903,11 +1012,18 @@ export class StockTransfersService {
         dosesSent: blind ? null : l.dosesSent,
         dosesCounted: l.dosesCounted,
         dosesReceived: l.dosesReceived,
+        receipts: l.movements.map(({ movement, receiptVersion, arrivalTemperature }) => ({
+          version: receiptVersion!,
+          temperature: Number(arrivalTemperature),
+          doses: movement.onHandDelta,
+          received: stampOf(names, movement.recordedAt, movement.recordedBy)!,
+        })),
         expiredInTransit: l.expiredInTransit,
         resolution: l.resolution as StockTransferResolution | null,
         shortExpiry: l.shortExpiry,
       })),
       requested: stampOf(names, t.requestedAt, t.requestedBy),
+      approved: stampOf(names, t.approvedAt, t.approvedBy),
       rejected: reasonStamp(t.rejectedAt, t.rejectedBy, t.rejectReason),
       dispatched: stampOf(names, t.dispatchedAt, t.dispatchedBy),
       received: stampOf(names, t.receivedAt, t.receivedBy),

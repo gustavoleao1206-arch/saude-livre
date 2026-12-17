@@ -1,7 +1,9 @@
+import { expiredDosesByLot } from './lot-eligibility.js';
 import {
   demandOf,
   expiryRiskOf,
   ruptureDateOf,
+  splitDoses,
   STOCK_PLANNING_RULES,
   unitPriceToTicks,
   type LeadTime,
@@ -34,6 +36,8 @@ export interface PlanLot {
   daysToExpiry: number;
   /** Físico menos o bloqueado (inclui o reservado). */
   usableRaw: number;
+  /** Reservas vinculadas a uma obrigação da agenda deste horizonte, elegíveis no dia marcado. */
+  scheduledReserved: number;
   /** Livre para sair (físico − reservado − bloqueado). */
   free: number;
 }
@@ -55,6 +59,9 @@ export interface UnitVaccineRaw {
   maximum: number | null;
   incoming: number;
   onOrder: number;
+  /** Partição de splitDoses. As doses vencidas ficam fora dos lotes elegíveis, mesmo se também bloqueadas. */
+  expired: number;
+  blocked: number;
   /** Lotes que não venceram, pelo FEFO. */
   lots: PlanLot[];
 }
@@ -68,6 +75,9 @@ export interface UnitVaccinePlan extends UnitVaccineRaw {
   committed: number;
   demand: number;
   available: number;
+  reserved: number;
+  scheduledReserved: number;
+  coverageDays: number | null;
   atRiskByLot: number[];
   expiringBeforeUse: number;
   usable: number;
@@ -85,6 +95,7 @@ export async function loadPlanning(
   now: Date,
   horizonDays: number,
   vaccineId?: string,
+  includeEmpty = false,
 ): Promise<Map<string, UnitVaccineRaw>> {
   const out = new Map<string, UnitVaccineRaw>();
   if (units.length === 0) return out;
@@ -126,12 +137,17 @@ export async function loadPlanning(
         maximum: null,
         incoming: 0,
         onOrder: 0,
+        expired: 0,
+        blocked: 0,
         lots: [],
       };
       out.set(key, row);
     }
     return row;
   };
+
+  // Só a comparação de compras precisa exibir também as combinações sem nenhuma movimentação.
+  if (includeEmpty) for (const id of unitIds) for (const vid of vaccineIds) get(id, vid);
 
   // Saída líquida: aplicações menos estornos de aplicação (erro 7).
   const outflows = await tx.$queryRaw<
@@ -165,29 +181,52 @@ export async function loadPlanning(
     row.d60 = Math.max(0, o.d60);
     row.d90 = Math.max(0, o.d90);
     row.d365 = Math.max(0, o.d365);
-    const first = firstOf.get(planKey(o.unit_id, o.vaccine_id));
-    row.lastYearSamePeriod = first && first <= since365 ? Math.max(0, o.ly) : null;
+    row.lastYearSamePeriod = Math.max(0, o.ly);
   }
 
   // Agenda de hoje em diante (no dia da unidade) até o fim do horizonte (erro 7: sem os agendamentos passados).
-  const sched = await tx.$queryRaw<{ unit_id: string; vaccine_id: string; starts_at: Date; n: number }[]>`
-    SELECT a.unit_id::text, i.vaccine_id::text, a.starts_at, count(*)::int AS n
+  // O índice parcial de reservas garante uma única reserva ativa por item. Ela cobre a dose agendada
+  // sem criar uma segunda demanda, e nunca fica livre para transferir.
+  const scheduledByLot = new Map<string, number>();
+  const sched = await tx.$queryRaw<
+    { unit_id: string; vaccine_id: string; starts_at: Date; lot_id: string | null; n: number }[]
+  >`
+    SELECT a.unit_id::text, i.vaccine_id::text, a.starts_at, l.id::text AS lot_id, count(*)::int AS n
       FROM appointment_items i
       JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
+      JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+      LEFT JOIN appointment_reservations ar ON ar.tenant_id = i.tenant_id AND ar.item_id = i.id
+           AND ar.unit_id = a.unit_id AND ar.ended_at IS NULL
+      LEFT JOIN stock_lots l ON l.tenant_id = ar.tenant_id AND l.id = ar.lot_id
+           AND l.expires_on >= (a.starts_at AT TIME ZONE u.timezone)::date
      WHERE a.unit_id = ANY(${unitIds}::uuid[]) AND a.status IN ('scheduled', 'confirmed', 'arrived', 'in_service')
        AND i.status = 'open' AND a.starts_at >= ${new Date(now.getTime() - DAY_MS)} AND a.starts_at < ${until}
        AND i.vaccine_id = ANY(${vaccineIds}::uuid[])
-     GROUP BY 1, 2, 3`;
+       AND NOT EXISTS (
+         SELECT 1 FROM vaccine_applications v
+          WHERE v.tenant_id = i.tenant_id AND v.entitlement_id = i.entitlement_id AND v.reversed_at IS NULL)
+     GROUP BY 1, 2, 3, 4`;
   for (const s of sched) {
     if (s.starts_at < dayStartOf.get(s.unit_id)!) continue;
     const row = get(s.unit_id, s.vaccine_id);
-    if (row) row.scheduled += s.n;
+    if (!row) continue;
+    row.scheduled += s.n;
+    if (s.lot_id) {
+      const key = planKey(s.unit_id, s.lot_id);
+      scheduledByLot.set(key, (scheduledByLot.get(key) ?? 0) + s.n);
+    }
   }
   // Vendidas sem agendamento e dentro do prazo de uso (erro 7: sem os pacotes vencidos).
   const pend = await tx.$queryRaw<{ unit_id: string; vaccine_id: string; usable_until: Date | null; n: number }[]>`
     SELECT e.sold_unit_id::text AS unit_id, e.vaccine_id::text, e.usable_until, count(*)::int AS n
       FROM dose_entitlements e
      WHERE e.sold_unit_id = ANY(${unitIds}::uuid[]) AND e.status = 'pending' AND e.vaccine_id = ANY(${vaccineIds}::uuid[])
+       AND NOT EXISTS (
+         SELECT 1 FROM appointment_items i
+          WHERE i.tenant_id = e.tenant_id AND i.entitlement_id = e.id AND i.status = 'open')
+       AND NOT EXISTS (
+         SELECT 1 FROM vaccine_applications v
+          WHERE v.tenant_id = e.tenant_id AND v.entitlement_id = e.id AND v.reversed_at IS NULL)
      GROUP BY 1, 2, 3`;
   for (const p of pend) {
     if (p.usable_until && p.usable_until.toISOString().slice(0, 10) < todayOf.get(p.unit_id)!) continue;
@@ -206,7 +245,7 @@ export async function loadPlanning(
     row.maximum = m.maxDoses;
   }
   const incoming = await tx.$queryRaw<{ unit_id: string; vaccine_id: string; n: number }[]>`
-    SELECT t.to_unit_id::text AS unit_id, p.vaccine_id::text, sum(tl.doses_sent)::int AS n
+    SELECT t.to_unit_id::text AS unit_id, p.vaccine_id::text, sum(tl.doses_sent - coalesce(tl.doses_received, 0))::int AS n
       FROM stock_transfer_lines tl
       JOIN stock_transfers t ON t.tenant_id = tl.tenant_id AND t.id = tl.transfer_id
       JOIN stock_lots l ON l.tenant_id = tl.tenant_id AND l.id = tl.lot_id
@@ -254,14 +293,17 @@ export async function loadPlanning(
     },
     orderBy: [{ lot: { expiresOn: 'asc' } }, { lotId: 'asc' }],
   });
+  const expiredOf = await expiredDosesByLot(tx, unitIds, now);
   for (const b of balances) {
     const today = todayOf.get(b.unitId)!;
     const expiresOn = b.lot.expiresOn.toISOString().slice(0, 10);
     const daysToExpiry = daysBetween(today, expiresOn);
-    if (daysToExpiry < 0) continue;
     const row = get(b.unitId, b.lot.product.vaccineId);
     if (!row) continue;
-    const usableRaw = Math.max(0, b.onHand - b.blocked);
+    const balance = splitDoses({ ...b, expired: daysToExpiry < 0, expiredVialDoses: expiredOf(b.unitId, b.lot.id) });
+    row.expired += balance.expired;
+    row.blocked += balance.quarantine;
+    if (daysToExpiry < 0) continue;
     row.lots.push({
       lotId: b.lot.id,
       productId: b.lot.product.id,
@@ -270,12 +312,14 @@ export async function loadPlanning(
       lotNumber: b.lot.lotNumber,
       expiresOn,
       daysToExpiry,
-      usableRaw,
-      free: Math.max(0, b.onHand - b.reserved - b.blocked),
+      usableRaw: balance.available + balance.reserved,
+      scheduledReserved: Math.min(balance.reserved, scheduledByLot.get(planKey(b.unitId, b.lot.id)) ?? 0),
+      free: balance.available,
     });
   }
   for (const [key, row] of out) {
     const first = firstOf.get(key);
+    row.lastYearSamePeriod = first && first <= since365 ? (row.lastYearSamePeriod ?? 0) : null;
     row.historyDays = first
       ? Math.min(
           STOCK_PLANNING_RULES.historyWindowDays,
@@ -293,22 +337,26 @@ export function planOf(raw: UnitVaccineRaw, today: string, horizonDays: number):
   const rate = Math.max(dailyAverage, committed / horizonDays);
   const demand = demandOf(dailyAverage, horizonDays, committed);
   const available = raw.lots.reduce((s, l) => s + l.usableRaw, 0);
-  // Sem ritmo nenhum, o que vence dentro do horizonte não conta; com ritmo, o FEFO pela saída diária.
+  const free = raw.lots.reduce((s, l) => s + l.free, 0);
+  const reserved = available - free;
+  const scheduledReserved = raw.lots.reduce((s, l) => s + l.scheduledReserved, 0);
+  // Apenas as reservas com uso identificado no horizonte cobrem a agenda. As demais ficam protegidas.
+  // Uma reserva válida para a data agendada não pode ser descartada pelo arredondamento do ritmo diário.
   const atRiskByLot =
     rate > 0
       ? expiryRiskOf(
-          raw.lots.map((l) => ({ doses: l.usableRaw, daysToExpiry: l.daysToExpiry })),
+          raw.lots.map((l) => ({ doses: l.free + l.scheduledReserved, daysToExpiry: l.daysToExpiry })),
           rate,
-        )
-      : raw.lots.map((l) => (l.daysToExpiry < horizonDays ? l.usableRaw : 0));
+        ).map((risk, i) => Math.min(risk, raw.lots[i]!.free))
+      : raw.lots.map((l) => (l.daysToExpiry < horizonDays ? l.free : 0));
   const expiringBeforeUse = atRiskByLot.reduce((s, n) => s + n, 0);
-  const usable = Math.max(0, available - expiringBeforeUse);
-  const free = raw.lots.reduce((s, l) => s + l.free, 0);
+  const usable = free + scheduledReserved - expiringBeforeUse;
   const shortage = Math.max(0, demand + raw.minimum - usable - raw.incoming - raw.onOrder);
-  // A sobra só sai do livre (nunca do reservado nem do bloqueado); as doses que venceriam aqui sobram de qualquer jeito.
-  const surplus = Math.min(free, Math.max(0, usable - demand - raw.minimum) + expiringBeforeUse);
+  // A origem preserva a demanda e o mínimo com as doses que tem, sem depender de entregas futuras.
+  // O que pode vencer só entra no remanejamento pelo próprio lote, nunca como crédito para outro lote.
+  const surplus = Math.min(free, Math.max(0, free + scheduledReserved - demand - raw.minimum));
   const history: UnitVaccinePlan['history'] =
-    raw.d90 === 0 && raw.historyDays === 0 ? 'none' : raw.d90 === 0 ? 'none' : raw.historyDays < 90 ? 'short' : 'ok';
+    raw.d90 === 0 ? 'none' : raw.historyDays < STOCK_PLANNING_RULES.historyWindowDays ? 'short' : 'ok';
   return {
     ...raw,
     today,
@@ -318,6 +366,9 @@ export function planOf(raw: UnitVaccineRaw, today: string, horizonDays: number):
     committed,
     demand,
     available,
+    reserved,
+    scheduledReserved,
+    coverageDays: rate > 0 ? Math.floor(usable / rate) : null,
     atRiskByLot,
     expiringBeforeUse,
     usable,
@@ -338,8 +389,12 @@ export interface LeadTimeSample {
   days: number;
 }
 
-/** Dias entre a aprovação e o primeiro recebimento não estornado, nos pedidos aprovados no último ano (rede). */
-export async function leadTimeSamples(tx: TenantTransactionClient, now: Date): Promise<LeadTimeSample[]> {
+/** Dias entre a aprovação e o primeiro recebimento não estornado, nos pedidos aprovados no último ano nas unidades autorizadas. */
+export async function leadTimeSamples(
+  tx: TenantTransactionClient,
+  now: Date,
+  unitIds: readonly string[],
+): Promise<LeadTimeSample[]> {
   const since = new Date(now.getTime() - STOCK_PLANNING_RULES.leadTimeWindowDays * DAY_MS);
   const rows = await tx.$queryRaw<{ order_id: string; supplier_id: string; vaccine_id: string; days: number }[]>`
     WITH first_receipt AS (
@@ -347,7 +402,7 @@ export async function leadTimeSamples(tx: TenantTransactionClient, now: Date): P
         FROM stock_receipt_items ri
         JOIN stock_receipts r ON r.tenant_id = ri.tenant_id AND r.id = ri.receipt_id
         JOIN purchase_order_items oi ON oi.tenant_id = ri.tenant_id AND oi.id = ri.order_item_id
-       WHERE r.reversed_at IS NULL
+       WHERE r.reversed_at IS NULL AND r.unit_id = ANY(${unitIds}::uuid[])
        GROUP BY 1)
     SELECT DISTINCT o.id::text AS order_id, o.supplier_id::text, p.vaccine_id::text,
            (extract(epoch FROM (f.at - o.approved_at)) / 86400)::float8 AS days
@@ -355,7 +410,7 @@ export async function leadTimeSamples(tx: TenantTransactionClient, now: Date): P
       JOIN first_receipt f ON f.order_id = o.id
       JOIN purchase_order_items oi ON oi.tenant_id = o.tenant_id AND oi.order_id = o.id
       JOIN vaccine_products p ON p.tenant_id = oi.tenant_id AND p.id = oi.product_id
-     WHERE o.approved_at IS NOT NULL AND o.approved_at >= ${since} AND f.at >= o.approved_at`;
+     WHERE o.unit_id = ANY(${unitIds}::uuid[]) AND o.approved_at IS NOT NULL AND o.approved_at >= ${since} AND f.at >= o.approved_at`;
   return rows.map((r) => ({ orderId: r.order_id, supplierId: r.supplier_id, vaccineId: r.vaccine_id, days: r.days }));
 }
 
@@ -399,7 +454,7 @@ export function leadTimeOf(
 export async function shelfLifeOnArrival(
   tx: TenantTransactionClient,
   since: Date,
-  unitIds: readonly string[] | null,
+  unitIds: readonly string[],
 ): Promise<{ supplierId: string; vaccineId: string; doses: number; daysTotal: number }[]> {
   const rows = await tx.$queryRaw<{ supplier_id: string; vaccine_id: string; doses: number; days_total: number }[]>`
     SELECT r.supplier_id::text, p.vaccine_id::text, sum(ril.doses)::int AS doses,
@@ -411,7 +466,7 @@ export async function shelfLifeOnArrival(
       JOIN stock_lots l ON l.tenant_id = ril.tenant_id AND l.id = ril.lot_id
       JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
      WHERE r.reversed_at IS NULL AND r.received_at >= ${since}
-       AND (${unitIds === null} OR r.unit_id = ANY(${unitIds ?? []}::uuid[]))
+       AND r.unit_id = ANY(${unitIds}::uuid[])
      GROUP BY 1, 2`;
   return rows.map((r) => ({
     supplierId: r.supplier_id,
@@ -421,13 +476,14 @@ export async function shelfLifeOnArrival(
   }));
 }
 
-/** Fornecedor e custo por dose do último recebimento (sem bonificação) de cada vacina, na rede. */
+/** Fornecedor e custo por dose do último recebimento (sem bonificação) de cada vacina nas unidades autorizadas. */
 export async function lastReceipts(
   tx: TenantTransactionClient,
   vaccineIds: readonly string[],
+  unitIds: readonly string[],
 ): Promise<Map<string, { supplierId: string; supplierName: string; ticks: bigint }>> {
   const out = new Map<string, { supplierId: string; supplierName: string; ticks: bigint }>();
-  if (vaccineIds.length === 0) return out;
+  if (vaccineIds.length === 0 || unitIds.length === 0) return out;
   const rows = await tx.$queryRaw<{ vaccine_id: string; supplier_id: string; name: string; cost: string }[]>`
     SELECT DISTINCT ON (p.vaccine_id) p.vaccine_id::text, r.supplier_id::text,
            coalesce(s.trade_name, s.corporate_name) AS name, ri.unit_cost_per_dose::text AS cost
@@ -436,12 +492,13 @@ export async function lastReceipts(
       JOIN suppliers s ON s.tenant_id = r.tenant_id AND s.id = r.supplier_id
       JOIN vaccine_products p ON p.tenant_id = ri.tenant_id AND p.id = ri.product_id
      WHERE p.vaccine_id = ANY(${[...new Set(vaccineIds)]}::uuid[]) AND r.reversed_at IS NULL AND NOT ri.is_bonus
+       AND r.unit_id = ANY(${unitIds}::uuid[])
      ORDER BY p.vaccine_id, r.received_at DESC, ri.id DESC`;
   for (const r of rows) {
     out.set(r.vaccine_id, {
       supplierId: r.supplier_id,
       supplierName: r.name,
-      ticks: unitPriceToTicks(Number(r.cost).toFixed(4)),
+      ticks: unitPriceToTicks(r.cost),
     });
   }
   return out;
@@ -504,8 +561,12 @@ export function transferPlan(
       );
     if (needs.length === 0 || sources.length === 0) continue;
     const sourceLeft = new Map(sources.map((s) => [s.unitId, s.surplus]));
-    const lotLeft = new Map<string, number>();
-    for (const s of sources) for (const l of s.lots) lotLeft.set(`${s.unitId}:${l.lotId}`, l.free);
+    const usableLeft = new Map(sources.map((s) => [s.unitId, Math.max(0, s.usable - s.demand - s.minimum)]));
+    const lotLeft = new Map<string, { free: number; risk: number }>();
+    for (const s of sources)
+      s.lots.forEach((l, i) => {
+        lotLeft.set(`${s.unitId}:${l.lotId}`, { free: l.free, risk: s.atRiskByLot[i] ?? 0 });
+      });
     for (const need of needs) {
       let remaining = need.shortage;
       // O que este destino já recebeu nesta conta (para não mandar mais do que ele usa antes de vencer).
@@ -522,21 +583,26 @@ export function transferPlan(
         }
         const taken: TransferPlanLot[] = [];
         let total = 0;
-        src.lots.forEach((lot, i) => {
+        let remainingUsable = usableLeft.get(src.unitId) ?? 0;
+        src.lots.forEach((lot) => {
           if (remaining - total <= 0 || left - total <= 0) return;
-          if (lot.daysToExpiry < STOCK_PLANNING_RULES.transferMinDaysToExpiry) return;
-          const key = `${src.unitId}:${lot.lotId}`;
-          const free = lotLeft.get(key) ?? 0;
+          const days = Math.min(lot.daysToExpiry, daysBetween(need.today, lot.expiresOn));
+          if (days < STOCK_PLANNING_RULES.transferMinDaysToExpiry) return;
+          const balance = lotLeft.get(`${src.unitId}:${lot.lotId}`)!;
+          const free = Math.min(balance.free, balance.risk + remainingUsable);
           if (free <= 0) return;
           const destCapacity =
             need.rate > 0
-              ? Math.floor(need.rate * (lot.daysToExpiry + 1)) - need.usable - receivedByDest - total
-              : lot.daysToExpiry >= need.horizonDays
+              ? Math.floor(need.rate * (days + 1)) - need.usable - receivedByDest - total
+              : days >= need.horizonDays
                 ? Number.POSITIVE_INFINITY
                 : 0;
           const n = Math.min(remaining - total, left - total, free, Math.max(0, destCapacity));
           if (n <= 0) return;
-          lotLeft.set(key, free - n);
+          const atRiskAtOrigin = Math.min(n, balance.risk);
+          balance.free -= n;
+          balance.risk -= atRiskAtOrigin;
+          remainingUsable -= n - atRiskAtOrigin;
           total += n;
           taken.push({
             lotId: lot.lotId,
@@ -544,13 +610,14 @@ export function transferPlan(
             tradeName: lot.tradeName,
             lotNumber: lot.lotNumber,
             expiresOn: lot.expiresOn,
-            daysToExpiry: lot.daysToExpiry,
+            daysToExpiry: days,
             doses: n,
-            atRiskAtOrigin: Math.min(n, src.atRiskByLot[i] ?? 0),
+            atRiskAtOrigin,
           });
         });
         if (total <= 0) continue;
         sourceLeft.set(src.unitId, left - total);
+        usableLeft.set(src.unitId, remainingUsable);
         remaining -= total;
         receivedByDest += total;
         const reasons: StockTransferReason[] = [];

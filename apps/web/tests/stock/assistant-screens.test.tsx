@@ -56,7 +56,10 @@ it("pergunta por teclado consulta só a fachada, mostra procedência e link sem 
   expect(screen.getByText(expected.method)).toBeVisible();
   expect(screen.getByText("Unidades:").parentElement).toHaveTextContent(expected.units[0]!.name);
   expect(screen.getByText("Gerado em:").parentElement).toHaveTextContent("13/11/2026");
-  expect(screen.getByRole("link", { name: "Abrir Lotes e vencimentos" })).toHaveAttribute("href", expected.href);
+  expect(screen.getByRole("link", { name: "Abrir Lotes e vencimentos" })).toHaveAttribute(
+    "href",
+    `${expected.href}?unidade=${unitId}&faixa=d0_7%2Cd8_15%2Cd16_30`,
+  );
   const response = screen.getByText(expected.answer).closest("section")!;
   expect(within(response).queryByRole("button")).not.toBeInTheDocument();
   expect(screen.queryByRole("button", { name: /^(Comprar|Transferir|Ajustar)( |$)/ })).not.toBeInTheDocument();
@@ -102,7 +105,10 @@ it("selo de estimativa, limite de linhas e notas ficam visíveis", async () => {
   expect(await screen.findByText("Estimativa", { exact: true })).toBeVisible();
   expect(screen.getByText("Mostrando as 20 primeiras. Veja tudo na tela de origem.")).toBeVisible();
   expect(screen.getByText("Nota sintética da API")).toBeVisible();
-  expect(screen.getByRole("link", { name: /^Abrir Sugestão de compra/ })).toHaveAttribute("href", data.href);
+  expect(screen.getByRole("link", { name: /^Abrir Sugestão de compra/ })).toHaveAttribute(
+    "href",
+    `${data.href}?unitId=${unitId}`,
+  );
 });
 it("formata moeda com precisão recebida, percentual, data, inteiro e nulo", async () => {
   window.history.replaceState(null, "", "/estoque/assistente?pergunta=cost_increase");
@@ -191,4 +197,15 @@ it("stock.read impede consulta; pergunta segue permissão da unidade selecionada
   expect(screen.queryByRole("button", { name: C.STOCK_ASSISTANT_CATALOG.top_margin.label })).not.toBeInTheDocument();
   await userEvent.selectOptions(screen.getByLabelText("Unidade"), "0");
   expect(screen.getByRole("button", { name: C.STOCK_ASSISTANT_CATALOG.top_margin.label })).toBeVisible();
+});
+
+it("a consulta de mais de 60 dias independe da regra de alerta e não tem ação de escrita", async () => {
+  const api = createStockMock(admin());
+  const answer = vi.spyOn(api, "assistantAnswer");
+  mount(admin(), api);
+  await userEvent.click(screen.getByRole("button", { name: "Quais vacinas estão paradas há mais de 60 dias?" }));
+  await screen.findByText(/Conta desde a última saída/);
+  expect(answer).toHaveBeenCalledWith("idle_over_60d", { unitId });
+  expect(window.location.search).toContain("pergunta=idle_over_60d");
+  expect(screen.getByRole("link", { name: /Abrir Estoque atual/ }).getAttribute("href")).toContain(unitId);
 });

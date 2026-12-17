@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CursorQuerySchema, IsoDateTimeSchema, pageOf, PersonStampSchema, UuidSchema } from './common.js';
+import { booleanQuery, CursorQuerySchema, IsoDateTimeSchema, pageOf, PersonStampSchema, UuidSchema } from './common.js';
 import { UnitPriceValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
 import { StockLotRefSchema } from './stock.js';
@@ -86,6 +86,8 @@ export const StockPendingItemListQuerySchema = CursorQuerySchema.extend({
   unitId: UuidSchema.optional(),
   vaccineId: UuidSchema.optional(),
   status: StockPendingItemStatusSchema.default('open'),
+  /** Só origens sem custo informado. Requer leitura dos custos em todas as unidades consultadas. */
+  withoutCost: booleanQuery().optional(),
 });
 export type StockPendingItemListQuery = z.input<typeof StockPendingItemListQuerySchema>;
 export type StockPendingItemListQueryParsed = z.output<typeof StockPendingItemListQuerySchema>;

@@ -65,6 +65,14 @@ const CASES: readonly Case[] = [
     key: true,
   },
   {
+    name: "transfers.approve",
+    call: (a) => a.transfers.approve(ID, { version: 1 }),
+    method: "POST",
+    path: `stock/transfers/${ID}/approve`,
+    key: true,
+    body: { version: 1 },
+  },
+  {
     name: "transfers.dispatch",
     call: (a) => a.transfers.dispatch(ID, { version: 1, lines, temperature: 5 }),
     method: "POST",

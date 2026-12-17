@@ -496,6 +496,7 @@ test("a dose vendida na MCZ é agendada na REC e o Aplicador da REC a aplica pel
   await flow.getByRole("button", { name: "Continuar" }).click();
   // O lote da REC (o que chegou pela transferência) já vem escolhido.
   await expect(flow.getByLabel("Lote", { exact: true }).locator("option:checked")).toContainText(data.lot);
+  await flow.getByRole("checkbox", { name: /Conferi o lote/ }).check();
   await flow.getByRole("button", { name: "Continuar" }).click();
   await flow.getByLabel("Dose", { exact: true }).selectOption("D1");
   await flow.getByLabel("Local da aplicação", { exact: true }).selectOption("left_deltoid");

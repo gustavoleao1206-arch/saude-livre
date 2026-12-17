@@ -63,6 +63,7 @@ export function StockDashboard() {
       />
       <DailySummary
         state={summary}
+        unit={unitId ?? "0"}
         timezone={center.session.units.find((u) => u.id === unitId)?.timezone ?? center.timezone}
       />
       <CenterState state={data} />
@@ -77,11 +78,21 @@ export function StockDashboard() {
       )}
       {m && (
         <Section title="Valores">
+          <p className="text-sm text-muted-foreground">
+            O valor de venda e o lucro potencial usam o preço vigente. A receita realizada aparece em{" "}
+            <Link
+              className="font-medium text-link underline"
+              href={`/estoque/rentabilidade?unitId=${unitId ?? "0"}&periodDays=${center.periodDays}`}
+            >
+              Rentabilidade
+            </Link>
+            .
+          </p>
           {(m.unknownCostDoses > 0 || m.unpricedDoses > 0) && (
             <div className="rounded-lg border bg-muted/40 p-3 text-sm space-y-2">
               {m.unknownCostDoses > 0 && (
                 <p>
-                  <Link className="underline" href={lots()}>
+                  <Link className="underline" href={href("/estoque", { filtro: "missing" })}>
                     {count(
                       m.unknownCostDoses,
                       "dose sem custo de entrada não entra",
@@ -103,14 +114,33 @@ export function StockDashboard() {
             </div>
           )}
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            <Metric label="Valor em estoque (custo)" value={money(m.costValue)} href={current()} />
-            <Metric label="Valor de venda" value={money(m.saleValue)} href={current()} />
+            <Metric
+              label="Valor em estoque (custo)"
+              value={m.unknownCostDoses > 0 && q?.physical === m.unknownCostDoses ? "A verificar" : money(m.costValue)}
+              help={m.unknownCostDoses ? "Valor parcial · faltam custos" : "Custo das doses físicas"}
+              href={current()}
+            />
+            <Metric
+              label="Valor de venda potencial"
+              value={m.unpricedDoses > 0 && q?.physical === m.unpricedDoses ? "A verificar" : money(m.saleValue)}
+              help={m.unpricedDoses ? "Potencial parcial · faltam preços" : "Ao preço vigente"}
+              href={current()}
+            />
             <Metric
               label="Capital imobilizado"
               value={money(m.immobilizedValue)}
               href={current({ situacao: "quarantine,expired,no_movement" })}
             />
-            <Metric label="Lucro bruto potencial" value={money(m.grossProfit)} href={current()} />
+            <Metric
+              label="Lucro bruto potencial"
+              value={
+                q?.physical && (q.physical === m.unknownCostDoses || q.physical === m.unpricedDoses)
+                  ? "A verificar"
+                  : money(m.grossProfit)
+              }
+              help={m.unknownCostDoses || m.unpricedDoses ? "Potencial parcial" : undefined}
+              href={current()}
+            />
             <Metric
               label="Margem bruta ponderada"
               value={percent(m.weightedMarginPct)}
@@ -124,7 +154,8 @@ export function StockDashboard() {
             <Metric
               label="Margem de contribuição"
               value={percent(m.contributionMarginPct)}
-              help="Aguardando tributos e taxas"
+              help={m.contributionMarginPct === null ? "Aguardando tributos e taxas" : "Conforme o cadastro fiscal"}
+              href={`/estoque/rentabilidade?unitId=${unitId ?? "0"}&periodDays=${center.periodDays}`}
             />
             <Metric label="Valor reservado" value={money(m.reservedValue)} href={current({ situacao: "reserved" })} />
             <Metric label="Valor a vencer" value={money(m.expiringValue)} href={lots({ faixa: "d0_7,d8_15,d16_30" })} />
@@ -169,7 +200,7 @@ export function StockDashboard() {
             <Metric
               label="Transferências pendentes"
               value={number(g.pendingTransfers)}
-              href="/estoque/transferencias"
+              href={href("/estoque/transferencias", { abertas: "1" })}
             />
             <Metric
               label="Perdas (doses)"

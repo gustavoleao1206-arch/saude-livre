@@ -177,3 +177,41 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     ]);
   });
 });
+
+describe("conferência C · integridade do XML", () => {
+  const sample = nfe(item(1, rastro("L1", "2", "2027-06-30")));
+  it("recusa duas notas no mesmo arquivo e não mistura o protocolo de outro documento", () => {
+    expect(() => readNfeXml(sample.replace("</infNFe>", "</infNFe><infNFe/>"))).toThrow(/repetidos|único documento/);
+    expect(() => readNfeXml(sample.replace("<chNFe>27", "<chNFe>35"))).toThrow(/protocolo diverge/);
+  });
+  it("recusa itens de numeração repetida, valores não decimais e campos fiscais ambíguos", () => {
+    expect(() => readNfeXml(nfe(item(1, "") + item(1, "")))).toThrow(/numeração/);
+    expect(() => readNfeXml(sample.replace("1000.00</vProd>", "1e3</vProd>"))).toThrow(/monetário/);
+    expect(() => readNfeXml(sample.replace("2.0000</qCom>", "2e0</qCom>"))).toThrow(/Quantidade/);
+    expect(() => readNfeXml(sample.replace("<vNF>", "<vNF>100.00</vNF><vNF>"))).toThrow(/repetidos/);
+  });
+  it("recusa lote, validade e unidade ambíguos, além de preço unitário não decimal", () => {
+    expect(() => readNfeXml(sample.replace("<nLote>", "<nLote>L2</nLote><nLote>"))).toThrow(/repetidos/);
+    expect(() => readNfeXml(sample.replace("<dVal>", "<dVal>2028-01-01</dVal><dVal>"))).toThrow(/repetidos/);
+    expect(() => readNfeXml(sample.replace("<uCom>", "<uCom>FR</uCom><uCom>"))).toThrow(/repetidos/);
+    expect(() => readNfeXml(sample.replace("500.0000000000", "5e2"))).toThrow(/Preço unitário/);
+  });
+  it("não converte valor ausente em custo zero", () => {
+    const missing = readNfeXml(sample.replace("<vProd>1000.00</vProd>", "").replace("<vNF>981.75</vNF>", ""));
+    expect(missing.total).toBe("");
+    expect(missing.items[0]!.productValue).toBe("");
+    expect(missing.warnings.join(" ")).toMatch(/sem valor de produto/);
+  });
+  it("separa destaques tributários das parcelas que compõem o custo vigente", () => {
+    const draft = readNfeXml(
+      sample.replace("</imposto>", "<PIS><vPIS>18.23</vPIS></PIS><COFINS><vCOFINS>27.29</vCOFINS></COFINS></imposto>"),
+    );
+    expect(draft.items[0]).toMatchObject({
+      icmsSt: "10.00",
+      taxDetails: [
+        { label: "PIS", amount: "18.23" },
+        { label: "COFINS", amount: "27.29" },
+      ],
+    });
+  });
+});

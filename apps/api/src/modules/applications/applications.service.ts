@@ -39,6 +39,7 @@ import {
 } from '../appointments/reservations.js';
 import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
 import { activeRecallOf, holdForRecall, lockLotNumber, postStock } from '../stock/stock-ledger.js';
+import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { returnDoseToVial, useOpenVial } from '../stock/open-vials.js';
 import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
 import { requireUnit } from '../stock/stock-reads.service.js';
@@ -201,6 +202,13 @@ export class ApplicationsService {
         select: { dose: true, appliedAt: true },
       });
       const isMinor = this.isMinor(patient.birthDate, unit.timezone);
+      const lots = await this.lots(
+        tx,
+        unit.id,
+        unit.timezone,
+        vaccine.id,
+        await reservationOfEntitlement(tx, entitlement.id),
+      );
       return {
         entitlementId: entitlement.id,
         patient: {
@@ -211,13 +219,10 @@ export class ApplicationsService {
           guardians: isMinor ? await this.activeGuardians(tx, personId) : [],
         },
         vaccine: { id: vaccine.id, name: vaccine.name, route: vaccine.route as VaccineRoute },
-        lots: await this.lots(
-          tx,
-          unit.id,
-          unit.timezone,
-          vaccine.id,
-          await reservationOfEntitlement(tx, entitlement.id),
-        ),
+        lots,
+        ...(lots.length
+          ? {}
+          : { lotUnavailability: await this.unavailableLots(tx, unit.id, unit.timezone, vaccine.id) }),
         screening: await this.currentScreening(tx, auth, false),
         previousDoses: previous.map((p) => ({ dose: p.dose as ApplicationDose, appliedAt: p.appliedAt.toISOString() })),
       };
@@ -272,7 +277,13 @@ export class ApplicationsService {
       const reservation = await reservationOfEntitlement(tx, entitlement.id);
       const lots = await this.lots(tx, unit.id, unit.timezone, entitlement.vaccineId, reservation);
       const lot = lots.find((l) => l.lotId === input.lotId);
-      if (!lot) throw new ProblemException('application.lot_unavailable');
+      if (
+        !lot ||
+        (input.verifiedLot &&
+          (input.verifiedLot.lotNumber !== lot.lotNumber || input.verifiedLot.expiresOn !== lot.expiresOn))
+      ) {
+        throw new ProblemException('application.lot_unavailable');
+      }
       if (lots[0]!.lotId !== lot.lotId) {
         if (!input.lotReason) throw field('lotReason', 'Informe o motivo de não usar o lote que vence primeiro');
         alerts.push('lot_outside_fefo');
@@ -692,7 +703,8 @@ export class ApplicationsService {
   /**
    * Direito de dose a aplicar na unidade, pendente, agendado ou reservado: vendido nesta unidade ou (M09, Q1) dose de
    * pacote cuja versão autoriza esta unidade, do mesmo CNPJ da venda (entre CNPJs, só na Etapa 7). A dose de pacote
-   * com o prazo de uso vencido (Q2) não é aplicada.
+   * com o prazo de uso vencido (Q2) não é aplicada. Havendo uma aplicação ativa vinculada à baixa,
+   * o direito já foi consumido mesmo se um registro legado tiver mantido o estado pendente.
    */
   private async entitlement(
     tx: TenantTransactionClient,
@@ -709,7 +721,10 @@ export class ApplicationsService {
             FROM dose_entitlements e
             JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
             JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
-           WHERE e.id = ${id}::uuid FOR UPDATE OF e`
+           WHERE e.id = ${id}::uuid
+             AND NOT EXISTS (SELECT 1 FROM vaccine_applications a
+                              WHERE a.tenant_id = e.tenant_id AND a.entitlement_id = e.id AND a.reversed_at IS NULL)
+           FOR UPDATE OF e`
       : await tx.$queryRaw<EntitlementRow[]>`
           SELECT e.id, e.status, e.beneficiary_person_id AS "beneficiaryPersonId", e.vaccine_id AS "vaccineId",
                  e.sold_unit_id AS "soldUnitId", e.sale_id AS "saleId", i.item_kind AS "itemKind",
@@ -717,7 +732,9 @@ export class ApplicationsService {
             FROM dose_entitlements e
             JOIN sale_items i ON i.tenant_id = e.tenant_id AND i.id = e.sale_item_id
             JOIN sales s ON s.tenant_id = e.tenant_id AND s.id = e.sale_id
-           WHERE e.id = ${id}::uuid`;
+           WHERE e.id = ${id}::uuid
+             AND NOT EXISTS (SELECT 1 FROM vaccine_applications a
+                              WHERE a.tenant_id = e.tenant_id AND a.entitlement_id = e.id AND a.reversed_at IS NULL)`;
     const row = rows[0];
     if (!row || !row.beneficiaryPersonId || !['pending', 'scheduled', 'reserved'].includes(row.status)) {
       throw new ProblemException('application.entitlement_unavailable');
@@ -738,6 +755,37 @@ export class ApplicationsService {
       throw new ProblemException('application.package_not_paid');
     }
     return row;
+  }
+
+  /** Só consultado sem lote apto. A pessoa autorizada a aplicar vê as causas, sem dados das reservas. */
+  private async unavailableLots(tx: TenantTransactionClient, unitId: string, timezone: string, vaccineId: string) {
+    const now = this.clock.now();
+    const [status] = await tx.$queryRaw<
+      {
+        expired: boolean;
+        expired_vial: boolean;
+        blocked: boolean;
+        reserved: boolean;
+        recalled: boolean;
+        pending: boolean;
+      }[]
+    >`
+      SELECT bool_or(l.expires_on < ${todayIn(timezone, now)}::date) AS expired,
+             bool_or(vencido.doses > 0) AS expired_vial,
+             bool_or(b.blocked > 0) AS blocked, bool_or(b.reserved > 0) AS reserved,
+             bool_or(${lotUnderRecall}) AS recalled,
+             EXISTS (SELECT 1 FROM stock_pending_items i WHERE i.unit_id = ${unitId}::uuid
+                      AND i.vaccine_id = ${vaccineId}::uuid AND i.doses_remaining > 0) AS pending
+        FROM stock_balances b
+        JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
+        JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+        ${expiredVialDoses(now)}
+       WHERE b.unit_id = ${unitId}::uuid AND p.vaccine_id = ${vaccineId}::uuid AND b.on_hand > 0`;
+    const causes: NonNullable<ApplicationOptions['lotUnavailability']> = (
+      ['expired', 'expired_vial', 'recalled', 'blocked', 'reserved', 'pending'] as const
+    ).filter((cause) => status?.[cause]);
+    if (!causes.length) causes.push('empty');
+    return causes;
   }
 
   /**
@@ -767,11 +815,12 @@ export class ApplicationsService {
         vial_expires_at: Date | null;
       }[]
     >`SELECT l.id AS lot_id, l.lot_number, l.expires_on, p.id AS product_id, p.trade_name, p.manufacturer,
-             (b.on_hand - b.reserved - b.blocked)::int AS available,
+             greatest(b.on_hand - b.reserved - b.blocked - vencido.doses, 0)::int AS available,
              v.vial_left, v.vial_expires_at
         FROM stock_balances b
         JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
         JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+        ${expiredVialDoses(this.clock.now())}
         LEFT JOIN LATERAL (
           SELECT (o.doses_per_vial - o.doses_used)::int AS vial_left, o.expires_at AS vial_expires_at
             FROM stock_open_vials o
@@ -780,10 +829,12 @@ export class ApplicationsService {
            ORDER BY o.opened_at, o.id
            LIMIT 1) v ON true
        WHERE b.unit_id = ${unitId}::uuid AND p.vaccine_id = ${vaccineId}::uuid
-         AND (b.on_hand - b.reserved - b.blocked > 0 OR b.lot_id = ${reservedLot}::uuid)
+         AND NOT ${lotUnderRecall}
+         AND (b.on_hand - b.reserved - b.blocked > vencido.doses OR
+             (b.lot_id = ${reservedLot}::uuid AND b.reserved > 0 AND b.on_hand - b.blocked > vencido.doses))
          AND l.expires_on >= ${today}::date
        ORDER BY v.vial_expires_at ASC NULLS LAST, (b.lot_id = ${reservedLot}::uuid) IS TRUE DESC, l.expires_on ASC,
-                l.lot_number ASC`;
+                l.lot_number ASC, l.id ASC`;
     return rows.map((r) => {
       const reserved = r.lot_id === reservedLot;
       const availableDoses = r.available + (reserved ? 1 : 0);

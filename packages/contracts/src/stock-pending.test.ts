@@ -62,6 +62,26 @@ describe('cadastro pendente do saldo inicial (0.57.0)', () => {
     );
   });
 
+  it('preserva a versão da prévia e exige referência e valor exato para um custo documentado', () => {
+    const base = { reason: 'Conferido', expectedDosesRemaining: 80, expectedMovementCount: 1 };
+    const line = { productId: PRODUCT, lotNumber: 'LOTE-A', expiresOn: '2099-09-30', doses: 50 };
+    const valid = { unitCostPerDose: '499.9234', reference: 'Planilha de origem 123' };
+    const parse = (documentedCost: unknown) =>
+      StockPendingCompletionRequestSchema.safeParse({ ...base, lines: [{ ...line, documentedCost }] });
+    expect(parse(valid).data).toMatchObject({ ...base, lines: [{ ...line, documentedCost: valid }] });
+    for (const invalid of [
+      { unitCostPerDose: '1' },
+      { ...valid, reference: '  ' },
+      { ...valid, unitCostPerDose: '1.00001' },
+    ])
+      expect(parse(invalid).success).toBe(false);
+    expect(
+      StockPendingCompletionRequestSchema.safeParse({ ...base, expectedDosesRemaining: 0, lines: [line] }).success,
+    ).toBe(false);
+    expect(StockPendingItemListQuerySchema.parse({ withoutCost: 'true' }).withoutCost).toBe('true');
+    expect(StockPendingItemListQuerySchema.safeParse({ withoutCost: '1' }).success).toBe(false);
+  });
+
   it('o inventário conta o cadastro pendente (zero é aceito)', () => {
     const parsed = StockInventoryCountsRequestSchema.parse({
       version: 1,

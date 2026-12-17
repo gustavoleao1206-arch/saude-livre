@@ -11,6 +11,10 @@ import { count, money, number, type CenterContext } from "./common";
 export function CenterCharts({ data, href }: { data: C.StockCenter; href: CenterContext["href"] }) {
   const router = useRouter();
   const financial = data.scope.financial;
+  const openUnit = (_: unknown, index: number) => {
+    const unit = data.units[index];
+    if (unit) router.push(href("/estoque/atual", { unidade: unit.unitId }));
+  };
   const bands = data.expiryBands.map((b) => ({ ...b, name: C.STOCK_EXPIRY_BAND_LABELS[b.band] }));
   return (
     <div className="grid min-w-0 gap-6 xl:grid-cols-2">
@@ -79,7 +83,7 @@ export function CenterCharts({ data, href }: { data: C.StockCenter; href: Center
             title={title}
             description={`Aplicações líquidas nos últimos ${data.scope.periodDays} dias`}
           >
-            {rows.length ? (
+            {rows.some((r) => r.doses > 0) ? (
               <>
                 <ChartContainer config={{ doses: { label: "Doses" } }} className="hidden h-52 w-full sm:block">
                   <BarChart data={[...rows]} layout="vertical" accessibilityLayer>
@@ -92,6 +96,11 @@ export function CenterCharts({ data, href }: { data: C.StockCenter; href: Center
                       name="Doses"
                       fill="var(--primary)"
                       radius={[0, 4, 4, 0]}
+                      cursor="pointer"
+                      onClick={(_, index) => {
+                        const row = rows[index];
+                        if (row) router.push(href("/estoque/atual", { vacina: row.vaccineId }));
+                      }}
                       isAnimationActive={false}
                     />
                   </BarChart>
@@ -110,7 +119,9 @@ export function CenterCharts({ data, href }: { data: C.StockCenter; href: Center
                 </Table>
               </>
             ) : (
-              <p className="py-8 text-center text-sm text-muted-foreground">Sem saída no período</p>
+              <p className="py-8 text-center text-sm text-muted-foreground">
+                Sem aplicações líquidas neste período para formar uma classificação.
+              </p>
             )}
           </ChartCard>
         ))}
@@ -135,9 +146,30 @@ export function CenterCharts({ data, href }: { data: C.StockCenter; href: Center
                 <YAxis tickFormatter={number} />
                 <Tooltip formatter={(v) => count(Number(v), "dose", "doses")} />
                 <Legend />
-                <Bar dataKey="physical" name="Físico" fill="var(--primary)" isAnimationActive={false} />
-                <Bar dataKey="available" name="Disponível" fill="var(--success)" isAnimationActive={false} />
-                <Bar dataKey="outflowDoses" name="Saída" fill="var(--info)" isAnimationActive={false} />
+                <Bar
+                  cursor="pointer"
+                  onClick={openUnit}
+                  dataKey="physical"
+                  name="Físico"
+                  fill="var(--primary)"
+                  isAnimationActive={false}
+                />
+                <Bar
+                  cursor="pointer"
+                  onClick={openUnit}
+                  dataKey="available"
+                  name="Disponível"
+                  fill="var(--success)"
+                  isAnimationActive={false}
+                />
+                <Bar
+                  cursor="pointer"
+                  onClick={openUnit}
+                  dataKey="outflowDoses"
+                  name="Saída"
+                  fill="var(--info)"
+                  isAnimationActive={false}
+                />
               </BarChart>
             </ChartContainer>
             <Table
