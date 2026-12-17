@@ -6,6 +6,7 @@ import { LogOut, UserRound, FlaskConical } from "lucide-react";
 import type { SessionContext } from "@sl/contracts";
 import { toast } from "sonner";
 import { SessionProvider, useActiveUnit, useSession } from "@/lib/session/session-provider";
+import { previousPackageArea } from "@/features/packages/area-memory";
 import { logout } from "@/features/auth/data";
 import { problemMessage } from "@/lib/api/problem";
 import { initials } from "@/lib/format";
@@ -40,6 +41,7 @@ import { GlobalSearch } from "./global-search";
 import { Notifications } from "./notifications";
 import { ThemeMenu } from "./theme-menu";
 function AppSidebar() {
+  const router = useRouter();
   const session = useSession();
   const { permissions } = session;
   const { state, isMobile, setOpenMobile } = useSidebar();
@@ -72,7 +74,20 @@ function AppSidebar() {
                       className="gap-3"
                     >
                       {item.status === "available" ? (
-                        <Link href={item.href} aria-current={pathname === item.href ? "page" : undefined}>
+                        <Link
+                          href={item.href}
+                          aria-current={pathname === item.href ? "page" : undefined}
+                          onNavigate={
+                            item.id === "packages"
+                              ? (event) => {
+                                  const area = previousPackageArea(session);
+                                  if (!area || area === item.href) return;
+                                  event.preventDefault();
+                                  router.push(area);
+                                }
+                              : undefined
+                          }
+                        >
                           <item.icon />
                           <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
                           {!compact && item.badge && (

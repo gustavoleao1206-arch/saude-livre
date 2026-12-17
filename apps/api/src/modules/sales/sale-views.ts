@@ -363,6 +363,18 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
         itemId,
         itemName: names.item.get(itemId) ?? '',
         ...(i.sourceAppointmentItemId ? { sourceAppointmentItemId: i.sourceAppointmentItemId } : {}),
+        ...(i.packageOfferFrom && i.packageVersionId && i.packageTermId
+          ? {
+              packageQuote: {
+                unitId: sale.unitId,
+                versionId: i.packageVersionId,
+                termId: i.packageTermId,
+                price: m2(i.listPrice),
+                validFrom: i.packageOfferFrom.toISOString(),
+                expires: i.packageOfferUntil?.toISOString().slice(0, 10) ?? null,
+              },
+            }
+          : {}),
         beneficiary: i.beneficiaryPersonId
           ? { personId: i.beneficiaryPersonId, name: names.person.get(i.beneficiaryPersonId) ?? '' }
           : null,

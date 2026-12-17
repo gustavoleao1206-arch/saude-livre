@@ -1979,6 +1979,9 @@ model SaleItem {
   packageId           String?  @map("package_id") @db.Uuid
   packageVersionId    String?  @map("package_version_id") @db.Uuid
   packageTermId       String?  @map("package_term_id") @db.Uuid
+  /// Vigência da tabela conferida e data-limite local da proposta, apenas para vendas originadas no catálogo.
+  packageOfferFrom    DateTime? @map("package_offer_from") @db.Timestamptz(6)
+  packageOfferUntil   DateTime? @map("package_offer_until") @db.Date
   /// Origem do item no agendamento. A venda efetiva é vinculada pelo direito ao confirmar.
   sourceAppointmentItemId String? @map("source_appointment_item_id") @db.Uuid
   beneficiaryPersonId String?  @map("beneficiary_person_id") @db.Uuid

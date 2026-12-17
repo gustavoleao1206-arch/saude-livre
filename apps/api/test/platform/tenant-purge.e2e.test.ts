@@ -344,7 +344,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 78 a 80: prazos da RNDS e corte fiscal, contexto da RIA e vínculo comercial com a agenda.
     // As três acrescentam estrutura e guardas sem atualizar registros da rede.
     // 81: guarda de complementação da RIA só para o aplicador, sem DML.
-    expect(names.length).toBe(81);
+    // 82: vigência opcional da oferta do catálogo de pacotes, sem preencher os itens antigos.
+    expect(names.length).toBe(82);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));
@@ -553,7 +554,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
           expect.arrayContaining(['context_sealed', 'deadline_hours']),
         );
         expect(fingerprint.tables.fiscal_documents?.columns).toContain('channel_reviewed_at');
-        expect(fingerprint.tables.sale_items?.columns).toContain('source_appointment_item_id');
+        expect(fingerprint.tables.sale_items?.columns).toEqual(
+          expect.arrayContaining(['source_appointment_item_id', 'package_offer_from', 'package_offer_until']),
+        );
         // A reserva e a nova tentativa mexem só na situação transitória e nas colunas da tentativa.
         await tx.$executeRaw`
           UPDATE rnds_outbox SET status = 'processing', processing_started_at = now(), attempts = attempts + 1,
@@ -1147,6 +1150,10 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
             data: { tenantId: o.tenantId, action: 'patient.updated', outcome: 'success', actorUserId: o.userId },
           });
         });
+        // E9 distingue o que entrou antes do lacre de uma ação no mesmo milissegundo ou depois.
+        // A aplicação lê closed_at como Date em milissegundos, o PostgreSQL escreve em microssegundos.
+        // Avança o relógio do banco até outro milissegundo antes de devolver o controle ao lacre.
+        await app.$executeRaw`SELECT pg_sleep(0.003)`;
       },
     });
     expect(closed.kind).toBe('closed');

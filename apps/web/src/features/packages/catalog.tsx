@@ -1,6 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { usePackageWorkspace } from "./rollout";
+import { CommercialActions } from "./catalog-offer";
+import { CatalogWorkspace } from "./catalog-workspace";
 import { CommercialSummary } from "./pricing";
 import { useCallback, useEffect, useState } from "react";
 import * as C from "@sl/contracts";
@@ -31,6 +34,7 @@ import {
 import { PackageEditor } from "./editor";
 export function PackageListPage() {
   const { session } = useCommerce();
+  const enabled = usePackageWorkspace();
   const router = useRouter();
   const destination = session.permissions.includes("packages.read")
     ? null
@@ -42,6 +46,16 @@ export function PackageListPage() {
   useEffect(() => {
     if (destination) router.replace(destination);
   }, [destination, router]);
+  if (enabled && session.permissions.includes("packages.read")) {
+    const key = [
+      session.tenant.id,
+      session.user.id,
+      session.activeUnitId,
+      session.permissions.join(),
+      session.networkPermissions.join(),
+    ].join(":");
+    return <CatalogWorkspace key={key} detail={(id, refresh) => <PackageDetail id={id} onChanged={refresh} />} />;
+  }
   return (
     <PackagesPage
       title="Pacotes"
@@ -115,7 +129,8 @@ export function PackageDetailPage({ id }: { id: string }) {
     </PackagesPage>
   );
 }
-function PackageDetail({ id }: { id: string }) {
+function PackageDetail({ id, onChanged }: { id: string; onChanged?: () => void }) {
+  const workspace = usePackageWorkspace();
   const api = usePackages();
   const { unitId, network } = useCommerce();
   const router = useRouter();
@@ -127,6 +142,7 @@ function PackageDetail({ id }: { id: string }) {
     setAction(null);
     state.reload();
     setResult("Pacote atualizado.");
+    onChanged?.();
   };
   return (
     <>
@@ -134,20 +150,33 @@ function PackageDetail({ id }: { id: string }) {
       <Result>{result}</Result>
       {p && (
         <>
+          {workspace && !state.loading && !state.error && <CommercialActions model={p} />}
           <Section title={p.name}>
-            <p>{p.description}</p>
+            {p.description && <p>{p.description}</p>}
+            {workspace && (
+              <p className="text-xs text-muted-foreground">
+                Código <span className="select-all font-mono">{p.id}</span>
+              </p>
+            )}
             <p>
               {ageRange(p)} · {p.status === "active" ? "Ativo" : "Inativo"}
             </p>
-            <Composition version={p.current} />
+            <Composition version={p.current} model={workspace} />
             {network("packages.manage") && (
               <div className="flex flex-wrap gap-2">
                 <Button onClick={() => setAction("edit")}>Editar dados</Button>
                 <Button variant="outline" onClick={() => setAction("composition")}>
                   Nova versão (composição e condições)
                 </Button>
+                {workspace && (
+                  <Button variant="outline" asChild>
+                    <Link href={`/pacotes/novo?duplicar=${p.id}`} prefetch={false}>
+                      Duplicar como rascunho
+                    </Link>
+                  </Button>
+                )}
                 <Button variant="outline" onClick={() => setAction("duplicate")}>
-                  Duplicar
+                  {workspace ? "Duplicar agora" : "Duplicar"}
                 </Button>
                 <Button variant="outline" onClick={() => setAction("status")}>
                   {p.status === "active" ? "Desativar" : "Reativar"}
@@ -157,11 +186,11 @@ function PackageDetail({ id }: { id: string }) {
           </Section>
           <CommercialSummary key={p.version} id={id} unitId={unitId} />
           <Section title="Histórico de versões">
-            <p>Cada venda guarda a versão do dia: mudar aqui vale só para as vendas novas.</p>
+            <p>Cada venda mantém a versão contratada. Alterações afetam as próximas vendas.</p>
             {p.versions.map((v) => (
               <article className="space-y-3 rounded-lg border p-4" key={v.id}>
                 <h3 className="font-semibold">Versão {v.number}</h3>
-                <Composition version={v} />
+                <Composition version={v} model={workspace} />
                 <p>
                   Criada por <Stamp value={v.created} />
                 </p>

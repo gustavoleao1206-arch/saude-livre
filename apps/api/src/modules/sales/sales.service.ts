@@ -516,6 +516,28 @@ export class SalesService {
     ]);
     // M09 (ADR-0016): pacote ativo, termo publicado e preço avulso de cada vacina; a venda à empresa não tem pacote.
     const packageRefs = prices ? await resolvePackages(tx, items, prices) : items.map(() => null);
+    // O valor do cliente serve somente para detectar mudanças. O rateio usa o preço do servidor.
+    if (items.some((item) => item.packageQuote)) {
+      const unit = await tx.unit.findUniqueOrThrow({ where: { id: unitId }, select: { timezone: true } });
+      const today = localDateTimeOf(this.clock.now(), unit.timezone).date;
+      for (const [index, item] of items.entries()) {
+        const quote = item.packageQuote;
+        if (!quote) continue;
+        const price = prices?.get(priceKey('package', item.itemId));
+        const ref = packageRefs[index];
+        if (
+          quote.unitId !== unitId ||
+          quote.versionId !== ref?.versionId ||
+          quote.termId !== ref.termId ||
+          quote.price !== price?.price ||
+          price.validFrom.toISOString() !== quote.validFrom ||
+          (quote.expires && quote.expires < today)
+        )
+          throw new ProblemException('sale.price_changed', {
+            detail: 'A proposta mudou ou venceu. Confira a oferta no catálogo antes de vender.',
+          });
+      }
+    }
     const active = new Set([...vaccines, ...services].filter((x) => x.status === 'active').map((x) => x.id));
     const listPrices = items.map((item, i) => {
       if (item.itemKind !== 'package' && !active.has(item.itemId))
@@ -571,6 +593,8 @@ export class SalesService {
           packageId: item.itemKind === 'package' ? item.itemId : null,
           packageVersionId: packageRefs[i]?.versionId ?? null,
           packageTermId: packageRefs[i]?.termId ?? null,
+          packageOfferFrom: item.packageQuote ? new Date(item.packageQuote.validFrom) : null,
+          packageOfferUntil: item.packageQuote?.expires ? new Date(item.packageQuote.expires) : null,
           beneficiaryPersonId: item.beneficiaryPersonId,
           sourceAppointmentItemId: item.sourceAppointmentItemId ?? null,
           quantity: item.quantity,
@@ -664,6 +688,32 @@ export class SalesService {
         sale.customerKind === 'company' ? await this.contractFor(tx, sale.contractId!, sale.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
       await this.validateDraftSources(tx, auth, sale.unitId, input.items, sale.items);
+      // Uma nova proposta pode renovar uma já vencida apenas até hoje e com os preços, versão e termo vigentes.
+      const hasDeadline = sale.items.some((i) => i.packageOfferUntil);
+      const today = hasDeadline
+        ? localDateTimeOf(this.clock.now(), auth.units.find((u) => u.id === sale.unitId)!.timezone).date
+        : null;
+      let renewed = 0;
+      for (const prior of sale.items) {
+        if (!prior.packageOfferFrom) continue;
+        for (const next of input.items) {
+          if (
+            next.itemKind !== 'package' ||
+            next.itemId !== prior.packageId ||
+            next.beneficiaryPersonId !== prior.beneficiaryPersonId
+          )
+            continue;
+          const previous = prior.packageOfferUntil?.toISOString().slice(0, 10) ?? null;
+          if (previous && today && previous < today && next.packageQuote?.expires === today) {
+            renewed++;
+            continue;
+          }
+          if (!next.packageQuote || next.packageQuote.expires !== previous)
+            throw new ProblemException('sale.price_changed', {
+              detail: 'A proposta mudou. Confira as condições em Revisar proposta antes de salvar.',
+            });
+        }
+      }
       const { listPrices, totals, packageRefs } = await this.priceItems(
         tx,
         sale.unitId,
@@ -697,8 +747,22 @@ export class SalesService {
           entityType: 'sale',
           entityId: sale.id,
           changes: {
-            before: { itemCount: sale.items.length, total: m2(sale.total) },
-            after: { itemCount: input.items.length, total: centsToMoney(totals.total) },
+            before: {
+              itemCount: sale.items.length,
+              total: m2(sale.total),
+              ...(renewed
+                ? {
+                    offerUntil: sale.items.flatMap((i) =>
+                      i.packageOfferUntil ? [i.packageOfferUntil.toISOString().slice(0, 10)] : [],
+                    ),
+                  }
+                : {}),
+            },
+            after: {
+              itemCount: input.items.length,
+              total: centsToMoney(totals.total),
+              ...(renewed ? { renewed, offerUntil: today } : {}),
+            },
           },
         },
         tx,
@@ -724,7 +788,7 @@ export class SalesService {
     });
     const desk =
       salesDeskEnabled(this.env.SALES_DESK_UNITS, sale.unitId) ||
-      sale.items.some((item) => item.sourceAppointmentItemId);
+      sale.items.some((item) => item.sourceAppointmentItemId || item.packageOfferFrom);
     const day = saleDay(sale.unitId, unit.timezone, this.clock.now());
     // Uma origem já gravada continua protegida mesmo se a unidade desativar o balcão depois.
     await validateAppointmentSources(
@@ -753,12 +817,26 @@ export class SalesService {
     });
     const rows: Prisma.DoseEntitlementCreateManyInput[] = [];
     const packagePrices = sale.items.some((i) => i.itemKind === 'package')
-      ? await currentPrices(tx, sale.unitId, this.clock.now())
+      ? await currentPrices(tx, sale.unitId, day.now)
       : null;
+    // A espera pela numeração pode atravessar a meia-noite ou a troca da tabela.
+    // Se algo mudou, a transação inteira volta, inclusive o número e o estado da venda.
+    if (sale.items.some((i) => i.packageOfferFrom) && !(await packagesStillCurrent(tx, sale.items)))
+      throw new ProblemException('sale.price_changed', { detail: 'Confira a composição e o termo da proposta.' });
     for (const item of sale.items) {
       if (item.itemKind === 'package') {
-        const confirmedOn = localDateTimeOf(this.clock.now(), unit.timezone).date;
-        rows.push(...(await packageEntitlementRows(tx, sale, item, packagePrices!, confirmedOn)));
+        if (item.packageOfferFrom) {
+          const price = packagePrices?.get(priceKey('package', item.packageId!));
+          if (
+            price?.price !== m2(item.listPrice) ||
+            price.validFrom.getTime() !== item.packageOfferFrom.getTime() ||
+            (item.packageOfferUntil && item.packageOfferUntil.toISOString().slice(0, 10) < day.today)
+          )
+            throw new ProblemException('sale.price_changed', {
+              detail: 'A proposta mudou ou venceu antes da confirmação.',
+            });
+        }
+        rows.push(...(await packageEntitlementRows(tx, sale, item, packagePrices!, day.today)));
         continue;
       }
       if (item.itemKind !== 'vaccine') continue;
@@ -849,6 +927,14 @@ export class SalesService {
           detail: 'Uma vacina ou serviço foi desativado. Confira os itens.',
         });
     }
+    if (sale.items.some((i) => i.packageOfferUntil)) {
+      const unit = await tx.unit.findUniqueOrThrow({ where: { id: sale.unitId }, select: { timezone: true } });
+      const today = localDateTimeOf(this.clock.now(), unit.timezone).date;
+      if (sale.items.some((i) => i.packageOfferUntil && i.packageOfferUntil.toISOString().slice(0, 10) < today))
+        throw new ProblemException('sale.price_changed', {
+          detail: 'A proposta venceu. Confira a oferta no catálogo antes de confirmar.',
+        });
+    }
     let changed: SaleRow['items'];
     if (sale.customerKind === 'company') {
       // Venda à empresa: o contrato ainda vale (travado até o fim da transação) e o preço é o dele.
@@ -862,7 +948,11 @@ export class SalesService {
       const prices = await currentPrices(tx, sale.unitId, this.clock.now());
       changed = sale.items.filter((i) => {
         const current = prices.get(priceKey(i.itemKind as SaleItemKind, (i.vaccineId ?? i.serviceId ?? i.packageId)!));
-        return !current || current.price !== m2(i.listPrice);
+        return (
+          !current ||
+          current.price !== m2(i.listPrice) ||
+          (!!i.packageOfferFrom && i.packageOfferFrom.getTime() !== current.validFrom.getTime())
+        );
       });
     }
     if (changed.length) {

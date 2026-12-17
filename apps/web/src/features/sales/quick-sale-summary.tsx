@@ -62,6 +62,13 @@ export function SaleReview({
                       : "Agendar"}
                 </p>
               )}
+              {item.package && (
+                <p>
+                  Composição v{item.package.versionNumber} · Termo v{item.package.termVersion}
+                  {item.packageQuote?.expires &&
+                    " · Proposta até " + item.packageQuote.expires.split("-").reverse().join("/")}
+                </p>
+              )}
               <PackageWarnings item={item} />
             </li>
           ))}

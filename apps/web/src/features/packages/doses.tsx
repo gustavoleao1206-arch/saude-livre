@@ -1,6 +1,7 @@
 "use client";
 import { useCallback, useState } from "react";
 import Link from "next/link";
+import { CircleAlert } from "lucide-react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { SupplyForm } from "@/features/sales/form-errors";
@@ -20,6 +21,7 @@ export function overdueDose(dose: C.DoseEntitlement, now = Date.now()) {
   return (
     dose.status === "pending" &&
     !!dose.package &&
+    !dose.package.expired &&
     now - Date.parse(dose.package.dueAt) > C.PACKAGE_DOSE_OVERDUE_DAYS * 86400000
   );
 }
@@ -43,7 +45,7 @@ export function PackageDoses({
         </div>
       )}
       <p className="text-sm text-muted-foreground">
-        A previsão orienta o acompanhamento; confira o cartão de vacinas e o prazo de uso do pacote.
+        A previsão orienta o acompanhamento. Confira o cartão de vacinas e o prazo de uso do pacote.
       </p>
       {groups.map((id) => (
         <section className="space-y-3" key={id}>
@@ -53,7 +55,8 @@ export function PackageDoses({
             .map((d) => (
               <article key={d.id} className="min-w-0 space-y-2 rounded-lg border p-3">
                 <p>
-                  dose {d.doseIndex} de {d.package!.vaccineDoses} · {C.DOSE_ENTITLEMENT_STATUS_LABELS[d.status]}
+                  dose {d.doseIndex} de {d.package!.vaccineDoses} ·{" "}
+                  {d.package!.expired ? "Vencida" : C.DOSE_ENTITLEMENT_STATUS_LABELS[d.status]}
                 </p>
                 <p>
                   Previsão:{" "}
@@ -62,6 +65,13 @@ export function PackageDoses({
                     <strong className="rounded bg-warning-soft px-2 py-1 text-warning">Atrasada</strong>
                   )}
                 </p>
+                {d.package!.expired && (
+                  <p className="flex gap-2 text-warning">
+                    <CircleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+                    Prazo vencido. Agendamento e aplicação bloqueados. Confira o cancelamento da dose e os valores a
+                    devolver.
+                  </p>
+                )}
                 <details>
                   <summary className="cursor-pointer rounded py-2 focus-visible:outline-2 focus-visible:outline-ring">
                     Detalhes de valores

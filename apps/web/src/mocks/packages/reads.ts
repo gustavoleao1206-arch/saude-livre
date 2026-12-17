@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { PackagesData } from "@/features/packages/data";
+import { intercompanySettings } from "@/mocks/intercompany/fixtures";
 import { applicationsStore } from "@/mocks/applications/store";
 import { createAppointmentsMock, type AppointmentsStore } from "@/mocks/appointments/data";
 import { balances, getStockState } from "@/mocks/supplies/stock-state";
@@ -32,7 +33,7 @@ export function packageAllowed(s: C.SessionContext, dose: C.DoseEntitlement, uni
   return (
     !!sold &&
     !!target &&
-    sold.legalEntityId === target.legalEntityId &&
+    (sold.legalEntityId === target.legalEntityId || intercompanySettings.crossEntityEnabled) &&
     !!packageVersion(s, dose)?.units.some((u) => u.id === unitId)
   );
 }
@@ -78,7 +79,7 @@ function statementRows(
   personId: string,
   unitId: string,
   agenda: C.Appointment[],
-): C.PatientPackage[] {
+): (C.PatientPackage & { total: string; paid: string; toReceive: string })[] {
   const db = getCommerceStore(s);
   const all = db.entitlements.filter(
     (d) => d.package && d.beneficiary?.personId === personId && packageAllowed(s, d, unitId),
@@ -245,7 +246,26 @@ export function createPackageReads(
         s.units.map((u) => u.id),
       );
       packageReadControls.reads.push(personId);
-      return C.PatientPackageListSchema.parse({ personId, unitId, items: statementRows(s, personId, unitId, agenda) });
+      const items = statementRows(s, personId, unitId, agenda).map((p) => {
+        const visible = has(s, ["sales.read"], p.soldUnit.id);
+        const canAgenda = (id: string) => has(s, ["appointments.read"], unitId) && has(s, ["appointments.read"], id);
+        const doses = p.doses.map((d) => ({
+          ...d,
+          ...(d.scheduled && !canAgenda(d.scheduled.unit.id) ? { scheduled: null, scheduledRestricted: true } : {}),
+          ...(d.application && d.application.unit.id !== unitId && !has(s, ["applications.read"], d.application.unit.id)
+            ? { application: null, applicationRestricted: true }
+            : {}),
+        }));
+        return {
+          ...p,
+          doses,
+          ...(visible
+            ? {}
+            : { total: null, paid: null, toReceive: null, payer: null, sold: { ...p.sold, userId: null, name: "" } }),
+          ...(p.nextReturn?.unit && !canAgenda(p.nextReturn.unit.id) ? { nextReturn: null } : {}),
+        };
+      });
+      return C.PatientPackageListSchema.parse({ personId, unitId, items });
     },
     async report(input) {
       const q = parse(C.PackageReportQuerySchema, input);

@@ -410,6 +410,12 @@ export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
       m('scheduled', 'Agendadas no período'),
       m('available', 'Disponível hoje', 'signed_integer'),
       m('missingForScheduled', 'Falta para o agendado'),
+      m('reserved', 'Reservas vinculadas'),
+      m('fromFreeStock', 'Cobertas pelo saldo livre'),
+      m('firstShortage', 'Primeira falta', 'date'),
+      m('fromOrders', 'Cobertura prevista por compras'),
+      m('projectedMissing', 'Falta projetada'),
+      m('withoutDate', 'A entregar sem agendamento'),
     ],
   },
   registry: {

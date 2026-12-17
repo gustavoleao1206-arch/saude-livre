@@ -1,6 +1,8 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  PackageOfferBookSchema,
+  type PackageOfferBook,
   type PackageTerm,
   PackageTermDraftRequestSchema,
   type PackageTermList,
@@ -105,6 +107,20 @@ export class VaccinePackagesController {
       () => this.packages.create(auth, meta.client, body),
       { idOf: (p) => p.id, reload: (id) => this.packages.get(id) },
     );
+  }
+
+  @Get('offers')
+  @ApiOperation({
+    operationId: 'getPackageOfferBook',
+    summary: 'Preços, termo, disponibilidade e referências de custo autorizadas na unidade',
+  })
+  @ResponseSchema(PackageOfferBookSchema, { description: 'Posição comercial dos pacotes' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  offers(
+    @Query({ schema: VaccinePackagePricingQuerySchema }) query: { unitId: string },
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<PackageOfferBook> {
+    return this.packages.offers(auth, query.unitId);
   }
 
   @Get(':id')
