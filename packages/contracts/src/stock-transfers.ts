@@ -91,6 +91,17 @@ export const StockTransferLineSchema = z
     dosesCounted: z.number().int().min(0).nullable(),
     /** O que entrou no saldo do destino no recebimento (zero se o lote venceu na viagem). */
     dosesReceived: z.number().int().min(0).nullable(),
+    /** Entradas por parcela. O histórico anterior permanece no carimbo de recebimento do envio. */
+    receipts: z
+      .array(
+        z.object({
+          version: VersionSchema,
+          temperature: TemperatureSchema,
+          doses: DosesSchema,
+          received: PersonStampSchema,
+        }),
+      )
+      .optional(),
     expiredInTransit: z.boolean(),
     resolution: StockTransferResolutionSchema.nullable(),
     /** O lote tinha menos de 30 dias de validade no envio. */
@@ -119,6 +130,7 @@ export const StockTransferSchema = z
     items: z.array(StockTransferItemSchema),
     lines: z.array(StockTransferLineSchema),
     requested: PersonStampSchema.nullable(),
+    approved: PersonStampSchema.nullable().optional(),
     rejected: ReasonStampSchema.nullable(),
     dispatched: PersonStampSchema.nullable(),
     received: PersonStampSchema.nullable(),
@@ -127,6 +139,7 @@ export const StockTransferSchema = z
     version: VersionSchema,
     /** O que o usuário atual pode fazer agora (a API confere de novo). */
     can: z.object({
+      approve: z.boolean().optional(),
       dispatch: z.boolean(),
       reject: z.boolean(),
       receive: z.boolean(),
@@ -212,6 +225,10 @@ export const StockTransferDispatchCreateSchema = z
   .meta({ id: 'StockTransferDispatchCreate' });
 export type StockTransferDispatchCreate = z.input<typeof StockTransferDispatchCreateSchema>;
 
+/** Aprovação do pedido na origem, sem reserva ou baixa de saldo. */
+export const StockTransferApproveSchema = z.object({ version: VersionSchema }).meta({ id: 'StockTransferApprove' });
+export type StockTransferApprove = z.input<typeof StockTransferApproveSchema>;
+
 /** `POST /stock/transfers/:id/dispatch` (`stock.transfer` na origem): envia o que foi pedido (pode ajustar). */
 export const StockTransferDispatchSchema = z
   .object({ version: VersionSchema, ...DispatchShape })
@@ -229,6 +246,8 @@ export const StockTransferReceiveSchema = z
   .object({
     version: VersionSchema,
     temperature: TemperatureSchema,
+    /** Conte só esta chegada. Após a primeira parcela, declare se ainda aguarda mais. */
+    partial: z.boolean().optional(),
     counts: z
       .array(
         z.object({

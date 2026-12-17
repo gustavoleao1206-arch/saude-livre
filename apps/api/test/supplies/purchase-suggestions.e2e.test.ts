@@ -44,6 +44,38 @@ describe('Sugestão de compra (M14b)', () => {
     return PurchaseSuggestionListSchema.parse(res.body).items.find((i) => i.vaccineId === sup.vacinaId)!;
   };
 
+  it('G · distingue unidade nova e estoque 100% bloqueado, sem consumo presumido', async () => {
+    const nova = net.units.find((u) => u.code === 'REC-01')!.id;
+    const consulta = await admin.get(`/purchase-suggestions?unitId=${nova}`, { headers: { 'X-Unit-Id': nova } });
+    expectStatus(consulta, 200);
+    const item = PurchaseSuggestionListSchema.parse(consulta.body).items.find((i) => i.vaccineId === sup.vacinaId)!;
+    expect(item).toMatchObject({ history: 'none', historyDays: 0, ruptureOn: null, coverageAfterDays: null });
+    expect(item.planning?.units.find((u) => u.unitId === nova)).toMatchObject({ physical: 0, coverageDays: null });
+    expectStatus(
+      await admin.post(
+        '/stock/blocks',
+        {
+          unitId: mcz,
+          lotId: sup.loteId,
+          doses: 9,
+          reason: 'Revisão do lote antes de liberar o uso',
+        },
+        { headers: { ...chave().headers, 'X-Unit-Id': mcz } },
+      ),
+      201,
+    );
+    const blocked = await sugestao();
+    expect(blocked).toMatchObject({ available: 0, usable: 0, history: 'none' });
+    expect(blocked.planning?.units.find((u) => u.unitId === mcz)).toMatchObject({
+      physical: 20,
+      free: 0,
+      blocked: 20,
+      expired: 0,
+      reserved: 0,
+      transferable: 0,
+    });
+  });
+
   it('mínimo menos o disponível, e o pedido submetido entra como em aberto', async () => {
     expectStatus(
       await admin.put(

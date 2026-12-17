@@ -128,8 +128,18 @@ function useFocusAfterUpdate(data: unknown) {
   useEffect(() => {
     const update = pending.current;
     pending.current = null;
-    if (update?.origin && (!update.origin.isConnected || update.origin.matches(":disabled")))
-      restoreFocus(update.origin);
+    if (!update?.origin || (update.origin.isConnected && !update.origin.matches(":disabled"))) return;
+    // Uma tela pode ter devolvido o foco a outro controle enquanto a consulta terminava.
+    const current = document.activeElement;
+    if (
+      current &&
+      current !== document.body &&
+      current !== document.documentElement &&
+      current.isConnected &&
+      !current.matches(":disabled")
+    )
+      return;
+    restoreFocus(update.origin);
   }, [data]);
   return useCallback(() => {
     pending.current = { origin: document.activeElement instanceof HTMLElement ? document.activeElement : null };

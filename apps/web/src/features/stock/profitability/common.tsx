@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
+import { useStockLocation, validId } from "../center/url";
 import * as C from "@sl/contracts";
 import { ErrorState } from "@/components/ds/error-state";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -58,9 +59,31 @@ export function FinancialState({
 }
 export function useFinancialFilters() {
   const session = useSession();
-  const [unitId, setUnitId] = useState(session.activeUnitId ?? "");
-  const [periodDays, setPeriodDays] = useState<C.StockCenterPeriod>(C.STOCK_CENTER_DEFAULT_PERIOD);
-  return { unitId, setUnitId, periodDays, setPeriodDays };
+  const url = useStockLocation();
+  const requested = url.params.get("unitId") ?? url.params.get("unidade");
+  const unitId = requested === "0" ? "" : (validId(requested) ?? session.activeUnitId ?? "");
+  const periodDays =
+    C.StockCenterPeriodSchema.safeParse(url.params.get("periodDays") ?? url.params.get("periodo")).data ??
+    C.STOCK_CENTER_DEFAULT_PERIOD;
+  function update(fields: Record<string, string>) {
+    url.update({
+      unitId: unitId || "0",
+      periodDays,
+      unidade: undefined,
+      periodo: undefined,
+      vaccineId: undefined,
+      from: undefined,
+      to: undefined,
+      month: undefined,
+      ...fields,
+    });
+  }
+  return {
+    unitId,
+    periodDays,
+    setUnitId: (id: string) => update({ unitId: id || "0" }),
+    setPeriodDays: (days: C.StockCenterPeriod) => update({ periodDays: days }),
+  };
 }
 export function FinancialFilters({
   filters,

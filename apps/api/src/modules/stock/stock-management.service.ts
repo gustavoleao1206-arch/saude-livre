@@ -387,34 +387,41 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
       throw error;
     }
     try {
-      return await this.db.runAs(scope, async (tx) => {
-        const units = await activeUnits(tx);
-        const now = this.clock.now();
-        const out = await runRoutineWork(routine, { tx, units, now, period, intelligence: this.intelligence });
-        if (out.report) {
-          const columns = REPORT_COLUMNS[out.report.kind];
-          await tx.stockScheduledReport.create({
-            data: {
-              tenantId,
-              kind: out.report.kind,
-              periodKey: period.key,
-              periodFrom: dateColumn(period.from),
-              periodTo: dateColumn(period.to),
-              runId: run.id,
-              generatedAt: now,
-              rowCount: out.report.rows.length,
-              columns: columns.map((c) => ({ ...c })),
-              rows: out.report.rows.map((r) => ({ unitId: r.unitId, cells: r.cells })),
-              totals: totalsOf(columns, out.report.rows),
-              notes: out.report.notes,
-            },
+      // A posição semanal reúne lotes e cadastros pendentes. Uma aprovação durante a leitura não pode
+      // fazer uma dose aparecer nos dois conjuntos ou desaparecer de ambos.
+      const options = routine === 'weekly_stock_report' ? { isolationLevel: 'RepeatableRead' as const } : undefined;
+      return await this.db.runAs(
+        scope,
+        async (tx) => {
+          const units = await activeUnits(tx);
+          const now = this.clock.now();
+          const out = await runRoutineWork(routine, { tx, units, now, period, intelligence: this.intelligence });
+          if (out.report) {
+            const columns = REPORT_COLUMNS[out.report.kind];
+            await tx.stockScheduledReport.create({
+              data: {
+                tenantId,
+                kind: out.report.kind,
+                periodKey: period.key,
+                periodFrom: dateColumn(period.from),
+                periodTo: dateColumn(period.to),
+                runId: run.id,
+                generatedAt: now,
+                rowCount: out.report.rows.length,
+                columns: columns.map((c) => ({ ...c })),
+                rows: out.report.rows.map((r) => ({ unitId: r.unitId, cells: r.cells })),
+                totals: totalsOf(columns, out.report.rows),
+                notes: out.report.notes,
+              },
+            });
+          }
+          return tx.stockRoutineRun.update({
+            where: { id: run.id },
+            data: { status: 'succeeded', finishedAt: now, summary: { units: out.units } },
           });
-        }
-        return tx.stockRoutineRun.update({
-          where: { id: run.id },
-          data: { status: 'succeeded', finishedAt: now, summary: { units: out.units } },
-        });
-      });
+        },
+        options,
+      );
     } catch (error) {
       const code = errorCodeOf(error);
       // Só o código e a tentativa (sem dado de pessoa nem da rede).
@@ -704,7 +711,7 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
 
   /** Os tipos que a pessoa vê (rentabilidade e fornecedores só com a leitura de custos). */
   private reportKindsOf(auth: RequestAuth): StockScheduledReportKind[] {
-    const costs = this.canSeeCosts(auth);
+    const costs = this.readableUnits(auth).some((unit) => hasAt(auth.grants, unit.id, 'stock.costs.read'));
     return STOCK_SCHEDULED_REPORT_KINDS.filter((k) => costs || !STOCK_SCHEDULED_REPORT_CATALOG[k].costsRequired);
   }
 
@@ -735,7 +742,6 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
           periodFrom: true,
           periodTo: true,
           generatedAt: true,
-          rowCount: true,
         },
         orderBy: [{ generatedAt: 'desc' }, { id: 'desc' }],
         take: query.limit + 1,
@@ -743,6 +749,22 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
       const page = pageFrom(rows, query.limit, (last) =>
         this.cursors.encodeName('stock_scheduled_reports', owner, { name: iso(last.generatedAt), id: last.id }),
       );
+      // O contador segue o mesmo recorte da leitura, inclusive quando o relatório contém várias unidades.
+      // Uma consulta para a página inteira, sem transportar os dados financeiros de cada relatório.
+      const readable = this.readableUnits(auth).map((u) => u.id);
+      const costUnits = readable.filter((id) => hasAt(auth.grants, id, 'stock.costs.read'));
+      const financial = kinds.filter((kind) => STOCK_SCHEDULED_REPORT_CATALOG[kind].costsRequired);
+      const counts = page.items.length
+        ? await tx.$queryRaw<{ id: string; visible: number }[]>`
+        SELECT r.id, count(*)::int AS visible
+          FROM stock_scheduled_reports r
+          CROSS JOIN LATERAL jsonb_array_elements(r.rows) entry
+         WHERE r.id = ANY(${page.items.map((r) => r.id)}::uuid[])
+           AND (entry->>'unitId') = ANY(${readable}::text[])
+           AND (r.kind <> ALL(${financial}::text[]) OR (entry->>'unitId') = ANY(${costUnits}::text[]))
+         GROUP BY r.id`
+        : [];
+      const countById = new Map(counts.map((r) => [r.id, r.visible]));
       return {
         items: page.items.map((r) => ({
           id: r.id,
@@ -752,7 +774,7 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
           periodFrom: dateOnly(r.periodFrom),
           periodTo: dateOnly(r.periodTo),
           generatedAt: iso(r.generatedAt),
-          rowCount: r.rowCount,
+          rowCount: countById.get(r.id) ?? 0,
         })),
         nextCursor: page.nextCursor,
       };
@@ -764,20 +786,41 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
     return this.db.run((tx) => this.reportFor(tx, auth, id));
   }
 
-  private async reportFor(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<StockScheduledReport> {
+  private async reportFor(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    id: string,
+    mode: 'view' | 'export' = 'view',
+  ): Promise<StockScheduledReport> {
     const row = await tx.stockScheduledReport.findUnique({
       where: { tenantId_id: { tenantId: auth.session.tenantId, id } },
     });
     const kind = row?.kind as StockScheduledReportKind | undefined;
     if (!row || !kind || !this.reportKindsOf(auth).includes(kind)) throw new ProblemException('resource.not_found');
-    const readable = new Set(this.readableUnits(auth).map((u) => u.id));
+    // Forme o recorte antes de calcular colunas e totais. A autorização de uma unidade
+    // não se estende ao CSV das demais unidades em que o usuário só pode consultar.
+    const readable = new Set(
+      this.readableUnits(auth)
+        .filter((u) => mode === 'view' || hasAt(auth.grants, u.id, 'reports.export'))
+        .map((u) => u.id),
+    );
     const costUnits = new Set(unitsWith(auth.grants, auth.units, 'stock.costs.read'));
     const all = (row.rows as unknown as ReportRow[]) ?? [];
     // Relatório só de custo: as linhas das unidades em que a pessoa vê custos; os outros, as unidades em que lê.
     const costsRequired = STOCK_SCHEDULED_REPORT_CATALOG[kind].costsRequired;
+    if (mode === 'export' && ![...readable].some((unitId) => !costsRequired || costUnits.has(unitId))) {
+      throw new ProblemException('access.forbidden');
+    }
     const visible = all.filter((r) => readable.has(r.unitId) && (!costsRequired || costUnits.has(r.unitId)));
-    const showCosts = visible.length > 0 ? visible.every((r) => costUnits.has(r.unitId)) : this.canSeeCosts(auth);
-    const columns = REPORT_COLUMNS[kind].filter((c) => showCosts || !c.cost);
+    const showCosts =
+      visible.length > 0
+        ? visible.every((r) => costUnits.has(r.unitId))
+        : [...readable].some((unitId) => costUnits.has(unitId));
+    // Relatórios históricos conservam o conjunto de colunas gravado na geração. A autorização de
+    // cada coluna vem sempre do catálogo atual, inclusive para exportações de posições antigas.
+    const saved =
+      kind === 'weekly_stock' ? new Set((row.columns as unknown as { key: string }[]).map((c) => c.key)) : null;
+    const columns = REPORT_COLUMNS[kind].filter((c) => (showCosts || !c.cost) && (!saved || saved.has(c.key)));
     const keys = new Set(columns.map((c) => c.key));
     const strip = (cells: Record<string, ReportCell>) =>
       Object.fromEntries(Object.entries(cells).filter(([k]) => keys.has(k)));
@@ -808,12 +851,10 @@ export class StockManagementService implements OnApplicationBootstrap, OnModuleD
     id: string,
   ): Promise<{ fileName: string; csv: string }> {
     // O relatório existe e a pessoa o vê antes de contar a exportação (id errado não gasta o limite).
-    await this.db.run((tx) => this.reportFor(tx, auth, id));
+    await this.db.run((tx) => this.reportFor(tx, auth, id, 'export'));
     await this.consumeExport(auth);
     return this.db.run(async (tx) => {
-      const report = await this.reportFor(tx, auth, id);
-      const exportable = new Set(unitsWith(auth.grants, auth.units, 'reports.export'));
-      if (exportable.size === 0) throw new ProblemException('access.forbidden');
+      const report = await this.reportFor(tx, auth, id, 'export');
       const columns: CsvColumn<Record<string, ReportCell>>[] = report.columns.map((c) => ({
         label: c.label,
         kind: c.type === 'money' || c.type === 'percent' ? 'money' : c.type === 'integer' ? 'number' : c.type,

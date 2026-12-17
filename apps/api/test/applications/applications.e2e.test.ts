@@ -233,6 +233,59 @@ describe('aplicações: triagem, aplicação, estorno e histórico (sl_test)', (
     expect(VaccineApplicationSchema.parse(res.body).guardian).toBeNull();
   });
 
+  it('FEFO · rejeita validade divergente ou recolhimento iniciado após a seleção, sem baixar a dose', async () => {
+    expectStatus(
+      await admin.put(`/users/${net.manager.id}/professional-registry`, {
+        registry: { council: 'COREN', number: '123456', uf: 'al' },
+      }),
+      200,
+    );
+    const options = async () =>
+      ApplicationOptionsSchema.parse(
+        (await gerente.get(`/applications/options?unitId=${unidade}&entitlementId=${com.direitoId}`)).body,
+      );
+    const o = await options();
+    const lot = o.lots[0]!;
+    const body = {
+      unitId: unidade,
+      entitlementId: com.direitoId,
+      lotId: lot.lotId,
+      dose: 'D1',
+      route: 'intramuscular',
+      site: 'left_vastus_lateralis',
+      screeningVersion: o.screening.version,
+      screening: o.screening.questions.map((q) => ({
+        questionId: q.id,
+        answer: q.riskAnswer === 'yes' ? 'no' : 'yes',
+      })),
+      guardianId: familia.maeId,
+      verifiedLot: { lotNumber: lot.lotNumber, expiresOn: lot.expiresOn },
+    };
+    expectProblem(
+      await gerente.post(
+        '/applications',
+        { ...body, verifiedLot: { ...body.verifiedLot, expiresOn: '2001-01-01' } },
+        chave(),
+      ),
+      422,
+      'application.lot_unavailable',
+    );
+    expectStatus(
+      await admin.post(
+        '/stock/recalls',
+        { vaccineId: sup.vacinaId, lotNumber: lot.lotNumber, reason: 'Recolhimento durante a conferência' },
+        chave(),
+      ),
+      201,
+    );
+    const blocked = await options();
+    expect(blocked.lots).toEqual([]);
+    expect(blocked.lotUnavailability).toEqual(expect.arrayContaining(['blocked', 'recalled']));
+    expectProblem(await gerente.post('/applications', body, chave()), 422, 'application.lot_unavailable');
+    expect((await saldo()).onHand).toBe(20);
+    expect((await direito()).status).toBe('pending');
+  });
+
   it('aplica com triagem, responsável e lote FEFO; não aplica duas vezes; estorno por outra pessoa devolve a dose', async () => {
     const opcoes = await gerente.get(`/applications/options?unitId=${unidade}&entitlementId=${com.direitoId}`);
     expectStatus(opcoes, 200);

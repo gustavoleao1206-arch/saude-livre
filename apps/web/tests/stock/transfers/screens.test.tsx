@@ -19,6 +19,7 @@ const calls = vi.hoisted(() => ({
   request: vi.fn(),
   dispatchDirect: vi.fn(),
   dispatch: vi.fn(),
+  approve: vi.fn(),
   receive: vi.fn(),
   resolve: vi.fn(),
   cancel: vi.fn(),
@@ -41,12 +42,22 @@ vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.clearAllMocks();
+  window.history.replaceState(null, "", "/estoque/transferencias");
   calls.units.mockResolvedValue({ items: units });
   calls.list.mockResolvedValue({ items: [transfer({ crossEntity: true })], nextCursor: null });
   calls.get.mockResolvedValue(transfer());
   calls.balances.mockResolvedValue({ items: balances, nextCursor: null });
   calls.products.mockResolvedValue({ items: [{ id: id(20), tradeName: "Apresentação sintética" }], nextCursor: null });
-  for (const op of ["request", "dispatchDirect", "dispatch", "receive", "resolve", "cancel", "reject"] as const)
+  for (const op of [
+    "request",
+    "dispatchDirect",
+    "dispatch",
+    "approve",
+    "receive",
+    "resolve",
+    "cancel",
+    "reject",
+  ] as const)
     calls[op].mockResolvedValue(transfer());
 });
 afterEach(() => document.documentElement.classList.remove("dark"));
@@ -102,6 +113,16 @@ it("lista filtra abas, apresenta situação por texto, selo e paginação", asyn
     "href",
     `/estoque/transferencias/${id(10)}`,
   );
+});
+it("resumo abre pedidos, viagens e divergências da unidade solicitada sem trocar a unidade de lançamento", async () => {
+  window.history.replaceState(null, "", `/estoque/transferencias?unidade=${id(2)}&abertas=1`);
+  mount(<TransfersPage />);
+  await screen.findByText("Em trânsito");
+  expect(calls.list).toHaveBeenLastCalledWith({ unitId: id(2), open: "true", cursor: undefined });
+  expect(screen.getByRole("tab", { name: "Em aberto" })).toHaveAttribute("aria-selected", "true");
+  expect(screen.queryByRole("link", { name: "Enviar vacinas" })).not.toBeInTheDocument();
+  await click("Voltar à unidade ativa");
+  await waitFor(() => expect(calls.list).toHaveBeenLastCalledWith({ unitId, open: "true", cursor: undefined }));
 });
 it("não mostra soma das doses quando uma linha veio nula", async () => {
   const t = transfer();
@@ -187,6 +208,81 @@ it("não envia lote com menos de dois dias de validade nem doses acima do dispon
   expect(screen.getAllByText(/Quantidade maior que o disponível/).length).toBeGreaterThan(0);
   expect(calls.dispatchDirect).not.toHaveBeenCalled();
 });
+it("aprova sem expedir, com versão conferida antes de salvar", async () => {
+  const t = transfer({ status: "requested", lines: [], dispatched: null, can: { ...transfer().can, approve: true } });
+  calls.get.mockResolvedValue(t);
+  mount(<TransferPage id={t.id} />);
+  await screen.findByRole("button", { name: "Aprovar pedido" });
+  await click("Aprovar pedido");
+  expect(screen.getByText(/O saldo só muda/)).toBeVisible();
+  expect(calls.approve).not.toHaveBeenCalled();
+  await click("Confirmar aprovação");
+  await waitFor(() => expect(calls.approve).toHaveBeenCalledWith(t.id, { version: 1 }));
+  expect(calls.dispatch).not.toHaveBeenCalled();
+});
+
+it("marca a chegada como parcela e mantém a conferência cega", async () => {
+  const t = await receiving();
+  await click("Receber vacinas");
+  await fillCounts();
+  await userEvent.setup().click(screen.getByRole("checkbox", { name: "Recebimento parcial" }));
+  expect(screen.getByText(/restante continuará em trânsito/)).toBeVisible();
+  expect(screen.queryByText(/91234|87 doses|Não mostrar pedido|Enviado:/)).not.toBeInTheDocument();
+  await click("Confirmar parcela");
+  await waitFor(() =>
+    expect(calls.receive).toHaveBeenCalledWith(t.id, {
+      version: 1,
+      temperature: 4.5,
+      partial: true,
+      counts: [
+        { lineId: id(201), doses: 5 },
+        { lineId: id(202), doses: 0 },
+      ],
+    }),
+  );
+});
+
+it("detalha a cadeia de frio e a nova contagem sem repetir as doses já recebidas", async () => {
+  const t = transfer({ version: 2, can: { ...transfer().can, receive: true } });
+  t.lines.forEach((l) => {
+    l.dosesSent = null;
+  });
+  const line = t.lines[0]!;
+  line.dosesReceived = 6;
+  line.dosesCounted = 6;
+  line.receipts = [
+    {
+      version: 2,
+      temperature: 9.2,
+      doses: 6,
+      received: { name: "Profissional de teste", userId: id(88), at: "2026-11-30T14:00:00Z" },
+    },
+  ];
+  calls.get.mockResolvedValue(t);
+  mount(<TransferPage id={t.id} />);
+  await screen.findByText("Recebimento parcial");
+  expect(screen.getByText("Bloqueio na chegada")).toBeVisible();
+  expect(screen.getByText(/Profissional de teste/)).toBeVisible();
+  expect(screen.queryByText(/^Em trânsito:/)).not.toBeInTheDocument();
+  await click("Receber vacinas");
+  expect(screen.getByText(/Conte somente as doses desta chegada/)).toBeVisible();
+  change("Contagem do lote SINTETICO-1", "2");
+  change("Contagem do lote SINTETICO-2", "0");
+  change("Temperatura da caixa na chegada (°C)", "5");
+  await click("Concluir recebimento");
+  await waitFor(() =>
+    expect(calls.receive).toHaveBeenCalledWith(t.id, {
+      version: 2,
+      temperature: 5,
+      partial: false,
+      counts: [
+        { lineId: id(201), doses: 2 },
+        { lineId: id(202), doses: 0 },
+      ],
+    }),
+  );
+});
+
 it("recebimento cego oculta enviado, pedido e observações e exige todos os lotes", async () => {
   await receiving();
   expect(screen.queryByText(/91234|87 doses|Não mostrar pedido|Enviado:/)).not.toBeInTheDocument();

@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from "@sl/contracts";
 import { useProfile } from "./support/env";
-test.use({ reducedMotion: "reduce" });
+test.use({ reducedMotion: "reduce", locale: "pt-BR", timezoneId: "America/Maceio" });
 const ARAPIRACA = "20000000-0000-4000-8000-000000000002";
 async function axe(page: Page) {
   await page.mouse.move(0, 0);
@@ -137,6 +137,18 @@ for (const theme of ["light", "dark"])
           await lot.getByLabel("Doses", { exact: true }).fill("6");
           await expect(page.getByText("Continuarão pendentes: 3 doses", { exact: true })).toBeVisible();
           await page.getByLabel("Motivo", { exact: true }).fill("Apresentação conferida na caixa");
+          const preview = page.getByRole("region", { name: "Prévia da distribuição" });
+          await expect(preview).toContainText("Distribuídas");
+          await expect(preview).toContainText("Parcial");
+          await expect(preview).toContainText("6");
+          if (process.env.CCA_ESTOQUE_CAPTURAS === "1") {
+            await page.evaluate(() => window.scrollTo(0, 0));
+            await page.screenshot({
+              path: test.info().outputPath("regularizacao.png"),
+              fullPage: true,
+              animations: "disabled",
+            });
+          }
           await confirm(page, "Completar o cadastro");
           await expect(page.getByText(/Pedido enviado para aprovação de outra pessoa\./)).toBeVisible();
           const completionId = (await approvalIds(page)).find((id) => id !== openingId);
@@ -165,9 +177,7 @@ for (const theme of ["light", "dark"])
           await axe(page);
           await page.goto("/estoque/alertas");
           await settled(page);
-          await expect(
-            page.getByText("Cadastro pendente", { exact: true }).filter({ visible: true }).first(),
-          ).toBeVisible();
+          await expect(page.getByRole("link", { name: /3 doses com cadastro pendente/ })).toBeVisible();
           await axe(page);
         });
         await expect(page.locator("html")).toHaveClass(new RegExp(theme));

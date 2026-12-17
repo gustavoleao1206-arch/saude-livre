@@ -18,6 +18,7 @@ export function DataChart({
   rows,
   series,
   columns = series,
+  empty = "Sem dados nesta seleção.",
   rowLabel = "Mês",
 }: {
   title: string;
@@ -26,6 +27,7 @@ export function DataChart({
   rows: ChartRow[];
   series: Series[];
   columns?: Column[];
+  empty?: string;
   rowLabel?: string;
 }) {
   const router = useRouter();
@@ -39,7 +41,7 @@ export function DataChart({
   return (
     <ChartCard title={title} description={description}>
       {!rows.length ? (
-        <p className="py-8 text-center text-sm text-muted-foreground">Sem dados nesta seleção.</p>
+        <p className="py-8 text-center text-sm text-muted-foreground">{empty}</p>
       ) : (
         <div className="grid min-w-0 gap-5 xl:grid-cols-2">
           <div

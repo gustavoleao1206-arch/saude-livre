@@ -4,13 +4,17 @@ import {
   StockBlockPageSchema,
   StockBlockSchema,
   StockLossResultSchema,
+  StockReceiptMatchSchema,
   StockReceiptOptionsSchema,
+  StockReceiptPageSchema,
   StockReceiptSchema,
   StockRecallSchema,
   StockRequestSchema,
   StockSummaryListSchema,
 } from '@sl/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { AppointmentsJobService } from '../../src/modules/appointments/appointments-job.service.js';
+import * as reservations from '../../src/modules/appointments/reservations.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createUser, expectNoInternalFields, signInAdmin, systemRoleIds } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
@@ -166,6 +170,59 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       expect(await divergences()).toEqual([]);
     });
 
+    it('C · ao perder a permissão de custos, a mesma chave de recebimento não devolve os valores antigos', async () => {
+      const roles = await systemRoleIds(owner, net.tenantId);
+      const { created, password } = await createUser(t, admin, {
+        memberships: [{ roleId: roles.network_admin, unitId: null }],
+      });
+      const email = created.user.email;
+      const original = new TestBrowser(t);
+      const { secret } = await signIn(original, t.clock, {
+        email,
+        password: created.credentials.temporaryPassword,
+        newPassword: password,
+      });
+      const key = chave();
+      const body = receiptBody();
+      const first = await original.post('/stock/receipts', body, key);
+      expectStatus(first, 201);
+      const full = StockReceiptSchema.parse(first.body);
+      expect(full.invoice.total).toBe('200.00');
+      expect(full.items[0]).toMatchObject({ acquisitionCost: '200.00', unitCostPerDose: '10.0000' });
+      expectStatus(
+        await admin.put(`/users/${created.user.id}/memberships`, {
+          memberships: [{ roleId: roles.vaccinator, unitId }],
+        }),
+        200,
+      );
+      const reduced = new TestBrowser(t);
+      await signIn(reduced, t.clock, { email, password, secret });
+      const replay = await reduced.post('/stock/receipts', body, key);
+      expectStatus(replay, 201);
+      for (const response of [
+        replay,
+        await reduced.get(`/stock/receipts/${full.id}`),
+        await reduced.post('/stock/receipts', receiptBody({}, 1002), chave()),
+      ]) {
+        const masked = StockReceiptSchema.parse(response.body);
+        expect(masked.invoice.total).toBeNull();
+        expect(masked.items[0]).toMatchObject({
+          doses: 20,
+          acquisitionCost: null,
+          unitCostPerDose: null,
+          priceVariancePercent: null,
+        });
+      }
+      expect(StockReceiptSchema.parse(replay.body).id).toBe(full.id);
+      const page = StockReceiptPageSchema.parse((await reduced.get(`/stock/receipts?unitId=${unitId}`)).body);
+      expect(page.items.map((i) => i.invoiceTotal)).toEqual([null, null]);
+      expect(StockReceiptSchema.parse((await admin.get(`/stock/receipts/${full.id}`)).body).invoice.total).toBe(
+        '200.00',
+      );
+      expect((await balances()).map((b) => b.onHand)).toEqual([20, 20]);
+      expect(await divergences()).toEqual([]);
+    });
+
     it('recusa nota duplicada, destinatário errado, conversão errada, total errado e validade curta sem confirmação', async () => {
       const first = await receive();
       const dup = await admin.post('/stock/receipts', receiptBody(), chave());
@@ -271,12 +328,26 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
           orderNumber: 1,
           orderStatus: 'partially_received',
           itemId: orderItemId,
-          packPrice: '100.0000',
+          packPrice: null,
           doses: 30,
           receivedDoses: 20,
           pendingDoses: 10,
         }),
       ]);
+      const withCosts = await admin.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=${SUPPLIER_CNPJ}`);
+      expect(StockReceiptOptionsSchema.parse(withCosts.body).orderItems[0]?.packPrice).toBe('100.0000');
+      expect(JSON.stringify(optionsRes.body)).not.toContain('100.0000');
+      const checks = await vaccinator.post('/stock/receipts/match', {
+        unitId,
+        supplierId,
+        items: [],
+        orderChecks: [
+          { productId, orderItemId, unitCostPerDose: '10.5000' },
+          { productId, orderItemId, unitCostPerDose: '11.0000' },
+          { productId, orderItemId: productId, unitCostPerDose: '11.0000' },
+        ],
+      });
+      expect(checks.body).toEqual({ items: [], aboveOrder: [false, true, null] });
       const unknown = StockReceiptOptionsSchema.parse(
         (await vaccinator.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=11222333000181`)).body,
       );
@@ -289,6 +360,40 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
         'validation_failed',
       );
       vaccinator.responses.forEach((r) => admin.responses.push(r));
+
+      // C · só a nova NF-e do mesmo pedido traz a parcela restante. O reenvio não altera o saldo.
+      const segunda = receiptBody(
+        {
+          withoutOrderReason: null,
+          items: [
+            {
+              ...receiptBody().items[0],
+              orderItemId,
+              quantity: 1,
+              lots: [lot('AB3', 10)],
+              costs: { product: '100.00' },
+            },
+          ],
+        },
+        1002,
+      );
+      segunda.invoice.total = '100.00';
+      const key = chave();
+      const valid = await admin.post('/stock/receipts', segunda, key);
+      expectStatus(valid, 201);
+      const replay = await admin.post('/stock/receipts', segunda, key);
+      expectStatus(replay, 201);
+      expect(StockReceiptSchema.parse(replay.body).id).toBe(StockReceiptSchema.parse(valid.body).id);
+      expectProblem(await admin.post('/stock/receipts', segunda, chave()), 409, 'stock.receipt_duplicate');
+      const result = await inTenant(owner, net.tenantId, async (tx) => ({
+        status: (await tx.purchaseOrder.findFirstOrThrow({ where: { number: 1 } })).status,
+        receipts: await tx.stockReceipt.count(),
+        titles: await tx.financeTitle.count({ where: { origin: 'stock_receipt' } }),
+        entries: await tx.stockMovement.count({ where: { receiptItemLotId: { not: null }, onHandDelta: { gt: 0 } } }),
+      }));
+      expect(result).toEqual({ status: 'received', receipts: 2, titles: 2, entries: 3 });
+      expect((await balances()).reduce((n, b) => n + b.onHand, 0)).toBe(30);
+      expect(await divergences()).toEqual([]);
     });
 
     it('chegada fora da faixa entra bloqueada; a qualidade libera parte pela avaliação técnica', async () => {
@@ -328,6 +433,56 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       inTenant(owner, net.tenantId, (tx) =>
         tx.financeTitle.findMany({ where: { stockReceiptId: receiptId }, orderBy: { installmentNumber: 'asc' } }),
       );
+
+    it('C · falha financeira reverte o lote, a chave fica disponível e a prévia encontra o único recebimento', async () => {
+      const key = chave();
+      const body = receiptBody({ installments: [{ number: '001', dueOn: isoDay(start, 30), amount: '220.00' }] });
+      const lookup = async (id = unitId) => {
+        const res = await admin.post('/stock/receipts/match', {
+          unitId: id,
+          supplierId,
+          invoiceKey: body.invoice.accessKey,
+          items: [{ description: 'Item sem correspondência' }],
+        });
+        expectStatus(res, 200);
+        return StockReceiptMatchSchema.parse(res.body);
+      };
+      expect((await lookup()).items[0]?.productId).toBeNull();
+      expectProblem(await admin.post('/stock/receipts', body, key), 422, 'finance.installments_mismatch');
+      expect(await balances()).toEqual([]);
+      expect((await lookup()).existingReceiptId).toBeUndefined();
+      expect(
+        await inTenant(owner, net.tenantId, (tx) => tx.financeTitle.count({ where: { origin: 'stock_receipt' } })),
+      ).toBe(0);
+      const corrected = receiptBody({ installments: [{ number: '001', dueOn: isoDay(start, 30), amount: '200.00' }] });
+      const ok = await admin.post('/stock/receipts', corrected, key);
+      expectStatus(ok, 201);
+      const receipt = StockReceiptSchema.parse(ok.body);
+      expect((await lookup()).existingReceiptId).toBe(receipt.id);
+      expect((await lookup(net.manager.unitIds[1])).existingReceiptId).toBeUndefined();
+      expect((await payables(receipt.id)).map((t) => t.amount.toFixed(2))).toEqual(['200.00']);
+      expect(receipt.items[0]).toMatchObject({ acquisitionCost: '200.00', doses: 20, unitCostPerDose: '10.0000' });
+      expect(await divergences()).toEqual([]);
+    });
+
+    it('C · falha da agenda após a entrada é sinalizada e a rotina não repete nota, título ou movimento', async () => {
+      const failure = vi.spyOn(reservations, 'reserveDueItems').mockRejectedValueOnce(new Error('falha sintética'));
+      try {
+        const receipt = await receive();
+        expect(receipt.reservationSyncPending).toBe(true);
+        const job = t.app.get(AppointmentsJobService);
+        await job.runOnce();
+        await job.runOnce();
+        expect(failure.mock.calls.length).toBeGreaterThan(1);
+        expectProblem(await admin.post('/stock/receipts', receiptBody(), chave()), 409, 'stock.receipt_duplicate');
+        expect(await payables(receipt.id)).toHaveLength(1);
+        expect(await inTenant(owner, net.tenantId, (tx) => tx.stockReceipt.count())).toBe(1);
+        expect((await balances()).reduce((n, b) => n + b.onHand, 0)).toBe(20);
+        expect(await divergences()).toEqual([]);
+      } finally {
+        failure.mockRestore();
+      }
+    });
 
     it('duplicatas viram títulos "a conferir"; a soma não passa do total; sem duplicata, um título sem vencimento', async () => {
       const over = receiptBody({

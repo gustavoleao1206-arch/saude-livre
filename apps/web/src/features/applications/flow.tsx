@@ -8,6 +8,15 @@ import { Textarea } from "@/components/ui/textarea";
 import { ProblemError, problemFromCode, problemFieldErrors, problemMessage } from "@/lib/api/problem";
 import { ApplicationRecord } from "./record";
 import { date, dateTime, ErrorNotice, Field, LoadState, Modal, selectClass, useApplications, useLoad } from "./shared";
+const unavailableLabels: Record<NonNullable<C.ApplicationOptions["lotUnavailability"]>[number], string> = {
+  empty: "Não há saldo desta vacina na unidade.",
+  expired: "Há lotes vencidos.",
+  expired_vial: "Há sobras de frascos abertos com validade encerrada.",
+  pending: "Há doses com cadastro incompleto.",
+  blocked: "Há doses bloqueadas ou em quarentena.",
+  recalled: "Há lote em recolhimento.",
+  reserved: "Há doses reservadas para outros atendimentos.",
+};
 const steps = ["Pessoa e vacina", "Triagem", "Lote", "Dose, via e local", "Confirmar"];
 export function suggestedDose(previous: C.ApplicationOptions["previousDoses"]): C.ApplicationDose {
   const doses = previous.map((p) => (/^D[1-5]$/.test(p.dose) ? Number(p.dose.slice(1)) : 0));
@@ -87,6 +96,16 @@ function FlowForm({
   const [guardianId, setGuardian] = useState("");
   const [lotId, setLot] = useState(o.lots[0]?.lotId ?? "");
   const [scanMessage, setScanMessage] = useState("");
+  const [verified, setVerified] = useState(false);
+  const [mismatch, setMismatch] = useState(false);
+  function selectLot(id: string) {
+    setLot(id);
+    setVerified(false);
+    setMismatch(false);
+    setScanMessage("");
+    setLotReason("");
+    setErrors({});
+  }
   const [lotReason, setLotReason] = useState("");
   const [riskConfirmation, setRisk] = useState("");
   const [dose, setDose] = useState<C.ApplicationDose>(suggestedDose(o.previousDoses));
@@ -122,6 +141,8 @@ function FlowForm({
     }
     if (current === 2) {
       if (!lot) next.lotId = "Selecione um lote disponível.";
+      else if (mismatch) next.lotId = "A validade lida diverge do cadastro. Confira o frasco e leia o código correto.";
+      else if (!verified) next.verifiedLot = "Confirme o lote e a validade no frasco antes de continuar.";
       if (outsideFefo && lotReason.trim().length < 3)
         next.lotReason = "Informe o motivo para usar outro lote (mínimo de 3 caracteres).";
     }
@@ -153,6 +174,7 @@ function FlowForm({
       screening: o.screening.questions.map((q) => ({ questionId: q.id, answer: answers[q.id] })),
       riskConfirmation: risk ? riskConfirmation : null,
       lotReason: outsideFefo ? lotReason : null,
+      verifiedLot: lot && verified ? { lotNumber: lot.lotNumber, expiresOn: lot.expiresOn } : undefined,
     });
     if (!parsed.success) {
       setError(parsed.error.issues[0]?.message);
@@ -169,6 +191,7 @@ function FlowForm({
         onOutdated();
         return;
       }
+      if (e instanceof ProblemError && e.code === "application.lot_unavailable") setVerified(false);
       const fields = problemFieldErrors(e);
       setErrors(Object.fromEntries(fields.map((f) => [f.path.split(".")[0], f.message])));
       const target = fields[0]?.path.split(".")[0];
@@ -178,6 +201,7 @@ function FlowForm({
         screening: 1,
         riskConfirmation: 1,
         lotId: 2,
+        verifiedLot: 2,
         lotReason: 2,
         dose: 3,
         route: 3,
@@ -351,7 +375,7 @@ function FlowForm({
                 );
                 const selected = matches.length === 1 ? matches[0] : undefined;
                 if (!selected) {
-                  setLot("");
+                  selectLot("");
                   setScanMessage(
                     number
                       ? `O lote ${number} não está entre os lotes que podem ser aplicados desta vacina nesta unidade (pode estar vencido, bloqueado, reservado para outra pessoa ou ser de outra vacina).`
@@ -359,7 +383,8 @@ function FlowForm({
                   );
                   return;
                 }
-                setLot(selected.lotId);
+                selectLot(selected.lotId);
+                setMismatch(!!value.reading.expiresOn && value.reading.expiresOn !== selected.expiresOn);
                 setScanMessage(
                   value.reading.expiresOn && value.reading.expiresOn !== selected.expiresOn
                     ? `A validade do código (${date(value.reading.expiresOn)}) é diferente da do lote (${date(selected.expiresOn)}). Confira o frasco.`
@@ -370,15 +395,22 @@ function FlowForm({
             <p role="status" className="text-sm">
               {scanMessage}
             </p>
-            <p className="text-sm">
-              {o.lots[0]?.openVial
-                ? "O lote com frasco aberto aparece primeiro."
-                : o.lots[0]?.reserved
-                  ? "O lote reservado para esta dose aparece primeiro."
-                  : "O primeiro lote é sugerido por vencer antes (FEFO)."}
-            </p>
+            {o.lots.length > 0 && (
+              <p className="text-sm">
+                {o.lots[0]?.openVial
+                  ? "O lote com frasco aberto aparece primeiro."
+                  : o.lots[0]?.reserved
+                    ? "O lote reservado para esta dose aparece primeiro."
+                    : "O primeiro lote é sugerido por vencer antes (FEFO)."}
+              </p>
+            )}
             <Field id="lotId" label="Lote" error={errors.lotId}>
-              <select {...a11y("lotId")} className={selectClass} value={lotId} onChange={(e) => setLot(e.target.value)}>
+              <select
+                {...a11y("lotId")}
+                className={selectClass}
+                value={lotId}
+                onChange={(e) => selectLot(e.target.value)}
+              >
                 <option value="">Selecione o lote</option>
                 {o.lots.map((l, i) => (
                   <option key={l.lotId} value={l.lotId}>
@@ -418,9 +450,49 @@ function FlowForm({
                 </div>
               </dl>
             ) : (
-              <p role="status">
-                Nenhum lote selecionado. Se não houver lotes disponíveis, procure o responsável pelo estoque.
-              </p>
+              <div role="status" className="space-y-2 rounded-lg bg-muted p-4 text-sm">
+                <p>Nenhum lote selecionado. Se não houver lotes disponíveis, procure o responsável pelo estoque.</p>
+                {!o.lots.length && o.lotUnavailability?.map((cause) => <p key={cause}>{unavailableLabels[cause]}</p>)}
+                {!o.lots.length && session.permissions.includes("stock.read") && (
+                  <Link
+                    className="inline-flex min-h-11 items-center underline"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    href={
+                      o.lotUnavailability?.includes("pending")
+                        ? `/estoque/cadastro-pendente?vacina=${o.vaccine.id}&unidade=${session.activeUnitId}`
+                        : `/estoque/lotes?vacina=${o.vaccine.id}&unidade=${session.activeUnitId}`
+                    }
+                  >
+                    {o.lotUnavailability?.includes("pending")
+                      ? "Conferir cadastro pendente"
+                      : "Conferir lotes e bloqueios"}{" "}
+                    em outra aba
+                  </Link>
+                )}
+              </div>
+            )}
+            {lot && (
+              <div className="rounded-lg border p-3 text-sm">
+                <label className="flex min-h-10 items-center gap-3 font-medium">
+                  <input
+                    {...a11y("verifiedLot")}
+                    type="checkbox"
+                    className="size-4 shrink-0 accent-primary"
+                    aria-required="true"
+                    checked={verified}
+                    disabled={mismatch}
+                    onChange={(e) => setVerified(e.target.checked)}
+                  />
+                  Conferi o lote {lot.lotNumber} e a validade {date(lot.expiresOn)} no frasco
+                </label>
+                {mismatch && <p className="text-danger">Leia novamente o código ou escolha o lote correto.</p>}
+                {errors.verifiedLot && !verified && (
+                  <p id="verifiedLot-error" role="alert" className="text-danger">
+                    {errors.verifiedLot}
+                  </p>
+                )}
+              </div>
             )}
             {outsideFefo && (
               <Field id="lotReason" label="Motivo para escolher outro lote" error={errors.lotReason}>
@@ -525,7 +597,7 @@ function FlowForm({
         <Button
           type="submit"
           loading={saving}
-          disabled={((step === 1 || step === 4) && blocked) || (step === 2 && !o.lots.length)}
+          disabled={((step === 1 || step === 4) && blocked) || (step === 2 && (!o.lots.length || mismatch))}
         >
           {step === 4 ? "Registrar aplicação" : "Continuar"}
         </Button>

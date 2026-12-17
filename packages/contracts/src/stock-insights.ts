@@ -156,6 +156,7 @@ export const STOCK_ASSISTANT_QUESTIONS = [
   'cost_increase',
   'price_review',
   'no_movement',
+  'idle_over_60d',
 ] as const;
 export const StockAssistantQuestionSchema = z.enum(STOCK_ASSISTANT_QUESTIONS, {
   error: 'Escolha uma pergunta da lista',
@@ -251,6 +252,12 @@ export const STOCK_ASSISTANT_CATALOG: Record<StockAssistantQuestion, StockAssist
     source: 'Rentabilidade (margem abaixo do mínimo, último custo ou sem preço)',
     href: '/estoque/rentabilidade',
     costs: true,
+  },
+  idle_over_60d: {
+    label: 'Quais vacinas estão paradas há mais de 60 dias?',
+    source: 'Estoque atual (histórico de saídas por unidade)',
+    href: '/estoque/atual',
+    costs: false,
   },
   no_movement: {
     label: 'Quais vacinas estão sem movimentação?',

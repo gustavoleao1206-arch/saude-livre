@@ -148,6 +148,37 @@ it("resultado existe vazio antes da ação; clique sem foco no botão usa mensag
   expect(result).toHaveTextContent("Fornecedor atualizado com sucesso.");
   await waitFor(() => expect(result).toHaveFocus());
 });
+it.each([true, false])("recarga que remove o controle respeita o foco definido pela tela (%s)", async (directed) => {
+  const pending = deferred<boolean>();
+  const load = () => pending.promise;
+  function Probe() {
+    const { data } = useLoad(load);
+    return (
+      <>
+        <h1>Novo agendamento</h1>
+        {data ? (
+          <button
+            key="novo"
+            ref={(button) => {
+              if (directed) button?.focus();
+            }}
+          >
+            Cadastrar nova pessoa
+          </button>
+        ) : (
+          <button key="cancelar">Cancelar</button>
+        )}
+      </>
+    );
+  }
+  render(<Probe />);
+  screen.getByRole("button", { name: "Cancelar" }).focus();
+  await act(async () => pending.resolve(true));
+  const destination = directed
+    ? screen.getByRole("button", { name: "Cadastrar nova pessoa" })
+    : screen.getByRole("heading");
+  expect(destination).toHaveFocus();
+});
 it("fechar diálogo cuja origem é body devolve foco ao título", async () => {
   render(wrap(<SupplierDetailPage id={supplyId(201)} />));
   fireEvent.click(await screen.findByRole("button", { name: "Alterar" }));

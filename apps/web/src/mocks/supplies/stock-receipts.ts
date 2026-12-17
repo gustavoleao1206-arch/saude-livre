@@ -5,6 +5,7 @@ import {
   balance,
   daysUntil,
   ensureLot,
+  hasAt,
   newBlock,
   post,
   recallFor,
@@ -14,12 +15,21 @@ import {
   type StockState,
 } from "./stock-state";
 
+/** Dados sintéticos completos no repositório em memória. Só a resposta recebe a máscara de permissões. */
+const storedReceipt = C.StockReceiptSchema.extend({
+  invoice: C.StockReceiptSchema.shape.invoice.extend({ total: C.MoneyValueSchema }),
+  items: C.StockReceiptSchema.shape.items.element
+    .extend({ acquisitionCost: C.MoneyValueSchema, unitCostPerDose: C.UnitPriceValueSchema })
+    .array(),
+});
+export type StoredReceipt = ReturnType<typeof storedReceipt.parse>;
+
 export function receive(
   db: StockState,
   supplies: SuppliesStore,
   s: C.SessionContext,
   input: C.StockReceiptCreateRequest,
-): C.StockReceipt {
+): StoredReceipt {
   const data = parse(C.StockReceiptCreateRequestSchema, input),
     u = unit(s, data.unitId, "stock.receive");
   const supplier = supplies.suppliers.find((v) => v.id === data.supplierId) ?? fail("validation_failed", "supplierId");
@@ -28,7 +38,7 @@ export function receive(
   if (existing)
     throw new ProblemError(
       problemFromCode("stock.receipt_duplicate", {
-        existingId: existing.id,
+        ...(hasAt(s, existing.unitId, "stock.read") ? { existingId: existing.id } : {}),
         errors: [{ path: "invoice.accessKey", message: "Nota já recebida. Abra o recebimento existente." }],
       }),
     );
@@ -147,7 +157,7 @@ export function receive(
         detail: `A soma dos itens é R$ ${C.centsToMoney(total)}.`,
       }),
     );
-  const r = C.StockReceiptSchema.parse({
+  const r = storedReceipt.parse({
     id: receiptId,
     unitId: u.id,
     unitName: u.name,

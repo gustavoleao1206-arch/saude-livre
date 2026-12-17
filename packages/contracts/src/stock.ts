@@ -538,8 +538,8 @@ export const StockReceiptOrderItemOptionSchema = z.object({
   vaccineName: z.string(),
   productName: z.string(),
   manufacturer: z.string(),
-  /** Preço da embalagem no pedido e doses por embalagem (para o destaque de preço acima do pedido). */
-  packPrice: UnitPriceValueSchema,
+  /** Preço da embalagem no pedido para a comparação de preços. Nulo sem stock.costs.read na unidade. */
+  packPrice: UnitPriceValueSchema.nullable(),
   dosesPerPack: z.number().int().min(1),
   doses: z.number().int().min(1),
   /** Doses já recebidas (recebimentos não estornados). */
@@ -567,9 +567,12 @@ export const StockReceiptOptionsSchema = z
   .meta({ id: 'StockReceiptOptions' });
 export type StockReceiptOptions = z.infer<typeof StockReceiptOptionsSchema>;
 
+/** Total da nota, custos e variação ficam nulos sem stock.costs.read na unidade da entrada. */
 export const StockReceiptSchema = z
   .object({
     id: UuidSchema,
+    /** Sinal da confirmação de entrada. A rotina da agenda repetirá apenas as reservas devidas. */
+    reservationSyncPending: z.boolean().optional(),
     unitId: UuidSchema,
     unitName: z.string(),
     supplier: z.object({ id: UuidSchema, name: z.string(), cnpj: CnpjValueSchema }),
@@ -580,7 +583,7 @@ export const StockReceiptSchema = z
       issuedOn: IsoDateSchema,
       issuerCnpj: CnpjValueSchema,
       recipientCnpj: CnpjValueSchema,
-      total: MoneyValueSchema,
+      total: MoneyValueSchema.nullable(),
     }),
     arrivalTemperatureC: z.number(),
     arrivalOutOfRange: z.boolean(),
@@ -609,8 +612,8 @@ export const StockReceiptSchema = z
         dosesPerUnit: z.number().int(),
         doses: z.number().int(),
         isBonus: z.boolean(),
-        acquisitionCost: MoneyValueSchema,
-        unitCostPerDose: UnitPriceValueSchema,
+        acquisitionCost: MoneyValueSchema.nullable(),
+        unitCostPerDose: UnitPriceValueSchema.nullable(),
         /** Variação sobre o preço aprovado, em % (alerta acima de 5%, decisão 8). */
         priceVariancePercent: z.number().nullable(),
         lots: z.array(z.object({ lot: StockLotRefSchema, doses: z.number().int(), blockedDoses: z.number().int() })),
@@ -648,7 +651,7 @@ export const StockReceiptListItemSchema = StockReceiptSchema.pick({
 })
   .extend({
     invoiceNumber: z.number().int(),
-    invoiceTotal: MoneyValueSchema,
+    invoiceTotal: MoneyValueSchema.nullable(),
     doses: z.number().int(),
     itemCount: z.number().int(),
   })
@@ -711,6 +714,8 @@ export const StockRequestLineSchema = z.object({
   expiresOn: IsoDateSchema,
   doses: z.number().int().min(1),
   blockId: UuidSchema.nullable(),
+  /** Somente na regularização com custo preenchido e para quem tem stock.costs.read na unidade. */
+  documentedCost: z.object({ unitCostPerDose: UnitPriceValueSchema, reference: z.string() }).optional(),
 });
 
 /**
@@ -869,6 +874,9 @@ export type StockOpeningRequest = z.input<typeof StockOpeningRequestSchema>;
 export const StockPendingCompletionRequestSchema = z
   .object({
     reason: ReasonSchema,
+    /** Saldo e versão do razão visto na prévia. Opcionais para compatibilidade com clientes antigos. */
+    expectedDosesRemaining: z.number().int().positive().optional(),
+    expectedMovementCount: z.number().int().positive().optional(),
     lines: z
       .array(
         z.object({
@@ -877,6 +885,8 @@ export const StockPendingCompletionRequestSchema = z
           expiresOn: IsoDateSchema,
           manufacturedOn: nullableFormField(IsoDateSchema).default(null),
           doses: z.number({ error: 'Informe as doses' }).int().min(1).max(1_000_000),
+          /** Só na falta de custo de origem e com documento. Nunca altera o restante da origem. */
+          documentedCost: z.object({ unitCostPerDose: UnitPriceSchema, reference: cleanText(3, 120) }).optional(),
         }),
       )
       .min(1, { message: 'Informe ao menos um lote' })

@@ -135,7 +135,8 @@ function Receipts() {
             </Link>
           </h2>
           <p>
-            {doseLabel(r.doses)} · {formatMoney(r.invoiceTotal)} · {r.itemCount} itens
+            {doseLabel(r.doses)} · {r.invoiceTotal !== null && `${formatMoney(r.invoiceTotal)} · `}
+            {r.itemCount} itens
           </p>
           <ReceiptBadges receipt={r} />
           <Stamp value={r.received} />
@@ -195,7 +196,8 @@ function Receipt({ id }: { id: string }) {
           <Section title={`Nota ${r.invoice.number}`}>
             <ReceiptBadges receipt={r} />
             <p>
-              {r.supplier.name} · {formatMoney(r.invoice.total)} · Emissão {dateLabel(r.invoice.issuedOn)}
+              {r.supplier.name} · {r.invoice.total !== null && `${formatMoney(r.invoice.total)} · `}Emissão{" "}
+              {dateLabel(r.invoice.issuedOn)}
             </p>
             <p className="break-all">Chave: {r.invoice.accessKey}</p>
             <p>
@@ -227,8 +229,13 @@ function Receipt({ id }: { id: string }) {
           {r.items.map((i) => (
             <Section key={i.id} title={`${i.vaccineName} · ${i.productName}`}>
               <p>
-                {i.quantity} {C.COMMERCIAL_UNIT_LABELS[i.commercialUnit]} · {doseLabel(i.doses)} ·{" "}
-                {formatMoney(i.acquisitionCost)} · {formatMoney(i.unitCostPerDose, 4)} por dose
+                {i.quantity} {C.COMMERCIAL_UNIT_LABELS[i.commercialUnit]} · {doseLabel(i.doses)}
+                {i.acquisitionCost !== null && i.unitCostPerDose !== null && (
+                  <>
+                    {" "}
+                    · {formatMoney(i.acquisitionCost)} · {formatMoney(i.unitCostPerDose, 4)} por dose
+                  </>
+                )}
               </p>
               {i.isBonus && <SupplyBadge>Bonificação</SupplyBadge>}
               {i.orderNumber && <p>Pedido {i.orderNumber}</p>}

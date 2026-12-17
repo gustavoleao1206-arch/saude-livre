@@ -375,6 +375,25 @@ test("recebimento pelo XML da NF-e: fornecedor e item do pedido pelas opções, 
 
   expect(await lotBalance(data.lotA)).toMatchObject({ onHand: 20, available: 20 });
   expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 20, available: 20 });
+  if (process.env.STOCK_CENTRAL_UNITS === "*") {
+    // I. Os movimentos já confirmados devem sobreviver à troca de interface, inclusive por lote.
+    await admin.goto("/estoque");
+    const search = admin.getByRole("searchbox", { name: "Pesquisar no estoque" });
+    await search.fill(data.supplierCode);
+    const detail = admin.locator("tbody button[data-details]").filter({ hasText: data.vaccine });
+    await expect(detail).toHaveCount(1);
+    await detail.click();
+    await expect(admin.getByRole("dialog")).toContainText(data.lotA);
+    await expect(admin.getByRole("dialog")).toContainText(data.lotB);
+    await admin.keyboard.press("Escape");
+    await admin.getByRole("button", { name: "Mais ações", exact: true }).click();
+    await admin.getByText("Usar visão clássica", { exact: true }).click();
+    await expect(admin.getByRole("heading", { name: "Central do estoque", exact: true })).toBeVisible();
+    expect(await lotBalance(data.lotA)).toMatchObject({ onHand: 20, available: 20 });
+    await admin.getByRole("button", { name: "Usar nova central" }).click();
+    await expect(detail).toBeVisible();
+    expect(await lotBalance(data.lotB)).toMatchObject({ onHand: 20, available: 20 });
+  }
   const orderId = await orderIdOf(orderNumber);
   expect(orderId).toBeDefined();
   const order = await api(adminContext).get<{ status: string }>(`/purchase-orders/${orderId!}`);

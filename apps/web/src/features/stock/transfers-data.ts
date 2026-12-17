@@ -27,6 +27,8 @@ export interface StockTransfersData {
   request(input: C.StockTransferRequestCreate): Promise<C.StockTransfer>;
   /** `POST /stock/transfers` (`Idempotency-Key`): a origem envia sem pedido. */
   dispatchDirect(input: C.StockTransferDispatchCreate): Promise<C.StockTransfer>;
+  /** Aprovação separada na origem. */
+  approve(id: string, input: C.StockTransferApprove): Promise<C.StockTransfer>;
   /** `POST /stock/transfers/:id/dispatch` (`Idempotency-Key`): a origem envia o pedido, podendo ajustar. */
   dispatch(id: string, input: C.StockTransferDispatch): Promise<C.StockTransfer>;
   /** `POST /stock/transfers/:id/reject`: a origem recusa o pedido, com o motivo. */
@@ -75,6 +77,14 @@ export function createStockTransfersData(session: C.SessionContext): StockTransf
         await browserApi.POST("/api/v1/stock/transfers", {
           params: { header: creationHeaders(session) },
           body: parseInput(C.StockTransferDispatchCreateSchema, input),
+        }),
+      ),
+    approve: async (id, input) =>
+      parseData(
+        C.StockTransferSchema,
+        await browserApi.POST("/api/v1/stock/transfers/{id}/approve", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.StockTransferApproveSchema, input),
         }),
       ),
     dispatch: async (id, input) =>

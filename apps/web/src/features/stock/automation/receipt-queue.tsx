@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useFormContext } from "react-hook-form";
+import { useFormContext, type FieldValues } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { NfeXmlError, readNfeFile } from "@/lib/nfe/read-nfe-xml";
@@ -16,8 +16,9 @@ type Entry = {
   status: "Na fila" | "Em conferência" | "Lançada" | "Não lida" | "Repetida na fila" | "Já lançada" | "Descartada";
   message?: string;
   receiptId?: string;
+  saved?: FieldValues;
 };
-export type ReceiptQueueOutcome = { key: string; id?: string; duplicate?: boolean; attempt: number };
+export type ReceiptQueueOutcome = { key: string; id?: string; duplicate?: boolean; warning?: string; attempt: number };
 export function ReceiptQueue({
   stock,
   onRead,
@@ -31,6 +32,7 @@ export function ReceiptQueue({
     suggestions: C.StockReceiptDocumentDraft["productSuggestions"],
     messages: string[],
     success: string,
+    xml?: { restoring: boolean },
   ) => void;
   onStart: () => void;
   onQueued: (value: boolean) => void;
@@ -50,8 +52,13 @@ export function ReceiptQueue({
   function publish() {
     setRows([...entries.current]);
   }
+  const saveActive = useCallback(() => {
+    const current = entries.current.find((row) => row.id === active.current && row.status === "Em conferência");
+    if (current) current.saved = structuredClone({ ...getValues(), confirmation: false });
+  }, [getValues]);
   const activate = useCallback(
     (entry?: Entry) => {
+      saveActive();
       entries.current = entries.current.map((row) => ({
         ...row,
         status: row.id === entry?.id ? "Em conferência" : row.status === "Em conferência" ? "Na fila" : row.status,
@@ -59,12 +66,15 @@ export function ReceiptQueue({
       active.current = entry?.id;
       if (entry?.draft) {
         onQueued(true);
-        reset(initial.current);
+        reset(entry.saved ?? initial.current);
         onRead(
           entry.draft,
           [],
           entry.draft.warnings,
-          "Dados importados. Confira apresentações, unidades comerciais e doses dos lotes.",
+          entry.saved
+            ? "Conferência retomada. Revise os dados e confirme novamente."
+            : "Dados importados. Confira apresentações, unidades comerciais e doses dos lotes.",
+          { restoring: !!entry.saved },
         );
       } else {
         onQueued(false);
@@ -73,7 +83,7 @@ export function ReceiptQueue({
       }
       setRows([...entries.current]);
     },
-    [onRead, onQueued, reset, onStart],
+    [onRead, onQueued, reset, onStart, saveActive],
   );
   const callbacks = useRef({ activate });
   useEffect(() => {
@@ -86,11 +96,17 @@ export function ReceiptQueue({
     if (!entry) return;
     entries.current = entries.current.map((row) =>
       row.id === entry.id
-        ? { ...row, status: outcome.duplicate ? "Já lançada" : "Lançada", receiptId: outcome.id }
+        ? {
+            ...row,
+            status: outcome.duplicate ? "Já lançada" : "Lançada",
+            receiptId: outcome.id,
+            saved: undefined,
+            message: outcome.warning,
+          }
         : row,
     );
     // Uma nota só (a fila sem outro arquivo): como antes da fila, abre os detalhes do recebimento lançado.
-    if (entries.current.length === 1 && !outcome.duplicate && outcome.id) {
+    if (entries.current.length === 1 && !outcome.duplicate && outcome.id && !outcome.warning) {
       leaving.current = true;
       router.push(`/estoque/recebimentos/${outcome.id}`);
       return;
@@ -133,7 +149,9 @@ export function ReceiptQueue({
     const entry = entries.current.find((r) => r.id === id);
     if (!entry) return;
     if (discard) {
-      entries.current = entries.current.map((row) => (row.id === id ? { ...row, status: "Descartada" } : row));
+      entries.current = entries.current.map((row) =>
+        row.id === id ? { ...row, status: "Descartada", saved: undefined } : row,
+      );
       if (active.current === id) activate(entries.current.find((r) => r.status === "Na fila"));
       else publish();
     } else activate(entry);
@@ -144,6 +162,7 @@ export function ReceiptQueue({
         stock={stock}
         onStart={onStart}
         onRead={(...args) => {
+          saveActive();
           entries.current = entries.current.map((row) =>
             row.status === "Em conferência" ? { ...row, status: "Na fila" } : row,
           );
@@ -160,7 +179,11 @@ export function ReceiptQueue({
               row.draft = await readNfeFile(file);
               if (
                 [...entries.current, ...batch].some(
-                  (r) => r.draft?.accessKey === row.draft!.accessKey && !!row.draft!.accessKey,
+                  (r) =>
+                    r.status !== "Descartada" &&
+                    r.status !== "Repetida na fila" &&
+                    r.draft?.accessKey === row.draft!.accessKey &&
+                    C.isValidNfeAccessKey(row.draft!.accessKey),
                 )
               )
                 row.status = "Repetida na fila";
@@ -186,7 +209,8 @@ export function ReceiptQueue({
               <p className="font-medium">{r.name}</p>
               {r.draft && (
                 <p>
-                  Nota {r.draft.number} · {r.draft.issuerName || r.draft.issuerCnpj} · {formatMoney(r.draft.total)}
+                  Nota {r.draft.number} · {r.draft.issuerName || r.draft.issuerCnpj} ·{" "}
+                  {C.MONEY_PATTERN.test(r.draft.total) ? formatMoney(r.draft.total) : "Total pendente"}
                 </p>
               )}
               <p>
@@ -206,7 +230,7 @@ export function ReceiptQueue({
                       variant="outline"
                       onClick={() => (dirty ? setConfirmation({ id: r.id }) : change(r.id))}
                     >
-                      Conferir nota {r.draft?.number}
+                      {r.saved ? "Retomar nota" : "Conferir nota"} {r.draft?.number}
                     </Button>
                   )}
                   <Button
@@ -234,7 +258,9 @@ export function ReceiptQueue({
           <p>
             {confirmation.href
               ? `${pending} notas ainda não lançadas. A fila será perdida ao sair.`
-              : "O formulário tem mudanças. Deseja descartá-las e continuar?"}
+              : !confirmation.discard && rows.some((r) => r.status === "Em conferência")
+                ? "Suas alterações ficarão na fila até sair desta tela. Deseja trocar de nota?"
+                : "O formulário tem mudanças. Deseja descartá-las e continuar?"}
           </p>
           <div className="flex gap-2">
             <Button type="button" variant="outline" onClick={() => setConfirmation(undefined)}>

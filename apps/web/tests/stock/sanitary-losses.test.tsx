@@ -23,6 +23,7 @@ vi.mock("recharts", async (original) => {
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.restoreAllMocks();
+  window.history.replaceState(null, "", "/estoque/perdas");
   resetSuppliesStore();
   suppliesMockControls.latencyMs = 0;
   suppliesMockControls.now = "2026-12-11T15:00:00Z";
@@ -131,4 +132,21 @@ it("calcula 90 dias inclusivos no fuso, inclusive na virada do dia", () => {
   vi.setSystemTime(new Date("2026-12-11T01:00:00Z"));
   expect(recentPeriod("America/Maceio")).toEqual({ from: "2026-09-12", to: "2026-12-10" });
   vi.useRealTimers();
+});
+
+it("preserva unidade e período do gráfico e filtra os registros do mês pelo teclado", async () => {
+  const api = createStockMock(admin());
+  window.history.replaceState(null, "", `/estoque/perdas?unitId=${unitId}&from=2026-01-01&to=2026-12-11`);
+  const query = vi.spyOn(api, "lossSummary");
+  mount(admin(), api);
+  const table = await screen.findByRole("table", { name: "Perdas por mês" });
+  expect(query).toHaveBeenCalledWith({ unitId, from: "2026-01-01", to: "2026-12-11" });
+  const button = within(table).getByRole("button", { name: "12/2026" });
+  button.focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => expect(query).toHaveBeenLastCalledWith({ unitId, from: "2026-12-01", to: "2026-12-11" }));
+  expect(await screen.findByRole("link", { name: "Ver registros de perda" })).toHaveAttribute(
+    "href",
+    `/estoque/historico?unitId=${unitId}&from=2026-12-01&to=2026-12-11&kind=loss`,
+  );
 });

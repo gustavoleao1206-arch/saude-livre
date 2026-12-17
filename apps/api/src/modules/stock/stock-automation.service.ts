@@ -5,6 +5,8 @@ import {
   gtin14,
   normalizeLotNumber,
   parseGs1,
+  priceVariancePercent,
+  RECEIVABLE_PURCHASE_ORDER_STATUSES,
   splitDoses,
   STOCK_OUTFLOW_CLASSES,
   STOCK_OUTFLOW_KINDS,
@@ -46,6 +48,8 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt } from '../purchases/purchase-rules.js';
+import { ReceiptsService } from './receipts.service.js';
+import { expiredDosesByLot } from './lot-eligibility.js';
 import { LOT_COST_SQL } from './lot-cost.js';
 import { requireUnit, startOfDayIn } from './stock-reads.service.js';
 import { dateOf, daysBetween, LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from './stock-views.js';
@@ -115,6 +119,7 @@ export class StockAutomationService {
     private readonly audit: AuditService,
     private readonly cursors: CursorCodec,
     private readonly clock: ClockService,
+    private readonly receipts: ReceiptsService,
   ) {}
 
   /** Unidades da consulta: a informada (com `stock.read`) ou todas em que a pessoa lê o estoque. */
@@ -197,12 +202,19 @@ export class StockAutomationService {
         : [[], []];
       const balanceOf = new Map(balances.map((b) => [b.lotId, b]));
 
+      const expiredOf = await expiredDosesByLot(tx, [unit.id], this.clock.now());
       const out: StockScanResult['lots'] = lots.map((lot) => {
         const b = balanceOf.get(lot.id) ?? { onHand: 0, reserved: 0, blocked: 0 };
         const expiresOn = dateOf(lot.expiresOn);
         const daysToExpiry = daysBetween(today, expiresOn);
         const expired = daysToExpiry < 0;
-        const split = splitDoses({ onHand: b.onHand, reserved: b.reserved, blocked: b.blocked, expired });
+        const split = splitDoses({
+          onHand: b.onHand,
+          reserved: b.reserved,
+          blocked: b.blocked,
+          expired,
+          expiredVialDoses: expiredOf(unit.id, lot.id),
+        });
         const origins = [...new Set(blocks.filter((x) => x.lotId === lot.id).map((x) => x.origin as StockBlockOrigin))];
         const expiryMismatch = reading.expiresOn !== null && reading.expiresOn !== expiresOn;
         // Os avisos de lote valem para o lote lido; a lista pelo GTIN só mostra a situação de cada um.
@@ -252,6 +264,38 @@ export class StockAutomationService {
         throw new ProblemException('validation_failed', {
           errors: [{ path: 'supplierId', message: 'Selecione um fornecedor cadastrado' }],
         });
+      }
+      // O perfil de recebimento precisa do aviso, inclusive quando não pode consultar o preço.
+      // Uma leitura de pedidos e uma de saldos para toda a nota. Nenhum valor sai na resposta.
+      const checks: Pick<StockReceiptMatch, 'aboveOrder'> = {};
+      if (body.orderChecks?.length) {
+        const rows = await tx.purchaseOrderItem.findMany({
+          where: {
+            id: { in: body.orderChecks.map((i) => i.orderItemId) },
+            order: {
+              unitId: body.unitId,
+              supplierId: supplier.id,
+              status: { in: [...RECEIVABLE_PURCHASE_ORDER_STATUSES] },
+              supplier: { status: 'active' },
+            },
+          },
+          select: { id: true, doses: true, productId: true, dosesPerPack: true, packPrice: true },
+        });
+        const received = await this.receipts.receivedByOrderItem(
+          tx,
+          rows.map((i) => i.id),
+        );
+        const byId = new Map(rows.map((i) => [i.id, i]));
+        checks.aboveOrder = body.orderChecks.map((i) => {
+          const oi = byId.get(i.orderItemId);
+          if (!oi || oi.productId !== i.productId || (received.get(oi.id) ?? 0) >= oi.doses) return null;
+          const percent = priceVariancePercent(
+            unitPriceToTicks(i.unitCostPerDose) * BigInt(oi.dosesPerPack),
+            unitPriceToTicks(oi.packPrice.toFixed(4)),
+          );
+          return percent === null ? null : percent > 5;
+        });
+        if (body.items.length === 0 && !body.invoiceKey) return { items: [], ...checks };
       }
       const products = await tx.vaccineProduct.findMany({
         where: { status: 'active' },
@@ -331,7 +375,20 @@ export class StockAutomationService {
           suggestions: scored.map((s) => matchProduct(s.product)),
         };
       });
-      return { items };
+      // A prévia não substitui a unicidade da chave nem a conferência na transação. Nada é gravado.
+      const existing =
+        body.invoiceKey && hasAt(auth.grants, body.unitId, 'stock.read')
+          ? await tx.stockReceipt.findFirst({
+              where: {
+                invoiceKey: body.invoiceKey,
+                unitId: body.unitId,
+                supplierId: body.supplierId,
+                reversedAt: null,
+              },
+              select: { id: true },
+            })
+          : null;
+      return { items, ...checks, ...(existing ? { existingReceiptId: existing.id } : {}) };
     });
   }
 
@@ -499,9 +556,11 @@ export class StockAutomationService {
             onHand: true,
             reserved: true,
             blocked: true,
+            lotId: true,
             lot: { select: { expiresOn: true, product: { select: { vaccineId: true } } } },
           },
         });
+        const expiredOf = await expiredDosesByLot(tx, unitIds, now);
         for (const b of stock) {
           const expired = dateOf(b.lot.expiresOn) < todayOf.get(b.unitId)!;
           const v = vaccines.get(b.lot.product.vaccineId);
@@ -511,6 +570,7 @@ export class StockAutomationService {
               reserved: b.reserved,
               blocked: b.blocked,
               expired,
+              expiredVialDoses: expiredOf(b.unitId, b.lotId),
             }).available;
         }
       }

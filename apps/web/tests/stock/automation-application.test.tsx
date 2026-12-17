@@ -36,6 +36,8 @@ it("lê apenas os lotes oferecidos e limpa seleção para lote fora da lista", a
   fireEvent.keyDown(field, { key: "Enter" });
   expect(screen.getByLabelText("Lote", { selector: "select" })).toHaveValue(lot.lotId);
   expect(screen.getByText(/A validade do código .*Confira o frasco/)).toBeVisible();
+  expect(screen.getByRole("checkbox", { name: /Conferi o lote/ })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Continuar" })).toBeDisabled();
   fireEvent.change(field, { target: { value: "FORA-DA-LISTA" } });
   fireEvent.keyDown(field, { key: "Enter" });
   expect(screen.getByLabelText("Lote", { selector: "select" })).toHaveValue("");

@@ -16,6 +16,7 @@ import {
 } from "./common";
 import { PriceSimulator } from "./simulator";
 import { MonthChart } from "./charts";
+import { useStockLocation, validId } from "../center/url";
 
 export function ProfitabilityPage() {
   return (
@@ -87,6 +88,8 @@ const columns = [
 ] as const;
 type SortKey = (typeof columns)[number][0];
 function VaccineTable({ data, legalEntityId }: { data: C.StockProfitability; legalEntityId?: string }) {
+  const url = useStockLocation();
+  const selected = validId(url.params.get("vaccineId"));
   const [sort, setSort] = useState<{ key: SortKey; desc: boolean }>({ key: "vaccineName", desc: false });
   const [expanded, setExpanded] = useState<string[]>([]);
   const [simulation, setSimulation] = useState<C.StockProfitabilityRow>();
@@ -97,19 +100,33 @@ function VaccineTable({ data, legalEntityId }: { data: C.StockProfitability; leg
     if (sort.key === "vaccineName") return r.vaccineName;
     return r[sort.key] === null ? null : Number(r[sort.key]);
   };
-  const rows = [...data.rows].sort((a, b) => {
-    const x = sortValue(a),
-      y = sortValue(b);
-    if (x === null) return y === null ? 0 : 1;
-    if (y === null) return -1;
+  const rows = data.rows
+    .filter((row) => !selected || row.vaccineId === selected)
+    .sort((a, b) => {
+      const x = sortValue(a),
+        y = sortValue(b);
+      if (x === null) return y === null ? 0 : 1;
+      if (y === null) return -1;
+      return (
+        (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR")) *
+        (sort.desc ? -1 : 1)
+      );
+    });
+  const clear = selected && (
+    <Button variant="outline" size="sm" onClick={() => url.update({ vaccineId: undefined })}>
+      Ver todas as vacinas
+    </Button>
+  );
+  if (!rows.length)
     return (
-      (typeof x === "number" && typeof y === "number" ? x - y : String(x).localeCompare(String(y), "pt-BR")) *
-      (sort.desc ? -1 : 1)
+      <>
+        <p>Sem vacinas nesta seleção.</p>
+        {clear}
+      </>
     );
-  });
-  if (!rows.length) return <p>Sem vacinas nesta seleção.</p>;
   return (
     <>
+      {clear}
       <div
         role="region"
         aria-label="Rentabilidade por vacina"
@@ -240,6 +257,9 @@ function VaccineTable({ data, legalEntityId }: { data: C.StockProfitability; leg
   );
 }
 function Breakdowns({ data }: { data: C.StockProfitability }) {
+  const url = useStockLocation();
+  const selectedMonth = url.params.get("month") ?? url.params.get("from")?.slice(0, 7);
+  const filterMonth = (month?: string) => url.update({ month, from: undefined, to: undefined });
   const sections = [
     ["Por unidade", data.byUnit],
     [
@@ -275,16 +295,47 @@ function Breakdowns({ data }: { data: C.StockProfitability }) {
             <p className="py-6 text-sm text-muted-foreground">Sem dados neste recorte</p>
           ) : (
             <div className="min-w-0 space-y-4">
-              {label === "Por mês" && <MonthChart rows={rows} />}
+              {label === "Por mês" && (
+                <>
+                  <MonthChart rows={rows} onSelect={filterMonth} />
+                  {selectedMonth && (
+                    <Button variant="outline" size="sm" onClick={() => filterMonth()}>
+                      Ver todos os meses
+                    </Button>
+                  )}
+                </>
+              )}
               <Table
                 caption={label}
                 labels={[label, "Receita", "Taxa do cartão", "Contribuição", "Margem bruta", "Margem de contribuição"]}
               >
-                {rows.map((r) => (
-                  <tr key={r.key}>
-                    <td>{r.label}</td>
-                    {(["revenue", "cardFees", "contribution", "grossMarginPct", "contributionMarginPct"] as const).map(
-                      (k) => (
+                {rows
+                  .filter(
+                    (r) =>
+                      label !== "Por mês" ||
+                      !selectedMonth ||
+                      !rows.some((row) => row.key === selectedMonth) ||
+                      r.key === selectedMonth,
+                  )
+                  .map((r) => (
+                    <tr key={r.key}>
+                      <td>
+                        {label === "Por mês" ? (
+                          <button
+                            type="button"
+                            className="font-medium text-link underline"
+                            aria-pressed={r.key === selectedMonth}
+                            onClick={() => filterMonth(r.key)}
+                          >
+                            {r.label}
+                          </button>
+                        ) : (
+                          r.label
+                        )}
+                      </td>
+                      {(
+                        ["revenue", "cardFees", "contribution", "grossMarginPct", "contributionMarginPct"] as const
+                      ).map((k) => (
                         <td key={k}>
                           <Value
                             value={r[k]}
@@ -292,10 +343,9 @@ function Breakdowns({ data }: { data: C.StockProfitability }) {
                             reason={data.notes.join(" ")}
                           />
                         </td>
-                      ),
-                    )}
-                  </tr>
-                ))}
+                      ))}
+                    </tr>
+                  ))}
               </Table>
             </div>
           )}
