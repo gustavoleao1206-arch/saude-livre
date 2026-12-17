@@ -57,7 +57,7 @@ interface Prepared {
   readonly dpsId: string;
   /** A DPS já tinha Id: pode ter chegado à Sefin antes, então consulta antes de enviar de novo. */
   readonly resend: boolean;
-  readonly signedXml: string;
+  readonly signedXml: string | null;
   readonly tls: SefinTls;
 }
 
@@ -108,7 +108,13 @@ export class NationalFiscalProvider implements FiscalProvider {
       if (prepared.resend) {
         const found = await this.findIssued(client, prepared);
         if (found) return found;
+        if (doc.consultOnly)
+          return reject(
+            'NFSE-CONFERIR',
+            'A consulta não localizou a DPS. Concilie no emissor antes de qualquer nova emissão.',
+          );
       }
+      if (!prepared.signedXml) return reject('NFSE-CONFERIR', 'Somente consulta disponível para esta DPS.');
       const res = await client.post(SEFIN_PATHS.emit(), { [SEFIN_FIELDS.dpsRequest]: gzipBase64(prepared.signedXml) });
       // `return await`: a falha de rede ao buscar o XML ainda cai no `catch` abaixo.
       if (res.status === 200 || res.status === 201) return await this.authorized(client, prepared, res.body);
@@ -127,7 +133,8 @@ export class NationalFiscalProvider implements FiscalProvider {
           .slice(0, 1000),
       );
     } catch (error) {
-      if (error instanceof SefinTransportError) return retry('sefin_unreachable', error.message.slice(0, 200));
+      if (error instanceof SefinTransportError)
+        return retry('sefin_unreachable', 'A comunicação com a Sefin foi interrompida. Consulte a situação da nota.');
       throw error;
     } finally {
       client.close();
@@ -181,7 +188,8 @@ export class NationalFiscalProvider implements FiscalProvider {
           .slice(0, 1000),
       );
     } catch (error) {
-      if (error instanceof SefinTransportError) return retry('sefin_unreachable', error.message.slice(0, 200));
+      if (error instanceof SefinTransportError)
+        return retry('sefin_unreachable', 'A comunicação com a Sefin foi interrompida. Consulte a situação da nota.');
       throw error;
     } finally {
       client.close();
@@ -198,7 +206,7 @@ export class NationalFiscalProvider implements FiscalProvider {
     const settings = await tx.fiscalSettings.findUnique({
       where: { tenantId_legalEntityId: { tenantId: doc.tenantId, legalEntityId: doc.legalEntityId } },
     });
-    if (!settings || settings.nationalEnvironment === 'disabled') {
+    if (!settings?.enabled || settings.nationalEnvironment === 'disabled') {
       throw new NotReady('national_disabled', 'O emissor nacional está desligado para este CNPJ.');
     }
     const environment = settings.nationalEnvironment as DpsEnvironment;
@@ -208,6 +216,9 @@ export class NationalFiscalProvider implements FiscalProvider {
     const row = await tx.fiscalDocument.findUniqueOrThrow({
       where: { id: doc.documentId },
       select: {
+        status: true,
+        attempts: true,
+        channelReviewedAt: true,
         dpsEnvironment: true,
         dpsSeries: true,
         dpsNumber: true,
@@ -223,6 +234,24 @@ export class NationalFiscalProvider implements FiscalProvider {
         snapshotId: true,
       },
     });
+    if (doc.claimAttempt !== undefined && (row.status !== 'processing' || doc.claimAttempt !== row.attempts)) {
+      throw new NotReady('claim_expired', 'A reserva de processamento expirou. Consulte o documento.');
+    }
+    if (doc.consultOnly && !row.dpsId)
+      throw new NotReady(
+        'NFSE-CONFERIR',
+        'Não há DPS reservada para consulta. Verifique a obrigação com o setor fiscal.',
+      );
+    if (
+      !row.dpsId &&
+      settings.channelEnabledAt &&
+      (row.channelReviewedAt ?? row.createdAt) < settings.channelEnabledAt
+    ) {
+      throw new NotReady(
+        'NFSE-FILA-ANTIGA',
+        'Confira a competência e a existência de uma nota já emitida antes de liberar a obrigação anterior à ativação.',
+      );
+    }
     // A configuração pode mudar até depois de um pedido de reenvio. Confira sob a trava do CNPJ,
     // antes de abrir o certificado ou consultar a Sefin. O Id da DPS não distingue os ambientes.
     if (row.dpsId !== null) {
@@ -240,6 +269,10 @@ export class NationalFiscalProvider implements FiscalProvider {
       }
     }
     const a1 = await this.openCertificate(tx, doc.tenantId, doc.legalEntityId);
+    // Uma consulta nunca reconstrói a DPS, nunca consome número e não depende de dados cadastrais atuais do tomador.
+    if (doc.consultOnly && row.dpsId) {
+      return { environment, dpsId: row.dpsId, resend: true, signedXml: null, tls: this.tls(a1) };
+    }
     // ADR-0049: a descrição e os tributos aproximados vêm do retrato gravado pela fila (o mesmo no reenvio).
     const snapshotRow = row.snapshotId
       ? await tx.fiscalDocumentSnapshot.findUniqueOrThrow({
@@ -425,8 +458,19 @@ export class NationalFiscalProvider implements FiscalProvider {
 
   /** Resposta com a chave: o número e a data vêm do XML da NFS-e (da resposta ou consultado pela chave). */
   private async authorized(client: SefinClient, prepared: Prepared, body: unknown): Promise<NfseResult> {
+    const responseDps = sefinString(body, 'idDps');
+    if (responseDps && responseDps !== prepared.dpsId)
+      return retry('sefin_wrong_key', 'A resposta se refere a outra DPS. Verifique o documento.');
     const accessKey = sefinString(body, SEFIN_FIELDS.accessKey);
     if (!accessKey) return retry('sefin_no_key', 'A Sefin respondeu sem a chave de acesso; nova consulta em seguida.');
+    // A chave de 50 posições identifica o município e o prestador. Não atribua a resposta a outro CNPJ.
+    if (
+      !/^[0-9]{9}[A-Z0-9]{12}[0-9]{29}$/.test(accessKey) ||
+      accessKey.slice(0, 7) !== prepared.dpsId.slice(3, 10) ||
+      accessKey.slice(9, 23) !== prepared.dpsId.slice(11, 25)
+    ) {
+      return retry('sefin_wrong_key', 'A chave recebida não confere com o prestador da DPS.');
+    }
     let xmlB64 = sefinString(body, SEFIN_FIELDS.nfseXml);
     if (!xmlB64) {
       const nfse: SefinResponse = await client.get(SEFIN_PATHS.nfse(accessKey));
@@ -437,6 +481,8 @@ export class NationalFiscalProvider implements FiscalProvider {
     if (xmlB64) {
       try {
         const decoded = gunzipBase64(xmlB64);
+        if (!nfseBelongsTo(decoded, accessKey))
+          return retry('sefin_wrong_xml', 'O XML não corresponde à chave recebida. Consulte a DPS.');
         summary = nfseSummary(decoded);
         // Só guarda o XML que é desta nota (o Id da NFS-e traz a chave de acesso).
         xml = nfseBelongsTo(decoded, accessKey) ? decoded : null;

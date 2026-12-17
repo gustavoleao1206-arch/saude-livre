@@ -6,6 +6,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { ProblemError, problemFromCode, problemFieldErrors, problemMessage } from "@/lib/api/problem";
+import { RiaContextFields } from "./ria-context";
 import { ApplicationRecord } from "./record";
 import { date, dateTime, ErrorNotice, Field, LoadState, Modal, selectClass, useApplications, useLoad } from "./shared";
 const unavailableLabels: Record<NonNullable<C.ApplicationOptions["lotUnavailability"]>[number], string> = {
@@ -94,6 +95,9 @@ function FlowForm({
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<Record<string, C.ScreeningAnswer>>({});
   const [guardianId, setGuardian] = useState("");
+  const [group, setGroup] = useState("");
+  const [maternal, setMaternal] = useState("");
+  const ria = C.RiaClinicalContextSchema.safeParse({ group, maternal });
   const [lotId, setLot] = useState(o.lots[0]?.lotId ?? "");
   const [scanMessage, setScanMessage] = useState("");
   const [verified, setVerified] = useState(false);
@@ -170,6 +174,7 @@ function FlowForm({
       route,
       site,
       guardianId: guardianId || null,
+      ...(ria.success ? { ria: ria.data } : {}),
       screeningVersion: o.screening.version,
       screening: o.screening.questions.map((q) => ({ questionId: q.id, answer: answers[q.id] })),
       riskConfirmation: risk ? riskConfirmation : null,
@@ -264,6 +269,11 @@ function FlowForm({
               </p>
               <ErrorNotice error={errors.entitlementId} />
             </div>
+            {!!o.rndsMissing?.length && (
+              <p className="rounded-lg border border-warning p-3 text-sm" role="status">
+                Pendências para o envio à RNDS · {o.rndsMissing.join(", ")}. Confira os cadastros antes da aplicação.
+              </p>
+            )}
             <h3 className="font-medium">Doses anteriores desta vacina</h3>
             {o.previousDoses.length ? (
               <ul className="space-y-2 text-sm">
@@ -308,6 +318,7 @@ function FlowForm({
             <p className="rounded-lg bg-info-soft p-3 text-sm text-info">
               Lista inicial de perguntas: a validar pelo responsável técnico. Versão {o.screening.version}.
             </p>
+            <RiaContextFields group={group} maternal={maternal} setGroup={setGroup} setMaternal={setMaternal} />
             <div
               id="screening"
               aria-describedby={errors.screening ? "screening-error" : undefined}

@@ -2,6 +2,7 @@
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import Link from "next/link";
+import { useFrontDesk } from "./rollout";
 import { useCallback } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -44,12 +45,13 @@ const paymentInput = z
   })
   .transform(contractInput(C.SalePaymentCreateRequestSchema));
 export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale) => void }) {
-  const { sales, cash, unitId } = useCommerce();
+  const { sales, cash, unitId, session } = useCommerce();
+  const desk = useFrontDesk();
   const state = useLoad(
-    useCallback(
-      async () => ({ current: await cash.current({ unitId }), options: await cash.options({ unitId }) }),
-      [cash, unitId],
-    ),
+    useCallback(async () => {
+      const [current, options] = await Promise.all([cash.current({ unitId }), cash.options({ unitId })]);
+      return { current, options };
+    }, [cash, unitId]),
   );
   return (
     <>
@@ -59,7 +61,10 @@ export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale
           <Notice>
             É necessário um caixa aberto da sua pessoa para receber.{" "}
             {!state.data.current.session && (
-              <Link className="underline" href="/vendas/caixa">
+              <Link
+                className="underline"
+                href={desk ? `/vendas/caixa?receber=${sale.id}&unidade=${unitId}` : "/vendas/caixa"}
+              >
                 Abrir caixa
               </Link>
             )}
@@ -83,7 +88,7 @@ export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale
               installments: 1,
             }}
             label="Confirmar recebimento"
-            onSave={async (v) => onSave(await sales.pay(sale.id, v))}
+            onSave={async (v) => onSave(await sales.pay(sale.id, { ...v, saleVersion: sale.version }))}
           >
             <p>
               Saldo em aberto: <strong>{formatMoney(sale.openBalance)}</strong>
@@ -91,6 +96,13 @@ export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale
             <Field name="method" label="Forma de pagamento" options={C.PAYMENT_METHOD_LABELS} />
             <Field name="amount" label="Valor a receber" type="money" />
             <PaymentFields options={state.data.options} />
+            {desk && (
+              <PaymentPreview
+                sale={sale}
+                operator={session.user.name}
+                register={state.data.current.session.register.name}
+              />
+            )}
           </CommerceForm>
         ))}
     </>
@@ -158,5 +170,65 @@ function PaymentFields({ options }: { options: C.CashOptions }) {
         </>
       )}
     </>
+  );
+}
+
+function PaymentPreview({ sale, operator, register }: { sale: C.Sale; operator: string; register: string }) {
+  const { control } = useFormContext();
+  const [amount, method, installments, mode] = useWatch({
+    control,
+    name: ["amount", "method", "installments", "cardMode"],
+  });
+  let paid: bigint;
+  try {
+    paid = C.moneyToCents(parseBrazilianMoney(amount));
+  } catch {
+    return <p>Informe o valor recebido para conferir o saldo.</p>;
+  }
+  const remaining = C.moneyToCents(sale.openBalance) - paid;
+  const count =
+    method === "credit_card" &&
+    mode !== "credit" &&
+    Number.isInteger(installments) &&
+    installments > 1 &&
+    installments <= C.MAX_CARD_INSTALLMENTS
+      ? BigInt(installments)
+      : 1n;
+  const brl = (v: bigint) => formatMoney(C.centsToMoney(v));
+  if (remaining < 0n || paid <= 0n)
+    return (
+      <p role="alert" className="text-danger">
+        Informe um valor positivo, até o saldo da venda.
+      </p>
+    );
+  return (
+    <div className="space-y-2 rounded-xl border bg-muted/40 p-3 text-sm" aria-live="polite">
+      <div className="flex flex-wrap justify-between gap-2 text-xs">
+        <span>
+          Total <strong className="block">{formatMoney(sale.total)}</strong>
+        </span>
+        <span>
+          Pago agora <strong className="block">{brl(paid)}</strong>
+        </span>
+        <span>
+          Saldo restante <strong className="block">{brl(remaining)}</strong>
+        </span>
+      </div>
+      {count > 1n && (
+        <p>
+          {String(count)} parcelas de aproximadamente {brl(paid / count)}. Total de {brl(paid)}.
+        </p>
+      )}
+      {remaining > 0n && <p>Recebimento parcial. Você poderá escolher outra forma para o saldo.</p>}
+      <p className="text-xs">
+        {operator} · {register}
+      </p>
+      {method !== "cash" && (
+        <p className="text-xs">
+          Confira a transação no banco ou na maquininha antes de registrar. O Financeiro confirma a liquidação no
+          extrato.
+        </p>
+      )}
+    </div>
   );
 }

@@ -150,6 +150,7 @@ export const UnitSchema = z
     uf: UfSchema,
     timezone: BrTimezoneSchema,
     cnes: CnesValueSchema.nullable(),
+    rndsOffline: z.boolean().optional(),
     /** (0.21.0) O endereço da unidade (a cidade e a UF ficam nos campos acima). */
     address: UnitAddressSchema,
     status: ActiveStatusSchema,
@@ -179,6 +180,7 @@ export const CreateUnitRequestSchema = z
     timezone: BrTimezoneSchema,
     /** Opcional: ausente, null ou '' viram null. */
     cnes: UnitCnesSchema.default(null),
+    rndsOffline: z.boolean().optional(),
     /** (0.21.0) O endereço, opcional. */
     postalCode: unitAddressInput.postalCode.default(null),
     street: unitAddressInput.street.default(null),
@@ -198,6 +200,7 @@ export const UpdateUnitRequestSchema = z
     uf: UfSchema.optional(),
     timezone: BrTimezoneSchema.optional(),
     cnes: UnitCnesSchema.optional(),
+    rndsOffline: z.boolean().optional(),
     postalCode: unitAddressInput.postalCode.optional(),
     street: unitAddressInput.street.optional(),
     number: unitAddressInput.number.optional(),

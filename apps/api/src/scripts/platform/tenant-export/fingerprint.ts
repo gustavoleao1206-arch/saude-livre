@@ -70,6 +70,7 @@ export const VOLATILE_COLUMNS: ReadonlySet<string> = new Set([
   'rnds_outbox.attempts',
   'rnds_outbox.next_attempt_at',
   'rnds_outbox.processing_started_at',
+  'rnds_outbox.last_attempt_at',
   'rnds_outbox.last_error_code',
   'rnds_outbox.last_error_message',
   'rnds_outbox.updated_at',

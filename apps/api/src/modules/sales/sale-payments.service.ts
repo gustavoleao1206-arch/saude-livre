@@ -1,3 +1,4 @@
+import { assertVersion } from '../../core/db/optimistic.js';
 import { Injectable } from '@nestjs/common';
 import {
   CARD_BRAND_LABELS,
@@ -240,6 +241,7 @@ export class SalePaymentsService {
           moneyToCents(m2(sale.refundPendingTotal));
         out.push({
           id: sale.id,
+          version: sale.version,
           number: sale.number!,
           unit: { id: sale.unitId, name: units.get(sale.unitId) ?? '' },
           items: sale.items
@@ -294,6 +296,8 @@ export class SalePaymentsService {
       const unitId = await this.counterUnit(tx, auth, sale);
       if (!hasAt(auth.grants, unitId, 'sales.write')) throw new ProblemException('access.forbidden');
       if (sale.status !== 'confirmed') throw new ProblemException('sale.invalid_transition');
+      // Vendas abertas em duas abas podem ter saldo suficiente para duas parcelas iguais.
+      if (input.saleVersion !== undefined) assertVersion(sale, input.saleVersion);
       if (sale.customerKind !== 'person' || !sale.legalEntityId) {
         throw new ProblemException('sale.invalid_transition', { detail: 'Venda à empresa é paga pela fatura.' });
       }

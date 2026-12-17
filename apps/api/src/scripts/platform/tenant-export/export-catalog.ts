@@ -133,6 +133,17 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
     open: (o, tenantId, row, sealed) =>
       o.pii.openProfessionalCns({ tenantId, userId: text(row, 'applied_by') }, sealed),
   },
+  // Contexto clínico da RIA. O vínculo ao paciente vem da aplicação na mesma rede, sem novo cadastro na fila.
+  'rnds_outbox.context_sealed': {
+    as: 'ria_context',
+    needs: ['application_id', 'patient_person_id'],
+    open: (o, tenantId, row, sealed) => {
+      const value = o.pii.openNote({ tenantId, patientId: patientId(row) }, 'application_note', sealed);
+      const record = JSON.parse(value) as { applicationId?: unknown };
+      if (record.applicationId !== text(row, 'application_id')) throw new Error('Contexto de outra aplicação');
+      return value;
+    },
+  },
   'vaccine_applications.risk_confirmation': {
     as: 'risk_confirmation',
     needs: ['patient_person_id'],

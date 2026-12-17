@@ -3,7 +3,7 @@ import { TenantLimitNotice, withLimitMessage } from "./limits/notice";
 import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
-import type { FieldValues, UseFormReturn } from "react-hook-form";
+import type { FieldValues, Path, UseFormReturn } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
 import { CepLookupField, useCepLookup } from "@/features/addresses/cep-lookup";
 import { DataTable } from "@/components/ds/data-table";
@@ -516,6 +516,16 @@ function UnitDetails<T extends FieldValues, O extends FieldValues>({
           }
         </FormField>
       ))}
+      <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+        <input className="mt-1 size-4 shrink-0" type="checkbox" {...form.register("rndsOffline" as Path<T>)} />
+        <span>
+          Sala permanentemente sem conectividade
+          <span className="block text-muted-foreground">
+            Prazo da RNDS de 15 dias para as próximas aplicações nesta unidade. Mantenha desmarcado para salas
+            conectadas, mesmo durante quedas de internet. Prazo de 24 horas.
+          </span>
+        </span>
+      </label>
       {children(lookup.cancel)}
     </div>
   );

@@ -48,7 +48,8 @@ export const SEFIN_FIELDS = {
 
 /** Compacta (GZip) e codifica em Base64, como a Sefin espera o XML. */
 export const gzipBase64 = (xml: string): string => gzipSync(Buffer.from(xml, 'utf8')).toString('base64');
-export const gunzipBase64 = (b64: string): string => gunzipSync(Buffer.from(b64, 'base64')).toString('utf8');
+export const gunzipBase64 = (b64: string): string =>
+  gunzipSync(Buffer.from(b64, 'base64'), { maxOutputLength: 8 * 1024 * 1024 }).toString('utf8');
 
 /** O primeiro dos nomes com texto (ou número) na resposta. */
 const pick = (obj: Record<string, unknown>, names: readonly string[]): string | undefined =>
@@ -70,10 +71,18 @@ export function sefinErrors(body: unknown, status: number): SefinError[] {
   const errors = list
     .filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
     .map((e) => {
-      const code = pick(e, SEFIN_FIELDS.errorCode) ?? `http_${status}`;
-      const detail = pick(e, SEFIN_FIELDS.errorDetail);
-      const message = [pick(e, SEFIN_FIELDS.errorMessage), detail].filter(Boolean).join(' — ');
-      return { code: code.slice(0, 20), message: (message || `Recusa da Sefin (HTTP ${status})`).slice(0, 500) };
+      // A recusa pode trazer CPF, nomes e o conteúdo do XML. A fila e os logs só devem receber códigos e
+      // orientações locais, inclusive para mensagens de cancelamento.
+      const rawCode = pick(e, SEFIN_FIELDS.errorCode) ?? '';
+      const code = /^[A-Za-z]{1,5}[-_]?[0-9]{1,6}$/.test(rawCode) ? rawCode : `http_${status}`;
+      const help: Record<string, string> = {
+        E0010: 'Confira a série configurada para emissão por aplicativo próprio.',
+        E0014: 'A DPS já foi convertida. Consulte o documento antes de reenviar.',
+        E0039: 'Confira a autorização desta competência e o canal de emissão do município.',
+        E0310: 'Confira o código nacional de tributação do serviço.',
+        E0855: 'Confira os dados de IBS e CBS vigentes na competência.',
+      };
+      return { code, message: help[code] ?? `A Sefin recusou o pedido (HTTP ${status}). Confira o código no emissor.` };
     });
   return errors.length > 0 ? errors : [{ code: `http_${status}`, message: `Recusa da Sefin (HTTP ${status})` }];
 }

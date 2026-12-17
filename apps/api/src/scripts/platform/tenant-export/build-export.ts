@@ -182,7 +182,15 @@ async function exportTable(
   const needed = new Set(plan.flatMap((c) => c.decrypt?.needs ?? []));
   const selects = [
     ...plan.map((c, i) => (c.decrypt ? `${ident(c.source)} AS "c${i}"` : `${ident(c.source)}::text AS "c${i}"`)),
-    ...[...needed].map((name) => `${ident(name)}::text AS ${ident(`n_${name}`)}`),
+    ...[...needed].map((name) => {
+      // A fila guarda só o id da aplicação. Deriva o dado associado no mesmo cursor, sem coluna extra no CSV.
+      if (description.table === 'rnds_outbox' && name === 'patient_person_id') {
+        return `(SELECT a.patient_person_id::text FROM vaccine_applications a
+                  WHERE a.tenant_id = rnds_outbox.tenant_id AND a.id = rnds_outbox.application_id)
+                AS "n_patient_person_id"`;
+      }
+      return `${ident(name)}::text AS ${ident(`n_${name}`)}`;
+    }),
   ];
   const filter = description.table === 'tenants' ? `"id" = '${tenantId}'` : `"tenant_id" = '${tenantId}'`;
   const order = description.primaryKey.length > 0 ? ` ORDER BY ${description.primaryKey.map(ident).join(', ')}` : '';

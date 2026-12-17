@@ -6,7 +6,9 @@ import { SaleFiscalSection } from "@/features/fiscal/sale-section";
 import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useState } from "react";
+import { useFrontDesk } from "./rollout";
+import { SaleHandoff } from "./desk-panel";
+import { useCallback, useState, useEffect } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { problemMessage, ProblemError } from "@/lib/api/problem";
@@ -39,10 +41,10 @@ import {
 } from "./requests";
 import { InvoiceTable } from "./invoice";
 import { Receipt } from "./receipt";
-export function SaleDetailPage({ id }: { id: string }) {
+export function SaleDetailPage({ id, receive = false }: { id: string; receive?: boolean }) {
   return (
     <CommercePage title="Detalhes da venda">
-      <SaleDetail id={id} />
+      <SaleDetail key={id} id={id} receive={receive} />
     </CommercePage>
   );
 }
@@ -137,7 +139,7 @@ export function RequestDetails({ request: r, reviewSale }: { request: C.SaleRequ
     </div>
   );
 }
-function SaleDetail({ id }: { id: string }) {
+function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
   const { sales, cash, unitId, session, can } = useCommerce();
   const state = useLoad(useCallback(() => sales.get(id), [sales, id]));
   const entitlements = useCursor(
@@ -149,7 +151,8 @@ function SaleDetail({ id }: { id: string }) {
       [cash, unitId, can],
     ),
   );
-  const [action, setAction] = useState<"pay" | "cancel" | "exchange" | null>(null),
+  const desk = useFrontDesk();
+  const [action, setAction] = useState<"pay" | "cancel" | "exchange" | null>(desk && receive ? "pay" : null),
     [beneficiary, setBeneficiary] = useState<C.DoseEntitlement | null>(null),
     [correction, setCorrection] = useState<C.SalePayment | null>(null),
     [refund, setRefund] = useState<C.SaleRefund | null>(null),
@@ -166,6 +169,14 @@ function SaleDetail({ id }: { id: string }) {
     setResult(message);
   };
   const sale = state.data;
+  useEffect(() => {
+    if (!desk) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("acao") === "receber") {
+      url.searchParams.delete("acao");
+      window.history.replaceState(window.history.state, "", url.pathname + url.search + url.hash);
+    }
+  }, [desk, id]);
   const pending = sale?.requests.some((r) => r.status === "pending");
   async function print(paymentId: string) {
     try {
@@ -229,6 +240,9 @@ function SaleDetail({ id }: { id: string }) {
             )}
             {pending && <Notice>Há um pedido pendente. Aguarde a decisão ou retire seu próprio pedido.</Notice>}
           </Section>
+          {desk && sale.status === "confirmed" && sale.unitId === unitId && (
+            <SaleHandoff key={sale.version} sale={sale} rights={entitlements.items} />
+          )}
           {sale.billing === "invoice" && (
             <Section title="Fatura da empresa">
               <InvoiceTable sale={sale} />
@@ -415,39 +429,49 @@ function SaleDetail({ id }: { id: string }) {
               </article>
             ))}
           </Section>
-          {action && (
-            <Modal
-              title={
-                action === "pay"
-                  ? "Receber pagamento"
-                  : action === "exchange"
-                    ? "Trocar item ou vacina"
-                    : "Pedir cancelamento com devolução"
-              }
-              onClose={() => setAction(null)}
-            >
-              {action === "pay" ? (
-                <PaymentForm
-                  key={sale.version}
-                  sale={sale}
-                  onSave={() => done("Pagamento registrado. O recibo está disponível na seção Pagamentos.")}
-                />
-              ) : action === "exchange" ? (
-                <ExchangeForm
-                  key={sale.version}
-                  sale={sale}
-                  onSave={() => done("Troca realizada e direitos de dose atualizados.")}
-                  onRequestCancellation={() => setAction("cancel")}
-                />
-              ) : (
-                <CancellationForm
-                  key={sale.version}
-                  sale={sale}
-                  onSave={() => done("Pedido de cancelamento enviado para aprovação.")}
-                />
-              )}
-            </Modal>
-          )}
+          {action &&
+            (action !== "pay" ||
+              (!state.loading &&
+                can("sales.write") &&
+                sale.unitId === unitId &&
+                sale.billing === "counter" &&
+                sale.status === "confirmed" &&
+                C.moneyToCents(sale.openBalance) > 0n)) && (
+              <Modal
+                title={
+                  action === "pay"
+                    ? "Receber pagamento"
+                    : action === "exchange"
+                      ? "Trocar item ou vacina"
+                      : "Pedir cancelamento com devolução"
+                }
+                onClose={() => setAction(null)}
+              >
+                {action === "pay" ? (
+                  <PaymentForm
+                    key={sale.version}
+                    sale={sale}
+                    onSave={(updated) => {
+                      done("Pagamento registrado. O recibo está disponível na seção Pagamentos.");
+                      if (desk && C.moneyToCents(updated.openBalance) > 0n) setAction("pay");
+                    }}
+                  />
+                ) : action === "exchange" ? (
+                  <ExchangeForm
+                    key={sale.version}
+                    sale={sale}
+                    onSave={() => done("Troca realizada e direitos de dose atualizados.")}
+                    onRequestCancellation={() => setAction("cancel")}
+                  />
+                ) : (
+                  <CancellationForm
+                    key={sale.version}
+                    sale={sale}
+                    onSave={() => done("Pedido de cancelamento enviado para aprovação.")}
+                  />
+                )}
+              </Modal>
+            )}
           {beneficiary && (
             <Modal title="Trocar beneficiário" onClose={() => setBeneficiary(null)}>
               <BeneficiaryForm
