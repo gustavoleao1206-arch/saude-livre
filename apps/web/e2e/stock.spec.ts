@@ -1,7 +1,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page, type Locator } from "@playwright/test";
 import { CSRF_HEADER, CSRF_HEADER_VALUE, nfeAccessKeyCheckDigit } from "@sl/contracts";
-import { WEB_ORIGIN, useProfile } from "./support/env";
+import { PRODUCTION_BUILD, WEB_ORIGIN, useProfile } from "./support/env";
+const newCenter = (process.env.STOCK_CENTRAL_UNITS ?? (PRODUCTION_BUILD ? "" : "*")) === "*";
 test.use({ reducedMotion: "reduce" });
 async function axe(page: Page) {
   await page.mouse.move(0, 0);
@@ -25,7 +26,32 @@ async function confirm(page: Page, label = "Confirmar", scope: Page | Locator = 
   await scope.getByRole("button", { name: label, exact: true }).click();
 }
 async function nav(page: Page, name: string) {
-  await page.getByRole("navigation", { name: "Estoque", exact: true }).getByRole("link", { name, exact: true }).click();
+  const navigation = page.getByRole("navigation", { name: "Estoque", exact: true });
+  if (newCenter) {
+    const groups: Record<string, string[]> = {
+      Estoque: ["Visão geral", "Estoque atual", "Lotes e vencimentos", "Cadastro pendente", "Alertas"],
+      Movimentações: ["Recebimentos", "Transferências", "Reservas", "Saídas", "Histórico"],
+      Inteligência: [
+        "Indicadores e resumo diário",
+        "Gráficos",
+        "Curva ABC",
+        "Rentabilidade",
+        "Margens e tributos",
+        "Relatórios programados",
+        "Assistente",
+      ],
+      Configurações: [
+        "Saldo inicial",
+        "Códigos do fornecedor",
+        "Mínimo, ideal e máximo",
+        "Regras dos alertas",
+        "Rotinas automáticas",
+      ],
+    };
+    const tab = Object.keys(groups).find((label) => groups[label]!.includes(name)) ?? "Controle";
+    await navigation.getByRole("button", { name: tab, exact: true }).click();
+    await page.getByRole("menuitem", { name, exact: true }).click();
+  } else await navigation.getByRole("link", { name, exact: true }).click();
   await settled(page);
 }
 function xml() {
@@ -351,6 +377,7 @@ for (const theme of ["light", "dark"])
 
         await page.goto("/estoque");
         await settled(page);
+        if (newCenter) await nav(page, "Indicadores e resumo diário");
         await expect(page.getByRole("heading", { name: "Quantidades" })).toBeVisible();
         await expect(page.getByRole("heading", { name: "Valores" })).toBeVisible();
         await expect(page.getByText(/^Atualizado às \d{2}:\d{2}$/)).toBeVisible();
@@ -377,6 +404,7 @@ for (const theme of ["light", "dark"])
         await useProfile(context, "aplicador");
         await page.goto("/estoque");
         await settled(page);
+        if (newCenter) await nav(page, "Indicadores e resumo diário");
         await expect(page.getByRole("heading", { name: "Quantidades" })).toBeVisible();
         await expect(page.getByRole("heading", { name: "Valores" })).toHaveCount(0);
         await expect(page.locator("main")).not.toContainText("R$");
@@ -609,6 +637,7 @@ for (const theme of ["light", "dark"])
         await useProfile(context, "admin");
         await page.goto("/estoque");
         await settled(page);
+        if (newCenter) await nav(page, "Indicadores e resumo diário");
         await expect(page.getByRole("heading", { name: "Resumo do dia", exact: true })).toBeVisible();
         await page.screenshot({ path: test.info().outputPath("resumo-do-dia.png"), fullPage: true });
 
@@ -681,15 +710,31 @@ for (const theme of ["light", "dark"])
         // tela de origem.
         await page.goto("/estoque/assistente");
         await expect(page.getByRole("heading", { name: "Assistente do estoque", level: 1 })).toBeVisible();
-        await expect(page.getByText(/depende de uma decisão do proprietário \(decisão 4\)/)).toBeVisible();
+        await expect(
+          page.getByText(/sem IA externa ou texto livre\. O assistente apenas consulta dados\./),
+        ).toBeVisible();
         await expect(page.getByRole("textbox")).toHaveCount(0);
         const questions = page.getByRole("group", { name: "Perguntas do estoque", exact: true });
-        await expect(questions.getByRole("button")).toHaveCount(14);
+        await expect(questions.getByRole("button")).toHaveCount(15);
+        await questions
+          .getByRole("button", { name: "Quais vacinas estão paradas há mais de 60 dias?", exact: true })
+          .click();
+        await expect(page).toHaveURL(/pergunta=idle_over_60d/);
+        await expect(
+          page.getByText(/Por unidade, doses físicas em lote sem saída há mais de 60 dias completos/),
+        ).toBeVisible();
+        await expect(
+          questions.getByRole("button", { name: "Quais vacinas estão sem movimentação?", exact: true }),
+        ).toBeVisible();
         await questions
           .getByRole("button", { name: "Quanto dinheiro tenho investido em estoque?", exact: true })
           .click();
         await expect(page).toHaveURL(/pergunta=stock_investment/);
-        await expect(page.getByText(/investidos em estoque, em .* doses no físico\./)).toBeVisible();
+        await expect(
+          page.getByText(
+            /Investimento parcial de R\$ [\d.,]+\. Faltam os custos de [\d.]+ doses das [\d.]+ doses no físico\./,
+          ),
+        ).toBeVisible();
         await expect(page.getByText("Fonte:", { exact: true })).toBeVisible();
         await expect(page.getByText("Período:", { exact: true })).toBeVisible();
         await expect(page.getByText("Unidades:", { exact: true })).toBeVisible();

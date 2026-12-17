@@ -127,7 +127,11 @@ export function createApplicationsData(
       if (v.guardianId && !guardian)
         return field("guardianId", "Escolha um responsável com vínculo ativo com a pessoa");
       const lot = o.lots.find((l) => l.lotId === v.lotId);
-      if (!lot) return fail("application.lot_unavailable");
+      if (
+        !lot ||
+        (v.verifiedLot && (v.verifiedLot.lotNumber !== lot.lotNumber || v.verifiedLot.expiresOn !== lot.expiresOn))
+      )
+        return fail("application.lot_unavailable");
       const outside = lot.lotId !== o.lots[0]?.lotId;
       if (outside && !v.lotReason) return field("lotReason", "Informe o motivo para usar outro lote");
       const application = C.VaccineApplicationSchema.parse({

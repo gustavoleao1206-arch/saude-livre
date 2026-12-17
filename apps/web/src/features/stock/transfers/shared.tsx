@@ -29,12 +29,18 @@ const colors: Record<C.StockTransferStatus, string> = {
   received: "bg-success-soft text-success",
   resolved: "bg-success-soft text-success",
 };
+export const hasArrivals = (transfer: C.StockTransfer) => transfer.lines.some((line) => (line.dosesReceived ?? 0) > 0);
 export function TransferBadge({ transfer }: { transfer: C.StockTransfer }) {
   return (
     <div className="flex flex-wrap gap-2">
       <Badge className={`h-auto whitespace-normal ${colors[transfer.status]}`}>
-        {C.STOCK_TRANSFER_STATUS_LABELS[transfer.status]}
+        {transfer.status === "requested" && transfer.approved
+          ? "Aprovada para envio"
+          : C.STOCK_TRANSFER_STATUS_LABELS[transfer.status]}
       </Badge>
+      {transfer.status === "in_transit" && hasArrivals(transfer) && (
+        <Badge className="bg-success-soft text-success">Recebimento parcial</Badge>
+      )}
       {transfer.crossEntity && <Badge variant="outline">Entre CNPJs</Badge>}
     </div>
   );

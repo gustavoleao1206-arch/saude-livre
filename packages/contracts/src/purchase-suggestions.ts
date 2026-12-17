@@ -54,10 +54,49 @@ export const SUGGESTION_HISTORY_STATES = ['none', 'short', 'ok'] as const;
 export const SuggestionHistoryStateSchema = z.enum(SUGGESTION_HISTORY_STATES);
 export type SuggestionHistoryState = z.infer<typeof SuggestionHistoryStateSchema>;
 
+const Doses = z.number().int().min(0);
+/** Compara somente unidades autorizadas. As categorias do físico são mutuamente exclusivas. */
+const PurchasePlanningUnitSchema = z.object({
+  unitId: UuidSchema,
+  unitName: z.string(),
+  today: IsoDateSchema,
+  history: SuggestionHistoryStateSchema,
+  physical: Doses,
+  free: Doses,
+  blocked: Doses,
+  expired: Doses,
+  reserved: Doses,
+  /** Das reservas, as que cobrem a agenda do horizonte na própria unidade. */
+  scheduledReserved: Doses,
+  usable: Doses,
+  demand: Doses,
+  minimum: Doses,
+  ideal: Doses.nullable(),
+  maximum: Doses.nullable(),
+  /** Quantidade que esta unidade pode destinar à unidade consultada, já observadas as demais faltas. */
+  transferable: Doses,
+  coverageDays: z.number().int().min(0).nullable(),
+  ruptureOn: IsoDateSchema.nullable(),
+});
+export type PurchasePlanningUnit = z.infer<typeof PurchasePlanningUnitSchema>;
+
 export const PurchaseSuggestionSchema = z
   .object({
     vaccineId: UuidSchema,
     vaccineName: z.string(),
+    /** Memória da previsão. Ausente nas respostas de versões anteriores. */
+    planning: z
+      .object({
+        unitId: UuidSchema,
+        historyFrom: IsoDateSchema,
+        horizonUntil: IsoDateSchema,
+        /** Projeção na chegada antes do consumo. Os limites são referência, sem alterar o mínimo configurado. */
+        projectedDoses: Doses,
+        aboveMaximum: z.boolean(),
+        belowIdeal: z.boolean(),
+        units: z.array(PurchasePlanningUnitSchema),
+      })
+      .optional(),
     /** Saída líquida da unidade nos últimos 90 dias: aplicações menos estornos de aplicação (0.53.0). */
     usedLast90Days: z.number().int().min(0),
     /** Saída líquida em 30, 60, 90 e 365 dias (0.53.0). */
@@ -90,7 +129,7 @@ export const PurchaseSuggestionSchema = z
     available: z.number().int().min(0),
     /** Das disponíveis, as que vencem antes de serem usadas (pela saída média e pelo FEFO); não contam (0.53.0). */
     expiringBeforeUse: z.number().int().min(0),
-    /** Disponíveis que dá para usar: `available − expiringBeforeUse`. */
+    /** Livres + reservas que cobrem a agenda − doses que vencem antes do uso. */
     usable: z.number().int().min(0),
     /**
      * (0.54.0) Doses perdidas por vencimento na unidade nos últimos 90 dias, a participação delas no uso (perdas ÷
@@ -122,7 +161,7 @@ export const PurchaseSuggestionSchema = z
     buyBy: IsoDateSchema.nullable(),
     /** Dias de cobertura depois da compra sugerida chegar: (usáveis + a caminho + sugestão) ÷ saída média. */
     coverageAfterDays: z.number().int().min(0).nullable(),
-    /** Fornecedor do último recebimento da vacina (sem bonificação), na rede. */
+    /** Fornecedor do último recebimento da vacina (sem bonificação), no escopo autorizado. */
     supplier: z.object({ id: UuidSchema, name: z.string() }).nullable(),
     leadTime: LeadTimeSchema.nullable(),
     /** Último custo efetivo por dose (só com `stock.costs.read` na unidade; não é cotação). */

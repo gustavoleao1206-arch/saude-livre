@@ -100,6 +100,7 @@ export const AUDIT_ACTIONS = [
   // M10a (0.27.0, ADR-0024): transferência entre unidades.
   'stock.transfer_requested',
   'stock.transfer_rejected',
+  'stock.transfer_approved',
   'stock.transfer_dispatched',
   'stock.transfer_cancelled',
   'stock.transfer_received',
@@ -523,6 +524,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'stock.block_discarded': 'Doses bloqueadas descartadas',
   'stock.transfer_requested': 'Transferência pedida',
   'stock.transfer_rejected': 'Pedido de transferência recusado',
+  'stock.transfer_approved': 'Pedido de transferência aprovado',
   'stock.transfer_dispatched': 'Transferência enviada',
   'stock.transfer_cancelled': 'Transferência cancelada',
   'stock.transfer_received': 'Transferência recebida',

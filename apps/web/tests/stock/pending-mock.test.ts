@@ -224,3 +224,94 @@ describe("inventário", () => {
     expect((await api.pendingItem(hb.id)).dosesRemaining).toBe(10);
   });
 });
+
+describe("regularização com prévia e custo documentado", () => {
+  const document = { unitCostPerDose: "143.0975", reference: "Ficha de origem 322" };
+  const line = {
+    productId: influenzaProduct,
+    lotNumber: "NOVO-LOCAL",
+    doses: 1,
+    expiresOn: "2099-12-31",
+    documentedCost: document,
+  };
+  const body = { reason: "Conferência sintética", expectedDosesRemaining: 2, expectedMovementCount: 1, lines: [line] };
+  it("documenta só a parte conferida e respeita o saldo faltante sem somá-lo duas vezes", async () => {
+    const { api, approver } = await openWithPending();
+    const filter = { unitId: other(), withoutCost: "true" } as const;
+    const [origin] = (await api.pendingItems(filter)).items;
+    const id = origin!.id;
+    await expect(api.requestPendingCompletion(id, { ...body, expectedDosesRemaining: 3 })).rejects.toMatchObject(
+      problem("resource.version_conflict"),
+    );
+    await expect(api.requestPendingCompletion(id, { ...body, expectedMovementCount: 2 })).rejects.toMatchObject(
+      problem("resource.version_conflict"),
+    );
+    const request = await api.requestPendingCompletion(id, body);
+    expect(request.lines[0]?.documentedCost).toEqual(document);
+    expect((await api.pendingItems(filter)).totalDosesRemaining).toBe(2);
+    const approved = await approver.approveRequest(request.id, {});
+    expect(approved.lines[0]?.documentedCost).toEqual(document);
+    const report = await api.insights({ unitId: other(), vaccineId: influenza });
+    expect(report.stock.at(-1)).toMatchObject({ doses: 5, value: "650.10", dosesWithoutCost: 1 });
+    expect(report.flows.at(-1)).toMatchObject({ entries: 5, outflows: 0, byKind: { opening: 5 } });
+    const answer = await api.assistantAnswer("stock_investment", { unitId: other() });
+    expect(answer.rows.find((row) => row.vaccine === "Influenza sintética")).toMatchObject({
+      doses: 5,
+      value: "650.10",
+    });
+    expect(answer.answer).toContain("Investimento parcial");
+    await expect(approver.approveRequest(request.id, {})).rejects.toMatchObject(problem("stock.request_decided"));
+    expect((await api.pendingItems(filter)).totalDosesRemaining).toBe(1);
+    expect(await api.pendingItem(id)).toMatchObject({ dosesRemaining: 1, unitCostPerDose: null });
+    expect((await api.center({ unitId: other() })).rows.find((r) => r.vaccineId === influenza)).toMatchObject({
+      physical: 5,
+      pendingRegistration: 4,
+      available: 1,
+      money: { unknownCostDoses: 1, costValue: "650.10" },
+    });
+    await expect(
+      api.requestPendingCompletion(id, { ...body, expectedDosesRemaining: 1, expectedMovementCount: 2 }),
+    ).rejects.toMatchObject(problem("validation_failed", "lines.0.documentedCost.unitCostPerDose"));
+    const existing = (await api.pendingItems({ unitId: other() })).items.find(
+      (i) => i.sourceDescription === "Influenza adulto",
+    )!;
+    await expect(
+      api.requestPendingCompletion(existing.id, { ...body, expectedDosesRemaining: 3 }),
+    ).rejects.toMatchObject(problem("validation_failed", "lines.0.documentedCost.unitCostPerDose"));
+  });
+  it("perfil sem custos não pode filtrar, consultar, propor nem aprovar o novo valor", async () => {
+    const { api } = await openWithPending();
+    const s = otherAdmin();
+    s.permissions = s.permissions.filter((p) => p !== "stock.costs.read");
+    s.networkPermissions = s.networkPermissions.filter((p) => p !== "stock.costs.read");
+    s.units = s.units.map((u) => ({ ...u, permissions: u.permissions?.filter((p) => p !== "stock.costs.read") }));
+    const restricted = createStockMock(s);
+    const filter = { unitId: other(), withoutCost: "true" } as const;
+    const [origin] = (await api.pendingItems(filter)).items;
+    await expect(restricted.pendingItems(filter)).rejects.toMatchObject(problem("access.forbidden"));
+    await expect(restricted.requestPendingCompletion(origin!.id, body)).rejects.toMatchObject(
+      problem("access.forbidden"),
+    );
+    const request = await api.requestPendingCompletion(origin!.id, body);
+    const page = await restricted.requests({ unitId: other(), kind: "pending_completion" });
+    expect(page.items[0]).toMatchObject({ id: request.id, canDecide: false });
+    expect(JSON.stringify(page)).not.toMatch(/143\.0975|Ficha de origem 322|documentedCost/);
+    await expect(restricted.approveRequest(request.id, {})).rejects.toMatchObject(problem("access.forbidden"));
+    expect((await api.pendingItems(filter)).totalDosesRemaining).toBe(2);
+  });
+  it("nova contagem invalida o pedido em aberto e não cria nenhum lote", async () => {
+    const { api, approver } = await openWithPending();
+    const [origin] = (await api.pendingItems({ unitId: other(), withoutCost: "true" })).items;
+    const req = await api.requestPendingCompletion(origin!.id, body);
+    let inv = (await api.inventories({ unitId: other(), status: "open" })).items[0]!;
+    inv = await api.saveCounts(inv.id, {
+      version: inv.version,
+      counts: [{ pendingItemId: origin!.id, countedDoses: 3 }],
+    });
+    inv = await api.submitInventory(inv.id, { version: inv.version });
+    await approver.approveInventory(inv.id, { version: inv.version });
+    await expect(approver.approveRequest(req.id, {})).rejects.toMatchObject(problem("resource.version_conflict"));
+    expect(await api.pendingItem(origin!.id)).toMatchObject({ dosesRemaining: 3, pendingRequestId: req.id });
+    expect((await api.balances({ unitId: other() })).items.map((b) => b.lot.lotNumber)).not.toContain(line.lotNumber);
+  });
+});

@@ -6,6 +6,7 @@ import {
   nfeAccessKeyCheckDigit,
   officialRecordLabel,
   PatientPackageListSchema,
+  PurchaseSuggestionListSchema,
   type Sale,
   SaleRequestSchema,
   SaleSchema,
@@ -551,6 +552,133 @@ describe('Pacotes: os 10 testes de aceite do pedido de 28/11/2026 (sl_test)', ()
   describe('na janela da agenda', () => {
     beforeEach(async () => {
       await montar(relogioDaAgenda());
+    });
+
+    it('D e G · pacote, agenda e reserva são a mesma obrigação. Estorno financeiro preserva a baixa', async () => {
+      const previsao = async () => {
+        const res = await admin.get(`/purchase-suggestions?unitId=${mcz}&coverageDays=30`, na());
+        expectStatus(res, 200);
+        return PurchaseSuggestionListSchema.parse(res.body).items.find((i) => i.vaccineId === gripe)!;
+      };
+      const antes = await previsao();
+      const saldo = await saldoDoLote(sup.loteId);
+      const paga = await venda();
+      const dose = (await doses(paga.id))[0]!;
+      const vendida = await previsao();
+      expect(vendida.pendingDoses).toBe(antes.pendingDoses + 2);
+      expect((await saldoDoLote(sup.loteId)).onHand).toBe(saldo.onHand);
+      await grade();
+      const ag = agendaDe(t.clock, await tz());
+      const visita = await agendar(ag.horario(3, '10:00'), [dose.id]);
+      const agendada = await previsao();
+      expect(agendada).toMatchObject({
+        pendingDoses: vendida.pendingDoses - 1,
+        scheduled: vendida.scheduled + 1,
+        demand: vendida.demand,
+        usable: vendida.usable,
+        suggestedDoses: vendida.suggestedDoses,
+      });
+      expect(agendada.planning?.units.find((u) => u.unitId === mcz)).toMatchObject({
+        physical: saldo.onHand,
+        reserved: 1,
+        scheduledReserved: 1,
+        free: saldo.onHand - saldo.blocked - 1,
+      });
+      expectStatus(
+        await recepcao.post(
+          `/appointments/${visita.id}/cancel`,
+          {
+            version: visita.version,
+            reason: 'patient_request',
+          },
+          na(),
+        ),
+        200,
+      );
+      expect(await saldoDoLote(sup.loteId)).toMatchObject({ reserved: 0, onHand: saldo.onHand });
+      expect(await previsao()).toMatchObject({ scheduled: vendida.scheduled, pendingDoses: vendida.pendingDoses });
+      await agendar(ag.horario(3, '10:30'), [dose.id]);
+      const corpo = await corpoDaAplicacao(mcz, dose.id);
+      expectStatus(await gerente.post('/applications', corpo, chave()), 201);
+      expect(await saldoDoLote(sup.loteId)).toMatchObject({ reserved: 0, onHand: saldo.onHand - 1 });
+      expect(await consumos(sup.loteId)).toBe(1);
+      const atual = async () => SaleSchema.parse((await admin.get(`/sales/${paga.id}`, na())).body);
+      const pedido = await admin.post(
+        `/sales/${paga.id}/requests`,
+        {
+          kind: 'payment_correction',
+          version: (await atual()).version,
+          paymentId: paga.payments[0]!.id,
+          reason: 'Correção do lançamento financeiro',
+        },
+        na(),
+      );
+      expectStatus(pedido, 201);
+      const id = SaleRequestSchema.parse(pedido.body).id;
+      expectStatus(
+        await gerente.post(`/sale-requests/${id}/approve`, { saleVersion: (await atual()).version }, na()),
+        200,
+      );
+      expect((await atual()).paidTotal).toBe('0.00');
+      expect((await doses(paga.id))[0]!.status).toBe('applied');
+      expectProblem(await gerente.post('/applications', corpo, chave()), 409, 'application.entitlement_unavailable');
+      expect(await saldoDoLote(sup.loteId)).toMatchObject({ reserved: 0, onHand: saldo.onHand - 1 });
+      expect(await consumos(sup.loteId)).toBe(1);
+    });
+
+    it('D · a venda antiga com baixa vinculada continua inelegível após vencer a chave de idempotência', async () => {
+      const direito = (await doses((await venda()).id))[0]!;
+      const corpo = await corpoDaAplicacao(mcz, direito.id);
+      const resposta = await gerente.post('/applications', corpo, chave());
+      expectStatus(resposta, 201);
+      const anterior = VaccineApplicationSchema.parse(resposta.body);
+      const saldo = await saldoDoLote(sup.loteId);
+      expect(await consumos(sup.loteId)).toBe(1);
+
+      t.clock.advance(45 * DIA);
+      gerente = await entrar('gerente', false);
+      expectProblem(
+        await gerente.get(`/applications/options?unitId=${mcz}&entitlementId=${direito.id}`, na()),
+        409,
+        'application.entitlement_unavailable',
+      );
+      expectProblem(await gerente.post('/applications', corpo, chave()), 409, 'application.entitlement_unavailable');
+      expect((await historico()).map((i) => i.id)).toEqual([anterior.id]);
+      expect(await saldoDoLote(sup.loteId)).toMatchObject({ onHand: saldo.onHand, reserved: saldo.reserved });
+      expect(await consumos(sup.loteId)).toBe(1);
+    });
+
+    it('D · dois direitos diferentes disputam a última dose livre', async () => {
+      const primeira = (await doses((await venda()).id))[0]!;
+      const segunda = (await doses((await venda()).id))[0]!;
+      const saldo = await saldoDoLote(sup.loteId);
+      expectStatus(
+        await admin.post(
+          '/stock/blocks',
+          {
+            unitId: mcz,
+            lotId: sup.loteId,
+            doses: saldo.onHand - saldo.blocked - saldo.reserved - 1,
+            reason: 'Conferência das demais doses',
+          },
+          na(),
+        ),
+        201,
+      );
+      const a = await corpoDaAplicacao(mcz, primeira.id);
+      const b = await corpoDaAplicacao(mcz, segunda.id);
+      const respostas = await Promise.all([
+        gerente.post('/applications', a, chave()),
+        gerente.post('/applications', b, chave()),
+      ]);
+      expect(respostas.map((r) => r.status).sort()).toEqual([201, 422]);
+      expectProblem(
+        respostas.find((r) => r.status === 422)!,
+        422,
+        'application.lot_unavailable',
+      );
+      expect(await consumos(sup.loteId)).toBe(1);
+      expect(await saldoDoLote(sup.loteId)).toMatchObject({ onHand: saldo.onHand - 1, blocked: saldo.onHand - 1 });
     });
 
     it('2. Agendar A e B na mesma visita e aplicar somente B.', async () => {

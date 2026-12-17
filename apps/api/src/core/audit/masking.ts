@@ -502,9 +502,10 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // M10a (ADR-0024): sem dado pessoal; o motivo é texto do operador.
   'stock.transfer_requested': ['number', 'fromUnitId', 'toUnitId', 'items', 'note'],
   'stock.transfer_rejected': ['number', 'reason'],
+  'stock.transfer_approved': ['number', 'fromUnitId', 'toUnitId'],
   'stock.transfer_dispatched': ['number', 'fromUnitId', 'toUnitId', 'crossEntity', 'lines', 'temperature', 'nfeKey'],
   'stock.transfer_cancelled': ['number', 'status', 'reason'],
-  'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy'],
+  'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy', 'partial'],
   'stock.transfer_resolved': ['number', 'lines', 'reason'],
   // M10c (ADR-0030): a chave da rede e a taxa; o fechamento e o estorno, com os CNPJs, os valores e os títulos.
   'intercompany.settings_changed': ['crossEntityEnabled', 'feePerDose'].flatMap((f) => [`before.${f}`, `after.${f}`]),

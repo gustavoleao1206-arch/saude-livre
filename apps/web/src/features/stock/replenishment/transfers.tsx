@@ -19,9 +19,11 @@ function TransferSuggestions() {
   const { stock, unitId, session } = useStock();
   const { catalog } = useSupplies();
   const search = useSearchParams();
-  const [horizon, setHorizon] = useState(String(C.STOCK_PLANNING_RULES.defaultHorizonDays));
+  const [horizon, setHorizon] = useState(
+    () => search.get("horizonDays") ?? String(C.STOCK_PLANNING_RULES.defaultHorizonDays),
+  );
   const [vaccine, setVaccine] = useState(() => search.get("vaccineId") ?? "");
-  const [destination, setDestination] = useState("");
+  const [destination, setDestination] = useState(() => search.get("toUnitId") ?? "");
   const vaccines = useLoad(useCallback(() => allPages((cursor) => catalog.listVaccines({ cursor })), [catalog]));
   const query = C.StockTransferSuggestionQuerySchema.safeParse({
     horizonDays: horizon,
@@ -69,8 +71,8 @@ function TransferSuggestions() {
           )}
           {!state.data.items.length && (
             <p>
-              Nenhuma transferência sugerida: as unidades cobrem a demanda dos próximos {number(state.data.horizonDays)}{" "}
-              dias
+              Nenhuma transferência sugerida para {number(state.data.horizonDays)} dias. Confira a demanda, as unidades
+              disponíveis e a validade dos lotes antes de decidir pela compra.
             </p>
           )}
           {state.data.items.map((s) => (

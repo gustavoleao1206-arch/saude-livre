@@ -2439,6 +2439,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/transfers/{id}/approve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** A origem aprova o pedido sem movimentar o estoque */
+    post: operations['approveStockTransfer'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/transfers/{id}/dispatch': {
     parameters: {
       query?: never;
@@ -8701,6 +8718,7 @@ export interface components {
         | 'stock.block_discarded'
         | 'stock.transfer_requested'
         | 'stock.transfer_rejected'
+        | 'stock.transfer_approved'
         | 'stock.transfer_dispatched'
         | 'stock.transfer_cancelled'
         | 'stock.transfer_received'
@@ -10048,6 +10066,10 @@ export interface components {
       other: string;
       ipi: string;
       icmsSt: string;
+      taxDetails?: {
+        label: string;
+        amount: string;
+      }[];
       lots: {
         lotNumber: string;
         quantity: string;
@@ -10137,6 +10159,18 @@ export interface components {
       };
     };
     StockReceiptMatchRequest: {
+      /**
+       * @description Chave de acesso da NF-e (44 posições)
+       * @example 27261111222333000181550010000012341000012342
+       */
+      invoiceKey?: string;
+      orderChecks?: {
+        /** Format: uuid */
+        orderItemId: string;
+        /** Format: uuid */
+        productId: string;
+        unitCostPerDose: string;
+      }[];
       /** Format: uuid */
       unitId: string;
       /** Format: uuid */
@@ -10153,6 +10187,9 @@ export interface components {
       }[];
     };
     StockReceiptMatch: {
+      /** Format: uuid */
+      existingReceiptId?: string;
+      aboveOrder?: (boolean | null)[];
       items: {
         /** Format: uuid */
         productId: string | null;
@@ -10459,7 +10496,7 @@ export interface components {
         reason: string;
       } | null;
       invoiceNumber: number;
-      invoiceTotal: string;
+      invoiceTotal: string | null;
       doses: number;
       itemCount: number;
     };
@@ -10488,7 +10525,7 @@ export interface components {
         vaccineName: string;
         productName: string;
         manufacturer: string;
-        packPrice: string;
+        packPrice: string | null;
         dosesPerPack: number;
         doses: number;
         receivedDoses: number;
@@ -10498,6 +10535,7 @@ export interface components {
     StockReceipt: {
       /** Format: uuid */
       id: string;
+      reservationSyncPending?: boolean;
       /** Format: uuid */
       unitId: string;
       unitName: string;
@@ -10515,7 +10553,7 @@ export interface components {
         issuedOn: string;
         issuerCnpj: string;
         recipientCnpj: string;
-        total: string;
+        total: string | null;
       };
       arrivalTemperatureC: number;
       arrivalOutOfRange: boolean;
@@ -10542,8 +10580,8 @@ export interface components {
         dosesPerUnit: number;
         doses: number;
         isBonus: boolean;
-        acquisitionCost: string;
-        unitCostPerDose: string;
+        acquisitionCost: string | null;
+        unitCostPerDose: string | null;
         priceVariancePercent: number | null;
         lots: {
           lot: components['schemas']['StockLotRef'];
@@ -10737,6 +10775,10 @@ export interface components {
         doses: number;
         /** Format: uuid */
         blockId: string | null;
+        documentedCost?: {
+          unitCostPerDose: string;
+          reference: string;
+        };
       }[];
       reason: string;
       /** @enum {string|null} */
@@ -10967,6 +11009,8 @@ export interface components {
     };
     StockPendingCompletionRequest: {
       reason: string;
+      expectedDosesRemaining?: number;
+      expectedMovementCount?: number;
       lines: {
         /** Format: uuid */
         productId: string;
@@ -10976,6 +11020,14 @@ export interface components {
         /** Format: date */
         manufacturedOn?: string | null;
         doses: number;
+        documentedCost?: {
+          /**
+           * @description Preço unitário, texto decimal com ponto
+           * @example 89.9000
+           */
+          unitCostPerDose: string;
+          reference: string;
+        };
       }[];
     };
     StockLotExpiryCorrectionRequest: {
@@ -11645,6 +11697,13 @@ export interface components {
         userId: string | null;
         name: string;
       } | null;
+      approved?: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
       rejected: {
         /** Format: date-time */
         at: string;
@@ -11685,6 +11744,7 @@ export interface components {
       } | null;
       version: number;
       can: {
+        approve?: boolean;
         dispatch: boolean;
         reject: boolean;
         receive: boolean;
@@ -11706,6 +11766,18 @@ export interface components {
       dosesSent: number | null;
       dosesCounted: number | null;
       dosesReceived: number | null;
+      receipts?: {
+        version: number;
+        temperature: number;
+        doses: number;
+        received: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      }[];
       expiredInTransit: boolean;
       /** @enum {string|null} */
       resolution: 'lost' | 'found' | 'returned' | null;
@@ -11752,6 +11824,9 @@ export interface components {
       nfeKey?: string | null;
       note?: string | null;
     };
+    StockTransferApprove: {
+      version: number;
+    };
     StockTransferDispatch: {
       version: number;
       lines: {
@@ -11774,6 +11849,7 @@ export interface components {
     StockTransferReceive: {
       version: number;
       temperature: number;
+      partial?: boolean;
       counts: {
         /** Format: uuid */
         lineId: string;
@@ -11806,6 +11882,61 @@ export interface components {
         financial: boolean;
         /** Format: date-time */
         generatedAt: string;
+      };
+      workspace?: {
+        units: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        }[];
+        catalog: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        }[];
+        products: {
+          /** Format: uuid */
+          id: string;
+          /** Format: uuid */
+          vaccineId: string;
+          manufacturer: string;
+          tradeName: string;
+          gtin: string | null;
+          codes: string[];
+          dosesPerVial: number;
+          vialsPerPack: number;
+        }[];
+        lots: {
+          /** Format: uuid */
+          unitId: string;
+          lot: components['schemas']['StockLotRef'];
+          physical: number;
+          available: number;
+          reserved: number;
+          quarantine: number;
+          expired: number;
+          daysToExpiry: number;
+          money: {
+            costValue: string | null;
+            unitCost: string | null;
+          } | null;
+        }[];
+        pending: {
+          /** Format: uuid */
+          id: string;
+          /** Format: uuid */
+          unitId: string;
+          /** Format: uuid */
+          vaccineId: string;
+          lotNumber: string | null;
+          /** Format: date */
+          expiresOn: string | null;
+          daysToExpiry: number | null;
+          doses: number;
+          money: {
+            costValue: string | null;
+          } | null;
+        }[];
       };
       kpis: {
         quantity: {
@@ -13253,7 +13384,8 @@ export interface components {
         | 'best_turnover_unit'
         | 'cost_increase'
         | 'price_review'
-        | 'no_movement';
+        | 'no_movement'
+        | 'idle_over_60d';
       label: string;
       answer: string;
       source: string;
@@ -15609,6 +15741,41 @@ export interface components {
       /** Format: uuid */
       vaccineId: string;
       vaccineName: string;
+      planning?: {
+        /** Format: uuid */
+        unitId: string;
+        /** Format: date */
+        historyFrom: string;
+        /** Format: date */
+        horizonUntil: string;
+        projectedDoses: number;
+        aboveMaximum: boolean;
+        belowIdeal: boolean;
+        units: {
+          /** Format: uuid */
+          unitId: string;
+          unitName: string;
+          /** Format: date */
+          today: string;
+          /** @enum {string} */
+          history: 'none' | 'short' | 'ok';
+          physical: number;
+          free: number;
+          blocked: number;
+          expired: number;
+          reserved: number;
+          scheduledReserved: number;
+          usable: number;
+          demand: number;
+          minimum: number;
+          ideal: number | null;
+          maximum: number | null;
+          transferable: number;
+          coverageDays: number | null;
+          /** Format: date */
+          ruptureOn: string | null;
+        }[];
+      };
       usedLast90Days: number;
       outflow: {
         d30: number;
@@ -16398,6 +16565,7 @@ export interface components {
         route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
       };
       lots: components['schemas']['ApplicationLotOption'][];
+      lotUnavailability?: ('empty' | 'pending' | 'reserved' | 'blocked' | 'recalled' | 'expired' | 'expired_vial')[];
       screening: components['schemas']['ScreeningQuestionnaire'];
       previousDoses: {
         /** @enum {string} */
@@ -16463,6 +16631,11 @@ export interface components {
       }[];
       riskConfirmation?: string | null;
       lotReason?: string | null;
+      verifiedLot?: {
+        lotNumber: string;
+        /** Format: date */
+        expiresOn: string;
+      };
       /**
        * Format: uuid
        * @default null
@@ -23848,6 +24021,7 @@ export interface operations {
           | 'stock.block_discarded'
           | 'stock.transfer_requested'
           | 'stock.transfer_rejected'
+          | 'stock.transfer_approved'
           | 'stock.transfer_dispatched'
           | 'stock.transfer_cancelled'
           | 'stock.transfer_received'
@@ -28683,6 +28857,7 @@ export interface operations {
         unitId?: string;
         vaccineId?: string;
         status?: 'open' | 'completed';
+        withoutCost?: 'true' | 'false';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -28858,7 +29033,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.pending_item_closed`, `stock.pending_doses_exceeded`, `stock.pending_completion_open` */
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `stock.pending_item_closed`, `stock.pending_doses_exceeded`, `stock.pending_completion_open` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -29089,7 +29264,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.request_decided`, `stock.receipt_not_reversible`, `stock.pending_item_closed`, `stock.pending_doses_exceeded` */
+      /** @description Problem (application/problem+json): `stock.insufficient_available`, `stock.lot_expired`, `stock.request_decided`, `stock.receipt_not_reversible`, `resource.version_conflict`, `stock.pending_item_closed`, `stock.pending_doses_exceeded` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -31433,6 +31608,87 @@ export interface operations {
       };
     };
   };
+  approveStockTransfer: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockTransferApprove'];
+      };
+    };
+    responses: {
+      /** @description Pedido aprovado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockTransfer'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.transfer_state`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   dispatchRequestedStockTransfer: {
     parameters: {
       query?: never;
@@ -31702,7 +31958,7 @@ export interface operations {
       };
     };
     responses: {
-      /** @description Transferência recebida ou com diferença */
+      /** @description Transferência recebida em parte, concluída ou com diferença */
       200: {
         headers: {
           [name: string]: unknown;
@@ -31865,6 +32121,7 @@ export interface operations {
   getStockCenter: {
     parameters: {
       query?: {
+        detail?: 'workspace';
         unitId?: string;
         periodDays?: '30' | '90' | '180' | '365';
       };
@@ -34117,7 +34374,8 @@ export interface operations {
           | 'best_turnover_unit'
           | 'cost_increase'
           | 'price_review'
-          | 'no_movement';
+          | 'no_movement'
+          | 'idle_over_60d';
       };
       cookie?: never;
     };

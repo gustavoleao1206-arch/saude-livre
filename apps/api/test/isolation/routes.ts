@@ -3282,6 +3282,27 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'POST /stock/transfers/{id}/approve': {
+    acesso: EST_PEDIR,
+    inocua: () => ({
+      caminho: `/stock/transfers/${rnd()}/approve`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/transfers/:id/approve',
+        atk.admin,
+        'post',
+        (id) => `/stock/transfers/${id}/approve`,
+        transferenciaDe(vic),
+        { version: 1 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /stock/transfers/{id}/dispatch': {
     acesso: EST_TRANSFERIR,
     inocua: () => ({

@@ -1,4 +1,4 @@
-import { nfeAccessKeyCheckDigit, type StockTransfer, StockTransferSchema } from '@sl/contracts';
+import { nfeAccessKeyCheckDigit, StockCenterSchema, type StockTransfer, StockTransferSchema } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
@@ -6,6 +6,7 @@ import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixt
 import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRoleIds } from '../support/admin.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
+import { postStock } from '../support/stock.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
 
 /**
@@ -80,6 +81,176 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
       na(tr.toUnit.id),
     );
 
+  const chegada = (tr: StockTransfer, doses: number, partial: boolean, temperature = 5) => ({
+    version: tr.version,
+    counts: [{ lineId: tr.lines[0]!.id, doses }],
+    temperature,
+    partial,
+  });
+
+  it('aprovação pela origem não movimenta saldo e não pode ser sobreposta', async () => {
+    const pedido = transferencia(
+      await gerente.post(
+        '/stock/transfers/requests',
+        {
+          fromUnitId: mcz,
+          toUnitId: rec,
+          items: [{ productId: sup.apresentacaoId, doses: 3 }],
+        },
+        na(rec),
+      ),
+      201,
+    );
+    expect(pedido.can.approve).toBe(true);
+    const url = `/stock/transfers/${pedido.id}/approve`;
+    expectProblem(await aplMcz.post(url, { version: pedido.version }, na(mcz)), 403, 'access.forbidden');
+    const headers = na(mcz);
+    const aprovada = transferencia(await gerente.post(url, { version: pedido.version }, headers));
+    expect(aprovada).toMatchObject({
+      status: 'requested',
+      version: 2,
+      approved: { userId: net.manager.id },
+      can: { approve: false, dispatch: true },
+    });
+    expect(transferencia(await gerente.post(url, { version: pedido.version }, headers))).toEqual(aprovada);
+    expectProblem(await gerente.post(url, { version: pedido.version }, na(mcz)), 409, 'resource.version_conflict');
+    expectProblem(await gerente.post(url, { version: aprovada.version }, na(mcz)), 409, 'stock.transfer_state');
+    expect(await saldo(mcz)).toMatchObject({ onHand: 20 });
+    expect(await saldo(rec)).toBeNull();
+    const enviada = transferencia(
+      await aplMcz.post(
+        `/stock/transfers/${pedido.id}/dispatch`,
+        {
+          version: aprovada.version,
+          lines: [{ lotId: sup.loteId, doses: 3 }],
+          temperature: 6,
+        },
+        na(mcz),
+      ),
+    );
+    expect(enviada.approved).toEqual(aprovada.approved);
+    expect(await saldo(mcz)).toMatchObject({ onHand: 17 });
+    expect(await divergencias()).toEqual([]);
+  });
+
+  it('cenário E · Serraria e Ponta Verde conservam 27 doses, inclusive em trânsito e ao repetir confirmações', async () => {
+    // Nas unidades sintéticas MCZ-01 e REC-01, completar o cenário com movimentos do próprio razão.
+    await inTenant(owner, net.tenantId, async (tx) => {
+      for (const [unitId, onHand] of [
+        [mcz, 5],
+        [rec, 2],
+      ] as const) {
+        await postStock(tx, {
+          unitId,
+          lotId: sup.loteId,
+          kind: 'transfer_in',
+          reason: 'transfer',
+          onHand,
+          recordedBy: net.admin.id,
+        });
+      }
+    });
+    const conferir = async (origem: number, destino: number, transito: number) => {
+      expect(await saldo(mcz)).toMatchObject({ onHand: origem });
+      expect(await saldo(rec)).toMatchObject({ onHand: destino });
+      const res = await admin.get('/stock/center');
+      expectStatus(res, 200);
+      const q = StockCenterSchema.parse(res.body).kpis.quantity;
+      expect(q).toMatchObject({ physical: origem + destino, inTransit: transito });
+      expect(q.physical + q.inTransit).toBe(27);
+      expect(await divergencias()).toEqual([]);
+    };
+    await conferir(25, 2, 0);
+    const enviada = transferencia(await enviar(aplMcz, 8), 201);
+    await conferir(17, 2, 8);
+    const url = `/stock/transfers/${enviada.id}/receive`;
+    const primeira = chegada(enviada, 6, true);
+    const headers = na(rec);
+    const parcial = transferencia(await aplRec.post(url, primeira, headers));
+    expect(parcial).toMatchObject({
+      version: 2,
+      status: 'in_transit',
+      received: null,
+      lines: [
+        {
+          dosesReceived: 6,
+          dosesCounted: 6,
+          dosesSent: null,
+          receipts: [{ doses: 6, temperature: 5, version: 2 }],
+        },
+      ],
+    });
+    expect(transferencia(await aplRec.post(url, primeira, headers))).toEqual(parcial);
+    expectProblem(await aplRec.post(url, primeira, na(rec)), 409, 'resource.version_conflict');
+    expectProblem(await receber(aplRec, parcial, 2), 400, 'validation_failed');
+    expectProblem(await aplRec.post(url, chegada(parcial, 3, false), na(rec)), 422, 'stock.transfer_count_above_sent');
+    expectProblem(await aplRec.post(url, chegada(parcial, 0, true), na(rec)), 400, 'validation_failed');
+    const origem = transferencia(await aplMcz.get(`/stock/transfers/${enviada.id}`, na(mcz, false)));
+    expect(origem.can.cancel).toBe(false);
+    expectProblem(
+      await aplMcz.post(
+        `/stock/transfers/${enviada.id}/cancel`,
+        {
+          version: parcial.version,
+          reason: 'Já chegou em parte',
+        },
+        na(mcz, false),
+      ),
+      409,
+      'stock.transfer_state',
+    );
+    await conferir(17, 8, 2);
+    const final = chegada(parcial, 2, false, 4.5);
+    const chaveFinal = na(rec);
+    const recebida = transferencia(await aplRec.post(url, final, chaveFinal));
+    expect(recebida).toMatchObject({
+      status: 'received',
+      lines: [
+        {
+          dosesReceived: 8,
+          dosesCounted: 8,
+          dosesSent: 8,
+          receipts: [
+            { doses: 6, temperature: 5 },
+            { doses: 2, temperature: 4.5 },
+          ],
+        },
+      ],
+    });
+    expect(transferencia(await aplRec.post(url, final, chaveFinal))).toEqual(recebida);
+    expectProblem(await aplRec.post(url, final, na(rec)), 409, 'resource.version_conflict');
+    await conferir(17, 10, 0);
+  });
+
+  it('a diferença após parcial só libera a parcela apta e exige terceiro para devolver a sobra', async () => {
+    const enviada = transferencia(await enviar(aplMcz, 8), 201);
+    const url = `/stock/transfers/${enviada.id}`;
+    const parcial = transferencia(await gerente.post(`${url}/receive`, chegada(enviada, 5, true, 9.2), na(rec)));
+    const final = transferencia(await aplRec.post(`${url}/receive`, chegada(parcial, 1, false), na(rec)));
+    expect(final).toMatchObject({ status: 'discrepancy', lines: [{ dosesReceived: 6, dosesCounted: 6 }] });
+    expect(await saldo(rec)).toMatchObject({ onHand: 6, blocked: 5 });
+    const corpo = {
+      version: final.version,
+      note: 'Duas doses ficaram na origem',
+      lines: [{ lineId: enviada.lines[0]!.id, resolution: 'returned' }],
+    };
+    expect(transferencia(await gerente.get(url, na(rec, false))).can.resolve).toBe(false);
+    expectProblem(await gerente.post(`${url}/resolve`, corpo, na(rec, false)), 403, 'stock.transfer_self');
+    expect(transferencia(await admin.post(`${url}/resolve`, corpo, na(rec, false))).status).toBe('resolved');
+    expect(await saldo(mcz)).toMatchObject({ onHand: 14 });
+    expect(await saldo(rec)).toMatchObject({ onHand: 6, blocked: 5 });
+    expect(await divergencias()).toEqual([]);
+  });
+
+  it('recebimentos concorrentes não creditam a mesma versão duas vezes', async () => {
+    const enviada = transferencia(await enviar(aplMcz, 8), 201);
+    const url = `/stock/transfers/${enviada.id}/receive`;
+    const res = await Promise.all([aplRec, gerente].map((nav) => nav.post(url, chegada(enviada, 3, true), na(rec))));
+    expect(res.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await saldo(rec)).toMatchObject({ onHand: 3 });
+    expect(await divergencias()).toEqual([]);
+  });
+
   it('pedido, envio e recebimento cego: o estoque sai da origem e entra no destino, no mesmo lote', async () => {
     // O Aplicador da MCZ escolhe o destino entre as unidades ativas da rede, inclusive as fora do vínculo dele.
     const unidades = await aplMcz.get('/stock/transfers/units', { headers: { 'X-Unit-Id': mcz } });
@@ -115,6 +286,35 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     const vista = transferencia(await aplRec.get(`/stock/transfers/${pedido.id}`, { headers: { 'X-Unit-Id': rec } }));
     expect(vista.lines[0]!.dosesSent).toBeNull();
     expect(vista.dispatchNote).toBeNull();
+    expect(vista.requestNote).toBeNull();
+    expect(vista.items).toEqual([]);
+    const listaCega = await aplRec.get(`/stock/transfers?unitId=${rec}&open=true`, na(rec, false));
+    expectStatus(listaCega, 200);
+    expect(listaCega.body).toMatchObject({
+      items: [
+        {
+          items: [],
+          requestNote: null,
+          dispatchNote: null,
+          lines: [{ dosesSent: null }],
+        },
+      ],
+    });
+    // A restrição não altera os registros para a origem nem para um leitor sem permissão de conferência.
+    const original = {
+      requestNote: 'Campanha',
+      dispatchNote: 'Vão 3 doses',
+      items: [{ doses: 4 }],
+      lines: [{ dosesSent: 3 }],
+    };
+    expect(enviada).toMatchObject(original);
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const auditor = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.auditor, unitId: null }] }, { login: true })
+    ).browser!;
+    const consulta = transferencia(await auditor.get(`/stock/transfers/${pedido.id}`, na(rec, false)));
+    expect(consulta.can.receive).toBe(false);
+    expect(consulta).toMatchObject(original);
     // O alerta da unidade avisa a chegada (sem pessoas), com a entidade para o link do detalhe.
     const alertas = await aplRec.get(`/stock/alerts?unitId=${rec}`, { headers: { 'X-Unit-Id': rec } });
     expectStatus(alertas, 200);
@@ -124,7 +324,7 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     expect(vista.can.receive).toBe(true);
 
     const recebida = transferencia(await receber(aplRec, vista, 3));
-    expect(recebida).toMatchObject({ status: 'received', arrivalOutOfRange: false });
+    expect(recebida).toMatchObject({ status: 'received', arrivalOutOfRange: false, ...original });
     expect(recebida.lines[0]).toMatchObject({ dosesSent: 3, dosesCounted: 3, dosesReceived: 3 });
     expect(await saldo(rec)).toMatchObject({ onHand: 3, blocked: 0 });
     expect(await divergencias()).toEqual([]);
@@ -264,6 +464,20 @@ describe('Estoque: transferência entre unidades (ADR-0024)', () => {
     expect(enviada).toMatchObject({ crossEntity: true, nfeKey, status: 'in_transit' });
     // A mesma nota não serve a outra transferência.
     expectProblem(await enviar(admin, 1, { nfeKey }, mcz, ssa), 409, 'stock.transfer_nfe_duplicate');
+    // Apenas o movimento confirmado gera o acerto do respectivo custo entre CNPJs.
+    const outra = transferencia(await enviar(aplMcz, 5, { nfeKey: chaveDe(cnpjMcz, 778) }, mcz, ssa), 201);
+    const url = `/stock/transfers/${outra.id}/receive`;
+    const parcela = transferencia(await admin.post(url, chegada(outra, 2, true), na(ssa)));
+    expect(transferencia(await admin.post(url, chegada(parcela, 3, true), na(ssa))).status).toBe('received');
+    const acertos = await inTenant(owner, net.tenantId, (tx) =>
+      tx.intercompanyEntry.findMany({
+        where: { transferLineId: outra.lines[0]!.id },
+        select: { doses: true },
+        orderBy: { doses: 'asc' },
+      }),
+    );
+    expect(acertos).toEqual([{ doses: 2 }, { doses: 3 }]);
+    expect(await divergencias()).toEqual([]);
     // No mesmo CNPJ, a chave é ignorada.
     const mesmo = transferencia(await enviar(admin, 1, { nfeKey }), 201);
     expect(mesmo).toMatchObject({ crossEntity: false, nfeKey: null });

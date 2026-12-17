@@ -109,6 +109,8 @@ const newAcc = (): Acc => ({
 
 interface Scope {
   units: AccessibleUnit[];
+  /** O último custo é referência da rede autorizada, independente do filtro do relatório. */
+  costUnitIds: string[];
   consolidated: boolean;
   now: Date;
   since: Date;
@@ -178,10 +180,11 @@ export class StockIntelligenceService {
         (r) => r.d90 > 0 || r.minimum > 0 || r.ideal !== null || r.maximum !== null || r.lots.length > 0,
       );
       const vaccineIds = rows.map((r) => r.vaccineId);
+      const readable = auth.units.filter((u) => hasAt(auth.grants, u.id, 'stock.read')).map((u) => u.id);
       const [samples, last, shelf] = await Promise.all([
-        leadTimeSamples(tx, now),
-        lastReceipts(tx, vaccineIds),
-        shelfLifeOnArrival(tx, new Date(now.getTime() - STOCK_PLANNING_RULES.leadTimeWindowDays * DAY_MS), null),
+        leadTimeSamples(tx, now, readable),
+        lastReceipts(tx, vaccineIds, readable),
+        shelfLifeOnArrival(tx, new Date(now.getTime() - STOCK_PLANNING_RULES.leadTimeWindowDays * DAY_MS), readable),
       ]);
       const shelfOf = new Map<string, number>();
       for (const v of new Set(shelf.map((s) => s.vaccineId))) {
@@ -306,12 +309,13 @@ export class StockIntelligenceService {
       const crossEntityEnabled = (await intercompanyConfig(tx)).enabled;
       const plan = transferPlan(plans, entityOf, crossEntityEnabled);
       const list = plan.items.filter((i) => !query.toUnitId || i.to.unitId === query.toUnitId);
+      const fin = (unitId: string) => hasAt(auth.grants, unitId, 'stock.costs.read');
       const costs = await lastReceipts(
         tx,
         list.map((i) => i.vaccineId),
+        units.filter((u) => fin(u.id)).map((u) => u.id),
       );
       const nameOf = new Map(units.map((u) => [u.id, u.name]));
-      const fin = (unitId: string) => hasAt(auth.grants, unitId, 'stock.costs.read');
       return {
         horizonDays: query.horizonDays,
         today,
@@ -437,7 +441,7 @@ export class StockIntelligenceService {
              AND t.stock_receipt_id = ANY(${receiptIds}::uuid[])
            GROUP BY 1`,
         shelfLifeOnArrival(tx, since, unitIds),
-        leadTimeSamples(tx, now),
+        leadTimeSamples(tx, now, unitIds),
       ]);
       const termOf = new Map(terms.filter((t) => t.days !== null).map((t) => [t.receipt_id, t.days]));
       const key = (s: string, v: string) => `${s}:${v}`;
@@ -737,7 +741,7 @@ export class StockIntelligenceService {
       units = [unit];
     } else {
       units = auth.units
-        .filter((u) => hasAt(auth.grants, u.id, code))
+        .filter((u) => hasAt(auth.grants, u.id, 'stock.read') && hasAt(auth.grants, u.id, code))
         .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
       if (units.length === 0) throw new ProblemException('access.forbidden');
     }
@@ -747,6 +751,9 @@ export class StockIntelligenceService {
     const tz = units[0]!.timezone;
     return {
       units,
+      costUnitIds: auth.units
+        .filter((u) => hasAt(auth.grants, u.id, 'stock.read') && hasAt(auth.grants, u.id, 'stock.costs.read'))
+        .map((u) => u.id),
       consolidated: !unitId,
       now,
       since,
@@ -935,7 +942,7 @@ export class StockIntelligenceService {
       }
     }
     const allVaccineIds = [...new Set([...sales.map((s) => s.vaccine_id), ...out.keys()])];
-    const last = await lastReceipts(tx, allVaccineIds);
+    const last = await lastReceipts(tx, allVaccineIds, scope.costUnitIds);
     const costFor = (vid: string): bigint | null => {
       const a = appliedTicks.get(vid);
       if (a !== undefined) return a;
@@ -1158,6 +1165,7 @@ export class StockIntelligenceService {
     const since = new Date(now.getTime() - 90 * DAY_MS);
     const scope: Scope = {
       units: [unit],
+      costUnitIds: [unit.id],
       consolidated: false,
       now,
       since,
@@ -1184,6 +1192,7 @@ export class StockIntelligenceService {
     const params = this.paramsOf(await this.settingsOf(tx, [unit.legalEntityId]));
     const scope: Scope = {
       units: [unit],
+      costUnitIds: [unit.id],
       consolidated: false,
       now: until,
       since,

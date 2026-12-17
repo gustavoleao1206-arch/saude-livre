@@ -9,6 +9,7 @@ import {
 } from '@sl/contracts';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { postStock } from '../stock/stock-ledger.js';
 
 /*
@@ -28,12 +29,14 @@ export type EndReason = 'released' | 'blocked' | 'invalid_date' | 'lot_changed';
 export async function freeLots(tx: TenantTransactionClient, unitId: string, vaccineId: string): Promise<FefoLot[]> {
   const rows = await tx.$queryRaw<{ lotId: string; lotNumber: string; expiresOn: Date; available: number }[]>`
     SELECT l.id AS "lotId", l.lot_number AS "lotNumber", l.expires_on AS "expiresOn",
-           (b.on_hand - b.reserved - b.blocked)::int AS available
+           (b.on_hand - b.reserved - b.blocked - vencido.doses)::int AS available
       FROM stock_balances b
       JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
       JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+      ${expiredVialDoses()}
      WHERE b.unit_id = ${unitId}::uuid AND p.vaccine_id = ${vaccineId}::uuid
-       AND b.on_hand - b.reserved - b.blocked > 0`;
+       AND b.on_hand - b.reserved - b.blocked > vencido.doses
+       AND NOT ${lotUnderRecall}`;
   return rows.map((r) => ({ ...r, expiresOn: r.expiresOn.toISOString().slice(0, 10) }));
 }
 

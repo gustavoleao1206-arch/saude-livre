@@ -134,8 +134,10 @@ it("avisa custo acima de 5% usando a opção do pedido e limpa vínculo ao troca
   await importedForm();
   change("Produto", "330,00");
   expect(await screen.findByText("Preço acima do pedido em mais de 5%. Confira antes de receber.")).toBeVisible();
+  expect(screen.queryByText(/Variação sobre o pedido/)).not.toBeInTheDocument();
   change("Apresentação", getSuppliesStore(admin()).products[1]!.id);
   await waitFor(() => expect(screen.getByLabelText("Item do pedido (opcional)")).toHaveValue(""));
+  expect(screen.queryByText(/Preço acima do pedido/)).not.toBeInTheDocument();
 });
 it("XML inválido aparece no campo e avisos da leitura aparecem na tela", async () => {
   mount(<ReceiptFormPage />);

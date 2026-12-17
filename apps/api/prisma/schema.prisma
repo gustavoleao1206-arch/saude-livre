@@ -1660,6 +1660,7 @@ model StockMovement {
   recordedAt       DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
 
   lot   StockLot    @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  transferLink StockTransferMovement?
   block StockBlock? @relation(fields: [tenantId, blockId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, id])
@@ -3610,6 +3611,8 @@ model StockTransfer {
   requestNote         String?   @map("request_note")
   requestedAt         DateTime? @map("requested_at") @db.Timestamptz(6)
   requestedBy         String?   @map("requested_by") @db.Uuid
+  approvedAt          DateTime? @map("approved_at") @db.Timestamptz(6)
+  approvedBy          String?   @map("approved_by") @db.Uuid
   rejectedAt          DateTime? @map("rejected_at") @db.Timestamptz(6)
   rejectedBy          String?   @map("rejected_by") @db.Uuid
   rejectReason        String?   @map("reject_reason")
@@ -3685,8 +3688,12 @@ model StockTransferMovement {
   lineId     String   @map("line_id") @db.Uuid
   /// dispatch | receipt | found | returned | cancel_return | block
   role       String
+  /// Registro de cada parcela de chegada. Nulos nos vínculos históricos.
+  arrivalTemperature Decimal? @map("arrival_temperature") @db.Decimal(4, 1)
+  receiptVersion Int? @map("receipt_version")
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  movement StockMovement @relation(fields: [tenantId, movementId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "stock_transfer_movements_movement_fkey")
   line StockTransferLine @relation(fields: [tenantId, lineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([tenantId, movementId])

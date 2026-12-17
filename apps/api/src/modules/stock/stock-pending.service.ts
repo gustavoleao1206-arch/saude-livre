@@ -50,11 +50,15 @@ export class StockPendingService {
     const readable = unitsWith(auth.grants, auth.units, 'stock.read').filter(
       (u) => !query.unitId || u === query.unitId,
     );
+    const withoutCost = query.withoutCost === 'true';
+    if (withoutCost && readable.some((id) => !hasAt(auth.grants, id, 'stock.costs.read')))
+      throw new ProblemException('access.forbidden');
     const owner = { tenantId: auth.session.tenantId, userId: auth.user.id };
     const after = query.cursor ? this.cursors.decodeName('stock_pending_items', owner, query.cursor) : null;
     return this.db.run(async (tx) => {
       const where: Prisma.StockPendingItemWhereInput = {
         unitId: { in: readable },
+        ...(withoutCost ? { unitCostPerDose: null } : {}),
         ...(query.vaccineId ? { vaccineId: query.vaccineId } : {}),
         dosesRemaining: query.status === 'open' ? { gt: 0 } : 0,
       };

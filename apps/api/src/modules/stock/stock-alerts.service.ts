@@ -169,30 +169,41 @@ export class StockAlertsService {
           where: { unitId: uid, onHand: { gt: 0 }, lot: { expiresOn: { lte: horizon } } },
           select: {
             onHand: true,
-            lot: { select: { id: true, lotNumber: true, expiresOn: true, product: { select: { tradeName: true } } } },
+            lot: {
+              select: {
+                id: true,
+                lotNumber: true,
+                expiresOn: true,
+                product: { select: { tradeName: true, vaccineId: true } },
+              },
+            },
           },
         });
         for (const b of lots) {
           const expires = dateOf(b.lot.expiresOn);
           const days = daysBetween(today, expires);
           const label = `${b.lot.product.tradeName}, lote ${b.lot.lotNumber}`;
+          const deadline = days === 0 ? 'vence hoje' : days === 1 ? 'vence amanhã' : `vence em ${String(days)} dias`;
+          const quantity = b.onHand === 1 ? '1 dose' : `${String(b.onHand)} doses`;
           if (days < 0)
             at(
               'lot_expired_with_balance',
               'critical',
-              `${label}: vencido com ${String(b.onHand)} doses (registre a perda)`,
+              `${label} · vencido com ${quantity} (registre a perda)`,
               'lot',
               b.lot.id,
               expires,
+              b.lot.product.vaccineId,
             );
           else
             at(
               'lot_expiring',
               days <= 30 ? 'high' : 'info',
-              `${label}: vence em ${String(days)} dias (${String(b.onHand)} doses)`,
+              `${label} · ${deadline} (${quantity})`,
               'lot',
               b.lot.id,
               expires,
+              b.lot.product.vaccineId,
             );
         }
 

@@ -149,6 +149,9 @@ jobs:
       #    (administração). A senha provisória do administrador e o estado da conta passado entre os
       #    dois specs ficam em arquivos temporários do runner (0600), nunca no log.
       - name: E2E (build de produção + axe; com mocks e de ponta a ponta)
+        # Exercita a central e a volta à tela clássica apenas nas unidades de demonstração da CI.
+        env:
+          STOCK_CENTRAL_UNITS: '*'
         run: |
           pnpm --filter @sl/web exec playwright install --with-deps chromium firefox
           pnpm --filter @sl/api build

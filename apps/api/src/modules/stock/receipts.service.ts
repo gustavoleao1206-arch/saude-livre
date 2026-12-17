@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import {
   acquisitionCostCents,
   type ActiveStatus,
@@ -142,6 +142,7 @@ const heldReason = (reason: string) => `Retido na conferência: ${reason}`;
  */
 @Injectable()
 export class ReceiptsService {
+  private readonly logger = new Logger(ReceiptsService.name);
   constructor(
     private readonly db: TenantDb,
     private readonly audit: AuditService,
@@ -207,7 +208,7 @@ export class ReceiptsService {
             ? { ...stampOf(names, r.reversedAt, r.reversedBy)!, reason: r.reversalReason ?? '' }
             : null,
           invoiceNumber: r.invoiceNumber,
-          invoiceTotal: r.invoiceTotal.toFixed(2),
+          invoiceTotal: hasAt(auth.grants, r.unitId, 'stock.costs.read') ? r.invoiceTotal.toFixed(2) : null,
           doses: r.items.reduce((s, i) => s + i.doses, 0),
           itemCount: r.items.length,
         })),
@@ -275,7 +276,7 @@ export class ReceiptsService {
               vaccineName: i.product.vaccine.name,
               productName: i.product.tradeName,
               manufacturer: i.product.manufacturer,
-              packPrice: i.packPrice.toFixed(4),
+              packPrice: hasAt(auth.grants, unit.id, 'stock.costs.read') ? i.packPrice.toFixed(4) : null,
               dosesPerPack: i.dosesPerPack,
               doses: i.doses,
               receivedDoses,
@@ -711,8 +712,8 @@ export class ReceiptsService {
     });
     // M07a (AG3): a entrada de estoque dá a reserva às doses agendadas para os próximos 7 dias que estavam sem. Fora da
     // transação do recebimento: uma falha aqui não desfaz a entrada (o job da agenda tenta de novo).
-    await this.db
-      .run((tx) =>
+    try {
+      await this.db.run((tx) =>
         reserveDueItems(tx, {
           tenantId,
           unitId: unit.id,
@@ -720,12 +721,35 @@ export class ReceiptsService {
           now: this.clock.now(),
           recordedBy: auth.user.id,
         }),
-      )
-      .catch(() => undefined);
+      );
+    } catch {
+      // A NF-e e os títulos já estão confirmados. Não repetir a entrada por falha da agenda.
+      this.logger.warn(
+        { unitId: unit.id, receiptId: created.id },
+        'Reserva pós-recebimento pendente para a rotina da agenda',
+      );
+      return { ...created, reservationSyncPending: true };
+    }
     return created;
   }
 
   // ---------------------------------------------------------------- apoio
+
+  /** Também cobre respostas históricas já gravadas para uma chave de idempotência. */
+  protect(auth: RequestAuth, receipt: StockReceipt): StockReceipt {
+    if (!hasAt(auth.grants, receipt.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
+    if (hasAt(auth.grants, receipt.unitId, 'stock.costs.read')) return receipt;
+    return {
+      ...receipt,
+      invoice: { ...receipt.invoice, total: null },
+      items: receipt.items.map((i) => ({
+        ...i,
+        acquisitionCost: null,
+        unitCostPerDose: null,
+        priceVariancePercent: null,
+      })),
+    };
+  }
 
   /** Recebimento visível (unidade com `stock.read`); senão, 404. */
   async view(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<StockReceipt> {
@@ -740,7 +764,7 @@ export class ReceiptsService {
       where: { receiptId: r.id, status: 'pending' },
       select: { id: true },
     });
-    return {
+    return this.protect(auth, {
       id: r.id,
       unitId: r.unitId,
       unitName: unitOf(auth, r.unitId)?.name ?? '',
@@ -797,7 +821,7 @@ export class ReceiptsService {
         ? { ...stampOf(names, r.reversedAt, r.reversedBy)!, reason: r.reversalReason ?? '' }
         : null,
       pendingRequestId: pending?.id ?? null,
-    };
+    });
   }
 
   /**

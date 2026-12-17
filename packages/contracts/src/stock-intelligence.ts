@@ -381,8 +381,8 @@ export const StockTransferSuggestionQuerySchema = z.object({
   horizonDays: z.coerce
     .number({ error: 'Informe o horizonte em dias' })
     .int()
-    .min(7, 'O horizonte vai de 7 a 90 dias')
-    .max(90, 'O horizonte vai de 7 a 90 dias')
+    .min(7, 'O horizonte vai de 7 a 180 dias')
+    .max(180, 'O horizonte vai de 7 a 180 dias')
     .default(STOCK_PLANNING_RULES.defaultHorizonDays),
   vaccineId: z.uuid({ error: 'Selecione a vacina' }).optional(),
   /** Só as sugestões que chegam a esta unidade. */

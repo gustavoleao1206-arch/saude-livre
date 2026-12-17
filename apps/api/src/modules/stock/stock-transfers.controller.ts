@@ -1,6 +1,7 @@
 import { Body, Controller, Get, HttpCode, HttpStatus, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
+  StockTransferApproveSchema,
   StockTransferDispatchCreateSchema,
   StockTransferDispatchSchema,
   type StockTransferListQueryParsed,
@@ -124,6 +125,25 @@ export class StockTransfersController {
     );
   }
 
+  @Post(':id/approve')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('stock.transfer.request')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({ operationId: 'approveStockTransfer', summary: 'A origem aprova o pedido sem movimentar o estoque' })
+  @ResponseSchema(StockTransferSchema, { description: 'Pedido aprovado' })
+  @ApiProblems(...VERSIONED, 'conflict.idempotency')
+  approve(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: StockTransferApproveSchema }) body: z.output<typeof StockTransferApproveSchema>,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ) {
+    return this.idempotency.run(
+      { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...STEP },
+      () => this.transfers.approve(auth, meta.client, id, body),
+    );
+  }
+
   @Post(':id/dispatch')
   @HttpCode(HttpStatus.OK)
   @RequirePermission('stock.transfer')
@@ -184,7 +204,7 @@ export class StockTransfersController {
     operationId: 'receiveStockTransfer',
     summary: 'Recebe com a contagem cega de cada lote e a temperatura da caixa',
   })
-  @ResponseSchema(StockTransferSchema, { description: 'Transferência recebida ou com diferença' })
+  @ResponseSchema(StockTransferSchema, { description: 'Transferência recebida em parte, concluída ou com diferença' })
   @ApiProblems(
     ...VERSIONED,
     'conflict.idempotency',

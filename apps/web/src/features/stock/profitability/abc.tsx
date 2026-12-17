@@ -1,6 +1,8 @@
 "use client";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ChartCard } from "@/components/ds/chart-card";
 import { StockPage, Section, Table, SupplyBadge, Filter, useStock, useLoad } from "../shared";
 import { FinancialFilters, FinancialState, Scope, useFinancialFilters, money, number, percent, Value } from "./common";
@@ -17,6 +19,8 @@ function AbcContent() {
   const { stock, can, session } = useStock();
   const filters = useFinancialFilters();
   const { unitId, periodDays } = filters;
+  const router = useRouter();
+  const details = (id: string) => `/estoque/atual?unidade=${unitId || "0"}&periodo=${periodDays}&vacina=${id}`;
   const [criterion, setCriterion] = useState<C.AbcCriterion>("quantity");
   const state = useLoad(
     useCallback(
@@ -72,7 +76,7 @@ function AbcContent() {
               description={`${C.ABC_CRITERION_LABELS[data.criterion]} · participação individual e acumulada. Tabela equivalente abaixo.`}
             >
               <div className="min-w-0 space-y-4">
-                <ParetoChart rows={data.rows} />
+                <ParetoChart rows={data.rows} onSelect={(id) => router.push(details(id))} />
                 <Table
                   caption="Curva ABC por vacina"
                   labels={["Posição", "Vacina", data.money ? "Valor" : "Doses", "Participação", "Acumulado", "Classe"]}
@@ -80,7 +84,14 @@ function AbcContent() {
                   {data.rows.map((r) => (
                     <tr key={r.vaccineId}>
                       <td>{number(r.rank)}</td>
-                      <td>{r.vaccineName}</td>
+                      <td>
+                        <Link
+                          href={details(r.vaccineId)}
+                          className="font-medium text-link underline underline-offset-4"
+                        >
+                          {r.vaccineName}
+                        </Link>
+                      </td>
                       <td>
                         <Value value={r.value} kind={data.money ? "money" : "number"} />
                       </td>

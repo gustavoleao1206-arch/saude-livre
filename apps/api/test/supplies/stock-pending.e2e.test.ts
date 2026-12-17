@@ -1,5 +1,7 @@
 import {
   StockAlertListSchema,
+  StockAssistantAnswerSchema,
+  StockInsightsSchema,
   StockAlertRuleListSchema,
   StockBalancePageSchema,
   StockCenterSchema,
@@ -13,7 +15,7 @@ import {
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { expectNoInternalFields, signInAdmin } from '../support/admin.js';
+import { createUser, expectNoInternalFields, signInAdmin, systemRoleIds } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
@@ -42,6 +44,25 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
   let hepAAdult: string;
   let hepBProduct: string;
 
+  const vaccine = async (name: string) =>
+    ((await admin.post('/vaccines', { name, route: 'intramuscular' }, chave())).body as { id: string }).id;
+  const product = async (vaccineId: string, tradeName: string, anvisa: string) =>
+    (
+      (
+        await admin.post(
+          '/vaccine-products',
+          {
+            vaccineId,
+            manufacturer: 'Fabricante Fictício',
+            tradeName,
+            anvisaRegistration: anvisa,
+            dosesPerVial: 1,
+            vialsPerPack: 1,
+          },
+          chave(),
+        )
+      ).body as { id: string }
+    ).id;
   beforeAll(() => {
     owner = createOwnerClient();
   });
@@ -53,28 +74,9 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
     manager = new TestBrowser(t);
     await signIn(manager, t.clock, { email: net.manager.email, password: net.manager.password });
     unitId = net.manager.unitIds[0]!;
-    const vaccine = async (name: string) =>
-      ((await admin.post('/vaccines', { name, route: 'intramuscular' }, chave())).body as { id: string }).id;
     hepA = await vaccine('Hepatite A');
     pneumo = await vaccine('Pneumocócica 20-valente');
     hepB = await vaccine('Hepatite B');
-    const product = async (vaccineId: string, tradeName: string, anvisa: string) =>
-      (
-        (
-          await admin.post(
-            '/vaccine-products',
-            {
-              vaccineId,
-              manufacturer: 'Fabricante Fictício',
-              tradeName,
-              anvisaRegistration: anvisa,
-              dosesPerVial: 1,
-              vialsPerPack: 1,
-            },
-            chave(),
-          )
-        ).body as { id: string }
-      ).id;
     hepAAdult = await product(hepA, 'Hepatite A adulto 1 dose', '1000000000017');
     hepBProduct = await product(hepB, 'Hepatite B 1 dose', '1000000000025');
   });
@@ -125,6 +127,56 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
   const balances = async () =>
     StockBalancePageSchema.parse((await admin.get(`/stock/balances?unitId=${unitId}&limit=100`)).body).items;
   const alerts = async () => StockAlertListSchema.parse((await admin.get(`/stock/alerts?unitId=${unitId}`)).body).items;
+
+  it('A/H/I · as duas visões consultam as mesmas 207 doses e a rede respeita o acesso por unidade', async () => {
+    const ids = [await vaccine('Qdenga'), await vaccine('Influenza'), hepA, hepB, pneumo];
+    while (ids.length < 29) ids.push(await vaccine('Imunizante sintético ' + ids.length));
+    const doses = [80, 46, 7, 1, ...Array<number>(13).fill(5), 8];
+    const path = '/stock/center?unitId=' + unitId;
+    const initial = StockCenterSchema.parse((await admin.get(path)).body);
+    expect(initial.kpis.quantity.physical).toBe(0);
+    const req = await requestOpening({
+      unitId,
+      reason: 'Cenário local de inventário sem lote',
+      lines: [],
+      pendingLines: doses.map((qty, i) => ({
+        vaccineId: ids[i],
+        sourceDescription: 'Origem sintética ' + i,
+        doses: qty,
+        ...(i === 2 ? {} : { unitCostPerDose: i === 3 ? '244.32' : '244.31' }),
+      })),
+    });
+    await approve(req.id);
+    const modern = StockCenterSchema.parse((await admin.get(path + '&detail=workspace')).body);
+    expect(modern.kpis.quantity).toMatchObject({ physical: 207, pendingRegistration: 207, available: 0, vaccines: 29 });
+    expect(modern.kpis.money).toMatchObject({ costValue: '48862.01', unknownCostDoses: 7 });
+    expect(modern.workspace!.pending).toHaveLength(18);
+    expect(modern.workspace!.pending.every((p) => p.daysToExpiry === null)).toBe(true);
+    expect(modern.workspace!.lots).toEqual([]);
+    expect(
+      modern.workspace!.pending.filter((p) => ids.slice(0, 2).includes(p.vaccineId)).reduce((n, p) => n + p.doses, 0),
+    ).toBe(126);
+    const classic = StockCenterSchema.parse((await admin.get(path)).body);
+    expect(classic.workspace).toBeUndefined();
+    expect(classic.kpis).toEqual(modern.kpis);
+    expect(classic.rows).toEqual(modern.rows);
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const operator = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId }] }, { login: true })
+    ).browser!;
+    const response = await operator.get('/stock/center?detail=workspace');
+    const limited = StockCenterSchema.parse(response.body);
+    expect(limited.workspace!.units.map((u) => u.id)).toEqual([unitId]);
+    expect(limited.workspace!.pending).toHaveLength(18);
+    expect(limited.workspace!.pending.every((p) => p.money === null)).toBe(true);
+    expect(limited.kpis.money).toBeNull();
+    expect(JSON.stringify(response.body)).not.toMatch(/48862|244\.3[12]|"(unitCost|costValue|salePrice)":"/);
+    expectProblem(
+      await operator.get('/stock/center?detail=workspace&unitId=' + net.manager.unitIds[1]),
+      400,
+      'validation_failed',
+    );
+  });
 
   it('lança as linhas pendentes com o saldo inicial, sem lote inventado, e só a aprovação de outra pessoa cria o registro', async () => {
     const req = await requestOpening();
@@ -516,6 +568,224 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
     expect(blocked).toMatch(/somente inclusão/);
   });
 
+  it('B · Qdenga de 80 em 50 + 30, duas aprovações, mesma unidade com 207 físicas e nenhum lançamento paralelo', async () => {
+    const vaccineId = await vaccine('Qdenga sintética');
+    const productId = await product(vaccineId, 'Qdenga sintética 1 dose', '1000000000033');
+    const opening = await requestOpening({
+      unitId,
+      reason: 'Saldo anterior à implantação',
+      pendingLines: [
+        { vaccineId, sourceDescription: 'Qdenga', doses: 80, unitCostPerDose: '350.1200' },
+        { vaccineId: hepA, sourceDescription: 'Outras com documento', doses: 120, unitCostPerDose: '100.00' },
+        { vaccineId: hepB, sourceDescription: 'Sem custo', doses: 7 },
+      ],
+    });
+    await approve(opening.id);
+    const origin = await pendingOf('Qdenga');
+    const url = `/stock/pending-items/${origin.id}`;
+    const check = async (pending: number) => {
+      const center = StockCenterSchema.parse((await admin.get(`/stock/center?unitId=${unitId}`)).body);
+      expect(center.kpis.quantity).toMatchObject({
+        physical: 207,
+        pendingRegistration: pending + 127,
+        available: 80 - pending,
+      });
+      expect(center.rows.find((r) => r.vaccineId === vaccineId)).toMatchObject({
+        physical: 80,
+        pendingRegistration: pending,
+        available: 80 - pending,
+        money: { costValue: '28009.60' },
+      });
+      expect((await pendingPage('&withoutCost=true')).totalDosesRemaining).toBe(7);
+      const report = StockInsightsSchema.parse((await admin.get(`/stock/insights?unitId=${unitId}`)).body);
+      expect(report.stock.at(-1)).toMatchObject({ doses: 207, value: '40009.60', dosesWithoutCost: 7 });
+      expect(report.flows.at(-1)).toMatchObject({ entries: 207, outflows: 0, byKind: { opening: 207 } });
+      const assistant = StockAssistantAnswerSchema.parse(
+        (await admin.get(`/stock/assistant/stock_investment?unitId=${unitId}`)).body,
+      );
+      expect(assistant.answer).toContain('parcial de R$ 40.009,60');
+      expect(assistant.answer).toContain('7 doses das 207 doses');
+    };
+    const otherCounts = () =>
+      inTenant(owner, net.tenantId, async (tx) => ({
+        receipts: await tx.stockReceipt.count(),
+        orders: await tx.purchaseOrder.count(),
+        titles: await tx.financeTitle.count(),
+        documents: await tx.fiscalDocument.count(),
+      }));
+    const before = await otherCounts();
+    const body = (doses: number, expected = 80) => ({
+      reason: 'Conferência no estoque',
+      expectedDosesRemaining: expected,
+      expectedMovementCount: expected === 80 ? 1 : 2,
+      lines: [{ productId, lotNumber: expected === 80 ? 'Q-A' : 'Q-B', expiresOn: isoDay(start, 300), doses }],
+    });
+    const path = `${url}/completion`;
+    await check(80);
+    expectProblem(await admin.post(path, body(81), chave()), 409, 'stock.pending_doses_exceeded');
+    const key = chave();
+    const first = StockRequestSchema.parse((await admin.post(path, body(50), key)).body);
+    expect(StockRequestSchema.parse((await admin.post(path, body(50), key)).body).id).toBe(first.id);
+    await check(80);
+    await approve(first.id);
+    expectProblem(
+      await manager.post(`/stock/requests/${first.id}/approve`, { reason: null }),
+      409,
+      'stock.request_decided',
+    );
+    await check(30);
+    expectProblem(await admin.post(path, body(5), chave()), 409, 'resource.version_conflict');
+    const last = StockRequestSchema.parse((await admin.post(path, body(30, 30), chave())).body);
+    await approve(last.id);
+    await check(0);
+    const detail = StockPendingItemDetailSchema.parse((await admin.get(url)).body);
+    expect(detail).toMatchObject({ dosesRemaining: 0, openingRequestId: opening.id, status: 'completed' });
+    expect(detail.movements.map((m) => [m.kind, m.dosesDelta, m.lot?.lotNumber, m.requestId])).toEqual([
+      ['opening', 80, undefined, opening.id],
+      ['completion', -50, 'Q-A', first.id],
+      ['completion', -30, 'Q-B', last.id],
+    ]);
+    expect(await otherCounts()).toEqual(before);
+  });
+
+  it('B · respeita recolhimento ativado entre a solicitação e a aprovação, sem bloquear a segunda linha', async () => {
+    await approve((await requestOpening()).id);
+    const origin = await pendingOf('Hepatite A adulto');
+    const lines = ['BLOQUEADO', 'APTO'].map((lotNumber) => ({
+      lotNumber,
+      productId: hepAAdult,
+      expiresOn: isoDay(start, 200),
+      doses: 1,
+    }));
+    const req = StockRequestSchema.parse(
+      (
+        await admin.post(
+          `/stock/pending-items/${origin.id}/completion`,
+          { reason: 'Conferência em dois lotes', lines },
+          chave(),
+        )
+      ).body,
+    );
+    expectStatus(
+      await admin.post(
+        '/stock/recalls',
+        { vaccineId: hepA, lotNumber: 'BLOQUEADO', reason: 'Recolhimento sintético' },
+        chave(),
+      ),
+      201,
+    );
+    await approve(req.id);
+    const lots = await balances();
+    expect(lots.find((b) => b.lot.lotNumber === 'BLOQUEADO')).toMatchObject({
+      onHand: 1,
+      available: 0,
+      blocked: 1,
+      recallActive: true,
+    });
+    expect(lots.find((b) => b.lot.lotNumber === 'APTO')).toMatchObject({ onHand: 1, available: 1, blocked: 0 });
+    expect((await pendingOf('Hepatite A adulto')).dosesRemaining).toBe(1);
+  });
+
+  it('documenta custo de uma dose, preserva o restante e protege valores e documento em todas as respostas', async () => {
+    await approve((await requestOpening()).id);
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const nurse = (await createUser(t, admin, { memberships: [{ roleId: roles.vaccinator, unitId }] }, { login: true }))
+      .browser!;
+    const [origin] = (await pendingPage('&withoutCost=true')).items;
+    const path = `/stock/pending-items/${origin!.id}/completion`;
+    const documentedCost = { unitCostPerDose: '143.0651', reference: 'Documento fictício 9345' };
+    const body = {
+      reason: 'Conferência por lote',
+      lines: [
+        { lotNumber: 'DOC-CUSTO', expiresOn: isoDay(start, 300), productId: hepAAdult, doses: 1, documentedCost },
+      ],
+    };
+    expectProblem(await nurse.get(`/stock/pending-items?unitId=${unitId}&withoutCost=true`), 403, 'access.forbidden');
+    expectProblem(await nurse.post(path, body, chave()), 403, 'access.forbidden');
+    const known = await pendingOf('Hepatite A adulto');
+    expectProblem(
+      await admin.post(`/stock/pending-items/${known.id}/completion`, body, chave()),
+      400,
+      'validation_failed',
+    );
+    const { created, password } = await createUser(t, admin, {
+      memberships: [{ roleId: roles.network_admin, unitId: null }],
+    });
+    const email = created.user.email;
+    const original = new TestBrowser(t);
+    const { secret } = await signIn(original, t.clock, {
+      email,
+      password: created.credentials.temporaryPassword,
+      newPassword: password,
+    });
+    const key = chave();
+    const req = StockRequestSchema.parse((await original.post(path, body, key)).body);
+    expect(req.lines[0]?.documentedCost).toEqual(documentedCost);
+    expectStatus(
+      await admin.put(`/users/${created.user.id}/memberships`, {
+        memberships: [{ roleId: roles.vaccinator, unitId }],
+      }),
+      200,
+    );
+    const reduced = new TestBrowser(t);
+    await signIn(reduced, t.clock, { email, password, secret });
+    const replay = await reduced.post(path, body, key);
+    expectProblem(replay, 403, 'access.forbidden');
+    expect(JSON.stringify(replay.body)).not.toMatch(/143\.0651|Documento fictício 9345|documentedCost/);
+    const requests: unknown = (await nurse.get(`/stock/requests?unitId=${unitId}&kind=pending_completion`)).body;
+    expect(StockRequestPageSchema.parse(requests).items[0]?.id).toBe(req.id);
+    expect(JSON.stringify(requests)).not.toMatch(/143\.0651|Documento fictício 9345|documentedCost/);
+    expect((await approve(req.id)).lines[0]?.documentedCost).toEqual(documentedCost);
+    expect((await pendingPage('&withoutCost=true')).items).toMatchObject([
+      { id: origin!.id, dosesRemaining: 1, unitCostPerDose: null },
+    ]);
+    const center = StockCenterSchema.parse((await admin.get(`/stock/center?unitId=${unitId}`)).body);
+    expect(center.rows.find((r) => r.vaccineId === hepA)?.money).toMatchObject({
+      unknownCostDoses: 1,
+      costValue: '650.07',
+    });
+    expectProblem(await admin.post(path, body, chave()), 400, 'validation_failed');
+  });
+
+  it('mudança pelo inventário durante a aprovação invalida uma prévia mesmo se ainda houver doses suficientes', async () => {
+    await approve((await requestOpening()).id);
+    const origin = await pendingOf('Hepatite A adulto');
+    const req = StockRequestSchema.parse(
+      (
+        await admin.post(
+          `/stock/pending-items/${origin.id}/completion`,
+          {
+            reason: 'Conferência por lote',
+            expectedDosesRemaining: 3,
+            expectedMovementCount: 1,
+            lines: [{ lotNumber: 'ANTERIOR', expiresOn: isoDay(start, 300), productId: hepAAdult, doses: 1 }],
+          },
+          chave(),
+        )
+      ).body,
+    );
+    let inv = StockInventorySchema.parse((await admin.post('/stock/inventories', { unitId }, chave())).body);
+    inv = StockInventorySchema.parse(
+      (
+        await admin.put(`/stock/inventories/${inv.id}/counts`, {
+          version: inv.version,
+          counts: [{ pendingItemId: origin.id, countedDoses: 2 }],
+        })
+      ).body,
+    );
+    inv = StockInventorySchema.parse(
+      (await admin.post(`/stock/inventories/${inv.id}/submit`, { version: inv.version })).body,
+    );
+    expectStatus(await manager.post(`/stock/inventories/${inv.id}/approve`, { version: inv.version }), 200);
+    expectProblem(
+      await manager.post(`/stock/requests/${req.id}/approve`, { reason: null }),
+      409,
+      'resource.version_conflict',
+    );
+    expect((await balances()).some((b) => b.lot.lotNumber === 'ANTERIOR')).toBe(false);
+    expect(await pendingOf('Hepatite A adulto')).toMatchObject({ pendingRequestId: req.id, dosesRemaining: 2 });
+  });
+
   it('o inventário conta o pendente às cegas; a aprovação de outra pessoa lança a diferença no razão dele (zero encerra)', async () => {
     await approve((await requestOpening()).id);
     const infantil = await pendingOf('Hepatite A infantil');
@@ -608,5 +878,32 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
       tx.stockMovement.count({ where: { unitId, kind: { not: 'opening' } } }),
     );
     expect(stockMovements).toBe(0);
+  });
+
+  it('a central, a composição, o gráfico e o assistente arredondam as pendências uma vez por unidade e vacina', async () => {
+    const opening = await requestOpening({
+      unitId,
+      reason: 'Conferência de centavos por vacina',
+      pendingLines: [
+        { vaccineId: hepA, sourceDescription: 'Origem A', doses: 1, unitCostPerDose: '1.0050' },
+        { vaccineId: hepA, sourceDescription: 'Origem B', doses: 1, unitCostPerDose: '1.0050' },
+        { vaccineId: hepA, sourceDescription: 'Sem custo', doses: 1 },
+        { vaccineId: hepB, sourceDescription: 'Origem C', doses: 1, unitCostPerDose: '0.0050' },
+        { vaccineId: pneumo, sourceDescription: 'Origem D', doses: 1, unitCostPerDose: '0.0050' },
+      ],
+    });
+    await approve(opening.id);
+    const center = StockCenterSchema.parse((await admin.get(`/stock/center?unitId=${unitId}&detail=workspace`)).body);
+    expect(center.kpis.money).toMatchObject({ costValue: '2.03', unknownCostDoses: 1 });
+    expect(center.rows.find((r) => r.vaccineId === hepA)?.money?.costValue).toBe('2.01');
+    const detail = center.workspace!.pending.filter((p) => p.vaccineId === hepA);
+    expect(detail.map((p) => p.money?.costValue)).toEqual(['1.01', '1.00', null]);
+    const report = StockInsightsSchema.parse((await admin.get(`/stock/insights?unitId=${unitId}`)).body);
+    expect(report.stock.at(-1)).toMatchObject({ doses: 5, value: '2.03', dosesWithoutCost: 1 });
+    const assistant = StockAssistantAnswerSchema.parse(
+      (await admin.get(`/stock/assistant/stock_investment?unitId=${unitId}`)).body,
+    );
+    expect(assistant.answer).toContain('parcial de R$ 2,03');
+    expect(assistant.rows[0]).toMatchObject({ vaccine: 'Hepatite A', doses: 3, value: '2.01' });
   });
 });

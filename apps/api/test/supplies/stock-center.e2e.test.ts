@@ -2,7 +2,10 @@ import {
   DashboardManagementSchema,
   nfeAccessKeyCheckDigit,
   ReportTableSchema,
+  StockAlertListSchema,
   StockBalancePageSchema,
+  StockMovementPageSchema,
+  StockSummaryListSchema,
   StockCenterLotListSchema,
   StockCenterSchema,
   StockMinimumListSchema,
@@ -321,6 +324,107 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
       }),
     ]);
     expect(c.vaccines).toEqual([]);
+  });
+
+  it('cenário F · faixas, lotes bloqueados, validade desconhecida, resolução e histórico', async () => {
+    const manager = new TestBrowser(t);
+    await signIn(manager, t.clock, { email: net.manager.email, password: net.manager.password });
+    const opening = await admin.post(
+      '/stock/openings',
+      {
+        unitId,
+        reason: 'Implantação sem validade documentada',
+        lines: [],
+        pendingLines: [{ vaccineId, sourceDescription: 'Registro de origem sem lote', doses: 3 }],
+      },
+      chave(),
+    );
+    expectStatus(opening, 201);
+    const id = StockRequestSchema.parse(opening.body).id;
+    expectStatus(await manager.post(`/stock/requests/${id}/approve`, { reason: null }), 200);
+    const query = `?unitId=${unitId}`;
+    const initial = await center(admin, query + '&detail=workspace');
+    expect(initial.workspace?.pending).toMatchObject([{ daysToExpiry: null, expiresOn: null, doses: 3 }]);
+    expect(initial.expiryBands.reduce((n, b) => n + b.doses, 0)).toBe(0);
+
+    const limits = {
+      expired: [],
+      d0_7: [0, 1, 7],
+      d8_15: [8, 15],
+      d16_30: [16, 30],
+      d31_60: [31, 60],
+      d61_90: [61, 90],
+      d91_180: [91, 180],
+      d181_plus: [181],
+    };
+    const days = Object.values(limits).flat();
+    // Validade é uma data civil da unidade. A rotina de semente recebe deslocamentos a partir do dia UTC.
+    const adjust = (Date.parse(initial.scope.to) - Date.parse(isoDay(start, 0))) / DAY;
+    await receive(
+      unitId,
+      3101,
+      days.length,
+      '140.00',
+      days.map((n) => ({
+        lotNumber: `F-${String(n)}`,
+        days: adjust + n,
+        doses: 10,
+      })),
+    );
+    const today = await lotIdOf(unitId, 'F-0');
+    const tomorrow = await lotIdOf(unitId, 'F-1');
+    const summary = async () =>
+      StockSummaryListSchema.parse((await admin.get('/stock/summary' + query)).body).items.find(
+        (i) => i.vaccineId === vaccineId,
+      )!;
+    expect((await summary()).nextFefoLot?.id).toBe(today);
+    expectStatus(
+      await admin.post(
+        '/stock/blocks',
+        { unitId, lotId: today, doses: 10, origin: 'manual', reason: 'Conferência sintética' },
+        chave(),
+      ),
+      201,
+    );
+    expect((await summary()).nextFefoLot?.id).toBe(tomorrow);
+    const c = await center(admin, query + '&detail=workspace');
+    expect(c.kpis.quantity).toMatchObject({ physical: 143, available: 130, quarantine: 10, pendingRegistration: 3 });
+    expect(c.workspace?.pending).toMatchObject([{ daysToExpiry: null, expiresOn: null, doses: 3 }]);
+    expect(c.expiryBands.reduce((n, b) => n + b.doses, 0)).toBe(140);
+    const ids = new Set<string>();
+    for (const [band, expected] of Object.entries(limits)) {
+      const filtered = await lots(admin, query + `&band=${band}`);
+      expect(filtered.items.map((l) => l.daysToExpiry)).toEqual(expected);
+      expect(c.expiryBands.find((b) => b.band === band)).toMatchObject({
+        lots: expected.length,
+        doses: 10 * expected.length,
+      });
+      for (const l of filtered.items) ids.add(l.lot.id);
+    }
+    expect(ids.size).toBe(days.length);
+    const alerts = async () =>
+      StockAlertListSchema.parse((await admin.get('/stock/alerts' + query)).body).items.filter(
+        (a) => a.kind === 'lot_expiring',
+      );
+    const first = await alerts();
+    expect(first).toHaveLength(days.filter((n) => n <= 90).length);
+    expect(new Set(first.map((a) => a.key)).size).toBe(first.length);
+    expect((await alerts()).map((a) => a.key).sort()).toEqual(first.map((a) => a.key).sort());
+    expect(first.find((a) => a.entityId === today)).toMatchObject({ priority: 'high', dueOn: initial.scope.to });
+    expect(first.filter((a) => a.priority === 'high')).toHaveLength(days.filter((n) => n <= 30).length);
+    // O bloqueio de hoje não apaga o risco de vencimento. A perda autorizada de amanhã zera apenas o seu lote.
+    expectStatus(
+      await admin.post('/stock/losses', { unitId, lotId: tomorrow, doses: 10, reason: 'broken' }, chave()),
+      201,
+    );
+    const after = await alerts();
+    expect(after).toHaveLength(first.length - 1);
+    expect(after.some((a) => a.entityId === tomorrow)).toBe(false);
+    expect(after.some((a) => a.entityId === today)).toBe(true);
+    expect((await summary()).nextFefoLot?.lotNumber).toBe('F-7');
+    const history = StockMovementPageSchema.parse((await admin.get(`/stock/movements${query}&lotId=${tomorrow}`)).body);
+    expect(history.items.map((m) => m.onHandDelta)).toEqual([-10, 10]);
+    expect(history.items.every((m) => m.unitId === unitId && m.lot.id === tomorrow)).toBe(true);
   });
 
   it('lotes: risco de vencer pelo FEFO, origem pela nota, razão do lote e filtros', async () => {

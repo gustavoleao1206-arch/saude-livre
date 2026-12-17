@@ -50,9 +50,11 @@ export function SessionProvider({ session, children }: { session: SessionContext
   async function setActiveUnit(nextId: string) {
     const unit = current.units.find((item) => item.id === nextId);
     if (!unit || unit.id === activeUnit.id || changing) return;
+    if (!window.dispatchEvent(new Event("unit-will-change", { cancelable: true }))) return;
     setChanging(true);
     try {
       const context = await changeActiveUnit(unit.id);
+      window.dispatchEvent(new Event("unit-did-change"));
       setOverride({ base, context });
       toast.success(`Unidade alterada para ${unit.name}`);
       startRefresh(() => router.refresh());

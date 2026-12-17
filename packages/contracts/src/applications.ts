@@ -202,6 +202,10 @@ export const ApplicationOptionsSchema = z
     }),
     vaccine: z.object({ id: UuidSchema, name: z.string(), route: VaccineRouteSchema }),
     lots: z.array(ApplicationLotOptionSchema),
+    /** Sem lote elegível, causas encontradas na unidade, sem quantidades ou dados de terceiros. */
+    lotUnavailability: z
+      .array(z.enum(['empty', 'pending', 'reserved', 'blocked', 'recalled', 'expired', 'expired_vial']))
+      .optional(),
     screening: ScreeningQuestionnaireSchema,
     /** Doses desta vacina já aplicadas na pessoa (para sugerir a próxima). */
     previousDoses: z.array(z.object({ dose: ApplicationDoseSchema, appliedAt: IsoDateTimeSchema })),
@@ -239,6 +243,8 @@ export const ApplicationCreateRequestSchema = z
       .max(50),
     riskConfirmation: nullableFormField(reasonText).default(null),
     lotReason: nullableFormField(reasonText).default(null),
+    /** Conferência do rótulo no fluxo profissional. Clientes anteriores informam apenas o id do lote. */
+    verifiedLot: z.object({ lotNumber: z.string().min(1).max(200), expiresOn: z.iso.date() }).optional(),
     guardianId: UuidSchema.nullable().default(null),
   })
   .meta({ id: 'ApplicationCreateRequest' });

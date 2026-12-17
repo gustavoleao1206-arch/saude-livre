@@ -1,5 +1,8 @@
 "use client";
-import { useCallback, useState } from "react";
+import { useCallback, useMemo } from "react";
+import Link from "next/link";
+import { useStockLocation, validId } from "../center/url";
+import { monthRange } from "../insights/common";
 import * as C from "@sl/contracts";
 import { Bar, BarChart, CartesianGrid, XAxis, YAxis, ResponsiveContainer } from "recharts";
 import { ChartCard } from "@/components/ds/chart-card";
@@ -17,8 +20,20 @@ export function StockLossesPage() {
 }
 function Losses() {
   const { stock, session, unitId: activeUnitId, timezone } = useStock();
-  const [unitId, setUnitId] = useState(activeUnitId);
-  const [period, setPeriod] = useState(() => recentPeriod(timezone));
+  const url = useStockLocation();
+  const unit = url.params.get("unitId");
+  const unitId = unit === "0" ? "" : (validId(unit) ?? activeUnitId);
+  const from = url.params.get("from"),
+    to = url.params.get("to");
+  const period = useMemo(() => {
+    const fallback = recentPeriod(timezone);
+    return { from: from ?? fallback.from, to: to ?? fallback.to };
+  }, [from, to, timezone]);
+  function monthSelection(month: string) {
+    return monthRange(month, period.from, period.to);
+  }
+  const history = (kind: "loss" | "adjust_out") =>
+    `/estoque/historico?${new URLSearchParams({ unitId: unitId || "0", ...period, kind })}`;
   const query = C.StockLossSummaryQuerySchema.safeParse({ unitId: unitId || undefined, ...period });
   const valid = query.success;
   const state = useLoad(
@@ -44,11 +59,11 @@ function Losses() {
           <Filter
             label="Unidade"
             value={unitId}
-            onChange={setUnitId}
+            onChange={(id) => url.update({ unitId: id || "0" })}
             options={{ "": "Todas as unidades", ...Object.fromEntries(units.map((u) => [u.id, u.name])) }}
           />
-          <Filter label="De" type="date" value={period.from} onChange={(from) => setPeriod((p) => ({ ...p, from }))} />
-          <Filter label="Até" type="date" value={period.to} onChange={(to) => setPeriod((p) => ({ ...p, to }))} />
+          <Filter label="De" type="date" value={period.from} onChange={(from) => url.update({ from })} />
+          <Filter label="Até" type="date" value={period.to} onChange={(to) => url.update({ to })} />
         </div>
         <p className="text-xs text-muted-foreground">
           Período inicial: últimos 90 dias no fuso da unidade ativa ({timezone}).
@@ -67,7 +82,17 @@ function Losses() {
                 value={percent(data.totals.lossRate)}
                 help="Perdas ÷ (aplicações + perdas)"
               />
-              {data.financial && <Metric label="Custo das perdas" value={money(data.totals.cost)} />}
+              {data.financial && (
+                <Metric
+                  label="Custo das perdas"
+                  value={
+                    data.totals.noCostDoses > 0 && data.totals.noCostDoses === data.totals.doses
+                      ? "A verificar"
+                      : money(data.totals.cost)
+                  }
+                  help={data.totals.noCostDoses > 0 ? "Valor parcial" : undefined}
+                />
+              )}
               <Metric label="Doses sem custo" value={number(data.totals.noCostDoses)} />
               <Metric
                 label="Aguardando descarte"
@@ -75,6 +100,14 @@ function Losses() {
                 href="/estoque/descartes"
                 help="Todas as perdas físicas sem destinação, inclusive fora do período."
               />
+            </div>
+            <div className="flex flex-wrap gap-4 text-sm font-medium text-link">
+              <Link className="underline underline-offset-4" href={history("loss")}>
+                Ver registros de perda
+              </Link>
+              <Link className="underline underline-offset-4" href={history("adjust_out")}>
+                Ver faltas no inventário
+              </Link>
             </div>
           </Section>
           <Tabs defaultValue="byMonth" className="min-w-0">
@@ -104,6 +137,11 @@ function Losses() {
                               <Bar
                                 dataKey="doses"
                                 name="Doses perdidas"
+                                cursor="pointer"
+                                onClick={(_, index) => {
+                                  const row = data.byMonth[index];
+                                  if (row) url.update(monthSelection(row.key));
+                                }}
                                 fill="var(--primary)"
                                 isAnimationActive={false}
                               />
@@ -123,9 +161,23 @@ function Losses() {
                       >
                         {data[key].map((row) => (
                           <tr key={row.key}>
-                            <td>{row.label}</td>
+                            <td>
+                              {key === "byMonth" ? (
+                                <button
+                                  type="button"
+                                  className="font-medium text-link underline underline-offset-4"
+                                  onClick={() => url.update(monthSelection(row.key))}
+                                >
+                                  {row.label}
+                                </button>
+                              ) : (
+                                row.label
+                              )}
+                            </td>
                             <td>{number(row.doses)}</td>
-                            {data.financial && <td>{money(row.cost)}</td>}
+                            {data.financial && (
+                              <td>{row.noCostDoses > 0 && row.noCostDoses === row.doses ? "—" : money(row.cost)}</td>
+                            )}
                             <td>{number(row.noCostDoses)}</td>
                             <td>{percent(row.share)}</td>
                           </tr>

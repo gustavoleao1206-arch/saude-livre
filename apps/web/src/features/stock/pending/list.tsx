@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { ArrowRight, ListFilter, SearchCheck, X } from "lucide-react";
 import { useCallback, useRef, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -7,7 +8,7 @@ import { unitsWithPermission } from "@/lib/session/unit-permissions";
 import { StockPage, useStock, useSupplies, useLoad, allPages, Filter, optionsFor, Table, Stamp } from "../shared";
 import { PendingLoadState } from "./states";
 import { useStockLocation, validId } from "../center/url";
-import { integer, PendingBadges, PendingCost, PendingIdentity, pendingHref } from "./common";
+import { originFilters, integer, PendingBadges, PendingCost, PendingIdentity, pendingHref } from "./common";
 export function PendingItemsPage() {
   return (
     <StockPage title="Cadastro pendente">
@@ -27,43 +28,97 @@ function PendingItems() {
       : (readableUnits.find((u) => u.id === requestedUnit)?.id ?? activeUnitId);
   const vaccineId = validId(url.params.get("vacina"));
   const status = url.params.get("situacao") === "completed" ? "completed" : "open";
+  const costUnits = new Set(unitsWithPermission(session, "stock.costs.read").map((u) => u.id));
+  const canFilterCost = unitId ? costUnits.has(unitId) : readableUnits.every((u) => costUnits.has(u.id));
+  const withoutCost = canFilterCost && url.params.get("semCusto") === "1" ? "true" : undefined;
+  const wizard = url.params.get("regularizar") === "1" && status === "open";
   const vaccines = useLoad(useCallback(() => allPages((cursor) => catalog.listVaccines({ cursor })), [catalog]));
   return (
     <>
-      <p>
-        Doses do saldo inicial que ainda não têm a apresentação, o lote ou a validade. Elas contam no estoque físico,
-        mas não podem ser reservadas, aplicadas, vendidas nem transferidas, e nada vai para a RNDS até completar.
-      </p>
-      <div className="grid gap-3 md:grid-cols-3">
-        <Filter
-          label="Unidade"
-          value={unitId ?? "0"}
-          onChange={(v) => url.update({ unidade: v })}
-          options={{ "0": "Todas as unidades", ...optionsFor(readableUnits) }}
-        />
-        <Filter
-          label="Vacina"
-          value={vaccineId ?? ""}
-          onChange={(v) => url.update({ vacina: v || undefined })}
-          options={{ "": "Todas as vacinas", ...optionsFor(vaccines.data ?? []) }}
-        />
-        <Filter
-          label="Situação"
-          value={status}
-          onChange={(v) => url.update({ situacao: v })}
-          options={{ open: "Pendentes", completed: "Completados" }}
-        />
-      </div>
+      <section className="surface min-w-0 space-y-4 p-4 sm:p-5" aria-label="Seleção de origem">
+        <div className="flex items-start gap-3">
+          <span className="rounded-xl bg-secondary p-2.5 text-secondary-foreground">
+            <SearchCheck className="size-5" aria-hidden="true" />
+          </span>
+          <div className="space-y-1">
+            <h2 className="font-semibold">
+              {wizard ? "Escolha a origem para regularizar" : "Origens do saldo inicial"}
+            </h2>
+            <p className="max-w-3xl text-sm text-muted-foreground">
+              Estas doses já integram o físico. Até a regularização, ficam fora das reservas, aplicações, vendas,
+              transferências e do envio à RNDS.
+            </p>
+          </div>
+        </div>
+        <div className="grid min-w-0 gap-3 md:grid-cols-3 [&>*]:min-w-0">
+          <Filter
+            label="Unidade"
+            value={unitId ?? "0"}
+            onChange={(v) =>
+              url.update({
+                unidade: v,
+                semCusto:
+                  (v === "0" ? readableUnits.every((u) => costUnits.has(u.id)) : costUnits.has(v)) && withoutCost
+                    ? "1"
+                    : undefined,
+              })
+            }
+            options={{ "0": "Todas as unidades", ...optionsFor(readableUnits) }}
+          />
+          <Filter
+            label="Vacina"
+            value={vaccineId ?? ""}
+            onChange={(v) => url.update({ vacina: v || undefined })}
+            options={{ "": "Todas as vacinas", ...optionsFor(vaccines.data ?? []) }}
+          />
+          <Filter
+            label="Situação"
+            value={status}
+            onChange={(v) => url.update({ situacao: v })}
+            options={{ open: "Pendentes", completed: "Completados" }}
+          />
+        </div>
+        <div className="flex flex-wrap gap-2">
+          {canFilterCost && (
+            <Button
+              variant={withoutCost ? "secondary" : "outline"}
+              size="sm"
+              aria-pressed={!!withoutCost}
+              onClick={() => url.update({ semCusto: withoutCost ? undefined : "1" })}
+            >
+              <ListFilter aria-hidden="true" />
+              Sem custo informado{withoutCost && <X aria-hidden="true" />}
+            </Button>
+          )}
+          {(unitId !== activeUnitId || vaccineId || status !== "open" || withoutCost) && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() =>
+                url.update({ unidade: undefined, vacina: undefined, situacao: undefined, semCusto: undefined })
+              }
+            >
+              Limpar filtros
+            </Button>
+          )}
+        </div>
+      </section>
       <PendingLoadState state={vaccines} />
-      <PendingQuery key={`${unitId}:${vaccineId}:${status}`} unitId={unitId} vaccineId={vaccineId} status={status} />
+      <PendingQuery
+        key={`${unitId}:${vaccineId}:${status}:${withoutCost}`}
+        unitId={unitId}
+        vaccineId={vaccineId}
+        status={status}
+        withoutCost={withoutCost}
+      />
     </>
   );
 }
-function PendingQuery({ unitId, vaccineId, status }: C.StockPendingItemListQuery) {
+function PendingQuery({ unitId, vaccineId, status, withoutCost }: C.StockPendingItemListQuery) {
   const { stock } = useStock();
   const loader = useCallback(
-    (cursor?: string) => stock.pendingItems({ unitId, vaccineId, status, cursor }),
-    [stock, unitId, vaccineId, status],
+    (cursor?: string) => stock.pendingItems({ unitId, vaccineId, status, withoutCost, cursor }),
+    [stock, unitId, vaccineId, status, withoutCost],
   );
   const first = useLoad(loader);
   return (
@@ -80,6 +135,24 @@ function PendingResults({
   first: C.StockPendingItemPage;
   loader: (cursor?: string) => Promise<C.StockPendingItemPage>;
 }) {
+  const { session } = useStock();
+  const receive = new Set(unitsWithPermission(session, "stock.receive").map((u) => u.id));
+  const { params } = useStockLocation();
+  const filters = originFilters(params);
+  const href = (item: C.StockPendingItem) => pendingHref(item.id) + filters;
+  const action = (item: C.StockPendingItem) =>
+    item.status === "open" && !item.pendingRequestId && receive.has(item.unitId) ? (
+      <Button asChild size="sm" variant="outline">
+        <Link href={href(item)}>
+          Regularizar
+          <ArrowRight aria-hidden="true" />
+        </Link>
+      </Button>
+    ) : (
+      <Link className="text-sm font-medium text-link hover:underline" href={href(item)}>
+        Ver histórico
+      </Link>
+    );
   const [pages, setPages] = useState<C.StockPendingItemPage[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -104,18 +177,18 @@ function PendingResults({
   return (
     <section className="min-w-0 space-y-4" aria-label="Cadastros pendentes">
       <p role="status" className="font-semibold">
-        {integer(last.totalDosesRemaining)} doses pendentes
+        {last.totalDosesRemaining === 1 ? "1 dose pendente" : `${integer(last.totalDosesRemaining)} doses pendentes`}
       </p>
       {!items.length && <p>Nenhum cadastro pendente.</p>}
-      <div className="space-y-3 md:hidden">
+      <div className="grid min-w-0 gap-3 md:grid-cols-2 xl:hidden">
         {items.map((item) => (
-          <article key={item.id} className="surface min-w-0 space-y-3 break-words p-4">
+          <article key={item.id} className="surface min-w-0 space-y-3 break-words p-4 text-sm">
             <h2 className="font-semibold">
-              <Link className="underline" href={pendingHref(item.id)}>
+              <Link className="underline" href={href(item)}>
                 {item.vaccine.name} · {item.sourceDescription}
               </Link>
             </h2>
-            <PendingIdentity item={item} />
+            <PendingIdentity item={item} showDescription={false} />
             <p>Unidade: {item.unitName}</p>
             <PendingBadges item={item} />
             <p>
@@ -127,11 +200,12 @@ function PendingResults({
             <p>
               Registrado em: <Stamp value={item.registered} />
             </p>
+            {action(item)}
           </article>
         ))}
       </div>
       {!!items.length && (
-        <div className="hidden min-w-0 md:block">
+        <div className="surface hidden min-w-0 p-2 xl:block">
           <Table
             caption="Cadastros pendentes do saldo inicial"
             labels={[
@@ -141,15 +215,16 @@ function PendingResults({
               "Doses restantes de iniciais",
               "Custo por dose",
               "Registrado em",
+              "Ação",
             ]}
           >
             {items.map((item) => (
               <tr key={item.id}>
                 <td className="min-w-52 max-w-80 break-words">
-                  <Link className="font-semibold underline" href={pendingHref(item.id)}>
+                  <Link className="font-semibold underline" href={href(item)}>
                     {item.vaccine.name} · {item.sourceDescription}
                   </Link>
-                  <PendingIdentity item={item} />
+                  <PendingIdentity item={item} showDescription={false} />
                 </td>
                 <td>{item.unitName}</td>
                 <td>
@@ -164,6 +239,7 @@ function PendingResults({
                 <td>
                   <Stamp value={item.registered} />
                 </td>
+                <td>{action(item)}</td>
               </tr>
             ))}
           </Table>

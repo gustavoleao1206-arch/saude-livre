@@ -2,6 +2,8 @@ import { randomUUIDv7 } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   isEvaluatedBlockOrigin,
+  ticksToUnitPrice,
+  unitPriceToTicks,
   type StockBlock,
   type StockBlockCreateRequest,
   type StockBlockListQueryParsed,
@@ -75,6 +77,10 @@ interface RequestLine {
   doses: number;
   blockId: string | null;
   unitCostPerDose?: string | null;
+  // Cadastro pendente. O valor documentado pertence apenas às doses desta linha.
+  costReference?: string;
+  expectedDosesRemaining?: number;
+  expectedMovementCount?: number;
 }
 
 /**
@@ -276,6 +282,18 @@ export class StockOpsService {
           errors: [{ path: 'lines', message: `Restam ${String(item.dosesRemaining)} doses com cadastro pendente.` }],
         });
       }
+      const movementCount = await tx.stockPendingMovement.count({ where: { pendingItemId: item.id } });
+      if (
+        (input.expectedDosesRemaining !== undefined && input.expectedDosesRemaining !== item.dosesRemaining) ||
+        (input.expectedMovementCount !== undefined && input.expectedMovementCount !== movementCount)
+      )
+        throw new ProblemException('resource.version_conflict');
+      if (input.lines.some((l) => l.documentedCost) && !hasAt(auth.grants, item.unitId, 'stock.costs.read'))
+        throw new ProblemException('access.forbidden');
+      const lots = await tx.stockLot.findMany({
+        where: { OR: input.lines.map(({ productId, lotNumber }) => ({ productId, lotNumber })) },
+        select: { id: true, productId: true, lotNumber: true, expiresOn: true },
+      });
       const products = await tx.vaccineProduct.findMany({
         where: { id: { in: input.lines.map((l) => l.productId) } },
         select: { id: true, vaccineId: true },
@@ -291,7 +309,24 @@ export class StockOpsService {
             `lines.${String(i)}.productId`,
             'Escolha uma apresentação da mesma vacina do cadastro pendente',
           );
-        const lot = await this.existingLot(tx, auth.session.tenantId, l, `lines.${String(i)}.expiresOn`);
+        const lot = lots.find((v) => v.productId === l.productId && v.lotNumber === l.lotNumber);
+        if (lot && dateOf(lot.expiresOn) !== l.expiresOn)
+          throw new ProblemException('stock.lot_mismatch', {
+            errors: [
+              {
+                path: `lines.${String(i)}.expiresOn`,
+                message: `Este lote já existe com validade ${dateOf(lot.expiresOn)}.`,
+              },
+            ],
+          });
+        // A apuração oficial é por lote em toda a rede. Um novo custo nunca deve reprecificar as outras unidades.
+        if (l.documentedCost && (cost !== null || lot))
+          throw fieldError(
+            `lines.${String(i)}.documentedCost.unitCostPerDose`,
+            cost !== null
+              ? 'O custo da origem já está registrado.'
+              : 'O lote já existe e segue a apuração da rede. Retire o custo e o documento desta linha.',
+          );
         lines.push({
           lotId: lot?.id ?? null,
           productId: l.productId,
@@ -301,7 +336,12 @@ export class StockOpsService {
           doses: l.doses,
           blockId: null,
           // O custo do pendente vira o custo do lote (o mesmo caminho do saldo inicial: `LOT_COST_SQL`).
-          unitCostPerDose: cost,
+          unitCostPerDose: l.documentedCost
+            ? ticksToUnitPrice(unitPriceToTicks(l.documentedCost.unitCostPerDose))
+            : cost,
+          ...(l.documentedCost ? { costReference: l.documentedCost.reference } : {}),
+          expectedDosesRemaining: item.dosesRemaining,
+          expectedMovementCount: movementCount,
         });
       }
       try {
@@ -415,6 +455,12 @@ export class StockOpsService {
       if (req.status !== 'pending') throw new ProblemException('stock.request_decided');
       const lines = req.lines as unknown as RequestLine[];
       const kind = req.kind as StockRequestKind;
+      if (
+        kind === 'pending_completion' &&
+        lines.some((l) => l.costReference) &&
+        !hasAt(auth.grants, req.unitId, 'stock.costs.read')
+      )
+        throw new ProblemException('access.forbidden');
       const expiry =
         kind === 'lot_expiry_correction' && req.lotId
           ? await tx.stockLot.findUnique({ where: { id: req.lotId }, select: { expiresOn: true } })
@@ -1232,14 +1278,24 @@ export class StockOpsService {
         if (item.dosesRemaining === 0) throw new ProblemException('stock.pending_item_closed');
         if (lines.reduce((sum, l) => sum + l.doses, 0) > item.dosesRemaining)
           throw new ProblemException('stock.pending_doses_exceeded');
+        // Pedidos anteriores a esta versão não trazem a fotografia do razão.
+        const snapshot = lines[0]!;
+        if (
+          (snapshot.expectedDosesRemaining !== undefined && snapshot.expectedDosesRemaining !== item.dosesRemaining) ||
+          (snapshot.expectedMovementCount !== undefined &&
+            snapshot.expectedMovementCount !==
+              (await tx.stockPendingMovement.count({ where: { pendingItemId: itemId } })))
+        )
+          throw new ProblemException('resource.version_conflict');
+        const productIds = [...new Set(lines.map((l) => l.productId))];
+        const validProducts = await tx.vaccineProduct.count({
+          where: { id: { in: productIds }, vaccineId: item.vaccineId },
+        });
+        if (validProducts !== productIds.length) throw new ProblemException('stock.lot_mismatch');
         const unit = await tx.unit.findUniqueOrThrow({ where: { id: req.unitId }, select: { timezone: true } });
         const today = todayIn(unit.timezone, this.clock.now());
-        for (const l of lines) {
-          const product = await tx.vaccineProduct.findUniqueOrThrow({
-            where: { id: l.productId },
-            select: { vaccineId: true },
-          });
-          if (product.vaccineId !== item.vaccineId) throw new ProblemException('stock.lot_mismatch');
+        // Ordem estável das travas quando duas origens usam os mesmos lotes em ordem inversa.
+        for (const l of [...lines].sort((a, b) => a.lotNumber.localeCompare(b.lotNumber))) {
           const lotId = await this.postOpeningLine(tx, auth, req, l, today);
           await tx.stockPendingMovement.create({
             data: {
@@ -1303,6 +1359,7 @@ export class StockOpsService {
         select: { id: true, expiresOn: true },
       });
       if (existing && dateOf(existing.expiresOn) !== l.expiresOn) throw new ProblemException('stock.lot_mismatch');
+      if (existing && l.costReference) throw new ProblemException('resource.version_conflict');
       lotId =
         existing?.id ??
         (
@@ -1686,6 +1743,7 @@ export class StockOpsService {
 
   private async requestView(tx: TenantTransactionClient, auth: RequestAuth, r: RequestRow): Promise<StockRequest> {
     const lines = r.lines as RequestLine[];
+    const costVisible = hasAt(auth.grants, r.unitId, 'stock.costs.read');
     const lotIds = lines.map((l) => l.lotId).filter((v): v is string => v !== null);
     const lots = lotIds.length ? await tx.stockLot.findMany({ where: { id: { in: lotIds } }, select: LOT_SELECT }) : [];
     const lotOf = new Map(lots.map((l) => [l.id, l]));
@@ -1729,6 +1787,9 @@ export class StockOpsService {
         expiresOn: l.expiresOn,
         doses: l.doses,
         blockId: l.blockId,
+        ...(costVisible && l.costReference && l.unitCostPerDose
+          ? { documentedCost: { unitCostPerDose: l.unitCostPerDose, reference: l.costReference } }
+          : {}),
       })),
       reason: r.reason,
       lossReason: (r.lossReason as StockLossReason | null) ?? null,
@@ -1761,6 +1822,7 @@ export class StockOpsService {
       canDecide:
         r.status === 'pending' &&
         hasAt(auth.grants, r.unitId, 'stock.adjust') &&
+        (costVisible || !lines.some((l) => l.costReference)) &&
         (r.requestedBy !== auth.user.id || (await mayDecideOwnRequest(tx, auth, r))),
     };
   }
