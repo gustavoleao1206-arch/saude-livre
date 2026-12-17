@@ -8,6 +8,7 @@ import {
   PackageDemandSchema,
   PackageReportSchema,
   SaleSchema,
+  SessionContextSchema,
   VaccineApplicationSchema,
   VaccinePackageDetailSchema,
   VaccineSchema,
@@ -17,6 +18,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
+import { diaAberto } from '../support/appointments.js';
 import { semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
@@ -155,9 +157,9 @@ describe('Pacotes: relatórios e demanda para as compras (sl_test)', () => {
   });
 
   const hoje = async () => {
-    const me = (await admin.get('/me')).body as { units: { id: string; timezone: string }[] };
-    const tz = me.units.find((u) => u.id === mcz)!.timezone;
-    return { tz, dia: localDateTimeOf(t.clock.now(), tz).date };
+    const me = SessionContextSchema.parse((await admin.get('/me')).body);
+    const unit = me.units.find((u) => u.id === mcz)!;
+    return { unit, dia: localDateTimeOf(t.clock.now(), unit.timezone).date };
   };
   const resumo = async (nav: TestBrowser, filtros: string) => {
     const res = await nav.get(`/package-reports/summary?unitId=${mcz}&${filtros}`, na());
@@ -169,7 +171,7 @@ describe('Pacotes: relatórios e demanda para as compras (sl_test)', () => {
     const paga = await venda(true);
     const d = await doses(paga.id);
     await aplicar(d[0]!.id);
-    const { tz, dia } = await hoje();
+    const { unit, dia } = await hoje();
     expectStatus(
       await admin.put(
         `/appointment-schedules/${mcz}`,
@@ -185,7 +187,7 @@ describe('Pacotes: relatórios e demanda para as compras (sl_test)', () => {
       ),
       200,
     );
-    const horario = instantOf(addDays(dia, 3), '09:00', tz).toISOString();
+    const horario = instantOf(diaAberto(addDays(dia, 3), unit), '09:00', unit.timezone).toISOString();
     expectStatus(
       await admin.post(
         '/appointments',

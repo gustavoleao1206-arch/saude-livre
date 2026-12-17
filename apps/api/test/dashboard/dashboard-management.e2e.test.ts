@@ -1,6 +1,8 @@
 import {
+  addDays,
   DashboardBreakdownSchema,
   DashboardManagementSchema,
+  instantOf,
   StockAlertListSchema,
   StockSummaryListSchema,
 } from '@sl/contracts';
@@ -10,6 +12,7 @@ import { createUser, expectNoInternalFields, signInAdmin, signInWith, systemRole
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { agendaDe, GRADE, naUnidade, soUnidade } from '../appointments/support.js';
+import { diaAberto } from '../support/appointments.js';
 import { type Comercial, semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { type Familia, semearFamilia } from '../support/patients.js';
@@ -195,7 +198,7 @@ describe('painel gerencial (sl_test)', () => {
         {
           unitId: unidade,
           patientId: familia.filhoId,
-          startsAt: ag.horario(3, '10:00'),
+          startsAt: instantOf(diaAberto(addDays(ag.hoje(), 3), unit), '10:00', ag.tz).toISOString(),
           items: [{ entitlementId: com.direitoId }],
         },
         naUnidade(unidade),
