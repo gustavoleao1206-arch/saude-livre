@@ -203,6 +203,7 @@ export const ApplicationOptionsSchema = z
     vaccine: z.object({ id: UuidSchema, name: z.string(), route: VaccineRouteSchema }),
     lots: z.array(ApplicationLotOptionSchema),
     /** Sem lote elegível, causas encontradas na unidade, sem quantidades ou dados de terceiros. */
+    rndsMissing: z.array(z.string()).optional(),
     lotUnavailability: z
       .array(z.enum(['empty', 'pending', 'reserved', 'blocked', 'recalled', 'expired', 'expired_vial']))
       .optional(),
@@ -216,6 +217,113 @@ export type ApplicationOptions = z.infer<typeof ApplicationOptionsSchema>;
 // ---------------------------------------------------------------- aplicar
 
 const reasonText = cleanText(3, 300);
+
+// RIA-R 1.0.0, ValueSet BRGrupoAtendimento, códigos ativos para registro original.
+// A opção 00 é de origem sem registro, nunca sugerida para uma nova aplicação.
+export const RNDS_GROUP_CODES: readonly string[] = [
+  '000101',
+  '000103',
+  '000104',
+  '000105',
+  '000107',
+  '000109',
+  '000110',
+  '000115',
+  '000116',
+  '000117',
+  '000118',
+  '000119',
+  '000120',
+  '000121',
+  '000122',
+  '000123',
+  '000210',
+  '000302',
+  '000401',
+  '000402',
+  '000403',
+  '000501',
+  '000502',
+  '000503',
+  '000504',
+  '000505',
+  '000506',
+  '000507',
+  '000601',
+  '000602',
+  '000703',
+  '000704',
+  '000801',
+  '000802',
+  '000901',
+  '000902',
+  '000903',
+  '000904',
+  '000905',
+  '000906',
+  '000907',
+  '000908',
+  '000909',
+  '000910',
+  '000911',
+  '000912',
+  '000913',
+  '000914',
+  '000915',
+  '000916',
+  '000917',
+  '000918',
+  '000919',
+  '000920',
+  '000921',
+  '000922',
+  '000923',
+  '000924',
+  '000925',
+  '000926',
+  '000927',
+  '000928',
+  '000929',
+  '000930',
+  '000931',
+  '000932',
+  '000933',
+  '001001',
+  '001002',
+  '001003',
+  '001004',
+  '001005',
+  '001006',
+  '001101',
+  '001102',
+  '001201',
+  '001301',
+  '001401',
+  '001501',
+  '001502',
+  '001601',
+  '001701',
+  '001801',
+  '001901',
+  '002001',
+  '002101',
+  '002201',
+];
+export const RiaClinicalContextSchema = z.object({
+  group: z.string().refine((v) => RNDS_GROUP_CODES.includes(v), 'Use o código ativo do grupo de atendimento da RNDS'),
+  maternal: z.enum(['1', '2', '3']),
+});
+export type RiaClinicalContext = z.infer<typeof RiaClinicalContextSchema>;
+
+/** Contexto ausente, preenchido uma única vez pelo responsável pela aplicação. */
+export const RiaContextCompletionSchema = z
+  .object({
+    unitId: UuidSchema,
+    ria: RiaClinicalContextSchema,
+    reason: cleanText(10, 300),
+  })
+  .meta({ id: 'RiaContextCompletion' });
+export type RiaContextCompletion = z.infer<typeof RiaContextCompletionSchema>;
 
 /**
  * `POST /applications` (`applications.write` na unidade, `Idempotency-Key`). O horário é o do
@@ -246,6 +354,7 @@ export const ApplicationCreateRequestSchema = z
     /** Conferência do rótulo no fluxo profissional. Clientes anteriores informam apenas o id do lote. */
     verifiedLot: z.object({ lotNumber: z.string().min(1).max(200), expiresOn: z.iso.date() }).optional(),
     guardianId: UuidSchema.nullable().default(null),
+    ria: RiaClinicalContextSchema.optional(),
   })
   .meta({ id: 'ApplicationCreateRequest' });
 export type ApplicationCreateRequest = z.input<typeof ApplicationCreateRequestSchema>;
@@ -309,6 +418,7 @@ const OfficialSendSchema = z.object({
  * estorno, o do cancelamento. Nulo nas aplicações anteriores à fila.
  */
 export const ApplicationOfficialRecordSchema = OfficialSendSchema.extend({
+  contextPending: z.boolean().optional(),
   cancellation: OfficialSendSchema.nullable(),
 }).meta({ id: 'ApplicationOfficialRecord' });
 export type ApplicationOfficialRecord = z.infer<typeof ApplicationOfficialRecordSchema>;

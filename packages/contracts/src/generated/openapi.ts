@@ -4089,6 +4089,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/sales-desk/counter': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Recebimento entre unidades do mesmo CNPJ, sem identificador da pessoa na URL */
+    post: operations['queryCounter'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sales-desk/query': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Indicadores e atendimentos da unidade, sem termos pessoais na URL */
+    post: operations['querySalesDesk'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sale-services': {
     parameters: {
       query?: never;
@@ -4260,6 +4294,26 @@ export interface paths {
      * @description Venda à empresa (`customerKind` `company`): exige também `companies.read` na unidade e um contrato ativo e na vigência desta unidade; o beneficiário da vacina é opcional e a venda é paga pela fatura.
      */
     post: operations['createSale'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sales/context': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Disponibilidade na unidade, direitos, agenda e rascunhos para uma nova venda
+     * @description Consulta sem efeito comercial. A pessoa é opcional e vai no corpo. Sem custos ou dados fiscais.
+     */
+    post: operations['getSaleContext'];
     delete?: never;
     options?: never;
     head?: never;
@@ -5151,6 +5205,23 @@ export interface paths {
     put?: never;
     /** Estorna a aplicação, por outra pessoa, com motivo; a dose volta ao lote e o direito volta a pendente */
     post: operations['reverseApplication'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/applications/{id}/official-record/context': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** O aplicador completa o contexto da RNDS ainda pendente */
+    post: operations['completeApplicationRiaContext'];
     delete?: never;
     options?: never;
     head?: never;
@@ -8045,6 +8116,7 @@ export interface components {
         | 'America/Eirunepe'
         | 'America/Rio_Branco';
       cnes: string | null;
+      rndsOffline?: boolean;
       address: components['schemas']['UnitAddress'];
       /** @enum {string} */
       status: 'active' | 'inactive';
@@ -8118,6 +8190,7 @@ export interface components {
        * @example 1234567
        */
       cnes?: string | null;
+      rndsOffline?: boolean;
       /**
        * @description CEP (8 dígitos), com ou sem hífen
        * @example 57000-000
@@ -8184,6 +8257,7 @@ export interface components {
        * @example 1234567
        */
       cnes?: string | null;
+      rndsOffline?: boolean;
       /**
        * @description CEP (8 dígitos), com ou sem hífen
        * @example 57000-000
@@ -8889,6 +8963,7 @@ export interface components {
         | 'application.official_record_confirmed'
         | 'application.official_record_failed'
         | 'application.official_record_retried'
+        | 'application.official_context_completed'
         | 'application.official_records_listed'
         | 'appointment.schedule_updated'
         | 'appointment.schedule_reset'
@@ -14757,6 +14832,151 @@ export interface components {
       version: number;
       reason: string;
     };
+    SaleOtherUnitList: {
+      items: components['schemas']['SaleOtherUnitSummary'][];
+    };
+    SaleOtherUnitSummary: {
+      version?: number;
+      /** Format: uuid */
+      id: string;
+      number: number;
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      items: {
+        itemName: string;
+        quantity: number;
+        /**
+         * @description Valor em reais, texto decimal com ponto
+         * @example 1234.50
+         */
+        total: string;
+      }[];
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      total: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      paid: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      openBalance: string;
+    };
+    SalesDeskRequest: {
+      /** Format: uuid */
+      unitId: string;
+      text?: string;
+      /** @enum {string} */
+      quick?: 'all' | 'today' | 'open' | 'late' | 'room' | 'issues';
+      /** Format: date */
+      from?: string;
+      /** Format: date */
+      to?: string;
+      /** @enum {string} */
+      status?: 'draft' | 'awaiting_approval' | 'confirmed' | 'discarded' | 'cancelled';
+      /** @enum {string} */
+      payment?: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded';
+      /** Format: uuid */
+      operatorId?: string;
+      /** Format: uuid */
+      personId?: string;
+      /** Format: uuid */
+      companyId?: string;
+      /** Format: uuid */
+      saleId?: string;
+      offset?: number;
+    };
+    SalesDeskPage: {
+      today: number;
+      open: number;
+      room: number;
+      issues: number;
+      total: number;
+      /** Format: date-time */
+      asOf: string;
+      rows: components['schemas']['SalesDeskRow'][];
+      events?: {
+        /** Format: date-time */
+        at: string;
+        who: string;
+        label: string;
+        /** Format: uuid */
+        appointmentId: string | null;
+      }[];
+    };
+    SalesDeskRow: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      at: string;
+      name: string;
+      items: string;
+      number: number | null;
+      /** @enum {string|null} */
+      appointment:
+        | 'scheduled'
+        | 'confirmed'
+        | 'arrived'
+        | 'completed'
+        | 'no_show'
+        | 'cancelled'
+        | 'rescheduled'
+        | 'in_service'
+        | 'left'
+        | null;
+      /** @enum {string|null} */
+      status: 'draft' | 'awaiting_approval' | 'confirmed' | 'discarded' | 'cancelled' | null;
+      /** @enum {string|null} */
+      payment: 'unpaid' | 'partial' | 'paid' | 'partially_refunded' | 'refunded' | null;
+      /** @enum {string|null} */
+      billing: 'counter' | 'invoice' | null;
+      total: string | null;
+      balance: string | null;
+      doses: number;
+      applied: number;
+      waiting: number;
+      planned: number;
+      fiscal: {
+        /** Format: uuid */
+        id: string | null;
+        state: string;
+        attempts: number;
+        /** Format: date-time */
+        updated: string | null;
+        /** Format: date-time */
+        lastAttempt?: string | null;
+        /** Format: date-time */
+        next: string | null;
+        /** Format: date-time */
+        deadline: string | null;
+        attention: boolean;
+        kind: string | null;
+      } | null;
+      rnds: {
+        /** Format: uuid */
+        id: string | null;
+        state: string;
+        attempts: number;
+        /** Format: date-time */
+        updated: string | null;
+        /** Format: date-time */
+        lastAttempt?: string | null;
+        /** Format: date-time */
+        next: string | null;
+        /** Format: date-time */
+        deadline: string | null;
+        attention: boolean;
+        kind: string | null;
+      } | null;
+    };
     SaleServicePage: {
       items: components['schemas']['SaleService'][];
       nextCursor: string | null;
@@ -14905,42 +15125,78 @@ export interface components {
       /** Format: date-time */
       confirmedAt: string | null;
     };
-    SaleOtherUnitList: {
-      items: components['schemas']['SaleOtherUnitSummary'][];
-    };
-    SaleOtherUnitSummary: {
+    SaleContextRequest: {
       /** Format: uuid */
-      id: string;
-      number: number;
-      unit: {
+      unitId: string;
+      /** Format: uuid */
+      personId?: string;
+    };
+    SaleContext: {
+      /** Format: uuid */
+      unitId: string;
+      vaccines: {
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+        physical: number;
+        available: number;
+        reserved: number;
+        pending: number;
+        expired: number;
+        blocked: number;
+        quarantine: number;
+        recalled: number;
+        inTransit: number;
+        ownReserved: number;
+        promised: number;
+        products: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+          gtin: string | null;
+          available: number;
+        }[];
+      }[];
+      entitlements: {
         /** Format: uuid */
         id: string;
-        name: string;
-      };
-      items: {
-        itemName: string;
-        quantity: number;
-        /**
-         * @description Valor em reais, texto decimal com ponto
-         * @example 1234.50
-         */
-        total: string;
+        /** Format: uuid */
+        saleItemId: string;
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+        /** @enum {string} */
+        status: 'pending' | 'scheduled' | 'reserved' | 'applied' | 'cancelled' | 'expired';
+        /** Format: uuid */
+        saleId: string | null;
+        saleNumber: number | null;
+        paid: boolean | null;
+        package?: {
+          /** Format: uuid */
+          packageId: string;
+          packageName: string;
+          /** Format: date-time */
+          dueAt: string;
+          expired: boolean;
+        };
       }[];
-      /**
-       * @description Valor em reais, texto decimal com ponto
-       * @example 1234.50
-       */
-      total: string;
-      /**
-       * @description Valor em reais, texto decimal com ponto
-       * @example 1234.50
-       */
-      paid: string;
-      /**
-       * @description Valor em reais, texto decimal com ponto
-       * @example 1234.50
-       */
-      openBalance: string;
+      appointments: {
+        /** Format: uuid */
+        id: string;
+        /** Format: date-time */
+        startsAt: string;
+        /** @enum {string} */
+        status: 'scheduled' | 'confirmed' | 'arrived' | 'in_service';
+        itemIds: string[];
+        vaccineIds: string[];
+      }[];
+      drafts: {
+        /** Format: uuid */
+        id: string;
+        /** Format: date-time */
+        updatedAt: string;
+      }[];
+      truncated: boolean;
     };
     SaleCreateRequest: {
       /** Format: uuid */
@@ -14965,6 +15221,8 @@ export interface components {
         itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
+        /** Format: uuid */
+        sourceAppointmentItemId?: string;
         /**
          * Format: uuid
          * @default null
@@ -15133,6 +15391,8 @@ export interface components {
       /** Format: uuid */
       itemId: string;
       itemName: string;
+      /** Format: uuid */
+      sourceAppointmentItemId?: string;
       beneficiary: {
         /** Format: uuid */
         personId: string;
@@ -15357,6 +15617,8 @@ export interface components {
         itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
+        /** Format: uuid */
+        sourceAppointmentItemId?: string;
         /**
          * Format: uuid
          * @default null
@@ -15425,6 +15687,7 @@ export interface components {
     };
     SalePaymentCreateRequest:
       | {
+          saleVersion?: number;
           /** @enum {string} */
           method: 'cash';
           /**
@@ -15439,6 +15702,7 @@ export interface components {
           tendered: string;
         }
       | {
+          saleVersion?: number;
           /** @enum {string} */
           method: 'pix';
           /**
@@ -15449,6 +15713,7 @@ export interface components {
           pixE2eId: string;
         }
       | {
+          saleVersion?: number;
           /** @enum {string} */
           method: 'bank_transfer';
           /**
@@ -15460,6 +15725,7 @@ export interface components {
           bankReference: string | null;
         }
       | {
+          saleVersion?: number;
           /** @enum {string} */
           method: 'debit_card';
           /**
@@ -15474,6 +15740,7 @@ export interface components {
           nsu: string;
         }
       | {
+          saleVersion?: number;
           /** @enum {string} */
           method: 'credit_card';
           /**
@@ -15502,6 +15769,8 @@ export interface components {
         itemKind: 'vaccine' | 'service' | 'package';
         /** Format: uuid */
         itemId: string;
+        /** Format: uuid */
+        sourceAppointmentItemId?: string;
         /**
          * Format: uuid
          * @default null
@@ -16565,6 +16834,7 @@ export interface components {
         route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
       };
       lots: components['schemas']['ApplicationLotOption'][];
+      rndsMissing?: string[];
       lotUnavailability?: ('empty' | 'pending' | 'reserved' | 'blocked' | 'recalled' | 'expired' | 'expired_vial')[];
       screening: components['schemas']['ScreeningQuestionnaire'];
       previousDoses: {
@@ -16641,6 +16911,11 @@ export interface components {
        * @default null
        */
       guardianId: string | null;
+      ria?: {
+        group: string;
+        /** @enum {string} */
+        maternal: '1' | '2' | '3';
+      };
     };
     VaccineApplication: {
       /** Format: uuid */
@@ -16768,6 +17043,7 @@ export interface components {
       confirmedAt: string | null;
       /** Format: date-time */
       updatedAt: string;
+      contextPending?: boolean;
       cancellation: {
         /** @enum {string} */
         status: 'pending' | 'processing' | 'confirmed' | 'error' | 'skipped';
@@ -16801,6 +17077,16 @@ export interface components {
         | 'missing'
         | 'technical_loss'
         | 'authorized_disposal';
+    };
+    RiaContextCompletion: {
+      /** Format: uuid */
+      unitId: string;
+      ria: {
+        group: string;
+        /** @enum {string} */
+        maternal: '1' | '2' | '3';
+      };
+      reason: string;
     };
     ApplicationLotPatientList: {
       lot: {
@@ -17124,6 +17410,7 @@ export interface components {
        * @enum {string}
        */
       environment: 'disabled' | 'homologation' | 'production';
+      productionChannelConfirmed?: boolean;
       /** @default null */
       nbsCode: string | null;
       /**
@@ -17300,6 +17587,8 @@ export interface components {
     };
     FiscalDocumentRetryRequest: {
       version?: number;
+      /** @enum {boolean} */
+      channelReviewed?: true;
     };
     FiscalDocumentCancelRequest: {
       reason: string;
@@ -17806,6 +18095,14 @@ export interface components {
         message: string;
       } | null;
       late: boolean;
+      /** Format: date-time */
+      deadlineAt?: string;
+      dueSoon?: boolean;
+      /** Format: date-time */
+      nextAttemptAt?: string | null;
+      /** Format: date-time */
+      lastAttemptAt?: string | null;
+      missing?: string[];
       /** Format: uuid */
       applicationId: string;
       /** Format: date-time */
@@ -17836,6 +18133,12 @@ export interface components {
       error: number;
       confirmed: number;
       skipped: number;
+      simulated?: number;
+      homologation?: number;
+      review?: number;
+      dueSoon?: number;
+      /** @enum {string} */
+      provider?: 'disabled' | 'simulated' | 'fhir';
       late: number;
       /** Format: date-time */
       oldestUnconfirmedAt: string | null;
@@ -24192,6 +24495,7 @@ export interface operations {
           | 'application.official_record_confirmed'
           | 'application.official_record_failed'
           | 'application.official_record_retried'
+          | 'application.official_context_completed'
           | 'application.official_records_listed'
           | 'appointment.schedule_updated'
           | 'appointment.schedule_reset'
@@ -39444,6 +39748,146 @@ export interface operations {
       };
     };
   };
+  queryCounter: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': {
+          /** Format: uuid */
+          unitId: string;
+          number: number;
+          /** Format: uuid */
+          personId: string;
+        };
+      };
+    };
+    responses: {
+      /** @description Consulta de caixa auditada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SaleOtherUnitList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  querySalesDesk: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SalesDeskRequest'];
+      };
+    };
+    responses: {
+      /** @description Fila do balcão, com acesso por finalidade */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SalesDeskPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listSaleServices: {
     parameters: {
       query?: {
@@ -40375,6 +40819,73 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `sale.price_not_found`, `sale.beneficiary_required`, `sale.payer_incomplete`, `contract.item_not_covered`, `package.inactive`, `package.term_missing`, `package.vaccine_without_price` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getSaleContext: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SaleContextRequest'];
+      };
+    };
+    responses: {
+      /** @description Posição para a venda. O servidor confere de novo ao confirmar. */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SaleContext'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -44814,6 +45325,87 @@ export interface operations {
       };
     };
   };
+  completeApplicationRiaContext: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['RiaContextCompletion'];
+      };
+    };
+    responses: {
+      /** @description Aplicação com o contexto oficial completo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['VaccineApplication'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `application.official_record_not_retryable` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   retryApplicationOfficialRecord: {
     parameters: {
       query?: never;
@@ -46992,7 +47584,7 @@ export interface operations {
     };
     requestBody?: never;
     responses: {
-      /** @description Contagens, com os que passaram das 24 horas */
+      /** @description Contagens, com os que passaram do prazo da sala */
       200: {
         headers: {
           [name: string]: unknown;

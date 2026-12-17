@@ -1,14 +1,18 @@
 import { cookies } from "next/headers";
 import { AppShell } from "@/components/shell/app-shell";
+import { DeskProvider } from "@/features/sales/rollout";
 import { getSessionContext } from "@/lib/session/server";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Contexto da sessão para o shell (GET /me). NÃO protege as páginas: numa navegação no cliente
   // este layout não roda de novo — cada página chama `await requireSession()` (lib/session/server.ts).
   const session = await getSessionContext();
   const defaultOpen = (await cookies()).get("sidebar_state")?.value !== "false";
+  const configured = (process.env.SALES_DESK_UNITS ?? "").split(",").map((v) => v.trim());
+  // Os atalhos da agenda e do paciente seguem a mesma ativação da frente de caixa.
+  const enabled = session.units.filter((u) => configured.includes("*") || configured.includes(u.id)).map((u) => u.id);
   return (
     <AppShell session={session} defaultOpen={defaultOpen}>
-      {children}
+      <DeskProvider units={enabled}>{children}</DeskProvider>
     </AppShell>
   );
 }

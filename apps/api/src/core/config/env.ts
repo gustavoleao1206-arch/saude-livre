@@ -133,6 +133,8 @@ const EnvSchema = z
      * local); em qualquer outra origem a API recusa subir (ver `checkEnvironment`).
      */
     NODE_ENV: z.enum(['development', 'test', 'production']).optional(),
+    /** Balcão de vendas por unidade. Desligado por padrão em todos os ambientes. */
+    SALES_DESK_UNITS: z.string().default(''),
     API_HOST: z.string().default('127.0.0.1'),
     API_PORT: z.coerce.number().int().min(1).max(65535).default(3333),
     /** Conexão com o papel de aplicação (sl_app): só DML, sujeito a RLS. */

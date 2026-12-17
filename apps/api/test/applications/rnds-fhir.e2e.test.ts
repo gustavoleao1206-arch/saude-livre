@@ -115,6 +115,7 @@ describe('RNDS: transmissor FHIR do RIA-R contra um servidor falso (sl_test)', (
           answer: q.riskAnswer === 'yes' ? 'no' : 'yes',
         })),
         guardianId: familia.maeId,
+        ria: { group: '000210', maternal: '1' },
       },
       chave(),
     );
@@ -134,6 +135,18 @@ describe('RNDS: transmissor FHIR do RIA-R contra um servidor falso (sl_test)', (
       {
         environment: 'homologation',
         requesterId: '99',
+        approval: {
+          tenantId: net.tenantId,
+          unitId: unidade,
+          cnes: '7654321',
+          environment: 'homologation',
+          requesterId: '99',
+          soleTransmitter: true,
+          from: new Date(0),
+          until: new Date(t.clock.now().getTime() + 60_000),
+          credentialUntil: new Date(t.clock.now().getTime() + 60_000),
+          combinations: [{ vaccine: '107', dose: 'D1', manufacturer: '27880' }],
+        },
         authUrl: `${base}/token`,
         bundleUrl: `${base}/api/fhir/r4/Bundle`,
       },
@@ -213,23 +226,49 @@ describe('RNDS: transmissor FHIR do RIA-R contra um servidor falso (sl_test)', (
       ok: false,
       retryable: false,
       code: 'RNDS-HTTP-422',
-      message: 'Indivíduo ••• não encontrado no CADSUS',
+      message: 'Confira a identificação do paciente no CadSUS.',
     });
-    // Instabilidade (503): passageiro, tenta de novo depois.
-    reply = () => ({ status: 503, body: 'indisponível' });
-    expect(await p.submit(envio(a))).toMatchObject({ ok: false, retryable: true, code: 'RNDS-HTTP-503' });
+    // Resultado incerto: GET pelo identificador local, inclusive quando Location falta ou o status não é 201.
+    for (const status of [200, 201, 503]) {
+      reply = (hit) =>
+        hit.method === 'GET'
+          ? { status: 200, body: '[]' }
+          : { status, headers: { 'Content-Location': '/api/fhir/r4/Bundle/incerto' } };
+      const response = await p.submit(envio(a));
+      expect(response).toMatchObject({ ok: false, retryable: false, code: 'RNDS-CONFERIR' });
+      expect(hits.at(-1)!.url).toContain('/api/identifier?');
+      expect(hits.at(-1)!.url).not.toContain(cnsCrianca);
+    }
+    const posts = hits.filter((h) => h.method === 'POST').length;
+    reply = () => ({
+      status: 200,
+      body: JSON.stringify([{ id: 'RNDS-FICTICIO-1', status: 'final', cns: cnsCrianca, relatesTo: [] }]),
+    });
+    expect(await p.submit(envio(a, { reconcileOnly: true }))).toEqual(ok);
+    expect(hits.filter((h) => h.method === 'POST')).toHaveLength(posts);
     expect(hits.filter((h) => h.url === '/token')).toHaveLength(1);
 
-    // Cancelamento do registro confirmado: o mesmo identificador local, entered-in-error e relatesTo.
-    reply = () => ({ status: 201, headers: { Location: '/api/fhir/r4/Bundle/RNDS-FICTICIO-2' } });
-    const cancel = await p.submit(envio(a, { kind: 'cancel', registeredId: 'RNDS-FICTICIO-1' }));
-    expect(cancel).toEqual({ ok: true, environment: 'homologation', externalId: 'RNDS-FICTICIO-2' });
-    const corpo = JSON.parse(hits.at(-1)!.body) as typeof bundle;
-    expect(corpo.identifier.value).toBe(a.applicationId);
-    expect(corpo.entry[0]!.resource).toMatchObject({
-      status: 'entered-in-error',
-      relatesTo: [{ code: 'replaces', targetReference: { reference: 'Composition/RNDS-FICTICIO-1' } }],
-    });
+    // Confirmação e estorno clínico têm que existir no servidor antes de uma exclusão no ambiente de origem.
+    const cancelInput = envio(a, { kind: 'cancel', registeredId: 'RNDS-FICTICIO-1' });
+    expect(await p.submit(cancelInput)).toMatchObject({ ok: false, code: 'RNDS-SEM-REGISTRO' });
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.rndsOutbox.updateMany({
+        where: { applicationId: a.applicationId, kind: 'register' },
+        data: {
+          status: 'confirmed',
+          confirmedAt: t.clock.now(),
+          environment: 'homologation',
+          externalId: 'RNDS-FICTICIO-1',
+        },
+      }),
+    );
+    expectStatus(
+      await admin.post(`/applications/${a.applicationId}/reversal`, { reason: 'Erro de registro confirmado' }, chave()),
+      200,
+    );
+    reply = () => ({ status: 204 });
+    expect(await p.submit(cancelInput)).toEqual(ok);
+    expect(hits.at(-1)).toMatchObject({ method: 'DELETE', url: '/api/fhir/r4/Bundle/RNDS-FICTICIO-1', body: '' });
   });
 
   it('só https, a não ser em endereço local', () => {

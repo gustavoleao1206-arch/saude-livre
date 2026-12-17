@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Inject, Injectable } from '@nestjs/common';
 import {
   centsToMoney,
   type DiscountRequest,
@@ -13,6 +13,8 @@ import {
   moneyToCents,
   type Sale,
   type SaleCancelRequestSchema,
+  type SaleContext,
+  type SaleContextRequest,
   type SaleCreateRequestSchema,
   type SaleCustomerKind,
   saleDraftIssues,
@@ -39,6 +41,8 @@ import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
+import { APP_ENV } from '../../core/config/config.module.js';
+import type { Env } from '../../core/config/env.js';
 import { assertVersion } from '../../core/db/optimistic.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
@@ -49,6 +53,9 @@ import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { attachSoldEntitlements, detachEntitlements } from '../appointments/reservations.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
+import { checkImmediateStock, saleDay, saleStock } from './sale-availability.js';
+import { checkExistingRights, validateAppointmentSources } from './sale-appointments.js';
+import { salesDeskEnabled } from './sales-desk-settings.js';
 import { discountLimitAt, priceSale, withinLimit } from './sale-pricing.js';
 import { reduceInvoice, issueInvoice } from './sale-invoice.js';
 import {
@@ -148,6 +155,7 @@ export class SalesService {
     private readonly audit: AuditService,
     private readonly cursors: CursorCodec,
     private readonly clock: ClockService,
+    @Inject(APP_ENV) private readonly env: Pick<Env, 'SALES_DESK_UNITS'>,
   ) {}
 
   private canRead(auth: RequestAuth) {
@@ -157,6 +165,13 @@ export class SalesService {
   private assertUnit(auth: RequestAuth, unitId: string, code: string): void {
     if (!unitsWith(auth.grants, auth.units, code).includes(unitId)) {
       throw fieldError('unitId', 'Selecione uma unidade em que você vende');
+    }
+  }
+
+  /** Evita gravar na unidade de uma aba anterior. O recebimento entre unidades tem regra própria no caixa. */
+  private assertDeskUnit(auth: RequestAuth, unitId: string): void {
+    if (salesDeskEnabled(this.env.SALES_DESK_UNITS, unitId) && auth.requestUnitId !== unitId) {
+      throw new ProblemException('access.forbidden');
     }
   }
 
@@ -291,6 +306,156 @@ export class SalesService {
     });
   }
 
+  /** Catálogo sem custo. Os dados de uma pessoa só são lidos quando ela foi selecionada. */
+  async context(auth: RequestAuth, input: SaleContextRequest): Promise<SaleContext> {
+    const { unitId, personId } = input;
+    this.assertUnit(auth, unitId, 'sales.write');
+    if (auth.requestUnitId !== unitId) throw new ProblemException('access.forbidden');
+    if (!salesDeskEnabled(this.env.SALES_DESK_UNITS, unitId)) throw new ProblemException('resource.not_found');
+    if (personId && (!this.canRead(auth)(unitId) || !hasAt(auth.grants, unitId, 'patients.read'))) {
+      throw new ProblemException('access.forbidden');
+    }
+    const calendar = hasAt(auth.grants, unitId, 'appointments.read');
+    const day = saleDay(unitId, auth.units.find((u) => u.id === unitId)!.timezone, this.clock.now());
+    return this.db.run(
+      async (tx) => {
+        if (personId) {
+          const person = await tx.patient.findFirst({
+            where: { id: personId, status: 'active' },
+            select: { id: true },
+          });
+          if (!person) throw fieldError('personId', 'Selecione uma pessoa ativa');
+        }
+        const vaccines = await saleStock(tx, day, calendar && personId ? personId : null);
+        if (!personId) return { unitId, vaccines, entitlements: [], appointments: [], drafts: [], truncated: false };
+        const aliases = await personAliases(tx, personId);
+        const elsewhere = await dosesUsableAt(tx, unitId, aliases);
+        const rights = await tx.doseEntitlement.findMany({
+          where: {
+            beneficiaryPersonId: { in: aliases },
+            status: { in: ['pending', 'scheduled', 'reserved'] },
+            sale: { status: 'confirmed' },
+            AND: [
+              { OR: [{ soldUnitId: unitId }, { id: { in: elsewhere } }] },
+              { OR: [{ usableUntil: null }, { usableUntil: { gte: new Date(day.today) } }] },
+            ],
+          },
+          include: { sale: { select: { number: true, paymentStatus: true } } },
+          orderBy: { id: 'desc' },
+          take: 101,
+        });
+        const appointments = calendar
+          ? await tx.appointment.findMany({
+              where: {
+                unitId,
+                patientId: personId,
+                status: { in: ['scheduled', 'confirmed', 'arrived', 'in_service'] },
+                startsAt: { gte: day.from },
+              },
+              select: {
+                id: true,
+                startsAt: true,
+                status: true,
+                items: {
+                  where: { status: 'open', entitlementId: null },
+                  select: { id: true, vaccineId: true },
+                  orderBy: { position: 'asc' },
+                },
+              },
+              orderBy: [{ startsAt: 'asc' }, { id: 'asc' }],
+              take: 31,
+            })
+          : [];
+        const drafts = await tx.sale.findMany({
+          where: {
+            unitId,
+            status: 'draft',
+            ...(!hasAt(auth.grants, unitId, 'companies.read') ? { customerKind: 'person' } : {}),
+            OR: [{ payerPersonId: { in: aliases } }, { items: { some: { beneficiaryPersonId: { in: aliases } } } }],
+          },
+          select: { id: true, updatedAt: true },
+          orderBy: [{ updatedAt: 'desc' }, { id: 'desc' }],
+          take: 11,
+        });
+        // Mesma proteção da sala para um vínculo legado em que o direito ainda conste como pendente.
+        const applied = rights.length
+          ? await tx.vaccineApplication.findMany({
+              where: { entitlementId: { in: rights.map((right) => right.id) }, reversedAt: null },
+              select: { entitlementId: true },
+            })
+          : [];
+        const used = new Set(applied.map((dose) => dose.entitlementId));
+        const availableRights = rights.filter((row) => !used.has(row.id)).slice(0, 100);
+        const doses = await this.toEntitlements(tx, availableRights);
+        return {
+          unitId,
+          vaccines,
+          entitlements: doses.flatMap((dose, index) => {
+            if (dose.package?.expired) return [];
+            const local = dose.soldUnitId === unitId;
+            const pack = dose.package;
+            return [
+              {
+                id: dose.id,
+                saleItemId: dose.saleItemId,
+                vaccineId: dose.vaccineId,
+                vaccineName: dose.vaccineName,
+                status: dose.status,
+                saleId: local ? dose.saleId : null,
+                saleNumber: local ? dose.saleNumber : null,
+                paid: local
+                  ? ['paid', 'partially_refunded'].includes(availableRights[index]!.sale.paymentStatus)
+                  : null,
+                ...(pack
+                  ? {
+                      package: {
+                        packageId: pack.packageId,
+                        packageName: pack.packageName,
+                        dueAt: pack.dueAt,
+                        expired: pack.expired,
+                      },
+                    }
+                  : {}),
+              },
+            ];
+          }),
+          appointments: appointments.slice(0, 30).map((a) => ({
+            id: a.id,
+            startsAt: a.startsAt.toISOString(),
+            status: a.status as SaleContext['appointments'][number]['status'],
+            itemIds: a.items.map((item) => item.id),
+            vaccineIds: a.items.map((item) => item.vaccineId),
+          })),
+          drafts: drafts.slice(0, 10).map((row) => ({ id: row.id, updatedAt: row.updatedAt.toISOString() })),
+          truncated: rights.length > 100 || appointments.length > 30 || drafts.length > 10,
+        };
+      },
+      { isolationLevel: 'RepeatableRead' },
+    );
+  }
+
+  private async validateDraftSources(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    unitId: string,
+    items: readonly SaleItemRequest[],
+    previous: SaleRow['items'] = [],
+  ) {
+    const sources = items.flatMap((i) => (i.sourceAppointmentItemId ? [i.sourceAppointmentItemId] : []));
+    if (!sources.length) return;
+    const unit = auth.units.find((u) => u.id === unitId);
+    // A tela anterior ainda pode preservar os vínculos do rascunho se a unidade voltar ao fluxo clássico.
+    const adding = sources.some((id) => !previous.some((item) => item.sourceAppointmentItemId === id));
+    if (
+      !unit ||
+      (adding && !salesDeskEnabled(this.env.SALES_DESK_UNITS, unitId)) ||
+      !hasAt(auth.grants, unitId, 'appointments.read')
+    ) {
+      throw new ProblemException('access.forbidden');
+    }
+    await validateAppointmentSources(tx, saleDay(unitId, unit.timezone, this.clock.now()), items, false);
+  }
+
   // ---------------------------------------------------------------- rascunho
 
   private async assertPeople(
@@ -407,6 +572,7 @@ export class SalesService {
           packageVersionId: packageRefs[i]?.versionId ?? null,
           packageTermId: packageRefs[i]?.termId ?? null,
           beneficiaryPersonId: item.beneficiaryPersonId,
+          sourceAppointmentItemId: item.sourceAppointmentItemId ?? null,
           quantity: item.quantity,
           intent: item.intent,
           listPrice: centsToMoney(listPrices[i]!),
@@ -421,11 +587,13 @@ export class SalesService {
 
   async create(auth: RequestAuth, client: ClientInfo, input: SaleCreateInput): Promise<Sale> {
     this.assertUnit(auth, input.unitId, 'sales.write');
+    this.assertDeskUnit(auth, input.unitId);
     this.assertCompanyAccess(auth, input.customerKind, input.unitId);
     return this.db.run(async (tx) => {
       const contract =
         input.customerKind === 'company' ? await this.contractFor(tx, input.contractId!, input.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
+      await this.validateDraftSources(tx, auth, input.unitId, input.items);
       const { listPrices, totals, packageRefs } = await this.priceItems(
         tx,
         input.unitId,
@@ -481,6 +649,7 @@ export class SalesService {
   private async writable(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<SaleRow> {
     const sale = await loadSale(tx, id, this.canRead(auth), true);
     if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
+    this.assertDeskUnit(auth, sale.unitId);
     this.assertCompanyAccess(auth, sale.customerKind, sale.unitId);
     return sale;
   }
@@ -494,6 +663,7 @@ export class SalesService {
       const contract =
         sale.customerKind === 'company' ? await this.contractFor(tx, sale.contractId!, sale.unitId, false) : null;
       await this.assertPeople(tx, input.payerPersonId, input.items, false);
+      await this.validateDraftSources(tx, auth, sale.unitId, input.items, sale.items);
       const { listPrices, totals, packageRefs } = await this.priceItems(
         tx,
         sale.unitId,
@@ -552,13 +722,29 @@ export class SalesService {
       where: { id: sale.unitId },
       select: { legalEntityId: true, timezone: true },
     });
+    const desk =
+      salesDeskEnabled(this.env.SALES_DESK_UNITS, sale.unitId) ||
+      sale.items.some((item) => item.sourceAppointmentItemId);
+    const day = saleDay(sale.unitId, unit.timezone, this.clock.now());
+    // Uma origem já gravada continua protegida mesmo se a unidade desativar o balcão depois.
+    await validateAppointmentSources(
+      tx,
+      day,
+      sale.items.map((item) => ({
+        sourceAppointmentItemId: item.sourceAppointmentItemId ?? undefined,
+        itemId: item.vaccineId ?? '',
+        beneficiaryPersonId: item.beneficiaryPersonId,
+        intent: item.intent as SaleItemIntent | null,
+      })),
+      true,
+    );
     await tx.sale.update({
       where: { id: sale.id },
       data: {
         status: 'confirmed',
         number,
         legalEntityId: unit.legalEntityId,
-        confirmedAt: this.clock.now(),
+        confirmedAt: day.now,
         confirmedBy: by,
         authorIds: extraAuthor && !sale.authorIds.includes(by) ? [...sale.authorIds, by] : sale.authorIds,
         updatedBy: by,
@@ -592,14 +778,22 @@ export class SalesService {
       }
     }
     if (rows.length) {
+      if (desk) await checkExistingRights(tx, day, sale, rows);
       await tx.doseEntitlement.createMany({ data: rows });
       // M07a (ADR-0018): a venda na chegada entra nas doses "a vender" do agendamento da pessoa, hoje, na unidade.
       const created = await tx.doseEntitlement.findMany({
         where: { saleId: sale.id, status: 'pending' },
-        select: { id: true, vaccineId: true, beneficiaryPersonId: true },
+        select: { id: true, saleItemId: true, vaccineId: true, beneficiaryPersonId: true, intent: true },
         orderBy: [{ saleItemId: 'asc' }, { doseIndex: 'asc' }],
       });
-      await attachSoldEntitlements(tx, { unitId: sale.unitId }, created);
+      const sources = new Map(sale.items.map((item) => [item.id, item.sourceAppointmentItemId]));
+      // As reservas importadas pertencem à sua dose. Só depois procura encaixes para os outros itens.
+      const linked = created.map((row) => ({ ...row, sourceAppointmentItemId: sources.get(row.saleItemId) ?? null }));
+      const priority = (item: (typeof linked)[number]) =>
+        item.sourceAppointmentItemId ? 0 : desk && item.intent === 'immediate' ? 1 : 2;
+      linked.sort((a, b) => priority(a) - priority(b));
+      await attachSoldEntitlements(tx, desk ? day : { unitId: sale.unitId }, linked);
+      if (desk) await checkImmediateStock(tx, day, sale.items);
     }
     if (sale.customerKind === 'company') {
       await issueInvoice(
@@ -635,6 +829,26 @@ export class SalesService {
       discount: null,
     }));
     await this.assertPeople(tx, sale.payerPersonId, items, sale.customerKind === 'person');
+    if (salesDeskEnabled(this.env.SALES_DESK_UNITS, sale.unitId)) {
+      const vaccines = sale.items.flatMap((item) => (item.vaccineId ? [item.vaccineId] : []));
+      const services = sale.items.flatMap((item) => (item.serviceId ? [item.serviceId] : []));
+      const vaccine = vaccines.length
+        ? await tx.vaccine.findFirst({
+            where: { id: { in: vaccines }, status: { not: 'active' } },
+            select: { id: true },
+          })
+        : null;
+      const service = services.length
+        ? await tx.saleService.findFirst({
+            where: { id: { in: services }, status: { not: 'active' } },
+            select: { id: true },
+          })
+        : null;
+      if (vaccine || service)
+        throw new ProblemException('sale.price_changed', {
+          detail: 'Uma vacina ou serviço foi desativado. Confira os itens.',
+        });
+    }
     let changed: SaleRow['items'];
     if (sale.customerKind === 'company') {
       // Venda à empresa: o contrato ainda vale (travado até o fim da transação) e o preço é o dele.
@@ -878,11 +1092,20 @@ export class SalesService {
         moneyToCents(m2(sale.refundPendingTotal));
       if (newTotal < paidNet) throw new ProblemException('sale.exchange_requires_refund');
 
+      const immediate =
+        salesDeskEnabled(this.env.SALES_DESK_UNITS, sale.unitId) &&
+        input.add.some((item) => item.intent === 'immediate');
+      if (immediate) {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:sale-number:${sale.tenantId}:${sale.unitId}`}))`;
+      }
       const now = this.clock.now();
       // O total só é regravado no fim, já com a troca inteira (o novo total cobre o pago).
       const first = Math.max(0, ...sale.items.map((i) => i.position)) + 1;
       await this.writeItems(tx, sale.tenantId, sale.id, input.add, listPrices, totals, first);
-      const added = await tx.saleItem.findMany({ where: { saleId: sale.id, position: { gte: first } } });
+      const added = await tx.saleItem.findMany({
+        where: { saleId: sale.id, position: { gte: first } },
+        orderBy: { position: 'asc' },
+      });
       const rows: Prisma.DoseEntitlementCreateManyInput[] = [];
       for (const item of added) {
         if (item.itemKind !== 'vaccine') continue;
@@ -901,6 +1124,10 @@ export class SalesService {
       }
       if (rows.length) await tx.doseEntitlement.createMany({ data: rows });
       await applyCancellation(tx, lines, auth.user.id, now);
+      if (immediate) {
+        const timezone = auth.units.find((unit) => unit.id === sale.unitId)!.timezone;
+        await checkImmediateStock(tx, saleDay(sale.unitId, timezone, now), added, 'add');
+      }
       await recomputeSaleTotals(tx, sale.id, auth.user.id);
       if (!sale.authorIds.includes(auth.user.id)) {
         await tx.sale.update({

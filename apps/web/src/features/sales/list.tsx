@@ -1,4 +1,6 @@
 "use client";
+import { useFrontDesk } from "./rollout";
+import { DeskQueue } from "./desk-queue";
 import { SaleRecordControls } from "./detail";
 import { Filter } from "@/features/finance/shared";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,11 +23,8 @@ import {
   allPages,
 } from "./shared";
 export function SalesListPage() {
-  return (
-    <CommercePage title="Vendas">
-      <SalesList />
-    </CommercePage>
-  );
+  const active = useFrontDesk();
+  return <CommercePage title="Vendas">{active ? <DeskQueue /> : <SalesList />}</CommercePage>;
 }
 function SalesList() {
   const { sales, companies, unitId, can, timezone } = useCommerce();

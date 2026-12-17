@@ -1,6 +1,7 @@
 "use client";
 import { RecordControls } from "@/components/ds/record-controls";
 import { PatientPackages } from "@/features/packages/statement";
+import { SaleShortcut } from "@/features/sales/quick-sale-shortcut";
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -431,6 +432,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
+          {p.status === "active" && p.isPatient && <SaleShortcut personId={p.id} />}
           <RecordControls
             label={p.displayName}
             variant="detail"

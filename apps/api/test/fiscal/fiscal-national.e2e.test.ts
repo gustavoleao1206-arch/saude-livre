@@ -43,10 +43,10 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
   });
 
   const naUnidade = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unidade } });
-  const configurar = async (environment: 'homologation' | 'disabled') => {
+  const configurar = async (environment: 'homologation' | 'disabled', version = 0, enabled = true) => {
     const res = await admin.put(`/fiscal/settings/${cnpj}`, {
-      version: 0,
-      enabled: true,
+      version,
+      enabled,
       municipalRegistration: '123456',
       municipalityCode: '2704302',
       taxRegime: 'lucro_real',
@@ -272,6 +272,51 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     expect(await fila()).toMatchObject({ authorized: 0, rejected: 0, postponed: 0 });
     expect((await nota(id)).status).toBe('queued');
     expect(sefin.dpsReceived).toHaveLength(0);
+  });
+
+  it('não libera o passivo ao ligar um canal ou reativar um CNPJ, mesmo após reinício da fila', async () => {
+    await configurar('disabled');
+    const id = await vendaPaga();
+    await configurar('homologation', 1, false);
+    expect(await fila()).toMatchObject({ authorized: 0, rejected: 0 });
+    await configurar('homologation', 2);
+    expect(await fila()).toMatchObject({ authorized: 0, rejected: 1 });
+    expect(await nota(id)).toMatchObject({ status: 'rejected', rejection: { code: 'NFSE-FILA-ANTIGA' } });
+    expect((await linha(id)).dpsId).toBeNull();
+    expect(sefin.dpsReceived).toHaveLength(0);
+    expectProblem(await admin.post(`/fiscal/documents/${id}/retry`, {}, naUnidade()), 409, 'fiscal.invalid_status');
+    expectStatus(await admin.post(`/fiscal/documents/${id}/retry`, { channelReviewed: true }, naUnidade()), 200);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    expect(sefin.dpsReceived).toHaveLength(1);
+    expect(await fila()).toMatchObject({ authorized: 0 });
+  });
+
+  it('limita tentativas e permite apenas consultar uma DPS em conferência', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    sefin.emitPlan.push('unavailable', 'unavailable', 'unavailable', 'unavailable', 'unavailable');
+    for (const minutes of [1, 5, 15, 60]) {
+      expect(await fila()).toMatchObject({ postponed: 1 });
+      // Mantém ativa a sessão do fiscal enquanto o relógio sintético avança entre consultas.
+      for (let elapsed = 0; elapsed < minutes + 1; elapsed += 5) {
+        t.clock.advance(Math.min(5, minutes + 1 - elapsed) * 60_000);
+        expectStatus(await admin.get('/me'), 200);
+      }
+    }
+    expect(await fila()).toMatchObject({ rejected: 1 });
+    const before = await linha(id);
+    expect(before).toMatchObject({ status: 'rejected', rejectionCode: 'NFSE-CONFERIR' });
+    const postCount = sefin.dpsReceived.length;
+    const getCount = sefin.dpsLookups.length;
+    expectStatus(await admin.post(`/fiscal/documents/${id}/retry`, {}, naUnidade()), 200);
+    expect(await fila()).toMatchObject({ rejected: 1 });
+    expect(sefin.dpsLookups).toHaveLength(getCount + 1);
+    expect(sefin.dpsReceived).toHaveLength(postCount);
+    expect(await linha(id)).toMatchObject({
+      dpsId: before.dpsId,
+      snapshotId: before.snapshotId,
+      rejectionCode: 'NFSE-CONFERIR',
+    });
   });
 
   // ---------------------------------------------------------------- ADR-0020 §5: XML cifrado e DANFSe

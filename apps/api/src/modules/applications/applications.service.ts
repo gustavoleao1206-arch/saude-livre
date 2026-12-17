@@ -7,6 +7,7 @@ import type {
   ApplicationLotOption,
   ApplicationLotPatientList,
   OfficialRecordEnvironment,
+  RiaContextCompletion,
   OfficialRecordStatus,
   ApplicationOptions,
   ApplicationOptionsQuerySchema,
@@ -18,7 +19,12 @@ import type {
   VaccineCardGroup,
   VaccineRoute,
 } from '@sl/contracts';
-import { type ScheduleDose, type VaccinationRecord, vaccinationStatus } from '@sl/contracts';
+import {
+  OFFICIAL_RECORD_REVIEW_CODES,
+  type ScheduleDose,
+  type VaccinationRecord,
+  vaccinationStatus,
+} from '@sl/contracts';
 import type { z } from 'zod';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
@@ -196,6 +202,16 @@ export class ApplicationsService {
         where: { id: entitlement.vaccineId },
         select: { id: true, name: true, route: true },
       });
+      // Apenas a existência dos dados. A conferência da sala não precisa exibir documentos de paciente e profissional.
+      const [preflight] = await tx.$queryRaw<{ missing: string[] }[]>`
+        SELECT array_remove(ARRAY[
+          CASE WHEN p.cpf_ciphertext IS NULL AND p.cns_ciphertext IS NULL THEN 'CPF ou CNS do paciente' END,
+          CASE WHEN u.cnes IS NULL THEN 'CNES da unidade' END,
+          CASE WHEN pr.cns_ciphertext IS NULL THEN 'CNS do vacinador' END
+        ],NULL) AS missing
+        FROM patients p JOIN units u ON u.tenant_id = p.tenant_id AND u.id = ${unit.id}::uuid
+        LEFT JOIN professional_registries pr ON pr.tenant_id = p.tenant_id AND pr.user_id = ${auth.user.id}::uuid
+        WHERE p.id = ${personId}::uuid`;
       const previous = await tx.vaccineApplication.findMany({
         where: { patientPersonId: personId, vaccineId: vaccine.id, reversedAt: null },
         orderBy: { appliedAt: 'asc' },
@@ -211,6 +227,7 @@ export class ApplicationsService {
       );
       return {
         entitlementId: entitlement.id,
+        rndsMissing: preflight?.missing ?? [],
         patient: {
           personId,
           name: patient.socialName ?? patient.fullName,
@@ -355,7 +372,19 @@ export class ApplicationsService {
       });
       // M09 C-27b (ADR-0013): o registro oficial nasce na fila, na mesma transação (um por aplicação).
       await tx.rndsOutbox.create({
-        data: { tenantId, applicationId: application.id, unitId: unit.id, kind: 'register' },
+        data: {
+          tenantId,
+          applicationId: application.id,
+          unitId: unit.id,
+          kind: 'register',
+          contextSealed: input.ria
+            ? this.pii.sealNote(
+                owner,
+                'application_note',
+                JSON.stringify({ applicationId: application.id, ...input.ria }),
+              )
+            : null,
+        },
       });
       await tx.applicationScreeningAnswer.createMany({
         data: screening.questions.map((q) => ({
@@ -497,9 +526,13 @@ export class ApplicationsService {
         recordedBy: auth.user.id,
       });
       // M09 C-27b: estornada antes do envio, nada sai; já enviada (ou em envio), o cancelamento entra na fila.
-      const [register] = await tx.$queryRaw<{ id: string; status: string }[]>`
-        SELECT id, status FROM rnds_outbox WHERE application_id = ${row.id}::uuid AND kind = 'register' FOR UPDATE`;
-      if (register && ['pending', 'error'].includes(register.status)) {
+      const [register] = await tx.$queryRaw<{ id: string; status: string; last_error_code: string | null }[]>`
+        SELECT id, status, last_error_code FROM rnds_outbox WHERE application_id = ${row.id}::uuid AND kind = 'register' FOR UPDATE`;
+      if (
+        register &&
+        ['pending', 'error'].includes(register.status) &&
+        !OFFICIAL_RECORD_REVIEW_CODES.includes(register.last_error_code ?? '')
+      ) {
         await tx.rndsOutbox.update({
           where: { id: register.id },
           data: { status: 'skipped', updatedAt: this.clock.now() },
@@ -962,7 +995,68 @@ export class ApplicationsService {
     const register = rows.find((o) => o.kind === 'register');
     if (!register) return null;
     const cancel = rows.find((o) => o.kind === 'cancel');
-    return { ...send(register), cancellation: cancel ? send(cancel) : null };
+    return {
+      ...send(register),
+      contextPending: !cancel && canCompleteRia(register),
+      cancellation: cancel ? send(cancel) : null,
+    };
+  }
+
+  /** Só o vacinador da aplicação pode complementar, uma vez, o contexto ausente. Segue a ordem de travas do estorno. */
+  async completeRiaContext(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: RiaContextCompletion,
+  ): Promise<VaccineApplication> {
+    const tenantId = auth.session.tenantId;
+    if (!hasAt(auth.grants, input.unitId, 'applications.write')) throw new ProblemException('resource.not_found');
+    return this.db.run(async (tx) => {
+      const [application] = await tx.$queryRaw<{ patient_id: string }[]>`
+        SELECT a.patient_person_id AS patient_id
+          FROM vaccine_applications a
+          JOIN professional_registries r ON r.tenant_id=a.tenant_id AND r.user_id=a.applied_by
+            AND (r.council,r.number,r.uf)=(a.vaccinator_council,a.vaccinator_number,a.vaccinator_uf)
+         WHERE a.tenant_id=${tenantId}::uuid AND a.id=${id}::uuid AND a.unit_id=${input.unitId}::uuid
+           AND a.applied_by=${auth.user.id}::uuid AND a.reversed_at IS NULL
+         FOR UPDATE OF a FOR SHARE OF r`;
+      if (!application) throw new ProblemException('resource.not_found');
+      const [locked] = await tx.$queryRaw<{ id: string }[]>`
+        SELECT id FROM rnds_outbox WHERE application_id=${id}::uuid AND unit_id=${input.unitId}::uuid
+            AND kind='register' FOR UPDATE`;
+      if (!locked) throw new ProblemException('resource.not_found');
+      const target = await tx.rndsOutbox.findUniqueOrThrow({ where: { id: locked.id } });
+      if (!canCompleteRia(target)) throw new ProblemException('application.official_record_not_retryable');
+      const contextSealed = this.pii.sealNote(
+        { tenantId, patientId: application.patient_id },
+        'application_note',
+        JSON.stringify({ applicationId: target.applicationId, ...input.ria, reason: input.reason }),
+      );
+      const now = this.clock.now();
+      await tx.rndsOutbox.update({
+        where: { id: locked.id },
+        data: {
+          contextSealed,
+          status: 'pending',
+          nextAttemptAt: now,
+          updatedAt: now,
+          lastErrorCode: null,
+          lastErrorMessage: null,
+        },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: input.unitId,
+          action: 'application.official_context_completed',
+          entityType: 'vaccine_application',
+          entityId: id,
+          changes: { kind: 'register', attempts: target.attempts },
+        },
+        tx,
+      );
+      return this.view(tx, tenantId, id);
+    });
   }
 
   // ================================================================ reprocessar o envio oficial (M09 C-27b)
@@ -980,7 +1074,7 @@ export class ApplicationsService {
       }
       const failed = await tx.$queryRaw<{ id: string; kind: string; attempts: number }[]>`
         SELECT id, kind, attempts FROM rnds_outbox
-         WHERE application_id = ${app.id}::uuid AND status = 'error'
+         WHERE application_id = ${app.id}::uuid AND status = 'error' AND NOT (last_error_code = ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]))
          ORDER BY kind DESC FOR UPDATE`;
       const target = failed[0];
       if (!target) throw new ProblemException('application.official_record_not_retryable');
@@ -1006,4 +1100,20 @@ export class ApplicationsService {
       return view;
     });
   }
+}
+
+function canCompleteRia(row: {
+  status: string;
+  attempts: number;
+  contextSealed: unknown;
+  externalId: string | null;
+  lastErrorCode: string | null;
+}): boolean {
+  return (
+    !row.contextSealed &&
+    !row.externalId &&
+    ['pending', 'error'].includes(row.status) &&
+    ((row.status === 'pending' && row.attempts === 0 && !row.lastErrorCode) ||
+      ['RNDS-FALTA', 'RNDS-CREDENCIAMENTO'].includes(row.lastErrorCode ?? ''))
+  );
 }

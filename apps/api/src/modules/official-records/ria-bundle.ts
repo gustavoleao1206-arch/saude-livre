@@ -1,5 +1,11 @@
 import {
   type ApplicationDose,
+  isValidCns,
+  isValidCpf,
+  RiaClinicalContextSchema,
+  type RiaClinicalContext,
+  RndsManufacturerCodeSchema,
+  SipniCodeSchema,
   type ApplicationSite,
   RNDS_CODE_SYSTEMS,
   RNDS_DOSE_CODES,
@@ -12,11 +18,9 @@ import {
 /**
  * Envio à RNDS, F2 (`.ai/architecture/M08-datasus.md`): o Registro de Imunobiológico Administrado em Rotina (RIA-R)
  * como `Bundle` FHIR R4 do tipo `document`, com uma `Composition` e uma `Immunization`, conforme o modelo
- * computacional do guia oficial (https://rnds-guia.saude.gov.br/docs/ria-rotina/mc-ria-r/).
- *
- * Os perfis da versão 2.0 vêm do guia de implementação do RIA e ainda precisam ser confirmados no ambiente de
- * homologação da RNDS, junto com o cancelamento (`entered-in-error` com `relatesTo`). Função pura: não lê o banco nem
- * guarda nada; quem chama decifra os identificadores e descarta o documento depois do envio.
+ * computacional do guia oficial (https://fhir.saude.gov.br/ria/pt-BR/miRiar.html), pacote 1.0.0 em 15/12/2026.
+ * Uso exclusivo de rotina em serviço privado, submetido à validação por estabelecimento pelo adaptador.
+ * Exclusão lógica usa DELETE do documento oficial de origem. Este construtor só gera registros originais.
  */
 export const RIA_R_PROFILES = {
   composition: 'http://www.saude.gov.br/fhir/r4/StructureDefinition/BRRegistroImunobiologicoAdministradoRotina-2.0',
@@ -32,6 +36,8 @@ export interface RiaRecord {
   /** Identificador local do registro: o id da aplicação, o mesmo no registro e no cancelamento. */
   readonly localId: string;
   readonly generatedAt: Date;
+  readonly recordedAt: Date;
+  readonly context: RiaClinicalContext | null;
   readonly patient: { readonly cpf: string | null; readonly cns: string | null };
   readonly cnes: string | null;
   readonly professionalCns: string | null;
@@ -44,13 +50,18 @@ export interface RiaRecord {
   readonly dose: ApplicationDose;
   readonly route: VaccineRoute;
   readonly site: ApplicationSite;
-  /** Cancelamento de um registro já confirmado: o identificador que a RNDS devolveu. */
-  readonly cancels?: { readonly rndsId: string };
 }
 
 /** O que falta no cadastro para montar o registro; o envio espera até ser completado. */
 export type RiaMissing =
-  'requester_id' | 'patient_identifier' | 'unit_cnes' | 'professional_cns' | 'sipni_code' | 'manufacturer_code';
+  | 'requester_id'
+  | 'patient_identifier'
+  | 'unit_cnes'
+  | 'professional_cns'
+  | 'sipni_code'
+  | 'manufacturer_code'
+  | 'context'
+  | 'clinical_data';
 
 export type RiaBundleResult =
   | { readonly ok: true; readonly bundle: Record<string, unknown>; readonly professionalCns: string }
@@ -60,36 +71,58 @@ const coding = (system: string, code: string) => ({ coding: [{ system, code }] }
 
 /** Monta o RIA-R; sem algum dado obrigatório, devolve a lista do que falta (nunca um documento incompleto). */
 export function buildRiaBundle(record: RiaRecord): RiaBundleResult {
-  const person = record.patient.cpf ?? record.patient.cns;
+  const cpf = record.patient.cpf ?? '';
+  const cns = record.patient.cns ?? '';
+  const person = /^\d{11}$/.test(cpf) && isValidCpf(cpf) ? cpf : /^\d{15}$/.test(cns) && isValidCns(cns) ? cns : null;
   const missing: RiaMissing[] = [];
-  if (!record.requesterId) missing.push('requester_id');
+  if (!/^\d+$/.test(record.requesterId)) missing.push('requester_id');
   if (!person) missing.push('patient_identifier');
-  if (!record.cnes) missing.push('unit_cnes');
-  if (!record.professionalCns) missing.push('professional_cns');
-  if (!record.sipniCode) missing.push('sipni_code');
-  if (!record.manufacturerCode) missing.push('manufacturer_code');
+  if (!/^\d{7}$/.test(record.cnes ?? '')) missing.push('unit_cnes');
+  if (!/^\d{15}$/.test(record.professionalCns ?? '') || !isValidCns(record.professionalCns ?? ''))
+    missing.push('professional_cns');
+  if (!SipniCodeSchema.safeParse(record.sipniCode).success) missing.push('sipni_code');
+  if (!RndsManufacturerCodeSchema.safeParse(record.manufacturerCode).success) missing.push('manufacturer_code');
+  if (!RiaClinicalContextSchema.safeParse(record.context).success) missing.push('context');
+  if (
+    !record.lotNumber.trim() ||
+    !Number.isFinite(record.appliedAt.getTime()) ||
+    !Number.isFinite(record.recordedAt.getTime()) ||
+    record.appliedAt > record.generatedAt ||
+    !RNDS_DOSE_CODES[record.dose] ||
+    !RNDS_ROUTE_CODES[record.route] ||
+    !RNDS_SITE_CODES[record.site]
+  )
+    missing.push('clinical_data');
   if (missing.length > 0) return { ok: false, missing };
 
-  const cancel = record.cancels !== undefined;
   const individual = { system: `${NS}/StructureDefinition/BRIndividuo-1.0`, value: person! };
   const composition = {
     resourceType: 'Composition',
     meta: { profile: [RIA_R_PROFILES.composition] },
-    status: cancel ? 'entered-in-error' : 'final',
+    status: 'final',
     type: coding(`${NS}/CodeSystem/BRTipoDocumento`, 'RIA'),
     subject: { identifier: individual },
     date: record.generatedAt.toISOString(),
     author: [{ identifier: { system: `${NS}/StructureDefinition/BREstabelecimentoSaude-1.0`, value: record.cnes! } }],
     title: 'Registro de Imunobiológico Administrado em Rotina',
-    ...(cancel
-      ? { relatesTo: [{ code: 'replaces', targetReference: { reference: `Composition/${record.cancels.rndsId}` } }] }
-      : {}),
     section: [{ entry: [{ reference: 'urn:uuid:transient-1' }] }],
   };
   const immunization = {
     resourceType: 'Immunization',
     meta: { profile: [RIA_R_PROFILES.immunization] },
-    status: cancel ? 'entered-in-error' : 'completed',
+    status: 'completed',
+    primarySource: true,
+    recorded: record.recordedAt.toISOString(),
+    extension: [
+      {
+        url: `${NS}/StructureDefinition/BRGrupoAtendimento`,
+        valueCodeableConcept: coding(`${NS}/CodeSystem/BRGrupoAtendimento`, record.context!.group),
+      },
+      {
+        url: `${NS}/StructureDefinition/BRCondicaoMaternal`,
+        valueCodeableConcept: coding(`${NS}/CodeSystem/BRCondicaoMaternal`, record.context!.maternal),
+      },
+    ],
     vaccineCode: coding(RNDS_CODE_SYSTEMS.immunobiological, record.sipniCode!),
     patient: { identifier: individual },
     occurrenceDateTime: record.appliedAt.toISOString(),

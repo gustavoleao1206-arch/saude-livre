@@ -100,11 +100,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'uf',
     'timezone',
     'cnes',
+    'rndsOffline',
     // ADR-0022: o endereço da unidade (dado da empresa).
     ...UNIT_ADDRESS_FIELDS,
   ],
   'unit.updated': [
-    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes', ...UNIT_ADDRESS_FIELDS].flatMap((f) => [
+    ...['name', 'unitCode', 'city', 'uf', 'timezone', 'cnes', 'rndsOffline', ...UNIT_ADDRESS_FIELDS].flatMap((f) => [
       `before.${f}`,
       `after.${f}`,
     ]),
@@ -136,6 +137,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'notifications.settings_updated': ['items'],
   'fiscal.settings_updated': [
     'enabled',
+    'productionChannelConfirmed',
     'taxRegime',
     'municipalityCode',
     'serviceCode',
@@ -184,7 +186,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.document_queued': ['amount'],
   'fiscal.document_authorized': ['number', 'environment'],
   'fiscal.document_rejected': ['code'],
-  'fiscal.document_retried': [],
+  'fiscal.document_retried': ['channelReviewed', 'consultOnly'],
   'fiscal.document_cancelled': [],
   // ADR-0020 §5: de onde veio o arquivo (guardado ou consultado na hora), nunca o conteúdo.
   'fiscal.document_xml_downloaded': ['source'],
@@ -240,6 +242,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'application.official_record_confirmed': ['kind', 'environment', 'attempts'],
   'application.official_record_failed': ['kind', 'errorCode', 'attempts'],
   'application.official_record_retried': ['kind', 'attempts', 'batch'],
+  'application.official_context_completed': ['kind', 'attempts'],
   'application.official_records_listed': ['status', 'kind', 'late', 'from', 'to', 'count'],
   'crm.contact_list_viewed': ['list', 'results'],
   'crm.contact_registered': ['list', 'channel', 'outcome', 'consentRevoked'],

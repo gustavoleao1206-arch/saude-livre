@@ -281,12 +281,20 @@ export const SaleItemRequestSchema = z
   .object({
     itemKind: SaleItemKindSchema,
     itemId: z.uuid({ error: 'Selecione a vacina ou o serviço' }),
+    sourceAppointmentItemId: UuidSchema.optional(),
     beneficiaryPersonId: z.uuid({ error: 'Selecione o beneficiário' }).nullable().default(null),
     quantity: z.number({ error: 'Informe a quantidade' }).int().min(1).max(MAX_DOSES_PER_ITEM),
     intent: SaleItemIntentSchema.nullable().default(null),
     discount: DiscountRequestSchema.nullable().default(null),
   })
   .superRefine((v, ctx) => {
+    if (v.sourceAppointmentItemId && (v.itemKind !== 'vaccine' || v.quantity !== 1 || !v.beneficiaryPersonId)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['sourceAppointmentItemId'],
+        message: 'O item da agenda corresponde a uma dose de um paciente identificado',
+      });
+    }
     if (v.itemKind === 'vaccine') {
       if (!v.intent) ctx.addIssue({ code: 'custom', path: ['intent'], message: 'Selecione quando aplicar' });
     } else if (v.itemKind === 'package') {
@@ -404,6 +412,7 @@ export const SaleItemSchema = z
     itemKind: SaleItemKindSchema,
     itemId: UuidSchema,
     itemName: z.string(),
+    sourceAppointmentItemId: UuidSchema.optional(),
     beneficiary: PersonRefSchema.nullable(),
     quantity: z.number().int().min(1),
     cancelledQuantity: z.number().int().min(0),
@@ -749,6 +758,7 @@ export type SaleOtherUnitQueryParsed = z.output<typeof SaleOtherUnitQuerySchema>
 
 export const SaleOtherUnitSummarySchema = z
   .object({
+    version: VersionSchema.optional(),
     id: UuidSchema,
     number: z.number().int().min(1),
     unit: z.object({ id: UuidSchema, name: z.string() }),
@@ -766,18 +776,26 @@ export type SaleOtherUnitList = z.infer<typeof SaleOtherUnitListSchema>;
 export const SalePaymentCreateRequestSchema = z
   .discriminatedUnion('method', [
     z.object({
+      saleVersion: VersionSchema.optional(),
       method: z.literal('cash'),
       amount: MoneySchema,
       /** Valor entregue pelo cliente (≥ valor pago); o troco é informativo. */
       tendered: MoneySchema,
     }),
-    z.object({ method: z.literal('pix'), amount: MoneySchema, pixE2eId: PixE2eIdSchema }),
     z.object({
+      saleVersion: VersionSchema.optional(),
+      method: z.literal('pix'),
+      amount: MoneySchema,
+      pixE2eId: PixE2eIdSchema,
+    }),
+    z.object({
+      saleVersion: VersionSchema.optional(),
       method: z.literal('bank_transfer'),
       amount: MoneySchema,
       bankReference: cleanText(1, 40).nullable().default(null),
     }),
     z.object({
+      saleVersion: VersionSchema.optional(),
       method: z.literal('debit_card'),
       amount: MoneySchema,
       acquirerId: z.uuid({ error: 'Selecione a maquininha' }),
@@ -785,6 +803,7 @@ export const SalePaymentCreateRequestSchema = z
       nsu: NsuSchema,
     }),
     z.object({
+      saleVersion: VersionSchema.optional(),
       method: z.literal('credit_card'),
       amount: MoneySchema,
       acquirerId: z.uuid({ error: 'Selecione a maquininha' }),
@@ -829,6 +848,13 @@ export const SaleExchangeRequestSchema = z
   // A troca é da venda a pessoa: cada vacina nova tem o beneficiário.
   .superRefine((v, ctx) => {
     v.add.forEach((item, i) => {
+      if (item.sourceAppointmentItemId) {
+        ctx.addIssue({
+          code: 'custom',
+          path: ['add', i, 'sourceAppointmentItemId'],
+          message: 'Use uma nova venda para importar um item da agenda',
+        });
+      }
       if (item.itemKind === 'vaccine' && !item.beneficiaryPersonId) {
         ctx.addIssue({
           code: 'custom',
@@ -1206,3 +1232,72 @@ export const SalesAlertListSchema = listOf(SalesAlertSchema).meta({ id: 'SalesAl
 export type SalesAlertList = z.infer<typeof SalesAlertListSchema>;
 export const SalesAlertQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
 export type SalesAlertQuery = z.input<typeof SalesAlertQuerySchema>;
+
+/** Consulta pelo corpo para não expor a identificação da pessoa em URLs. */
+export const SaleContextRequestSchema = z
+  .object({ unitId: UuidSchema, personId: UuidSchema.optional() })
+  .meta({ id: 'SaleContextRequest' });
+export type SaleContextRequest = z.infer<typeof SaleContextRequestSchema>;
+
+const DoseCount = z.number().int().nonnegative();
+export const SaleContextSchema = z
+  .object({
+    unitId: UuidSchema,
+    vaccines: z.array(
+      z.object({
+        vaccineId: UuidSchema,
+        vaccineName: z.string(),
+        physical: DoseCount,
+        available: DoseCount,
+        reserved: DoseCount,
+        pending: DoseCount,
+        expired: DoseCount,
+        blocked: DoseCount,
+        quarantine: DoseCount,
+        recalled: DoseCount,
+        inTransit: DoseCount,
+        /** Reservas elegíveis para vender na chegada, da pessoa consultada, já descontadas de available. */
+        ownReserved: DoseCount,
+        /** Compromissos imediatos de hoje sem reserva. Não são movimentos de estoque. */
+        promised: DoseCount,
+        products: z.array(
+          z.object({ id: UuidSchema, name: z.string(), gtin: z.string().nullable(), available: DoseCount }),
+        ),
+      }),
+    ),
+    entitlements: z.array(
+      z.object({
+        id: UuidSchema,
+        saleItemId: UuidSchema,
+        vaccineId: UuidSchema,
+        vaccineName: z.string(),
+        status: DoseEntitlementStatusSchema,
+        /** Só a unidade vendedora exibe a venda. A consulta comercial de outra unidade é auditada no caixa. */
+        saleId: UuidSchema.nullable(),
+        saleNumber: z.number().int().positive().nullable(),
+        paid: z.boolean().nullable(),
+        package: z
+          .object({
+            packageId: UuidSchema,
+            packageName: z.string(),
+            dueAt: IsoDateTimeSchema,
+            expired: z.boolean(),
+          })
+          .optional(),
+      }),
+    ),
+    appointments: z.array(
+      z.object({
+        id: UuidSchema,
+        startsAt: IsoDateTimeSchema,
+        status: z.enum(['scheduled', 'confirmed', 'arrived', 'in_service']),
+        /** Itens em aberto ainda sem direito vinculado, em ordem de posição na agenda. */
+        itemIds: z.array(UuidSchema),
+        vaccineIds: z.array(UuidSchema),
+      }),
+    ),
+    drafts: z.array(z.object({ id: UuidSchema, updatedAt: IsoDateTimeSchema })),
+    truncated: z.boolean(),
+  })
+  .meta({ id: 'SaleContext' });
+export type SaleContext = z.infer<typeof SaleContextSchema>;

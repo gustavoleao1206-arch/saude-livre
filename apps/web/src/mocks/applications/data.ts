@@ -160,7 +160,7 @@ export function createApplicationsData(
         origin: entitlement.package
           ? { kind: "package", packageName: entitlement.package.packageName }
           : { kind: "single", packageName: null },
-        officialRecord: pendingOfficialRecord(db.now),
+        officialRecord: { ...pendingOfficialRecord(db.now), contextPending: !v.ria },
       });
       // Mutações só após todas as guardas, como a transação da API.
       db.applications.unshift(application);
@@ -341,6 +341,27 @@ export function createApplicationsData(
             origin: a.origin,
           })),
       });
+    },
+    async completeRiaContext(id, input) {
+      const parsed = parse(C.RiaContextCompletionSchema, input);
+      const a =
+        db.applications.find(
+          (a) => a.id === id && a.applied.userId === session.user.id && a.unit.id === parsed.unitId && !a.reversed,
+        ) ?? fail("resource.not_found");
+      can("applications.write", a.unit.id);
+      const r = a.officialRecord;
+      if (
+        !r?.contextPending ||
+        !["pending", "error"].includes(r.status) ||
+        C.officialRecordNeedsReview(r) ||
+        r.externalId
+      )
+        return fail("application.official_record_not_retryable");
+      r.status = "pending";
+      r.contextPending = false;
+      r.error = null;
+      r.updatedAt = db.now;
+      return C.VaccineApplicationSchema.parse(a);
     },
     async retryOfficialRecord(id) {
       const a = db.applications.find((a) => a.id === id) ?? fail("resource.not_found");

@@ -246,23 +246,59 @@ export async function reReserve(
  */
 export async function attachSoldEntitlements(
   tx: TenantTransactionClient,
-  sale: { unitId: string },
-  entitlements: readonly { id: string; vaccineId: string; beneficiaryPersonId: string | null }[],
+  sale: { unitId: string; from?: Date; next?: Date },
+  entitlements: readonly {
+    id: string;
+    vaccineId: string;
+    beneficiaryPersonId: string | null;
+    /** Dose importada e já validada sob trava pela venda. */
+    sourceAppointmentItemId?: string | null;
+  }[],
 ): Promise<number> {
+  // Um carrinho de pacotes pode gerar centenas de direitos. Lê e trava em conjunto apenas os itens
+  // em aberto para as combinações de paciente e vacina, mesmo se não houver nenhum encaixe.
+  const wanted = new Map<string, { patientId: string; vaccineId: string }>();
+  const explicit = new Set<string>();
+  for (const e of entitlements) {
+    if (e.sourceAppointmentItemId) explicit.add(e.sourceAppointmentItemId);
+    else if (e.beneficiaryPersonId) {
+      wanted.set(`${e.beneficiaryPersonId}:${e.vaccineId}`, {
+        patientId: e.beneficiaryPersonId,
+        vaccineId: e.vaccineId,
+      });
+    }
+  }
+  const candidates = new Map<string, string[]>();
+  if (wanted.size) {
+    const pairs = [...wanted.values()];
+    const matches = await tx.$queryRaw<{ id: string; patientId: string; vaccineId: string }[]>`
+      SELECT i.id, a.patient_id AS "patientId", i.vaccine_id AS "vaccineId"
+        FROM appointment_items i
+        JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
+        JOIN unnest(${pairs.map((p) => p.patientId)}::uuid[], ${pairs.map((p) => p.vaccineId)}::uuid[])
+          AS w(patient_id, vaccine_id) ON w.patient_id = a.patient_id AND w.vaccine_id = i.vaccine_id
+       WHERE a.unit_id = ${sale.unitId}::uuid AND a.status IN ('arrived', 'in_service')
+         AND (${sale.from ?? null}::timestamptz IS NULL OR a.starts_at >= ${sale.from ?? null}::timestamptz)
+         AND (${sale.next ?? null}::timestamptz IS NULL OR a.starts_at < ${sale.next ?? null}::timestamptz)
+         AND i.status = 'open' AND i.entitlement_id IS NULL
+       ORDER BY a.starts_at, i.position, a.id, i.id
+       FOR UPDATE OF i`;
+    for (const row of matches) {
+      if (explicit.has(row.id)) continue;
+      const key = `${row.patientId}:${row.vaccineId}`;
+      const ids = candidates.get(key) ?? [];
+      ids.push(row.id);
+      candidates.set(key, ids);
+    }
+  }
   let attached = 0;
   for (const e of entitlements) {
     if (!e.beneficiaryPersonId) continue;
-    const [item] = await tx.$queryRaw<{ id: string }[]>`
-      SELECT i.id FROM appointment_items i
-        JOIN appointments a ON a.tenant_id = i.tenant_id AND a.id = i.appointment_id
-       WHERE a.unit_id = ${sale.unitId}::uuid AND a.patient_id = ${e.beneficiaryPersonId}::uuid AND a.status IN ('arrived', 'in_service')
-         AND i.status = 'open' AND i.entitlement_id IS NULL AND i.vaccine_id = ${e.vaccineId}::uuid
-       ORDER BY a.starts_at, i.position
-       LIMIT 1
-       FOR UPDATE OF i`;
-    if (!item) continue;
-    await tx.appointmentItem.update({ where: { id: item.id }, data: { entitlementId: e.id } });
-    const reserved = await tx.appointmentReservation.count({ where: { itemId: item.id, endedAt: null } });
+    // O vínculo explícito tem prioridade e foi validado sob trava pelo chamador.
+    const itemId = e.sourceAppointmentItemId ?? candidates.get(`${e.beneficiaryPersonId}:${e.vaccineId}`)?.shift();
+    if (!itemId) continue;
+    await tx.appointmentItem.update({ where: { id: itemId }, data: { entitlementId: e.id } });
+    const reserved = await tx.appointmentReservation.count({ where: { itemId, endedAt: null } });
     await setEntitlement(tx, e.id, reserved > 0 ? 'reserved' : 'scheduled');
     attached += 1;
   }

@@ -32,6 +32,7 @@ const SELECT = {
   uf: true,
   timezone: true,
   cnes: true,
+  rndsOffline: true,
   street: true,
   number: true,
   complement: true,
@@ -58,6 +59,7 @@ const toUnit = (row: Row): Unit => ({
   uf: row.uf as Uf,
   timezone: row.timezone as BrTimezone,
   cnes: row.cnes,
+  rndsOffline: row.rndsOffline,
   address: {
     postalCode: row.postalCode,
     street: row.street,
@@ -80,6 +82,7 @@ const auditFields = (
     | 'uf'
     | 'timezone'
     | 'cnes'
+    | 'rndsOffline'
     | 'street'
     | 'number'
     | 'complement'
@@ -93,6 +96,7 @@ const auditFields = (
   uf: u.uf,
   timezone: u.timezone,
   cnes: u.cnes,
+  rndsOffline: u.rndsOffline,
   // (ADR-0022) O endereço da unidade (dado da empresa, não de pessoa).
   street: u.street,
   number: u.number,
@@ -189,6 +193,7 @@ export class UnitsService {
           uf: current.uf,
           timezone: current.timezone,
           cnes: current.cnes,
+          rndsOffline: current.rndsOffline,
           street: current.street,
           number: current.number,
           complement: current.complement,

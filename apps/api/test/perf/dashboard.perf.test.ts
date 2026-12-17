@@ -169,6 +169,24 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
     resultados.push(`${String(valor).padStart(5)} ms  ${rotulo}`);
     return valor;
   };
+  it('balcão por unidade e busca de venda em até 500 ms (p95)', async () => {
+    t.env.SALES_DESK_UNITS = mcz;
+    for (const text of ['', '1000004']) {
+      const amostras: number[] = [];
+      for (let i = 0; i < RODADAS; i++) {
+        const start = performance.now();
+        const result = await admin.post('/sales-desk/query', { unitId: mcz, text }, { headers: { 'X-Unit-Id': mcz } });
+        expectStatus(result, 200);
+        amostras.push(performance.now() - start);
+        const data = result.body as { total: number; rows: unknown[] };
+        expect(data.rows.length).toBeLessThanOrEqual(25);
+        if (!text) expect(data.total).toBeGreaterThan(0);
+      }
+      const value = Math.round(p95(amostras));
+      resultados.push(String(value) + ' ms  balcão ' + (text ? 'busca por número' : 'primeira página'));
+      expect(value).toBeLessThanOrEqual(META_MS);
+    }
+  }, 60000);
   const periodo = () => `from=${addDays(hoje, -365)}&to=${hoje}`;
 
   it.each([

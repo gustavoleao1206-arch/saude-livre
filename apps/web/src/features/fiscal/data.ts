@@ -51,7 +51,7 @@ export interface FiscalData {
   /** `POST /fiscal/documents` → 201: nota de uma venda paga sem nota válida (antiga ou substituição). */
   enqueue(input: C.FiscalDocumentCreateRequest): Promise<C.FiscalDocument>;
   /** `POST /fiscal/documents/:id/retry`: a rejeitada volta para a fila com a configuração atual. */
-  retry(id: string): Promise<C.FiscalDocument>;
+  retry(id: string, channelReviewed?: boolean): Promise<C.FiscalDocument>;
   /**
    * `POST /fiscal/documents/:id/cancel`: a autorizada, com motivo de 15 a 255 caracteres e o código da justificativa
    * (`reasonCode`). No emissor nacional a Sefin pode recusar (`fiscal.cancel_rejected`, motivo no `detail`).
@@ -167,12 +167,12 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
           body: parseInput(C.FiscalDocumentCreateRequestSchema, input),
         }),
       ),
-    retry: async (id) =>
+    retry: async (id, channelReviewed) =>
       parseData(
         C.FiscalDocumentSchema,
         await browserApi.POST("/api/v1/fiscal/documents/{id}/retry", {
           params: { path: { id: pathId(id) }, header: creationHeaders(session) },
-          body: {},
+          body: channelReviewed ? { channelReviewed: true } : {},
         }),
       ),
     cancel: async (id, input) =>

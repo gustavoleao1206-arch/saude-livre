@@ -1,4 +1,8 @@
 "use client";
+import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { Banknote, ShieldCheck } from "lucide-react";
+import { useFrontDesk } from "@/features/sales/rollout";
 import { SessionMovements, PENDING_REVERSAL_NOTICE } from "./movements";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
@@ -22,21 +26,26 @@ import {
   optionsFor,
   dateLabel,
 } from "@/features/sales/shared";
-export function CashPage() {
+export function CashPage({ resume }: { resume?: string } = {}) {
   return (
     <CommercePage title="Meu caixa" permission="sales.cash.operate">
-      <MySession />
+      <MySession resume={resume} />
     </CommercePage>
   );
 }
-function MySession() {
-  const { cash, unitId } = useCommerce();
+function MySession({ resume }: { resume?: string }) {
+  const router = useRouter();
+  const { cash, unitId, can, network, session } = useCommerce();
+  const desk = useFrontDesk();
+  const resumeSale =
+    desk && resume && can("sales.write") && can("sales.read") ? `/vendas/${resume}?acao=receber` : null;
   const state = useLoad(
-    useCallback(
-      async () => ({ current: await cash.current({ unitId }), options: await cash.options({ unitId }) }),
-      [cash, unitId],
-    ),
+    useCallback(async () => {
+      const [current, options] = await Promise.all([cash.current({ unitId }), cash.options({ unitId })]);
+      return { current, options };
+    }, [cash, unitId]),
   );
+  const free = state.data?.options.registers.filter((r) => !r.busy) ?? [];
   const [openingAnother, setOpeningAnother] = useState(false);
   const [returned, setReturned] = useState<C.CashSessionMine | null>(null),
     [action, setAction] = useState<"withdraw" | "supply" | "expense" | "income" | "submit" | null>(null),
@@ -47,43 +56,120 @@ function MySession() {
     setReturned(r);
     setAction(null);
     setResult(message);
+    window.dispatchEvent(new Event("cash-session-changed"));
     state.reload();
   };
   return (
     <>
       <LoadState state={state} />
       <Result focusKey={result}>{result}</Result>
+      {resumeSale && r?.status === "open" && !r.dayOver && (
+        <Button asChild>
+          <Link href={resumeSale}>Voltar ao recebimento</Link>
+        </Button>
+      )}
+      {resumeSale && !r && (
+        <p role="status" className="text-sm">
+          Após a abertura, confira o saldo atualizado da venda para receber.
+        </p>
+      )}
       {state.data &&
         (!r ? (
-          <Section title="Abrir caixa">
-            <Notice>
-              Conte o dinheiro disponível. Se a abertura precisar de revisão, outra pessoa fará a recontagem.
-            </Notice>
-            <CommerceForm
-              schema={z
-                .object({ registerId: z.string(), countedAmount: brazilianMoneySchema() })
-                .transform((v) => ({ ...v, unitId }))
-                .transform(contractInput(C.CashSessionOpenRequestSchema))}
-              defaults={{ registerId: "", countedAmount: "0,00" }}
-              label="Confirmar abertura"
-              onSave={async (v) => {
-                const r = await cash.open(v);
-                done(
-                  r,
-                  r.status === "opening_review"
-                    ? "Abertura em revisão: aguarde a recontagem de outra pessoa."
-                    : "Caixa aberto. Você já pode receber vendas.",
-                );
-              }}
-            >
-              <Field
-                name="registerId"
-                label="Caixa da unidade"
-                options={optionsFor(state.data.options.registers.filter((r) => !r.busy))}
-              />
-              <Field name="countedAmount" label="Dinheiro contado na abertura" type="money" />
-            </CommerceForm>
-          </Section>
+          <div
+            className={desk ? "@container grid items-start gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(14rem,1fr)]" : ""}
+          >
+            <Section title="Abrir caixa">
+              {desk && free.length === 0 ? (
+                <div className="space-y-3 text-sm" role="status">
+                  {state.data.options.registers.length ? (
+                    <p>Todos os caixas desta unidade estão ocupados. Aguarde o encerramento ou consulte a gerência.</p>
+                  ) : (
+                    <p>O Financeiro precisa cadastrar o primeiro caixa da unidade.</p>
+                  )}
+                  {!state.data.options.registers.length &&
+                    network("finance.settings.manage") &&
+                    can("finance.read") && (
+                      <Button asChild>
+                        <Link href="/financeiro/contas">Cadastrar caixa</Link>
+                      </Button>
+                    )}
+                  <Button
+                    variant="outline"
+                    onClick={() => {
+                      state.reload();
+                      window.dispatchEvent(new Event("cash-session-changed"));
+                    }}
+                  >
+                    Consultar de novo
+                  </Button>
+                </div>
+              ) : (
+                <>
+                  <Notice>
+                    Conte o dinheiro disponível. Se a abertura precisar de revisão, outra pessoa fará a recontagem.
+                  </Notice>
+                  <CommerceForm
+                    schema={z
+                      .object({ registerId: z.string(), countedAmount: brazilianMoneySchema() })
+                      .transform((v) => ({ ...v, unitId }))
+                      .transform(contractInput(C.CashSessionOpenRequestSchema))}
+                    defaults={{
+                      registerId: desk && free.length === 1 ? free[0]!.id : "",
+                      countedAmount: desk ? "" : "0,00",
+                    }}
+                    label="Confirmar abertura"
+                    onSave={async (v) => {
+                      const r = await cash.open(v);
+                      if (resumeSale && r.status === "open" && !r.dayOver) router.replace(resumeSale);
+                      done(
+                        r,
+                        r.status === "opening_review"
+                          ? "Abertura em revisão: aguarde a recontagem de outra pessoa."
+                          : "Caixa aberto. Você já pode receber vendas.",
+                      );
+                    }}
+                  >
+                    <div className={desk ? "grid min-w-0 gap-4 sm:grid-cols-2" : "space-y-5"}>
+                      <Field
+                        name="registerId"
+                        label="Caixa da unidade"
+                        options={optionsFor(state.data.options.registers.filter((r) => !r.busy))}
+                      />
+                      <Field name="countedAmount" label="Dinheiro contado na abertura" type="money" />
+                    </div>
+                  </CommerceForm>
+                </>
+              )}
+            </Section>
+            {desk && (
+              <aside className="space-y-4 rounded-xl border bg-card p-5 text-sm shadow-xs">
+                <h2 className="flex items-center gap-2 font-semibold">
+                  <Banknote className="size-5" aria-hidden />
+                  Sessão de atendimento
+                </h2>
+                <div className="rounded-lg bg-muted/50 p-3">
+                  <p className="text-xs text-muted-foreground">{session.units.find((u) => u.id === unitId)?.name}</p>
+                  <p className="font-medium">{session.user.name}</p>
+                  <p className="mt-2 text-xs">
+                    {free.length} de {state.data.options.registers.length} caixas disponíveis
+                  </p>
+                </div>
+                <h3 className="flex items-center gap-2 font-medium">
+                  <ShieldCheck className="size-4" aria-hidden />
+                  Conferência independente
+                </h3>
+                <p className="text-xs leading-relaxed text-muted-foreground">
+                  Informe apenas o dinheiro contado. Se houver divergência, aguarde a revisão de outra pessoa em
+                  Aprovações.
+                </p>
+                {can("sales.read") && (
+                  <Link className="inline-flex min-h-9 items-center font-medium underline" href="/vendas">
+                    Voltar ao balcão
+                  </Link>
+                )}
+              </aside>
+            )}
+          </div>
         ) : (
           <Section title={r.register.name}>
             <p>

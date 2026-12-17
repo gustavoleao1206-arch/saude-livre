@@ -141,6 +141,7 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
       issRate: '3.00',
       national: {
         environment: o.environment ?? 'homologation',
+        productionChannelConfirmed: o.environment === 'production',
         nbsCode: '123019900',
         dpsSeries: o.series ?? '10001',
         dpsNextNumber: o.next ?? 1,
