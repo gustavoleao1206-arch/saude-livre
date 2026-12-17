@@ -1,4 +1,6 @@
 import {
+  instantOf,
+  localDateTimeOf,
   StockAlertListSchema,
   StockAssistantAnswerSchema,
   StockInsightsSchema,
@@ -16,7 +18,15 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createUser, expectNoInternalFields, signInAdmin, systemRoleIds } from '../support/admin.js';
-import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
+import {
+  createTestApp,
+  expectProblem,
+  expectStatus,
+  FakeClock,
+  signIn,
+  type TestApp,
+  TestBrowser,
+} from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave } from '../support/patients.js';
@@ -67,7 +77,10 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
     owner = createOwnerClient();
   });
   beforeEach(async () => {
-    t = await createTestApp();
+    // Mantenha a data local do banco e inicie a sessão após as 6h, quando a rotina diária já pode rodar.
+    const zone = 'America/Maceio';
+    const today = localDateTimeOf(new Date(), zone).date;
+    t = await createTestApp({ clock: new FakeClock(instantOf(today, '10:00', zone)) });
     start = t.clock.now();
     net = await seedNetwork(owner, t.clock.now());
     admin = await signInAdmin(t, net);

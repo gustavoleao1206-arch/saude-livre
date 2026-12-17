@@ -7,12 +7,14 @@ import {
   nfeAccessKeyCheckDigit,
   SaleOtherUnitListSchema,
   SaleSchema,
+  SessionContextSchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { createUser, expectNoInternalFields, systemRoleIds } from '../support/admin.js';
+import { diaAberto } from '../support/appointments.js';
 import { semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
@@ -49,8 +51,7 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
     return nav;
   };
   const na = (unidade = mcz) => ({ headers: { ...chave().headers, 'X-Unit-Id': unidade } });
-  const unidadesDoAdmin = async () =>
-    ((await admin.get('/me')).body as { units: { id: string; timezone: string; legalEntityCnpj: string }[] }).units;
+  const unidadesDoAdmin = async () => SessionContextSchema.parse((await admin.get('/me')).body).units;
 
   /** Venda de 1 dose avulsa para o filho na MCZ, confirmada; paga em dinheiro no caixa do administrador se `paga`. */
   const venda = async (paga: boolean) => {
@@ -105,8 +106,9 @@ describe('Multiunidade: dose avulsa e pagamento em outra unidade do mesmo CNPJ',
       200,
     );
   const agendar = async (unidade: string, entitlementId: string) => {
-    const tz = (await unidadesDoAdmin()).find((u) => u.id === unidade)!.timezone;
-    const startsAt = instantOf(addDays(localDateTimeOf(t.clock.now(), tz).date, 3), '09:00', tz).toISOString();
+    const unit = (await unidadesDoAdmin()).find((u) => u.id === unidade)!;
+    const dia = diaAberto(addDays(localDateTimeOf(t.clock.now(), unit.timezone).date, 3), unit);
+    const startsAt = instantOf(dia, '09:00', unit.timezone).toISOString();
     return admin.post(
       '/appointments',
       { unitId: unidade, patientId: familia.filhoId, startsAt, items: [{ entitlementId }] },
