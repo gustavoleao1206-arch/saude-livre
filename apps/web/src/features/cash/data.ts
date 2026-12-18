@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (Etapa 4a, M05 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: Etapa 4a, M05 3.5.
 //
 // Fachada de dados do CAIXA da unidade (2.4.7 e rotas da seção 4.3 de
 // `.ai/architecture/M05-M06-vendas-financeiro.md`). Erros chegam como `ProblemError` (`cash.*`, …).

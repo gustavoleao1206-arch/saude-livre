@@ -38,7 +38,7 @@ export async function loginWithChoice(input: LoginRequest): Promise<LoginRespons
 }
 
 /**
- * Login com os passos de sempre. Enquanto a tela não tiver a escolha da rede (tarefa do Codex, que passa a usar
+ * Login com os passos de sempre. Enquanto a tela não tiver a escolha da rede (que passa a usar
  * `loginWithChoice`), a conta em mais de uma rede recebe uma mensagem clara em vez de um erro de formato.
  */
 export async function login(input: LoginRequest): Promise<AuthStatusResponse> {

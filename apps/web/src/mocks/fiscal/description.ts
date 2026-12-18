@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M13, ADR-0049). O Codex pode IMPORTAR, não editar.
+// Referência: M13, ADR-0049.
 //
 // API fictícia das funções 0.60.0 do fiscal: a descrição automática por CNPJ, a numeração da DPS, as regras do
 // IBS/CBS por vigência, a prévia (sem valor fiscal), o retrato da nota e o diagnóstico. Usa o mesmo motor da API

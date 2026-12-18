@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança). O Codex não deve editá-lo.
+// ARQUIVO SENSÍVEL (segurança): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Next.js 16: "proxy" substitui o antigo "middleware". Roda em TODAS as requisições (páginas,
 // prefetch e /api/*), menos arquivos estáticos:

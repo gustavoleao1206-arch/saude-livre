@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M13, ADR-0015). O Codex pode IMPORTAR, não editar.
+// Referência: M13, ADR-0015.
 //
 // Fachada de dados do FISCAL: a configuração de cada CNPJ (com o emissor nacional, ADR-0020), o certificado A1 e as
 // NFS-e. A nota nasce na fila quando a venda fica paga; a API a emite pelo emissor nacional do CNPJ (Produção Restrita

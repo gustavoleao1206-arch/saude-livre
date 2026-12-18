@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M03/M04 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: M03/M04 3.5.
 //
 // Fachada de dados da CADEIA DE FRIO (M04 2.4.13, decisão 3): equipamentos de refrigeração da
 // unidade e leituras de temperatura. Ler: `stock.read`; equipamentos: `stock.settings.manage`;

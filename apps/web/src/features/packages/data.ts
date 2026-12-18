@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M09, ADR-0016). O Codex pode IMPORTAR, não editar.
+// Referência: M09, ADR-0016.
 //
 // Fachada de dados dos PACOTES DE VACINAÇÃO: o catálogo da rede (composição com versões), o termo do pacote e a troca
 // de vacina de uma dose do pacote. O resto do pacote passa pelas fachadas que já existem:

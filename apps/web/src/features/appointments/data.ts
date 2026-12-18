@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M07a, ADR-0018 e ADR-0019). O Codex pode IMPORTAR, não editar.
+// Referência: M07a, ADR-0018 e ADR-0019.
 //
 // Fachada de dados da AGENDA na unidade: a grade (horários, vagas e exceções), a disponibilidade de um dia, a agenda
 // do período, o agendamento (doses vendidas ou vacinas a vender na chegada), remarcar, cancelar, chegada, falta, a

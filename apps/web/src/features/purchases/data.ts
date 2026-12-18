@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M03/M04 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: M03/M04 3.5.
 //
 // Fachada de dados de pedidos de compra (M03 2.4.4, rotas da seção 4.2). Ler: `purchases.read`;
 // escrever: `purchases.write`; aprovar: `purchases.approve` (MFA), nunca por quem criou, editou ou

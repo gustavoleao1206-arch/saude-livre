@@ -14,10 +14,17 @@ recebidas".
   de isolamento. O XML fica cifrado e o CPF só sai mascarado.
 - **Desligada por padrão.** Com dados reais lê a Produção; em qualquer outro ambiente, a Produção Restrita. Não muda a
   emissão, que continua travada.
-- **Tela:** T-0092 (Codex), "Emitidas e recebidas", pronta para executar e **parada**: o limite de uso do Codex acabou até
-  24/12/2026, 4h40. Sem a tela não há como ligar a busca.
+- **Tela:** T-0092, "Emitidas e recebidas", em construção pelo Claude. Sem a tela não há como ligar a busca.
 - **Não verificado:** os nomes dos campos vêm do contrato oficial em cópias públicas, e a primeira busca real confirma.
   Também falta conferir se as notas de Maceió chegam todas ao ADN: comparar um mês com o GISS.
+
+## Decisão de 18/12/2026: o projeto segue só com o Claude Code (ADR-0051)
+
+**Pedido do proprietário:** retirar as instruções do trabalho em conjunto com o Codex e prosseguir com o Claude Code.
+
+- Saíram as regras, os prompts, as políticas de escopo, o `pnpm codex:task` e o scope guard (script, hook e CI).
+- As regras técnicas das telas foram para `apps/web/CLAUDE.md`; a do layout raiz (CSP) virou teste.
+- As menções ao Codex daqui para baixo são histórico. Trabalho futuro atribuído a ele é do Claude Code.
 
 ## Pronta, não publicada (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 

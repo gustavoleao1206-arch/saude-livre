@@ -4,7 +4,7 @@ Sistema de gestão das clínicas Saúde Livre (rede multiunidade de vacinação)
 
 - Arquitetura: [`ARCHITECTURE.md`](ARCHITECTURE.md) · Roadmap: [`ROADMAP.md`](ROADMAP.md) · Status: [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md)
 - Homologação dos módulos prontos: [`docs/homologacao/`](docs/homologacao/README.md) (roteiros do proprietário, 02/12/2026)
-- Regras dos agentes: [`CLAUDE.md`](CLAUDE.md) (gestão/arquitetura) e [`AGENTS.md`](AGENTS.md) (Codex, frontend)
+- Regras de trabalho do Claude Code: [`CLAUDE.md`](CLAUDE.md) (gestão e arquitetura), [`apps/web/CLAUDE.md`](apps/web/CLAUDE.md) (frontend) e [`apps/api/CLAUDE.md`](apps/api/CLAUDE.md) (API)
 
 ## Pré-requisitos
 
@@ -15,8 +15,6 @@ Sistema de gestão das clínicas Saúde Livre (rede multiunidade de vacinação)
 | Docker Desktop | atual | <https://www.docker.com/products/docker-desktop/> |
 | Git + GitHub CLI | atual | `brew install git gh` |
 | gitleaks | 8.x | `brew install gitleaks` |
-
-Opcional: Codex Desktop (CLI embutida em `/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`).
 
 ## Instalação em um computador novo
 
@@ -32,7 +30,7 @@ O `pnpm setup` (arquivo `scripts/setup.sh`): verifica as ferramentas, cria o `.e
 
 ```bash
 pnpm dev            # web http://localhost:3100 · API http://localhost:3333/api/v1/health
-pnpm check          # formatação, lint, tipos, testes, contratos, scope guard, segredos, audit
+pnpm check          # formatação, lint, tipos, testes, contratos, segredos, audit
 pnpm check --e2e    # idem + E2E (Playwright, com acessibilidade)
 pnpm db:up | db:down
 pnpm db:backup      # backup de sl_dev em ~/Backups/saude-livre-crm (fora do Git)
@@ -725,7 +723,7 @@ pnpm --filter @sl/api admin:bootstrap --help   # todas as opções
 
 ## Git
 
-- `main` estável · `develop` integração · `feature/claude-*` · `feature/codex-*` (worktrees em `../saude-livre-worktrees/`).
+- `main` estável · `develop` integração · `feature/claude-*` (worktrees em `../saude-livre-worktrees/`).
 - Sincronize por GitHub: `git pull --rebase` antes de começar e `pnpm push` ao terminar (envia e garante a execução da CI; `pnpm push --watch` aguarda o resultado). Sem push forçado.
 - **Nunca** versionar `.env`, bancos, dumps ou certificados (o `.gitignore`, o hook de pre-commit e o gitleaks bloqueiam).
 

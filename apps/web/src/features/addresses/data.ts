@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (ADR-0039, contratos 0.42.0). O Codex pode IMPORTAR, não editar.
+// Referência: ADR-0039, contratos 0.42.0.
 //
 // Fachada da consulta do CEP: o cadastro de endereço (paciente e unidade) começa pelo CEP, e a tela preenche o
 // logradouro, o bairro, a cidade e a UF com a resposta. Nada é gravado pela consulta; o endereço continua sendo salvo

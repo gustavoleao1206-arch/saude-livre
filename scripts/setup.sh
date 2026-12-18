@@ -71,7 +71,7 @@ say "Semeando o catálogo de permissões (desenvolvimento e teste)"
 pnpm --filter @sl/api db:seed
 DATABASE_MIGRATION_URL="$DATABASE_MIGRATION_URL_TEST" pnpm --filter @sl/api db:seed
 
-say "Instalando hooks do Git (gitleaks + scope guard)"
+say "Instalando hooks do Git (gitleaks)"
 pnpm hooks:install
 
 say "Instalando navegador do Playwright (testes E2E)"
