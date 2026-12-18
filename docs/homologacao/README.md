@@ -27,6 +27,23 @@ A ordem segue o caminho dos dados: cada roteiro aproveita o que o anterior deixo
 
 Os módulos já homologados (Fundação, M01 a M04 e a Etapa 4a) continuam com os roteiros do [README do projeto](../../README.md).
 
+### 1.1 O menu mudou em 18/12/2026
+
+Os roteiros foram escritos com o menu antigo. Onde o texto disser o caminho da esquerda, use o da direita:
+
+| No roteiro | No menu de hoje |
+|---|---|
+| Comercial → Vendas e caixa | Comercial e marketing → Vendas |
+| Vendas e caixa → Caixa (ou "Meu caixa") | Financeiro → Frente de caixa |
+| Suprimentos → Estoque de vacinas | Suprimentos e estoque → Estoque e lotes |
+| Gestão → Financeiro | Financeiro → Fluxo de caixa, Contas a pagar ou Contas a receber |
+| Gestão → Fiscal, e o botão "Notas fiscais" | Fiscal → Notas emitidas |
+| Fiscal → Exportar para o contador | Contábil → Exportação contábil |
+| Gestão → Relatórios | Gestão e administração → Relatórios |
+| Administração → (qualquer item) | Gestão e administração → (o mesmo item) |
+
+O endereço antigo do caixa (`/vendas/caixa`) continua abrindo a tela certa.
+
 ## 2. Preparar o ambiente
 
 ### 2.1 Onde testar

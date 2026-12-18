@@ -385,7 +385,7 @@ async function main(): Promise<number> {
           ...(r.final ? ['   EXPORTAÇÃO FINAL do encerramento (o lacre confere este arquivo contra o banco)'] : []),
           `   Arquivo:     ${r.fileName} · ${(r.bytes / 1_048_576).toFixed(1)} MB · ${r.tables} tabelas · ${r.rows} linhas`,
           `   SHA-256:     ${r.sha256}`,
-          `   Baixar até:  ${until} (no sistema, em Administração > Exportação da rede)`,
+          `   Baixar até:  ${until} (no sistema, em Configurações > Exportação da rede)`,
         ];
         if (sink) await sink.saveLines([`Senha da exportação: ${r.password}`, ...info.map((l) => l.trim())]);
         delivered = true;

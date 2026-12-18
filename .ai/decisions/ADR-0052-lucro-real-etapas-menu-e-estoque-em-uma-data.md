@@ -22,7 +22,7 @@
 | Etapa | Entrega | Situação |
 |---|---|---|
 | 0 | Estoque em uma data, com Excel e CSV por NCM e CST | Pronta (contratos 0.64.0) |
-| 1 | Menu em oito grupos, Frente de caixa separada de Vendas, acessos do Gerente e nota substituta | Autorizada |
+| 1 | Menu em oito grupos, Frente de caixa separada de Vendas, acessos do Gerente e nota substituta | Pronta (contratos 0.65.0) |
 | 2 | Custo unitário congelado na aplicação e competência dos pacotes | Espera o proprietário |
 | 3 a 9 | Compras e créditos, despesas, plano de contas e lançamentos, regras fiscais, apurações, fechamento e exportações | Esperam o proprietário |
 
@@ -53,7 +53,51 @@ Relatório `stock-position` (`/relatorios/estoque-em-uma-data`), no catálogo do
 - **Auditoria:** `GET /reports/:code/spreadsheet` exige `reports.export` (MFA), grava `report.exported` com o formato
   `spreadsheet` e conta no limite de 30 por hora.
 
-## 4. O que fica com o contador
+## 4. Etapa 1: menu, Frente de caixa, acessos e nota substituta
+
+### 4.1 Menu (`apps/web/src/config/navigation.ts`)
+
+| Grupo | Itens |
+|---|---|
+| Visão geral | Dashboard |
+| Atendimento | Pacientes, Agendamentos, Aplicações, Envios ao DataSUS |
+| Comercial e marketing | Vendas, CRM, Pacotes e planos, Empresas e convênios |
+| Suprimentos e estoque | Catálogo de vacinas, Estoque e lotes, Perdas e avarias, Compras, Fornecedores |
+| Financeiro | Frente de caixa, Fluxo de caixa, Contas a pagar, Contas a receber |
+| Fiscal | Notas emitidas, Emitidas e recebidas, Configuração fiscal |
+| Contábil | Exportação contábil |
+| Gestão e administração | Relatórios, Unidades, Usuários, Papéis e permissões, Auditoria, Importar planilhas, Configurações |
+
+- **O menu só mostra tela que existe.** Um item novo aparece quando a etapa dele é entregue.
+- **"Fluxo de caixa" ficou**, embora não estivesse na tabela do plano: é a tela de entrada do Financeiro de hoje.
+- **Item só da rede** (`network: true`) aparece com a permissão num vínculo de rede. Antes, o menu olhava só a unidade.
+- **`/vendas/caixa` agora é `/caixa`.** O endereço antigo redireciona e leva junto a venda a receber, se os dados forem
+  válidos.
+- **A Exportação contábil saiu da janela do Fiscal** e virou a tela `/contabil/exportacao`. No Fiscal ficou um link.
+
+### 4.2 Acessos
+
+| Papel | Financeiro | Fiscal | Contábil |
+|---|---|---|---|
+| Administrador da rede e Financeiro | Sim | Sim | Sim |
+| Gerente de unidade | Consulta da unidade e o próprio caixa | Notas da unidade | Não |
+| Recepção e Caixa | Só a Frente de caixa | Não | Não |
+| Aplicador | Não | Não | Não |
+| Auditor | Leitura | Leitura | Só quando houver leitura do Contábil; a exportação, não |
+
+- **Nenhuma permissão mudou.** O Gerente já não tinha nada do Contábil. O que mudou é a regra: ela dava a ele todo código
+  `.read` novo, e agora é uma lista (`MANAGER_READS`).
+- **O teste confere cada papel em cada módulo** (`system-roles.test.ts`). Módulo novo quebra o teste até alguém decidir.
+
+### 4.3 Nota substituta depois da devolução parcial
+
+- **O defeito:** concluída a devolução, a venda fica `partially_refunded`, e a emissão só aceitava `paid`. Cancelada a nota
+  original, a substituta pelo valor que ficou era recusada.
+- **A correção:** uma regra só, `saleAcceptsFiscalDocument`, na emissão, na prévia e no balcão.
+- **A substituta é manual:** cancelar a original e usar **Emitir nota fiscal** na venda.
+- **Limite conhecido:** depois do cancelamento, o balcão mostra a nota cancelada e não avisa que falta a substituta.
+
+## 5. O que fica com o contador
 
 O direito ao crédito presumido, o valor do estoque que serve de base, o CST de entrada, o tratamento da compra monofásica
 com alíquota zero na revenda e a transmissão das obrigações.

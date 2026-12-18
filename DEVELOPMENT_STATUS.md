@@ -22,9 +22,11 @@ recebidas".
 - **Falta decidir:** se a matriz emitiu no GISS neste período, as emitidas de Maceió não chegam ao ADN. O caminho é consultar
   as emitidas no GISS Online (ADR-0050 §6), com o OK do proprietário.
 
-## Lucro Real: etapa 0 pronta, não publicada (18/12/2026, ADR-0052, contratos 0.64.0)
+## Lucro Real: etapas 0 e 1 prontas, não publicadas (18/12/2026, ADR-0052, contratos 0.65.0)
 
 O proprietário aprovou o plano do Lucro Real em 18/12/2026 e autorizou as etapas 0 e 1. A etapa 2 espera a palavra dele.
+
+**Etapa 0**
 
 - **Estoque em uma data** (`/relatorios/estoque-em-uma-data`): doses, custo, CNPJ, fornecedor, nota e NCM de cada lote no
   fim de um dia. Inclui o saldo inicial com cadastro pendente. Sem migração.
@@ -32,7 +34,17 @@ O proprietário aprovou o plano do Lucro Real em 18/12/2026 e autorizou as etapa
   LC 214/2025. O CST vem dos XMLs de compra, lidos no navegador e não enviados.
 - **Corrigido junto:** ao voltar à aba com a tela de venda ocupada ou sem rede, a conferência da versão se perdia. O teste
   que cobria isso falhava de vez em quando na CI.
-- **Falta:** publicar, com o backup e o OK do proprietário (a `develop` leva também a migração do IBPT).
+
+**Etapa 1**
+
+- **Menu em oito grupos.** Frente de caixa em `/caixa`, separada de Vendas; `/vendas/caixa` redireciona. Exportação
+  contábil em tela própria, no grupo Contábil.
+- **Acessos:** o Gerente vê o Financeiro e o Fiscal da unidade e não vê o Contábil. Leitura de módulo novo não entra mais
+  sozinha no papel dele. Um teste confere cada papel em cada módulo.
+- **Corrigido:** a nota substituta depois da devolução parcial era recusada. Agora sai pelo valor que ficou, com teste
+  automático.
+
+**Falta:** publicar, com o backup e o OK do proprietário (a `develop` leva também a migração do IBPT).
 
 ## Decisão de 18/12/2026: o projeto segue só com o Claude Code (ADR-0051)
 

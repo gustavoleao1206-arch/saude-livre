@@ -1,5 +1,18 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.65.0 — 2026-12-18 (NFS-e: nota substituta depois da devolução parcial)
+
+ADR-0052, etapa 1. Sem migração. Nenhum campo mudou.
+
+### Muda sem mudar o formato
+- `saleAcceptsFiscalDocument(sale)`: regra única para a API e a tela. Aceita a venda confirmada, com total maior que zero e
+  `paymentStatus` `paid` ou `partially_refunded`.
+- `POST /fiscal/documents` e `POST /fiscal/previews`: aceitam a venda com devolução parcial concluída, pelo valor que
+  ficou. Antes respondiam 422 `fiscal.sale_not_paid`. Com a nota original ainda autorizada, continua 409
+  `fiscal.document_exists`; com a devolução total (venda cancelada), continua 422 `fiscal.sale_not_paid`.
+- Papel **Gerente de unidade**: as leituras dele passam a ser uma lista. Código `.read` novo não entra mais sozinho. As
+  permissões de hoje não mudam.
+
 ## 0.64.0 — 2026-12-18 (Relatórios: estoque em uma data e planilha para o contador)
 
 ADR-0052, etapa 0. Sem migração. Nenhum campo existente mudou.
