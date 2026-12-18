@@ -2,7 +2,7 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
-## Pronta, não publicada (18/12/2026): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
+## No ar (18/12/2026, 14h50): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
 
 **Pedido do proprietário (18/12):** "Faça a integração com o NFSe da saude livre serraria buscando as notas emitidas e
 recebidas".
@@ -17,9 +17,10 @@ recebidas".
 - **Tela pronta** (T-0092, `/fiscal/emitidas-e-recebidas`): ligar a busca por CNPJ, "Buscar agora", totais do mês, lista com
   filtros e o detalhe com o XML. Pede `fiscal.read` num vínculo de rede; ligar e desligar pede `fiscal.settings.manage`.
   Revisão em `.ai/reports/T-0092-review.md`.
-- **Para publicar:** backup e OK do proprietário, por causa da migração. Depois, ligar a busca da Serraria na tela.
-- **Não verificado:** os nomes dos campos vêm do contrato oficial em cópias públicas, e a primeira busca real confirma.
-  Também falta conferir se as notas de Maceió chegam todas ao ADN: comparar um mês com o GISS.
+- **Publicação 123** (producao `2d6ab416`, main `5a1d7ac2`), com a migração `20261218100000`. Não repetir.
+- **Busca da Serraria ligada às 14h51.** Primeiro resultado: 13 recebidas, de março a dezembro, e nenhuma emitida.
+- **Falta decidir:** se a matriz emitiu no GISS neste período, as emitidas de Maceió não chegam ao ADN. O caminho é consultar
+  as emitidas no GISS Online (ADR-0050 §6), com o OK do proprietário.
 
 ## Decisão de 18/12/2026: o projeto segue só com o Claude Code (ADR-0051)
 

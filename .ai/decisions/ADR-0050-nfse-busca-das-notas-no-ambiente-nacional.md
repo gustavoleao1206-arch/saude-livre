@@ -78,5 +78,9 @@ quatro bibliotecas abertas. **A primeira busca real confirma.** Tudo o que depen
 - **As notas de Maceió podem não estar todas no ADN.** A LC 214/2025, art. 62, obriga o município a compartilhar desde
   01/01/2026, mas não foi achada confirmação oficial do GISS de Maceió. A conferência é comparar um mês com o GISS.
 - Notas anteriores à adesão do município podem não existir no ADN.
+- **Primeira busca real (18/12/2026, 14h51, matriz):** a API respondeu como o contrato acima, sem documento ilegível. Vieram
+  13 notas recebidas, de março a dezembro de 2026 (uma cancelada), e **nenhuma emitida**. Falta o proprietário confirmar se a
+  matriz emitiu no GISS neste período. Se emitiu, as notas de Maceió não chegam ao ADN, e a consulta
+  `ConsultarNfseServicoPrestado` do GISS passa a ser necessária para as emitidas.
 - O PDF (DANFSe) das notas buscadas não entra: a API oficial do PDF foi desativada em 03/08/2026.
 - As recebidas ainda não viram conta a pagar. É uma etapa futura, com decisão do proprietário.
