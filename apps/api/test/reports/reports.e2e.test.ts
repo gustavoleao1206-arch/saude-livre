@@ -123,7 +123,7 @@ describe('Relatórios: catálogo, tabela, exportação e acesso (sl_test)', () =
     const res = await gerente.get('/reports/catalog', na());
     expectStatus(res, 200);
     const catalogo = ReportCatalogSchema.parse(res.body);
-    expect(catalogo.items).toHaveLength(14); // 9, os 4 sanitários (ADR-0045) e o estoque em uma data (ADR-0052)
+    expect(catalogo.items).toHaveLength(13); // 9 + os 4 sanitários da etapa 4 (ADR-0045)
     for (const item of catalogo.items) {
       expect([...item.unitIds].sort()).toEqual([...net.manager.unitIds].sort());
       expect([...item.exportUnitIds].sort()).toEqual([...net.manager.unitIds].sort());

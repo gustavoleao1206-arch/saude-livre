@@ -53,8 +53,6 @@ export const REPORT_CODES = [
   'conservation-occurrences',
   'quarantine',
   'disposals',
-  // (0.64.0, ADR-0052 etapa 0) Gerencial: o estoque no fim de um dia, para o contador (LC 214/2025, art. 381).
-  'stock-position',
 ] as const;
 export const ReportCodeSchema = z.enum(REPORT_CODES, { error: 'Relatório desconhecido' });
 export type ReportCode = z.infer<typeof ReportCodeSchema>;
@@ -79,8 +77,6 @@ export const REPORT_GROUPS = [
   'equipment_day',
   'supplier',
   'destination',
-  // (0.64.0) Estoque em uma data.
-  'ncm',
 ] as const;
 export const ReportGroupSchema = z.enum(REPORT_GROUPS, { error: 'Selecione o agrupamento' });
 export type ReportGroup = z.infer<typeof ReportGroupSchema>;
@@ -103,7 +99,6 @@ export const REPORT_GROUP_LABELS: Record<ReportGroup, string> = {
   equipment_day: 'Por equipamento e dia',
   supplier: 'Por fornecedor',
   destination: 'Por destino',
-  ncm: 'Por NCM',
 };
 /** Agrupamentos de tempo: não aceitam comparação (os períodos não se alinham dia a dia). */
 export const REPORT_TIME_GROUPS: readonly ReportGroup[] = ['day', 'week', 'month', 'equipment_day'];
@@ -165,11 +160,8 @@ export interface ReportDefinition {
   readonly category: ReportCategory;
   readonly title: string;
   readonly description: string;
-  /**
-   * `range`: `from` e `to` obrigatórios; `none`: uma foto de agora, sem período; `as_of` (0.64.0): uma data só, em `to`
-   * (a posição no fim daquele dia; a consulta resolvida repete a data em `from`).
-   */
-  readonly period: 'range' | 'none' | 'as_of';
+  /** `range`: `from` e `to` obrigatórios; `none`: uma foto de agora, sem período. */
+  readonly period: 'range' | 'none';
   /** `single`: exatamente uma unidade (o serviço de origem é de uma unidade). */
   readonly units: 'multi' | 'single';
   /** O primeiro é o padrão. */
@@ -217,7 +209,6 @@ export const REPORT_GROUP_COLUMNS: Record<ReportGroup, readonly ReportColumnDefi
   equipment_day: [UNIT, col('equipment', 'Equipamento'), col('date', 'Dia', 'date')],
   supplier: [col('supplier', 'Fornecedor')],
   destination: [col('destination', 'Destino')],
-  ncm: [col('ncm', 'NCM')],
 };
 
 const m = (
@@ -561,52 +552,7 @@ export const REPORT_CATALOG: Record<ReportCode, ReportDefinition> = {
       m('disposedCost', 'Custo', 'money'),
     ],
   },
-  // (0.64.0, ADR-0052 etapa 0) O estoque no fim de um dia, com a origem de cada lote.
-  'stock-position': {
-    code: 'stock-position',
-    slug: 'estoque-em-uma-data',
-    category: 'management',
-    title: 'Estoque em uma data',
-    description:
-      'As doses em estoque no fim de um dia, com o custo, o CNPJ, o fornecedor, a nota de entrada e o NCM de cada lote. Inclui o saldo inicial com cadastro pendente.',
-    period: 'as_of',
-    units: 'multi',
-    groups: ['lot', 'ncm', 'vaccine', 'legal_entity', 'unit'],
-    filters: ['vaccineId'],
-    compare: false,
-    measures: [m('lots', 'Lotes'), m('onHand', 'Doses'), m('cost', 'Valor do estoque', 'money')],
-    measuresByGroup: {
-      lot: [
-        m('onHand', 'Doses'),
-        m('unitCost', 'Custo por dose', 'money'),
-        m('cost', 'Valor do estoque', 'money'),
-        m('product', 'Apresentação', 'text'),
-        m('manufacturer', 'Fabricante', 'text'),
-        m('cnpj', 'CNPJ', 'text'),
-        m('origin', 'Origem', 'text'),
-        m('ncm', 'NCM', 'text'),
-        m('supplier', 'Fornecedor', 'text'),
-        m('invoices', 'Notas de entrada', 'text'),
-        m('invoiceKeys', 'Chaves das notas', 'text'),
-      ],
-    },
-  },
 };
-
-/** (0.64.0) A origem de cada lote no estoque em uma data. */
-export const REPORT_STOCK_ORIGINS = ['receipt', 'transfer', 'opening', 'pending'] as const;
-export type ReportStockOrigin = (typeof REPORT_STOCK_ORIGINS)[number];
-export const REPORT_STOCK_ORIGIN_LABELS: Record<ReportStockOrigin, string> = {
-  receipt: 'Nota de entrada',
-  transfer: 'Nota de entrada de outro CNPJ',
-  opening: 'Saldo inicial',
-  pending: 'Saldo inicial (cadastro pendente)',
-};
-
-/** NCM com os pontos (`3002.41.20`): no Excel fica texto, sem virar número. */
-export const formatNcm = (ncm: string): string => ncm.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1.$2.$3');
-/** Chave de acesso em blocos de 4, como na DANFE: no Excel fica texto, sem virar número arredondado. */
-export const formatAccessKey = (key: string): string => key.replace(/(.{4})(?=.)/g, '$1 ');
 
 /** O código pelo trecho da URL da tela (`/relatorios/doses-aplicadas`); nulo se não existe. */
 export const reportCodeBySlug = (slug: string): ReportCode | null =>
@@ -741,9 +687,6 @@ const checkReportQuery = (
       else if (reportPeriodDays(q.from, q.to) > REPORT_MAX_DAYS)
         issue('to', `Escolha um período de até ${REPORT_MAX_DAYS} dias`);
     }
-  } else if (definition.period === 'as_of') {
-    if (!q.to) issue('to', 'Informe a data');
-    if (q.from) issue('from', 'Este relatório usa uma data só');
   } else {
     if (q.from) issue('from', 'Este relatório mostra a situação de agora, sem período');
     if (q.to) issue('to', 'Este relatório mostra a situação de agora, sem período');
@@ -765,7 +708,7 @@ const checkReportQuery = (
 
 const toParsed = (code: ReportCode, q: ReportQueryInput): ReportQueryParsed => ({
   unitIds: q.unitIds ?? null,
-  from: (REPORT_CATALOG[code].period === 'as_of' ? q.to : q.from) ?? null,
+  from: q.from ?? null,
   to: q.to ?? null,
   groupBy: q.groupBy ?? REPORT_CATALOG[code].groups[0]!,
   compare: q.compare ?? 'none',
@@ -779,10 +722,9 @@ const toParsed = (code: ReportCode, q: ReportQueryInput): ReportQueryParsed => (
  * - `GET /reports/:code` (`reports.read` em todas as unidades pedidas) → `ReportTable`;
  * - `GET /reports/:code/export` (`reports.export` em todas; sensível, MFA) → o CSV (`text/csv`, `attachment`,
  *   `no-store`);
- * - `GET /reports/:code/print` (idem) → o `ReportTable` para a página de impressão;
- * - `GET /reports/:code/spreadsheet` (idem; 0.64.0) → o `ReportTable` para a planilha que o navegador monta.
+ * - `GET /reports/:code/print` (idem) → o `ReportTable` para a página de impressão.
  *
- * A exportação, a impressão e a planilha são auditadas (`report.exported`) e contam no limite de `REPORT_EXPORTS_PER_HOUR`.
+ * A exportação e a impressão são auditadas (`report.exported`) e contam no limite de `REPORT_EXPORTS_PER_HOUR`.
  * O esquema genérico (`ReportQuerySchema`) valida e descreve a rota; `reportQuerySchema(code)` (ou
  * `applyReportQueryRules`, sobre a consulta já validada) aplica as regras do relatório (período, unidades,
  * agrupamento, comparação e filtros) e os padrões.
@@ -806,7 +748,7 @@ export const applyReportQueryRules = (code: ReportCode, q: ReportQueryInput): Re
 };
 
 /** Formatos da exportação (gravados na auditoria). */
-export const REPORT_EXPORT_FORMATS = ['csv', 'print', 'spreadsheet'] as const;
+export const REPORT_EXPORT_FORMATS = ['csv', 'print'] as const;
 export const ReportExportFormatSchema = z.enum(REPORT_EXPORT_FORMATS);
 export type ReportExportFormat = z.infer<typeof ReportExportFormatSchema>;
 
@@ -1007,9 +949,7 @@ export const reportToCsv = (table: ReportTable, options: { timeZone: string; gen
   const meta: [string, string | null][] = [
     ['Relatório', table.title],
     ['Unidades', table.units.map((unit) => unit.name).join(', ')],
-    REPORT_CATALOG[table.code].period === 'as_of'
-      ? ['Posição em', table.query.to ? brDate(table.query.to) : null]
-      : ['Período', periodLabel(table.query.from, table.query.to)],
+    ['Período', periodLabel(table.query.from, table.query.to)],
     ['Agrupamento', REPORT_GROUP_LABELS[table.query.groupBy]],
     [
       'Comparação',
@@ -1053,9 +993,8 @@ export const reportToCsv = (table: ReportTable, options: { timeZone: string; gen
 /** Nome do arquivo, sem dado pessoal: `doses-aplicadas_2026-11-01_2026-11-30.csv` (ou com a data da foto). */
 export const reportFileName = (table: ReportTable, extension = 'csv'): string => {
   const slug = REPORT_CATALOG[table.code].slug;
-  const { from, to } = table.query;
-  const asOf = REPORT_CATALOG[table.code].period === 'as_of';
-  const dates = from && to ? (asOf ? to : `${from}_${to}`) : table.generatedAt.slice(0, 10);
+  const dates =
+    table.query.from && table.query.to ? `${table.query.from}_${table.query.to}` : table.generatedAt.slice(0, 10);
   return `${slug}_${dates}.${extension}`;
 };
 

@@ -18,32 +18,12 @@ import {
 } from "./shared";
 import { ReportFilters } from "./filters";
 import { ReportTableView } from "./table";
-import { AccountantPanel, type PurchaseNotes } from "./accountant-panel";
 export function ReportPage({ code }: { code: C.ReportCode }) {
   const session = useSession();
   const search = useSearchParams().toString();
-  const [notes, setNotes] = useState<PurchaseNotes>(new Map());
-  return (
-    <Report
-      key={`${code}:${search}:${JSON.stringify(session)}`}
-      code={code}
-      search={search}
-      session={session}
-      notes={notes}
-      setNotes={setNotes}
-    />
-  );
+  return <Report key={`${code}:${search}:${JSON.stringify(session)}`} code={code} search={search} session={session} />;
 }
-interface NotesProps {
-  notes: PurchaseNotes;
-  setNotes: (notes: PurchaseNotes) => void;
-}
-function Report({
-  code,
-  search,
-  session,
-  ...notes
-}: { code: C.ReportCode; search: string; session: C.SessionContext } & NotesProps) {
+function Report({ code, search, session }: { code: C.ReportCode; search: string; session: C.SessionContext }) {
   const definition = C.REPORT_CATALOG[code];
   const api = useMemo(() => createReportsData(session), [session]);
   const [attempt, setAttempt] = useState(0);
@@ -74,7 +54,7 @@ function Report({
         </Button>
       )}
       {catalog.data && !item && <p role="status">Nenhum relatório disponível para o seu acesso</p>}
-      {item && <ReportResult code={code} session={session} query={query} item={item} search={search} {...notes} />}
+      {item && <ReportResult code={code} session={session} query={query} item={item} search={search} />}
       <p className="text-sm text-muted-foreground">{privacyText}</p>
     </div>
   );
@@ -85,14 +65,13 @@ function ReportResult({
   query,
   item,
   search,
-  ...notes
 }: {
   code: C.ReportCode;
   session: C.SessionContext;
   query: C.ReportQuery;
   item: C.ReportCatalogItem;
   search: string;
-} & NotesProps) {
+}) {
   const api = useMemo(() => createReportsData(session), [session]);
   const router = useRouter();
   const [navigating, startTransition] = useTransition();
@@ -195,9 +174,6 @@ function ReportResult({
               )}
             </div>
           </div>
-          {code === "stock-position" && (
-            <AccountantPanel session={session} query={query} canExport={canExport} {...notes} />
-          )}
           <ReportTableView table={state.data} timeZone={reportTimeZone(session)} />
         </>
       )}

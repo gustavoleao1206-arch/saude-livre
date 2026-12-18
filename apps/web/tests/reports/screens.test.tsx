@@ -23,7 +23,6 @@ const calls = vi.hoisted(() => ({
   print: vi.fn(),
   catalog: vi.fn(),
   csv: vi.fn(),
-  spreadsheet: vi.fn(),
   options: vi.fn(),
   search: "",
   listeners: new Set<() => void>(),
@@ -71,10 +70,6 @@ vi.mock("@/features/reports/data", async (importOriginal) => {
         print: (code: C.ReportCode, query: C.ReportQuery) => {
           calls.print(code, query);
           return api.print(code, query);
-        },
-        spreadsheet: (code: C.ReportCode, query: C.ReportQuery) => {
-          calls.spreadsheet(code, query);
-          return api.spreadsheet(code, query);
         },
         exportCsv: (code: C.ReportCode, query: C.ReportQuery) => {
           calls.csv(code, query);
@@ -322,87 +317,6 @@ it("CSV usa consulta aplicada e nome devolvido pela API", async () => {
     expect.objectContaining({ fileName: "doses-aplicadas_2026-11-01_2026-11-28.csv", blob: expect.any(Blob) }),
   );
 });
-const purchaseXml = (cst: string) => `<?xml version="1.0" encoding="UTF-8"?>
-<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe27261111444777000161550010000012341000012343" versao="4.00">
-<ide><mod>55</mod><serie>1</serie><nNF>1234</nNF><dhEmi>2026-11-10T09:30:00-03:00</dhEmi></ide>
-<emit><CNPJ>11444777000161</CNPJ><xNome>Distribuidora exemplo</xNome></emit><dest><CNPJ>11222333000181</CNPJ></dest>
-<det nItem="1"><prod><cEAN>SEM GTIN</cEAN><xProd>Vacina exemplo</xProd><NCM>30024120</NCM><CFOP>5102</CFOP><uCom>CX</uCom><qCom>10</qCom><vUnCom>125</vUnCom><vProd>1250.00</vProd>
-<rastro><nLote>LOTE-EXEMPLO-01</nLote><qLote>10</qLote><dFab>2026-01-15</dFab><dVal>2027-06-30</dVal></rastro></prod>
-<imposto><PIS><PISNT><CST>${cst}</CST></PISNT></PIS><COFINS><COFINSNT><CST>${cst}</CST></COFINSNT></COFINS></imposto></det>
-<total><ICMSTot><vNF>1250.00</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`;
-describe("estoque em uma data (ADR-0052, etapa 0)", () => {
-  const session = getMockSession();
-  const today = C.localDateTimeOf(new Date(), "America/Maceio").date;
-
-  it("uma data só: começa em hoje, muda pela tela e não aceita o futuro", async () => {
-    mount(<ReportPage code="stock-position" />);
-    await ready();
-    const date = screen.getByLabelText("Data");
-    expect(date).toHaveValue(today);
-    expect(date).toHaveAttribute("max", today);
-    expect(screen.queryByLabelText("De")).toBeNull();
-    expect(screen.queryByLabelText("Comparação")).toBeNull();
-    change("Data", "2026-11-30");
-    await userEvent.click(screen.getByRole("button", { name: "Gerar relatório" }));
-    await screen.findByText(/Posição em 30\/11\/2026/);
-    expect(calls.table).toHaveBeenLastCalledWith("stock-position", {
-      to: "2026-11-30",
-      unitIds: session.activeUnitId,
-      groupBy: "lot",
-      compare: "none",
-    });
-  });
-
-  it("lê os XMLs no navegador, mantém ao trocar a data e gera o Excel e o CSV com o CST", async () => {
-    mount(<ReportPage code="stock-position" />);
-    await ready();
-    const input = screen.getByLabelText("XMLs das notas de compra");
-    const note = new File([purchaseXml("06")], "nota.xml", { type: "text/xml" });
-    await userEvent.upload(input, [note, new File([purchaseXml("06")], "a mesma nota.xml", { type: "text/xml" })]);
-    await screen.findByText("1 nota lida.");
-    await userEvent.upload(input, new File(["<a/>"], "outro.xml", { type: "text/xml" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("outro.xml: O XML não é de uma NF-e");
-
-    change("Data", "2026-11-30");
-    await userEvent.click(screen.getByRole("button", { name: "Gerar relatório" }));
-    await screen.findByText(/Posição em 30\/11\/2026/);
-    expect(screen.getByText("1 nota lida.")).toBeInTheDocument();
-
-    await userEvent.click(screen.getByRole("button", { name: "Baixar Excel para o contador" }));
-    await screen.findByText(/Arquivo gerado com 1 lote\. Todos estão com o CST da compra/);
-    expect(calls.spreadsheet).toHaveBeenLastCalledWith(
-      "stock-position",
-      expect.objectContaining({ to: "2026-11-30", groupBy: "lot" }),
-    );
-    expect(calls.save).toHaveBeenLastCalledWith(
-      expect.objectContaining({ fileName: "estoque-para-o-contador_2026-11-30.xlsx" }),
-    );
-
-    await userEvent.click(screen.getByRole("button", { name: "Baixar CSV para o contador" }));
-    await waitFor(() => expect(calls.save).toHaveBeenCalledTimes(2));
-    const csv = calls.save.mock.lastCall![0] as { fileName: string; blob: Blob };
-    expect(csv.fileName).toBe("estoque-para-o-contador_2026-11-30.csv");
-    expect(await csv.blob.text()).toContain("3002.41.20;06 · Alíquota zero;06 · Alíquota zero;1;10;1250,00;0,00");
-  });
-
-  it("sem XML, o arquivo sai e a tela diz o que falta", async () => {
-    mount(<ReportPage code="stock-position" />);
-    await ready();
-    await userEvent.click(screen.getByRole("button", { name: "Baixar Excel para o contador" }));
-    await screen.findByText(/1 está sem o CST da compra/);
-  });
-
-  it("quem não exporta não baixa, e os outros relatórios não têm o painel", async () => {
-    const view = mount(<ReportPage code="stock-position" />, getMockSession("auditor"));
-    await ready();
-    expect(screen.getByRole("button", { name: "Baixar Excel para o contador" })).toBeDisabled();
-    expect(screen.getByLabelText("XMLs das notas de compra")).toBeDisabled();
-    view.unmount();
-    mount(<ReportPage code="expiry" />);
-    await ready();
-    expect(screen.queryByText("Planilha para o contador")).toBeNull();
-  });
-});
 it("auditor não vê selo e tem ações desabilitadas com motivo", async () => {
   mount(<ReportPage code="applied-doses" />, getMockSession("auditor"));
   await ready();
@@ -578,15 +492,13 @@ const axe = createRequire(require.resolve("@axe-core/playwright"))("axe-core") a
   run: (element: Element, options: object) => Promise<{ violations: unknown[] }>;
 };
 describe("acessibilidade estrutural (axe)", () => {
-  it.each(["catalog", "report", "stock-position", "print"] as const)("%s sem violações", async (view) => {
+  it.each(["catalog", "report", "print"] as const)("%s sem violações", async (view) => {
     calls.search = view === "print" ? "groupBy=lot" : "";
     const { container } = mount(
       view === "catalog" ? (
         <ReportsCatalogPage />
       ) : view === "report" ? (
         <ReportPage code="losses" />
-      ) : view === "stock-position" ? (
-        <ReportPage code="stock-position" />
       ) : (
         <ReportPrintPage code="expiry" />
       ),

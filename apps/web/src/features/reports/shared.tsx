@@ -32,7 +32,6 @@ export function defaultReportQuery(code: C.ReportCode, session: C.SessionContext
     groupBy: C.REPORT_CATALOG[code].groups[0],
     compare: "none",
     ...(C.REPORT_CATALOG[code].period === "range" ? { from: C.addDays(today, -29), to: today } : {}),
-    ...(C.REPORT_CATALOG[code].period === "as_of" ? { to: today } : {}),
   };
 }
 export function reportErrorMessage(error: unknown) {
@@ -80,8 +79,6 @@ export function ReportStatus({ loading, error }: { loading: boolean; error?: unk
   );
 }
 export function reportPeriod(table: C.ReportTable) {
-  if (C.REPORT_CATALOG[table.code].period === "as_of" && table.query.to)
-    return `Posição em ${C.reportDateLabel(table.query.to)}`;
   return table.query.from && table.query.to
     ? `${C.reportDateLabel(table.query.from)} a ${C.reportDateLabel(table.query.to)}`
     : "Situação de agora";

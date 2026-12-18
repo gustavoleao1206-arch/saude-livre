@@ -101,19 +101,6 @@ describe("leitura do XML da NF-e (M04 2.4.5)", () => {
     });
   });
 
-  it("(0.64.0) lê o CST do PIS e da COFINS em qualquer grupo; sem o grupo ou fora do formato, nulo", () => {
-    const com = (pis: string, cofins: string) =>
-      readNfeXml(nfe(item(1, rastro("AB123", "2", "2027-12-31")).replace("</imposto>", `${pis}${cofins}</imposto>`)))
-        .items[0];
-    expect(
-      com(
-        "<PIS><PISNT><CST>06</CST></PISNT></PIS>",
-        "<COFINS><COFINSAliq><CST>01</CST><vBC>10.00</vBC><pCOFINS>7.60</pCOFINS><vCOFINS>0.76</vCOFINS></COFINSAliq></COFINS>",
-      ),
-    ).toMatchObject({ pisCst: "06", cofinsCst: "01" });
-    expect(com("<PIS><PISOutr><CST>9</CST></PISOutr></PIS>", "")).toMatchObject({ pisCst: null, cofinsCst: null });
-  });
-
   it("'SEM GTIN' vira nulo e a falta do lote vira aviso (sem interromper)", () => {
     const draft = readNfeXml(nfe(item(1, "", "SEM GTIN")));
     expect(draft.items[0]).toMatchObject({ gtin: null, lots: [] });

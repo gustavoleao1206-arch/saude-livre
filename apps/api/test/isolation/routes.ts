@@ -5747,20 +5747,6 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ).then(() => undefined),
     contencao: na(SEM_ALVO),
   },
-  // (0.64.0) A planilha montada no navegador: as mesmas regras da impressão.
-  'GET /reports/{code}/spreadsheet': {
-    acesso: permissao(['reports.export']),
-    csrfNaLeitura: true,
-    inocua: () => ({ caminho: '/reports/stock-position/spreadsheet', status: [400] }),
-    tenant: (_m, v, atk, vic) =>
-      comoInexistente(
-        v,
-        'GET /reports/{code}/spreadsheet com a unidade de outro tenant',
-        (unitId) => atk.admin.get(`/reports/stock-position/spreadsheet?unitIds=${unitId}&to=2026-12-01`),
-        vic.unitId,
-      ).then(() => undefined),
-    contencao: na(SEM_ALVO),
-  },
   'GET /reports/{code}/export': {
     acesso: permissao(['reports.export']),
     csrfNaLeitura: true,

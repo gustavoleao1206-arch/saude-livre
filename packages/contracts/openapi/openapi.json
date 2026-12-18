@@ -50439,8 +50439,7 @@
                 "equipment",
                 "equipment_day",
                 "supplier",
-                "destination",
-                "ncm"
+                "destination"
               ]
             }
           },
@@ -50656,8 +50655,7 @@
                 "equipment",
                 "equipment_day",
                 "supplier",
-                "destination",
-                "ncm"
+                "destination"
               ]
             }
           },
@@ -50810,238 +50808,6 @@
         ]
       }
     },
-    "/api/v1/reports/{code}/spreadsheet": {
-      "get": {
-        "operationId": "getReportForSpreadsheet",
-        "parameters": [
-          {
-            "name": "x-unit-id",
-            "in": "header",
-            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
-            "required": false,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "code",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "unitIds",
-            "required": false,
-            "in": "query",
-            "description": "Até 200 ids de unidade separados por vírgula. Sem o campo: todas as unidades em que a pessoa lê relatórios.",
-            "schema": {
-              "description": "Até 200 ids de unidade separados por vírgula. Sem o campo: todas as unidades em que a pessoa lê relatórios.",
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 7400
-            }
-          },
-          {
-            "name": "from",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "to",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "date",
-              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
-            }
-          },
-          {
-            "name": "groupBy",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "vaccine",
-                "vaccine_dose",
-                "vaccinator",
-                "unit",
-                "origin",
-                "day",
-                "week",
-                "month",
-                "lot",
-                "reason",
-                "session",
-                "operator",
-                "package",
-                "legal_entity",
-                "equipment",
-                "equipment_day",
-                "supplier",
-                "destination",
-                "ncm"
-              ]
-            }
-          },
-          {
-            "name": "compare",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "none",
-                "previous_period",
-                "previous_year"
-              ]
-            }
-          },
-          {
-            "name": "vaccineId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "packageId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-            }
-          },
-          {
-            "name": "lossReason",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "expired",
-                "broken",
-                "temperature_excursion",
-                "opened_vial_expired",
-                "quality_deviation",
-                "other",
-                "damage",
-                "conservation_failure",
-                "transport_failure",
-                "missing",
-                "technical_loss",
-                "authorized_disposal"
-              ]
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Relatório",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ReportTable"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Problem (application/problem+json): `validation_failed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Problem (application/problem+json): `resource.not_found`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Problem (application/problem+json): `report.export_limit_reached`",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              },
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "summary": "Relatório para a planilha (Excel ou CSV) que o navegador monta; auditado e limitado por hora",
-        "tags": [
-          "relatórios"
-        ]
-      }
-    },
     "/api/v1/reports/{code}/export": {
       "get": {
         "operationId": "exportReportCsv",
@@ -51120,8 +50886,7 @@
                 "equipment",
                 "equipment_day",
                 "supplier",
-                "destination",
-                "ncm"
+                "destination"
               ]
             }
           },
@@ -68226,14 +67991,6 @@
               ],
               "additionalProperties": false
             }
-          },
-          "pisCst": {
-            "nullable": true,
-            "type": "string"
-          },
-          "cofinsCst": {
-            "nullable": true,
-            "type": "string"
           },
           "lots": {
             "type": "array",
@@ -102009,8 +101766,7 @@
               "temperature-log",
               "conservation-occurrences",
               "quarantine",
-              "disposals",
-              "stock-position"
+              "disposals"
             ]
           },
           "unitIds": {
@@ -102107,8 +101863,7 @@
               "temperature-log",
               "conservation-occurrences",
               "quarantine",
-              "disposals",
-              "stock-position"
+              "disposals"
             ]
           },
           "title": {
@@ -102162,8 +101917,7 @@
                   "equipment",
                   "equipment_day",
                   "supplier",
-                  "destination",
-                  "ncm"
+                  "destination"
                 ]
               },
               "compare": {

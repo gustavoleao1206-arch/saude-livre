@@ -22,7 +22,7 @@ describe("massa de relatórios", () => {
           ? C.REPORT_COMPARES
           : (["none"] as const)) {
           const q = {
-            ...(definition.period === "range" ? query : definition.period === "as_of" ? { to: query.to } : {}),
+            ...(definition.period === "range" ? query : {}),
             groupBy,
             compare,
             unitIds: session.activeUnitId,

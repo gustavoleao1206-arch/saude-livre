@@ -10,7 +10,6 @@ import {
   REPORT_CATALOG,
   REPORT_CODES,
   REPORT_EXPORTS_PER_HOUR,
-  localDateTimeOf,
   type ReportCatalog,
   type ReportCode,
   ReportCodeSchema,
@@ -37,7 +36,6 @@ import { appliedDosesReport, appointmentsReport, cashSessionsReport } from './de
 import type { ReportRunner } from './definitions/definition.js';
 import { packageDemandReport, packagesReport } from './definitions/package-reports.js';
 import { registryReport } from './definitions/registry-report.js';
-import { stockPositionReport } from './definitions/stock-position-report.js';
 import { expiryReport, lossesReport, stockMovementReport } from './definitions/stock-reports.js';
 import { scopeUnits } from './report-scope.js';
 import { buildReportTable } from './report-table.js';
@@ -82,8 +80,6 @@ export class ReportsService {
       'conservation-occurrences': conservationOccurrencesReport,
       quarantine: quarantineReport,
       disposals: disposalsReport,
-      // (ADR-0052 etapa 0) O estoque no fim de um dia.
-      'stock-position': stockPositionReport,
     };
   }
 
@@ -125,7 +121,7 @@ export class ReportsService {
     return this.build(auth, resolved);
   }
 
-  /** `GET /reports/:code/export`, `/print` e `/spreadsheet`: confere o limite, monta o relatório e audita (sem o conteúdo). */
+  /** `GET /reports/:code/export` e `/print`: confere o limite, monta o relatório e audita (sem o conteúdo). */
   async export(
     auth: RequestAuth,
     client: ClientInfo,
@@ -185,13 +181,6 @@ export class ReportsService {
     }
     if (requested.length === 0) throw new AccessDeniedProblem('access.forbidden', { details: { permission } });
     const units = requested.map((id) => auth.units.find((unit) => unit.id === id)!);
-    // Uma data futura sairia com a posição de agora e o título de um dia que não chegou.
-    const { to } = rules.data;
-    if (REPORT_CATALOG[code].period === 'as_of' && to) {
-      const now = this.clock.now();
-      if (units.some((unit) => to > localDateTimeOf(now, unit.timezone).date))
-        throw validationProblem([{ path: ['to'], message: 'Escolha a data de hoje ou uma anterior' }]);
-    }
     return { code, query: { ...rules.data, unitIds: requested }, units };
   }
 

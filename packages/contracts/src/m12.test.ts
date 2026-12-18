@@ -194,18 +194,6 @@ describe('M12: consulta', () => {
     ]);
   });
 
-  it('(0.64.0) o estoque em uma data pede só a data, e a consulta resolvida repete a data nos dois campos', () => {
-    expect(issues('stock-position', {})).toEqual(['to: Informe a data']);
-    expect(issues('stock-position', { from: '2026-12-01', to: '2026-12-31' })).toEqual([
-      'from: Este relatório usa uma data só',
-    ]);
-    expect(reportQuerySchema('stock-position').parse({ to: '2026-12-31' })).toMatchObject({
-      from: '2026-12-31',
-      to: '2026-12-31',
-      groupBy: 'lot',
-    });
-  });
-
   it('o relatório de uma unidade exige exatamente uma', () => {
     const period = { from: '2026-11-01', to: '2026-11-30' };
     expect(issues('packages', period)).toEqual(['unitIds: Selecione uma unidade']);

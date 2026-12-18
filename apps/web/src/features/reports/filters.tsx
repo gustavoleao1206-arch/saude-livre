@@ -4,7 +4,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { problemFieldErrors, ProblemError, problemFromCode } from "@/lib/api/problem";
 import { createReportsData, reportQueryParams } from "./data";
-import { controlClass, reportErrorMessage, reportTimeZone, useReportResource } from "./shared";
+import { controlClass, reportErrorMessage, useReportResource } from "./shared";
 
 type Choice = { id: string; name: string };
 function ChoiceFilter({
@@ -134,7 +134,7 @@ export function ReportFilters({
   const shownFields: readonly string[] = [
     "unitIds",
     "groupBy",
-    ...(definition.period === "range" ? ["from", "to"] : definition.period === "as_of" ? ["to"] : []),
+    ...(definition.period === "range" ? ["from", "to"] : []),
     ...(definition.compare ? ["compare"] : []),
     ...definition.filters,
   ];
@@ -190,25 +190,6 @@ export function ReportFilters({
               Até {C.REPORT_MAX_DAYS} dias, no fuso de cada unidade.
             </p>
           </>
-        )}
-        {definition.period === "as_of" && (
-          <div className="min-w-0">
-            <Field name="to" label="Data" error={errors.to}>
-              <input
-                id="to"
-                type="date"
-                max={C.localDateTimeOf(new Date(), reportTimeZone(session)).date}
-                className={controlClass}
-                value={draft.to ?? ""}
-                onChange={(e) => set("to", e.target.value)}
-                aria-invalid={!!errors.to}
-                aria-describedby={["to-help", errors.to ? "to-error" : ""].filter(Boolean).join(" ")}
-              />
-            </Field>
-            <p id="to-help" className="mt-2 text-sm text-muted-foreground">
-              A posição é a do fim desse dia, no fuso de cada unidade.
-            </p>
-          </div>
         )}
         <Field name="groupBy" label="Agrupamento" error={errors.groupBy}>
           <select

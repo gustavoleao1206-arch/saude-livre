@@ -101,30 +101,6 @@ export class ReportsController {
     return this.reports.export(auth, meta.client, code, query, 'print');
   }
 
-  @Get(':code/spreadsheet')
-  @RequirePermission('reports.export')
-  @RequireCsrfOnRead()
-  @ApiOperation({
-    operationId: 'getReportForSpreadsheet',
-    summary: 'Relatório para a planilha (Excel ou CSV) que o navegador monta; auditado e limitado por hora',
-  })
-  @ResponseSchema(ReportTableSchema, { description: 'Relatório' })
-  @ApiProblems(
-    ...ADMIN_READ_PROBLEMS,
-    'auth.csrf_failed',
-    'validation_failed',
-    'resource.not_found',
-    'report.export_limit_reached',
-  )
-  spreadsheet(
-    @Param('code') code: string,
-    @Query({ schema: ReportQuerySchema }) query: ReportQueryInput,
-    @CurrentAuth() auth: RequestAuth,
-    @CurrentRequest() meta: RequestMeta,
-  ): Promise<ReportTable> {
-    return this.reports.export(auth, meta.client, code, query, 'spreadsheet');
-  }
-
   @Get(':code/export')
   @RequirePermission('reports.export')
   @RequireCsrfOnRead()

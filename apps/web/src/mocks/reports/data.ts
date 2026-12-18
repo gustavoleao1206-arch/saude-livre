@@ -103,22 +103,6 @@ export function createReportsMock(session: C.SessionContext): ReportsData {
         adjustments: -1,
         closing: 115,
       });
-    // Um lote com nota e NCM, como o que sai da API.
-    if (code === "stock-position" && parsed.groupBy === "lot")
-      Object.assign(values, {
-        product: "Vacina exemplo A, 1 dose",
-        manufacturer: "Laboratório exemplo",
-        cnpj: C.formatCnpj(session.units.find((unit) => unit.id === unitIds[0])?.legalEntityCnpj ?? "11222333000181"),
-        origin: C.REPORT_STOCK_ORIGIN_LABELS.receipt,
-        ncm: "3002.41.20",
-        supplier: "Distribuidora exemplo",
-        invoices: "1234/1",
-        invoiceKeys: C.formatAccessKey("27261111444777000161550010000012341000012343"),
-        expiresOn: "2027-06-30",
-        onHand: 10,
-        unitCost: "125.00",
-        cost: "1250.00",
-      });
     const compared = parsed.from && parsed.to ? C.reportComparedPeriod(parsed.from, parsed.to, parsed.compare) : null;
     const empty = code === "package-demand";
     const totals = Object.fromEntries(
@@ -169,7 +153,6 @@ export function createReportsMock(session: C.SessionContext): ReportsData {
     },
     table: async (code, query) => table(code, query),
     print: async (code, query) => audited(code, query, "print"),
-    spreadsheet: async (code, query) => audited(code, query, "spreadsheet"),
     exportCsv: async (code, query) => {
       const result = audited(code, query, "csv");
       return {
