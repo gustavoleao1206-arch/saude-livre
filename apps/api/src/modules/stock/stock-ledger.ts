@@ -19,17 +19,23 @@ export interface StockPost {
   inventoryId?: string | null;
   requestId?: string | null;
   reversesId?: string | null;
+  /** Só no saldo inicial: o custo por dose documentado (sem ele, as doses entram sem custo; ADR-0053). */
+  unitCost?: string | null;
+  /** Só no `transfer_in`: a saída de onde as doses vieram. Elas voltam ou chegam pelo custo que levaram. */
+  costSourceId?: string | null;
   /** Quem lança. A rotina do sistema (a quarentena do vencido, ADR-0045 etapa 4) usa `postStockBySystem`. */
   recordedBy: string;
 }
 
-/** Recusas da `stock_post` → Problem (o código vem no início da mensagem do banco). */
+/** Recusas da `stock_post` e da `stock_cost_inform` → Problem (o código vem no início da mensagem do banco). */
 const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
   stock_insufficient_available: 'stock.insufficient_available',
   stock_lot_expired: 'stock.lot_expired',
   // Bloqueio que acabou de ser esvaziado por outra transação: para quem lança, faltam doses.
   stock_block_mismatch: 'stock.insufficient_available',
   stock_post_not_found: 'resource.not_found',
+  stock_cost_not_pending: 'stock.cost_not_pending',
+  stock_cost_changed: 'stock.cost_changed',
 };
 
 /**
@@ -60,15 +66,46 @@ async function post(
         ${a.onHand ?? 0}::int, ${a.reserved ?? 0}::int, ${a.blocked ?? 0}::int,
         ${a.blockId ?? null}::uuid, ${a.reason ?? null}::text, ${a.note ?? null}::text,
         ${a.receiptId ?? null}::uuid, ${a.receiptItemLotId ?? null}::uuid, ${a.inventoryId ?? null}::uuid,
-        ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${recordedBy}::uuid
+        ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${recordedBy}::uuid,
+        ${a.unitCost ?? null}::numeric, ${a.costSourceId ?? null}::uuid
       )::text AS id`;
     return row!.id;
   } catch (error) {
-    const code = databaseCodeOf(error);
-    const problem = code ? POST_REFUSALS[code] : undefined;
-    if (problem) throw new ProblemException(problem);
-    throw error;
+    throw refusalOf(error);
   }
+}
+
+/** A recusa do banco como Problem; outro erro volta como veio. */
+function refusalOf(error: unknown): unknown {
+  const code = databaseCodeOf(error);
+  const problem = code ? POST_REFUSALS[code] : undefined;
+  return problem ? new ProblemException(problem) : error;
+}
+
+/**
+ * (ADR-0053) Informa o custo das doses de um lote que estavam sem custo: elas passam a compor a média do CNPJ. `doses` é o
+ * número que a pessoa viu. A função grava o lançamento de custo com o motivo e o autor.
+ */
+export async function informStockCost(
+  tx: TenantTransactionClient,
+  a: { unitId: string; lotId: string; doses: number; unitCost: string; reason: string; recordedBy: string },
+): Promise<void> {
+  try {
+    await tx.$executeRaw`
+      SELECT stock_cost_inform(${a.unitId}::uuid, ${a.lotId}::uuid, ${a.doses}::int, ${a.unitCost}::numeric,
+                               ${a.reason}::text, ${a.recordedBy}::uuid)`;
+  } catch (error) {
+    throw refusalOf(error);
+  }
+}
+
+/**
+ * (ADR-0053) A trava do custo dos CNPJs destas unidades, até o fim da transação. Quem vai mudar o físico pede a trava
+ * ANTES das outras do estoque (número do lote, bloqueio, saldo): a média é do CNPJ inteiro, e duas saídas do mesmo CNPJ
+ * se esperam. Sem isso, uma transação que já travou um saldo esperaria pelo custo enquanto a outra espera pelo saldo.
+ */
+export async function lockStockCosts(tx: TenantTransactionClient, unitIds: readonly string[]): Promise<void> {
+  await tx.$executeRaw`SELECT stock_cost_lock(${[...unitIds]}::uuid[])`;
 }
 
 /** Ordem global de lançamento (ADR-0010): por lote e depois por unidade. */

@@ -11,7 +11,7 @@ import { STOCK_SHORT_EXPIRY_DAYS, StockBlockOriginSchema, StockLotRefSchema } fr
  *
  * Tudo sai dos dados reais: saldo de `stock_balances` (igual à soma do livro-razão), saídas do razão (`consume` menos
  * `application_reversal`), perdas (`loss`), trânsito das transferências `in_transit`, pedidos de compra aprovados ou
- * enviados com saldo a receber, custo por dose do lote (recebimento ou saldo inicial) e o preço de venda vigente
+ * enviados com saldo a receber, custo médio do CNPJ (ADR-0053) e o preço de venda vigente
  * (`sale_prices`). O que não existe vem nulo, nunca inventado (ex.: margem de contribuição sem os custos variáveis).
  *
  * Cada dose física fica em UMA só situação: vencida (o lote todo, se a validade passou), senão reservada, em quarentena
@@ -230,7 +230,7 @@ export const StockCenterRowMoneySchema = z.object({
   costValue: Money,
   /** Valor de venda das doses usáveis (disponíveis + reservadas) pelo preço vigente; nulo sem preço. */
   saleValue: Money.nullable(),
-  /** Doses físicas sem custo conhecido (saldo inicial sem custo). */
+  /** Doses físicas sem custo conhecido (ficam fora da média até alguém informar o custo). */
   unknownCostDoses: Doses,
 });
 
@@ -397,7 +397,10 @@ export const StockWorkspaceSchema = z.object({
       quarantine: Doses,
       expired: Doses,
       daysToExpiry: z.number().int(),
-      money: z.object({ costValue: Money.nullable(), unitCost: UnitPriceValueSchema.nullable() }).nullable(),
+      /** (0.67.0) O custo é a média do CNPJ; `unknownCostDoses` são as doses do lote sem custo, fora do valor. */
+      money: z
+        .object({ costValue: Money.nullable(), unitCost: UnitPriceValueSchema.nullable(), unknownCostDoses: Doses })
+        .nullable(),
     }),
   ),
   pending: z.array(
@@ -491,8 +494,11 @@ export const StockCenterLotSchema = z
     riskDoses: Doses,
     money: z
       .object({
+        /** (0.67.0) A média do produto no CNPJ da unidade; nula quando nenhuma dose do lote tem custo. */
         unitCost: UnitPriceValueSchema.nullable(),
         costValue: Money.nullable(),
+        /** (0.67.0) Doses do lote sem custo conhecido, fora dos valores de custo. */
+        unknownCostDoses: Doses,
         saleValue: Money.nullable(),
         riskValue: Money.nullable(),
       })

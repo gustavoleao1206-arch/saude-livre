@@ -11,6 +11,8 @@ import { StockAlertsService } from './stock-alerts.service.js';
 import { StockAutomationController } from './stock-automation.controller.js';
 import { StockAutomationService } from './stock-automation.service.js';
 import { StockCenterController } from './stock-center.controller.js';
+import { StockCostsController } from './stock-costs.controller.js';
+import { StockCostsService } from './stock-costs.service.js';
 import { StockIntelligenceController } from './stock-intelligence.controller.js';
 import { StockIntelligenceService } from './stock-intelligence.service.js';
 import { StockCenterService } from './stock-center.service.js';
@@ -47,6 +49,8 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockTransfersController,
     // ADR-0045 (etapa 1): central do estoque.
     StockCenterController,
+    // ADR-0053: custo médio por CNPJ.
+    StockCostsController,
     // ADR-0045 (etapa 3): inteligência comercial e financeira.
     StockIntelligenceController,
     // ADR-0045 (etapa 4): gestão sanitária.
@@ -68,6 +72,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockReconciliationService,
     StockTransfersService,
     StockCenterService,
+    StockCostsService,
     StockAutomationService,
     StockIntelligenceService,
     StockSanitaryService,

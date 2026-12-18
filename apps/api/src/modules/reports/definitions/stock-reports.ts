@@ -1,6 +1,12 @@
 import { REPORT_MAX_ROWS, type ReportGroup, STOCK_LOSS_REASONS } from '@sl/contracts';
 import { type Sql, sql } from '../../../core/tenancy/sql.js';
-import { LOT_COST_SQL, NO_COST_NOTE, scopeSql } from '../report-scope.js';
+import {
+  closingCostSql,
+  CURRENT_COST_SQL,
+  NO_CURRENT_COST_NOTE,
+  NO_RECORDED_COST_NOTE,
+} from '../../stock/stock-costs.js';
+import { scopeSql } from '../report-scope.js';
 import type { RawRow } from '../report-table.js';
 import {
   dimsOf,
@@ -33,6 +39,9 @@ const MOVEMENT_GROUPS: Partial<Record<ReportGroup, GroupSql>> = {
   lot: LOT_GROUP(sql`mv.unit_id`),
 };
 
+const NO_CLOSING_COST_NOTE =
+  'Há dose no saldo final sem custo (sem custo informado, ou o período acaba antes do custo médio por CNPJ): ela entra a zero.';
+
 interface MovementRow extends GroupedRow {
   opening: number;
   received: number;
@@ -48,7 +57,7 @@ interface MovementRow extends GroupedRow {
 /**
  * REL-02: o razão do estoque (`on_hand_delta`) de cada lote na unidade. Saldo inicial = antes do início do período;
  * saldo final = até o fim; no meio, por tipo. A soma fecha: inicial + recebido − aplicado − perdas + transferências +
- * ajustes = final. Custo do saldo final pelo custo médio do lote.
+ * ajustes = final. Custo do saldo final pela média do CNPJ no fim do período (ADR-0053); as doses sem custo ficam fora.
  */
 export const stockMovementReport: ReportRunner = {
   code: 'stock-movement',
@@ -58,7 +67,7 @@ export const stockMovementReport: ReportRunner = {
     const inPeriod = sql`m.recorded_at >= s.start_at`;
     const rows = await tx.$queryRaw<MovementRow[]>`
       WITH s AS (${scopeSql(units)}),
-           c AS (${LOT_COST_SQL}),
+           c AS (${closingCostSql(sql`SELECT unit_id, end_at FROM s`)}),
            mv AS (
              SELECT m.tenant_id, m.unit_id, m.lot_id,
                     coalesce(sum(m.on_hand_delta) FILTER (WHERE m.recorded_at < s.start_at), 0) AS opening,
@@ -77,12 +86,12 @@ export const stockMovementReport: ReportRunner = {
              sum(mv.opening)::int AS opening, sum(mv.received)::int AS received, sum(mv.applied)::int AS applied,
              sum(mv.losses)::int AS losses, sum(mv.transfers)::int AS transfers, sum(mv.adjustments)::int AS adjustments,
              sum(mv.closing)::int AS closing,
-             round(sum(mv.closing * coalesce(c.per_dose, 0)) * 100)::bigint AS closing_cost,
-             coalesce(bool_or(c.per_dose IS NULL AND mv.closing <> 0), false) AS no_cost
+             coalesce(round(sum(c.costed * c.per_dose) * 100), 0)::bigint AS closing_cost,
+             coalesce(bool_or(mv.closing > coalesce(c.costed, 0)), false) AS no_cost
         FROM mv
         JOIN s ON s.unit_id = mv.unit_id
         ${LOT_JOINS(sql`mv`, sql`mv.lot_id`)}
-        LEFT JOIN c ON c.lot_id = mv.lot_id
+        LEFT JOIN c ON c.unit_id = mv.unit_id AND c.lot_id = mv.lot_id
        WHERE (mv.opening <> 0 OR mv.moves > 0) AND ${vaccineFilter(query.vaccineId)}
        ${GROUP_BY}
        LIMIT ${REPORT_MAX_ROWS + 1}`;
@@ -103,7 +112,7 @@ export const stockMovementReport: ReportRunner = {
       })),
       notes: [
         'Aplicado: as doses consumidas no período. Outros ajustes: saldo inicial da implantação, ajustes de inventário, estornos (de movimento e de aplicação) e devoluções ao fornecedor.',
-        ...(rows.some((row) => row.no_cost) ? [NO_COST_NOTE] : []),
+        ...(rows.some((row) => row.no_cost) ? [NO_CLOSING_COST_NOTE] : []),
       ],
     };
   },
@@ -138,18 +147,18 @@ export const expiryReport: ReportRunner = {
   async run({ tx, units, query }) {
     const lots = await tx.$queryRaw<ExpiryRow[]>`
       WITH s AS (${scopeSql(units)}),
-           c AS (${LOT_COST_SQL})
+           c AS (${CURRENT_COST_SQL})
       SELECT b.unit_id::text AS unit_id, s.unit_name, v.id::text AS vaccine_id, v.name AS vaccine, l.id::text AS lot_id,
              l.lot_number, to_char(l.expires_on, 'YYYY-MM-DD') AS expires_on, (l.expires_on - s.today)::int AS days_left,
-             b.on_hand::int AS on_hand, round(b.on_hand * coalesce(c.per_dose, 0) * 100)::bigint AS cost,
-             (c.per_dose IS NULL) AS no_cost
+             b.on_hand::int AS on_hand, round(c.costed * coalesce(c.per_dose, 0) * 100)::bigint AS cost,
+             (c.uncosted > 0) AS no_cost
         FROM stock_balances b
         JOIN s ON s.unit_id = b.unit_id
         ${LOT_JOINS(sql`b`, sql`b.lot_id`)}
-        LEFT JOIN c ON c.lot_id = b.lot_id
+        JOIN c ON c.unit_id = b.unit_id AND c.lot_id = b.lot_id
        WHERE b.on_hand > 0 AND l.expires_on <= s.today + ${EXPIRY_HORIZON_DAYS}::int AND ${vaccineFilter(query.vaccineId)}
        LIMIT ${REPORT_MAX_ROWS + 1}`;
-    const notes = lots.some((lot) => lot.no_cost) ? [NO_COST_NOTE] : [];
+    const notes = lots.some((lot) => lot.no_cost) ? [NO_CURRENT_COST_NOTE] : [];
     if (query.groupBy === 'lot') {
       return {
         notes,
@@ -216,7 +225,7 @@ const reasonFilter = (reason: Sql, lossReason: string | null) =>
 
 /**
  * REL-04: perdas aprovadas no período (movimentos `loss` do razão: as lançadas no estoque e o produto descartado no
- * estorno da aplicação), em doses e custo; e as doses dos pedidos de perda feitos no período que ainda esperam
+ * estorno da aplicação), em doses e no custo gravado em cada uma; e as doses dos pedidos de perda feitos no período que ainda esperam
  * aprovação.
  */
 export const lossesReport: ReportRunner = {
@@ -226,17 +235,15 @@ export const lossesReport: ReportRunner = {
     const pendingGroup = lossGroups(sql`r.requested_at`, sql`r.loss_reason`, sql`r.unit_id`)[query.groupBy];
     if (!approvedGroup || !pendingGroup) throw unsupportedGroup('losses', query.groupBy);
     const approved = await tx.$queryRaw<(GroupedRow & { doses: number; cost: bigint; no_cost: boolean })[]>`
-      WITH s AS (${scopeSql(units)}),
-           c AS (${LOT_COST_SQL})
+      WITH s AS (${scopeSql(units)})
       SELECT ${selectGroup(approvedGroup)},
              (-sum(m.on_hand_delta))::int AS doses,
-             round(sum(-m.on_hand_delta * coalesce(c.per_dose, 0)) * 100)::bigint AS cost,
-             coalesce(bool_or(c.per_dose IS NULL), false) AS no_cost
+             round(sum(coalesce(m.total_cost, 0)) * 100)::bigint AS cost,
+             coalesce(bool_or(coalesce(m.uncosted_doses, 1) > 0), false) AS no_cost
         FROM stock_movements m
         JOIN s ON s.unit_id = m.unit_id AND m.recorded_at >= s.start_at AND m.recorded_at < s.end_at
         ${LOT_JOINS(sql`m`, sql`m.lot_id`)}
         ${SUPPLIER_JOIN}
-        LEFT JOIN c ON c.lot_id = m.lot_id
        WHERE m.kind = 'loss' AND ${vaccineFilter(query.vaccineId)} AND ${reasonFilter(sql`m.reason`, query.lossReason)}
        ${GROUP_BY}
        LIMIT ${REPORT_MAX_ROWS + 1}`;
@@ -273,7 +280,7 @@ export const lossesReport: ReportRunner = {
     }
     return {
       rows: [...rows.values()],
-      notes: approved.some((row) => row.no_cost) ? [NO_COST_NOTE] : [],
+      notes: approved.some((row) => row.no_cost) ? [NO_RECORDED_COST_NOTE] : [],
     };
   },
 };

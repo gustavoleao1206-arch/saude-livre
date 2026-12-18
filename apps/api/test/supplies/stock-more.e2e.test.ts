@@ -259,14 +259,25 @@ describe('M04: estoque — inventário cego, mínimos, alertas e cadeia de frio 
       await receive();
       const [ab1] = await balances();
       const job = t.app.get(StockReconciliationService);
-      expect(await job.runOnce()).toEqual({ tenants: 1, unitsWithDivergence: 0, recorded: 0 });
+      expect(await job.runOnce()).toEqual({
+        tenants: 1,
+        unitsWithDivergence: 0,
+        entitiesWithCostDivergence: 0,
+        recorded: 0,
+      });
       // Divergência provocada pelo dono da tabela (a aplicação não altera saldo fora da stock_post).
       await inTenant(
         owner,
         net.tenantId,
         (tx) => tx.$executeRaw`UPDATE stock_balances SET on_hand = on_hand + 1 WHERE lot_id = ${ab1!.lot.id}::uuid`,
       );
-      expect(await job.runOnce()).toEqual({ tenants: 1, unitsWithDivergence: 1, recorded: 1 });
+      // O físico a mais também desencontra a posição de custo do CNPJ (ADR-0053): um registro de cada.
+      expect(await job.runOnce()).toEqual({
+        tenants: 1,
+        unitsWithDivergence: 1,
+        entitiesWithCostDivergence: 1,
+        recorded: 2,
+      });
       const events = await inTenant(owner, net.tenantId, (tx) =>
         tx.auditEvent.findMany({
           where: { action: 'stock.ledger_divergence' },
@@ -279,9 +290,9 @@ describe('M04: estoque — inventário cego, mínimos, alertas e cadeia de frio 
         expect.objectContaining({ severity: 'critical', entityId: ab1!.lot.id }),
       ]);
       // API reiniciada no mesmo dia: não grava de novo; no dia seguinte, grava.
-      expect(await job.runOnce()).toEqual({ tenants: 1, unitsWithDivergence: 1, recorded: 0 });
+      expect((await job.runOnce()).recorded).toBe(0);
       t.clock.advance(21 * 3_600_000);
-      expect((await job.runOnce()).recorded).toBe(1);
+      expect((await job.runOnce()).recorded).toBe(2);
     });
   });
 

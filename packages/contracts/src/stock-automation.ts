@@ -386,9 +386,14 @@ export const StockOutflowSchema = z
     recordedBy: z.object({ id: UuidSchema, name: z.string() }).nullable(),
     /** O documento de origem (aplicação, inventário, pedido, transferência ou recebimento). */
     source: z.object({ type: z.enum(STOCK_OUTFLOW_SOURCES), id: UuidSchema }).nullable(),
-    /** Custo por dose do lote e o custo da saída; nulos sem `stock.costs.read` ou sem custo conhecido. */
+    /**
+     * (0.67.0) O custo gravado na saída: por dose e o total. Nulos sem `stock.costs.read`, na saída anterior ao custo
+     * médio por CNPJ ou quando nenhuma dose tinha custo.
+     */
     unitCost: UnitPriceValueSchema.nullable(),
     cost: MoneyValueSchema.nullable(),
+    /** (0.67.0) Doses desta saída sem custo gravado (0 sem `stock.costs.read`). */
+    dosesWithoutCost: z.number().int().nonnegative(),
   })
   .meta({ id: 'StockOutflow' });
 export type StockOutflow = z.infer<typeof StockOutflowSchema>;
@@ -405,9 +410,9 @@ export const StockOutflowPageSchema = pageOf(StockOutflowSchema)
         class: StockOutflowClassSchema,
         movements: z.number().int(),
         doses: z.number().int(),
-        /** Custo das saídas com custo conhecido; nulo sem `stock.costs.read`. */
+        /** A soma do custo gravado nas saídas; nulo sem `stock.costs.read`. */
         cost: MoneyValueSchema.nullable(),
-        /** Doses sem custo conhecido (não entram no custo). */
+        /** Doses sem custo gravado (não entram no custo). */
         dosesWithoutCost: z.number().int(),
       }),
     ),

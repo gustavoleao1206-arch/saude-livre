@@ -31,6 +31,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { type CurrentPrice, currentPrices, priceKey } from '../sales/sales-config.service.js';
+import { type CurrentCost, costKey, currentCosts } from './stock-costs.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateOf, daysBetween, LOT_SELECT, type LotRow, todayIn, toLotRef, userNames } from './stock-views.js';
 
@@ -107,6 +108,8 @@ interface RowAcc {
   lastEntryAt: Date | null;
   // dinheiro (centavos e décimos de milésimo)
   costCents: bigint;
+  /** O mesmo valor em décimos de milésimo: a média não perde casas no arredondamento de cada lote. */
+  costTicks: bigint;
   knownCostDoses: number;
   unknownCostDoses: number;
   usable: number;
@@ -154,6 +157,7 @@ const newAcc = (unitId: string | null, unitName: string, vaccineId: string, vacc
   lastOutflowAt: null,
   lastEntryAt: null,
   costCents: 0n,
+  costTicks: 0n,
   knownCostDoses: 0,
   unknownCostDoses: 0,
   usable: 0,
@@ -174,6 +178,8 @@ const newAcc = (unitId: string | null, unitName: string, vaccineId: string, vacc
 
 /** doses × custo por dose (décimos de milésimo) → centavos, arredondado. */
 const valueCents = (doses: number, ticks: bigint): bigint => (BigInt(doses) * ticks + 50n) / 100n;
+/** (ADR-0053) O valor de doses de um lote pela média do CNPJ; as sem custo conhecido ficam fora, nunca a zero. */
+const currentValue = (doses: number, cost: CurrentCost): bigint => valueCents(Math.min(doses, cost.costed), cost.ticks);
 
 /** O custo pendente é arredondado por unidade e vacina em pendingByUnitVaccine.
  * Cada origem leva a diferença dos acumulados, sem perder nem duplicar centavos. */
@@ -264,48 +270,6 @@ export class StockCenterService {
     });
   }
 
-  /**
-   * Custo por dose de cada lote (décimos de milésimo): a média ponderada dos recebimentos não estornados que o trouxeram;
-   * sem recebimento, o custo informado no saldo inicial aprovado. Lote sem nenhum dos dois fica sem custo.
-   */
-  private async lotCosts(tx: TenantTransactionClient, lots: readonly LotRow[]): Promise<Map<string, bigint>> {
-    const costs = new Map<string, bigint>();
-    if (lots.length === 0) return costs;
-    const ids = [...new Set(lots.map((l) => l.id))];
-    const received = await tx.stockReceiptItemLot.findMany({
-      where: { lotId: { in: ids }, receiptItem: { receipt: { reversedAt: null } } },
-      select: { lotId: true, doses: true, receiptItem: { select: { unitCostPerDose: true } } },
-    });
-    const sums = new Map<string, { ticks: bigint; doses: bigint }>();
-    for (const r of received) {
-      const s = sums.get(r.lotId) ?? { ticks: 0n, doses: 0n };
-      s.ticks += BigInt(r.doses) * unitPriceToTicks(r.receiptItem.unitCostPerDose.toFixed(4));
-      s.doses += BigInt(r.doses);
-      sums.set(r.lotId, s);
-    }
-    for (const [lotId, s] of sums) if (s.doses > 0n) costs.set(lotId, (s.ticks + s.doses / 2n) / s.doses);
-    const missing = lots.filter((l) => !costs.has(l.id));
-    if (missing.length > 0) {
-      const openings = await tx.stockRequest.findMany({
-        // (0.57.0) O cadastro pendente completado leva o custo do pendente para o lote real.
-        where: { kind: { in: ['opening', 'pending_completion'] }, status: 'approved' },
-        select: { lines: true },
-        orderBy: { decidedAt: 'desc' },
-      });
-      const wanted = new Map(missing.map((l) => [`${l.product.id}:${l.lotNumber}`, l.id]));
-      for (const o of openings) {
-        const lines = Array.isArray(o.lines) ? (o.lines as Record<string, unknown>[]) : [];
-        for (const line of lines) {
-          const lotId = wanted.get(`${String(line.productId)}:${String(line.lotNumber)}`);
-          const cost = line.unitCostPerDose;
-          if (!lotId || costs.has(lotId) || typeof cost !== 'string' || cost === '') continue;
-          costs.set(lotId, unitPriceToTicks(Number(cost).toFixed(4)));
-        }
-      }
-    }
-    return costs;
-  }
-
   /** O recebimento mais recente (não estornado) de cada lote: fornecedor, nota e quem recebeu. */
   private async lotOrigins(tx: TenantTransactionClient, lotIds: readonly string[]): Promise<Map<string, LotOrigin>> {
     const out = new Map<string, LotOrigin>();
@@ -377,7 +341,7 @@ export class StockCenterService {
     const period = await tx.stockMovement.groupBy({
       by: ['unitId', 'lotId', 'kind'],
       where: { unitId: { in: unitIds }, recordedAt: { gte: scope.since } },
-      _sum: { onHandDelta: true },
+      _sum: { onHandDelta: true, totalCost: true },
     });
     const lastOut = await tx.stockMovement.groupBy({
       by: ['unitId', 'lotId'],
@@ -406,7 +370,7 @@ export class StockCenterService {
     auth: RequestAuth,
     scope: Scope,
     balances: LotBalance[],
-    costs: Map<string, bigint>,
+    costs: Map<string, CurrentCost>,
   ): Promise<StockWorkspace> {
     const units = auth.units
       .filter((u) => hasAt(auth.grants, u.id, 'stock.read'))
@@ -449,7 +413,7 @@ export class StockCenterService {
       catalog,
       products: products.map(({ supplierCodes, ...p }) => ({ ...p, codes: supplierCodes.map((c) => c.code) })),
       lots: balances.map((b) => {
-        const ticks = costs.get(b.lot.id);
+        const cost = costs.get(costKey(b.unitId, b.lot.id));
         return {
           unitId: b.unitId,
           lot: toLotRef(b.lot),
@@ -461,8 +425,9 @@ export class StockCenterService {
           daysToExpiry: b.daysToExpiry,
           money: scope.financial
             ? {
-                costValue: ticks === undefined ? null : money(valueCents(b.onHand, ticks)),
-                unitCost: ticks === undefined ? null : ticksToUnitPrice(ticks),
+                costValue: cost ? money(currentValue(b.onHand, cost)) : null,
+                unitCost: cost ? ticksToUnitPrice(cost.ticks) : null,
+                unknownCostDoses: b.onHand - (cost?.costed ?? 0),
               }
             : null,
         };
@@ -565,13 +530,7 @@ export class StockCenterService {
         ].filter((id) => !knownLots.has(id));
         for (const [id, lot] of await this.lotsByIds(tx, extraIds)) knownLots.set(id, lot);
 
-        const lossLots = period
-          .filter((p) => p.kind === 'loss')
-          .map((p) => knownLots.get(p.lotId))
-          .filter((l): l is LotRow => !!l);
-        const costs = scope.financial
-          ? await this.lotCosts(tx, [...balances.map((b) => b.lot), ...lossLots])
-          : new Map<string, bigint>();
+        const costs = scope.financial ? await currentCosts(tx, unitIds) : new Map<string, CurrentCost>();
         const origins = await this.lotOrigins(
           tx,
           balances.map((b) => b.lot.id),
@@ -636,25 +595,28 @@ export class StockCenterService {
             band.sale += BigInt(usable) * priceCents;
             acc.saleCents += BigInt(usable) * priceCents;
           }
-          const ticks = costs.get(b.lot.id);
-          if (ticks === undefined) {
+          const cost = costs.get(costKey(b.unitId, b.lot.id));
+          if (!cost) {
             acc.unknownCostDoses += b.onHand;
             continue;
           }
-          const cost = valueCents(b.onHand, ticks);
-          acc.costCents += cost;
-          acc.knownCostDoses += b.onHand;
-          acc.quarantineCostCents += valueCents(b.quarantine, ticks);
-          acc.expiredCostCents += valueCents(b.expired, ticks);
-          acc.reservedCostCents += valueCents(b.reserved, ticks);
+          const value = currentValue(b.onHand, cost);
+          acc.costCents += value;
+          acc.costTicks += cost.ticks * BigInt(cost.costed);
+          acc.knownCostDoses += cost.costed;
+          acc.unknownCostDoses += b.onHand - cost.costed;
+          acc.quarantineCostCents += currentValue(b.quarantine, cost);
+          acc.expiredCostCents += currentValue(b.expired, cost);
+          acc.reservedCostCents += currentValue(b.reserved, cost);
           if (b.daysToExpiry >= 0 && b.daysToExpiry <= expiringDays)
-            acc.expiringCostCents += valueCents(b.onHand - b.expired, ticks);
-          band.cost += cost;
-          acc.usableKnownCostCents += valueCents(usable, ticks);
-          acc.usableKnownCostDoses += usable;
-          if (priceCents !== null && usable > 0) {
-            grossSaleCents += BigInt(usable) * priceCents;
-            grossProfitCents += BigInt(usable) * priceCents - valueCents(usable, ticks);
+            acc.expiringCostCents += currentValue(b.onHand - b.expired, cost);
+          band.cost += value;
+          const costed = Math.min(usable, cost.costed);
+          acc.usableKnownCostCents += valueCents(costed, cost.ticks);
+          acc.usableKnownCostDoses += costed;
+          if (priceCents !== null && costed > 0) {
+            grossSaleCents += BigInt(costed) * priceCents;
+            grossProfitCents += BigInt(costed) * priceCents - valueCents(costed, cost.ticks);
           }
         }
         // (0.57.0) O cadastro pendente: no físico e no valor da unidade, numa coluna própria (bloqueado: não é lote, não
@@ -670,6 +632,7 @@ export class StockCenterService {
           acc.unknownCostDoses += p.unknownCostDoses;
           acc.knownCostDoses += p.doses - p.unknownCostDoses;
           acc.costCents += p.costCents;
+          acc.costTicks += p.costTicks;
           acc.pendingCostCents += p.costCents;
         }
         for (const m of minimums) {
@@ -687,8 +650,8 @@ export class StockCenterService {
           if (p.kind === 'consume' || p.kind === 'application_reversal') acc.outflow -= delta;
           if (p.kind === 'loss') {
             acc.lossDoses -= delta;
-            const ticks = costs.get(p.lotId);
-            if (ticks !== undefined) acc.lossCostCents += valueCents(-delta, ticks);
+            // O custo gravado em cada perda (ADR-0053); a perda anterior à etapa não tem valor.
+            if (scope.financial) acc.lossCostCents += moneyToCents((p._sum.totalCost ?? 0).toFixed(2));
           }
         }
         for (const m of lastOut) {
@@ -931,9 +894,7 @@ export class StockCenterService {
     let ruptureOn: string | null = null;
     if (acc.outflow > 0) ruptureOn = addDays(scope.today, Math.floor((acc.available * scope.periodDays) / acc.outflow));
     const averageTicks =
-      acc.knownCostDoses > 0
-        ? (acc.costCents * 100n + BigInt(acc.knownCostDoses) / 2n) / BigInt(acc.knownCostDoses)
-        : null;
+      acc.knownCostDoses > 0 ? (acc.costTicks + BigInt(acc.knownCostDoses) / 2n) / BigInt(acc.knownCostDoses) : null;
     const price = acc.priceMixed ? null : acc.priceCents;
     return {
       unitId: acc.unitId,
@@ -1077,11 +1038,8 @@ export class StockCenterService {
         [...origins.values()].map((o) => o.receivedBy),
       );
       const costs = scope.financial
-        ? await this.lotCosts(
-            tx,
-            selected.map((b) => b.lot),
-          )
-        : new Map<string, bigint>();
+        ? await currentCosts(tx, [...new Set(selected.map((b) => b.unitId))])
+        : new Map<string, CurrentCost>();
       const prices = new Map<string, Map<string, CurrentPrice>>();
       if (scope.financial) for (const u of scope.units) prices.set(u.id, await currentPrices(tx, u.id, scope.now));
 
@@ -1097,7 +1055,7 @@ export class StockCenterService {
         else if (origin) kind = 'receipt';
         const vaccineKey = `${b.unitId}:${b.lot.product.vaccine.id}`;
         const riskDoses = risk.get(key) ?? 0;
-        const ticks = costs.get(b.lot.id);
+        const cost = costs.get(costKey(b.unitId, b.lot.id));
         const price = prices.get(b.unitId)?.get(priceKey('vaccine', b.lot.product.vaccine.id));
         const priceCents = price ? moneyToCents(price.price) : null;
         return {
@@ -1136,10 +1094,11 @@ export class StockCenterService {
           riskDoses,
           money: scope.financial
             ? {
-                unitCost: ticks !== undefined ? ticksToUnitPrice(ticks) : null,
-                costValue: ticks !== undefined ? money(valueCents(b.onHand, ticks)) : null,
+                unitCost: cost ? ticksToUnitPrice(cost.ticks) : null,
+                costValue: cost ? money(currentValue(b.onHand, cost)) : null,
+                unknownCostDoses: b.onHand - (cost?.costed ?? 0),
                 saleValue: priceCents !== null ? money(BigInt(b.available + b.reserved) * priceCents) : null,
-                riskValue: ticks !== undefined ? money(valueCents(riskDoses, ticks)) : null,
+                riskValue: cost ? money(currentValue(riskDoses, cost)) : null,
               }
             : null,
         };
@@ -1165,6 +1124,8 @@ export async function pendingByUnitVaccine(
     vaccineName: string;
     doses: number;
     costCents: bigint;
+    /** O mesmo custo em décimos de milésimo. */
+    costTicks: bigint;
     unknownCostDoses: number;
     deltaSince: number;
   }[]
@@ -1202,6 +1163,7 @@ export async function pendingByUnitVaccine(
       vaccineName: r.vaccineName,
       doses: r.doses,
       costCents: (BigInt(r.costTicks) + 50n) / 100n,
+      costTicks: BigInt(r.costTicks),
       unknownCostDoses: r.unknown,
       deltaSince: r.delta,
     }));
@@ -1232,6 +1194,7 @@ function mergeInto(v: RowAcc, acc: RowAcc): void {
   v.lastOutflowAt = later(v.lastOutflowAt, acc.lastOutflowAt);
   v.lastEntryAt = later(v.lastEntryAt, acc.lastEntryAt);
   v.costCents += acc.costCents;
+  v.costTicks += acc.costTicks;
   v.knownCostDoses += acc.knownCostDoses;
   v.unknownCostDoses += acc.unknownCostDoses;
   v.usable += acc.usable;

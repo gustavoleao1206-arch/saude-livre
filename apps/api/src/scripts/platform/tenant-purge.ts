@@ -101,6 +101,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['service_message_opt_outs'],
   ['sessions'],
   ['stock_balances'],
+  // ADR-0053: a posição aponta o CNPJ e a apresentação; o ajuste, também a unidade e o lote.
+  ['stock_cost_positions', 'stock_cost_adjustments'],
   ['stock_inventory_counts'],
   ['stock_minimums'],
   ['stock_receipt_refusals'],

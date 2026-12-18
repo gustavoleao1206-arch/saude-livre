@@ -21,6 +21,8 @@ const M04_TABLES = [
   'stock_requests',
   'stock_blocks',
   'stock_balances',
+  'stock_cost_positions',
+  'stock_cost_adjustments',
   'stock_movements',
   'stock_inventories',
   'stock_inventory_counts',
@@ -96,7 +98,7 @@ describe('M03/M04: esquema de suprimentos e estoque (sl_test)', () => {
         app.$queryRaw<{ ok: boolean }[]>`SELECT has_table_privilege('sl_app', ${table}, ${privilege}) AS ok`.then(
           (r) => r[0]!.ok,
         );
-      for (const t of ['stock_balances', 'stock_movements']) {
+      for (const t of ['stock_balances', 'stock_movements', 'stock_cost_positions', 'stock_cost_adjustments']) {
         expect(await has(t, 'SELECT')).toBe(true);
         for (const p of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) expect(await has(t, p), `${t} ${p}`).toBe(false);
       }

@@ -347,7 +347,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 82: vigência opcional da oferta do catálogo de pacotes, sem preencher os itens antigos.
     // 83: as duas tabelas da busca das notas no Ambiente Nacional (ADR-0050), sem DML.
     // 84: tributos aproximados do IBPT (ADR-0049 etapa 2), duas tabelas novas, sem DML.
-    expect(names.length).toBe(84);
+    // 85: o custo médio por CNPJ (ADR-0053); o ponto de partida só nas redes que operam.
+    expect(names.length).toBe(85);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

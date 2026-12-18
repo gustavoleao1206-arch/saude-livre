@@ -22,7 +22,9 @@ export interface ReconciliationResult {
   tenants: number;
   /** Unidades com saldo divergente encontradas nesta passada. */
   unitsWithDivergence: number;
-  /** Eventos `stock.ledger_divergence` gravados (menos que as unidades quando já havia registro recente). */
+  /** CNPJs com a posição de custo diferente da soma dos lançamentos (ADR-0053). */
+  entitiesWithCostDivergence: number;
+  /** Eventos gravados (menos que as divergências quando já havia registro recente). */
   recorded: number;
 }
 
@@ -33,6 +35,9 @@ export interface ReconciliationResult {
  * próprio tenant, como sl_app e com o RLS de sempre. Em cada unidade com divergência grava um evento
  * de auditoria `stock.ledger_divergence` (resultado `failure`, só a contagem, sem dado pessoal) e um
  * aviso no log com os ids.
+ *
+ * (ADR-0053) A mesma passada confere o custo médio: em cada CNPJ com a posição diferente dos lançamentos, um evento
+ * `stock.cost_divergence`, também só com a contagem.
  *
  * Os alertas do estoque (`GET /stock/alerts`) já mostram a divergência na hora. O job deixa a prova
  * diária na auditoria.
@@ -70,7 +75,12 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
   }
 
   async runOnce(): Promise<ReconciliationResult> {
-    const result: ReconciliationResult = { tenants: 0, unitsWithDivergence: 0, recorded: 0 };
+    const result: ReconciliationResult = {
+      tenants: 0,
+      unitsWithDivergence: 0,
+      entitiesWithCostDivergence: 0,
+      recorded: 0,
+    };
     try {
       for (const tenantId of await this.jobTenants.activeTenantIds()) {
         result.tenants += 1;
@@ -108,6 +118,37 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
                 actorUserId: null,
                 unitId,
                 changes: { count: n, ...(pendingItems > 0 ? { pendingItems } : {}) },
+              },
+              tx,
+            );
+            result.recorded += 1;
+          }
+          // (ADR-0053) A posição de custo de cada CNPJ contra a soma dos lançamentos e contra o físico com custo.
+          const costs = await tx.$queryRaw<{ legal_entity_id: string; n: number }[]>`
+            SELECT legal_entity_id::text, count(*)::int AS n FROM stock_cost_divergences()
+             GROUP BY legal_entity_id ORDER BY legal_entity_id`;
+          for (const { legal_entity_id: legalEntityId, n } of costs) {
+            result.entitiesWithCostDivergence += 1;
+            this.logger.warn({ tenantId, legalEntityId, products: n }, 'Custo médio divergente dos lançamentos');
+            const recent = await tx.auditEvent.findFirst({
+              where: {
+                action: 'stock.cost_divergence',
+                entityId: legalEntityId,
+                occurredAt: { gte: new Date(this.clock.now().getTime() - DEDUP_MS) },
+              },
+              select: { id: true },
+            });
+            if (recent) continue;
+            if (!(await this.jobTenants.stillActive(tx, tenantId))) return;
+            await this.audit.record(
+              {
+                tenantId,
+                action: 'stock.cost_divergence',
+                outcome: 'failure',
+                actorUserId: null,
+                entityType: 'legal_entity',
+                entityId: legalEntityId,
+                changes: { legalEntityId, count: n },
               },
               tx,
             );

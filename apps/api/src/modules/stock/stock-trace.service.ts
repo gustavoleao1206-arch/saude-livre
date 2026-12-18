@@ -27,7 +27,6 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { scopeSql, scopeUnits } from '../reports/report-scope.js';
-import { LOT_COST_SQL } from './lot-cost.js';
 import { lotLocations } from './lot-locations.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
@@ -84,9 +83,10 @@ export class StockTraceService {
           ? []
           : await tx.$queryRaw<LossFact[]>`
               WITH s AS (${scopeSql(scope)}),
-                   c AS (${LOT_COST_SQL}),
                    f AS (
                      SELECT m.unit_id, m.lot_id, m.recorded_at, -m.on_hand_delta AS doses,
+                            coalesce(m.total_cost, 0) AS cost,
+                            coalesce(m.uncosted_doses, -m.on_hand_delta) AS no_cost,
                             CASE WHEN m.kind = 'loss'
                                  THEN CASE WHEN m.reason = ANY (${[...STOCK_LOSS_REASONS]}::text[]) THEN m.reason ELSE 'other' END
                                  ELSE ${STOCK_LOSS_SUMMARY_INVENTORY}::text END AS reason
@@ -100,8 +100,8 @@ export class StockTraceService {
                      coalesce(sup.id::text, 'none') AS "supplierKey", coalesce(sup.name, 'Não atribuível') AS "supplierName",
                      f.reason,
                      sum(f.doses)::int AS doses,
-                     round(sum(f.doses * coalesce(c.per_dose, 0)) * 100)::bigint AS cents,
-                     coalesce(sum(f.doses) FILTER (WHERE c.per_dose IS NULL), 0)::int AS "noCostDoses"
+                     round(sum(f.cost) * 100)::bigint AS cents,
+                     sum(f.no_cost)::int AS "noCostDoses"
                 FROM f
                 JOIN s ON s.unit_id = f.unit_id
                 JOIN stock_lots l ON l.id = f.lot_id
@@ -116,7 +116,6 @@ export class StockTraceService {
                    WHERE il.tenant_id = l.tenant_id AND il.lot_id = l.id AND rc.reversed_at IS NULL
                    ORDER BY rc.received_at, rc.id
                    LIMIT 1) sup ON true
-                LEFT JOIN c ON c.lot_id = f.lot_id
                GROUP BY 1, 2, 3, 4, 5, 6, 7, 8`;
       const unitIds = units.map((u) => u.id);
       const [applied] =

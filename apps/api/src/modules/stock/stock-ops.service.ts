@@ -54,6 +54,7 @@ import {
   holdForRecall,
   lockBlockCommitted,
   lockLotNumber,
+  lockStockCosts,
   moveToNewBlock,
   postStock,
 } from './stock-ledger.js';
@@ -335,7 +336,7 @@ export class StockOpsService {
           manufacturedOn: l.manufacturedOn,
           doses: l.doses,
           blockId: null,
-          // O custo do pendente vira o custo do lote (o mesmo caminho do saldo inicial: `LOT_COST_SQL`).
+          // O custo do pendente entra na média do CNPJ com as doses dele (o mesmo caminho do saldo inicial, ADR-0053).
           unitCostPerDose: l.documentedCost
             ? ticksToUnitPrice(unitPriceToTicks(l.documentedCost.unitCostPerDose))
             : cost,
@@ -466,6 +467,7 @@ export class StockOpsService {
           ? await tx.stockLot.findUnique({ where: { id: req.lotId }, select: { expiresOn: true } })
           : null;
       let expiredHold = false;
+      if (decision === 'approved') await lockStockCosts(tx, [req.unitId]);
       if (decision === 'approved') await this.execute(tx, auth, req, kind, lines);
       else if (kind === 'loss') expiredHold = await this.releasePendingLoss(tx, auth, req.unitId, req.id, lines);
       await tx.stockRequest.update({
@@ -510,11 +512,14 @@ export class StockOpsService {
 
   async recordLoss(auth: RequestAuth, client: ClientInfo, input: StockLossCreateRequest): Promise<StockLossResult> {
     const unit = requireUnit(auth, input.unitId, 'stock.loss', 'registrar perdas');
-    return this.db.run((tx) => this.lossInTransaction(tx, auth, client, unit, input, { evaluation: false }));
+    return this.db.run(async (tx) => {
+      await lockStockCosts(tx, [unit.id]);
+      return this.lossInTransaction(tx, auth, client, unit, input, { evaluation: false });
+    });
   }
 
   /**
-   * A perda dentro de uma transação aberta: pela tela de perdas ou (ADR-0045 etapa 4) pelo descarte da avaliação
+   * A perda dentro de uma transação aberta, que já tem a trava do custo do CNPJ (`lockStockCosts`): pela tela de perdas ou (ADR-0045 etapa 4) pelo descarte da avaliação
    * técnica, que já conferiu `stock.quality.release` e grava a avaliação na mesma transação. O bloqueio de qualidade só
    * se descarta pela avaliação.
    */
@@ -1417,6 +1422,7 @@ export class StockOpsService {
       blockId: block?.id ?? null,
       requestId: req.id,
       reason: req.reason,
+      unitCost: l.unitCostPerDose || null,
       recordedBy: me,
     });
     return lotId;
