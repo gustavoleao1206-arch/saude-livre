@@ -1,6 +1,14 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 15/12/2026 pelo Claude._
+_Atualizado em 18/12/2026 pelo Claude._
+
+## Decisão de 18/12/2026: o projeto segue só com o Claude Code (ADR-0051)
+
+**Pedido do proprietário:** retirar as instruções do trabalho em conjunto com o Codex e prosseguir com o Claude Code.
+
+- Saíram as regras, os prompts, as políticas de escopo, o `pnpm codex:task` e o scope guard (script, hook e CI).
+- As regras técnicas das telas foram para `apps/web/CLAUDE.md`; a do layout raiz (CSP) virou teste.
+- As menções ao Codex daqui para baixo são histórico. Trabalho futuro atribuído a ele é do Claude Code.
 
 ## Pronta, não publicada (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 

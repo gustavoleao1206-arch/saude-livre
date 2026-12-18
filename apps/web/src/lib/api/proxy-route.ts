@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração/segurança). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração/segurança): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Repasse /api/* do navegador para a API interna (src/app/api/[...path]/route.ts). Substitui o
 // rewrite do next.config (ADR-0005, revisão da C-04a): o rewrite do Next repassava o

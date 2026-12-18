@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Verificação completa antes de integrar qualquer entrega (Claude ou Codex).
-#   pnpm check            → formatação, lint, tipos, testes, contratos, scope guard, segredos
+# Verificação completa antes de integrar qualquer entrega.
+#   pnpm check            → formatação, lint, tipos, testes, contratos, segredos
 #   pnpm check --e2e      → inclui E2E (Playwright)
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -15,7 +15,6 @@ step "Tipos";                    pnpm typecheck
 step "Testes unitários e de integração"; pnpm test
 step "Contrato OpenAPI em dia";  pnpm contracts:openapi >/dev/null
 git diff --quiet -- packages/contracts || { echo "ERRO: OpenAPI/tipos gerados mudaram — commite packages/contracts." >&2; exit 1; }
-step "Scope guard";              node scripts/scope-guard.mjs
 step "Segredos (gitleaks)"
 if command -v gitleaks >/dev/null; then gitleaks git --redact --no-banner .; else echo "AVISO: gitleaks não instalado (brew install gitleaks)"; fi
 step "Vulnerabilidades conhecidas (dependências de produção)"

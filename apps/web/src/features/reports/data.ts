@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M12, ADR-0021). O Codex pode IMPORTAR, não editar.
+// Referência: M12, ADR-0021.
 //
 // Fachada de dados dos RELATÓRIOS (`.ai/architecture/M12-relatorios.md`, seção 16): o catálogo, o relatório em tabela,
 // a versão para impressão e o CSV. Só agregados: nenhum relatório traz nome, CPF ou contato de paciente (RL4).

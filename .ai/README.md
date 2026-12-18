@@ -1,17 +1,15 @@
-# Protocolo de coordenação entre agentes (`.ai/`)
+# Registros do projeto (`.ai/`)
 
-Não existe comunicação automática entre o Claude Code Desktop e o Codex Desktop. A coordenação é feita por **arquivos versionados + Git + a CLI oficial do Codex** (`codex exec`), de forma auditável (ADR-0006).
+O projeto é desenvolvido só com o Claude Code desde 18/12/2026 (ADR-0051). Esta pasta guarda as decisões, as notas de domínio e as tarefas. O fluxo está no `CLAUDE.md`, seção 3.
 
-| Pasta | Conteúdo | Quem escreve |
-|---|---|---|
-| `architecture/` | Notas de domínio e diagramas | Claude |
-| `decisions/` | ADRs (`ADR-NNNN-*.md`) | Claude |
-| `contracts/` | Changelog dos contratos de API | Claude |
-| `prompts/codex/` | Prompts autossuficientes `T-NNNN-*.md` (commitados antes da execução) | Claude |
-| `tasks/{pending,in-progress,review,completed}/` | Ficha de cada tarefa; a pasta indica o estado; `in-progress/` funciona como trava de arquivos | Claude |
-| `handoffs/` | Relatório de entrega `T-NNNN-codex.md` | Codex (na sua worktree) |
-| `reports/` | Revisões técnicas `T-NNNN-review.md`, diagnósticos, auditorias | Claude |
-| `scope/codex.json` | Política de arquivos permitidos/proibidos para o Codex (usada pelo scope guard) | Claude |
-| `logs/` | Log bruto (JSONL) das execuções do Codex — **fora do Git** | script |
+| Pasta | Conteúdo |
+|---|---|
+| `architecture/` | Notas de domínio e diagramas |
+| `decisions/` | ADRs (`ADR-NNNN-*.md`) |
+| `contracts/` | Changelog dos contratos de API |
+| `tasks/{pending,in-progress,review,completed}/` | Ficha de cada tarefa; a pasta indica o estado; `in-progress/` reserva os arquivos listados |
+| `reports/` | Revisões técnicas `T-NNNN-review.md`, diagnósticos, auditorias |
+| `handoffs/` | **Histórico:** relatórios das telas entregues pelo Codex até 17/12/2026. Não recebe arquivo novo |
+| `logs/` | Logs brutos de execução — **fora do Git** |
 
-Fluxo completo: `CLAUDE.md` §3. Modelos: `tasks/_TEMPLATE.md`, `prompts/codex/_TEMPLATE.md`, `handoffs/_TEMPLATE.md`.
+Documentos anteriores a 18/12/2026 citam o Codex como autor das telas. É registro do que aconteceu. Onde eles atribuem a ele trabalho futuro, o trabalho é do Claude Code.

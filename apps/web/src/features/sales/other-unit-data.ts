@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M10b, decisão M10-3). O Codex pode IMPORTAR, não editar.
+// Referência: M10b, decisão M10-3.
 //
 // Fachada de dados do CAIXA QUE RECEBE A VENDA DE OUTRA UNIDADE do mesmo CNPJ. O caixa acha a venda pelo número e por
 // quem paga (`sales.cash.operate` na unidade ATIVA, que é a do caixa) e recebe só o resumo: itens (a vacina pelo nome

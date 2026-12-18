@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (ADR-0045, etapa 3; 0.53.0). O Codex pode IMPORTAR, não editar.
+// Referência: ADR-0045, etapa 3; 0.53.0.
 //
 // Fachada das COTAÇÕES DE COMPRA (`purchases.write` na unidade da cotação). A cotação pede preço de vacinas a vários
 // fornecedores; as propostas chegam por fora (e-mail, telefone, WhatsApp) e são REGISTRADAS aqui, por fornecedor. A

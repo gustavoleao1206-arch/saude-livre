@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (Etapa 4a, M05 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: Etapa 4a, M05 3.5.
 //
 // Fachada de dados das VENDAS (M05, rotas da seção 4.1 e 4.2 de
 // `.ai/architecture/M05-M06-vendas-financeiro.md`). Venda, pagamento e direito de dose são eventos

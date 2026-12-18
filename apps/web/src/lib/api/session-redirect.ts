@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Para onde levar o usuário quando a API recusa a sessão (M01 3.5):
 // - `auth.unauthenticated` → login;

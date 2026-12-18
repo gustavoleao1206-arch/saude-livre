@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M03/M04 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: M03/M04 3.5.
 //
 // Fachada de dados de fornecedores da rede (M03 2.4.3, rotas da seção 4.1). Ler: `suppliers.read`;
 // gerir: `suppliers.manage` de rede.

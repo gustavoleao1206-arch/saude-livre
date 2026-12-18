@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M15, ADR-0027, ADR-0029 e ADR-0031). O Codex pode IMPORTAR, não editar.
+// Referência: M15, ADR-0027, ADR-0029 e ADR-0031.
 //
 // Fachada de dados da ADMINISTRAÇÃO SaaS na rede:
 // - exportação completa da rede (`admin.data.export`, só de rede, sensível: só o Administrador): pedir, acompanhar,

@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança). O Codex não deve editá-lo.
+// ARQUIVO SENSÍVEL (segurança): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 
 /** Gera um nonce imprevisível (128 bits) por requisição. */
 export function generateNonce(): string {

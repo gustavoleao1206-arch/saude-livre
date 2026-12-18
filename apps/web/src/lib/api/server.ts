@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Cliente tipado da API para Server Components / Route Handlers.
 // Os tipos vêm do OpenAPI gerado em @sl/contracts (pnpm contracts:openapi).
