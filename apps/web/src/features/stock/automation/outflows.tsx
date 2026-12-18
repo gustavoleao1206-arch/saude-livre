@@ -113,14 +113,16 @@ function Outflows() {
                 {r.financial && (
                   <>
                     <p>{money(t.cost)}</p>
-                    <p className="text-sm">
-                      {count(
-                        t.dosesWithoutCost,
-                        "dose sem custo de entrada não entra",
-                        "doses sem custo de entrada não entram",
-                      )}{" "}
-                      no valor
-                    </p>
+                    {t.dosesWithoutCost > 0 && (
+                      <p className="text-sm">
+                        {count(
+                          t.dosesWithoutCost,
+                          "dose sem custo gravado não entra",
+                          "doses sem custo gravado não entram",
+                        )}{" "}
+                        no valor
+                      </p>
+                    )}
                   </>
                 )}
               </article>
@@ -155,7 +157,15 @@ function Outflows() {
                   <Source source={item.source} />
                   {r.financial && (
                     <p>
-                      Custo por dose: {money(item.unitCost, true)} · Custo: {money(item.cost)}
+                      {item.unitCost === null ? (
+                        "Sem custo gravado"
+                      ) : (
+                        <>
+                          Custo por dose: {money(item.unitCost, true)} · Custo: {money(item.cost)}
+                          {item.dosesWithoutCost > 0 &&
+                            ` · ${count(item.dosesWithoutCost, "dose sem custo gravado", "doses sem custo gravado")}`}
+                        </>
+                      )}
                     </p>
                   )}
                 </article>

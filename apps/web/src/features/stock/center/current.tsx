@@ -320,7 +320,7 @@ function CurrentStock() {
                                 ? "Sem preço vigente único nesta seleção"
                                 : k === "grossMarginPct"
                                   ? "Sem custo ou preço para calcular a margem"
-                                  : "Sem custo de entrada registrado"
+                                  : "Sem custo informado"
                               : undefined
                           }
                         >
@@ -438,7 +438,7 @@ function RowDetail({
             ))}
             <p>Valor de venda: {money(row.money.saleValue)}</p>
             {row.money.unknownCostDoses > 0 && (
-              <p>{count(row.money.unknownCostDoses, "dose sem custo de entrada", "doses sem custo de entrada")}</p>
+              <p>{count(row.money.unknownCostDoses, "dose sem custo", "doses sem custo")}</p>
             )}
           </div>
         )}

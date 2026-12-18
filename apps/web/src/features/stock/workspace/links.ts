@@ -37,6 +37,7 @@ export const stockLinks = [
     links: [
       ["/graficos", "Gráficos"],
       ["/assistente", "Assistente"],
+      ["/custo-medio", "Custo médio"],
       ["/rentabilidade", "Rentabilidade"],
       ["/curva-abc", "Curva ABC"],
       ["/margens", "Margens e tributos"],

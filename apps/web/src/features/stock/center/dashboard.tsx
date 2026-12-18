@@ -93,12 +93,7 @@ export function StockDashboard() {
               {m.unknownCostDoses > 0 && (
                 <p>
                   <Link className="underline" href={href("/estoque", { filtro: "missing" })}>
-                    {count(
-                      m.unknownCostDoses,
-                      "dose sem custo de entrada não entra",
-                      "doses sem custo de entrada não entram",
-                    )}{" "}
-                    no valor
+                    {count(m.unknownCostDoses, "dose sem custo não entra", "doses sem custo não entram")} no valor
                   </Link>
                   .
                 </p>

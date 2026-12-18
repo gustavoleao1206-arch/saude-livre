@@ -31,6 +31,7 @@ import { mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts"
 import { createColdChainMock } from "./cold-chain";
 import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
+import { createStockCostsMock } from "./stock-costs";
 import { createStockIntelligenceMock } from "./stock-intelligence";
 import { createStockSanitaryMock } from "./stock-sanitary";
 import { createStockInsightsMock } from "./stock-insights";
@@ -444,6 +445,8 @@ export function createStockMock(session: C.SessionContext): StockData {
     // ADR-0045 etapa 2 (0.51.0): leitura do código, casamento da nota, códigos do fornecedor, reservas e saídas.
     ...createStockAutomationMock(session, db, supplies),
     ...createStockIntelligenceMock(session, db, supplies),
+    // (ADR-0053; 0.67.0) O custo médio por apresentação e CNPJ, e o custo informado depois.
+    ...createStockCostsMock(session, db),
     // ADR-0045 etapa 4 (0.54.0): gestão sanitária (avaliação, descartes, central de perdas, rastreio e arquivos).
     ...createStockSanitaryMock(session, db, supplies, { blockView, loss }),
     // ADR-0045 etapa 5 (0.55.0): regras dos alertas, rotinas, resumo do dia, relatórios programados e histórico.

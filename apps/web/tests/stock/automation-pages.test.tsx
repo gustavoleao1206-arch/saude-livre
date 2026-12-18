@@ -83,7 +83,7 @@ it("saídas não renderiza dinheiro quando financial é falso", async () => {
   const session = { ...admin(), permissions: admin().permissions.filter((p) => p !== "stock.costs.read") };
   mount(<OutflowsPage />, session);
   await screen.findByText(/Estornos de aplicação:/);
-  expect(screen.queryByText(/R\$|Custo por dose|doses? sem custo de entrada/)).not.toBeInTheDocument();
+  expect(screen.queryByText(/R\$|Custo por dose|doses? sem custo/)).not.toBeInTheDocument();
 });
 it("lista códigos e desfaz somente após confirmação", async () => {
   const api = createStockMock(admin()),

@@ -157,6 +157,9 @@ const ROUTES = [
   route("GET", "stock/transfers", 200, async () => ({ items: [], nextCursor: null })),
   route("GET", "stock/transfer-suggestions", 200, (a, _i, q) => a.stock.transferSuggestions(q)),
   route("GET", "stock/supplier-comparison", 200, (a, _i, q) => a.stock.supplierComparison(q)),
+  // (ADR-0053; 0.67.0) O custo médio e o custo informado depois.
+  route("GET", "stock/costs", 200, (a, _i, q) => a.stock.costs(q)),
+  route("POST", "stock/costs/inform", 201, (a, _i, _q, b) => a.stock.informCost(b), true),
   route("GET", "stock/margin-settings", 200, (a) => a.stock.marginSettings()),
   route("PUT", "stock/margin-settings/:id", 200, (a, [id], _q, b) => a.stock.updateMarginSettings(id!, b)),
   route("GET", "stock/profitability", 200, (a, _i, q) => a.stock.profitability(q)),
