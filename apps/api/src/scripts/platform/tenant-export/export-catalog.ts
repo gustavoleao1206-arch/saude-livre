@@ -56,6 +56,7 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'finance_accounts.name_key',
   'finance_categories.name_key',
   'finance_categories.system_key',
+  'fiscal_distribution_documents.access_key',
   'fiscal_documents.access_key',
   // ADR-0049 etapa 2: a chave pública da versão da tabela do IBPT e a data em que o token foi guardado (o token não sai).
   'fiscal_ibpt_rates.table_key',
@@ -191,6 +192,16 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
     open: (o, tenantId, row, sealed) =>
       o.fiscalDocument.openSnapshotText(
         { tenantId, legalEntityId: text(row, 'legal_entity_id'), documentId: text(row, 'document_id') },
+        sealed,
+      ),
+  },
+  // ADR-0050: o XML da nota ou do evento buscado no Ambiente Nacional.
+  'fiscal_distribution_documents.xml_sealed': {
+    as: 'document_xml',
+    needs: ['legal_entity_id', 'id'],
+    open: (o, tenantId, row, sealed) =>
+      o.fiscalDocument.openDistribution(
+        { tenantId, legalEntityId: text(row, 'legal_entity_id'), documentId: text(row, 'id') },
         sealed,
       ),
   },

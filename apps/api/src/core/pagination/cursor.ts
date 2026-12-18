@@ -58,6 +58,8 @@ export type NameCursorList =
   | 'finance_transfers'
   | 'finance_movements'
   | 'fiscal_documents'
+  // ADR-0050: as notas buscadas no Ambiente Nacional.
+  | 'fiscal_distribution_notes'
   | 'vaccine_packages'
   | 'crm_contact_list'
   | 'crm_contacts'

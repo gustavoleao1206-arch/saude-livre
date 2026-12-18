@@ -127,6 +127,9 @@ export const TENANT_TABLES = [
   'fiscal_ibpt_rates',
   'fiscal_document_snapshots',
   'fiscal_document_snapshot_items',
+  // M13 (ADR-0050): a busca das notas no Ambiente Nacional
+  'fiscal_distribution_syncs',
+  'fiscal_distribution_documents',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)

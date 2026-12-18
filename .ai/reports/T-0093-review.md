@@ -43,11 +43,10 @@
 
 1. O aviso do resultado aparecia no topo da aba, longe do botão. No celular ficava fora da tela. Agora sai junto da ação.
 2. Depois de um diálogo, o foco podia se perder, porque o botão que o abriu sai da tela. Agora vai para o aviso.
-3. O interruptor saía redondo: `FiscalPage` (`shared.tsx`) dá altura mínima a todo botão. Corrigido só nesta aba.
+3. O interruptor saía redondo: `FiscalPage` (`shared.tsx`) dava altura mínima a todo botão. A T-0092 corrigiu na origem, para
+   todos os interruptores, e o ajuste local desta aba saiu na junção com a `develop` 68438d08.
 
 ## 5. Fica para depois
 
-- **Os outros interruptores da configuração fiscal** devem ter a mesma distorção do item 3. A correção é em `shared.tsx`,
-  reservado pela T-0092.
 - **O primeiro teste com a API real do IBPT** espera o token gratuito. Os status de erro, o formato das datas e as colunas do
   CSV ainda não têm confirmação do próprio IBPT.

@@ -431,6 +431,18 @@ export const PROBLEM_CODES = [
     message: 'Envie o certificado A1 desta empresa antes de ligar o emissor nacional.',
     field: 'national.environment',
   },
+  /** (0.62.0, ADR-0050) Busca das notas no Ambiente Nacional. */
+  {
+    code: 'fiscal.distribution_certificate_required',
+    status: 422,
+    message: 'Envie um certificado A1 válido desta empresa antes de ligar a busca das notas.',
+    field: 'enabled',
+  },
+  {
+    code: 'fiscal.distribution_disabled',
+    status: 409,
+    message: 'A busca das notas está desligada nesta empresa. Ligue a busca primeiro.',
+  },
   {
     code: 'fiscal.national_production_locked',
     status: 422,

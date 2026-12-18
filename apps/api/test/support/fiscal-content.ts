@@ -1,3 +1,4 @@
+import { randomBytes, randomUUID } from 'node:crypto';
 import {
   FISCAL_DEFAULT_ITEM_TEMPLATE,
   FISCAL_DEFAULT_NOTE_TEMPLATE,
@@ -15,6 +16,8 @@ export interface FiscalContentFixture {
   fiscalSnapshotDocumentId: string;
   fiscalTaxRateId: string;
   fiscalTaxClassificationId: string;
+  /** ADR-0050: a nota recebida, buscada no Ambiente Nacional (com um evento de confirmação). */
+  fiscalDistributionNoteId: string;
 }
 
 /**
@@ -185,11 +188,64 @@ export async function addFiscalContentRows(
         cancelReason: 'Nota de teste do retrato fiscal',
       },
     });
+    // ADR-0050: a busca ligada no CNPJ, uma nota recebida e a confirmação dela (a chave é a mesma nas duas).
+    const accessKey = `${'2'.repeat(6)}${'9'.repeat(14)}${'7'.repeat(30)}`;
+    await tx.fiscalDistributionSync.create({
+      data: {
+        tenantId,
+        legalEntityId: f.legalEntityId,
+        environment: 'homologation',
+        enabled: true,
+        lastNsu: 2n,
+        updatedBy: f.userId,
+      },
+    });
+    const [noteId, eventId] = [randomUUID(), randomUUID()];
+    await tx.fiscalDistributionDocument.createMany({
+      data: [
+        {
+          tenantId,
+          id: noteId,
+          legalEntityId: f.legalEntityId,
+          environment: 'homologation',
+          nsu: 1n,
+          kind: 'note',
+          accessKey,
+          occurredAt: new Date('2026-01-12T13:00:00Z'),
+          role: 'received',
+          status: 'active',
+          number: '77',
+          competence: new Date('2026-01-12'),
+          counterpartyKind: 'company',
+          counterpartyName: 'Prestador de teste',
+          counterpartyDocument: '99999999999999',
+          serviceCode: '010101',
+          amount: '250.00',
+          issAmount: '5.00',
+          issWithheld: false,
+          netAmount: '250.00',
+          xmlSealed: randomBytes(48),
+        },
+        {
+          tenantId,
+          id: eventId,
+          legalEntityId: f.legalEntityId,
+          environment: 'homologation',
+          nsu: 2n,
+          kind: 'event',
+          accessKey,
+          eventCode: '203202',
+          occurredAt: new Date('2026-01-13T13:00:00Z'),
+          xmlSealed: randomBytes(48),
+        },
+      ],
+    });
     return {
       fiscalSnapshotId: snapshot.id,
       fiscalSnapshotDocumentId: doc.id,
       fiscalTaxRateId: rate.id,
       fiscalTaxClassificationId: classification.id,
+      fiscalDistributionNoteId: noteId,
     };
   });
 }

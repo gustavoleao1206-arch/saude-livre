@@ -3,8 +3,7 @@
 ## 0.63.0 — 2026-12-18 (NFS-e: tributos aproximados pela tabela do IBPT)
 
 ADR-0049, etapa 2. Migração `20261218120000_m13_tributos_aproximados_ibpt`, aditiva: `fiscal_ibpt_settings` e
-`fiscal_ibpt_rates`, com RLS forçada e sem nenhuma linha gravada. A 0.62.0 é da busca de notas no Ambiente Nacional
-(ADR-0050), em outra branch. Nenhum campo existente mudou.
+`fiscal_ibpt_rates`, com RLS forçada e sem nenhuma linha gravada. Nenhum campo existente mudou.
 
 ### Novo (`fiscal-ibpt.ts`), tudo com `fiscal.settings.manage` de rede
 - `GET /fiscal/settings/:legalEntityId/ibpt` → `FiscalIbptState`: ligado ou não, se há token (nunca o token), a tabela em
@@ -24,6 +23,25 @@ ADR-0049, etapa 2. Migração `20261218120000_m13_tributos_aproximados_ibpt`, ad
 - `approximate` da prévia e do retrato: com a tabela do IBPT vigente, `source` é "IBPT" e `version` traz a versão dela. Sem
   tabela, continua "tabela informada pelo administrador".
 - `FiscalDiagnostics`, verificação `approximate_taxes`: traz a fonte, a versão e o prazo da tabela.
+
+## 0.62.0 — 2026-12-18 (NFS-e: notas emitidas e recebidas no Ambiente Nacional)
+
+ADR-0050, pedido do proprietário em 18/12/2026. Migração `20261218100000_m13_busca_das_notas_no_ambiente_nacional`,
+aditiva: duas tabelas com RLS forçada (`fiscal_distribution_syncs` e `fiscal_distribution_documents`), sem nenhuma linha
+gravada. A busca nasce desligada em todos os CNPJs e não muda a emissão.
+
+### Novo (`fiscal-distribution.ts`)
+- `FiscalDistributionSync` e `FiscalDistributionUpdateRequest`: `GET /fiscal/distribution`,
+  `PUT /fiscal/distribution/:legalEntityId` (liga e desliga, com `version`) e `POST /fiscal/distribution/:legalEntityId/run`
+  (202, "buscar agora").
+- `FiscalDistributionNote`, `FiscalDistributionNoteDetail` e `FiscalDistributionSummary`: `GET /fiscal/distribution/notes`
+  (cursor; CNPJ, papel, situação, número e período), `GET /fiscal/distribution/summary`,
+  `GET /fiscal/distribution/notes/:id` e `GET /fiscal/distribution/notes/:id/xml`.
+- Ver, buscar e baixar: `fiscal.read` num vínculo de **rede**. Ligar: `fiscal.settings.manage`. O CPF sai sempre mascarado;
+  a descrição do serviço de uma pessoa não sai no detalhe (`serviceDescriptionHidden`); não há busca por nome.
+- Problemas `fiscal.distribution_certificate_required` (422) e `fiscal.distribution_disabled` (409).
+- Auditoria: `fiscal.distribution_updated`, `_requested`, `_fetched` e `_xml_downloaded`; entidades `fiscal_distribution` e
+  `fiscal_distribution_document`.
 
 ## 0.61.0 — 2026-12-16 (NFS-e, numeração e reenvio da DPS)
 

@@ -375,8 +375,6 @@ function Integration({ id, data, reload, feedback, report }: Reporting & { reloa
           <div className="flex items-center gap-3">
             <Switch
               id={`${fieldId}-enabled`}
-              // A página fiscal dá altura mínima a todo botão, e o interruptor também é um.
-              className="h-[18.4px]! min-h-0!"
               checked={enabled}
               disabled={busy}
               onCheckedChange={setDraft}

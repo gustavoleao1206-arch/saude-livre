@@ -183,6 +183,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'validTo',
   ],
   'fiscal.tax_classification_revoked': ['cst', 'classCode', 'validFrom'],
+  // ADR-0050: só as contagens e o último NSU; nunca as partes das notas nem a resposta do ADN.
+  'fiscal.distribution_updated': ['enabled', 'environment'],
+  'fiscal.distribution_requested': ['environment'],
+  'fiscal.distribution_fetched': ['environment', 'issued', 'received', 'other', 'events', 'unreadable', 'lastNsu'],
+  'fiscal.distribution_xml_downloaded': ['role', 'number'],
   // ADR-0049 etapa 2: nunca o token do IBPT, só se ele mudou.
   'fiscal.ibpt_settings_updated': ['enabled', 'accessChanged'],
   'fiscal.ibpt_checked': ['mode', 'result'],

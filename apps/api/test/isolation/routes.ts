@@ -420,6 +420,8 @@ const APLIC_ESCREVER = permissao('applications.write');
 const APLIC_ESTORNAR = permissao('applications.reverse');
 // M13 (ADR-0015)
 const FISCAL_LER = permissao('fiscal.read');
+// ADR-0050: as notas do CNPJ, buscadas no Ambiente Nacional, só num vínculo de rede.
+const FISCAL_LER_REDE = permissao('fiscal.read', 'network');
 const FISCAL_ESCREVER = permissao('fiscal.write');
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
 // ADR-0032: a exportação contábil mensal por CNPJ.
@@ -602,6 +604,8 @@ async function cursorAlheio(
     finance_transfers: '/finance/transfers',
     finance_movements: `/finance/accounts/${atk.comercial.cofreId}/movements`,
     fiscal_documents: `/fiscal/documents?unitId=${atk.unitId}`,
+    // ADR-0050: as notas do Ambiente Nacional são por CNPJ (o atacante pede as do próprio).
+    fiscal_distribution_notes: `/fiscal/distribution/notes?legalEntityId=${atk.legalEntityId}`,
     vaccine_packages: '/vaccine-packages',
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
@@ -5993,6 +5997,106 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => atk.admin.get(`/fiscal/accounting-export?legalEntityId=${id}&month=2026-10`),
         vic.legalEntityId,
       ).then(() => undefined),
+    contencao: na(SEM_ALVO),
+  },
+  // M13 — notas emitidas e recebidas no Ambiente Nacional (ADR-0050): o CNPJ e a nota de outra rede são inexistentes.
+  'GET /fiscal/distribution': {
+    acesso: FISCAL_LER_REDE,
+    inocua: () => ({ caminho: '/fiscal/distribution', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/fiscal/distribution');
+      if (!v.status('GET /fiscal/distribution', res, 200)) return;
+      const texto = JSON.stringify(res.body);
+      v.verdade('GET /fiscal/distribution', texto.includes(atk.legalEntityId), 'a lista não trouxe o próprio CNPJ');
+      v.verdade('GET /fiscal/distribution', !texto.includes(vic.legalEntityId), 'CNPJ de outro tenant');
+      v.verdade('GET /fiscal/distribution', !texto.includes(vic.cnpj), 'número do CNPJ de outro tenant');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/distribution/summary': {
+    acesso: FISCAL_LER_REDE,
+    inocua: () => ({ caminho: `/fiscal/distribution/summary?legalEntityId=${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      comoInexistente(
+        v,
+        'totais das notas do CNPJ de outro tenant',
+        (id) => atk.admin.get(`/fiscal/distribution/summary?legalEntityId=${id}`),
+        vic.legalEntityId,
+      ).then(() => undefined),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/distribution/notes': {
+    acesso: FISCAL_LER_REDE,
+    inocua: () => ({ caminho: `/fiscal/distribution/notes?legalEntityId=${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'notas do CNPJ de outro tenant',
+        (id) => atk.admin.get(`/fiscal/distribution/notes?legalEntityId=${id}`),
+        vic.legalEntityId,
+      );
+      const contexto = 'cursor emitido em outro tenant (notas do Ambiente Nacional)';
+      await cursorAlheio(m, v, contexto, atk, vic, 'fiscal_distribution_notes', rnd());
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/distribution/notes/{id}': {
+    acesso: FISCAL_LER_REDE,
+    inocua: () => ({ caminho: `/fiscal/distribution/notes/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'GET /fiscal/distribution/notes/:id',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/distribution/notes/${id}`,
+        rnd(),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/distribution/notes/{id}/xml': {
+    acesso: FISCAL_LER_REDE,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/fiscal/distribution/notes/${rnd()}/xml`, status: [404] }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'GET /fiscal/distribution/notes/:id/xml',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/distribution/notes/${id}/xml`,
+        rnd(),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /fiscal/distribution/{legalEntityId}': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/distribution/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'busca das notas do CNPJ de outro tenant',
+        atk.admin,
+        'put',
+        (id) => `/fiscal/distribution/${id}`,
+        vic.legalEntityId,
+        { enabled: false, version: 0 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/distribution/{legalEntityId}/run': {
+    acesso: FISCAL_LER_REDE,
+    inocua: () => ({ caminho: `/fiscal/distribution/${rnd()}/run`, corpo: {}, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'busca na hora das notas do CNPJ de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/distribution/${id}/run`,
+        vic.legalEntityId,
+        {},
+      ),
     contencao: na(SEM_ALVO),
   },
   // M13 — descrição automática, numeração da DPS, IBS/CBS por vigência, prévia e diagnóstico (ADR-0049): o CNPJ, a

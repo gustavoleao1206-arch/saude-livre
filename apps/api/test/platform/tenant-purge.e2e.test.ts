@@ -345,8 +345,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // As três acrescentam estrutura e guardas sem atualizar registros da rede.
     // 81: guarda de complementação da RIA só para o aplicador, sem DML.
     // 82: vigência opcional da oferta do catálogo de pacotes, sem preencher os itens antigos.
-    // 83: tributos aproximados do IBPT (ADR-0049 etapa 2), duas tabelas novas, sem DML.
-    expect(names.length).toBe(83);
+    // 83: as duas tabelas da busca das notas no Ambiente Nacional (ADR-0050), sem DML.
+    // 84: tributos aproximados do IBPT (ADR-0049 etapa 2), duas tabelas novas, sem DML.
+    expect(names.length).toBe(84);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));
