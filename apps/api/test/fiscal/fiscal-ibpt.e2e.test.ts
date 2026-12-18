@@ -280,7 +280,14 @@ describe('fiscal: tributos aproximados pela tabela do IBPT', () => {
       { mode: 'sync', result: 'updated' },
       { mode: 'sync', result: 'unchanged' },
     ]);
-    expect(await eventos('fiscal.ibpt_rate_saved')).toHaveLength(1);
+    // O histórico da configuração é por CNPJ: a carga fica no nome dele, com a linha nas mudanças.
+    const cargas = await eventos('fiscal.ibpt_rate_saved');
+    expect(cargas).toHaveLength(1);
+    expect(cargas[0]).toMatchObject({
+      entityType: 'fiscal_ibpt_rate',
+      entityId: matriz,
+      changes: { rateId: primeira.state.current!.id, tableVersion: '99.1.A' },
+    });
   });
 
   it('sem o NBS ou o município, não consulta', async () => {
@@ -405,7 +412,9 @@ describe('fiscal: tributos aproximados pela tabela do IBPT', () => {
     expectStatus(await restaurar(), 200);
     expect((await estado()).current).toMatchObject({ source: 'api', federal: '11.11' });
     expectProblem(await restaurar(), 409, 'fiscal.ibpt_no_manual_rate');
-    expect(await eventos('fiscal.ibpt_rate_restored')).toHaveLength(1);
+    const restauradas = await eventos('fiscal.ibpt_rate_restored');
+    expect(restauradas).toHaveLength(1);
+    expect(restauradas[0]).toMatchObject({ entityType: 'fiscal_ibpt_rate', entityId: matriz });
   });
 
   it('banco: a tabela guardada não muda nem se apaga, e só o manual é encerrado', async () => {

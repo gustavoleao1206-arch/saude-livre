@@ -10,7 +10,7 @@ _Atualizado em 18/12/2026 pelo Claude._
 - As regras técnicas das telas foram para `apps/web/CLAUDE.md`; a do layout raiz (CSP) virou teste.
 - As menções ao Codex daqui para baixo são histórico. Trabalho futuro atribuído a ele é do Claude Code.
 
-## API pronta, não publicada (18/12/2026): tributos aproximados pela tabela do IBPT (ADR-0049 etapa 2, contratos 0.63.0)
+## Pronta, não publicada (18/12/2026): tributos aproximados pela tabela do IBPT (ADR-0049 etapa 2, contratos 0.63.0)
 
 **Pedido do proprietário (item 6 de 15/12, retomado em 16/12 e 18/12).** Branch `feature/claude-fiscal-ibpt`.
 
@@ -20,8 +20,10 @@ _Atualizado em 18/12/2026 pelo Claude._
   percentuais digitados na configuração, como hoje. Nada é zerado nem inventado.
 - **Rotina diária**, com espera crescente depois de falha. A queda do IBPT não atrasa nenhuma nota.
 - **Migração** `20261218120000`, aditiva: duas tabelas novas, nenhum dado muda. Tudo nasce desligado.
-- **Faltam:** a tela (T-0093, em andamento), o teste com a API real (espera o token gratuito, pergunta 6 do
-  ADR-0049) e a publicação, com o OK do proprietário.
+- **Tela (T-0093, `.ai/reports/T-0093-review.md`):** a aba 7 da configuração fiscal mostra a tabela em uso, o vencimento, o
+  texto que sai na nota, o token, as ações e o histórico.
+- **Faltam:** integrar na `develop`, o teste com a API real (espera o token gratuito, pergunta 6 do ADR-0049) e a publicação,
+  com o OK do proprietário.
 
 ## No ar desde 16/12/2026 (publicação 119): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 

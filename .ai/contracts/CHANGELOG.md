@@ -18,6 +18,7 @@ ADR-0049, etapa 2. Migração `20261218120000_m13_tributos_aproximados_ibpt`, ad
 - Problemas `fiscal.ibpt_*`: `token_required`, `config_incomplete`, `token_rejected`, `code_not_found`, `unavailable` (503),
   `file_invalid`, `file_other_uf`, `table_expired` e `no_manual_rate`.
 - Auditoria: `fiscal.ibpt_settings_updated`, `fiscal.ibpt_checked`, `fiscal.ibpt_rate_saved` e `fiscal.ibpt_rate_restored`.
+  Em todos, `entityId` é o CNPJ: o histórico da configuração não mistura matriz e filial. A linha da carga vai em `rateId`.
 
 ### Muda sem mudar o formato
 - `approximate` da prévia e do retrato: com a tabela do IBPT vigente, `source` é "IBPT" e `version` traz a versão dela. Sem

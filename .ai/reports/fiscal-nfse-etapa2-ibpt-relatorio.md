@@ -1,4 +1,4 @@
-# NFS-e — tributos aproximados pela tabela do IBPT: relatório da etapa 2 (API)
+# NFS-e — tributos aproximados pela tabela do IBPT: relatório da etapa 2
 
 _18/12/2026, Claude (sessão lateral do fiscal). ADR-0049 §4.9, contratos 0.63.0. Branch `feature/claude-fiscal-ibpt`._
 
@@ -6,7 +6,7 @@ _18/12/2026, Claude (sessão lateral do fiscal). ADR-0049 §4.9, contratos 0.63.
 
 A parte do servidor está pronta e testada. Cada CNPJ tem o próprio token, a própria tabela e o próprio histórico. A nota usa
 a tabela vigente na competência, com a fonte e a versão. **Nada foi publicado, e nada consulta o IBPT até o administrador
-colar o token e ligar.** Faltam a tela (T-0093) e o primeiro teste com a API real.
+colar o token e ligar.** A tela (T-0093) ficou pronta no mesmo dia. Falta o primeiro teste com a API real.
 
 ## 2. O que foi feito
 
@@ -21,7 +21,7 @@ colar o token e ligar.** Faltam a tela (T-0093) e o primeiro teste com a API rea
 - **Rotina:** a cada hora procura quem está na hora de consultar. Uma consulta por dia; depois de falha, espera crescente.
 - **Nota:** a prévia, a DPS (`pTotTrib` e `xInfComp`) e o retrato usam a mesma regra. A tabela nova não muda a nota que já
   saiu.
-- **Web:** a fachada e a API fictícia, para a T-0093.
+- **Web:** a fachada, a API fictícia e a aba 7 da configuração fiscal (T-0093; parecer em `T-0093-review.md`).
 
 ## 3. Testes executados (18/12/2026)
 
@@ -43,6 +43,7 @@ colar o token e ligar.** Faltam a tela (T-0093) e o primeiro teste com a API rea
 - **Depois da correção, no `sl_test`:** exportação, marca, encerramento da rede e isolamento de todas as rotas passaram. Na
   eliminação, dois testes só falham aqui, porque o `sl_test` tem as tabelas da frente ADR-0050; na CI, passaram.
 - O `sl_test` voltou a como estava: só as duas tabelas desta migração foram retiradas.
+- **CI 50322566494 (commit dbc06755):** os 4 jobs passaram, com a correção da exportação.
 - **HawkScan: não rodou** (falta a chave `HAWK_API_KEY`).
 
 ## 4. Não confirmado
@@ -53,7 +54,7 @@ colar o token e ligar.** Faltam a tela (T-0093) e o primeiro teste com a API rea
 
 ## 5. O que falta
 
-1. A tela T-0093 (ficha em `.ai/tasks/`), feita nesta mesma branch com o Claude Code (ADR-0051).
+1. Integrar a branch na `develop`, com a CI verde.
 2. O cadastro gratuito no IBPT e o token de cada CNPJ, colado pelo proprietário na tela.
 3. O primeiro teste real, com "Testar e consultar tributação".
 4. Integrar com a frente ADR-0050: as duas mexem nas mesmas listas, e a contagem de migrações passa a 84.

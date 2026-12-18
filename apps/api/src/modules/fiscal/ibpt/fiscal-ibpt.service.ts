@@ -264,9 +264,10 @@ export class FiscalIbptService {
           ...actorOf(auth, client),
           action: 'fiscal.ibpt_rate_restored',
           entityType: 'fiscal_ibpt_rate',
-          entityId: ended.id,
+          // Como nas cargas: o histórico da configuração é por CNPJ.
+          entityId: legalEntityId,
           entityLabel: ended.tableVersion,
-          changes: { reason: input.reason, tableVersion: ended.tableVersion },
+          changes: { rateId: ended.id, reason: input.reason, tableVersion: ended.tableVersion },
         },
         tx,
       );
@@ -424,9 +425,11 @@ export class FiscalIbptService {
           : { tenantId, actorUserId: null, outcome: 'success' as const, client: null }),
         action: 'fiscal.ibpt_rate_saved',
         entityType: 'fiscal_ibpt_rate',
-        entityId: row.id,
+        // O CNPJ, e não a linha: o histórico da configuração é por CNPJ e não mistura matriz e filial.
+        entityId: legalEntityId,
         entityLabel: quote.tableVersion,
         changes: {
+          rateId: row.id,
           source,
           serviceCode: quote.serviceCode,
           uf: quote.uf,

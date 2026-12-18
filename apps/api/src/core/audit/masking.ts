@@ -187,6 +187,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.ibpt_settings_updated': ['enabled', 'accessChanged'],
   'fiscal.ibpt_checked': ['mode', 'result'],
   'fiscal.ibpt_rate_saved': [
+    'rateId',
     'source',
     'serviceCode',
     'uf',
@@ -198,7 +199,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'tableVersion',
     'reason',
   ],
-  'fiscal.ibpt_rate_restored': ['reason', 'tableVersion'],
+  'fiscal.ibpt_rate_restored': ['rateId', 'reason', 'tableVersion'],
   'fiscal.document_queued': ['amount'],
   'fiscal.document_authorized': ['number', 'environment'],
   'fiscal.document_rejected': ['code'],

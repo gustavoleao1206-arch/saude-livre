@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useMemo, useState, type ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { createAdminData } from "@/features/admin/data";
@@ -18,7 +18,7 @@ export const tabs = [
   ["historico", "Histórico de alterações"],
 ] as const;
 export type Tab = (typeof tabs)[number][0];
-export const sharedTabs: readonly Tab[] = ["estabelecimento", "nfse", "iss", "ibpt", "dps", "integracoes"];
+export const sharedTabs: readonly Tab[] = ["estabelecimento", "nfse", "iss", "dps", "integracoes"];
 export const checkTab: Record<C.FiscalDiagnosticCheck, Tab> = {
   certificate: "certificado",
   municipal_registration: "estabelecimento",
@@ -36,6 +36,33 @@ export const checkTab: Record<C.FiscalDiagnosticCheck, Tab> = {
   municipality: "estabelecimento",
   environment: "nfse",
 };
+/** Link para outra aba do mesmo CNPJ: troca sem recarregar e funciona em nova janela. */
+export function TabLink({
+  tab,
+  id,
+  openTab,
+  children,
+}: {
+  tab: Tab;
+  id: string;
+  openTab: (tab: Tab) => void;
+  children?: ReactNode;
+}) {
+  return (
+    <a
+      className="underline"
+      href={`?${new URLSearchParams({ aba: tab, cnpj: id })}`}
+      onClick={(e) => {
+        if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+        e.preventDefault();
+        openTab(tab);
+      }}
+    >
+      {children}
+      {tabs.find(([t]) => t === tab)?.[1]}
+    </a>
+  );
+}
 export function DiagnosticIndicator({ status }: { status: C.FiscalDiagnosticStatus }) {
   return (
     <span className="text-sm font-medium">
@@ -65,17 +92,9 @@ export function DiagnosticDetails({
           <p>{c.message}</p>
           {c.fix && <p className="text-muted-foreground">Como resolver: {c.fix}</p>}
           {(c.status === "error" || c.status === "warning") && (
-            <a
-              className="underline"
-              href={`?${new URLSearchParams({ aba: checkTab[c.check], cnpj: item.legalEntityId })}`}
-              onClick={(e) => {
-                if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-                e.preventDefault();
-                openTab(checkTab[c.check]);
-              }}
-            >
-              Abrir {tabs.find(([id]) => id === checkTab[c.check])?.[1]}
-            </a>
+            <TabLink tab={checkTab[c.check]} id={item.legalEntityId} openTab={openTab}>
+              Abrir{" "}
+            </TabLink>
           )}
         </li>
       ))}
@@ -166,9 +185,13 @@ export function FiscalHistory({ id }: { id: string }) {
 const auditTypes = [
   "fiscal_settings",
   "fiscal_description_settings",
+  "fiscal_ibpt_settings",
+  "fiscal_ibpt_rate",
   "fiscal_tax_rate",
   "fiscal_tax_classification",
 ] as const;
+// As alíquotas e as classificações são da rede; o resto é do CNPJ e não mistura matriz e filial.
+const networkTypes: ReadonlySet<string> = new Set(["fiscal_tax_rate", "fiscal_tax_classification"]);
 const changeLabels: Record<string, string> = {
   enabled: "Emissão automática",
   municipalRegistration: "Inscrição municipal",
@@ -206,14 +229,25 @@ const changeLabels: Record<string, string> = {
   dpsNextNumber: "Próximo número",
   environment: "Ambiente",
   approximateTaxes: "Tributos aproximados",
+  federal: "Percentual federal",
+  state: "Percentual estadual",
+  municipal: "Percentual municipal",
+  tableVersion: "Versão da tabela",
+  accessChanged: "Token do IBPT",
+  result: "Resultado da consulta",
   issuerChannel: "Canal de emissão",
 };
-function changeSummary(changes: C.AuditEvent["changes"]) {
+function changeSummary({ changes, entityType }: C.AuditEvent) {
   if (!changes) return "";
   const keys = new Set(Object.keys(changes));
   for (const side of [changes.before, changes.after])
     if (side && typeof side === "object") Object.keys(side).forEach((k) => keys.add(k));
-  const labels = [...keys].filter((k) => changeLabels[k]).map((k) => changeLabels[k]);
+  // O token só entra no resumo quando mudou; o valor dele nunca é gravado.
+  if (changes.accessChanged === false) keys.delete("accessChanged");
+  // Na integração com o IBPT, "ligado" é a consulta à tabela, não a emissão da nota.
+  const label = (k: string) =>
+    k === "enabled" && entityType === "fiscal_ibpt_settings" ? "Consulta automática" : changeLabels[k];
+  const labels = [...keys].map(label).filter((text) => text !== undefined);
   return labels.length
     ? ` · ${labels.slice(0, 4).join(", ")}${labels.length > 4 ? ` e mais ${labels.length - 4}` : ""}`
     : " · Alterações registradas";
@@ -229,7 +263,7 @@ function HistoryList({ id }: { id: string }) {
         auditTypes.map((entityType) =>
           api.listAuditEvents({
             entityType,
-            entityId: entityType === "fiscal_settings" || entityType === "fiscal_description_settings" ? id : undefined,
+            entityId: networkTypes.has(entityType) ? undefined : id,
             limit: 20,
           }),
         ),
@@ -263,7 +297,7 @@ function HistoryList({ id }: { id: string }) {
             <td>{C.AUDIT_ACTION_LABELS[e.action]}</td>
             <td>
               {e.entityType ? C.AUDIT_ENTITY_TYPE_LABELS[e.entityType] : "Configuração fiscal"}
-              {changeSummary(e.changes)}
+              {changeSummary(e)}
             </td>
           </tr>
         ))}
@@ -283,7 +317,7 @@ function HistoryList({ id }: { id: string }) {
                   const entityType = auditTypes[i]!;
                   const more = await api.listAuditEvents({
                     entityType,
-                    entityId: i < 2 ? id : undefined,
+                    entityId: networkTypes.has(entityType) ? undefined : id,
                     cursor: p.nextCursor,
                     limit: 20,
                   });
