@@ -519,9 +519,9 @@ export class StockOpsService {
   }
 
   /**
-   * A perda dentro de uma transação aberta, que já tem a trava do custo do CNPJ (`lockStockCosts`): pela tela de perdas ou (ADR-0045 etapa 4) pelo descarte da avaliação
-   * técnica, que já conferiu `stock.quality.release` e grava a avaliação na mesma transação. O bloqueio de qualidade só
-   * se descarta pela avaliação.
+   * A perda dentro de uma transação aberta, que já tem a trava do custo do CNPJ (`lockStockCosts`): pela tela de perdas
+   * ou (ADR-0045 etapa 4) pelo descarte da avaliação técnica, que já conferiu `stock.quality.release` e grava a avaliação
+   * na mesma transação. O bloqueio de qualidade só se descarta pela avaliação.
    */
   async lossInTransaction(
     tx: TenantTransactionClient,

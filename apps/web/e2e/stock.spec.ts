@@ -462,7 +462,8 @@ for (const theme of ["light", "dark"])
         await page.getByRole("combobox", { name: "Tipo", exact: true }).selectOption("loss");
         await expect(page).toHaveURL(/tipo=loss/);
         await expect(page.getByRole("heading", { name: /· Quebra/ }).first()).toBeVisible();
-        await expect(page.getByText(/Custo por dose:/).first()).toBeVisible();
+        // A perda da semente é de um lote sem custo: a tela avisa, sem inventar valor (ADR-0053).
+        await expect(page.getByText("Sem custo gravado", { exact: true }).first()).toBeVisible();
         await page.screenshot({ path: test.info().outputPath("automacao-saidas.png"), fullPage: true });
         await axe(page);
 

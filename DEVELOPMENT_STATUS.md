@@ -2,10 +2,23 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
+## Construída, falta publicar (18/12/2026): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)
+
+**Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 1.
+
+- **Custo médio ponderado móvel por vacina e CNPJ.** Cada entrada recalcula a média. Cada aplicação, perda ou transferência
+  grava o custo do momento na própria movimentação, e ele não muda mais. O estorno devolve a dose pelo custo que ela levou.
+- **Ponto de partida:** o estoque do dia em que a etapa entrar no ar. As saídas anteriores não são recalculadas.
+- **Tela nova, Custo médio** (`/estoque/custo-medio`, grupo Inteligência): o valor do estoque, a média por vacina e as doses
+  sem custo, com **Informar custo**. Dose sem custo fica fora da média e do valor; o sistema avisa e não inventa.
+- **Uma só conta** para o painel, a rentabilidade, os relatórios e a central do estoque (`stock-costs.ts`).
+- **Migração `20261218190000`**, aditiva: duas tabelas e colunas novas no razão e no saldo. A publicação espera um backup
+  novo e o OK do proprietário.
+
 ## No ar (18/12/2026, 18h09): etapa 1 do Lucro Real (ADR-0052, contratos 0.66.0)
 
 **Diretrizes do proprietário (18/12):** a empresa começa do zero no Lucro Real e o contador ainda será contratado. As
-decisões estão no ADR-0052, e o que ele pode mudar vira configuração. A etapa 2 espera a palavra do proprietário.
+decisões estão no ADR-0052, e o que ele pode mudar vira configuração. O proprietário validou a etapa 1 no mesmo dia.
 
 **Etapa 0 cancelada:** o estoque em uma data e a planilha do crédito presumido saíram do código sem terem sido publicados.
 
