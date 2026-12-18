@@ -20,7 +20,13 @@ import {
   freezeFiscalContent,
   type FiscalDescriptionStore,
 } from "@/mocks/fiscal/description";
+import {
+  createFiscalDistributionMock,
+  emptyDistribution,
+  type FiscalDistributionStore,
+} from "@/mocks/fiscal/distribution";
 interface FiscalStore extends FiscalDescriptionStore {
+  distribution: FiscalDistributionStore["distribution"];
   settings: C.FiscalSettings[];
   documents: C.FiscalDocument[];
   sequences: Record<string, number>;
@@ -63,6 +69,7 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
       contents: {},
       dps: {},
       dpsSequences: [],
+      distribution: emptyDistribution(),
     };
     stores.set(session.tenant.id, store);
   }
@@ -192,6 +199,7 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
   }
   return {
     ...createFiscalDescriptionMock(session, db),
+    ...createFiscalDistributionMock(session, db),
     settings: async () => {
       allow("fiscal.settings.manage", true);
       return parse(C.FiscalSettingsListSchema, clone({ items: db().settings }));

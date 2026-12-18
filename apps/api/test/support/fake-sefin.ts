@@ -8,6 +8,7 @@ import { join, resolve } from 'node:path';
 import type { TLSSocket } from 'node:tls';
 import forge from 'node-forge';
 import { SignedXml } from 'xml-crypto';
+import { DISTRIBUTION_EMPTY, DISTRIBUTION_FIELDS } from '../../src/modules/fiscal/national/adn-distribution.js';
 import { gunzipBase64, gzipBase64, SEFIN_FIELDS } from '../../src/modules/fiscal/national/sefin-api.js';
 
 /*
@@ -44,7 +45,28 @@ export interface FakeSefin {
   /** Notas geradas, por Id da DPS. */
   readonly issued: Map<string, { accessKey: string; number: number; xml: string }>;
   readonly dpsLookups: string[];
+  /** A distribuição do ADN (ADR-0050): a fila, os pedidos recebidos e as respostas fora do comum dos próximos pedidos. */
+  readonly distribution: FakeDistribution;
   close(): Promise<void>;
+}
+
+export interface FakeDistributed {
+  readonly nsu: number;
+  readonly accessKey: string | null;
+  readonly type: 'NFSE' | 'EVENTO' | 'CNC';
+  /** O XML (o servidor compacta) ou, em `raw`, o conteúdo como vai no campo. */
+  readonly xml?: string;
+  readonly raw?: string;
+}
+export interface FakeDistribution {
+  readonly queue: FakeDistributed[];
+  readonly requests: { after: number; cnpj: string | null; batch: string | null; clientFingerprint: string }[];
+  /** Uma por pedido, na ordem; `null` responde normalmente. Vazio: responde normalmente. */
+  readonly plan: ({ status: number; body?: unknown; headers?: Record<string, string> } | 'drop' | null)[];
+  environment: 'HOMOLOGACAO' | 'PRODUCAO';
+  batchSize: number;
+  /** Chamada antes de responder (para mudar algo no meio da busca). */
+  before: (() => Promise<void>) | null;
 }
 
 let serverKeys: forge.pki.rsa.KeyPair | null = null;
@@ -124,6 +146,52 @@ export async function startFakeSefin(): Promise<FakeSefin> {
     dhProc: '2026-11-29T10:00:00-03:00',
     danfseBehavior: 'ok' as 'ok' | 'missing' | 'error',
     danfseRequests: [] as { accessKey: string; clientFingerprint: string }[],
+    distribution: {
+      queue: [],
+      requests: [],
+      plan: [],
+      environment: 'HOMOLOGACAO',
+      batchSize: 50,
+      before: null,
+    } as FakeDistribution,
+  };
+
+  /** Como o ADN responde: o NSU pedido não entra no lote, e o fim da fila é 404 com o corpo completo. */
+  const distribute = (after: number): { status: number; body: unknown } => {
+    const batch = state.distribution.queue.filter((d) => d.nsu > after).slice(0, state.distribution.batchSize);
+    const envelope = {
+      [DISTRIBUTION_FIELDS.environment]: state.distribution.environment,
+      VersaoAplicativo: '1.0.0.0',
+      DataHoraProcessamento: '2026-12-18T10:00:00',
+      TipoConsulta: 'CnpjBase',
+      Alertas: [],
+    };
+    if (batch.length === 0) {
+      return {
+        status: 404,
+        body: {
+          ...envelope,
+          [DISTRIBUTION_FIELDS.status]: DISTRIBUTION_EMPTY,
+          [DISTRIBUTION_FIELDS.batch]: [],
+          [DISTRIBUTION_FIELDS.errors]: [{ Codigo: 'E2220', Descricao: 'Nenhum documento localizado (falso).' }],
+        },
+      };
+    }
+    return {
+      status: 200,
+      body: {
+        ...envelope,
+        [DISTRIBUTION_FIELDS.status]: 'DOCUMENTOS_LOCALIZADOS',
+        [DISTRIBUTION_FIELDS.errors]: [],
+        [DISTRIBUTION_FIELDS.batch]: batch.map((d) => ({
+          [DISTRIBUTION_FIELDS.nsu]: d.nsu,
+          [DISTRIBUTION_FIELDS.accessKey]: d.accessKey,
+          [DISTRIBUTION_FIELDS.documentType]: d.type,
+          [DISTRIBUTION_FIELDS.xml]: d.raw ?? gzipBase64(d.xml ?? ''),
+          [DISTRIBUTION_FIELDS.generatedAt]: '2026-12-18T10:00:00.000',
+        })),
+      },
+    };
   };
 
   const issue = (dpsXml: string) => {
@@ -162,6 +230,27 @@ export async function startFakeSefin(): Promise<FakeSefin> {
         if (state.danfseBehavior === 'error') return reply(500, null);
         res.writeHead(200, { 'Content-Type': 'application/pdf' });
         return res.end(Buffer.from(`%PDF-1.4\n% DANFSe falso da chave ${m[1]}\n%%EOF\n`, 'latin1'));
+      }
+      if (req.method === 'GET' && (m = /^\/adn\/contribuintes\/DFe\/(\d+)$/.exec(fullPath))) {
+        const query = new URL(req.url ?? '/', 'https://x').searchParams;
+        const after = Number(m[1]);
+        state.distribution.requests.push({
+          after,
+          cnpj: query.get('cnpjConsulta'),
+          batch: query.get('lote'),
+          clientFingerprint,
+        });
+        const planned = state.distribution.plan.shift() ?? null;
+        void (state.distribution.before?.() ?? Promise.resolve()).then(() => {
+          if (planned === 'drop') return req.socket.destroy();
+          if (planned) {
+            for (const [name, value] of Object.entries(planned.headers ?? {})) res.setHeader(name, value);
+            return reply(planned.status, planned.body ?? null);
+          }
+          const answer = distribute(after);
+          reply(answer.status, answer.body);
+        });
+        return;
       }
       const path = fullPath.replace(/^\/SefinNacional/, '');
       const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, string>) : {};

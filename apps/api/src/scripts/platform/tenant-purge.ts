@@ -65,6 +65,9 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   // IBS/CBS e o CNPJ.
   ['fiscal_document_snapshot_items'],
   ['fiscal_documents'],
+  // ADR-0050: as notas buscadas no Ambiente Nacional e a busca de cada CNPJ só apontam o CNPJ e quem ligou.
+  ['fiscal_distribution_documents'],
+  ['fiscal_distribution_syncs'],
   ['fiscal_document_snapshots'],
   ['fiscal_description_settings'],
   ['fiscal_dps_sequences'],

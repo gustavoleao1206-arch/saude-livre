@@ -474,6 +474,13 @@ const ROUTES = [
   route("POST", "fiscal/previews", 200, (a, _i, _q, b) => a.fiscal.preview(b as never)),
   route("GET", "fiscal/documents/:id/content", 200, (a, [id]) => a.fiscal.documentContent(id!)),
   route("GET", "fiscal/diagnostics", 200, (a) => a.fiscal.diagnostics()),
+  // ADR-0050: as notas emitidas e recebidas no Ambiente Nacional
+  route("GET", "fiscal/distribution", 200, (a) => a.fiscal.distribution()),
+  route("PUT", "fiscal/distribution/:id", 200, (a, [id], _q, b) => a.fiscal.updateDistribution(id!, b as never)),
+  route("POST", "fiscal/distribution/:id/run", 202, (a, [id]) => a.fiscal.requestDistribution(id!)),
+  route("GET", "fiscal/distribution/notes", 200, (a, _i, q) => a.fiscal.distributionNotes(q as never)),
+  route("GET", "fiscal/distribution/summary", 200, (a, _i, q) => a.fiscal.distributionSummary(q as never)),
+  route("GET", "fiscal/distribution/notes/:id", 200, (a, [id]) => a.fiscal.distributionNote(id!)),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */

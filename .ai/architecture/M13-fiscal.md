@@ -7,6 +7,8 @@
 > **Fase B iniciada em 22/11/2026** ("pode começar", com o emissor simulado): ADR-0015, contratos 0.11.0, a fila de NFS-e na venda paga e as telas na T-0024. F3 e F6 respondidas em 22/11 (tela de envio cifrado do certificado; exportação mensal).
 >
 > **Exportação contábil (F6) em 01/12/2026:** seção 5 e ADR-0032.
+>
+> **Notas emitidas e recebidas em 18/12/2026:** a busca no Ambiente Nacional está no ADR-0050.
 
 ## 1. Objetivo
 

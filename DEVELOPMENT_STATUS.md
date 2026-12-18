@@ -1,6 +1,22 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 15/12/2026 pelo Claude._
+_Atualizado em 18/12/2026 pelo Claude._
+
+## Em andamento (18/12/2026): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
+
+**Pedido do proprietário (18/12):** "Faça a integração com o NFSe da saude livre serraria buscando as notas emitidas e
+recebidas".
+
+- **Canal:** a API de distribuição do Ambiente Nacional (ADN), com o A1 do CNPJ que o CRM já guarda. Traz emitidas e
+  recebidas. O GISS Online de Maceió só consulta as emitidas, e por isso fica como complemento.
+- **API pronta** (branch `feature/claude-nfse-distribuicao-adn`): duas tabelas com RLS, purga e exportação da rede
+  (migração `20261218100000`, aditiva); a rotina que busca de hora em hora, por CNPJ ligado; sete rotas, todas no teste
+  de isolamento. O XML fica cifrado e o CPF só sai mascarado.
+- **Desligada por padrão.** Com dados reais lê a Produção; em qualquer outro ambiente, a Produção Restrita. Não muda a
+  emissão, que continua travada.
+- **Tela:** T-0092 (Codex), "Emitidas e recebidas".
+- **Não verificado:** os nomes dos campos vêm do contrato oficial em cópias públicas, e a primeira busca real confirma.
+  Também falta conferir se as notas de Maceió chegam todas ao ADN: comparar um mês com o GISS.
 
 ## Pronta, não publicada (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 

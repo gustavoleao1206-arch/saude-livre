@@ -530,9 +530,20 @@ export class NationalFiscalProvider implements FiscalProvider {
     });
   }
 
+  /**
+   * ADR-0050: a distribuição do ADN, com o A1 do CNPJ numa conexão para a busca inteira (vários lotes). Só leitura: não
+   * depende de `NFSE_PRODUCTION_ENABLED`, que trava a emissão.
+   */
+  withDistribution<T>(
+    input: Omit<NfseDocumentRef, 'accessKey'>,
+    call: (get: (path: string) => Promise<SefinResponse>) => Promise<T>,
+  ): Promise<T> {
+    return this.withClient(input, 'adn', (client) => call((path) => client.get(path)));
+  }
+
   /** Abre o A1 do CNPJ e chama a Sefin ou o ADN do ambiente da nota, com TLS mútuo. */
   private async withClient<T>(
-    input: NfseDocumentRef,
+    input: Omit<NfseDocumentRef, 'accessKey'>,
     service: 'sefin' | 'adn',
     call: (client: SefinClient) => Promise<T>,
   ): Promise<T> {

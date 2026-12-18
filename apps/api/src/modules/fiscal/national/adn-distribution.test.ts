@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import { distributionXsdErrors, eventXml, noteKey, noteXml } from '../../../../test/support/distribution-fixture.js';
+import {
+  distributionPath,
+  readDistributedDocument,
+  readDistributionReply,
+  retryAfterSeconds,
+  serviceDescriptionOf,
+} from './adn-distribution.js';
+import { gzipBase64 } from './sefin-api.js';
+
+// Tudo sintético: CNPJs e CPFs de teste.
+const NOSSO = '11222333000181';
+const FORNECEDOR = '99888777000166';
+const CPF = '12345678909';
+const now = new Date('2026-12-18T12:00:00Z');
+
+const ler = (xml: string, accessKey: string | null, cnpj = NOSSO) =>
+  readDistributedDocument(
+    { nsu: 1n, accessKey, type: 'NFSE', payload: gzipBase64(xml), generatedAt: new Date('2026-12-12T00:00:00Z') },
+    cnpj,
+  );
+
+describe('distribuição do ADN: o documento (ADR-0050)', () => {
+  it('nota emitida para uma pessoa: o CPF sai mascarado, e o documento segue o XSD oficial', () => {
+    const nota = noteXml({
+      number: 12,
+      provider: { cnpj: NOSSO, name: 'Clínica de Teste' },
+      taker: { cpf: CPF, name: 'Maria  de\n Teste' },
+      amount: '580.00',
+      iss: '17.40',
+      description: 'Vacina de teste',
+    });
+    expect(distributionXsdErrors(nota.xml, 'NFSe_v1.01.xsd')).toBe('');
+    const lida = ler(nota.xml, nota.accessKey);
+    expect(lida).toMatchObject({
+      kind: 'note',
+      role: 'issued',
+      number: '12',
+      accessKey: nota.accessKey,
+      issuedAt: new Date('2026-12-10T12:30:00Z'),
+      competence: '2026-12-10',
+      counterparty: { kind: 'person', name: 'Maria de Teste', document: '•••.•••.•••-09' },
+      serviceCode: '040303',
+      amount: '580.00',
+      issAmount: '17.40',
+      issWithheld: false,
+      netAmount: '580.00',
+    });
+    const { xml: _, ...semXml } = lida as { xml: string };
+    expect(JSON.stringify(semXml)).not.toContain(CPF);
+    expect(serviceDescriptionOf(nota.xml)).toBe('Vacina de teste');
+  });
+
+  it('nota recebida: o prestador vem do emitente, com o ISS retido por nós', () => {
+    const nota = noteXml({
+      number: 900,
+      provider: { cnpj: FORNECEDOR, name: 'Limpeza & Cia' },
+      taker: { cnpj: NOSSO },
+      retention: 2,
+      net: '294.00',
+    });
+    expect(distributionXsdErrors(nota.xml, 'NFSe_v1.01.xsd')).toBe('');
+    expect(ler(nota.xml, nota.accessKey)).toMatchObject({
+      kind: 'note',
+      role: 'received',
+      counterparty: { kind: 'company', name: 'Limpeza & Cia', document: FORNECEDOR },
+      issWithheld: true,
+      netAmount: '294.00',
+    });
+  });
+
+  it('intermediário, nota de outra filial, sem tomador e serviço do exterior emitido pelo tomador', () => {
+    const intermediada = noteXml({
+      number: 1,
+      provider: { cnpj: FORNECEDOR },
+      taker: { cpf: CPF },
+      intermediary: { cnpj: NOSSO },
+    });
+    expect(ler(intermediada.xml, intermediada.accessKey)).toMatchObject({ role: 'intermediary' });
+
+    // A mesma raiz não é o mesmo CNPJ: a nota da filial não vira nota nossa.
+    const filial = noteXml({ number: 2, provider: { cnpj: '11222333000262' }, taker: { cnpj: FORNECEDOR } });
+    expect(ler(filial.xml, filial.accessKey)).toMatchObject({ role: 'other' });
+
+    const semTomador = noteXml({ number: 3, provider: { cnpj: NOSSO } });
+    expect(ler(semTomador.xml, semTomador.accessKey)).toMatchObject({
+      role: 'issued',
+      counterparty: { kind: 'unidentified', name: null, document: null },
+    });
+
+    // Emitida por NÓS, como tomador: continua recebida, e o nome do prestador não vira o nosso.
+    const exterior = noteXml({
+      number: 4,
+      emitter: { cnpj: NOSSO, name: 'Clínica de Teste' },
+      provider: { foreign: true, name: 'Foreign Services' },
+      taker: { cnpj: NOSSO },
+    });
+    expect(distributionXsdErrors(exterior.xml, 'NFSe_v1.01.xsd')).toBe('');
+    expect(ler(exterior.xml, exterior.accessKey)).toMatchObject({
+      role: 'received',
+      counterparty: { kind: 'foreign', name: 'Foreign Services', document: null },
+    });
+  });
+
+  it('CNPJ alfanumérico e prefixo de namespace também são lidos', () => {
+    const alfa = '12ABC34501DE35';
+    const nota = noteXml({ number: 5, provider: { cnpj: alfa, name: 'Alfa' }, taker: { cnpj: NOSSO }, prefix: 'nf' });
+    expect(nota.xml.startsWith('<nf:NFSe xmlns:nf=')).toBe(true);
+    expect(ler(nota.xml, nota.accessKey)).toMatchObject({
+      role: 'received',
+      accessKey: noteKey(alfa, 5),
+      counterparty: { document: alfa },
+    });
+  });
+
+  it('evento: o código, a nota e a data; código desconhecido continua evento', () => {
+    const chave = noteKey(NOSSO, 12);
+    const cancelamento = eventXml('101101', chave, NOSSO);
+    expect(distributionXsdErrors(cancelamento, 'evento_v1.01.xsd')).toBe('');
+    expect(ler(cancelamento, chave)).toMatchObject({
+      kind: 'event',
+      code: '101101',
+      accessKey: chave,
+      at: new Date('2026-12-11T13:00:00Z'),
+    });
+    expect(ler(eventXml('999999', chave, NOSSO), null)).toMatchObject({ kind: 'event', code: '999999' });
+  });
+
+  it('o que não é lido vira documento ilegível com o conteúdo, sem lançar', () => {
+    const nota = noteXml({ number: 6, provider: { cnpj: NOSSO } });
+    const outra = noteKey(NOSSO, 7);
+    // A chave do envelope não é a do XML.
+    expect(ler(nota.xml, outra)).toEqual({ kind: 'unreadable', xml: nota.xml, accessKey: outra });
+    expect(ler(nota.xml.replace(/<vServ>.*?<\/vServ>/, '<vServ>abc</vServ>'), null).kind).toBe('unreadable');
+    expect(ler('<CNC/>', null)).toEqual({ kind: 'unreadable', xml: '<CNC/>', accessKey: null });
+    expect(
+      readDistributedDocument(
+        { nsu: 1n, accessKey: 'x', type: 'NFSE', payload: 'isto não é gzip', generatedAt: null },
+        NOSSO,
+      ),
+    ).toEqual({ kind: 'unreadable', xml: 'isto não é gzip', accessKey: null });
+    expect(serviceDescriptionOf('não é xml')).toBeNull();
+  });
+});
+
+describe('distribuição do ADN: a resposta (ADR-0050)', () => {
+  const esperado = { after: 10n, environment: 'homologation', now } as const;
+  const corpo = (extra: Record<string, unknown>) => ({
+    StatusProcessamento: 'DOCUMENTOS_LOCALIZADOS',
+    LoteDFe: [],
+    Erros: [],
+    TipoAmbiente: 'HOMOLOGACAO',
+    ...extra,
+  });
+  const item = (NSU: unknown) => ({ NSU, ChaveAcesso: null, TipoDocumento: 'NFSE', ArquivoXml: 'x' });
+  const ler = (status: number, body: unknown, retryAfter: string | null = null) =>
+    readDistributionReply({ status, body, retryAfter }, esperado);
+
+  it('pede o lote a partir do último NSU, com o CNPJ inteiro', () => {
+    expect(distributionPath(0n, NOSSO)).toBe(`/contribuintes/DFe/0?cnpjConsulta=${NOSSO}&lote=true`);
+  });
+
+  it('documentos em ordem de NSU, sem os que já passaram', () => {
+    const lido = ler(200, corpo({ LoteDFe: [item(13), item('11'), item(10)] }));
+    expect(lido.kind === 'documents' && lido.items.map((i) => i.nsu)).toEqual([11n, 13n]);
+    expect(lido.kind === 'documents' && lido.last).toBe(13n);
+  });
+
+  it('o fim da fila é 404 com E2220, e não uma falha; 404 sem o corpo do ADN é falha', () => {
+    const vazio = corpo({ StatusProcessamento: 'NENHUM_DOCUMENTO_LOCALIZADO', Erros: [{ Codigo: 'E2220' }] });
+    expect(ler(404, vazio)).toEqual({ kind: 'empty' });
+    expect(ler(404, null)).toMatchObject({ kind: 'unavailable', code: 'http_404' });
+  });
+
+  it('certificado ou autorização recusados param a busca, mesmo com a situação de sucesso', () => {
+    const erro = (Codigo: string) => corpo({ Erros: [{ Codigo, Descricao: `CNPJ ${NOSSO} sem acesso` }] });
+    expect(ler(200, erro('E2245'))).toEqual({ kind: 'blocked', code: 'E2245' });
+    expect(ler(400, erro('E2213'))).toEqual({ kind: 'blocked', code: 'E2213' });
+    expect(ler(403, null)).toEqual({ kind: 'blocked', code: 'http_403' });
+    expect(ler(496, null)).toEqual({ kind: 'blocked', code: 'http_496' });
+  });
+
+  it('nota de outro ambiente nunca entra', () => {
+    expect(ler(200, corpo({ TipoAmbiente: 'PRODUCAO', LoteDFe: [item(11)] }))).toEqual({
+      kind: 'blocked',
+      code: 'ambiente_divergente',
+    });
+  });
+
+  it('falhas passageiras, recusa sem código e lote que não avança esperam e tentam de novo', () => {
+    expect(ler(429, null, '120')).toEqual({ kind: 'unavailable', code: 'http_429', retryAfterSeconds: 120 });
+    expect(ler(503, null)).toMatchObject({ kind: 'unavailable', code: 'http_503', retryAfterSeconds: null });
+    expect(ler(500, corpo({ Erros: [{ Codigo: 'E999' }] }))).toMatchObject({ kind: 'unavailable' });
+    expect(ler(400, corpo({ StatusProcessamento: 'REJEICAO' }))).toMatchObject({
+      kind: 'unavailable',
+      code: 'http_400',
+    });
+    expect(ler(200, corpo({ StatusProcessamento: 'REJEICAO' }))).toMatchObject({ kind: 'unavailable' });
+    expect(ler(200, corpo({ LoteDFe: [item(10), item(3)] }))).toMatchObject({ code: 'lote_sem_avanco' });
+    // Um documento sem NSU não é pulado calado.
+    expect(ler(200, corpo({ LoteDFe: [item(11), item(null)] }))).toMatchObject({ code: 'lote_invalido' });
+    expect(ler(200, corpo({ LoteDFe: [item(2 ** 53)] }))).toMatchObject({ code: 'lote_invalido' });
+  });
+
+  it('Retry-After em segundos ou em data', () => {
+    expect(retryAfterSeconds('30', now)).toBe(30);
+    expect(retryAfterSeconds('Fri, 18 Dec 2026 12:01:00 GMT', now)).toBe(60);
+    expect(retryAfterSeconds('Fri, 18 Dec 2026 11:00:00 GMT', now)).toBe(0);
+    expect(retryAfterSeconds('depois', now)).toBeNull();
+    expect(retryAfterSeconds(null, now)).toBeNull();
+  });
+});
