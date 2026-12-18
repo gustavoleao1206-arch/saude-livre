@@ -19,6 +19,7 @@ import {
   nationalInput,
   nationalNote,
   paidSale,
+  saleOfTwo,
   settingsInput,
   setup,
 } from "./fixtures";
@@ -353,6 +354,25 @@ it("prévia exibe marca, ambiente, lote pendente e confirma antes de enfileirar"
   await screen.findByText("Nota adicionada à fila de emissão.");
   expect(enqueue).toHaveBeenCalledTimes(1);
   await waitFor(() => expect(screen.queryByRole("button", { name: "Emitir nota fiscal" })).not.toBeInTheDocument());
+});
+it("cancelada a nota da venda com devolução parcial, a prévia oferece a substituta pelo saldo", async () => {
+  const api = await configured();
+  const sale = await saleOfTwo();
+  const original = await api.enqueue({ saleId: sale.id });
+  processFiscalQueue(admin());
+  const refunded = await sale.refund();
+  await api.cancel(original.id, { reason: "Devolução parcial da venda" });
+  mount(<SaleFiscalSection sale={refunded} />);
+  expect(await screen.findByText("Notas canceladas")).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Visualizar prévia da nota" }));
+  await userEvent.click(await screen.findByRole("button", { name: "Emitir nota fiscal" }));
+  await userEvent.click(screen.getByRole("button", { name: "Confirmar emissão" }));
+  await screen.findByText("Nota adicionada à fila de emissão.");
+  const notes = (await api.documents({ unitId: refunded.unitId, saleId: sale.id })).items;
+  expect(notes.map((d) => [d.status, d.amount]).sort()).toEqual([
+    ["cancelled", sale.total],
+    ["queued", sale.half],
+  ]);
 });
 it("prévia não oferece emissão sem fiscal.write e rascunho não oferece prévia", async () => {
   await configured();

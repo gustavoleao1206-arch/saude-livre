@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, type ReactNode } from "react";
+import { GROUPS } from "@/config/navigation";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import * as C from "@sl/contracts";
@@ -145,7 +146,7 @@ export function PackagesPage({
       <PageHeader
         title={title}
         description="Pacotes de vacinação da rede"
-        breadcrumb={[{ label: "Comercial" }, { label: title }]}
+        breadcrumb={[{ label: GROUPS.commercial }, { label: title }]}
       />
       {allowed ? (
         <div

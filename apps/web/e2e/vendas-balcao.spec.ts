@@ -23,7 +23,7 @@ test("balcão responsivo, primeiro atendimento visível e sem rolagem horizontal
     for (const [url, name] of [
       ["/vendas", "balcao"],
       ["/vendas/nova", "nova"],
-      ["/vendas/caixa", "caixa"],
+      ["/caixa", "caixa"],
     ] as const) {
       await page.goto(url);
       await expect(page.getByText("Consultando caixa…")).toHaveCount(0);
@@ -114,7 +114,7 @@ test("tema escuro e filtro de situação sobrevivem ao retorno da venda", async 
   const order = page.getByRole("button", { name: /^Venda 3\b/ });
   await order.click();
   await page.getByRole("link", { name: "Venda completa" }).click();
-  await page.getByRole("navigation", { name: "Vendas e caixa" }).getByRole("link", { name: "Balcão" }).click();
+  await page.getByRole("navigation", { name: "Vendas", exact: true }).getByRole("link", { name: "Balcão" }).click();
   await expect(quick).toHaveAttribute("aria-pressed", "true");
   await expect(order).toBeFocused();
   await evidence(page, "escuro-1280");

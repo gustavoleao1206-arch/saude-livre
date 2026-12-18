@@ -49,6 +49,16 @@ export function isValidCnpj(value: string): boolean {
 export const formatCnpj = (value: string): string =>
   normalizeCnpj(value).replace(/^([0-9A-Z]{2})([0-9A-Z]{3})([0-9A-Z]{3})([0-9A-Z]{4})(\d{2})$/, '$1.$2.$3/$4-$5');
 
+export const CNPJ_ESTABLISHMENT_LABELS = { head_office: 'Matriz', branch: 'Filial' } as const;
+export type CnpjEstablishment = keyof typeof CNPJ_ESTABLISHMENT_LABELS;
+
+/**
+ * Matriz ou filial, pelo número de ordem do CNPJ (posições 9 a 12): `0001` é a matriz desde a inscrição. Só identifica o
+ * estabelecimento na tela. A empresa que mudou a matriz de endereço para uma filial é exceção que o número não mostra.
+ */
+export const cnpjEstablishment = (cnpj: string): CnpjEstablishment =>
+  normalizeCnpj(cnpj).slice(8, 12) === '0001' ? 'head_office' : 'branch';
+
 /**
  * CNPJ de ENTRADA (request): com ou sem máscara, letras minúsculas aceitas; sai normalizado
  * (14 caracteres, maiúsculas). Em respostas use `CnpjValueSchema`.

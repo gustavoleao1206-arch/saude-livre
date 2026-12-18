@@ -23,9 +23,9 @@ async function confirm(scope: Page | Locator, label: string) {
   await scope.getByLabel("Conferi os dados e confirmo esta operação", { exact: true }).check();
   await scope.getByRole("button", { name: label, exact: true }).click();
 }
-async function nav(page: Page, label: string) {
+async function nav(page: Page, label: string, area: "Vendas" | "Frente de caixa" = "Vendas") {
   await page
-    .getByRole("navigation", { name: "Vendas e caixa", exact: true })
+    .getByRole("navigation", { name: area, exact: true })
     .getByRole("link", { name: label, exact: true })
     .click();
   await settled(page);
@@ -68,7 +68,7 @@ for (const theme of ["light", "dark"] as const)
         ["/vendas", "Vendas"],
         ["/vendas/nova", "Nova venda"],
         [`/vendas/${cid(704)}`, "Detalhes da venda"],
-        ["/vendas/caixa", "Meu caixa"],
+        ["/caixa", "Frente de caixa"],
         ["/vendas/aprovacoes", "Conferência e aprovações"],
         ["/vendas/precos", "Preços e serviços"],
         ["/vendas/relatorios", "Relatórios de vendas"],
@@ -78,10 +78,12 @@ for (const theme of ["light", "dark"] as const)
         ["/financeiro/adquirentes", "Adquirentes e taxas"],
         ["/financeiro/categorias", "Categorias financeiras"],
         // M13 (T-0024)
-        ["/fiscal", "Notas fiscais"],
+        ["/fiscal", "Notas emitidas"],
         ["/fiscal/configuracao", "Configuração fiscal"],
         // ADR-0050 (T-0092)
         ["/fiscal/emitidas-e-recebidas", "Notas emitidas e recebidas"],
+        // ADR-0052
+        ["/contabil/exportacao", "Exportação contábil"],
       ]) {
         await page.goto(url!);
         await expect(page.getByRole("heading", { name: title!, exact: true })).toBeVisible();
@@ -99,12 +101,12 @@ for (const theme of ["light", "dark"] as const)
   }
 test("abre caixa, vende dentro da alçada, recebe dinheiro/cartão e imprime recibo", async ({ page, context }) => {
   await useProfile(context, "caixa");
-  await page.goto("/vendas/caixa");
+  await page.goto("/caixa");
   await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
   await page.getByLabel("Dinheiro contado na abertura", { exact: true }).fill("0,00");
   await confirm(page, "Confirmar abertura");
   await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
-  await nav(page, "Vendas");
+  await nav(page, "Vendas", "Frente de caixa");
   await newSale(page, "5,00");
   await page.getByRole("button", { name: "Receber", exact: true }).click();
   let d = page.getByRole("dialog");
@@ -151,7 +153,7 @@ test("abre caixa, vende dentro da alçada, recebe dinheiro/cartão e imprime rec
   await expect(page.locator("html")).toHaveAttribute("data-commerce-printed", "yes");
   await page.emulateMedia({ media: "print" });
   await expect(page.locator(".commerce-receipt")).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Vendas e caixa", exact: true })).toBeHidden();
+  await expect(page.getByRole("navigation", { name: "Vendas", exact: true })).toBeHidden();
   await page.emulateMedia({ media: "screen" });
   await page.keyboard.press("Escape");
   await page
@@ -182,11 +184,11 @@ test("desconto acima da alçada é aprovado por outro perfil", async ({ page, co
 });
 test("pede cancelamento em dinheiro, outra pessoa aprova e operador devolve", async ({ page, context }) => {
   await useProfile(context, "caixa");
-  await page.goto("/vendas/caixa");
+  await page.goto("/caixa");
   await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
   await confirm(page, "Confirmar abertura");
   await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
-  await nav(page, "Vendas");
+  await nav(page, "Vendas", "Frente de caixa");
   await newSale(page);
   await page.getByRole("button", { name: "Receber", exact: true }).click();
   await confirm(page.getByRole("dialog"), "Confirmar recebimento");
@@ -227,7 +229,7 @@ test("pede cancelamento em dinheiro, outra pessoa aprova e operador devolve", as
 });
 test("fecha às cegas com diferença e outro perfil confere", async ({ page, context }) => {
   await useProfile(context, "caixa");
-  await page.goto("/vendas/caixa");
+  await page.goto("/caixa");
   await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
   await confirm(page, "Confirmar abertura");
   await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
@@ -237,6 +239,7 @@ test("fecha às cegas com diferença e outro perfil confere", async ({ page, con
   await confirm(page.getByRole("dialog"), "Enviar contagem");
   await expect(page.getByText("Contagem enviada: aguardando conferência.")).toBeVisible();
   await useProfile(context, "gerente");
+  await nav(page, "Vendas", "Frente de caixa");
   await nav(page, "Preços e serviços");
   await nav(page, "Aprovações");
   await page.getByRole("button", { name: /^Conferir sessão de Eva Caixa Exemplo em/ }).click();
@@ -286,17 +289,17 @@ test("configura conta, pede saldo inicial e outro perfil aprova", async ({ page,
 
 test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fechamento", async ({ page, context }) => {
   await useProfile(context, "caixa");
-  await page.goto("/vendas/caixa");
+  await page.goto("/caixa");
   await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
   await confirm(page, "Confirmar abertura");
   await expect(page.getByText("Caixa aberto. Você já pode receber vendas.")).toBeVisible();
-  await nav(page, "Vendas");
+  await nav(page, "Vendas", "Frente de caixa");
   await newSale(page);
   await page.locator("main").getByRole("button", { name: "Excluir", exact: true }).first().click();
   await page.getByRole("dialog").getByLabel("Motivo", { exact: true }).fill("Desistência para conferir relatório");
   await page.getByRole("dialog").getByRole("button", { name: "Confirmar exclusão" }).click();
   await expect(page.getByText("Cancelada", { exact: true }).first()).toBeVisible();
-  await nav(page, "Caixa");
+  await nav(page, "Frente de caixa");
   await page.getByRole("button", { name: "Suprimento", exact: true }).click();
   await page.getByLabel("Valor da transferência", { exact: true }).fill("20,00");
   await page.getByLabel("Nota da transferência", { exact: true }).fill("Fundo de troco para conferência");
@@ -315,7 +318,7 @@ test("Gerente consulta cancelamentos e diferenças depois do cancelamento e fech
   await confirm(page.getByRole("dialog"), "Confirmar entrega");
   await expect(page.getByText("Suprimento entregue e saldo do caixa atualizado.")).toBeVisible();
   await useProfile(context, "caixa");
-  await nav(page, "Caixa");
+  await nav(page, "Frente de caixa");
   await expect(page.getByText(/R\$ 20,00 · Entregue/)).toBeVisible();
   await page.getByRole("button", { name: "Sangria para o cofre", exact: true }).click();
   await page.getByLabel("Valor da transferência", { exact: true }).fill("10,00");

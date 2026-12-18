@@ -9,7 +9,7 @@ import { StockPage, useStock, useCursor, ListState, dateTime } from "../shared";
 import { useTransfers, TransferBadge, blindTransfer, hasArrivals } from "./shared";
 export function TransfersPage() {
   return (
-    <StockPage title="Transferências">
+    <StockPage title="Transferências entre unidades">
       <TransfersList />
     </StockPage>
   );
@@ -51,7 +51,7 @@ function TransfersList() {
         <div className="flex flex-wrap items-center gap-3 text-sm">
           <span>
             Consulta de {session.units.find((u) => u.id === unitId)?.name ?? "outra unidade"}. Para movimentar o
-            estoque, selecione a unidade no cabeçalho.
+            estoque, mude a unidade ativa.
           </span>
           <Button variant="outline" onClick={() => update({ unidade: undefined })}>
             Voltar à unidade ativa
@@ -131,7 +131,7 @@ function TransfersList() {
                       ? "O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico."
                       : "O pedido será cancelado com o motivo e fica no histórico.",
                   disabledReason: viewingOther
-                    ? "Escolha a unidade correspondente no cabeçalho."
+                    ? "Mude para a unidade correspondente."
                     : !t.can.cancel
                       ? "A situação ou sua permissão nesta unidade não permite cancelar esta transferência."
                       : null,

@@ -255,7 +255,7 @@ it("recebimento exige confirmação e aceita dinheiro com troco", async () => {
 it("sem sessão oferece Abrir caixa", async () => {
   const r = await confirmed();
   mount(<PaymentForm sale={r} onSave={vi.fn()} />);
-  expect(await screen.findByRole("link", { name: "Abrir caixa" })).toHaveAttribute("href", "/vendas/caixa");
+  expect(await screen.findByRole("link", { name: "Abrir caixa" })).toHaveAttribute("href", "/caixa");
   expect(screen.queryByLabelText("Valor a receber")).not.toBeInTheDocument();
 });
 it.each([

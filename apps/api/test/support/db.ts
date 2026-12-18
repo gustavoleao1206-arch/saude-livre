@@ -123,6 +123,8 @@ export const TENANT_TABLES = [
   'fiscal_dps_sequences',
   'fiscal_tax_rates',
   'fiscal_tax_classifications',
+  'fiscal_ibpt_settings',
+  'fiscal_ibpt_rates',
   'fiscal_document_snapshots',
   'fiscal_document_snapshot_items',
   // M13 (ADR-0050): a busca das notas no Ambiente Nacional

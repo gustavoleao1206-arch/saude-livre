@@ -1,5 +1,6 @@
 "use client";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { GROUPS } from "@/config/navigation";
 import { FormProvider, useForm, useFormContext, type FieldValues } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
@@ -64,7 +65,7 @@ export function SupplyPage({
       <PageHeader
         title={title}
         description="Suprimentos da rede Saúde Livre"
-        breadcrumb={[{ label: "Suprimentos" }, { label: title }]}
+        breadcrumb={[{ label: GROUPS.supplies }, { label: title }]}
       />
       {(network ? session.networkPermissions : session.permissions).includes(permission) ? (
         <div

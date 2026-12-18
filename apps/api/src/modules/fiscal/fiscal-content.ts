@@ -353,7 +353,7 @@ export async function taxRulesFor(
   };
 }
 
-/** Os percentuais aproximados da Lei 12.741 (etapa 1: os informados pelo administrador na configuração). */
+/** Os percentuais aproximados da Lei 12.741, com a fonte e a versão que a nota cita. */
 export interface ApproximateRates {
   readonly federal: string;
   readonly state: string;
@@ -362,6 +362,7 @@ export interface ApproximateRates {
   readonly version: string | null;
 }
 
+/** Os digitados na configuração do CNPJ: valem quando não há tabela do IBPT vigente (`approximateRatesFor`). */
 export function approximateRatesOf(settings: {
   approxTaxFederal: { toFixed(d: number): string } | null;
   approxTaxState: { toFixed(d: number): string } | null;

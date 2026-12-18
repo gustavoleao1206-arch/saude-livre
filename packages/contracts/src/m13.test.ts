@@ -6,6 +6,7 @@ import {
   FiscalNationalSettingsUpdateSchema,
   FiscalSettingsSchema,
   FiscalSettingsUpdateRequestSchema,
+  saleAcceptsFiscalDocument,
 } from './fiscal.js';
 import {
   FISCAL_EXPORT_CONTENTS,
@@ -169,5 +170,23 @@ describe('contratos M13: exportação contábil', () => {
     });
     expect(ok.success).toBe(true);
     expect(FISCAL_EXPORT_CONTENTS.map((c) => c.file)).toContain('livro-razao.csv');
+  });
+});
+
+describe('saleAcceptsFiscalDocument', () => {
+  const venda = { status: 'confirmed', paymentStatus: 'paid', total: '150.00' };
+  it('aceita a venda quitada, também depois de uma devolução parcial', () => {
+    expect(saleAcceptsFiscalDocument(venda)).toBe(true);
+    expect(saleAcceptsFiscalDocument({ ...venda, paymentStatus: 'partially_refunded' })).toBe(true);
+  });
+  it.each([
+    { paymentStatus: 'unpaid' },
+    { paymentStatus: 'partial' },
+    { paymentStatus: 'refunded' },
+    { total: '0.00' },
+    { status: 'cancelled', paymentStatus: 'partially_refunded' },
+    { status: 'draft' },
+  ])('recusa %j', (extra) => {
+    expect(saleAcceptsFiscalDocument({ ...venda, ...extra })).toBe(false);
   });
 });

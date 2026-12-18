@@ -192,7 +192,7 @@ it.each([
   [{ entityType: "unit", kind: "inventory_overdue" }, "/estoque/inventarios"],
   [{ entityType: "stock_open_vial", kind: "open_vial_expired" }, "/estoque/lotes#frascos-abertos"],
   [{ source: "finance", kind: "title_overdue", entityType: null }, "/financeiro"],
-  [{ source: "sales", kind: "cash_session_day_over", entityType: null }, "/vendas/caixa"],
+  [{ source: "sales", kind: "cash_session_day_over", entityType: null }, "/caixa"],
   [{ source: "sales", kind: "sale_request_pending", entityType: null }, "/vendas/aprovacoes"],
   [{ source: "sales", kind: "sale_unpaid_24h", entityType: null }, `/vendas/${refId}`],
   [{ source: "sales", kind: "package_dose_overdue", entityType: null }, "/pacotes"],

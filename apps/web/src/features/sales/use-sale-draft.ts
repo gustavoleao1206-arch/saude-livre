@@ -72,6 +72,19 @@ export function useSaleDraft(
   const sale = saved.sale;
   // Uma aba pode ter atualizado ou confirmado este registro enquanto a outra estava em segundo plano.
   // A leitura só sinaliza divergência. A trava final continua sendo a versão no PATCH e na confirmação.
+  // A volta à aba fica anotada: com a tela ocupada ou sem rede naquele instante, a leitura acontece assim que puder.
+  const returned = useRef(false);
+  useEffect(() => {
+    const mark = () => {
+      returned.current = true;
+    };
+    window.addEventListener("focus", mark);
+    document.addEventListener("visibilitychange", mark);
+    return () => {
+      window.removeEventListener("focus", mark);
+      document.removeEventListener("visibilitychange", mark);
+    };
+  }, []);
   useEffect(() => {
     if (!sale || paused || saving || conflict) return;
     let live = true,
@@ -81,6 +94,7 @@ export function useSaleDraft(
       if (document.visibilityState === "hidden" || !navigator.onLine) return;
       timer = window.setTimeout(() => {
         if (writing.current) return;
+        returned.current = false;
         void sales
           .get(sale.id)
           .then((current) => {
@@ -98,6 +112,7 @@ export function useSaleDraft(
     };
     window.addEventListener("focus", inspect);
     document.addEventListener("visibilitychange", inspect);
+    if (returned.current) inspect();
     return () => {
       live = false;
       window.clearTimeout(timer);

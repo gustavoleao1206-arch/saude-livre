@@ -282,11 +282,11 @@ test("o usuário de unidade entra com a senha provisória, troca a senha e só v
     await expect(staffPage.getByRole("combobox", { name: `Unidade ativa: ${data.unitName}` })).toBeVisible();
   });
 
-  await test.step("menu sem Administração", async () => {
+  await test.step("menu sem Gestão e administração", async () => {
     const nav = staffPage.getByRole("navigation", { name: "Navegação principal" });
     await expect(nav.getByRole("link", { name: "Pacientes", exact: true })).toBeVisible();
     for (const label of ADMIN_LINKS) await expect(nav.getByRole("link", { name: label, exact: true })).toHaveCount(0);
-    await expect(nav.getByText("Administração", { exact: true })).toHaveCount(0);
+    await expect(nav.getByText("Gestão e administração", { exact: true })).toHaveCount(0);
   });
 
   await test.step("/usuarios mostra 'sem acesso' sem buscar dados; a API recusa a rota", async () => {

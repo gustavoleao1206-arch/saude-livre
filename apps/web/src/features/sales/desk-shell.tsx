@@ -29,7 +29,6 @@ export function canReceive(till: State) {
 }
 const tabs = [
   ["/vendas", "Balcão", LayoutList],
-  ["/vendas/caixa", "Meu caixa", Wallet],
   ["/vendas/aprovacoes", "Aprovações", BadgeCheck],
   ["/vendas/relatorios", "Relatórios", ChartNoAxesColumn],
   ["/vendas/precos", "Preços e serviços", Tags],
@@ -90,12 +89,13 @@ export function DeskShell({ children, title }: { children: ReactNode; title: str
   const maySetup = s.networkPermissions.includes("finance.settings.manage") && s.permissions.includes("finance.read");
   const sales = s.permissions.includes("sales.read");
   const onDesk = path === "/vendas";
+  const onCash = path === "/caixa";
   return (
     <Till.Provider value={till}>
       <div className="min-w-0 space-y-4 [overflow-wrap:anywhere] [&_button]:max-w-full [&_button]:whitespace-normal">
         <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{onDesk ? "Vendas e caixa" : title}</h1>
+            <h1 className="text-2xl font-semibold tracking-tight">{onDesk ? "Vendas" : title}</h1>
             <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
               <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
                 <Building2 className="size-3.5" aria-hidden />
@@ -112,7 +112,23 @@ export function DeskShell({ children, title }: { children: ReactNode; title: str
             </div>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-            {canOperate && onDesk && (
+            {onCash && sales && (
+              <Button asChild variant="outline" className="min-h-10 px-3 text-xs">
+                <Link href="/vendas" prefetch={false}>
+                  <LayoutList aria-hidden />
+                  Balcão de vendas
+                </Link>
+              </Button>
+            )}
+            {canOperate && !onCash && (
+              <Button asChild variant="outline" className="min-h-10 px-3 text-xs">
+                <Link href="/caixa" prefetch={false}>
+                  <Wallet aria-hidden />
+                  Frente de caixa
+                </Link>
+              </Button>
+            )}
+            {canOperate && (onDesk || onCash) && (
               <Button asChild variant="outline" className="min-h-10 whitespace-normal px-2 text-xs sm:px-3">
                 <Link href="/vendas/outra-unidade" aria-label="Receber venda de outra unidade" prefetch={false}>
                   <ArrowLeftRight aria-hidden />
@@ -134,38 +150,38 @@ export function DeskShell({ children, title }: { children: ReactNode; title: str
             )}
           </div>
         </header>
-        <nav aria-label="Vendas e caixa" className="flex flex-wrap gap-x-1 border-b text-[13px]">
-          {tabs
-            .filter(([href]) =>
-              href === "/vendas/caixa"
-                ? canOperate
-                : href === "/vendas/aprovacoes"
+        {!onCash && (
+          <nav aria-label="Vendas" className="flex flex-wrap gap-x-1 border-b text-[13px]">
+            {tabs
+              .filter(([href]) =>
+                href === "/vendas/aprovacoes"
                   ? s.permissions.some((p) => p === "sales.approve" || p === "finance.read" || p === "finance.write")
                   : sales,
-            )
-            .map(([href, label, Icon]) => (
-              <Link
-                key={href}
-                href={href}
-                prefetch={false}
-                aria-current={path === href ? "page" : undefined}
-                className="inline-flex min-h-10 items-center gap-1.5 rounded-t-md border-b-2 border-transparent px-2 text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground sm:px-3"
+              )
+              .map(([href, label, Icon]) => (
+                <Link
+                  key={href}
+                  href={href}
+                  prefetch={false}
+                  aria-current={path === href ? "page" : undefined}
+                  className="inline-flex min-h-10 items-center gap-1.5 rounded-t-md border-b-2 border-transparent px-2 text-muted-foreground hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring aria-[current=page]:border-primary aria-[current=page]:font-semibold aria-[current=page]:text-foreground sm:px-3"
+                >
+                  <Icon aria-hidden className="size-4" />
+                  {label}
+                </Link>
+              ))}
+            {onDesk && (
+              <button
+                type="button"
+                onClick={toggle}
+                className="ms-auto min-h-9 px-2 text-xs text-muted-foreground hover:underline"
               >
-                <Icon aria-hidden className="size-4" />
-                {label}
-              </Link>
-            ))}
-          {onDesk && (
-            <button
-              type="button"
-              onClick={toggle}
-              className="ms-auto min-h-9 px-2 text-xs text-muted-foreground hover:underline"
-            >
-              Visão clássica
-            </button>
-          )}
-        </nav>
-        {canOperate && !opened && till !== "loading" && path !== "/vendas/caixa" && (
+                Visão clássica
+              </button>
+            )}
+          </nav>
+        )}
+        {canOperate && !opened && till !== "loading" && !onCash && (
           <aside className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
             <Wallet className="size-4" aria-hidden />
             <span>
@@ -184,7 +200,7 @@ export function DeskShell({ children, title }: { children: ReactNode; title: str
                 </Link>
               )
             ) : (
-              <Link className="font-semibold underline" href="/vendas/caixa">
+              <Link className="font-semibold underline" href="/caixa">
                 {typeof till === "object" && !till.mine && till.free ? "Abrir caixa" : "Ver meu caixa"}
               </Link>
             )}

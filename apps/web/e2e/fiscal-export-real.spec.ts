@@ -1,9 +1,9 @@
 // E2E de ponta a ponta da EXPORTAÇÃO CONTÁBIL (C-35, ADR-0032, T-0055) contra a API REAL (só com E2E_FULLSTACK=1).
 // Projeto `fullstack-fiscal-export`: roda depois do fluxo-real.spec.ts e continua com a conta do administrador do
 // `bootstrap --demo`, que tem `fiscal.export` de rede. Cobre:
-// - o botão na tela fiscal, o diálogo com os CNPJs da rede e o mês anterior sugerido;
+// - o link na tela fiscal, a tela Exportação contábil com os CNPJs da rede e o mês anterior sugerido (ADR-0052);
 // - o download do pacote de verdade: o nome da API e um ZIP (a API monta mesmo com o mês sem notas);
-// - axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro, com o diálogo aberto.
+// - axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro.
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type BrowserContext, type Page } from "@playwright/test";
@@ -77,7 +77,7 @@ async function visual(p: Page, what: string) {
   await p.setViewportSize({ width: 1440, height: 900 });
 }
 
-test("exportar para o contador: o CNPJ, o mês sugerido e o pacote .zip da API", async () => {
+test("Exportação contábil: o CNPJ, o mês sugerido e o pacote .zip da API", async () => {
   test.setTimeout(240_000);
   await admin.goto("/login");
   await admin.getByLabel("E-mail", { exact: true }).fill(ADMIN_EMAIL);
@@ -88,23 +88,24 @@ test("exportar para o contador: o CNPJ, o mês sugerido e o pacote .zip da API",
   await expect(admin).toHaveURL(/\/dashboard$/);
 
   await admin.goto("/fiscal");
-  await admin.getByRole("button", { name: "Exportar para o contador" }).click();
-  const dialog = admin.getByRole("dialog", { name: "Exportar para o contador" });
-  await expect(dialog).toBeVisible();
-  await expect(dialog.getByText("Carregando CNPJs…")).toHaveCount(0);
-  const cnpj = dialog.getByLabel("CNPJ");
+  await admin.getByRole("main").getByRole("link", { name: "Exportação contábil" }).click();
+  await expect(admin).toHaveURL(/\/contabil\/exportacao$/);
+  const screen = admin.getByRole("main");
+  await expect(screen.getByRole("heading", { level: 1, name: "Exportação contábil" })).toBeVisible();
+  await expect(screen.getByText("Carregando CNPJs…")).toHaveCount(0);
+  const cnpj = screen.getByLabel("CNPJ");
   if (!(await cnpj.inputValue())) {
     const first = await cnpj.locator("option:not([value=''])").first().getAttribute("value");
     await cnpj.selectOption(first!);
   }
   // O mês anterior sugerido pela API (o formato do campo é aaaa-mm).
-  const month = dialog.getByLabel("Mês");
+  const month = screen.getByLabel("Mês");
   await expect(month).toHaveValue(/^\d{4}-\d{2}$/);
-  await expect(dialog.getByRole("region", { name: "O que vai no pacote" })).toContainText("notas-fiscais.csv");
-  await visual(admin, "exportar para o contador");
+  await expect(screen.getByRole("region", { name: "O que vai no pacote" })).toContainText("notas-fiscais.csv");
+  await visual(admin, "exportação contábil");
 
   const download = admin.waitForEvent("download");
-  await dialog.getByRole("button", { name: "Baixar pacote (.zip)" }).click();
+  await screen.getByRole("button", { name: "Baixar pacote (.zip)" }).click();
   const file = await download;
   expect(file.suggestedFilename()).toMatch(
     new RegExp(`^exportacao-contabil_[0-9A-Z]{14}_${await month.inputValue()}\\.zip$`),
@@ -112,5 +113,5 @@ test("exportar para o contador: o CNPJ, o mês sugerido e o pacote .zip da API",
   const bytes = await readFile((await file.path())!);
   // Um ZIP de verdade (PK\x03\x04), montado pela API.
   expect(bytes.subarray(0, 4).toString("hex")).toBe("504b0304");
-  await expect(dialog.getByRole("status").filter({ hasText: "Pacote baixado." })).toBeVisible();
+  await expect(screen.getByRole("status").filter({ hasText: "Pacote baixado." })).toBeVisible();
 });

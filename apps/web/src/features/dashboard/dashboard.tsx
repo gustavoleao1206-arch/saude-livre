@@ -6,7 +6,7 @@ import { ManagementPanel } from "./management";
 import { DashboardMonthCalendar } from "./month-calendar";
 import { DashboardAppointments } from "./appointments";
 import { ArrowRight, ShoppingBag, Syringe, UserRound, type LucideIcon } from "lucide-react";
-import { ADMIN_GROUP_LABEL, visibleNavigation } from "@/config/navigation";
+import { GROUPS, visibleNavigation } from "@/config/navigation";
 import { formatDateTimeIn } from "@/lib/format";
 import { useActiveUnit, useSession } from "@/lib/session/session-provider";
 import { Card, CardContent, CardHeader } from "@/components/ui/card";
@@ -50,7 +50,9 @@ export function Dashboard() {
   const { user, tenant, units, permissions, session } = useSession();
   const { activeUnit } = useActiveUnit();
   const shortcuts = [
-    ...(visibleNavigation(permissions).find((group) => group.label === ADMIN_GROUP_LABEL)?.items ?? []),
+    ...visibleNavigation(permissions)
+      .flatMap((group) => group.items)
+      .filter((item) => item.permission?.startsWith("admin.")),
     { id: "profile", label: "Meu perfil", href: "/meu-perfil", icon: UserRound },
   ];
   const mfa = user.mfaEnrolled
@@ -62,7 +64,7 @@ export function Dashboard() {
     <>
       <PageHeader
         title="Dashboard"
-        breadcrumb={[{ label: "Visão geral" }, { label: "Dashboard" }]}
+        breadcrumb={[{ label: GROUPS.overview }, { label: "Dashboard" }]}
         description={`Visão geral da unidade ${activeUnit.name}.`}
       />
 

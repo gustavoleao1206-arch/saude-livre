@@ -489,6 +489,56 @@ export const PROBLEM_CODES = [
     message: 'Esta venda ainda não tem prévia de nota: confirme a venda antes.',
     field: 'saleId',
   },
+  /** (0.63.0, ADR-0049 etapa 2) Tributos aproximados pela tabela do IBPT. */
+  {
+    code: 'fiscal.ibpt_token_required',
+    status: 422,
+    message: 'Cole o token do IBPT antes de ligar a consulta automática.',
+    field: 'token',
+  },
+  {
+    code: 'fiscal.ibpt_config_incomplete',
+    status: 422,
+    message: 'Preencha o código NBS e o município na configuração fiscal deste CNPJ antes de usar a tabela do IBPT.',
+  },
+  {
+    code: 'fiscal.ibpt_token_rejected',
+    status: 422,
+    message: 'O IBPT recusou o token. Confira se ele é deste CNPJ e cole de novo.',
+    field: 'token',
+  },
+  {
+    code: 'fiscal.ibpt_code_not_found',
+    status: 422,
+    message: 'A tabela do IBPT não tem o código NBS deste CNPJ. Confira o código na configuração fiscal.',
+  },
+  {
+    code: 'fiscal.ibpt_unavailable',
+    status: 503,
+    message:
+      'Não deu para consultar o IBPT agora. A tabela guardada continua valendo até vencer. Tente de novo em alguns minutos.',
+  },
+  {
+    code: 'fiscal.ibpt_file_invalid',
+    status: 422,
+    message: 'O arquivo não é a tabela do IBPT em CSV. Baixe de novo no site do IBPT e envie sem abrir no Excel.',
+  },
+  {
+    code: 'fiscal.ibpt_file_other_uf',
+    status: 422,
+    message:
+      'O nome do arquivo não é o da tabela do estado deste CNPJ. Baixe a tabela do estado certo e envie sem mudar o nome.',
+  },
+  {
+    code: 'fiscal.ibpt_table_expired',
+    status: 422,
+    message: 'Esta tabela já venceu. Use a versão vigente do IBPT.',
+  },
+  {
+    code: 'fiscal.ibpt_no_manual_rate',
+    status: 409,
+    message: 'Não há preenchimento manual em uso neste CNPJ.',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',
@@ -1364,7 +1414,7 @@ export const PROBLEM_CODES = [
   {
     code: 'data_import.unit_required',
     status: 422,
-    message: 'Escolha a unidade dos pacientes (a unidade ativa, no topo da tela) antes de enviar a planilha.',
+    message: 'Mude a unidade ativa para a dos pacientes antes de enviar a planilha.',
   },
   {
     code: 'data_import.real_data_not_ready',

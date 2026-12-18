@@ -87,23 +87,26 @@ describe("App Shell", () => {
     render(<Shell profile={profile} />);
     const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
     expect(!!menu.queryByRole("link", { name: "Pacientes" })).toBe(patients);
-    expect(!!menu.queryByRole("link", { name: "Estoque de vacinas" })).toBe(stock);
+    expect(!!menu.queryByRole("link", { name: "Estoque e lotes" })).toBe(stock);
     // CRM e Relatórios (T-0040) estão disponíveis para o administrador.
     if (profile === "admin") {
       expect(menu.getByRole("link", { name: "CRM" })).toHaveAttribute("href", "/crm");
       expect(menu.getByRole("link", { name: "Relatórios" })).toHaveAttribute("href", "/relatorios");
     }
   });
-  it.each(["admin", "aplicador", "financeiro"] as const)("menu de %s reúne as entradas em Pacotes", (profile) => {
-    render(<Shell profile={profile} />);
-    const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
-    expect(menu.getByRole("link", { name: "Pacotes" })).toHaveAttribute("href", "/pacotes");
-    expect(menu.queryByRole("link", { name: "Pacotes · Relatórios" })).not.toBeInTheDocument();
-    expect(menu.queryByRole("link", { name: "Pacotes · Demanda para compras" })).not.toBeInTheDocument();
-    if (profile !== "aplicador") {
-      expect(menu.getByRole("link", { name: "Relatórios" })).toHaveAttribute("href", "/relatorios");
-    }
-  });
+  it.each(["admin", "aplicador", "financeiro"] as const)(
+    "menu de %s reúne as entradas em Pacotes e planos",
+    (profile) => {
+      render(<Shell profile={profile} />);
+      const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
+      expect(menu.getByRole("link", { name: "Pacotes e planos" })).toHaveAttribute("href", "/pacotes");
+      expect(menu.queryByRole("link", { name: "Pacotes · Relatórios" })).not.toBeInTheDocument();
+      expect(menu.queryByRole("link", { name: "Pacotes · Demanda para compras" })).not.toBeInTheDocument();
+      if (profile !== "aplicador") {
+        expect(menu.getByRole("link", { name: "Relatórios" })).toHaveAttribute("href", "/relatorios");
+      }
+    },
+  );
   it("busca e troca a unidade ativa pela API e revalida a página", async () => {
     const session = getMockSession("admin");
     const target = session.units.find((unit) => unit.name === "Boa Viagem")!;
@@ -116,6 +119,30 @@ describe("App Shell", () => {
     expect(await screen.findByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toBeVisible();
     expect(changeActiveUnit).toHaveBeenCalledWith(target.id);
     expect(mock.refresh).toHaveBeenCalled();
+  });
+  it("o menu lateral diz se a unidade ativa é matriz ou filial, com o CNPJ, e o seletor aparece uma vez só", async () => {
+    const session = getMockSession("admin");
+    const target = session.units.find((unit) => unit.name === "Boa Viagem")!;
+    vi.mocked(changeActiveUnit).mockResolvedValue({ ...session, activeUnitId: target.id });
+    const user = userEvent.setup();
+    const { container } = render(<Shell />);
+    const sidebar = within(container.querySelector<HTMLElement>('[data-slot="sidebar"]')!);
+    const selector = sidebar.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" });
+    expect(selector).toHaveTextContent("Matriz");
+    expect(selector).toHaveAccessibleDescription("Matriz, CNPJ 11.222.333/0001-81");
+    expect(screen.getAllByRole("combobox", { name: /^Unidade ativa/ })).toHaveLength(1);
+    await user.click(selector);
+    await user.type(screen.getByRole("combobox", { name: "Buscar unidade" }), "01DE");
+    await user.click(screen.getByRole("option", { name: /Boa Viagem.*Filial · CNPJ 12\.ABC\.345\/01DE-35/ }));
+    expect(await sidebar.findByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toHaveAccessibleDescription(
+      "Filial, CNPJ 12.ABC.345/01DE-35",
+    );
+  });
+  it("com o menu recolhido, a unidade ativa passa para o cabeçalho com a mesma etiqueta", () => {
+    render(<Shell defaultOpen={false} />);
+    const selector = within(screen.getByRole("banner")).getByRole("combobox", { name: "Unidade ativa: Ponta Verde" });
+    expect(selector).toHaveTextContent("Matriz");
+    expect(screen.getAllByRole("combobox", { name: /^Unidade ativa/ })).toHaveLength(1);
   });
   it("mantém a unidade e avisa quando a API recusa a troca", async () => {
     vi.mocked(changeActiveUnit).mockRejectedValue(new ProblemError(problemFromCode("access.unit_not_allowed")));

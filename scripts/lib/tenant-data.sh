@@ -63,7 +63,7 @@ sl_wipe_tenant_data() {
       "application_screening_answers", "external_doses", "fiscal_settings", "fiscal_documents", "fiscal_certificates",
       "fiscal_description_settings", "fiscal_dps_sequences", "fiscal_tax_rates", "fiscal_tax_classifications",
       "fiscal_document_snapshots", "fiscal_document_snapshot_items", "fiscal_distribution_syncs",
-      "fiscal_distribution_documents", "crm_contacts",
+      "fiscal_distribution_documents", "fiscal_ibpt_settings", "fiscal_ibpt_rates", "crm_contacts",
       "vaccine_packages", "vaccine_package_versions", "vaccine_package_items", "package_terms", "rnds_outbox",
       "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",

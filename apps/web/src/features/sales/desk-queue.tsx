@@ -469,7 +469,7 @@ export function DeskQueue() {
                           {a.pay && typeof till === "object" && !till.mine && till.free ? (
                             <Button asChild variant="outline" className="h-auto min-h-9 text-xs">
                               <Link
-                                href={`/vendas/caixa?receber=${r.id}&unidade=${unitId}`}
+                                href={`/caixa?receber=${r.id}&unidade=${unitId}`}
                                 prefetch={false}
                                 onClick={() => setView((prev) => ({ ...prev, focus: r.id }))}
                               >

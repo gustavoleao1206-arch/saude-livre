@@ -1,5 +1,5 @@
 import { Inject, Injectable } from '@nestjs/common';
-import { canonicalDpsSeries } from '@sl/contracts';
+import { canonicalDpsSeries, saleAcceptsFiscalDocument } from '@sl/contracts';
 import type {
   FiscalDocument,
   FiscalDocumentCancelRequestSchema,
@@ -499,6 +499,7 @@ export class FiscalService {
           id: string;
           unit_id: string;
           legal_entity_id: string;
+          status: string;
           payment_status: string;
           total: Prisma.Decimal;
           customer_kind: string;
@@ -506,15 +507,24 @@ export class FiscalService {
           company_id: string | null;
           taker_name: string | null;
         }[]
-      >`SELECT s.id, s.unit_id, s.legal_entity_id, s.payment_status, s.total, s.customer_kind, s.payer_person_id,
-               s.company_id, coalesce(c.corporate_name, p.full_name) AS taker_name
+      >`SELECT s.id, s.unit_id, s.legal_entity_id, s.status, s.payment_status, s.total, s.customer_kind,
+               s.payer_person_id, s.company_id, coalesce(c.corporate_name, p.full_name) AS taker_name
           FROM sales s
           LEFT JOIN client_companies c ON c.tenant_id = s.tenant_id AND c.id = s.company_id AND s.customer_kind = 'company'
           LEFT JOIN patients p ON p.tenant_id = s.tenant_id AND p.id = s.payer_person_id AND s.customer_kind <> 'company'
          WHERE s.id = ${saleId}::uuid
          FOR UPDATE OF s`;
       if (!sale || !hasAt(auth.grants, sale.unit_id, 'fiscal.write')) throw new ProblemException('resource.not_found');
-      if (sale.payment_status !== 'paid' || Number(sale.total) <= 0) throw new ProblemException('fiscal.sale_not_paid');
+      // Depois de uma devolução parcial, o total já é o saldo: a nota substituta sai por ele.
+      if (
+        !saleAcceptsFiscalDocument({
+          status: sale.status,
+          paymentStatus: sale.payment_status,
+          total: sale.total.toFixed(2),
+        })
+      ) {
+        throw new ProblemException('fiscal.sale_not_paid');
+      }
       const settings = await tx.fiscalSettings.findUnique({
         where: { tenantId_legalEntityId: { tenantId: auth.session.tenantId, legalEntityId: sale.legal_entity_id } },
       });

@@ -257,9 +257,9 @@ function deskQuery(
        WHEN f.status='authorized' AND f.amount<>s.total THEN 'amount_review'
        WHEN f.status='authorized' AND f.environment IS DISTINCT FROM 'production' THEN coalesce(f.environment,'review')
        WHEN (f.status IS NULL OR f.status='queued') AND NOT coalesce(fs.enabled,false) THEN 'disabled'
-       WHEN f.id IS NULL AND s.status='confirmed' AND s.payment_status='paid' AND s.total>0 THEN 'review' ELSE coalesce(f.status,'waiting') END,
+       WHEN f.id IS NULL AND s.status='confirmed' AND s.payment_status IN ('paid','partially_refunded') AND s.total>0 THEN 'review' ELSE coalesce(f.status,'waiting') END,
     'updated',f.updated_at,'next',CASE WHEN f.status='queued' THEN f.next_attempt_at END,'attempts',coalesce(f.attempts,0),'deadline',NULL,'kind',f.kind,
-    'attention',coalesce(f.status='rejected' OR (f.status='authorized' AND f.amount<>s.total) OR (f.status='queued' AND f.rejection_code='NFSE-CONFERIR'),false) OR (f.id IS NULL AND s.status='confirmed' AND s.payment_status='paid' AND s.total>0) OR coalesce(f.status='queued' AND NOT coalesce(fs.enabled,false),false)) END fiscal,
+    'attention',coalesce(f.status='rejected' OR (f.status='authorized' AND f.amount<>s.total) OR (f.status='queued' AND f.rejection_code='NFSE-CONFERIR'),false) OR (f.id IS NULL AND s.status='confirmed' AND s.payment_status IN ('paid','partially_refunded') AND s.total>0) OR coalesce(f.status='queued' AND NOT coalesce(fs.enabled,false),false)) END fiscal,
    CASE WHEN r.id IS NOT NULL THEN jsonb_build_object(
     'id',r.id,'state',CASE WHEN r.status IN ('pending','error') AND r.last_error_code=ANY(${OFFICIAL_RECORD_REVIEW_CODES}::text[]) THEN 'review'
       WHEN r.status='confirmed' AND r.environment IS DISTINCT FROM 'production' THEN coalesce(r.environment,'review')

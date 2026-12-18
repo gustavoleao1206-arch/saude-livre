@@ -61,10 +61,7 @@ export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale
           <Notice>
             É necessário um caixa aberto da sua pessoa para receber.{" "}
             {!state.data.current.session && (
-              <Link
-                className="underline"
-                href={desk ? `/vendas/caixa?receber=${sale.id}&unidade=${unitId}` : "/vendas/caixa"}
-              >
+              <Link className="underline" href={desk ? `/caixa?receber=${sale.id}&unidade=${unitId}` : "/caixa"}>
                 Abrir caixa
               </Link>
             )}

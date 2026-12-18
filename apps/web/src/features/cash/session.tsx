@@ -28,7 +28,7 @@ import {
 } from "@/features/sales/shared";
 export function CashPage({ resume }: { resume?: string } = {}) {
   return (
-    <CommercePage title="Meu caixa" permission="sales.cash.operate">
+    <CommercePage title="Frente de caixa" permission="sales.cash.operate">
       <MySession resume={resume} />
     </CommercePage>
   );

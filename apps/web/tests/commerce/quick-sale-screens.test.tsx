@@ -217,6 +217,23 @@ it("voltar à aba revalida a versão no servidor antes de editar um rascunho já
   expect(createDraft).not.toHaveBeenCalled();
 });
 
+it("voltar à aba sem rede não perde a conferência: ela acontece quando a rede volta", async () => {
+  const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+  const api = createSalesMock(admin());
+  const sale = await api.create(input());
+  mount(sale.id);
+  await screen.findByLabelText("Quantidade do item 1");
+  await api.update(sale.id, { ...input(), version: sale.version, notes: "Atualizado em outra aba" });
+  online.mockReturnValue(false);
+  fireEvent.offline(window);
+  fireEvent.focus(window);
+  await new Promise((resolve) => setTimeout(resolve, 200));
+  expect(screen.queryByRole("button", { name: "Reabrir a versão salva" })).toBeNull();
+  online.mockReturnValue(true);
+  fireEvent.online(window);
+  expect(await screen.findByRole("button", { name: "Reabrir a versão salva" })).toBeEnabled();
+});
+
 async function stockFixture() {
   const unitId = admin().activeUnitId;
   const table = await createSalesMock(admin()).currentPrices({ unitId });

@@ -10,10 +10,12 @@ import * as C from "@sl/contracts";
 import type { FiscalData } from "@/features/fiscal/data";
 import { clone, fail, find, getCommerceStore, id, now, parse, stamp, unit, version } from "@/mocks/commerce/store";
 
+import { type FiscalIbptStore, ibptApproximateRates, ibptSituation } from "@/mocks/fiscal/ibpt";
+
 type Snapshot = NonNullable<C.FiscalDocumentContent["snapshot"]>;
 
 /** O pedaço do estado do mock fiscal que estas funções usam (fica em `FiscalStore`). */
-export interface FiscalDescriptionStore {
+export interface FiscalDescriptionStore extends FiscalIbptStore {
   settings: C.FiscalSettings[];
   documents: C.FiscalDocument[];
   certificates: Record<string, C.FiscalCertificate>;
@@ -121,7 +123,7 @@ function noteTaxes(store: FiscalDescriptionStore, settings: C.FiscalSettings, am
       legalBasis: `${classification.legalBasis} | ${rate.legalBasis}`,
     };
   }
-  const approx = settings.national?.approximateTaxes ?? null;
+  const approx = ibptApproximateRates(store, settings);
   const approxCents = approx ? C.approximateTaxesCents(amountCents, approx) : null;
   return {
     competence,
@@ -141,8 +143,8 @@ function noteTaxes(store: FiscalDescriptionStore, settings: C.FiscalSettings, am
             federal: C.centsToMoney(approxCents.federal),
             state: C.centsToMoney(approxCents.state),
             municipal: C.centsToMoney(approxCents.municipal),
-            source: "tabela informada pelo administrador",
-            version: null,
+            source: approx.source,
+            version: approx.version,
           }
         : null,
   };
@@ -180,7 +182,7 @@ function describeSale(
   maskPersonalData: boolean,
 ): C.FiscalDescriptionResult {
   const desc = store.descriptions[settings.legalEntityId] ?? defaultDescriptionConfig(settings.legalEntityId);
-  const approx = settings.national?.approximateTaxes ?? null;
+  const approx = ibptApproximateRates(store, settings);
   return C.buildFiscalDescription({
     settings: {
       serviceDescription: settings.serviceDescription ?? C.FISCAL_DEFAULT_SERVICE_DESCRIPTION,
@@ -191,9 +193,7 @@ function describeSale(
     },
     entries: entriesOf(sale),
     expectedTotalCents: amountCents,
-    additionalInfo: approx
-      ? C.approximateTaxesText(amountCents, { ...approx, source: "tabela informada pelo administrador", version: null })
-      : null,
+    additionalInfo: approx ? C.approximateTaxesText(amountCents, approx) : null,
     maskPersonalData,
   });
 }
@@ -380,7 +380,7 @@ export function createFiscalDescriptionMock(
           message: "Sem alíquota ou classificação do IBS e da CBS vigente para a competência.",
         });
       const existing = db().documents.find((d) => d.sale.id === saleId && d.status !== "cancelled") ?? null;
-      const paid = sale.paymentStatus === "paid";
+      const paid = C.saleAcceptsFiscalDocument(sale);
       const national = settings.national;
       const nationalOn = national && national.environment !== "disabled" && national.dpsSeries;
       const gross = sale.items.reduce(
@@ -628,13 +628,32 @@ function checksFor(store: FiscalDescriptionStore, s: C.FiscalSettings): C.Fiscal
 
   const approx = s.national?.approximateTaxes ?? null;
   const approxLabel = "Tributos aproximados (Lei 12.741/2012)";
-  if (!approx)
+  const ibpt = ibptSituation(store, s);
+  if (ibpt.current)
+    add(
+      "approximate_taxes",
+      approxLabel,
+      ibpt.status === "expiring" ? "warning" : "ok",
+      `${ibpt.current.source === "manual" ? "Preenchimento manual" : "IBPT"}, versão ${ibpt.current.tableVersion}, vale até ${ibpt.until!.split("-").reverse().join("/")} · Federal ${comma(ibpt.current.federal)}% · Estadual ${comma(ibpt.current.state)}% · Municipal ${comma(ibpt.current.municipal)}%`,
+      ibpt.status === "expiring" ? "Atualize a tabela do IBPT antes do vencimento" : undefined,
+    );
+  else if (approx && (ibpt.enabled || ibpt.status === "expired"))
+    add(
+      "approximate_taxes",
+      approxLabel,
+      "warning",
+      `${ibpt.status === "expired" ? "A tabela do IBPT venceu" : "Ainda sem a tabela do IBPT"}: a nota usa os percentuais digitados na configuração`,
+      "Atualize a tabela do IBPT",
+    );
+  else if (!approx)
     add(
       "approximate_taxes",
       approxLabel,
       national ? "error" : "warning",
-      "Sem os percentuais aproximados",
-      "Informe os percentuais da tabela vigente (federal, estadual e municipal)",
+      ibpt.status === "expired"
+        ? "A tabela do IBPT venceu e não há outros percentuais"
+        : "Sem os percentuais aproximados",
+      "Atualize a tabela do IBPT ou informe os percentuais da tabela vigente (federal, estadual e municipal)",
     );
   else if (Number(approx.federal) + Number(approx.state) + Number(approx.municipal) === 0)
     add(
