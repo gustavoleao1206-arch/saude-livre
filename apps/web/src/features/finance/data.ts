@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (Etapa 4a, M06 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: Etapa 4a, M06 3.5.
 //
 // Fachada de dados do FINANCEIRO (rotas da seção 4.4 de `.ai/architecture/M05-M06-vendas-financeiro.md`;
 // ADR-0011): a configuração da 4a e, na 4b, títulos, baixas, transferências, extrato, fluxo de caixa e

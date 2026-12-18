@@ -4,7 +4,7 @@
 
 ## 1. Visão geral
 
-**Monólito modular** em monorepo pnpm, com frontend e API separados por uma fronteira física de arquivos (que também separa o trabalho dos agentes).
+**Monólito modular** em monorepo pnpm, com frontend e API separados por uma fronteira física de arquivos.
 
 ```
 Navegador ──► apps/web (Next.js 16, :3100) ──/api/*──► apps/api (NestJS 12, :3333) ──► PostgreSQL 18 (:5433)
@@ -32,13 +32,13 @@ Navegador ──► apps/web (Next.js 16, :3100) ──/api/*──► apps/api 
 ## 3. Estrutura do repositório
 
 ```
-apps/web        Next.js — interface (Codex) + arquivos de segurança/integração (Claude)
-apps/api        NestJS — API, domínio, Prisma (Claude)
-packages/contracts  Zod + tipos + OpenAPI (Claude)
-packages/config     tsconfig/ESLint compartilhados (Claude)
+apps/web        Next.js — interface + arquivos de segurança/integração
+apps/api        NestJS — API, domínio, Prisma
+packages/contracts  Zod + tipos + OpenAPI
+packages/config     tsconfig/ESLint compartilhados
 infra/docker    PostgreSQL de desenvolvimento
-scripts/        setup, check, scope guard, codex-task, backup, hooks
-.ai/            protocolo entre agentes (tarefas, prompts, handoffs, revisões, ADRs)
+scripts/        setup, check, backup, hooks
+.ai/            registros do projeto (tarefas, revisões, ADRs, contratos e o histórico das entregas)
 ```
 
 ### Backend modular

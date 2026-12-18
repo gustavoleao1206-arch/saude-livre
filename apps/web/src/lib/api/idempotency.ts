@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 
 /**
  * Uma chave por envio (o servidor guarda o resultado por 24 h; ver IdempotencyService na API).

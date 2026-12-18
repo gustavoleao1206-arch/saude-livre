@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M07, decisões CE1 a CE5). O Codex pode IMPORTAR, não editar.
+// Referência: M07, decisões CE1 a CE5.
 //
 // Fachada dos LINKS DE ASSINATURA DA AGENDA (.ics), para o Google Agenda e o Calendário da Apple:
 // - quem vê a agenda da unidade (`appointments.read`) gera, renova e revoga os PRÓPRIOS links, um por unidade (CE3,

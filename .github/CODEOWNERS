@@ -1,6 +1,6 @@
-# Responsáveis técnicos por área (o Claude revisa tudo; o proprietário aprova integrações em main).
+# Responsáveis técnicos por área (o Claude Code desenvolve e revisa; o proprietário aprova integrações em main).
 # Observação: no GitHub Free a exigência de revisão não é aplicada em repositórios privados;
-# a fronteira entre agentes é garantida pelo scope guard (scripts/scope-guard.mjs) e pelo CI.
+# a verificação é da CI e da revisão descrita no CLAUDE.md.
 *                      @gustavoleao1206-arch
 /apps/api/             @gustavoleao1206-arch
 /packages/             @gustavoleao1206-arch

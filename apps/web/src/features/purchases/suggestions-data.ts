@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M14b, decisão M14-2). O Codex pode IMPORTAR, não editar.
+// Referência: M14b, decisão M14-2.
 //
 // Fachada da SUGESTÃO DE COMPRA (`purchases.write` na unidade): por vacina, a conta à vista — consumo dos últimos 90
 // dias, necessidade na cobertura, agendadas, vendidas sem agendamento, mínimo, disponível, pedidos em aberto e

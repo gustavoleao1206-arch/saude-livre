@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M11 modo A, ADR-0017). O Codex pode IMPORTAR, não editar.
+// Referência: M11 modo A, ADR-0017.
 //
 // Fachada de dados do CRM, MODO A: a lista de contatos da recepção, por unidade, calculada na hora pelo cartão de
 // vacinas, e o registro do contato. O sistema não envia nada: a Recepção liga ou escreve pelo canal autorizado e

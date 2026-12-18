@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M13, ADR-0049 etapa 2). O Codex pode IMPORTAR, não editar.
+// Referência: M13, ADR-0049 (etapa 2).
 //
 // API fictícia da tabela do IBPT por CNPJ (contratos 0.63.0). Os percentuais daqui são inventados e só existem nos
 // testes: a versão "00.0.X" não é de nenhuma tabela oficial. O token não é guardado, só se foi informado.

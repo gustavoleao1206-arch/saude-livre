@@ -53,7 +53,7 @@ colar o token e ligar.** Faltam a tela (T-0093) e o primeiro teste com a API rea
 
 ## 5. O que falta
 
-1. A tela T-0093, do Codex, a partir de 24/12/2026 (limite de uso da conta), depois da T-0092.
+1. A tela T-0093 (ficha em `.ai/tasks/`), feita nesta mesma branch com o Claude Code (ADR-0051).
 2. O cadastro gratuito no IBPT e o token de cada CNPJ, colado pelo proprietário na tela.
 3. O primeiro teste real, com "Testar e consultar tributação".
 4. Integrar com a frente ADR-0050: as duas mexem nas mesmas listas, e a contagem de migrações passa a 84.

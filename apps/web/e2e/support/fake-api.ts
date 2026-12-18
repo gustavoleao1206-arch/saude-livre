@@ -552,7 +552,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       });
       if (result) return send(res, result.status, result.body);
     }
-    // (T-0053) O painel gerencial: o mock do Codex (`src/mocks/dashboard-management`), o mesmo dos testes de componente.
+    // (T-0053) O painel gerencial: o mock das telas (`src/mocks/dashboard-management`), o mesmo dos testes de componente.
     // Como a API real, o `X-Unit-Id` precisa ser uma unidade da sessão e vira a unidade da requisição.
     if (method === "GET" && /^\/api\/v1\/dashboard\/management(\/breakdown)?$/.test(path)) {
       const { session } = requireStep(req, "authenticated");
@@ -568,7 +568,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       const query = Object.fromEntries(search) as never;
       return json(path.endsWith("/breakdown") ? await mock.breakdown(query) : await mock.management(query));
     }
-    // (T-0056) O acerto entre CNPJs, só as leituras: as massas do Codex (`src/mocks/intercompany/fixtures.ts`). As
+    // (T-0056) O acerto entre CNPJs, só as leituras: as massas das telas (`src/mocks/intercompany/fixtures.ts`). As
     // configurações do Financeiro mostram o cartão da chave da rede e da taxa.
     if (method === "GET" && path.startsWith("/api/v1/finance/intercompany/")) {
       requireStep(req, "authenticated");

@@ -250,7 +250,7 @@ gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com
 | Etapa | Conteúdo | Depende de | Prazo |
 |---|---|---|---|
 | 1 | Dados do estabelecimento, descrição automática, retrato, prévia, série por ambiente, IBS/CBS por vigência, diagnóstico. Contratos 0.60.0, migração, API e testes (Claude); telas em abas T-0090 (Codex) | nada | API 16/12; telas 17/12; `develop`/`main` 18/12 |
-| 2 | IBPT: estrutura, CSV, manual autorizado, consulta à API e rotina (contratos 0.63.0, prontos em 18/12); tela T-0093 (Codex, a partir de 24/12) | cadastro gratuito e token (pergunta 6) | API 18/12; teste real quando o token estiver na tela |
+| 2 | IBPT: estrutura, CSV, manual autorizado, consulta à API e rotina (contratos 0.63.0, prontos em 18/12); tela T-0093 | cadastro gratuito e token (pergunta 6) | API 18/12; teste real quando o token estiver na tela |
 | 3 | Lote na venda e espera da aplicação | perguntas 7 e 8 | 2 dias depois das respostas |
 | 4 | Emissor em Maceió: GISS Online, ou nacional quando liberado | pergunta 1 e manual oficial | a estimar com o manual |
 

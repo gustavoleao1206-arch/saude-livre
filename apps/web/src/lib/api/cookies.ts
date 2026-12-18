@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Nomes dos cookies emitidos pela API (apps/api/src/core/auth/cookies.ts). Em produção usam o
 // prefixo `__Host-` (exige HTTPS, `Path=/` e nenhum `Domain`); em desenvolvimento e testes, sem

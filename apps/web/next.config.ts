@@ -1,6 +1,6 @@
 import type { NextConfig } from "next";
 
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança/infra). O Codex não deve editá-lo.
+// ARQUIVO SENSÍVEL (segurança/infra): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // cacheComponents/partialPrefetching estão DESLIGADOS de propósito: a prerenderização
 // parcial é incompatível com a CSP estrita baseada em nonce (ver
