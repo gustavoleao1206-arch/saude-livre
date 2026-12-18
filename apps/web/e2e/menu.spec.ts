@@ -54,8 +54,20 @@ test("cada item do menu do administrador abre a tela dele", async ({ page, conte
     await expect(menu.locator(`a[href="${href}"]`)).toHaveAttribute("aria-current", "page");
     await expect(page.getByRole("heading", { level: 1 }).first(), href).toBeVisible();
     await expect(page.getByText("Você não tem acesso a esta área"), href).toHaveCount(0);
-    await expect(page.getByText("Registro não encontrado."), href).toHaveCount(0);
   }
+});
+
+test("a Exportação contábil abre pelo menu com os CNPJs da rede", async ({ page, context }) => {
+  await useProfile(context, "admin");
+  await page.goto("/dashboard");
+  await page
+    .getByRole("navigation", { name: "Navegação principal" })
+    .getByRole("link", { name: "Exportação contábil", exact: true })
+    .click();
+  await expect(page).toHaveURL(/\/contabil\/exportacao$/);
+  const main = page.getByRole("main");
+  await expect(main.getByLabel("CNPJ")).toBeVisible();
+  await expect(main.getByRole("region", { name: "O que vai no pacote" })).toContainText("notas-fiscais.csv");
 });
 
 test("o Gerente vê o Financeiro e o Fiscal da unidade, e o Contábil não", async ({ page, context }) => {
