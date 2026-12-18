@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.66.0 — 2026-12-18 (Matriz ou filial pelo CNPJ; sai o estoque em uma data)
+
+ADR-0052. Sem migração. O proprietário cancelou a etapa 0: sai tudo o que a 0.64.0 trouxe, que não foi publicado.
+
+### Novo
+- `cnpjEstablishment(cnpj)` (`head_office` ou `branch`, pelo número de ordem) e `CNPJ_ESTABLISHMENT_LABELS`.
+
+### Muda sem mudar o formato
+- Mensagem de `data_import.unit_required`: não cita mais o topo da tela, porque o seletor fica no menu lateral.
+
+### Removido
+- Relatório `stock-position`, `period: 'as_of'`, agrupamento `ncm`, `REPORT_STOCK_ORIGINS`, `formatNcm` e `formatAccessKey`.
+- `GET /reports/:code/spreadsheet`.
+- `NfeDraftItem.pisCst` e `cofinsCst`.
+
 ## 0.65.0 — 2026-12-18 (NFS-e: nota substituta depois da devolução parcial)
 
 ADR-0052, etapa 1. Sem migração. Nenhum campo mudou.
@@ -13,7 +28,7 @@ ADR-0052, etapa 1. Sem migração. Nenhum campo mudou.
 - Papel **Gerente de unidade**: as leituras dele passam a ser uma lista. Código `.read` novo não entra mais sozinho. As
   permissões de hoje não mudam.
 
-## 0.64.0 — 2026-12-18 (Relatórios: estoque em uma data e planilha para o contador)
+## 0.64.0 — 2026-12-18 (Relatórios: estoque em uma data e planilha para o contador) — retirada na 0.66.0
 
 ADR-0052, etapa 0. Sem migração. Nenhum campo existente mudou.
 

@@ -22,27 +22,27 @@ recebidas".
 - **Falta decidir:** se a matriz emitiu no GISS neste período, as emitidas de Maceió não chegam ao ADN. O caminho é consultar
   as emitidas no GISS Online (ADR-0050 §6), com o OK do proprietário.
 
-## Lucro Real: etapas 0 e 1 prontas, não publicadas (18/12/2026, ADR-0052, contratos 0.65.0)
+## Lucro Real: etapa 1 pronta, não publicada (18/12/2026, ADR-0052, contratos 0.66.0)
 
-O proprietário aprovou o plano do Lucro Real em 18/12/2026 e autorizou as etapas 0 e 1. A etapa 2 espera a palavra dele.
+**Diretrizes do proprietário (18/12):** a empresa começa do zero no Lucro Real e o contador ainda será contratado. As
+decisões estão no ADR-0052, e o que ele pode mudar vira configuração. A etapa 2 espera a palavra do proprietário.
 
-**Etapa 0**
-
-- **Estoque em uma data** (`/relatorios/estoque-em-uma-data`): doses, custo, CNPJ, fornecedor, nota e NCM de cada lote no
-  fim de um dia. Inclui o saldo inicial com cadastro pendente. Sem migração.
-- **Planilha para o contador**, em Excel e CSV, separada por NCM e CST da compra, com a simulação de 9,25% do art. 381 da
-  LC 214/2025. O CST vem dos XMLs de compra, lidos no navegador e não enviados.
-- **Corrigido junto:** ao voltar à aba com a tela de venda ocupada ou sem rede, a conferência da versão se perdia. O teste
-  que cobria isso falhava de vez em quando na CI.
+**Etapa 0 cancelada:** o estoque em uma data e a planilha do crédito presumido saíram do código sem terem sido publicados.
 
 **Etapa 1**
 
+- **Matriz ou Filial no menu lateral**, com o CNPJ e a troca de unidade ali mesmo. No celular ou com o menu recolhido, o
+  seletor fica no cabeçalho.
+- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial espera a etapa 3:
+  hoje a chave entre CNPJs está desligada.
 - **Menu em oito grupos.** Frente de caixa em `/caixa`, separada de Vendas; `/vendas/caixa` redireciona. Exportação
   contábil em tela própria, no grupo Contábil.
 - **Acessos:** o Gerente vê o Financeiro e o Fiscal da unidade e não vê o Contábil. Leitura de módulo novo não entra mais
   sozinha no papel dele. Um teste confere cada papel em cada módulo.
 - **Corrigido:** a nota substituta depois da devolução parcial era recusada. Agora sai pelo valor que ficou, com teste
   automático.
+- **Corrigido junto:** ao voltar à aba com a tela de venda ocupada ou sem rede, a conferência da versão se perdia. O teste
+  que cobria isso falhava de vez em quando na CI.
 
 **Falta:** publicar, com o backup e o OK do proprietário (a `develop` leva também a migração do IBPT).
 
