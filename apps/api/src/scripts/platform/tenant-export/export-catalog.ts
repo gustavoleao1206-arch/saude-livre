@@ -57,6 +57,9 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'finance_categories.name_key',
   'finance_categories.system_key',
   'fiscal_documents.access_key',
+  // ADR-0049 etapa 2: a chave pública da versão da tabela do IBPT e a data em que o token foi guardado (o token não sai).
+  'fiscal_ibpt_rates.table_key',
+  'fiscal_ibpt_settings.token_updated_at',
   'patients.mother_key',
   'patients.name_key',
   'roles.system_key',
