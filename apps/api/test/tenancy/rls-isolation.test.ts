@@ -202,6 +202,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'fiscal_tax_classifications',
       'fiscal_document_snapshots',
       'fiscal_document_snapshot_items',
+      // M13 (ADR-0050): a busca do Ambiente Nacional muda só as colunas dela e o documento buscado só a situação
+      // (privilégio por coluna); nada se apaga.
+      'fiscal_distribution_syncs',
+      'fiscal_distribution_documents',
       // M11 (ADR-0017): o contato do CRM é só de inclusão.
       'crm_contacts',
       // M09 (ADR-0016): versões e itens do pacote são só de inclusão; o termo só muda a publicação (por coluna).
@@ -492,6 +496,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         fiscal_tax_classifications: 1,
         fiscal_document_snapshots: 1,
         fiscal_document_snapshot_items: 1,
+        // a nota recebida e o evento dela (ADR-0050)
+        fiscal_distribution_syncs: 1,
+        fiscal_distribution_documents: 2,
         crm_contacts: 1,
         vaccine_packages: 1,
         vaccine_package_versions: 1,
@@ -1321,6 +1328,20 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.fiscalSnapshotId,
         t.saleItemId,
+      ],
+      fiscal_distribution_syncs: (t) => [
+        `INSERT INTO fiscal_distribution_syncs (tenant_id, legal_entity_id, environment, updated_by)
+         VALUES ($1::uuid, $2::uuid, 'production', $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_distribution_documents: (t) => [
+        `INSERT INTO fiscal_distribution_documents (tenant_id, legal_entity_id, environment, nsu, kind, occurred_at,
+           xml_sealed)
+         VALUES ($1::uuid, $2::uuid, 'homologation', 99, 'unreadable', now(), '\\x00'::bytea)`,
+        t.tenantId,
+        t.legalEntityId,
       ],
       crm_contacts: (t) => [
         `INSERT INTO crm_contacts (tenant_id, unit_id, patient_id, contacted_person_id, list, channel, outcome,

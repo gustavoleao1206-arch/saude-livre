@@ -13,18 +13,26 @@ import {
 import { FiscalCertificatesService } from './fiscal-certificates.service.js';
 import { FiscalConfigController } from './fiscal-config.controller.js';
 import { FiscalConfigService } from './fiscal-config.service.js';
+import { FiscalDistributionController } from './fiscal-distribution.controller.js';
+import { FiscalDistributionService } from './fiscal-distribution.service.js';
+import { FiscalDistributionSyncService } from './fiscal-distribution-sync.service.js';
 import { FiscalQueueService } from './fiscal-queue.service.js';
 import { FiscalController } from './fiscal.controller.js';
 import { FiscalService } from './fiscal.service.js';
 import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
 
 /**
- * M13 — Fiscal (ADR-0015, ADR-0020 e ADR-0032): NFS-e na venda paga, o certificado A1 de cada CNPJ e a exportação
- * contábil mensal.
+ * M13 — Fiscal (ADR-0015, ADR-0020, ADR-0032 e ADR-0050): NFS-e na venda paga, o certificado A1 de cada CNPJ, a
+ * exportação contábil mensal e a busca das notas emitidas e recebidas no Ambiente Nacional.
  */
 @Module({
   imports: [MaintenanceModule],
-  controllers: [FiscalController, FiscalConfigController, FiscalAccountingExportController],
+  controllers: [
+    FiscalController,
+    FiscalConfigController,
+    FiscalAccountingExportController,
+    FiscalDistributionController,
+  ],
   providers: [
     FiscalService,
     // ADR-0049: descrição automática, numeração da DPS, IBS/CBS por vigência, prévia, retrato e diagnóstico.
@@ -32,6 +40,9 @@ import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
     FiscalAccountingExportService,
     FiscalCertificatesService,
     FiscalQueueService,
+    // ADR-0050: as notas emitidas e recebidas de cada CNPJ, buscadas no Ambiente Nacional.
+    FiscalDistributionSyncService,
+    FiscalDistributionService,
     // ADR-0020: o emissor nacional atende os CNPJs com ele ligado na configuração fiscal.
     NationalFiscalProvider,
     {

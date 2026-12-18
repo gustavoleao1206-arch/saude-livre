@@ -39,23 +39,31 @@ export function useFiscal() {
 export function FiscalPage({
   title,
   settings = false,
+  distribution = false,
   children,
 }: {
   title: string;
   settings?: boolean;
+  /** Notas do Ambiente Nacional: são do CNPJ, e não da unidade, por isso pedem `fiscal.read` num vínculo de rede. */
+  distribution?: boolean;
   children: ReactNode;
 }) {
   const session = useSession();
   const manage = session.networkPermissions.includes("fiscal.settings.manage");
   const read = session.permissions.includes("fiscal.read");
+  const networkRead = session.networkPermissions.includes("fiscal.read");
   return (
-    <div className="min-w-0 space-y-6 break-words [&_button]:h-auto [&_button]:min-h-10 [&_button]:max-w-full [&_button]:whitespace-normal">
+    <div className="min-w-0 space-y-6 break-words [&_button]:h-auto [&_button:not([role=switch])]:min-h-10 [&_button]:max-w-full [&_button]:whitespace-normal">
       <PageHeader
         title={title}
-        description="Notas de serviço emitidas no pagamento da venda"
+        description={
+          distribution
+            ? "Notas de cada CNPJ no Ambiente Nacional da NFS-e"
+            : "Notas de serviço emitidas no pagamento da venda"
+        }
         breadcrumb={[{ label: "Gestão" }, { label: title }]}
       />
-      {(settings ? manage : read) ? (
+      {(settings ? manage : distribution ? networkRead : read) ? (
         <div key={fiscalSessionKey(session)} className="min-w-0 space-y-6">
           <nav aria-label="Fiscal" className="flex flex-wrap gap-3">
             {read && (
@@ -64,6 +72,14 @@ export function FiscalPage({
                 href="/fiscal"
               >
                 Notas fiscais
+              </Link>
+            )}
+            {networkRead && (
+              <Link
+                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                href="/fiscal/emitidas-e-recebidas"
+              >
+                Emitidas e recebidas
               </Link>
             )}
             {manage && (
