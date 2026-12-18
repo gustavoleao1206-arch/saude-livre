@@ -14,7 +14,7 @@ tela aberta no navegador, com a API e os dados fictícios.
   lista), `distribution-note.tsx` (detalhe e XML) e `distribution-shared.ts`.
 - Alterados: `features/fiscal/shared.tsx` (atalho e permissão de rede) e `features/purchases/shared.tsx` (o `ListState`
   aceita o texto do vazio; o padrão não mudou).
-- Testes: `tests/fiscal/distribution.test.tsx` (16) e `e2e/fiscal-distribution.spec.ts` (2); a página entrou no axe de
+- Testes: `tests/fiscal/distribution.test.tsx` (17) e `e2e/fiscal-distribution.spec.ts` (2); a página entrou no axe de
   `e2e/commerce.spec.ts`.
 
 ## Verificação
@@ -22,7 +22,8 @@ tela aberta no navegador, com a API e os dados fictícios.
 | Comando | Resultado |
 |---|---|
 | `pnpm lint` e `pnpm typecheck` (web) | sem erro |
-| `pnpm exec vitest run` (web) | 226 arquivos, 3.843 testes, todos passando |
+| `pnpm check` (formatação, lint, tipos, testes, OpenAPI, segredos, dependências) | verde: contratos 480, web 3.844, API 1.974 (31 pulados) |
+| `pnpm exec vitest run` (web) | 226 arquivos, 3.844 testes, todos passando |
 | `playwright test` de `fiscal-distribution` e `commerce` (dev, com mocks) | 15 de 15 |
 | E2E completos com mocks, build de produção | 360 passaram e 50 foram pulados por condição do próprio teste (por exemplo, pacotes pede `PACKAGE_WORKSPACE_UNITS=*`) |
 
@@ -39,6 +40,10 @@ tela aberta no navegador, com a API e os dados fictícios.
 2. O aviso "As notas aparecem em instantes" continuava depois da busca terminar. Ficou só "Busca ligada." ou "Busca pedida.".
 3. O campo do número estava mais baixo que os outros filtros.
 4. O fornecedor fictício usava o mesmo CNPJ da própria rede de demonstração.
+5. "Buscar agora" menos de um minuto depois da última busca: a API espera completar o minuto, e a tela parava de acompanhar.
+   Agora ela acompanha até a busca pedida começar.
+
+A API desta branch (migração, rotina, leitor de XML, rotas, auditoria, purga e exportação) também foi relida, sem achado novo.
 
 ## Diferenças em relação à ficha
 

@@ -234,11 +234,44 @@ describe("buscar agora", () => {
     visibility.mockRestore();
 
     const before = { notes: notes.mock.calls.length, totals: totals.mock.calls.length };
+    commerceMockControls.now = new Date().toISOString();
     search();
     await tick(15_000);
     expect(region.getByText("Em dia")).toBeVisible();
     expect(notes).toHaveBeenCalledTimes(before.notes + 1);
     expect(totals).toHaveBeenCalledTimes(before.totals + 1);
+    const settled = load.mock.calls.length;
+    await tick(60_000);
+    expect(load).toHaveBeenCalledTimes(settled);
+  });
+
+  it("acompanha o pedido que ainda espera completar um minuto da última busca", async () => {
+    await searched();
+    const api = spied();
+    const current = (await api.distribution()).items;
+    const later = (changes: Partial<C.FiscalDistributionSync>) => ({
+      items: current.map((s) => (s.legalEntity.id === entityId() ? { ...s, ...changes } : s)),
+    });
+    // A API marca a busca para daqui a pouco, e a situação continua "Em dia".
+    const load = vi.spyOn(api, "distribution").mockResolvedValue({ items: current });
+    vi.spyOn(api, "requestDistribution").mockResolvedValue(current.find((s) => s.legalEntity.id === entityId())!);
+    const notes = vi.spyOn(api, "distributionNotes");
+    mount();
+    const region = await syncRegion();
+    await screen.findByRole("button", { name: "Abrir nota 101, Emitida" });
+
+    vi.useFakeTimers({ now: TODAY });
+    const tick = (ms: number) => act(() => vi.advanceTimersByTimeAsync(ms));
+    fireEvent.click(region.getByRole("button", { name: "Buscar agora" }));
+    await tick(0);
+    expect(region.getByText("Em dia")).toBeVisible();
+    expect(region.getByRole("button", { name: "Buscar agora" })).toBeDisabled();
+
+    const before = notes.mock.calls.length;
+    load.mockResolvedValue(later({ lastRunAt: "2026-12-18T15:01:00.000Z", upToDateAt: "2026-12-18T15:01:02.000Z" }));
+    await tick(15_000);
+    expect(notes).toHaveBeenCalledTimes(before + 1);
+    expect(region.getByRole("button", { name: "Buscar agora" })).toBeEnabled();
     const settled = load.mock.calls.length;
     await tick(60_000);
     expect(load).toHaveBeenCalledTimes(settled);

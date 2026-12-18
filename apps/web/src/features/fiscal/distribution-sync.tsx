@@ -27,7 +27,10 @@ export function DistributionSync({ sync, reload }: { sync: C.FiscalDistributionS
   const { api, session } = useFiscal();
   const id = useId();
   const manage = session.networkPermissions.includes("fiscal.settings.manage");
-  const searching = isSearching(sync);
+  // O pedido feito menos de um minuto depois da última busca espera completar o minuto, e até lá a situação não muda: a
+  // tela acompanha até a busca pedida começar (o `lastRunAt` avança).
+  const [asked, setAsked] = useState<{ after: string | null }>();
+  const searching = isSearching(sync) || (sync.enabled && !!asked && asked.after === sync.lastRunAt);
   usePolling(searching, reload);
 
   const [openedAt] = useState(() => Date.now());
@@ -74,7 +77,11 @@ export function DistributionSync({ sync, reload }: { sync: C.FiscalDistributionS
       () => api.updateDistribution(sync.legalEntity.id, { enabled: !sync.enabled, version: sync.version }),
       sync.enabled ? "Busca desligada." : "Busca ligada.",
     );
-  const request = () => run(() => api.requestDistribution(sync.legalEntity.id), "Busca pedida.");
+  const request = () =>
+    run(async () => {
+      await api.requestDistribution(sync.legalEntity.id);
+      setAsked({ after: sync.lastRunAt });
+    }, "Busca pedida.");
 
   const missing = !sync.certificateExpiresAt;
   const expired = !!sync.certificateExpiresAt && Date.parse(sync.certificateExpiresAt) <= openedAt;
