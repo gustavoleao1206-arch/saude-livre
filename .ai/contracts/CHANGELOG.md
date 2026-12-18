@@ -1,5 +1,29 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.63.0 — 2026-12-18 (NFS-e: tributos aproximados pela tabela do IBPT)
+
+ADR-0049, etapa 2. Migração `20261218120000_m13_tributos_aproximados_ibpt`, aditiva: `fiscal_ibpt_settings` e
+`fiscal_ibpt_rates`, com RLS forçada e sem nenhuma linha gravada. Nenhum campo existente mudou.
+
+### Novo (`fiscal-ibpt.ts`), tudo com `fiscal.settings.manage` de rede
+- `GET /fiscal/settings/:legalEntityId/ibpt` → `FiscalIbptState`: ligado ou não, se há token (nunca o token), a tabela em
+  uso, a situação (`valid`, `expiring`, `expired`, `missing`), a última consulta e as 30 cargas mais recentes.
+- `PUT …/ibpt` (`FiscalIbptUpdate`, com `version`): liga, desliga e troca o token. Sem `token`, o guardado fica; `null` apaga.
+- `POST …/ibpt/sync` (`{ mode: 'test' | 'sync' }`) → `FiscalIbptSync`: testa a conexão ou guarda a tabela nova.
+- `POST …/ibpt/import`: o CSV oficial como corpo (`text/csv`, até 5 MB), com o nome original em `X-File-Name`.
+- `POST …/ibpt/rates` (`FiscalIbptManualRate`, com `Idempotency-Key`): preenchimento manual autorizado, com motivo.
+- `POST …/ibpt/restore` (`FiscalIbptRestore`, com `Idempotency-Key`): volta à tabela automática.
+- `ufOfMunicipality` (código IBGE → estado) e `ufOfIbptFileName`.
+- Problemas `fiscal.ibpt_*`: `token_required`, `config_incomplete`, `token_rejected`, `code_not_found`, `unavailable` (503),
+  `file_invalid`, `file_other_uf`, `table_expired` e `no_manual_rate`.
+- Auditoria: `fiscal.ibpt_settings_updated`, `fiscal.ibpt_checked`, `fiscal.ibpt_rate_saved` e `fiscal.ibpt_rate_restored`.
+  Em todos, `entityId` é o CNPJ: o histórico da configuração não mistura matriz e filial. A linha da carga vai em `rateId`.
+
+### Muda sem mudar o formato
+- `approximate` da prévia e do retrato: com a tabela do IBPT vigente, `source` é "IBPT" e `version` traz a versão dela. Sem
+  tabela, continua "tabela informada pelo administrador".
+- `FiscalDiagnostics`, verificação `approximate_taxes`: traz a fonte, a versão e o prazo da tabela.
+
 ## 0.62.0 — 2026-12-18 (NFS-e: notas emitidas e recebidas no Ambiente Nacional)
 
 ADR-0050, pedido do proprietário em 18/12/2026. Migração `20261218100000_m13_busca_das_notas_no_ambiente_nacional`,

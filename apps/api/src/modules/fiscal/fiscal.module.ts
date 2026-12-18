@@ -19,6 +19,10 @@ import { FiscalDistributionSyncService } from './fiscal-distribution-sync.servic
 import { FiscalQueueService } from './fiscal-queue.service.js';
 import { FiscalController } from './fiscal.controller.js';
 import { FiscalService } from './fiscal.service.js';
+import { FiscalIbptController } from './ibpt/fiscal-ibpt.controller.js';
+import { FiscalIbptService } from './ibpt/fiscal-ibpt.service.js';
+import { DisabledIbptProvider, HttpIbptProvider, IBPT_PROVIDER, type IbptProvider } from './ibpt/ibpt-provider.js';
+import { IbptSyncJobService } from './ibpt/ibpt-sync-job.service.js';
 import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
 
 /**
@@ -30,6 +34,7 @@ import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
   controllers: [
     FiscalController,
     FiscalConfigController,
+    FiscalIbptController,
     FiscalAccountingExportController,
     FiscalDistributionController,
   ],
@@ -37,6 +42,15 @@ import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
     FiscalService,
     // ADR-0049: descrição automática, numeração da DPS, IBS/CBS por vigência, prévia, retrato e diagnóstico.
     FiscalConfigService,
+    // ADR-0049 etapa 2: tributos aproximados pela tabela do IBPT, com a atualização periódica.
+    FiscalIbptService,
+    IbptSyncJobService,
+    {
+      provide: IBPT_PROVIDER,
+      inject: [APP_ENV],
+      useFactory: (env: Env): IbptProvider =>
+        env.IBPT_PROVIDER === 'ibpt' ? new HttpIbptProvider() : new DisabledIbptProvider(),
+    },
     FiscalAccountingExportService,
     FiscalCertificatesService,
     FiscalQueueService,

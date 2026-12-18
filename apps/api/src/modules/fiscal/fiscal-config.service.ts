@@ -56,6 +56,15 @@ import {
 } from './fiscal-content.js';
 import { dpsSequenceNext } from './fiscal-dps-sequence.js';
 import { FISCAL_PROVIDER, type FiscalProvider } from './fiscal-provider.js';
+import {
+  approximateRatesFor,
+  IBPT_TIMEZONE,
+  ibptCoveredUntil,
+  ibptRateOn,
+  ibptRatesInUse,
+  ibptStatusOf,
+  ibptTargetOf,
+} from './ibpt/ibpt-rates.js';
 
 export type FiscalDescriptionInput = z.output<typeof FiscalDescriptionConfigUpdateSchema>;
 export type FiscalTaxRateInput = z.output<typeof FiscalTaxRateCreateSchema>;
@@ -67,6 +76,8 @@ type SettingsRow = Prisma.FiscalSettingsGetPayload<object>;
 const m2 = (v: { toFixed(d: number): string }) => v.toFixed(2);
 const isoDate = (d: Date) => d.toISOString().slice(0, 10);
 const day = (iso: string) => new Date(`${iso}T00:00:00Z`);
+const brDate = (iso: string) => iso.split('-').reverse().join('/');
+const brPercent = (v: string) => `${v.replace('.', ',')}%`;
 /** Aviso do certificado A1 com esta antecedência. */
 const CERTIFICATE_WARNING_DAYS = 30;
 const DPS_HISTORY = 30;
@@ -497,7 +508,10 @@ export class FiscalConfigService {
         cipher: this.cipher,
       });
       const amountCents = moneyToCents(m2(existing?.amount ?? sale.total));
-      const approximate = settings ? approximateRatesOf(settings) : null;
+      const competence = existing
+        ? competenceOf(unit.timezone, existing.createdAt)
+        : todayIn(unit.timezone, this.clock.now());
+      const approximate = settings ? await approximateRatesFor(tx, settings, competence) : null;
       const described = describe(descSettings, content, amountCents, approximate, true);
       if (!settings?.enabled) {
         issues.push({
@@ -526,9 +540,6 @@ export class FiscalConfigService {
       }
       let taxes: FiscalNoteTaxes | null = null;
       if (settings) {
-        const competence = existing
-          ? competenceOf(unit.timezone, existing.createdAt)
-          : todayIn(unit.timezone, this.clock.now());
         const rules = await taxRulesFor(tx, competence, settings.municipalityCode, settings.ibsCbsClassCode);
         taxes = noteTaxes({
           competence,
@@ -926,15 +937,41 @@ export class FiscalConfigService {
       );
     }
 
-    // Tributos aproximados.
+    // Tributos aproximados: a tabela do IBPT vigente hoje ou, sem ela, os percentuais digitados na configuração.
     const approx = s ? approximateRatesOf(s) : null;
-    if (!approx) {
+    const ibptToday = todayIn(IBPT_TIMEZONE, now);
+    const ibptTarget = ibptTargetOf(s);
+    const ibptRows = ibptTarget ? await ibptRatesInUse(tx, legalEntityId, ibptTarget) : [];
+    const ibptStatus = ibptStatusOf(ibptRows, ibptToday);
+    const ibptCurrent = ibptRateOn(ibptRows, ibptToday);
+    const ibptEnabled = (await tx.fiscalIbptSettings.findFirst({ where: { legalEntityId } }))?.enabled ?? false;
+    if (ibptCurrent) {
+      const until = brDate(ibptCoveredUntil(ibptRows, ibptToday)!);
+      const origin = ibptCurrent.source === 'manual' ? 'Preenchimento manual' : 'IBPT';
+      add(
+        'approximate_taxes',
+        'Tributos aproximados (Lei 12.741/2012)',
+        ibptStatus === 'expiring' ? 'warning' : 'ok',
+        `${origin}, versão ${ibptCurrent.tableVersion}, vale até ${until} · Federal ${brPercent(m2(ibptCurrent.federalRate))} · Estadual ${brPercent(m2(ibptCurrent.stateRate))} · Municipal ${brPercent(m2(ibptCurrent.municipalRate))}`,
+        ibptStatus === 'expiring' ? 'Atualize a tabela do IBPT antes do vencimento' : undefined,
+      );
+    } else if (approx && (ibptEnabled || ibptStatus === 'expired')) {
+      add(
+        'approximate_taxes',
+        'Tributos aproximados (Lei 12.741/2012)',
+        'warning',
+        `${ibptStatus === 'expired' ? 'A tabela do IBPT venceu' : 'Ainda sem a tabela do IBPT'}: a nota usa os percentuais digitados na configuração`,
+        'Atualize a tabela do IBPT',
+      );
+    } else if (!approx) {
       add(
         'approximate_taxes',
         'Tributos aproximados (Lei 12.741/2012)',
         national ? 'error' : 'warning',
-        'Sem os percentuais aproximados',
-        'Informe os percentuais da tabela vigente (federal, estadual e municipal)',
+        ibptStatus === 'expired'
+          ? 'A tabela do IBPT venceu e não há outros percentuais'
+          : 'Sem os percentuais aproximados',
+        'Atualize a tabela do IBPT ou informe os percentuais da tabela vigente (federal, estadual e municipal)',
       );
     } else if (Number(approx.federal) + Number(approx.state) + Number(approx.municipal) === 0) {
       add(

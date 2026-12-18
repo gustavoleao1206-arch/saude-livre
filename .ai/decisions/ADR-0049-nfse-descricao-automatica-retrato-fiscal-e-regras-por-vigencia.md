@@ -1,7 +1,8 @@
 # ADR-0049 — NFS-e: descrição automática, retrato fiscal da nota e regras por vigência
 
-- **Situação:** proposta (15/12/2026). A etapa 1 começa já, porque não depende de decisão. As etapas 2, 3 e 4 esperam as
-  respostas do proprietário (seção 7).
+- **Situação:** etapa 1 no ar desde 16/12/2026 (publicação 119). Etapa 2 (IBPT) com a API pronta em 18/12/2026, sem tela e
+  sem publicar; o teste com a API real espera o token (pergunta 6). As etapas 3 e 4 esperam as respostas do proprietário
+  (seção 7).
 - **Amplia:** ADR-0015 (fila e emissor simulado), ADR-0020 (emissor nacional e certificado A1) e ADR-0032 (exportação
   contábil). Não muda o estoque (ADR-0045) nem a baixa por aplicação.
 - **Pedido do proprietário (15/12/2026), em 13 itens:** configuração fiscal por CNPJ (matriz Serraria e filial Ponta
@@ -89,8 +90,12 @@
 - API oficial `https://apidoni.ibpt.org.br/api/v1/servicos` (token, CNPJ, código, UF, descrição, unidade e valor, todos
   obrigatórios; o token vai na URL, então nunca entra em log). Gratuito pelos Termos de Uso (2.1 e 2.6), com cadastro por
   e-mail e SMS e o CNPJ da empresa, que recebe o token. Sem garantia de disponibilidade (2.2.1).
-- Tabela vigente 26.2.D, até 31/12/2026. O formato do código de serviço aceito (NBS ou item da LC 116): **não
-  confirmado**; o primeiro teste com o token mostra.
+- Tabela vigente 26.2.D, até 31/12/2026. O código de serviço aceito é a NBS ou o item da LC 116 (Swagger oficial, parâmetro
+  `codigo`, conferido em 18/12/2026). **Não confirmado** até o primeiro teste com o token: os status de erro e o formato das
+  datas. O leitor aceita a data brasileira e a ISO, e recusa o resto.
+- CSV oficial ("TabelaIBPTax" + estado + versão): 13 colunas separadas por ponto e vírgula; `tipo` 0 = NCM, 1 = NBS e
+  2 = LC 116. O estado só aparece no nome do arquivo. Fonte: guia de importação da Senior, não do próprio IBPT; o primeiro
+  arquivo real confirma.
 
 **Leiaute da NFS-e nacional.** A v1.02 (NT 009) está em produção desde 08/12/2026; a v1.01 continua, sem data de fim, e o
 gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com até 2000 caracteres nas duas. Nosso emissor
@@ -200,8 +205,25 @@ gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com
 
 - `fiscal_ibpt_settings` (por CNPJ, token cifrado como o A1, nunca devolvido) e `fiscal_ibpt_rates` (histórico: API, CSV
   ou manual autorizado, com versão, vigência e fonte).
-- Sem tabela vigente, a nota não traz percentual inventado nem zero: o diagnóstico fica amarelo e o texto sai sem a linha
-  dos tributos aproximados, até o administrador atualizar.
+- **Qual percentual a nota usa, na competência dela:** o preenchimento manual do IBPT, se houver; depois a tabela mais nova
+  (API ou CSV) que cobre o dia, para a NBS e o estado do CNPJ; depois os percentuais digitados na configuração. Sem nenhum,
+  não há percentual inventado nem zero: com o emissor nacional ligado a nota não sai, como já era; nos outros casos, sai sem
+  a linha dos tributos aproximados.
+- **A nota nunca consulta o IBPT.** A tabela guardada é o cache: a queda do IBPT não atrasa a emissão. O retrato congela os
+  percentuais, a fonte e a versão; uma tabela nova não muda a nota que já saiu.
+- **Rotina:** a cada hora, só os CNPJs na hora de consultar. Uma consulta por dia com a tabela em dia; depois de falha, 1 h,
+  2 h, 4 h… até 24 h. Token recusado ou código ausente: 24 h.
+- **O que sai da clínica:** só o token, o CNPJ, a NBS e o estado. A descrição, a unidade e o valor, que a API exige, são
+  fixos e genéricos. O token vai na URL (a API não tem outra forma), então a URL, o corpo e a causa do erro nunca entram em
+  log, e a consulta não segue redirecionamento.
+- **O que é recusado:** linha de outro código ou estado, percentual fora de 0 a 100, federal zerado, vigência ausente ou
+  vencida, versão ausente e linha repetida no CSV. A alíquota de importado é ignorada (o serviço é nacional).
+- **CSV:** só a linha da NBS do CNPJ é guardada. O nome do arquivo tem de ser o original, porque é o único lugar com o
+  estado.
+- **Sem simulador:** fora de produção a consulta fica desligada (`IBPT_PROVIDER=disabled`). Percentual fictício não entra em
+  nota. Em produção o padrão é `ibpt`, mas nada é consultado até alguém colar o token e ligar, CNPJ por CNPJ.
+- **Avisos:** o diagnóstico mostra a fonte, a versão e o prazo, e fica amarelo a 7 dias do fim sem outra tabela carregada, ou
+  quando ela vence.
 - O teste com a API real só depois que o proprietário colar o token na tela.
 
 ### 4.10 Correção da NBS de vacinação e cópias de dados rede a rede (15/12/2026)
@@ -228,7 +250,7 @@ gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com
 | Etapa | Conteúdo | Depende de | Prazo |
 |---|---|---|---|
 | 1 | Dados do estabelecimento, descrição automática, retrato, prévia, série por ambiente, IBS/CBS por vigência, diagnóstico. Contratos 0.60.0, migração, API e testes (Claude); telas em abas T-0090 (Codex) | nada | API 16/12; telas 17/12; `develop`/`main` 18/12 |
-| 2 | IBPT: estrutura, CSV, manual autorizado, adaptador da API contra servidor falso; tela T-0091 | cadastro gratuito e token (pergunta 6) | 19/12; teste real quando o token estiver na tela |
+| 2 | IBPT: estrutura, CSV, manual autorizado, consulta à API e rotina (contratos 0.63.0, prontos em 18/12); tela T-0093 | cadastro gratuito e token (pergunta 6) | API e tela 18/12; teste real quando o token estiver na tela |
 | 3 | Lote na venda e espera da aplicação | perguntas 7 e 8 | 2 dias depois das respostas |
 | 4 | Emissor em Maceió: GISS Online, ou nacional quando liberado | pergunta 1 e manual oficial | a estimar com o manual |
 

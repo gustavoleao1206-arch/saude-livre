@@ -3,7 +3,6 @@ import type { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js'
 import type { PiiCipher } from '../../core/crypto/pii.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import {
-  approximateRatesOf,
   competenceOf,
   describe,
   descriptionSettingsOf,
@@ -11,6 +10,7 @@ import {
   noteTaxes,
   taxRulesFor,
 } from './fiscal-content.js';
+import { approximateRatesFor } from './ibpt/ibpt-rates.js';
 
 /*
  * Retrato fiscal da nota (ADR-0049 §4.3): na hora de emitir, a fila grava o que a nota vai descrever (a descrição, as
@@ -103,7 +103,8 @@ export async function freezeDocument(
   }
 
   const amountCents = moneyToCents(m2(doc.amount));
-  const approximate = approximateRatesOf(settings);
+  const competence = competenceOf(unit.timezone, doc.createdAt);
+  const approximate = await approximateRatesFor(tx, settings, competence);
   const described = describe(descSettings, content, amountCents, approximate, false);
   if (!described.ok) {
     return {
@@ -115,7 +116,6 @@ export async function freezeDocument(
         .slice(0, 1000),
     };
   }
-  const competence = competenceOf(unit.timezone, doc.createdAt);
   const rules = await taxRulesFor(tx, competence, settings.municipalityCode, settings.ibsCbsClassCode);
   const taxes = noteTaxes({
     competence,

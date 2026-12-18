@@ -9,6 +9,8 @@ import {
   DATA_IMPORT_MAX_BYTES,
   DOCUMENT_READING_FILE_TYPES,
   DOCUMENT_READING_MAX_BYTES,
+  FISCAL_IBPT_FILE_MAX_BYTES,
+  FISCAL_IBPT_FILE_TYPE,
   STOCK_ATTACHMENT_MAX_BYTES,
   STOCK_ATTACHMENT_TYPES,
 } from '@sl/contracts';
@@ -69,6 +71,12 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   app.use(
     '/api/v1/stock/attachments',
     express.raw({ type: [...STOCK_ATTACHMENT_TYPES], limit: STOCK_ATTACHMENT_MAX_BYTES }),
+  );
+  // (ADR-0049 etapa 2) A tabela CSV do IBPT chega como o próprio arquivo, só nesta rota e só nesse tipo: até 5 MB
+  // (acima, 413). Só a linha do serviço do CNPJ é guardada.
+  app.use(
+    '/api/v1/fiscal/settings/:legalEntityId/ibpt/import',
+    express.raw({ type: FISCAL_IBPT_FILE_TYPE, limit: FISCAL_IBPT_FILE_MAX_BYTES }),
   );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });

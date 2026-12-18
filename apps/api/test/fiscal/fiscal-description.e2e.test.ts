@@ -394,6 +394,57 @@ describe('fiscal: descrição automática, retrato, numeração e IBS/CBS (ADR-0
     expect(item).toMatchObject({ applied: false, lotId: null, lotNumber: null, expiresOn: null, applicationId: null });
   });
 
+  it('etapa 2: com a tabela do IBPT vigente, a prévia, a DPS e o retrato usam os percentuais, a fonte e a versão dela', async () => {
+    await configurar();
+    const dia = (n: number) => new Date(t.clock.now().getTime() + n * DIA).toISOString().slice(0, 10);
+    const csv = (federal: string, versao: string) =>
+      Buffer.from(
+        [
+          'codigo;ex;tipo;descricao;nacionalfederal;importadosfederal;estadual;municipal;vigenciainicio;vigenciafim;chave;versao;fonte',
+          `123019900;;1;Serviço de teste;${federal};9.99;0.00;3.33;${dia(-10)};${dia(20)};K1;${versao};IBPT`,
+        ].join('\n'),
+      );
+    const importar = async (federal: string, versao: string) =>
+      expectStatus(
+        await admin.post(`/fiscal/settings/${cnpj}/ibpt/import`, csv(federal, versao), {
+          headers: { 'Content-Type': 'text/csv', 'X-File-Name': `TabelaIBPTaxAL${versao}.csv` },
+        }),
+        200,
+      );
+
+    // Sem a tabela: os percentuais digitados na configuração, com a fonte dita como é.
+    const antes = await venda({ confirmar: true, paga: false });
+    const previa = async (saleId: string) =>
+      FiscalPreviewSchema.parse((await admin.post('/fiscal/previews', { saleId }, naUnidade())).body);
+    expect((await previa(antes.id)).taxes!.approximate).toMatchObject({
+      federalRate: '13.45',
+      source: 'tabela informada pelo administrador',
+      version: null,
+    });
+
+    await importar('8.88', '99.1.A');
+    expect((await previa(antes.id)).taxes!.approximate).toMatchObject({
+      federalRate: '8.88',
+      municipalRate: '3.33',
+      federal: '13.32',
+      source: 'IBPT',
+      version: '99.1.A',
+    });
+
+    const id = await notaDa((await venda()).id);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    const dps = sefin.dpsReceived.at(-1)!.xml;
+    expect(dps).toContain('<pTotTribFed>8.88</pTotTribFed>');
+    expect(dps).toContain('<pTotTribMun>3.33</pTotTribMun>');
+    // O XSD só aceita Latin-1 neste campo: o travessão vira hífen.
+    expect(dps).toMatch(/<xInfComp>[^<]*Fonte: IBPT - versão 99\.1\.A\.[^<]*<\/xInfComp>/);
+
+    // A tabela nova não muda a nota que já saiu.
+    await importar('7.77', '99.2.A');
+    expect((await conteudo(id)).snapshot!.taxes.approximate).toMatchObject({ federalRate: '8.88', version: '99.1.A' });
+    expect((await previa(antes.id)).taxes!.approximate).toMatchObject({ federalRate: '7.77', version: '99.2.A' });
+  });
+
   it('a espera tem prazo: passada a espera sem aplicação, a nota sai sem o lote', async () => {
     await configurar({ wait: 10 });
     const id = await notaDa((await venda()).id);
