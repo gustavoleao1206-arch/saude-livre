@@ -1,8 +1,11 @@
 import {
   FiscalDocumentPageSchema,
   FiscalDocumentSchema,
+  FiscalPreviewSchema,
   FiscalSettingsListSchema,
   FiscalSettingsSchema,
+  SaleRequestSchema,
+  SaleSchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -68,8 +71,9 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
     expectStatus(res, 200);
     return FiscalSettingsSchema.parse(res.body);
   };
-  /** Venda de uma dose (R$ 150,00) paga em dinheiro no caixa aberto pelo `semearComercial`. */
-  const vendaPaga = async () => {
+  /** Venda paga em dinheiro no caixa aberto pelo `semearComercial` (R$ 150,00 por dose). */
+  const vendaPaga = async (doses = 1) => {
+    const total = `${String(150 * doses)}.00`;
     const rascunho = await admin.post(
       '/sales',
       {
@@ -80,7 +84,7 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
             itemKind: 'vaccine',
             itemId: sup.vacinaId,
             beneficiaryPersonId: familia.filhoId,
-            quantity: 1,
+            quantity: doses,
             intent: 'immediate',
           },
         ],
@@ -91,15 +95,50 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
     const venda = rascunho.body as { id: string; version: number };
     expectStatus(await admin.post(`/sales/${venda.id}/confirm`, { version: venda.version }, naUnidade()), 200);
     expectStatus(
-      await admin.post(
-        `/sales/${venda.id}/payments`,
-        { method: 'cash', amount: '150.00', tendered: '150.00' },
-        naUnidade(),
-      ),
+      await admin.post(`/sales/${venda.id}/payments`, { method: 'cash', amount: total, tendered: total }, naUnidade()),
       201,
     );
     return venda.id;
   };
+  const lerVenda = async (id: string) => {
+    const res = await admin.get(`/sales/${id}`, naUnidade());
+    expectStatus(res, 200);
+    return SaleSchema.parse(res.body);
+  };
+  /** Cancela doses da venda paga, com a devolução em dinheiro; outra pessoa aprova. Devolve o id da devolução. */
+  const cancelarDoses = async (saleId: string, quantity: number) => {
+    const venda = await lerVenda(saleId);
+    const pedido = await admin.post(
+      `/sales/${saleId}/requests`,
+      {
+        kind: 'cancellation',
+        version: venda.version,
+        items: [{ itemId: venda.items[0]!.id, quantity }],
+        refundPlan: [{ paymentId: venda.payments[0]!.id, method: 'cash', amount: `${String(150 * quantity)}.00` }],
+        reason: 'Desistiu de parte das doses',
+      },
+      naUnidade(),
+    );
+    expectStatus(pedido, 201);
+    const { id, saleVersion } = SaleRequestSchema.parse(pedido.body);
+    const gerente = await signInWith(t, net.manager.email, net.manager.password);
+    expectStatus(await gerente.post(`/sale-requests/${id}/approve`, { saleVersion }, naUnidade()), 200);
+    return (await lerVenda(saleId)).refunds[0]!.id;
+  };
+  const previa = async (saleId: string) => {
+    const res = await admin.post('/fiscal/previews', { saleId }, naUnidade());
+    expectStatus(res, 200);
+    return FiscalPreviewSchema.parse(res.body);
+  };
+  const cancelarNota = async (id: string) =>
+    expectStatus(
+      await admin.post(
+        `/fiscal/documents/${id}/cancel`,
+        { reason: 'Devolução parcial: a nota sai de novo pelo saldo' },
+        naUnidade(),
+      ),
+      200,
+    );
   const notasDa = async (saleId: string) => {
     const res = await admin.get(`/fiscal/documents?unitId=${unidade}&saleId=${saleId}`, naUnidade());
     expectStatus(res, 200);
@@ -209,6 +248,72 @@ describe('fiscal: NFS-e na venda paga com o emissor simulado (sl_test)', () => {
     nota = FiscalDocumentSchema.parse(cancelada.body);
     expect(nota).toMatchObject({ status: 'cancelled', cancelled: { userId: net.admin.id } });
     expectStatus(await admin.post('/fiscal/documents', { saleId: com.vendaId }, naUnidade()), 201);
+  });
+
+  it('devolução parcial: cancelada a nota do total, a substituta sai pelo saldo da venda', async () => {
+    await ligar();
+    const vendaId = await vendaPaga(2);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    const [original] = await notasDa(vendaId);
+    expect(original).toMatchObject({ status: 'authorized', amount: '300.00' });
+
+    // Uma das duas doses é devolvida em dinheiro: a venda fica em R$ 150,00, quitada, com devolução parcial.
+    const devolucao = await cancelarDoses(vendaId, 1);
+    expectStatus(await admin.post(`/sale-refunds/${devolucao}/execute`, {}, naUnidade()), 200);
+    expect(await lerVenda(vendaId)).toMatchObject({
+      status: 'confirmed',
+      paymentStatus: 'partially_refunded',
+      total: '150.00',
+      openBalance: '0.00',
+    });
+
+    // A nota do total ainda vale: uma segunda, não. Cancelada, a prévia volta a oferecer a emissão.
+    expectProblem(
+      await admin.post('/fiscal/documents', { saleId: vendaId }, naUnidade()),
+      409,
+      'fiscal.document_exists',
+    );
+    expect(await previa(vendaId)).toMatchObject({ canEmit: false });
+    await cancelarNota(original!.id);
+    const oferta = await previa(vendaId);
+    expect(oferta).toMatchObject({ canEmit: true, sale: { paid: true }, totals: { total: '150.00' } });
+    expect(oferta.issues.map((i) => i.code)).not.toContain('not_paid');
+
+    const res = await admin.post('/fiscal/documents', { saleId: vendaId }, naUnidade());
+    expectStatus(res, 201);
+    const substituta = FiscalDocumentSchema.parse(res.body);
+    // ISS de 2% sobre o saldo, e não sobre o total original.
+    expect(substituta).toMatchObject({ status: 'queued', amount: '150.00', issAmount: '3.00' });
+    expect(await fila()).toMatchObject({ authorized: 1, rejected: 0 });
+    expect((await notasDa(vendaId)).map((n) => [n.id, n.status, n.amount])).toEqual([
+      [substituta.id, 'authorized', '150.00'],
+      [original!.id, 'cancelled', '300.00'],
+    ]);
+    const retrato = await inTenant(owner, net.tenantId, (tx) =>
+      tx.fiscalDocumentSnapshot.findFirstOrThrow({ where: { documentId: substituta.id } }),
+    );
+    expect(retrato.totalAmount.toFixed(2)).toBe('150.00');
+  });
+
+  it('devolução total: a venda cancelada não aceita nota substituta', async () => {
+    await ligar();
+    const vendaId = await vendaPaga(2);
+    expect(await fila()).toMatchObject({ authorized: 1 });
+    const [original] = await notasDa(vendaId);
+    const devolucao = await cancelarDoses(vendaId, 2);
+    await cancelarNota(original!.id);
+    const semNota = async () => {
+      expectProblem(
+        await admin.post('/fiscal/documents', { saleId: vendaId }, naUnidade()),
+        422,
+        'fiscal.sale_not_paid',
+      );
+      expect(await notasDa(vendaId)).toMatchObject([{ status: 'cancelled' }]);
+    };
+    // Antes e depois de o dinheiro sair do caixa.
+    await semNota();
+    expectStatus(await admin.post(`/sale-refunds/${devolucao}/execute`, {}, naUnidade()), 200);
+    await semNota();
   });
 
   it('venda sem pagamento e CNPJ desligado não emitem; a recepção não vê; o gerente não configura', async () => {

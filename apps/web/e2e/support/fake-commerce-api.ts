@@ -496,6 +496,29 @@ const ROUTES = [
   route("GET", "fiscal/distribution/notes", 200, (a, _i, q) => a.fiscal.distributionNotes(q as never)),
   route("GET", "fiscal/distribution/summary", 200, (a, _i, q) => a.fiscal.distributionSummary(q as never)),
   route("GET", "fiscal/distribution/notes/:id", 200, (a, [id]) => a.fiscal.distributionNote(id!)),
+  // ADR-0052: a tela Exportação contábil abre pelo menu; o arquivo fica no E2E contra a API real.
+  route("GET", "fiscal/accounting-export/options", 200, (a) => a.fiscal.accountingExportOptions()),
+  // 0.63.0 (ADR-0049 etapa 2): a tabela do IBPT. O CSV chega como arquivo (`fake-api.ts`).
+  route("GET", "fiscal/settings/:id/ibpt", 200, (a, [id]) => a.fiscal.ibpt(id!)),
+  route("PUT", "fiscal/settings/:id/ibpt", 200, (a, [id], _q, b) => a.fiscal.updateIbpt(id!, b as never)),
+  route("POST", "fiscal/settings/:id/ibpt/sync", 200, (a, [id], _q, b) =>
+    a.fiscal.syncIbpt(id!, (b as { mode: "test" | "sync" }).mode),
+  ),
+  route("POST", "fiscal/settings/:id/ibpt/import", 200, (a, [id], _q, b) => a.fiscal.importIbptTable(id!, b as never)),
+  route(
+    "POST",
+    "fiscal/settings/:id/ibpt/rates",
+    201,
+    (a, [id], _q, b) => a.fiscal.saveIbptRate(id!, b as never),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "fiscal/settings/:id/ibpt/restore",
+    200,
+    (a, [id], _q, b) => a.fiscal.restoreIbpt(id!, b as never),
+    IDEM,
+  ),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */

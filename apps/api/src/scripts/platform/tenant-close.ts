@@ -255,7 +255,7 @@ function waitForExport(slug: string, closingStartedAt: Date, exports: ExportsSta
       kind: 'wait',
       message:
         `Falta a exportação final de "${slug}", tirada durante o encerramento: o administrador pede em ` +
-        'Administração > Exportação da rede, a plataforma gera (tenant-export), ele baixa e confirma, e você roda ' +
+        'Configurações > Exportação da rede, a plataforma gera (tenant-export), ele baixa e confirma, e você roda ' +
         'tenant-close de novo.',
     };
   }

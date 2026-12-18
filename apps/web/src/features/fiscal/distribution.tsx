@@ -21,7 +21,7 @@ function DistributionLoader() {
   const state = useLoad(api.distribution);
   if (!state.data) return <LoadState state={state} />;
   if (!state.data.items.length)
-    return <EmptyState title="Nenhum CNPJ cadastrado" description="Cadastre o CNPJ da rede em Administração." />;
+    return <EmptyState title="Nenhum CNPJ cadastrado" description="Cadastre o CNPJ da rede em Unidades." />;
   return (
     <>
       <SupplyError error={state.error} reload={state.reload} />

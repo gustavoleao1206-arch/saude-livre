@@ -402,7 +402,7 @@ test("recebimento cego e a diferença resolvida por outra pessoa", async () => {
 test("o Caixa da REC acha a venda da MCZ pelo número e recebe o saldo na própria sessão", async () => {
   test.setTimeout(300_000);
   const p = page.cashier!;
-  await p.goto("/vendas/caixa");
+  await p.goto("/caixa");
   await settled(p);
   await p.getByLabel("Caixa da unidade", { exact: true }).selectOption({ label: data.register });
   await p.getByLabel("Dinheiro contado na abertura", { exact: true }).fill("0,00");

@@ -1,20 +1,19 @@
 import { UuidSchema } from "@sl/contracts";
-import { CashPage } from "@/features/cash/session";
+import { redirect } from "next/navigation";
 import { requireSession } from "@/lib/session/server";
-import { SessionSync } from "@/lib/session/session-provider";
-export const metadata = { title: "Meu caixa" };
+export const metadata = { title: "Frente de caixa" };
+/** Endereço antigo do caixa (ADR-0052): favoritos e avisos guardados levam à Frente de caixa, com o recebimento. */
 export default async function Page({
   searchParams,
 }: {
   searchParams: Promise<{ receber?: string; unidade?: string }>;
 }) {
-  const session = await requireSession();
+  await requireSession();
   const query = await searchParams;
-  const resume = query.unidade === session.activeUnitId ? UuidSchema.safeParse(query.receber).data : undefined;
-  return (
-    <>
-      <SessionSync session={session} />
-      <CashPage resume={resume} />
-    </>
-  );
+  const next = new URLSearchParams();
+  for (const key of ["receber", "unidade"] as const) {
+    const id = UuidSchema.safeParse(query[key]).data;
+    if (id) next.set(key, id);
+  }
+  return redirect(next.size ? `/caixa?${next}` : "/caixa");
 }

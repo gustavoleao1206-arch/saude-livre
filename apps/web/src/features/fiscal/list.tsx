@@ -3,7 +3,6 @@ import Link from "next/link";
 import { useCallback, useState } from "react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
-import { AccountingExport } from "./accounting-export";
 import {
   FiscalPage,
   FiscalBadges,
@@ -17,7 +16,7 @@ import {
 } from "./shared";
 export function FiscalListPage() {
   return (
-    <FiscalPage title="Notas fiscais">
+    <FiscalPage title="Notas emitidas">
       <FiscalList />
     </FiscalPage>
   );
@@ -53,7 +52,11 @@ function FiscalList() {
           <Button variant="outline" disabled={list.busy} onClick={list.reload}>
             Atualizar
           </Button>
-          {session.networkPermissions.includes("fiscal.export") && <AccountingExport />}
+          {session.networkPermissions.includes("fiscal.export") && (
+            <Button asChild variant="outline">
+              <Link href="/contabil/exportacao">Exportação contábil</Link>
+            </Button>
+          )}
         </div>
       </div>
       <Table

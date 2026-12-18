@@ -111,6 +111,8 @@ Testes: `apps/api/src/core/config/env.test.ts` (valores aceitos e recusados) e `
 
 ## Testar o Módulo 01 sozinho
 
+> **O menu mudou em 18/12/2026.** Alguns passos abaixo ainda citam o menu antigo (por exemplo, "Vendas e caixa → Caixa"). A tabela "caminho antigo → caminho novo" está em [docs/homologacao/README.md](docs/homologacao/README.md#11-o-menu-mudou-em-18122026).
+
 Roteiro para o proprietário homologar o Módulo 01 (núcleo administrativo) no próprio computador, sem ajuda de um programador. Os comandos vão no aplicativo **Terminal**, dentro da pasta do projeto (`cd` até a pasta `saude-livre-crm`). Use só **dados fictícios** (nomes, e-mails e CNPJs de teste).
 
 ### 1. Preparar o computador (uma vez)
@@ -163,12 +165,12 @@ Com "Lembrar este dispositivo" marcado (padrão), este navegador não pede o có
 
 ### 6. Criar usuários de outros papéis e testá-los
 
-1. No menu **Administração → Usuários**, clique em **Novo usuário**. Preencha nome, e-mail fictício (ex.: `recepcao@exemplo.test`), papel e unidade. Papéis de unidade (Gerente, Recepção, Caixa, Aplicador) pedem a unidade. Papéis de rede (Administrador, Financeiro, Auditor) valem para a rede inteira.
+1. No menu **Gestão e administração → Usuários**, clique em **Novo usuário**. Preencha nome, e-mail fictício (ex.: `recepcao@exemplo.test`), papel e unidade. Papéis de unidade (Gerente, Recepção, Caixa, Aplicador) pedem a unidade. Papéis de rede (Administrador, Financeiro, Auditor) valem para a rede inteira.
 2. Ao salvar, aparece a **senha provisória** dessa pessoa, uma única vez. Anote, marque "Anotei a senha" e clique em **Concluir**.
 3. Para entrar como essa pessoa **sem sair da sua conta**, abra uma **janela anônima** (Chrome: `Cmd+Shift+N`; Safari: Arquivo → Nova Janela Privada) e acesse <http://localhost:3100/login> com o e-mail e a senha provisória dela.
    - Todas as janelas anônimas abertas ao mesmo tempo compartilham o mesmo login. Para testar outra pessoa, **feche todas as janelas anônimas** antes ou use outro navegador.
    - Administrador, Gerente, Financeiro e Auditor têm **MFA obrigatório**: no primeiro acesso cadastram o autenticador. Recepção, Caixa e Aplicador têm **MFA opcional**: entram direto e podem ativá-lo em "Meu perfil" (o sistema pede a senha atual antes de mostrar o QR code).
-4. O que conferir: o menu mostra só o que o papel permite (a Recepção não vê "Administração"). Abrir um endereço proibido direto, como <http://localhost:3100/usuarios>, mostra "Você não tem acesso a esta área". O Gerente só gerencia usuários da própria unidade. O Auditor vê a **Auditoria**, onde ficam registradas as ações (criação de usuários, logins, falhas, bloqueios). Na lista de usuários, o selo "MFA pendente" só aparece para quem tem MFA obrigatório e ainda não cadastrou. Quem tem MFA opcional aparece como "MFA opcional".
+4. O que conferir: o menu mostra só o que o papel permite (a Recepção não vê "Gestão e administração"). Abrir um endereço proibido direto, como <http://localhost:3100/usuarios>, mostra "Você não tem acesso a esta área". O Gerente só gerencia usuários da própria unidade. O Auditor vê a **Auditoria**, onde ficam registradas as ações (criação de usuários, logins, falhas, bloqueios). Na lista de usuários, o selo "MFA pendente" só aparece para quem tem MFA obrigatório e ainda não cadastrou. Quem tem MFA opcional aparece como "MFA opcional".
 
 ### 7. Testar o MFA e a regra das 4 horas sem esperar
 

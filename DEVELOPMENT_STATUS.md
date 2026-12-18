@@ -2,24 +2,49 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
-## Pronta, não publicada (18/12/2026): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
+## No ar (18/12/2026, 14h50): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
 
 **Pedido do proprietário (18/12):** "Faça a integração com o NFSe da saude livre serraria buscando as notas emitidas e
 recebidas".
 
 - **Canal:** a API de distribuição do Ambiente Nacional (ADN), com o A1 do CNPJ que o CRM já guarda. Traz emitidas e
   recebidas. O GISS Online de Maceió só consulta as emitidas, e por isso fica como complemento.
-- **API pronta** (branch `feature/claude-nfse-distribuicao-adn`): duas tabelas com RLS, purga e exportação da rede
+- **API:** duas tabelas com RLS, purga e exportação da rede
   (migração `20261218100000`, aditiva); a rotina que busca de hora em hora, por CNPJ ligado; sete rotas, todas no teste
   de isolamento. O XML fica cifrado e o CPF só sai mascarado.
 - **Desligada por padrão.** Com dados reais lê a Produção; em qualquer outro ambiente, a Produção Restrita. Não muda a
   emissão, que continua travada.
-- **Tela pronta** (T-0092, `/fiscal/emitidas-e-recebidas`): ligar a busca por CNPJ, "Buscar agora", totais do mês, lista com
+- **Tela** (T-0092, `/fiscal/emitidas-e-recebidas`): ligar a busca por CNPJ, "Buscar agora", totais do mês, lista com
   filtros e o detalhe com o XML. Pede `fiscal.read` num vínculo de rede; ligar e desligar pede `fiscal.settings.manage`.
   Revisão em `.ai/reports/T-0092-review.md`.
-- **Para publicar:** backup e OK do proprietário, por causa da migração. Depois, ligar a busca da Serraria na tela.
-- **Não verificado:** os nomes dos campos vêm do contrato oficial em cópias públicas, e a primeira busca real confirma.
-  Também falta conferir se as notas de Maceió chegam todas ao ADN: comparar um mês com o GISS.
+- **Publicação 123** (producao `2d6ab416`, main `5a1d7ac2`), com a migração `20261218100000`. Não repetir.
+- **Busca da Serraria ligada às 14h51.** Primeiro resultado: 13 recebidas, de março a dezembro, e nenhuma emitida.
+- **Falta decidir:** se a matriz emitiu no GISS neste período, as emitidas de Maceió não chegam ao ADN. O caminho é consultar
+  as emitidas no GISS Online (ADR-0050 §6), com o OK do proprietário.
+
+## Lucro Real: etapa 1 pronta, não publicada (18/12/2026, ADR-0052, contratos 0.66.0)
+
+**Diretrizes do proprietário (18/12):** a empresa começa do zero no Lucro Real e o contador ainda será contratado. As
+decisões estão no ADR-0052, e o que ele pode mudar vira configuração. A etapa 2 espera a palavra do proprietário.
+
+**Etapa 0 cancelada:** o estoque em uma data e a planilha do crédito presumido saíram do código sem terem sido publicados.
+
+**Etapa 1**
+
+- **Matriz ou Filial no menu lateral**, com o CNPJ e a troca de unidade ali mesmo. No celular ou com o menu recolhido, o
+  seletor fica no cabeçalho.
+- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial espera a etapa 3:
+  hoje a chave entre CNPJs está desligada.
+- **Menu em oito grupos.** Frente de caixa em `/caixa`, separada de Vendas; `/vendas/caixa` redireciona. Exportação
+  contábil em tela própria, no grupo Contábil.
+- **Acessos:** o Gerente vê o Financeiro e o Fiscal da unidade e não vê o Contábil. Leitura de módulo novo não entra mais
+  sozinha no papel dele. Um teste confere cada papel em cada módulo.
+- **Corrigido:** a nota substituta depois da devolução parcial era recusada. Agora sai pelo valor que ficou, com teste
+  automático.
+- **Corrigido junto:** ao voltar à aba com a tela de venda ocupada ou sem rede, a conferência da versão se perdia. O teste
+  que cobria isso falhava de vez em quando na CI.
+
+**Falta:** publicar, com o backup e o OK do proprietário (a `develop` leva também a migração do IBPT).
 
 ## Decisão de 18/12/2026: o projeto segue só com o Claude Code (ADR-0051)
 
@@ -29,7 +54,23 @@ recebidas".
 - As regras técnicas das telas foram para `apps/web/CLAUDE.md`; a do layout raiz (CSP) virou teste.
 - As menções ao Codex daqui para baixo são histórico. Trabalho futuro atribuído a ele é do Claude Code.
 
-## Pronta, não publicada (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
+## Pronta, não publicada (18/12/2026): tributos aproximados pela tabela do IBPT (ADR-0049 etapa 2, contratos 0.63.0)
+
+**Pedido do proprietário (item 6 de 15/12, retomado em 16/12 e 18/12).** Na `develop` desde 18/12/2026,
+com o OK do proprietário ("Pode juntar").
+
+- **Por CNPJ:** token cifrado que nunca volta, consulta à API oficial do IBPT, importação do CSV oficial, preenchimento
+  manual com motivo, volta à tabela automática e histórico. Matriz e filial não se misturam.
+- **Na nota:** a prévia, a DPS e o retrato usam a tabela vigente na competência, com a fonte e a versão. Sem tabela, valem os
+  percentuais digitados na configuração, como hoje. Nada é zerado nem inventado.
+- **Rotina diária**, com espera crescente depois de falha. A queda do IBPT não atrasa nenhuma nota.
+- **Migração** `20261218120000`, aditiva: duas tabelas novas, nenhum dado muda. Tudo nasce desligado.
+- **Tela (T-0093, `.ai/reports/T-0093-review.md`):** a aba 7 da configuração fiscal mostra a tabela em uso, o vencimento, o
+  texto que sai na nota, o token, as ações e o histórico.
+- **Faltam:** a publicação, com backup e o OK do proprietário, e o teste com a API real, que espera o token gratuito
+  (pergunta 6 do ADR-0049).
+
+## No ar desde 16/12/2026 (publicação 119): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 
 **Pedido do proprietário (15/12):** configuração fiscal por CNPJ, descrição automática com vacina, lote, validade e
 valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS por ambiente, prévia, diagnóstico e tela em
@@ -60,7 +101,7 @@ valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS
   estadual 0,23; total 2,26), os outros testes fiscais, o isolamento das rotas e das tabelas, a purga e a exportação da
   rede passaram no `sl_test`.
 - **Nada emite nota real.** A produção continua travada; a emissão automática não liga sozinha.
-- **Etapas 2 a 4 esperam o proprietário:** IBPT (cadastro e token), lote escolhido na venda, emissor de Maceió.
+- **Etapas 3 e 4 esperam o proprietário:** lote escolhido na venda e emissor de Maceió. A etapa 2 está acima.
 
 ## No ar desde 15/12/2026, 16h51 (`producao` 6019c3a1, `main` 5f4e71a9): o saldo inicial na implantação, sem outra pessoa que aprove (ADR-0045, adendo de 15/12)
 

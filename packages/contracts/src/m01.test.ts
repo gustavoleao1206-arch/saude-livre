@@ -18,6 +18,7 @@ import {
   CursorQuerySchema,
   DEFAULT_SECURITY_SETTINGS,
   EmailSchema,
+  cnpjEstablishment,
   formatCnpj,
   isNetworkOnlyPermission,
   isValidCnpj,
@@ -123,6 +124,13 @@ describe('CNPJ numérico e alfanumérico (IN RFB 2.229/2024)', () => {
     expect(formatCnpj(CNPJ_OK)).toBe('11.222.333/0001-81');
     expect(formatCnpj(CNPJ_ALNUM_OK)).toBe('12.ABC.345/01DE-35');
     expect(normalizeCnpj('12.abc.345/01de-35')).toBe(CNPJ_ALNUM_OK);
+  });
+
+  it('diz se é matriz ou filial pelo número de ordem, com ou sem máscara', () => {
+    expect(cnpjEstablishment(CNPJ_OK)).toBe('head_office');
+    expect(cnpjEstablishment('11.222.333/0001-81')).toBe('head_office');
+    expect(cnpjEstablishment(cnpjWithCheckDigits('112223330002'))).toBe('branch');
+    expect(cnpjEstablishment(CNPJ_ALNUM_OK)).toBe('branch');
   });
 
   it('resposta aceita CNPJ normalizado numérico ou alfanumérico (sem transform)', () => {

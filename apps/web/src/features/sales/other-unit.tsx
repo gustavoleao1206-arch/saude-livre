@@ -201,7 +201,7 @@ export function OtherUnitPaymentForm({
       {(sessionRequired || (state.data && state.data.current.session?.status !== "open")) && (
         <Notice>
           É necessário um caixa aberto da sua pessoa para receber.{" "}
-          <Link className="underline" href="/vendas/caixa">
+          <Link className="underline" href="/caixa">
             Abrir caixa
           </Link>
         </Notice>

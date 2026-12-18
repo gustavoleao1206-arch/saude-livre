@@ -427,6 +427,20 @@ export const FiscalCertificateUploadRequestSchema = z
   .meta({ id: 'FiscalCertificateUploadRequest' });
 export type FiscalCertificateUploadRequest = z.input<typeof FiscalCertificateUploadRequestSchema>;
 
+/**
+ * A venda aceita nota: confirmada, com total e quitada. A devolução parcial reduz o total e deixa a venda quitada pelo
+ * saldo (`partially_refunded`); a nota substituta sai por esse saldo. A venda cancelada pode ter a mesma situação de
+ * pagamento enquanto a devolução não sai, e não aceita nota.
+ */
+export const saleAcceptsFiscalDocument = (sale: {
+  readonly status: string;
+  readonly paymentStatus: string;
+  readonly total: string;
+}): boolean =>
+  sale.status === 'confirmed' &&
+  (sale.paymentStatus === 'paid' || sale.paymentStatus === 'partially_refunded') &&
+  Number(sale.total) > 0;
+
 export const FISCAL_DOCUMENT_STATUSES = ['queued', 'processing', 'authorized', 'rejected', 'cancelled'] as const;
 export const FiscalDocumentStatusSchema = z.enum(FISCAL_DOCUMENT_STATUSES, { error: 'Selecione a situação' });
 export type FiscalDocumentStatus = z.infer<typeof FiscalDocumentStatusSchema>;

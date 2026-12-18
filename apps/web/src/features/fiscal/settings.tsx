@@ -9,6 +9,7 @@ import { ProblemError, problemFieldErrors } from "@/lib/api/problem";
 import { CertificateCard } from "./certificate";
 import { NationalSettingsFields, nationalDefaults } from "./national-settings";
 import { DescriptionSettings } from "./description-settings";
+import { IbptTab } from "./ibpt";
 import { TaxRules } from "./tax-rules";
 import { Digits, Help, Stamp, ToggleField, decimal, validPercent } from "./config-controls";
 import {
@@ -329,7 +330,9 @@ function EntitySettings({
         (a, b) => tabs.findIndex(([t]) => t === fieldTab(a.path)) - tabs.findIndex(([t]) => t === fieldTab(b.path)),
       )[0]!;
       openTab(fieldTab(first.path));
-      requestAnimationFrame(() => form.setFocus(first.path));
+      // O erro do grupo dos percentuais não tem campo próprio: o foco vai ao primeiro deles.
+      const path = first.path === "national.approximateTaxes" ? `${first.path}.federal` : first.path;
+      requestAnimationFrame(() => form.setFocus(path));
     }
   }
   async function save(values: FieldValues) {
@@ -457,6 +460,15 @@ function EntitySettings({
         <TabsContent value="ibs-cbs">
           <TaxRules onChanged={onChanged} />
         </TabsContent>
+        <TabsContent value="ibpt" forceMount hidden={tab !== "ibpt"} className="data-[state=inactive]:hidden">
+          <IbptTab
+            s={s}
+            active={tab === "ibpt"}
+            openTab={openTab}
+            onTypedChange={validateChanges}
+            onChanged={onChanged}
+          />
+        </TabsContent>
         <TabsContent value="diagnostico">
           <DiagnosticDetails item={diagnostic} openTab={openTab} />
         </TabsContent>
@@ -480,14 +492,12 @@ function SettingsFields({
   revision: number;
   onUpload: () => void;
 }) {
-  const { watch, getFieldState, formState } = useFormContext();
+  const { watch } = useFormContext();
   const iss = watch("issRate"),
-    taxes = watch("national.approximateTaxes"),
     environment = watch("national.environment");
   const nature = watch("establishment.operationNature"),
     incidence = watch("establishment.incidenceMunicipalityCode"),
     municipality = watch("municipalityCode");
-  const taxError = getFieldState("national.approximateTaxes", formState).error?.message;
   switch (tab) {
     case "estabelecimento":
       return (
@@ -538,51 +548,6 @@ function SettingsFields({
               ? `Numa nota de R$ 580,00, o ISS é ${C.formatFiscalMoney(C.fiscalIssCents(58000n, decimal(iss)))}`
               : "Informe uma alíquota válida para simular o ISS."}
           </p>
-        </>
-      );
-    case "ibpt":
-      return (
-        <>
-          <fieldset aria-describedby={taxError ? "tax-group-error" : undefined} className="space-y-3">
-            <legend className="font-medium">Tributos aproximados (%)</legend>
-            {taxError && (
-              <p id="tax-group-error" role="alert" className="text-danger">
-                {taxError}
-              </p>
-            )}
-            <div className="grid gap-4 sm:grid-cols-3">
-              <Field
-                name="national.approximateTaxes.federal"
-                label="Federal (%)"
-                required={environment !== "disabled"}
-              />
-              <Field
-                name="national.approximateTaxes.state"
-                label="Estadual (%)"
-                required={environment !== "disabled"}
-              />
-              <Field
-                name="national.approximateTaxes.municipal"
-                label="Municipal (%)"
-                required={environment !== "disabled"}
-              />
-            </div>
-          </fieldset>
-          <p className="rounded-lg bg-muted/40 p-4">
-            {taxes &&
-            [taxes.federal, taxes.state, taxes.municipal].every((v) => validPercent(v) && Number(decimal(v)) > 0)
-              ? C.approximateTaxesText(58000n, {
-                  federal: decimal(taxes.federal),
-                  state: decimal(taxes.state),
-                  municipal: decimal(taxes.municipal),
-                  source: "tabela informada pelo administrador",
-                  version: null,
-                })
-              : "Informe os percentuais da tabela vigente para visualizar o texto."}
-          </p>
-          <p>A consulta automática ao IBPT (token, atualização e importação do CSV) chega na próxima etapa.</p>
-          <p>Até lá, use os percentuais da tabela vigente do IBPT para o serviço.</p>
-          <p className="font-medium">Não use percentual inventado nem zero.</p>
         </>
       );
     case "dps":

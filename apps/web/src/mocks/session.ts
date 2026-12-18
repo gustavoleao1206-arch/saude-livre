@@ -21,6 +21,11 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "finance.write",
     "finance.approve",
     "finance.settings.manage",
+    // M13: notas, configuração de cada CNPJ e o pacote do contador, como o papel Financeiro do sistema.
+    "fiscal.read",
+    "fiscal.write",
+    "fiscal.settings.manage",
+    "fiscal.export",
     "dashboard.view",
     "stock.read",
     // ADR-0045 (0.50.0): custos, preços e margens do estoque.

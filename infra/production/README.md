@@ -58,6 +58,7 @@ Variáveis (runtime, **sem interpolação**, nenhuma de build):
 | `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Só com `MAIL_PROVIDER=smtp`. **`SMTP_PASSWORD` é segredo e só o proprietário define** (Coolify, nunca no repositório) |
 | `CPF_LOOKUP_PROVIDER` | `disabled` (padrão: a consulta de CPF do cadastro responde indisponível e tudo é digitado) ou `assertiva` (ADR-0046). `simulated` é recusado em produção. Ver "Consulta de CPF (Assertiva)" |
 | `ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET` | Só com `CPF_LOOKUP_PROVIDER=assertiva` (a API recusa subir sem as duas). **Segredos: só o proprietário define, direto no Coolify** |
+| `IBPT_PROVIDER` | Não precisa definir. `ibpt` é o padrão em produção, e nada é consultado até o administrador colar o token do IBPT e ligar, CNPJ por CNPJ, na configuração fiscal (ADR-0049 etapa 2). `disabled` desliga toda consulta; a tabela guardada, o CSV e o preenchimento manual continuam |
 | `MFA_SENSITIVE_ROLES` | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo |
 
 ## E-mail (redefinição de senha)

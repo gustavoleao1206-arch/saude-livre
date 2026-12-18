@@ -15,9 +15,13 @@ export const SESSION_ROUTE_SEGMENTS = [
   "auditoria",
   // M14 (ADR-0025, T-0052): a lista completa da central de avisos.
   "avisos",
+  // ADR-0052: a Frente de caixa, separada de Vendas.
+  "caixa",
   "catalogo",
   "compras",
   "configuracoes",
+  // ADR-0052: a exportação contábil e, nas próximas etapas, o restante do Contábil.
+  "contabil",
   // M11 modo A (ADR-0017, T-0026): a lista de contatos da recepção e o histórico.
   "crm",
   "dashboard",

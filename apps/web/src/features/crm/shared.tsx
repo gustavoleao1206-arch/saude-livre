@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { GROUPS } from "@/config/navigation";
 import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { PageHeader } from "@/components/ds/page-header";
@@ -31,7 +32,7 @@ export function CrmPage({ title, children }: { title: string; children: ReactNod
       <PageHeader
         title={title}
         description={`Unidade ${unit?.name ?? "ativa"} · O sistema não envia mensagens nem faz ligações.`}
-        breadcrumb={[{ label: "Comercial" }, { label: "CRM" }]}
+        breadcrumb={[{ label: GROUPS.commercial }, { label: "CRM" }]}
       />
       {session.permissions.includes("crm.read") && unit ? (
         <div

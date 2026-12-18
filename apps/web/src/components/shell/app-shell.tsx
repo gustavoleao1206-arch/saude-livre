@@ -36,14 +36,14 @@ import {
   DropdownMenuSeparator,
 } from "@/components/ui/dropdown-menu";
 import { BrandLogo } from "./brand-logo";
-import { UnitSelector } from "./unit-selector";
+import { HeaderUnitSelector, UnitSelector } from "./unit-selector";
 import { GlobalSearch } from "./global-search";
 import { Notifications } from "./notifications";
 import { ThemeMenu } from "./theme-menu";
 function AppSidebar() {
   const router = useRouter();
   const session = useSession();
-  const { permissions } = session;
+  const { permissions, networkPermissions } = session;
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const compact = state === "collapsed" && !isMobile;
@@ -51,10 +51,11 @@ function AppSidebar() {
     <Sidebar collapsible="icon" className="print:hidden">
       <SidebarHeader className="px-4 py-4">
         <BrandLogo compact={compact} session={session} />
+        {!compact && <UnitSelector placement="sidebar" />}
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Navegação principal">
-          {visibleNavigation(permissions).map((group) => (
+          {visibleNavigation(permissions, networkPermissions).map((group) => (
             <SidebarGroup key={group.label} className="px-3 py-1">
               <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-widest">
                 {group.label}
@@ -201,8 +202,7 @@ export function AppShell({
         <div className="min-w-0 flex-1">
           <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
             <SidebarTrigger className="size-10 shrink-0" />
-            <div className="mr-1 hidden h-6 border-l sm:block" />
-            <UnitSelector />
+            <HeaderUnitSelector />
             <div className="ml-auto flex items-center gap-0 sm:gap-2">
               <GlobalSearch />
               <Notifications />

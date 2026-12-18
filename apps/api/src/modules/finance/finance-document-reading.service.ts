@@ -69,7 +69,7 @@ export class FinanceDocumentReadingService {
     const unitId = auth.requestUnitId ?? auth.activeUnitId;
     if (!unitId || !unitsWith(auth.grants, auth.units, 'finance.write').includes(unitId)) {
       throw new ProblemException('validation_failed', {
-        errors: [{ path: 'unitId', message: 'Escolha, no topo da tela, uma unidade em que você lança no financeiro' }],
+        errors: [{ path: 'unitId', message: 'Mude a unidade ativa para uma em que você lança no financeiro' }],
       });
     }
     const mediaType = acceptedDocument(contentType, body);

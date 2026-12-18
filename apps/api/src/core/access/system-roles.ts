@@ -62,6 +62,19 @@ const VACCINATOR_STOCK_CODES = new Set([
  */
 const ADMIN_ONLY_CODES = new Set(['patients.list']);
 const notAdminOnly = (e: CatalogEntry) => !ADMIN_ONLY_CODES.has(e.code);
+/**
+ * ADR-0052: as leituras que o Gerente tem na unidade dele, uma a uma, além dos módulos inteiros da regra. Antes, a regra
+ * dava a ele todo código `.read` novo; assim, um módulo novo (o Contábil, só da rede) não chega ao Gerente sem decisão.
+ */
+const MANAGER_READS = new Set([
+  'dashboard.management.read',
+  'packages.read',
+  'suppliers.read',
+  'companies.read',
+  'finance.read',
+  'fiscal.read',
+  'reports.read',
+]);
 /** Papéis com MFA opcional (seção 2.3) nunca recebem permissão sensível. */
 const nonSensitive = (pick: (e: CatalogEntry) => boolean) => (e: CatalogEntry) => !e.sensitive && pick(e);
 
@@ -97,7 +110,7 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
     select: (e) =>
       notAdminOnly(e) &&
       (isDashboard(e) ||
-        isRead(e) ||
+        MANAGER_READS.has(e.code) ||
         // M08 (ADR-0013): aplicações inteiras da unidade, para conter o Aplicador (contenção do M01) e
         // aprovar o estorno de aplicação feito por outra pessoa. A configuração é só de rede (escopo).
         inModules('patients', 'stock', 'purchases', 'sales', 'applications')(e) ||

@@ -60,7 +60,9 @@ for (const viewport of [
     const dialog = page.getByRole("dialog", { name: "Navegação principal" });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByRole("link", { name: "Dashboard", exact: true })).toBeFocused();
-    for (let index = 0; index < 24; index++) {
+    // Uma volta inteira: todos os itens do menu e o retorno ao primeiro.
+    const links = await dialog.getByRole("link").count();
+    for (let index = 0; index < links + 3; index++) {
       await page.keyboard.press("Tab");
       expect(await dialog.evaluate((element) => element.contains(document.activeElement))).toBe(true);
     }
@@ -133,9 +135,9 @@ test("menu segue as permissões da sessão (recepção e aplicador)", async ({ p
   await page.goto("/dashboard");
   const nav = page.getByRole("navigation", { name: "Navegação principal" });
   await expect(nav.getByRole("link", { name: "Pacientes" })).toBeVisible();
-  await expect(nav.getByRole("link", { name: "Estoque de vacinas" })).toHaveCount(0);
+  await expect(nav.getByRole("link", { name: "Estoque e lotes" })).toHaveCount(0);
   await useProfile(context, "aplicador");
   await page.goto("/dashboard");
-  await expect(nav.getByRole("link", { name: "Estoque de vacinas" })).toBeVisible();
+  await expect(nav.getByRole("link", { name: "Estoque e lotes" })).toBeVisible();
   await expect(nav.getByRole("link", { name: "Pacientes" })).toHaveCount(0);
 });

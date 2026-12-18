@@ -1,5 +1,72 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.66.0 — 2026-12-18 (Matriz ou filial pelo CNPJ; sai o estoque em uma data)
+
+ADR-0052. Sem migração. O proprietário cancelou a etapa 0: sai tudo o que a 0.64.0 trouxe, que não foi publicado.
+
+### Novo
+- `cnpjEstablishment(cnpj)` (`head_office` ou `branch`, pelo número de ordem) e `CNPJ_ESTABLISHMENT_LABELS`.
+
+### Muda sem mudar o formato
+- Mensagem de `data_import.unit_required`: não cita mais o topo da tela, porque o seletor fica no menu lateral.
+
+### Removido
+- Relatório `stock-position`, `period: 'as_of'`, agrupamento `ncm`, `REPORT_STOCK_ORIGINS`, `formatNcm` e `formatAccessKey`.
+- `GET /reports/:code/spreadsheet`.
+- `NfeDraftItem.pisCst` e `cofinsCst`.
+
+## 0.65.0 — 2026-12-18 (NFS-e: nota substituta depois da devolução parcial)
+
+ADR-0052, etapa 1. Sem migração. Nenhum campo mudou.
+
+### Muda sem mudar o formato
+- `saleAcceptsFiscalDocument(sale)`: regra única para a API e a tela. Aceita a venda confirmada, com total maior que zero e
+  `paymentStatus` `paid` ou `partially_refunded`.
+- `POST /fiscal/documents` e `POST /fiscal/previews`: aceitam a venda com devolução parcial concluída, pelo valor que
+  ficou. Antes respondiam 422 `fiscal.sale_not_paid`. Com a nota original ainda autorizada, continua 409
+  `fiscal.document_exists`; com a devolução total (venda cancelada), continua 422 `fiscal.sale_not_paid`.
+- Papel **Gerente de unidade**: as leituras dele passam a ser uma lista. Código `.read` novo não entra mais sozinho. As
+  permissões de hoje não mudam.
+
+## 0.64.0 — 2026-12-18 (Relatórios: estoque em uma data e planilha para o contador) — retirada na 0.66.0
+
+ADR-0052, etapa 0. Sem migração. Nenhum campo existente mudou.
+
+### Novo
+- Relatório `stock-position` (`/relatorios/estoque-em-uma-data`): o estoque no fim de um dia, por lote, NCM, vacina, CNPJ
+  ou unidade. Por lote, traz custo, origem, NCM, fornecedor, notas e chaves.
+- `ReportDefinition.period: 'as_of'`: uma data só, em `to`. `from` é recusado na entrada, e a consulta resolvida repete a
+  data nele. Data futura: 400 `validation_failed`.
+- Agrupamento `ncm`; `REPORT_STOCK_ORIGINS` e os rótulos; `formatNcm` e `formatAccessKey`.
+- `GET /reports/:code/spreadsheet` (`reports.export`, MFA) → `ReportTable`, para a planilha montada no navegador. Auditada
+  como `report.exported` com `format: 'spreadsheet'` e contada no limite de 30 por hora.
+- `NfeDraftItem.pisCst` e `cofinsCst` (opcionais): o CST que o fornecedor informou no XML. Só o navegador usa; a API ainda
+  não guarda.
+
+## 0.63.0 — 2026-12-18 (NFS-e: tributos aproximados pela tabela do IBPT)
+
+ADR-0049, etapa 2. Migração `20261218120000_m13_tributos_aproximados_ibpt`, aditiva: `fiscal_ibpt_settings` e
+`fiscal_ibpt_rates`, com RLS forçada e sem nenhuma linha gravada. Nenhum campo existente mudou.
+
+### Novo (`fiscal-ibpt.ts`), tudo com `fiscal.settings.manage` de rede
+- `GET /fiscal/settings/:legalEntityId/ibpt` → `FiscalIbptState`: ligado ou não, se há token (nunca o token), a tabela em
+  uso, a situação (`valid`, `expiring`, `expired`, `missing`), a última consulta e as 30 cargas mais recentes.
+- `PUT …/ibpt` (`FiscalIbptUpdate`, com `version`): liga, desliga e troca o token. Sem `token`, o guardado fica; `null` apaga.
+- `POST …/ibpt/sync` (`{ mode: 'test' | 'sync' }`) → `FiscalIbptSync`: testa a conexão ou guarda a tabela nova.
+- `POST …/ibpt/import`: o CSV oficial como corpo (`text/csv`, até 5 MB), com o nome original em `X-File-Name`.
+- `POST …/ibpt/rates` (`FiscalIbptManualRate`, com `Idempotency-Key`): preenchimento manual autorizado, com motivo.
+- `POST …/ibpt/restore` (`FiscalIbptRestore`, com `Idempotency-Key`): volta à tabela automática.
+- `ufOfMunicipality` (código IBGE → estado) e `ufOfIbptFileName`.
+- Problemas `fiscal.ibpt_*`: `token_required`, `config_incomplete`, `token_rejected`, `code_not_found`, `unavailable` (503),
+  `file_invalid`, `file_other_uf`, `table_expired` e `no_manual_rate`.
+- Auditoria: `fiscal.ibpt_settings_updated`, `fiscal.ibpt_checked`, `fiscal.ibpt_rate_saved` e `fiscal.ibpt_rate_restored`.
+  Em todos, `entityId` é o CNPJ: o histórico da configuração não mistura matriz e filial. A linha da carga vai em `rateId`.
+
+### Muda sem mudar o formato
+- `approximate` da prévia e do retrato: com a tabela do IBPT vigente, `source` é "IBPT" e `version` traz a versão dela. Sem
+  tabela, continua "tabela informada pelo administrador".
+- `FiscalDiagnostics`, verificação `approximate_taxes`: traz a fonte, a versão e o prazo da tabela.
+
 ## 0.62.0 — 2026-12-18 (NFS-e: notas emitidas e recebidas no Ambiente Nacional)
 
 ADR-0050, pedido do proprietário em 18/12/2026. Migração `20261218100000_m13_busca_das_notas_no_ambiente_nacional`,

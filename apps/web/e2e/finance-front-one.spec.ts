@@ -42,7 +42,7 @@ async function confirm(scope: Page | Locator, label: string) {
 
 /** O operador abre o caixa 102 e lança uma receita extra; devolve o cartão do lançamento. */
 async function openWithIncome(page: Page, description: string) {
-  await page.goto("/vendas/caixa");
+  await page.goto("/caixa");
   await settled(page);
   await page.getByLabel("Caixa da unidade", { exact: true }).selectOption(cid(102));
   await confirm(page, "Confirmar abertura");
@@ -86,7 +86,7 @@ test("caixa: receita extra, pedido de estorno e a decisão por outra pessoa", as
   await page.goto("about:blank");
 
   await useProfile(context, "caixa");
-  await page.goto("/vendas/caixa");
+  await page.goto("/caixa");
   await settled(page);
   const after = page.locator("article").filter({ hasText: "Aluguel de sala sintético" });
   await expect(after).toContainText(/Estornad/);
