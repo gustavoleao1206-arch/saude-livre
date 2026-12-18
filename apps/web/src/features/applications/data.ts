@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M08, ADR-0013). O Codex pode IMPORTAR, não editar.
+// Referência: M08, ADR-0013.
 //
 // Fachada de dados do Registro de aplicações para as telas, pela API real com o cliente do
 // navegador (cookies first-party, cabeçalho anti-CSRF, erros como `ProblemError`). Os testes de

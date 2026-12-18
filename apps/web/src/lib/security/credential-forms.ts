@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (segurança): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Formulários de credencial (login, nova senha, MFA, cadastro do MFA, troca de senha e, desde o ADR-0035, o pedido
 // do link e a redefinição de senha por e-mail) enviados

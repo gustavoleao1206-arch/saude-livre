@@ -20,6 +20,8 @@ export interface SefinResponse {
   readonly status: number;
   /** Corpo em JSON (`null` se vazio ou não JSON). */
   readonly body: unknown;
+  /** Cabeçalho `Retry-After`, como veio (o ADN pode pedir para esperar). */
+  readonly retryAfter?: string | null;
 }
 
 /** Resposta binária (o PDF do DANFSe no ADN). */
@@ -32,6 +34,7 @@ export interface SefinBinaryResponse {
 interface RawResponse {
   readonly status: number;
   readonly contentType: string;
+  readonly retryAfter: string | null;
   readonly bytes: Buffer;
 }
 
@@ -43,7 +46,7 @@ const json = (raw: RawResponse): SefinResponse => {
   } catch {
     body = null;
   }
-  return { status: raw.status, body };
+  return { status: raw.status, body, retryAfter: raw.retryAfter };
 };
 
 /** Falha de transporte (rede, TLS, tempo esgotado): a nota volta à fila, e o reenvio consulta a DPS antes. */
@@ -115,6 +118,7 @@ export class SefinClient {
             resolve({
               status: res.statusCode ?? 0,
               contentType: String(res.headers['content-type'] ?? ''),
+              retryAfter: res.headers['retry-after'] ?? null,
               bytes: Buffer.concat(chunks),
             }),
           );

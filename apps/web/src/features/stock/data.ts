@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M03/M04 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: M03/M04 3.5.
 //
 // Fachada de dados do ESTOQUE de vacinas (M04, rotas da seção 4.3; ADR-0010). Saldo sempre em DOSES
 // por unidade × lote, igual à soma do livro-razão. Erros chegam como `ProblemError` (`stock.*`,

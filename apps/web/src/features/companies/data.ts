@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (Etapa 4b, M05 2.4.9). O Codex pode IMPORTAR, não editar.
+// Referência: Etapa 4b, M05 2.4.9.
 //
 // Fachada de dados das EMPRESAS CLIENTES e dos CONTRATOS (rotas da seção 4.1 de
 // `.ai/architecture/M05-M06-vendas-financeiro.md`; decisões em `.ai/architecture/C-14-execucao.md`).

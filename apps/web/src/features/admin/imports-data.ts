@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (ADR-0033). O Codex pode IMPORTAR, não editar.
+// Referência: ADR-0033.
 //
 // Fachada de dados da IMPORTAÇÃO DE PLANILHAS (`admin.data.import`, só de rede, sensível: só o Administrador):
 // - enviar a planilha de pacientes (o relatório do SuaERPWeb) ou a de fornecedores, em .xlsx ou .csv, até 5 MB;

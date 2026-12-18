@@ -261,7 +261,9 @@ export function useCursor<T extends { id: string }>(
 }
 export function ListState({
   list,
+  empty = { title: "Nenhum registro encontrado", description: "Revise os filtros ou cadastre um novo registro." },
 }: {
+  empty?: { title: string; description: string };
   list: { items: unknown[]; busy: boolean; error?: unknown; next: string | null; more: () => void; reload: () => void };
 }) {
   return (
@@ -273,7 +275,7 @@ export function ListState({
           : `${list.items.length} ${list.items.length === 1 ? "registro carregado" : "registros carregados"}`}
       </p>
       {!list.busy && !list.error && !list.items.length && (
-        <EmptyState title="Nenhum registro encontrado" description="Revise os filtros ou cadastre um novo registro." />
+        <EmptyState title={empty.title} description={empty.description} />
       )}
       {list.next && (
         <Button variant="outline" loading={list.busy} onClick={list.more}>

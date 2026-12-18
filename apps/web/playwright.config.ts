@@ -9,7 +9,7 @@ import {
   profileCookie,
 } from "./e2e/support/env";
 
-// WEB_PORT permite rodar os testes de uma worktree (ex.: Codex em 3200) sem colidir com o dev principal.
+// WEB_PORT permite rodar os testes de uma worktree (ex.: em 3200) sem colidir com o dev principal.
 // Modos (e2e/support/env.ts): com mocks (padrão, API fictícia) ou E2E_FULLSTACK=1 (API real).
 const isCI = PRODUCTION_BUILD;
 // Specs de ponta a ponta, sobre a mesma rede semeada: o fluxo-real faz o primeiro acesso do
@@ -207,7 +207,7 @@ export default defineConfig({
           dependencies: ["fullstack-saas"],
           use: { ...devices["Desktop Chrome"] },
         },
-        // As telas do Codex de 02/12 (T-0059, T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058) numa FILA, depois do
+        // As telas de 02/12 (T-0059, T-0057, T-0053, T-0055, T-0056, T-0054 e T-0058) numa FILA, depois do
         // multiunit e do notifications: todos entram como o administrador, e cada login gasta um passo TOTP diferente
         // (30 s). Em paralelo, a fila de passos passava dos 180 s do multiunit.
         // M15 (ADR-0027, ADR-0029 e ADR-0031): na fila das telas de 02/12 (ver abaixo).

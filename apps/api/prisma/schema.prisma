@@ -3083,6 +3083,70 @@ model FiscalDpsSequence {
   @@map("fiscal_dps_sequences")
 }
 
+/// A busca das notas de cada CNPJ no Ambiente Nacional (ADR-0050): o último NSU só avança.
+model FiscalDistributionSync {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  legalEntityId String    @map("legal_entity_id") @db.Uuid
+  /// homologation | production
+  environment   String
+  enabled       Boolean   @default(false)
+  lastNsu       BigInt    @default(0) @map("last_nsu")
+  /// Reserva da busca em andamento (uma por CNPJ e ambiente).
+  runId         String?   @map("run_id") @db.Uuid
+  runningSince  DateTime? @map("running_since") @db.Timestamptz(6)
+  lastRunAt     DateTime? @map("last_run_at") @db.Timestamptz(6)
+  upToDateAt    DateTime? @map("up_to_date_at") @db.Timestamptz(6)
+  nextRunAt     DateTime  @default(now()) @map("next_run_at") @db.Timestamptz(6)
+  failures      Int       @default(0)
+  blocked       Boolean   @default(false)
+  problemCode   String?   @map("problem_code")
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String    @map("updated_by") @db.Uuid
+
+  @@id([tenantId, legalEntityId, environment])
+  @@map("fiscal_distribution_syncs")
+}
+
+/// Documento distribuído pelo Ambiente Nacional, um por NSU (ADR-0050). Índices parciais só na migração.
+model FiscalDistributionDocument {
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  legalEntityId        String    @map("legal_entity_id") @db.Uuid
+  /// homologation | production
+  environment          String
+  nsu                  BigInt
+  /// note | event | unreadable
+  kind                 String
+  accessKey            String?   @map("access_key")
+  eventCode            String?   @map("event_code")
+  occurredAt           DateTime  @map("occurred_at") @db.Timestamptz(6)
+  /// issued | received | intermediary | other
+  role                 String?
+  /// active | cancelled | substituted
+  status               String?
+  number               String?
+  competence           DateTime? @db.Date
+  /// person | company | foreign | unidentified
+  counterpartyKind     String?   @map("counterparty_kind")
+  counterpartyName     String?   @map("counterparty_name")
+  /// CNPJ da empresa ou CPF mascarado.
+  counterpartyDocument String?   @map("counterparty_document")
+  serviceCode          String?   @map("service_code")
+  amount               Decimal?  @db.Decimal(14, 2)
+  issAmount            Decimal?  @map("iss_amount") @db.Decimal(14, 2)
+  issWithheld          Boolean?  @map("iss_withheld")
+  netAmount            Decimal?  @map("net_amount") @db.Decimal(14, 2)
+  /// XML cifrado (subchave sl:fiscal-doc:v1, dados associados fiscal_distribution).
+  xmlSealed            Bytes     @map("xml_sealed")
+  receivedAt           DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, environment, nsu], map: "fiscal_distribution_documents_nsu_key")
+  @@map("fiscal_distribution_documents")
+}
+
 /// Alíquotas nominais do IBS e da CBS por vigência (ADR-0049): só inclusão e revogação.
 model FiscalTaxRate {
   tenantId         String    @map("tenant_id") @db.Uuid

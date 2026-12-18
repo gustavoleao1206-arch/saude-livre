@@ -80,6 +80,8 @@ for (const theme of ["light", "dark"] as const)
         // M13 (T-0024)
         ["/fiscal", "Notas fiscais"],
         ["/fiscal/configuracao", "Configuração fiscal"],
+        // ADR-0050 (T-0092)
+        ["/fiscal/emitidas-e-recebidas", "Notas emitidas e recebidas"],
       ]) {
         await page.goto(url!);
         await expect(page.getByRole("heading", { name: title!, exact: true })).toBeVisible();

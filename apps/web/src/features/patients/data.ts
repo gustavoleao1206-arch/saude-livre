@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M02 3.7, integração C-07). O Codex pode IMPORTAR, não editar.
+// Referência: M02 3.7, integração C-07.
 //
 // Fachada de dados de Pacientes para as telas: cadastro único de pessoas, responsáveis,
 // consentimentos e termos (rotas do M02, seção 4), pela API real com o cliente do navegador

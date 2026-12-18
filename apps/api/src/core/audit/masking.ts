@@ -183,6 +183,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'validTo',
   ],
   'fiscal.tax_classification_revoked': ['cst', 'classCode', 'validFrom'],
+  // ADR-0050: só as contagens e o último NSU; nunca as partes das notas nem a resposta do ADN.
+  'fiscal.distribution_updated': ['enabled', 'environment'],
+  'fiscal.distribution_requested': ['environment'],
+  'fiscal.distribution_fetched': ['environment', 'issued', 'received', 'other', 'events', 'unreadable', 'lastNsu'],
+  'fiscal.distribution_xml_downloaded': ['role', 'number'],
   'fiscal.document_queued': ['amount'],
   'fiscal.document_authorized': ['number', 'environment'],
   'fiscal.document_rejected': ['code'],
