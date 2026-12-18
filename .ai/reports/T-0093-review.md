@@ -2,7 +2,7 @@
 
 **Tarefa:** aba "Transparência tributária – IBPT" da configuração fiscal (ADR-0049, etapa 2, contratos 0.63.0)
 **Branch:** `feature/claude-fiscal-ibpt` · **Data:** 18/12/2026 · **Construída e revisada pelo Claude Code** (ADR-0051)
-**Decisão:** ✅ pronta para integrar na `develop` quando a CI desta branch ficar verde. Não publicada.
+**Decisão:** ✅ pronta para integrar na `develop` (código em b83632ae, CI verde). Não publicada.
 
 ## 1. O que mudou
 
@@ -26,6 +26,23 @@
 | `test/fiscal/fiscal-ibpt.e2e.test.ts` e `src/core/audit`, no `sl_test` | 20 de 20 |
 | `src/modules/fiscal/ibpt` (unitários) | 19 de 19 |
 | CI 50322566494 (a API, antes da tela) | verde nos 4 jobs |
+| CI 50328911285 (e6a69c9b, com a tela) | verde nos 4 jobs |
+
+**Depois de juntar a `develop` 68438d08 (contratos 0.62.0, busca no Ambiente Nacional), commit b83632ae:**
+
+| Comando | Resultado |
+|---|---|
+| `pnpm check`: contratos, web e API no `sl_test` | 484, 3.868 e 2.012 testes passando (31 da API pulados) |
+| `pnpm check`: formatação, lint, tipos, OpenAPI, segredos e dependências | sem erro |
+| E2E no modo da CI (`CI=1`, build de produção) | 407 passaram, nenhum instável (50 pulados) |
+| E2E no modo de desenvolvimento, dentro do `pnpm check --e2e` | **3 falharam**, 402 passaram |
+| CI 50336551447 (b83632ae) | verde nos 4 jobs |
+
+Os 3 que falharam no modo de desenvolvimento não passam por esta tela:
+- **Dois do estoque** (`stock.spec.ts:329` e `:759`): o teste abre um menu logo depois da navegação, a tela redesenha, o menu
+  fecha e o clique no item espera até o limite. Repetidos, falharam 1 vez em 10 nesta branch e **1 vez em 24 na `develop`
+  pura** (68438d08). Já existia.
+- **`sessao.spec.ts:46` no Firefox:** a recarga foi abortada uma vez (`NS_BINDING_ABORTED`). Não se repetiu em 3 rodadas.
 
 - O `sl_test` tem as tabelas da frente ADR-0050, que esta branch não conhece, e a limpeza dos testes falhava por isso. Rodei
   com um `CASCADE` local e temporário em `test/support/db.ts`, já desfeito. Depois, tirei do banco só a migração do IBPT.
@@ -48,5 +65,6 @@
 
 ## 5. Fica para depois
 
+- **Os dois testes do estoque** deviam esperar a tela assentar antes de abrir o menu. São de outra frente: não mexi.
 - **O primeiro teste com a API real do IBPT** espera o token gratuito. Os status de erro, o formato das datas e as colunas do
   CSV ainda não têm confirmação do próprio IBPT.

@@ -122,4 +122,5 @@ quem, quando e o motivo). No celular, cartões ou rolagem dentro da tabela, nunc
 ## Histórico
 - 2026-12-18 — criada (pending).
 - 2026-12-18 — em andamento com o Claude Code (ADR-0051).
-- 2026-12-18 — tela pronta e revisada (`.ai/reports/T-0093-review.md`); espera a CI da branch para integrar.
+- 2026-12-18 — tela pronta e revisada (`.ai/reports/T-0093-review.md`); CI verde.
+- 2026-12-18 — `develop` 68438d08 trazida para a branch (b83632ae), CI 50336551447 verde; a sessão principal integra.
