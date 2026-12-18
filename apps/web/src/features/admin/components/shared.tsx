@@ -1,5 +1,6 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { GROUPS } from "@/config/navigation";
 import { useForm, type DefaultValues, type FieldValues, type Path } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -50,7 +51,7 @@ export function AdminPage({
       <PageHeader
         title={title}
         description={description}
-        breadcrumb={[{ label: "Administração" }, { label: title }]}
+        breadcrumb={[{ label: GROUPS.management }, { label: title }]}
         actions={allowed ? actions : undefined}
       />
       {allowed ? <DenyContext.Provider value={deny}>{children}</DenyContext.Provider> : <NoAccess />}

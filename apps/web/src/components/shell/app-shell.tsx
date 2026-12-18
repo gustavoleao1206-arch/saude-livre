@@ -43,7 +43,7 @@ import { ThemeMenu } from "./theme-menu";
 function AppSidebar() {
   const router = useRouter();
   const session = useSession();
-  const { permissions } = session;
+  const { permissions, networkPermissions } = session;
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const compact = state === "collapsed" && !isMobile;
@@ -54,7 +54,7 @@ function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Navegação principal">
-          {visibleNavigation(permissions).map((group) => (
+          {visibleNavigation(permissions, networkPermissions).map((group) => (
             <SidebarGroup key={group.label} className="px-3 py-1">
               <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-widest">
                 {group.label}

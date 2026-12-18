@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import { GROUPS } from "@/config/navigation";
 import { useMemo, type ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { PageHeader } from "@/components/ds/page-header";
@@ -61,7 +62,7 @@ export function FiscalPage({
             ? "Notas de cada CNPJ no Ambiente Nacional da NFS-e"
             : "Notas de serviço emitidas no pagamento da venda"
         }
-        breadcrumb={[{ label: "Gestão" }, { label: title }]}
+        breadcrumb={[{ label: GROUPS.fiscal }, { label: title }]}
       />
       {(settings ? manage : distribution ? networkRead : read) ? (
         <div key={fiscalSessionKey(session)} className="min-w-0 space-y-6">
@@ -71,7 +72,7 @@ export function FiscalPage({
                 className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
                 href="/fiscal"
               >
-                Notas fiscais
+                Notas emitidas
               </Link>
             )}
             {networkRead && (

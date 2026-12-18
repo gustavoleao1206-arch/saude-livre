@@ -366,7 +366,7 @@ test("o administrador prepara a unidade e cria o Gerente e o Caixa", async () =>
 });
 
 test("o Caixa abre o caixa sem ver o saldo do caixa", async () => {
-  await cashier.goto("/vendas/caixa");
+  await cashier.goto("/caixa");
   await settled(cashier);
   await cashier.getByLabel("Caixa da unidade", { exact: true }).selectOption({ label: data.register });
   await cashier.getByLabel("Dinheiro contado na abertura", { exact: true }).fill("0,00");
@@ -562,7 +562,7 @@ test("cancelamento com devolução: o serviço da venda A sai em dinheiro e no e
 test("fechamento cego com R$ 5,00 a menos: o Caixa envia a contagem e o Gerente confere", async () => {
   test.setTimeout(120_000);
   // No caixa: 100 (A) + 15 (troca) + 50 − 50 (corrigido) − 20 (devolução) = 95. O Caixa conta 90.
-  await cashier.goto("/vendas/caixa");
+  await cashier.goto("/caixa");
   await settled(cashier);
   expect(await cashier.locator("main").innerText()).not.toMatch(/95,00/);
   await cashier.getByRole("button", { name: "Fechar caixa", exact: true }).click();

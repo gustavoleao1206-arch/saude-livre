@@ -7,7 +7,7 @@ for (const variant of ["clássico", "balcão"] as const) {
   test("receber uma venda já confirmada · " + variant, async ({ page, context }) => {
     const classic = variant === "clássico";
     await useProfile(context, "caixa");
-    await page.goto("/vendas/caixa");
+    await page.goto("/caixa");
     await page.getByLabel("Caixa da unidade", { exact: true }).selectOption("90000000-0000-4000-8000-000000000102");
     await page.getByLabel("Dinheiro contado na abertura", { exact: true }).fill("0,00");
     await page.getByLabel("Conferi os dados e confirmo esta operação", { exact: true }).check();

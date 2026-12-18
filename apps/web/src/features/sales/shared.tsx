@@ -1,5 +1,6 @@
 "use client";
 import { DeskShell } from "./desk-shell";
+import { GROUPS } from "@/config/navigation";
 import { useDeskView } from "./rollout";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
@@ -47,6 +48,7 @@ export function CommercePage({
   const pathname = usePathname();
   const allowed = session.permissions.includes(permission);
   const companies = permission.startsWith("companies.");
+  const cash = permission === "sales.cash.operate";
   const view = useDeskView();
   if (view.enabled && allowed && !companies && !finance)
     return (
@@ -85,13 +87,18 @@ export function CommercePage({
             ? [["/vendas/aprovacoes", "Conferência de caixas"]]
             : []),
         ]
-      : [
-          ["/vendas", "Vendas"],
-          ["/vendas/relatorios", "Relatórios"],
-          ["/vendas/caixa", "Caixa"],
-          ["/vendas/aprovacoes", "Aprovações"],
-          ["/vendas/precos", "Preços e serviços"],
-        ];
+      : cash
+        ? [
+            ["/caixa", "Frente de caixa"],
+            ...(session.permissions.includes("sales.read") ? [["/vendas", "Vendas"]] : []),
+          ]
+        : [
+            ["/vendas", "Vendas"],
+            ["/vendas/relatorios", "Relatórios"],
+            ["/caixa", "Frente de caixa"],
+            ["/vendas/aprovacoes", "Aprovações"],
+            ["/vendas/precos", "Preços e serviços"],
+          ];
   return (
     <div className="min-w-0 space-y-6 [&_button]:h-auto [&_button]:min-h-10 [&_button]:max-w-full [&_button]:whitespace-normal">
       <PageHeader
@@ -101,9 +108,11 @@ export function CommercePage({
             ? "Empresas clientes e contratos da rede"
             : finance
               ? "Movimentos, títulos e planejamento financeiro"
-              : "Vendas e frente de caixa da unidade ativa"
+              : cash
+                ? "Abertura, recebimentos e fechamento do caixa da unidade ativa"
+                : "Vendas da unidade ativa"
         }
-        breadcrumb={[{ label: finance ? "Gestão" : "Comercial" }, { label: title }]}
+        breadcrumb={[{ label: finance || cash ? GROUPS.finance : GROUPS.commercial }, { label: title }]}
       />
       {allowed ? (
         <div
@@ -111,7 +120,9 @@ export function CommercePage({
           className="space-y-6"
         >
           <nav
-            aria-label={companies ? "Empresas e contratos" : finance ? "Financeiro" : "Vendas e caixa"}
+            aria-label={
+              companies ? "Empresas e contratos" : finance ? "Financeiro" : cash ? "Frente de caixa" : "Vendas"
+            }
             className="flex flex-wrap gap-2"
           >
             {links
@@ -122,7 +133,7 @@ export function CommercePage({
                   session.permissions.includes("finance.read") ||
                   session.permissions.includes("finance.write"),
               )
-              .filter(([href]) => href !== "/vendas/caixa" || session.permissions.includes("sales.cash.operate"))
+              .filter(([href]) => href !== "/caixa" || session.permissions.includes("sales.cash.operate"))
               .filter(([href]) => href !== "/vendas/relatorios" || session.permissions.includes("sales.read"))
               .map(([href, label]) => (
                 <Link

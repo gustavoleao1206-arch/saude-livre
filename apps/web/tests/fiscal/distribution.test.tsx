@@ -97,7 +97,7 @@ describe("acesso", () => {
       </SessionProvider>,
     );
     const navigation = () => within(screen.getByRole("navigation", { name: "Fiscal" }));
-    expect(navigation().getByRole("link", { name: "Notas fiscais" })).toBeVisible();
+    expect(navigation().getByRole("link", { name: "Notas emitidas" })).toBeVisible();
     expect(navigation().queryByRole("link", { name: "Emitidas e recebidas" })).not.toBeInTheDocument();
     unitOnly.unmount();
 

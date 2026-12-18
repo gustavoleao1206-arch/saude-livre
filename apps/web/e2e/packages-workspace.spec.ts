@@ -224,7 +224,7 @@ test("retoma a última área no menu e respeita o catálogo por link direto", as
   await page.goto("/vendas");
   await page
     .getByRole("navigation", { name: "Navegação principal" })
-    .getByRole("link", { name: "Pacotes", exact: true })
+    .getByRole("link", { name: "Pacotes e planos", exact: true })
     .click();
   await expect(page).toHaveURL(/\/pacotes\/termo$/);
   await page.goto("/pacotes");

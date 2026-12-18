@@ -181,14 +181,14 @@ it("sessão fechada oferece link para caixa", async () => {
   await find();
   await screen.findByRole("button", { name: "Receber venda 4321" });
   await click("Receber venda 4321");
-  expect(await screen.findByRole("link", { name: "Abrir caixa" })).toHaveAttribute("href", "/vendas/caixa");
+  expect(await screen.findByRole("link", { name: "Abrir caixa" })).toHaveAttribute("href", "/caixa");
   expect(screen.queryByRole("button", { name: "Confirmar recebimento" })).not.toBeInTheDocument();
 });
 it("cash.session_required após abertura do formulário também oferece link", async () => {
   calls.pay.mockRejectedValue(new ProblemError(problemFromCode("cash.session_required")));
   await paymentForm();
   await confirmPayment();
-  expect(await screen.findByRole("link", { name: "Abrir caixa" })).toHaveAttribute("href", "/vendas/caixa");
+  expect(await screen.findByRole("link", { name: "Abrir caixa" })).toHaveAttribute("href", "/caixa");
 });
 it("não recebe acima do saldo nem sem confirmação", async () => {
   await paymentForm();

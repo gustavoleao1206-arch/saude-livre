@@ -1,8 +1,10 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, it, expect } from "vitest";
 import { SessionContextSchema, NotificationItemSchema } from "@sl/contracts";
 import { getMockSession, getMockProfile, mockNotifications, type MockProfile } from "./session";
 import { appointments, AppointmentSchema, stockAlerts, StockAlertSchema, sales, SalesPointSchema } from "./dashboard";
-import { navigation, visibleNavigation } from "@/config/navigation";
+import { GROUPS, navigation, visibleNavigation } from "@/config/navigation";
 describe("Mocks e permissões", () => {
   it.each<MockProfile>(["admin", "recepcao", "aplicador", "gerente", "auditor", "financeiro", "caixa"])(
     "valida sessão %s com contrato real",
@@ -24,16 +26,66 @@ describe("Mocks e permissões", () => {
     expect(StockAlertSchema.array().parse(stockAlerts)).toHaveLength(3);
     expect(SalesPointSchema.array().parse(sales)).toHaveLength(30);
   });
-  it("filtra os três perfis sem alterar contratos", () => {
-    expect(visibleNavigation(getMockSession("admin").permissions).flatMap((group) => group.items)).toHaveLength(
-      navigation.flatMap((group) => group.items).length,
-    );
-    expect(
-      visibleNavigation(getMockSession("recepcao").permissions).flatMap((group) => group.items.map((item) => item.id)),
-    ).toEqual(["dashboard", "patients", "appointments", "sales", "packages", "crm"]);
-    expect(
-      visibleNavigation(getMockSession("aplicador").permissions).flatMap((group) => group.items.map((item) => item.id)),
-    ).toEqual(["dashboard", "appointments", "applications", "application-sends", "packages", "catalog", "stock"]);
+  it("monta o menu de cada papel nos oito grupos, e o Contábil só aparece para papel da rede", () => {
+    const menu = (profile: MockProfile) => {
+      const session = getMockSession(profile);
+      return Object.fromEntries(
+        visibleNavigation(session.permissions, session.networkPermissions).map((group) => [
+          group.label,
+          group.items.map((item) => item.label),
+        ]),
+      );
+    };
+    expect(menu("admin")).toEqual({
+      "Visão geral": ["Dashboard"],
+      Atendimento: ["Pacientes", "Agendamentos", "Aplicações", "Envios ao DataSUS"],
+      "Comercial e marketing": ["Vendas", "CRM", "Pacotes e planos", "Empresas e convênios"],
+      "Suprimentos e estoque": [
+        "Catálogo de vacinas",
+        "Estoque e lotes",
+        "Perdas e avarias",
+        "Compras",
+        "Fornecedores",
+      ],
+      Financeiro: ["Frente de caixa", "Fluxo de caixa", "Contas a pagar", "Contas a receber"],
+      Fiscal: ["Notas emitidas", "Emitidas e recebidas", "Configuração fiscal"],
+      Contábil: ["Exportação contábil"],
+      "Gestão e administração": [
+        "Relatórios",
+        "Unidades",
+        "Usuários",
+        "Papéis e permissões",
+        "Auditoria",
+        "Importar planilhas",
+        "Configurações",
+      ],
+    });
+    expect(Object.keys(menu("admin"))).toEqual(Object.values(GROUPS));
+    expect(menu("gerente")).toMatchObject({ Fiscal: ["Notas emitidas"] });
+    expect(menu("gerente")).not.toHaveProperty("Contábil");
+    expect(menu("financeiro")).toMatchObject({ Contábil: ["Exportação contábil"] });
+    expect(menu("caixa")).toMatchObject({ Financeiro: ["Frente de caixa"] });
+    for (const profile of ["recepcao", "caixa", "aplicador"] as const) {
+      expect(menu(profile)).not.toHaveProperty("Fiscal");
+      expect(menu(profile)).not.toHaveProperty("Contábil");
+    }
+    expect(menu("aplicador")).toEqual({
+      "Visão geral": ["Dashboard"],
+      Atendimento: ["Agendamentos", "Aplicações", "Envios ao DataSUS"],
+      "Comercial e marketing": ["Pacotes e planos"],
+      "Suprimentos e estoque": ["Catálogo de vacinas", "Estoque e lotes", "Perdas e avarias"],
+    });
+  });
+  it("sem as permissões de rede, os itens da rede ficam de fora", () => {
+    const { permissions } = getMockSession("admin");
+    const hrefs = visibleNavigation(permissions).flatMap((group) => group.items.map((item) => item.href));
+    for (const href of ["/fiscal/emitidas-e-recebidas", "/fiscal/configuracao", "/contabil/exportacao"])
+      expect(hrefs).not.toContain(href);
+    expect(hrefs).toContain("/fiscal");
+  });
+  it("cada item do menu abre uma tela que existe", () => {
+    for (const { href } of navigation.flatMap((group) => group.items))
+      expect(existsSync(join(process.cwd(), "src/app/(app)", href, "page.tsx")), href).toBe(true);
   });
   it("ignora o perfil de URL em produção e valores desconhecidos", () => {
     expect(getMockProfile("recepcao", true)).toBe("admin");

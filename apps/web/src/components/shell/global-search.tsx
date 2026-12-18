@@ -22,7 +22,7 @@ import {
 export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const session = useSession();
-  const { permissions } = session;
+  const { permissions, networkPermissions } = session;
   const api = useMemo(() => createPatientsData(session), [session]);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{
@@ -139,7 +139,7 @@ export function GlobalSearch() {
             )}
             {!canSearch && <CommandEmpty>Nenhum resultado encontrado.</CommandEmpty>}
             <CommandGroup heading="Navegação">
-              {visibleNavigation(permissions)
+              {visibleNavigation(permissions, networkPermissions)
                 .flatMap((group) => group.items)
                 .filter((item) => item.label.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")))
                 .map((item) => (

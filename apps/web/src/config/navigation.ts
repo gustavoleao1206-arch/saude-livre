@@ -1,21 +1,33 @@
 import {
-  LayoutDashboard,
-  Users,
-  CalendarDays,
-  Syringe,
-  ShoppingBag,
-  Package,
-  MessagesSquare,
+  ArrowDownToLine,
+  ArrowUpFromLine,
+  Banknote,
+  BookOpen,
   Boxes,
-  ShoppingCart,
-  Truck,
-  Wallet,
-  ChartNoAxesCombined,
-  ReceiptText,
   Building2,
-  ShieldCheck,
-  Settings,
+  CalendarDays,
+  ChartNoAxesCombined,
+  FileArchive,
   FileUp,
+  Handshake,
+  Inbox,
+  LayoutDashboard,
+  MessagesSquare,
+  Package,
+  PackageX,
+  ReceiptText,
+  ScrollText,
+  Send,
+  Settings,
+  ShieldCheck,
+  ShoppingBag,
+  ShoppingCart,
+  SlidersHorizontal,
+  Syringe,
+  Truck,
+  UserCog,
+  Users,
+  Wallet,
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionCode } from "@sl/contracts";
@@ -26,16 +38,28 @@ export type NavigationItem = {
   icon: LucideIcon;
   permission?: PermissionCode;
   anyPermission?: PermissionCode[];
+  /** A permissão vale só por um papel da rede toda: a tela não é de uma unidade. */
+  network?: true;
   status: "available" | "soon";
   /** Contador ao lado do item. Só com número real vindo da API (nenhum item tem no M01). */
   badge?: number;
 };
 export type NavigationGroup = { label: string; items: NavigationItem[] };
-/** Grupo das telas do Módulo 01 (atalhos do painel). */
-export const ADMIN_GROUP_LABEL = "Administração";
+/** Os oito grupos do menu (ADR-0052). O nome também abre a trilha das telas. */
+export const GROUPS = {
+  overview: "Visão geral",
+  care: "Atendimento",
+  commercial: "Comercial e marketing",
+  supplies: "Suprimentos e estoque",
+  finance: "Financeiro",
+  fiscal: "Fiscal",
+  accounting: "Contábil",
+  management: "Gestão e administração",
+} as const;
+/** O menu só mostra tela que existe: o item de uma etapa nova do ADR-0052 entra quando ela for publicada. */
 export const navigation: NavigationGroup[] = [
   {
-    label: "Visão geral",
+    label: GROUPS.overview,
     items: [
       {
         id: "dashboard",
@@ -48,7 +72,7 @@ export const navigation: NavigationGroup[] = [
     ],
   },
   {
-    label: "Atendimento",
+    label: GROUPS.care,
     items: [
       {
         id: "patients",
@@ -78,58 +102,66 @@ export const navigation: NavigationGroup[] = [
         id: "application-sends",
         label: "Envios ao DataSUS",
         href: "/aplicacoes/envios",
-        icon: ReceiptText,
+        icon: Send,
         permission: "applications.read",
         status: "available",
       },
     ],
   },
   {
-    label: "Comercial",
+    label: GROUPS.commercial,
     items: [
       {
         id: "sales",
-        label: "Vendas e caixa",
+        label: "Vendas",
         href: "/vendas",
         icon: ShoppingBag,
         permission: "sales.read",
         status: "available",
       },
-      {
-        id: "companies",
-        label: "Empresas e contratos",
-        href: "/empresas",
-        icon: Building2,
-        permission: "companies.read",
-        status: "available",
-      },
+      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "available" },
       {
         id: "packages",
-        label: "Pacotes",
+        label: "Pacotes e planos",
         href: "/pacotes",
         icon: Package,
         anyPermission: ["packages.read", "stock.read", "sales.read", "reports.read"],
         status: "available",
       },
-      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "available" },
+      {
+        id: "companies",
+        label: "Empresas e convênios",
+        href: "/empresas",
+        icon: Handshake,
+        permission: "companies.read",
+        status: "available",
+      },
     ],
   },
   {
-    label: "Suprimentos",
+    label: GROUPS.supplies,
     items: [
       {
         id: "catalog",
         label: "Catálogo de vacinas",
         href: "/catalogo",
-        icon: Syringe,
+        icon: BookOpen,
         permission: "stock.read",
         status: "available",
       },
       {
         id: "stock",
-        label: "Estoque de vacinas",
+        label: "Estoque e lotes",
         href: "/estoque",
         icon: Boxes,
+        permission: "stock.read",
+        status: "available",
+      },
+      {
+        id: "stock-losses",
+        label: "Perdas e avarias",
+        href: "/estoque/perdas",
+        icon: PackageX,
         permission: "stock.read",
         status: "available",
       },
@@ -152,16 +184,90 @@ export const navigation: NavigationGroup[] = [
     ],
   },
   {
-    label: "Gestão",
+    label: GROUPS.finance,
     items: [
       {
+        id: "cash",
+        label: "Frente de caixa",
+        href: "/caixa",
+        icon: Banknote,
+        permission: "sales.cash.operate",
+        status: "available",
+      },
+      {
         id: "finance",
-        label: "Financeiro",
+        label: "Fluxo de caixa",
         href: "/financeiro",
         icon: Wallet,
         permission: "finance.read",
         status: "available",
       },
+      {
+        id: "payables",
+        label: "Contas a pagar",
+        href: "/financeiro/pagar",
+        icon: ArrowUpFromLine,
+        permission: "finance.read",
+        status: "available",
+      },
+      {
+        id: "receivables",
+        label: "Contas a receber",
+        href: "/financeiro/receber",
+        icon: ArrowDownToLine,
+        permission: "finance.read",
+        status: "available",
+      },
+    ],
+  },
+  {
+    label: GROUPS.fiscal,
+    items: [
+      {
+        id: "fiscal",
+        label: "Notas emitidas",
+        href: "/fiscal",
+        icon: ReceiptText,
+        permission: "fiscal.read",
+        status: "available",
+      },
+      {
+        id: "fiscal-distribution",
+        label: "Emitidas e recebidas",
+        href: "/fiscal/emitidas-e-recebidas",
+        icon: Inbox,
+        permission: "fiscal.read",
+        network: true,
+        status: "available",
+      },
+      {
+        id: "fiscal-settings",
+        label: "Configuração fiscal",
+        href: "/fiscal/configuracao",
+        icon: SlidersHorizontal,
+        permission: "fiscal.settings.manage",
+        network: true,
+        status: "available",
+      },
+    ],
+  },
+  {
+    label: GROUPS.accounting,
+    items: [
+      {
+        id: "accounting-export",
+        label: "Exportação contábil",
+        href: "/contabil/exportacao",
+        icon: FileArchive,
+        permission: "fiscal.export",
+        network: true,
+        status: "available",
+      },
+    ],
+  },
+  {
+    label: GROUPS.management,
+    items: [
       {
         id: "reports",
         label: "Relatórios",
@@ -170,19 +276,6 @@ export const navigation: NavigationGroup[] = [
         permission: "reports.read",
         status: "available",
       },
-      {
-        id: "fiscal",
-        label: "Fiscal",
-        href: "/fiscal",
-        icon: ReceiptText,
-        permission: "fiscal.read",
-        status: "available",
-      },
-    ],
-  },
-  {
-    label: ADMIN_GROUP_LABEL,
-    items: [
       {
         id: "units",
         label: "Unidades",
@@ -195,7 +288,7 @@ export const navigation: NavigationGroup[] = [
         id: "users",
         label: "Usuários",
         href: "/usuarios",
-        icon: ShieldCheck,
+        icon: UserCog,
         permission: "admin.users.manage",
         status: "available",
       },
@@ -211,7 +304,7 @@ export const navigation: NavigationGroup[] = [
         id: "audit",
         label: "Auditoria",
         href: "/auditoria",
-        icon: ReceiptText,
+        icon: ScrollText,
         permission: "admin.audit.read",
         status: "available",
       },
@@ -234,18 +327,19 @@ export const navigation: NavigationGroup[] = [
     ],
   },
 ];
-export function visibleNavigation(permissions: PermissionCode[]) {
+/**
+ * O menu do papel. `networkPermissions` são as permissões dos papéis da rede toda; sem elas, os itens de rede não
+ * aparecem. Só experiência de uso: quem autoriza é a API.
+ */
+export function visibleNavigation(permissions: PermissionCode[], networkPermissions: PermissionCode[] = []) {
+  const allows = (item: NavigationItem) => {
+    const granted = item.network ? networkPermissions : permissions;
+    if (item.anyPermission) return item.anyPermission.some((p) => granted.includes(p));
+    if (!item.permission || granted.includes(item.permission)) return true;
+    return item.id === "applications" && granted.includes("applications.write");
+  };
   return navigation
-    .map((group) => ({
-      ...group,
-      items: group.items.filter((item) =>
-        item.anyPermission
-          ? item.anyPermission.some((p) => permissions.includes(p))
-          : !item.permission ||
-            permissions.includes(item.permission) ||
-            (item.id === "applications" && permissions.includes("applications.write")),
-      ),
-    }))
+    .map((group) => ({ ...group, items: group.items.filter(allows) }))
     .filter((group) => group.items.length);
 }
 export const quickActions: NavigationItem[] = [
