@@ -1,7 +1,7 @@
 import { beforeEach, expect, it } from "vitest";
 import { createFiscalMock, processFiscalQueue, getFiscalStore } from "@/mocks/fiscal/data";
 import { getCommerceStore } from "@/mocks/commerce/store";
-import { admin, configured, paidSale, settingsInput, setup } from "./fixtures";
+import { admin, configured, paidSale, saleOfTwo, settingsInput, setup } from "./fixtures";
 beforeEach(setup);
 it("exige campos, versão atual e normaliza as alíquotas", async () => {
   const api = createFiscalMock(admin());
@@ -56,6 +56,18 @@ it("reenvia com configuração atual, calcula tributos e numera substituições"
   const replacement = await api.enqueue({ saleId: paidSale().id });
   processFiscalQueue(admin());
   expect((await api.document(replacement.id)).number).toBe("2");
+});
+it("depois da devolução parcial, a nota substituta sai pelo saldo", async () => {
+  const api = await configured();
+  const sale = await saleOfTwo();
+  const original = await api.enqueue({ saleId: sale.id });
+  processFiscalQueue(admin());
+  expect(original.amount).toBe(sale.total);
+  expect(await sale.refund()).toMatchObject({ paymentStatus: "partially_refunded", total: sale.half });
+  await expect(api.enqueue({ saleId: sale.id })).rejects.toMatchObject({ code: "fiscal.document_exists" });
+  await api.cancel(original.id, { reason: "Devolução parcial da venda" });
+  expect(await api.preview({ saleId: sale.id })).toMatchObject({ canEmit: true, sale: { paid: true } });
+  expect((await api.enqueue({ saleId: sale.id })).amount).toBe(sale.half);
 });
 it("filtra situação e unidade, pagina sem repetir notas e protege escopos", async () => {
   const api = await configured();

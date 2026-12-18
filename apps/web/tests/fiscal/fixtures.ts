@@ -3,7 +3,8 @@ import { resetAdminStore } from "@/mocks/admin/store";
 import { getMockSession } from "@/mocks/session";
 import { getCommerceStore } from "@/mocks/commerce/store";
 import { createFiscalMock, processFiscalQueue, resetFiscalStore } from "@/mocks/fiscal/data";
-import { reset } from "../commerce/fixtures";
+import { createSalesMock } from "@/mocks/commerce/sales";
+import { cid, confirmed, manager, reception, reset } from "../commerce/fixtures";
 export const admin = () => getMockSession("admin");
 export function setup() {
   reset();
@@ -14,6 +15,30 @@ export function paidSale() {
   const sale = getCommerceStore(admin()).sales.find((s) => s.paymentStatus === "paid" && Number(s.total) > 0)!;
   if (!sale) throw new Error("Falta uma venda paga fictícia");
   return sale;
+}
+/** Serviço com duas unidades pagas em dinheiro. `refund` devolve uma delas e devolve a venda quitada pelo saldo. */
+export async function saleOfTwo() {
+  const api = createSalesMock(reception());
+  const { id } = await confirmed(reception(), { items: [{ itemKind: "service", itemId: cid(500), quantity: 2 }] });
+  const paid = await api.pay(id, { method: "cash", amount: (await api.get(id)).total, tendered: "1000" });
+  const half = C.centsToMoney(C.moneyToCents(paid.total) / 2n);
+  return {
+    id,
+    total: paid.total,
+    half,
+    refund: async () => {
+      const request = await api.createRequest(id, {
+        kind: "cancellation",
+        version: paid.version,
+        items: [{ itemId: paid.items[0]!.id, quantity: 1 }],
+        refundPlan: [{ paymentId: paid.payments[0]!.id, method: "cash", amount: half }],
+        reason: "Uma unidade a menos",
+      });
+      await createSalesMock(manager()).approveRequest(request.id, { saleVersion: request.saleVersion });
+      await api.executeRefund((await api.get(id)).refunds[0]!.id, {});
+      return api.get(id);
+    },
+  };
 }
 export const settingsInput: C.FiscalSettingsUpdateRequest = {
   version: 0,

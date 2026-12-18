@@ -28,6 +28,7 @@ import {
   maskCpf,
   moneyToCents,
   validateFiscalTemplates,
+  saleAcceptsFiscalDocument,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -520,7 +521,12 @@ export class FiscalConfigService {
           message: 'A emissão automática está desligada neste CNPJ',
         });
       }
-      if (sale.paymentStatus !== 'paid') {
+      const settled = saleAcceptsFiscalDocument({
+        status: sale.status,
+        paymentStatus: sale.paymentStatus,
+        total: sale.total.toFixed(2),
+      });
+      if (!settled) {
         issues.push({ level: 'warning', code: 'not_paid', message: 'A nota sai quando a venda estiver paga' });
       }
       if (existing) {
@@ -574,7 +580,7 @@ export class FiscalConfigService {
       return {
         preview: true,
         environment,
-        sale: { id: sale.id, number: sale.number, paid: sale.paymentStatus === 'paid' },
+        sale: { id: sale.id, number: sale.number, paid: settled },
         unit: { id: unit.id, name: unit.name },
         provider: {
           legalEntityId: entity.id,
@@ -613,11 +619,7 @@ export class FiscalConfigService {
         dps,
         existingDocument: existing ? { id: existing.id, status: existing.status as FiscalDocumentStatus } : null,
         issues,
-        canEmit:
-          !issues.some((i) => i.level === 'error') &&
-          sale.paymentStatus === 'paid' &&
-          !existing &&
-          settings?.enabled === true,
+        canEmit: !issues.some((i) => i.level === 'error') && settled && !existing && settings?.enabled === true,
       };
     });
   }

@@ -380,7 +380,7 @@ export function createFiscalDescriptionMock(
           message: "Sem alíquota ou classificação do IBS e da CBS vigente para a competência.",
         });
       const existing = db().documents.find((d) => d.sale.id === saleId && d.status !== "cancelled") ?? null;
-      const paid = sale.paymentStatus === "paid";
+      const paid = C.saleAcceptsFiscalDocument(sale);
       const national = settings.national;
       const nationalOn = national && national.environment !== "disabled" && national.dpsSeries;
       const gross = sale.items.reduce(
