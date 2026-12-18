@@ -1,6 +1,12 @@
-import { FiscalCertificateStateSchema, FiscalDocumentPageSchema, FiscalDocumentSchema } from '@sl/contracts';
+import {
+  FiscalCertificateStateSchema,
+  FiscalDistributionNotePageSchema,
+  FiscalDocumentPageSchema,
+  FiscalDocumentSchema,
+} from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { FiscalDistributionSyncService } from '../../src/modules/fiscal/fiscal-distribution-sync.service.js';
 import { FiscalQueueService } from '../../src/modules/fiscal/fiscal-queue.service.js';
 import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/platform-ops.js';
 import { syntheticA1 } from '../support/a1-fixture.js';
@@ -9,6 +15,7 @@ import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixt
 import { expectNoInternalFields, signInAdmin } from '../support/admin.js';
 import { semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
+import { noteXml } from '../support/distribution-fixture.js';
 import { type FakeSefin, startFakeSefin } from '../support/fake-sefin.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
@@ -75,6 +82,7 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     sefin.omitXml = false;
     sefin.danfseBehavior = 'ok';
     sefin.danfseRequests.length = 0;
+    sefin.distribution.queue.length = 0;
     t = await createTestApp({
       env: {
         FISCAL_PROVIDER: 'disabled',
@@ -181,6 +189,34 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     expect(row).toMatchObject({ dpsSeries: '1', dpsNumber: 1n });
     expect(row.dpsId).toMatch(/^DPS27043022\d{14}00001000000000000001$/);
     expect(await proximoNumero()).toBe(2n);
+  });
+
+  it('a nota emitida pelo CRM volta na busca do Ambiente Nacional ligada à da venda, sem mudar nada nela (ADR-0050)', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    await fila();
+    const antes = await linha(id);
+    const { cnpj: emitente } = await inTenant(owner, net.tenantId, (tx) =>
+      tx.legalEntity.findUniqueOrThrow({ where: { id: cnpj }, select: { cnpj: true } }),
+    );
+    const distribuida = noteXml({
+      number: Number(antes.number),
+      accessKey: antes.accessKey!,
+      provider: { cnpj: emitente },
+      taker: { cpf: familia.maeCpf },
+      amount: '150.00',
+    });
+    const avulsa = noteXml({ number: 777, provider: { cnpj: emitente } });
+    sefin.distribution.queue.push({ nsu: 1, type: 'NFSE', ...distribuida }, { nsu: 2, type: 'NFSE', ...avulsa });
+    expectStatus(await admin.put(`/fiscal/distribution/${cnpj}`, { enabled: true, version: 0 }), 200);
+    expect(await t.app.get(FiscalDistributionSyncService).runOnce()).toMatchObject({ notes: 2 });
+    const res = await admin.get(`/fiscal/distribution/notes?legalEntityId=${cnpj}`);
+    const { items } = FiscalDistributionNotePageSchema.parse(res.body);
+    expect(items.map((n) => [n.number, n.fiscalDocumentId]).sort()).toEqual([
+      [antes.number, id],
+      ['777', null],
+    ]);
+    expect(await linha(id)).toEqual(antes);
   });
 
   it('rejeição da Sefin: rejeitada com o código; reenviada, consulta a DPS, reusa o mesmo Id e é autorizada', async () => {

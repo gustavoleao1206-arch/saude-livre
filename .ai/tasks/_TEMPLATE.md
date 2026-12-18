@@ -1,11 +1,9 @@
 ---
 id: T-NNNN
 titulo: <título curto>
-responsavel: codex | claude
-branch: feature/codex-T-NNNN-<slug>
-worktree: ../saude-livre-worktrees/codex-T-NNNN
+branch: feature/claude-<slug>
+worktree: ../saude-livre-worktrees/<nome>
 base: develop@<commit>
-prompt: .ai/prompts/codex/T-NNNN-<slug>.md
 contrato: <versão do OpenAPI / arquivos de @sl/contracts usados>
 depende_de: []
 criada_em: AAAA-MM-DD
@@ -15,6 +13,8 @@ criada_em: AAAA-MM-DD
 
 ## Objetivo
 ## Arquivos reservados (trava)
-## Critérios de aceite (resumo)
+## Telas, estados e permissões
+## Critérios de aceite
+## Testes
 ## Histórico
 - AAAA-MM-DD — criada (pending)

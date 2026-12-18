@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M15d, ADR-0029). O Codex pode IMPORTAR, não editar.
+// Referência: M15d, ADR-0029.
 //
 // A marca do ENDEREÇO para a tela de login (Server Component): o nome e o logotipo da rede dona do domínio em que a
 // pessoa está, ou `tenant: null` para a marca do produto, e se o aviso "Ambiente de demonstração" aparece. Sem sessão.

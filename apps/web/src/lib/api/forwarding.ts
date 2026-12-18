@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança/integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (segurança/integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // IP do cliente na topologia  proxy de borda (Traefik/Coolify) → web (Next) → API.
 // Todo o tráfego chega à API vindo do web, e a API identifica o cliente por `req.ip` (limites por

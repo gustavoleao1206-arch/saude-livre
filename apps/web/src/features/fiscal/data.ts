@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M13, ADR-0015). O Codex pode IMPORTAR, não editar.
+// Referência: M13, ADR-0015.
 //
 // Fachada de dados do FISCAL: a configuração de cada CNPJ (com o emissor nacional, ADR-0020), o certificado A1 e as
 // NFS-e. A nota nasce na fila quando a venda fica paga; a API a emite pelo emissor nacional do CNPJ (Produção Restrita
@@ -39,7 +39,37 @@ export function saveFiscalFile(file: FiscalFile): void {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-export interface FiscalData {
+/**
+ * As notas emitidas e recebidas de cada CNPJ, buscadas no Ambiente Nacional (0.62.0, ADR-0050). A nota é do CNPJ, não da
+ * unidade: tudo exige vínculo de REDE (`session.networkPermissions`). Só leitura: nada é emitido nem cancelado.
+ */
+export interface FiscalDistributionData {
+  /** `GET /fiscal/distribution` (`fiscal.read`, rede): a situação da busca e as contagens de cada CNPJ. */
+  distribution(): Promise<C.FiscalDistributionSyncList>;
+  /**
+   * `PUT /fiscal/distribution/:legalEntityId` (`fiscal.settings.manage`, rede): liga ou desliga, com a `version` da
+   * situação (0 na primeira vez). Recusas: `fiscal.distribution_certificate_required` e `resource.version_conflict`.
+   */
+  updateDistribution(
+    legalEntityId: string,
+    input: C.FiscalDistributionUpdateRequest,
+  ): Promise<C.FiscalDistributionSync>;
+  /**
+   * `POST /fiscal/distribution/:legalEntityId/run` (`fiscal.read`, rede) → 202: marca a busca para já. Ela roda em
+   * segundo plano (a situação vira `running`). Recusa: `fiscal.distribution_disabled`.
+   */
+  requestDistribution(legalEntityId: string): Promise<C.FiscalDistributionSync>;
+  /** `GET /fiscal/distribution/notes` (`fiscal.read`, rede; cursor), da mais recente para a mais antiga. */
+  distributionNotes(query: C.FiscalDistributionNoteListQuery): Promise<C.FiscalDistributionNotePage>;
+  /** `GET /fiscal/distribution/summary` (`fiscal.read`, rede): os totais do período (canceladas fora da soma). */
+  distributionSummary(query: C.FiscalDistributionSummaryQuery): Promise<C.FiscalDistributionSummary>;
+  /** `GET /fiscal/distribution/notes/:id` (`fiscal.read`, rede): a nota com os eventos. */
+  distributionNote(id: string): Promise<C.FiscalDistributionNoteDetail>;
+  /** `GET /fiscal/distribution/notes/:id/xml` (`fiscal.read`, rede): o XML. Auditado. Salve com `saveFiscalFile`. */
+  downloadDistributionXml(id: string): Promise<FiscalFile>;
+}
+
+export interface FiscalData extends FiscalDistributionData {
   /** `GET /fiscal/settings` (`fiscal.settings.manage`, rede): todos os CNPJs, com a configuração. */
   settings(): Promise<C.FiscalSettingsList>;
   /** `PUT /fiscal/settings/:legalEntityId`: `version` 0 cria; depois, a versão atual. */
@@ -309,5 +339,55 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
       ),
     diagnostics: async () =>
       parseData(C.FiscalDiagnosticsSchema, await browserApi.GET("/api/v1/fiscal/diagnostics", { params: { header } })),
+    distribution: async () =>
+      parseData(
+        C.FiscalDistributionSyncListSchema,
+        await browserApi.GET("/api/v1/fiscal/distribution", { params: { header } }),
+      ),
+    updateDistribution: async (legalEntityId, input) =>
+      parseData(
+        C.FiscalDistributionSyncSchema,
+        await browserApi.PUT("/api/v1/fiscal/distribution/{legalEntityId}", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+          body: parseInput(C.FiscalDistributionUpdateRequestSchema, input),
+        }),
+      ),
+    requestDistribution: async (legalEntityId) =>
+      parseData(
+        C.FiscalDistributionSyncSchema,
+        await browserApi.POST("/api/v1/fiscal/distribution/{legalEntityId}/run", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+        }),
+      ),
+    distributionNotes: async (query) =>
+      parseData(
+        C.FiscalDistributionNotePageSchema,
+        await browserApi.GET("/api/v1/fiscal/distribution/notes", {
+          params: { query: queryOf(C.FiscalDistributionNoteListQuerySchema, query), header },
+        }),
+      ),
+    distributionSummary: async (query) =>
+      parseData(
+        C.FiscalDistributionSummarySchema,
+        await browserApi.GET("/api/v1/fiscal/distribution/summary", {
+          params: { query: queryOf(C.FiscalDistributionSummaryQuerySchema, query), header },
+        }),
+      ),
+    distributionNote: async (id) =>
+      parseData(
+        C.FiscalDistributionNoteDetailSchema,
+        await browserApi.GET("/api/v1/fiscal/distribution/notes/{id}", {
+          params: { path: { id: pathId(id) }, header },
+        }),
+      ),
+    downloadDistributionXml: async (id) => {
+      const result = await browserApi.GET("/api/v1/fiscal/distribution/notes/{id}/xml", {
+        params: { path: { id: pathId(id) }, header },
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      const fileName = FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "NFSe.xml";
+      return { fileName, blob: result.data };
+    },
   };
 }

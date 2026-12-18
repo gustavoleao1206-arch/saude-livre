@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Cliente tipado da API para Client Components. Usa a MESMA origem do frontend
 // (/api/* é repassado pelo Next à API), então cookies de sessão seguem first-party.

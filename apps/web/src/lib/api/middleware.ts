@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Middlewares do openapi-fetch compartilhados pelos clientes do navegador e do servidor.
 import { CSRF_HEADER, CSRF_HEADER_VALUE } from "@sl/contracts";

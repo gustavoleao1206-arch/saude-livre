@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M10c, ADR-0030). O Codex pode IMPORTAR, não editar.
+// Referência: M10c, ADR-0030.
 //
 // Fachada de dados do ACERTO ENTRE CNPJs da rede: a chave da rede (desligada por padrão) e a taxa por dose, o extrato
 // do razão do acerto (o repasse da dose aplicada em outro CNPJ e o custo da transferência entre CNPJs), a prévia do mês,

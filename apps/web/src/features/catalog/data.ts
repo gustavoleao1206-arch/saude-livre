@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M03/M04 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: M03/M04 3.5.
 //
 // Fachada de dados do catálogo de vacinas da rede (M04 2.4.2, rotas da seção 4.1): vacinas e
 // apresentações comerciais. Ler: `stock.read`; gerir: `stock.catalog.manage` de rede (MFA).

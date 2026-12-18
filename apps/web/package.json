@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Frontend do Saúde Livre CRM (Next.js) — interface sob responsabilidade do Codex",
+  "description": "Frontend do Saúde Livre CRM (Next.js)",
   "scripts": {
     "dev": "next dev --port 3100",
     "build": "next build",

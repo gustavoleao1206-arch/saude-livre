@@ -29,7 +29,7 @@ apps/web/playwright/.cache/
 *.p12
 *.pfx
 
-# Logs de execução do Codex (o relatório em .ai/handoffs é versionado; o log bruto não)
+# Logs brutos de execução (não versionados)
 .ai/logs/
 
 # Sistema / editores

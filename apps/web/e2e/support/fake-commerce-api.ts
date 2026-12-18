@@ -29,7 +29,8 @@ import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCashMock } from "../../src/mocks/commerce/cash";
 import { createCompaniesMock } from "../../src/mocks/commerce/companies";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
-import { createFiscalMock } from "../../src/mocks/fiscal/data";
+import { createFiscalMock, getFiscalStore } from "../../src/mocks/fiscal/data";
+import { runFiscalDistributionMock } from "../../src/mocks/fiscal/distribution";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
 import type { PackagesData } from "../../src/features/packages/data";
 import type { CrmData } from "../../src/features/crm/data";
@@ -57,6 +58,20 @@ const ID = "([0-9a-fA-F-]{36})";
 const route = (method: string, path: string, status: number, handler: Handler, idempotent = false) =>
   ({ method, pattern: new RegExp(`^/api/v1/${path.replaceAll(":id", ID)}$`), status, handler, idempotent }) as const;
 const IDEM = true;
+
+/**
+ * ADR-0050: a situação da busca no Ambiente Nacional. O primeiro CNPJ já tem o certificado A1 (fictício). A rotina da API
+ * roda em segundo plano: aqui ela roda DEPOIS da resposta, e a leitura seguinte já vê o resultado.
+ */
+async function distribution({ session, fiscal }: Apis) {
+  const db = getFiscalStore(session);
+  const { legalEntityId } = db.settings[0]!;
+  if (!db.certificates[legalEntityId])
+    await fiscal.uploadCertificate(legalEntityId, { pfxBase64: "AQIDBA==", password: "senha-de-teste" });
+  const result = await fiscal.distribution();
+  runFiscalDistributionMock(db);
+  return result;
+}
 
 // O mesmo estoque e os mesmos direitos sintéticos usados nos cenários de suprimentos e comércio.
 function context(session: SessionContext, body: unknown) {
@@ -474,6 +489,13 @@ const ROUTES = [
   route("POST", "fiscal/previews", 200, (a, _i, _q, b) => a.fiscal.preview(b as never)),
   route("GET", "fiscal/documents/:id/content", 200, (a, [id]) => a.fiscal.documentContent(id!)),
   route("GET", "fiscal/diagnostics", 200, (a) => a.fiscal.diagnostics()),
+  // ADR-0050: as notas emitidas e recebidas no Ambiente Nacional
+  route("GET", "fiscal/distribution", 200, distribution),
+  route("PUT", "fiscal/distribution/:id", 200, (a, [id], _q, b) => a.fiscal.updateDistribution(id!, b as never)),
+  route("POST", "fiscal/distribution/:id/run", 202, (a, [id]) => a.fiscal.requestDistribution(id!)),
+  route("GET", "fiscal/distribution/notes", 200, (a, _i, q) => a.fiscal.distributionNotes(q as never)),
+  route("GET", "fiscal/distribution/summary", 200, (a, _i, q) => a.fiscal.distributionSummary(q as never)),
+  route("GET", "fiscal/distribution/notes/:id", 200, (a, [id]) => a.fiscal.distributionNote(id!)),
 ];
 
 /** Mesmo formato aceito pela API real (8–255 caracteres ASCII visíveis). */

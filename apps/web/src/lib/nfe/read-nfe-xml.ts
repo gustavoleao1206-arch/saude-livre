@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M04 2.4.5, 3.5). O Codex pode IMPORTAR, não editar.
+// Referência: M04 2.4.5, 3.5.
 //
 // Leitura do XML da NF-e (modelo 55) NO NAVEGADOR, para PRÉ-PREENCHER o recebimento. Nada daqui é
 // confiado pela API: o formulário é conferido pela pessoa e enviado como `StockReceiptCreateRequest`

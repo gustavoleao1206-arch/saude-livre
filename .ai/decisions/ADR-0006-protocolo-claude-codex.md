@@ -1,6 +1,6 @@
 # ADR-0006 — Protocolo de integração Claude ↔ Codex
 
-- **Status:** aceito (06/11/2026); piloto na T-0001
+- **Status:** **substituído pelo ADR-0051 em 18/12/2026** (aceito em 06/11/2026; piloto na T-0001). O texto abaixo é só registro: não vale como instrução.
 - **Contexto:** Codex Desktop 26.1021 com CLI embutida `codex-cli 0.164.0-alpha` (`/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex`). Não há modo servidor MCP nesta versão. Automação da interface do app é frágil e foi vetada pelo proprietário.
 - **Decisão:**
   - Canal oficial: `codex exec` disparado por `scripts/codex-task.sh`, com sandbox `workspace-write` (escrita só na worktree, sem rede), modelo `gpt-6-astra`, esforço `high`, log JSONL em `.ai/logs/` e última mensagem salva em arquivo.

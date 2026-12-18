@@ -1,9 +1,9 @@
 {
   "name": "@sl/contracts",
-  "version": "0.61.0",
+  "version": "0.62.0",
   "private": true,
   "type": "module",
-  "description": "Contratos da API (Zod + tipos + OpenAPI) — responsabilidade do Claude; o Codex apenas lê",
+  "description": "Contratos da API (Zod + tipos + OpenAPI)",
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
