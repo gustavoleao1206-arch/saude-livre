@@ -14,7 +14,8 @@ recebidas".
   de isolamento. O XML fica cifrado e o CPF só sai mascarado.
 - **Desligada por padrão.** Com dados reais lê a Produção; em qualquer outro ambiente, a Produção Restrita. Não muda a
   emissão, que continua travada.
-- **Tela:** T-0092 (Codex), "Emitidas e recebidas".
+- **Tela:** T-0092 (Codex), "Emitidas e recebidas", pronta para executar e **parada**: o limite de uso do Codex acabou até
+  24/12/2026, 4h40. Sem a tela não há como ligar a busca.
 - **Não verificado:** os nomes dos campos vêm do contrato oficial em cópias públicas, e a primeira busca real confirma.
   Também falta conferir se as notas de Maceió chegam todas ao ADN: comparar um mês com o GISS.
 

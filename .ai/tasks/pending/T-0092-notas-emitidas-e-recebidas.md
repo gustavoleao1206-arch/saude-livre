@@ -32,3 +32,6 @@ Os caminhos `allowed` de `.ai/scope/T-0092.json`.
 
 ## Histórico
 - 2026-12-18 — criada e em andamento (in-progress), worktree ../codex-T-0092, base feature/claude-nfse-distribuicao-adn
+- 2026-12-18 — **parada** e de volta a pending: o Codex respondeu que o limite de uso da conta acabou até 24/12/2026, 4h40
+  (sem compra de créditos: serviço pago). Nada foi feito na worktree `codex-T-0092`, que fica limpa para a retomada
+  (mover para `in-progress/` e `pnpm codex:task T-0092`). Quem faz a tela antes disso é decisão do proprietário.
