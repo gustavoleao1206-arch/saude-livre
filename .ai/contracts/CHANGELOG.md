@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.63.0 — 2026-12-18 (pacientes: o sexo pelo primeiro nome)
+
+ADR-0052, pedido do proprietário em 18/12/2026. Sem migração: a rotina só grava a coluna `sex` que já existe, nos
+cadastros em que ela está nula.
+
+### Novo (`patients.ts`)
+- `SexBackfillPreview`, `SexBackfillApplyRequest` e `SexBackfillResult`, com `SEX_BACKFILL_PER_REQUEST` (1.000):
+  `GET /patients/sex-backfill/preview` (só contagens, nenhum nome) e `POST /patients/sex-backfill`
+  (`Idempotency-Key`, `expectedFillable` da prévia exibida).
+- Permissões iguais às das mães (ADR-0040): `admin.data.import` de rede + `patients.write` na unidade ativa.
+- Problema `patient.sex_backfill_changed` (409): o número mudou desde a prévia e nada foi gravado.
+- Auditoria: `patient.sex_backfill_applied` (só contagens) e uma linha `patient.updated` por cadastro, com
+  `{ fields: ['sex'], source: 'first_name' }`.
+- A rotina nunca sobrescreve: `female`, `male` e `not_informed` já gravados ficam como estão.
+
 ## 0.62.0 — 2026-12-18 (NFS-e: notas emitidas e recebidas no Ambiente Nacional)
 
 ADR-0050, pedido do proprietário em 18/12/2026. Migração `20261218100000_m13_busca_das_notas_no_ambiente_nacional`,

@@ -63,6 +63,8 @@ export const AUDIT_ACTIONS = [
   'patient.guardian_ended',
   // ADR-0040 (0.43.0): resumo da ligação das mães já cadastradas como responsáveis (só contagens).
   'patient.mother_links_applied',
+  // ADR-0052 (0.63.0): resumo do preenchimento do sexo pelo primeiro nome (só contagens).
+  'patient.sex_backfill_applied',
   'patient.consent_recorded',
   'patient.usage_limit_reached',
   'consent_term.drafted',
@@ -498,6 +500,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'patient.guardian_updated': 'Vínculo de responsável alterado',
   'patient.guardian_ended': 'Vínculo de responsável encerrado',
   'patient.mother_links_applied': 'Mães cadastradas ligadas como responsáveis',
+  'patient.sex_backfill_applied': 'Sexo preenchido pelo primeiro nome',
   'patient.consent_recorded': 'Consentimento registrado',
   'patient.usage_limit_reached': 'Limite de consultas a pacientes atingido',
   'consent_term.drafted': 'Rascunho de termo de consentimento criado',
