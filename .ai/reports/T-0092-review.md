@@ -24,7 +24,7 @@ tela aberta no navegador, com a API e os dados fictícios.
 | `pnpm lint` e `pnpm typecheck` (web) | sem erro |
 | `pnpm exec vitest run` (web) | 226 arquivos, 3.843 testes, todos passando |
 | `playwright test` de `fiscal-distribution` e `commerce` (dev, com mocks) | 15 de 15 |
-| E2E completos com mocks, build de produção | 360 passaram e 50 foram pulados (o projeto `chromium` sozinho) |
+| E2E completos com mocks, build de produção | 360 passaram e 50 foram pulados por condição do próprio teste (por exemplo, pacotes pede `PACKAGE_WORKSPACE_UNITS=*`) |
 
 ## Segurança e LGPD
 
