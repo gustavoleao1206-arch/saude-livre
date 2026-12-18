@@ -36,9 +36,12 @@ colar o token e ligar.** Faltam a tela (T-0093) e o primeiro teste com a API rea
 
 - Os 10 cenários no banco cobrem: token cifrado e nunca devolvido, matriz e filial separadas, IBPT fora do ar, token
   recusado, CSV, manual e restauração, rotina e auditoria sem o token.
-- **O que o banco local não deixou conferir:** a exportação, a eliminação da rede e o isolamento de todas as rotas. O
-  `sl_test` tem as tabelas da frente ADR-0050, que esta branch não conhece, e esses testes recusam tabela desconhecida. A
-  CI os roda num banco limpo.
+- **CI (50315516584, commit dac74371):** os E2E (417 com mocks, 98 de ponta a ponta), o balcão de vendas (50 e 21) e a
+  varredura de segredos passaram. A exportação da rede falhou, com razão: `table_key` e `token_updated_at` têm nome com cara
+  de segredo e faltava classificá-las no catálogo. Corrigido em f104fc0d: as duas saem (a chave da versão é pública, a
+  outra é uma data); o token continua fora.
+- **Depois da correção, no `sl_test`:** exportação, marca, encerramento da rede e isolamento de todas as rotas passaram. Na
+  eliminação, dois testes só falham aqui, porque o `sl_test` tem as tabelas da frente ADR-0050; na CI, passaram.
 - O `sl_test` voltou a como estava: só as duas tabelas desta migração foram retiradas.
 - **HawkScan: não rodou** (falta a chave `HAWK_API_KEY`).
 
