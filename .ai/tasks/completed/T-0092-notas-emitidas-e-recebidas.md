@@ -60,7 +60,7 @@ A nota é do CNPJ, não da unidade. Use **`session.networkPermissions`**, nunca 
   - sem certificado (`certificateExpiresAt` nulo) ou vencido: o interruptor desabilitado, com o motivo e o atalho para
     `/fiscal/configuracao` ("Enviar o certificado A1");
   - conflito de versão: recarregue a situação e mostre a mensagem.
-- **"Buscar agora"**, com a busca ligada. Depois do pedido: "Busca pedida. As notas aparecem em instantes.".
+- **"Buscar agora"**, com a busca ligada. Depois do pedido: "Busca pedida.".
 - Com `status` `waiting` ou `running`, recarregue a situação a cada 15 segundos, só com a aba do navegador visível, e pare
   nos outros estados. Quando ela sair de `running` ou `waiting`, recarregue também a lista e os totais. Limpe o
   temporizador ao sair da página ou trocar de CNPJ.
@@ -126,3 +126,4 @@ Use `getFiscalStore`, `resetFiscalStore` e `runFiscalDistributionMock` (`@/mocks
 - 2026-12-18 — criada; a primeira execução parou sem código, pela cota do Codex.
 - 2026-12-18 — o proprietário decidiu seguir só com o Claude Code (ADR-0051). A especificação veio para esta ficha, e a
   tela fica com o Claude, na mesma branch da API.
+- 2026-12-18 — concluída. Revisão e testes em `.ai/reports/T-0092-review.md`.

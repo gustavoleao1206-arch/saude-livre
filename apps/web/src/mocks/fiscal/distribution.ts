@@ -32,7 +32,7 @@ export const emptyDistribution = (): FiscalDistributionStore["distribution"] => 
   pending: {},
 });
 
-const SUPPLIER = "11222333000181";
+const SUPPLIER = "11444777000161";
 const key = (cnpj: string, n: number) =>
   `270430222${cnpj}${String(n).padStart(13, "0")}2612${String(n).padStart(9, "0")}7`;
 

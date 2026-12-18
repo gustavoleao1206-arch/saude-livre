@@ -2,7 +2,7 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
-## Em andamento (18/12/2026): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
+## Pronta, não publicada (18/12/2026): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
 
 **Pedido do proprietário (18/12):** "Faça a integração com o NFSe da saude livre serraria buscando as notas emitidas e
 recebidas".
@@ -14,7 +14,10 @@ recebidas".
   de isolamento. O XML fica cifrado e o CPF só sai mascarado.
 - **Desligada por padrão.** Com dados reais lê a Produção; em qualquer outro ambiente, a Produção Restrita. Não muda a
   emissão, que continua travada.
-- **Tela:** T-0092, "Emitidas e recebidas", em construção pelo Claude. Sem a tela não há como ligar a busca.
+- **Tela pronta** (T-0092, `/fiscal/emitidas-e-recebidas`): ligar a busca por CNPJ, "Buscar agora", totais do mês, lista com
+  filtros e o detalhe com o XML. Pede `fiscal.read` num vínculo de rede; ligar e desligar pede `fiscal.settings.manage`.
+  Revisão em `.ai/reports/T-0092-review.md`.
+- **Para publicar:** backup e OK do proprietário, por causa da migração. Depois, ligar a busca da Serraria na tela.
 - **Não verificado:** os nomes dos campos vêm do contrato oficial em cópias públicas, e a primeira busca real confirma.
   Também falta conferir se as notas de Maceió chegam todas ao ADN: comparar um mês com o GISS.
 
