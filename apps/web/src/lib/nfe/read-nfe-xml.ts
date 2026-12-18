@@ -9,7 +9,8 @@
 // - Aceita `nfeProc` (nota autorizada, com protocolo) ou `NFe` sozinha; os elementos são lidos sem
 //   depender do prefixo do namespace.
 // - Grupos do item: `prod` (GTIN, descrição, unidade comercial, quantidade e valores; desde a 0.51.0
-//   também o código do produto no fornecedor `cProd`, o NCM e o CFOP), `rastro` (lote, quantidade,
+//   também o código do produto no fornecedor `cProd`, o NCM e o CFOP; desde a 0.64.0, o CST do PIS e
+//   da COFINS que o fornecedor informou), `rastro` (lote, quantidade,
 //   fabricação e validade — um ou mais por item) e `med` (código ANVISA).
 // - (4b) Duplicatas da cobrança: `cobr/dup` (número, vencimento e valor).
 // - Nenhum dado da nota vai para console, storage ou URL.
@@ -78,6 +79,11 @@ function detailsOf(imposto: Element | null) {
     const amount = text(imposto, tag);
     return amount && MONEY_PATTERN.test(amount) ? [{ label, amount }] : [];
   });
+}
+/** CST do PIS ou da COFINS: o grupo muda com a situação (`PISAliq`, `PISNT`, `PISOutr`…), o campo é o mesmo. */
+function cstOf(imposto: Element | null, tax: "PIS" | "COFINS"): string | null {
+  const value = field(child(imposto, tax)?.firstElementChild ?? null, "CST");
+  return value && /^\d{2}$/.test(value) ? value : null;
 }
 /** Data AAAA-MM-DD a partir de "2026-11-10" ou "2026-11-10T09:30:00-03:00". */
 const dateOf = (value: string | null): string | null =>
@@ -191,6 +197,8 @@ export function readNfeXml(xml: string): NfeDraft {
       other: money(prod, "vOutro"),
       ipi: money(first(imposto ?? det, "IPITrib"), "vIPI"),
       icmsSt: money(first(imposto ?? det, "vICMSST")?.parentElement ?? null, "vICMSST"),
+      pisCst: cstOf(imposto, "PIS"),
+      cofinsCst: cstOf(imposto, "COFINS"),
       ...(taxDetails.length ? { taxDetails } : {}),
       lots,
     };

@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.64.0 — 2026-12-18 (Relatórios: estoque em uma data e planilha para o contador)
+
+ADR-0052, etapa 0. Sem migração. Nenhum campo existente mudou.
+
+### Novo
+- Relatório `stock-position` (`/relatorios/estoque-em-uma-data`): o estoque no fim de um dia, por lote, NCM, vacina, CNPJ
+  ou unidade. Por lote, traz custo, origem, NCM, fornecedor, notas e chaves.
+- `ReportDefinition.period: 'as_of'`: uma data só, em `to`. `from` é recusado na entrada, e a consulta resolvida repete a
+  data nele. Data futura: 400 `validation_failed`.
+- Agrupamento `ncm`; `REPORT_STOCK_ORIGINS` e os rótulos; `formatNcm` e `formatAccessKey`.
+- `GET /reports/:code/spreadsheet` (`reports.export`, MFA) → `ReportTable`, para a planilha montada no navegador. Auditada
+  como `report.exported` com `format: 'spreadsheet'` e contada no limite de 30 por hora.
+- `NfeDraftItem.pisCst` e `cofinsCst` (opcionais): o CST que o fornecedor informou no XML. Só o navegador usa; a API ainda
+  não guarda.
+
 ## 0.63.0 — 2026-12-18 (NFS-e: tributos aproximados pela tabela do IBPT)
 
 ADR-0049, etapa 2. Migração `20261218120000_m13_tributos_aproximados_ibpt`, aditiva: `fiscal_ibpt_settings` e

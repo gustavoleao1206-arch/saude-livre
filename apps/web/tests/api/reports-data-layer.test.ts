@@ -111,6 +111,18 @@ describe("camada de dados dos relatórios", () => {
     expect(req.headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
   });
 
+  it("planilha: a rota própria, auditada pela API, com a data única", async () => {
+    fetchMock.mockResolvedValueOnce(json(table));
+    await data().spreadsheet("stock-position", { to: "2026-12-31", groupBy: "lot" });
+    const url = new URL(last().url);
+    expect(url.pathname).toBe("/api/v1/reports/stock-position/spreadsheet");
+    expect(url.searchParams.get("to")).toBe("2026-12-31");
+    expect(last().headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
+    await expect(data().spreadsheet("stock-position", { groupBy: "lot" })).rejects.toMatchObject({
+      code: "validation_failed",
+    });
+  });
+
   it("CSV: o arquivo com o nome que a API deu", async () => {
     fetchMock.mockResolvedValueOnce(
       new Response("﻿Relatório;Doses aplicadas\r\n", {

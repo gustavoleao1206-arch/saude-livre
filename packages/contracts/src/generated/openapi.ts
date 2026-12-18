@@ -6317,6 +6317,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/reports/{code}/spreadsheet': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Relatório para a planilha (Excel ou CSV) que o navegador monta; auditado e limitado por hora */
+    get: operations['getReportForSpreadsheet'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/reports/{code}/export': {
     parameters: {
       query?: never;
@@ -10417,6 +10434,8 @@ export interface components {
         label: string;
         amount: string;
       }[];
+      pisCst?: string | null;
+      cofinsCst?: string | null;
       lots: {
         lotNumber: string;
         quantity: string;
@@ -19512,7 +19531,8 @@ export interface components {
         | 'temperature-log'
         | 'conservation-occurrences'
         | 'quarantine'
-        | 'disposals';
+        | 'disposals'
+        | 'stock-position';
       unitIds: string[];
       exportUnitIds: string[];
     };
@@ -19543,7 +19563,8 @@ export interface components {
         | 'temperature-log'
         | 'conservation-occurrences'
         | 'quarantine'
-        | 'disposals';
+        | 'disposals'
+        | 'stock-position';
       title: string;
       /** Format: date-time */
       generatedAt: string;
@@ -19572,7 +19593,8 @@ export interface components {
           | 'equipment'
           | 'equipment_day'
           | 'supplier'
-          | 'destination';
+          | 'destination'
+          | 'ncm';
         /** @enum {string} */
         compare: 'none' | 'previous_period' | 'previous_year';
         /** Format: date */
@@ -50983,7 +51005,8 @@ export interface operations {
           | 'equipment'
           | 'equipment_day'
           | 'supplier'
-          | 'destination';
+          | 'destination'
+          | 'ncm';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;
@@ -51088,7 +51111,124 @@ export interface operations {
           | 'equipment'
           | 'equipment_day'
           | 'supplier'
-          | 'destination';
+          | 'destination'
+          | 'ncm';
+        compare?: 'none' | 'previous_period' | 'previous_year';
+        vaccineId?: string;
+        packageId?: string;
+        lossReason?:
+          | 'expired'
+          | 'broken'
+          | 'temperature_excursion'
+          | 'opened_vial_expired'
+          | 'quality_deviation'
+          | 'other'
+          | 'damage'
+          | 'conservation_failure'
+          | 'transport_failure'
+          | 'missing'
+          | 'technical_loss'
+          | 'authorized_disposal';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        code: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Relatório */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ReportTable'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `report.export_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getReportForSpreadsheet: {
+    parameters: {
+      query?: {
+        /** @description Até 200 ids de unidade separados por vírgula. Sem o campo: todas as unidades em que a pessoa lê relatórios. */
+        unitIds?: string;
+        from?: string;
+        to?: string;
+        groupBy?:
+          | 'vaccine'
+          | 'vaccine_dose'
+          | 'vaccinator'
+          | 'unit'
+          | 'origin'
+          | 'day'
+          | 'week'
+          | 'month'
+          | 'lot'
+          | 'reason'
+          | 'session'
+          | 'operator'
+          | 'package'
+          | 'legal_entity'
+          | 'equipment'
+          | 'equipment_day'
+          | 'supplier'
+          | 'destination'
+          | 'ncm';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;
@@ -51203,7 +51343,8 @@ export interface operations {
           | 'equipment'
           | 'equipment_day'
           | 'supplier'
-          | 'destination';
+          | 'destination'
+          | 'ncm';
         compare?: 'none' | 'previous_period' | 'previous_year';
         vaccineId?: string;
         packageId?: string;

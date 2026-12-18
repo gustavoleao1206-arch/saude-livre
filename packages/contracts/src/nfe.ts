@@ -180,6 +180,9 @@ export const NfeDraftItemSchema = z
     icmsSt: z.string(),
     /** Destaques fiscais do XML para conferência. Não somar novamente ao custo de aquisição. */
     taxDetails: z.array(z.object({ label: z.string(), amount: z.string() })).optional(),
+    /** (0.64.0) Código de situação tributária do PIS e da COFINS do item (só o leitor do XML preenche). */
+    pisCst: z.string().nullable().optional(),
+    cofinsCst: z.string().nullable().optional(),
     lots: z.array(
       z.object({
         lotNumber: z.string(),

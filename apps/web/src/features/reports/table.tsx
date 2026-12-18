@@ -5,6 +5,8 @@ const money = new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL
 const percent = new Intl.NumberFormat("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 const numeric = (type: C.ReportColumnType) =>
   ["integer", "signed_integer", "money", "signed_money", "percent"].includes(type);
+/** Códigos longos: quebrados letra a letra, ninguém confere. */
+const wide: Record<string, string> = { cnpj: "whitespace-nowrap", invoiceKeys: "min-w-80", supplier: "min-w-40" };
 export function ReportValue({
   column,
   value,
@@ -67,7 +69,8 @@ export function ReportTableView({ table, timeZone }: { table: C.ReportTable; tim
         role="region"
         aria-label={`Tabela: ${table.title}`}
         tabIndex={0}
-        className="report-table-region max-w-full overflow-x-auto rounded-lg border bg-card"
+        // `relative`: sem ela, o texto só para leitor de tela das últimas colunas alarga a página.
+        className="report-table-region relative max-w-full overflow-x-auto rounded-lg border bg-card"
       >
         <table className="w-full border-collapse text-sm">
           <caption className="p-4 text-left font-medium">
@@ -92,7 +95,7 @@ export function ReportTableView({ table, timeZone }: { table: C.ReportTable; tim
                 {table.columns.map((column) => (
                   <td
                     key={column.key}
-                    className={`border-b p-3 ${numeric(column.type) ? "text-right tabular-nums whitespace-nowrap" : "text-left"}`}
+                    className={`border-b p-3 ${numeric(column.type) ? "text-right tabular-nums whitespace-nowrap" : "text-left"} ${wide[column.key] ?? ""}`}
                   >
                     <ReportValue column={column} value={row.values[column.key] ?? null} timeZone={timeZone} />
                   </td>

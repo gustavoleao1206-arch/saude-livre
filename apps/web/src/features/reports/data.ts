@@ -4,7 +4,7 @@
 // a versão para impressão e o CSV. Só agregados: nenhum relatório traz nome, CPF ou contato de paciente (RL4).
 //
 // Permissões: ver `reports.read` (Administrador, Gerente nas unidades dele, Financeiro e Auditor); imprimir e exportar
-// `reports.export` (sensível, MFA; Administrador, Gerente e Financeiro). A impressão e o CSV são auditados e limitados
+// `reports.export` (sensível, MFA; Administrador, Gerente e Financeiro). A impressão, o CSV e a planilha são auditados e limitados
 // a `REPORT_EXPORTS_PER_HOUR` por pessoa (`report.export_limit_reached`, 429, com `retryAfterSeconds`).
 //
 // Pela API real, com o cliente do navegador (cookies first-party, anti-CSRF em toda requisição, erros como
@@ -17,7 +17,7 @@ import { unitHeaders } from "@/lib/api/params";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
 
-/** O CSV baixado: o arquivo e o nome que a API deu (sem dado pessoal). */
+/** O arquivo baixado e o nome dele (sem dado pessoal): no CSV, o nome é o que a API deu. */
 export interface ReportCsvFile {
   readonly fileName: string;
   readonly blob: Blob;
@@ -32,6 +32,8 @@ export interface ReportsData {
   table(code: C.ReportCode, query: C.ReportQuery): Promise<C.ReportTable>;
   /** `GET /reports/:code/print` (`reports.export`): o relatório para a página de impressão. Auditado e limitado. */
   print(code: C.ReportCode, query: C.ReportQuery): Promise<C.ReportTable>;
+  /** `GET /reports/:code/spreadsheet` (`reports.export`): o relatório para a planilha montada aqui. Auditado e limitado. */
+  spreadsheet(code: C.ReportCode, query: C.ReportQuery): Promise<C.ReportTable>;
   /** `GET /reports/:code/export` (`reports.export`): o CSV para o Excel. Auditado e limitado. */
   exportCsv(code: C.ReportCode, query: C.ReportQuery): Promise<ReportCsvFile>;
 }
@@ -50,7 +52,7 @@ export function reportQueryParams(code: C.ReportCode, query: C.ReportQuery): Rec
 
 const FILE_NAME = /filename="([^"]+)"/;
 
-/** Baixa o CSV no navegador com o nome que a API deu. */
+/** Baixa o arquivo no navegador. */
 export function saveReportCsv(file: ReportCsvFile): void {
   const url = URL.createObjectURL(file.blob);
   const link = document.createElement("a");
@@ -86,6 +88,13 @@ export function createReportsData(session: C.SessionContext): ReportsData {
       parseData(
         C.ReportTableSchema,
         await browserApi.GET("/api/v1/reports/{code}/print", {
+          params: { path: path(code), query: reportQueryParams(code, query), header },
+        }),
+      ),
+    spreadsheet: async (code, query) =>
+      parseData(
+        C.ReportTableSchema,
+        await browserApi.GET("/api/v1/reports/{code}/spreadsheet", {
           params: { path: path(code), query: reportQueryParams(code, query), header },
         }),
       ),

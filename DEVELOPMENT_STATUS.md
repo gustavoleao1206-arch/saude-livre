@@ -22,6 +22,18 @@ recebidas".
 - **Falta decidir:** se a matriz emitiu no GISS neste período, as emitidas de Maceió não chegam ao ADN. O caminho é consultar
   as emitidas no GISS Online (ADR-0050 §6), com o OK do proprietário.
 
+## Lucro Real: etapa 0 pronta, não publicada (18/12/2026, ADR-0052, contratos 0.64.0)
+
+O proprietário aprovou o plano do Lucro Real em 18/12/2026 e autorizou as etapas 0 e 1. A etapa 2 espera a palavra dele.
+
+- **Estoque em uma data** (`/relatorios/estoque-em-uma-data`): doses, custo, CNPJ, fornecedor, nota e NCM de cada lote no
+  fim de um dia. Inclui o saldo inicial com cadastro pendente. Sem migração.
+- **Planilha para o contador**, em Excel e CSV, separada por NCM e CST da compra, com a simulação de 9,25% do art. 381 da
+  LC 214/2025. O CST vem dos XMLs de compra, lidos no navegador e não enviados.
+- **Corrigido junto:** ao voltar à aba com a tela de venda ocupada ou sem rede, a conferência da versão se perdia. O teste
+  que cobria isso falhava de vez em quando na CI.
+- **Falta:** publicar, com o backup e o OK do proprietário (a `develop` leva também a migração do IBPT).
+
 ## Decisão de 18/12/2026: o projeto segue só com o Claude Code (ADR-0051)
 
 **Pedido do proprietário:** retirar as instruções do trabalho em conjunto com o Codex e prosseguir com o Claude Code.

@@ -37,6 +37,7 @@ const ROUTES = [
   route("reports/catalog", async (a) => ok(await a.catalog())),
   route("reports/options", async (a) => ok(await a.options())),
   route("reports/:code/print", async (a, [code], q) => ok(await a.print(code as never, q as never))),
+  route("reports/:code/spreadsheet", async (a, [code], q) => ok(await a.spreadsheet(code as never, q as never))),
   route("reports/:code/export", async (a, [code], q) => {
     const file = await a.exportCsv(code as never, q as never);
     return {
