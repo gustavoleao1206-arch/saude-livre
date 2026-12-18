@@ -2,6 +2,32 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
+## Em revisão (18/12/2026): o sexo que falta, preenchido pelo primeiro nome (ADR-0052, contratos 0.63.0, T-0093)
+
+**Pedido do proprietário (18/12):** a base importada do SuaERPWeb veio sem o sexo — ~2.300 cadastros ativos com a
+pendência "Paciente sem o sexo informado", sem jeito de resolver em lote. Pela tela seriam ~2.300 aberturas da edição,
+que ainda esbarram no limite de cadastros abertos por dia (`patient.usage_limit_reached`).
+
+- **Rotina nova em Importar planilhas** (branch `feature/claude-sexo-primeiro-nome`), irmã da de mães (ADR-0040):
+  `GET /patients/sex-backfill/preview` (só contagens, nenhum nome) e `POST /patients/sex-backfill` (`Idempotency-Key`,
+  `expectedFillable` da prévia exibida; número diferente → 409 e nada é gravado).
+- **Dicionário fechado de primeiros nomes** (`apps/api/src/modules/patients/first-name-sex.ts`), não regra de
+  terminação: "termina em A é feminino" erra em Elias, Jonas, Lucas, Tobias e Nicola. Nome usado nos dois sexos
+  (Ariel, Darci, Noah, Irani, Rai, Sami, Tiê…) **fica de fora de propósito** e segue para o balcão.
+- **Nunca sobrescreve:** só a coluna `sex` nula é preenchida. `female`, `male` e `not_informed` já gravados ficam como
+  estão — "Não informado" é escolha de quem cadastra (ADR-0048), não lacuna.
+- **Auditoria:** uma linha `patient.updated` por cadastro, só com `{ fields: ['sex'], source: 'first_name' }`, e uma de
+  fecho `patient.sex_backfill_applied` só com contagens. Nenhum nome atravessa a API.
+- **Gravação em lotes de 50**, cada um numa transação com as linhas travadas e reconferência: o cadastro que deixou de
+  estar em branco desde a prévia é pulado, nunca sobrescrito. Teto de 1.000 por chamada.
+- **Testes executados:** dicionário (8), card da tela (7), contratos (480), `typecheck`, `lint` e `format:check`
+  verdes. **A suíte de banco (`sl_test`) não rodou**: o ambiente desta sessão só tem PostgreSQL 16 e o projeto exige o
+  18 (`uuidv7()`). O `sex-backfill.e2e.test.ts` e o teste de isolamento das duas rotas novas **esperam a CI**.
+- **Falta:** abrir o PR para a CI rodar a suíte completa, o parecer final e o merge em `develop`.
+- **Decisão aberta para o proprietário:** a consulta de CPF (ADR-0046/0047/0048) devolve o sexo da base da Assertiva —
+  dado real, não dedução. Preencher a base inteira por ali seriam ~2.300 consultas pagas, com limite de uso. Fica fora
+  deste ADR até ele decidir; as duas rotinas convivem, porque esta nunca sobrescreve.
+
 ## Pronta, não publicada (18/12/2026): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
 
 **Pedido do proprietário (18/12):** "Faça a integração com o NFSe da saude livre serraria buscando as notas emitidas e
