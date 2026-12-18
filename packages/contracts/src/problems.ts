@@ -1414,7 +1414,7 @@ export const PROBLEM_CODES = [
   {
     code: 'data_import.unit_required',
     status: 422,
-    message: 'Escolha a unidade dos pacientes (a unidade ativa, no topo da tela) antes de enviar a planilha.',
+    message: 'Mude a unidade ativa para a dos pacientes antes de enviar a planilha.',
   },
   {
     code: 'data_import.real_data_not_ready',

@@ -43,6 +43,7 @@ describe("Mocks e permissões", () => {
       "Suprimentos e estoque": [
         "Catálogo de vacinas",
         "Estoque e lotes",
+        "Transferências entre unidades",
         "Perdas e avarias",
         "Compras",
         "Fornecedores",
@@ -73,7 +74,12 @@ describe("Mocks e permissões", () => {
       "Visão geral": ["Dashboard"],
       Atendimento: ["Agendamentos", "Aplicações", "Envios ao DataSUS"],
       "Comercial e marketing": ["Pacotes e planos"],
-      "Suprimentos e estoque": ["Catálogo de vacinas", "Estoque e lotes", "Perdas e avarias"],
+      "Suprimentos e estoque": [
+        "Catálogo de vacinas",
+        "Estoque e lotes",
+        "Transferências entre unidades",
+        "Perdas e avarias",
+      ],
     });
   });
   it("sem as permissões de rede, os itens da rede ficam de fora", () => {

@@ -36,6 +36,8 @@ Os roteiros foram escritos com o menu antigo. Onde o texto disser o caminho da e
 | Comercial → Vendas e caixa | Comercial e marketing → Vendas |
 | Vendas e caixa → Caixa (ou "Meu caixa") | Financeiro → Frente de caixa |
 | Suprimentos → Estoque de vacinas | Suprimentos e estoque → Estoque e lotes |
+| Estoque → Transferências | Suprimentos e estoque → Transferências entre unidades |
+| Trocar de unidade no cabeçalho | Topo do menu lateral (no celular ou com o menu recolhido, no cabeçalho) |
 | Gestão → Financeiro | Financeiro → Fluxo de caixa, Contas a pagar ou Contas a receber |
 | Gestão → Fiscal, e o botão "Notas fiscais" | Fiscal → Notas emitidas |
 | Fiscal → Exportar para o contador | Contábil → Exportação contábil |

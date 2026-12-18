@@ -120,6 +120,30 @@ describe("App Shell", () => {
     expect(changeActiveUnit).toHaveBeenCalledWith(target.id);
     expect(mock.refresh).toHaveBeenCalled();
   });
+  it("o menu lateral diz se a unidade ativa é matriz ou filial, com o CNPJ, e o seletor aparece uma vez só", async () => {
+    const session = getMockSession("admin");
+    const target = session.units.find((unit) => unit.name === "Boa Viagem")!;
+    vi.mocked(changeActiveUnit).mockResolvedValue({ ...session, activeUnitId: target.id });
+    const user = userEvent.setup();
+    const { container } = render(<Shell />);
+    const sidebar = within(container.querySelector<HTMLElement>('[data-slot="sidebar"]')!);
+    const selector = sidebar.getByRole("combobox", { name: "Unidade ativa: Ponta Verde" });
+    expect(selector).toHaveTextContent("Matriz");
+    expect(selector).toHaveAccessibleDescription("Matriz, CNPJ 11.222.333/0001-81");
+    expect(screen.getAllByRole("combobox", { name: /^Unidade ativa/ })).toHaveLength(1);
+    await user.click(selector);
+    await user.type(screen.getByRole("combobox", { name: "Buscar unidade" }), "01DE");
+    await user.click(screen.getByRole("option", { name: /Boa Viagem.*Filial · CNPJ 12\.ABC\.345\/01DE-35/ }));
+    expect(await sidebar.findByRole("combobox", { name: "Unidade ativa: Boa Viagem" })).toHaveAccessibleDescription(
+      "Filial, CNPJ 12.ABC.345/01DE-35",
+    );
+  });
+  it("com o menu recolhido, a unidade ativa passa para o cabeçalho com a mesma etiqueta", () => {
+    render(<Shell defaultOpen={false} />);
+    const selector = within(screen.getByRole("banner")).getByRole("combobox", { name: "Unidade ativa: Ponta Verde" });
+    expect(selector).toHaveTextContent("Matriz");
+    expect(screen.getAllByRole("combobox", { name: /^Unidade ativa/ })).toHaveLength(1);
+  });
   it("mantém a unidade e avisa quando a API recusa a troca", async () => {
     vi.mocked(changeActiveUnit).mockRejectedValue(new ProblemError(problemFromCode("access.unit_not_allowed")));
     const user = userEvent.setup();

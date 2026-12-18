@@ -1,5 +1,6 @@
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUpFromLine,
   Banknote,
   BookOpen,
@@ -154,6 +155,14 @@ export const navigation: NavigationGroup[] = [
         label: "Estoque e lotes",
         href: "/estoque",
         icon: Boxes,
+        permission: "stock.read",
+        status: "available",
+      },
+      {
+        id: "stock-transfers",
+        label: "Transferências entre unidades",
+        href: "/estoque/transferencias",
+        icon: ArrowLeftRight,
         permission: "stock.read",
         status: "available",
       },

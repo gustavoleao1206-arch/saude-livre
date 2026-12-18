@@ -153,6 +153,8 @@ const ROUTES = [
   route("GET", "stock/outflows", 200, (a, _i, q) => a.stock.outflows(q)),
   // ADR-0045 etapa 3 (0.53.0): inteligência comercial e financeira.
   route("GET", "stock/minimums/suggestions", 200, (a, _i, q) => a.stock.minimumSuggestions(q as never)),
+  // A lista abre pelo menu (ADR-0052); o fluxo completo fica no E2E contra a API real.
+  route("GET", "stock/transfers", 200, async () => ({ items: [], nextCursor: null })),
   route("GET", "stock/transfer-suggestions", 200, (a, _i, q) => a.stock.transferSuggestions(q)),
   route("GET", "stock/supplier-comparison", 200, (a, _i, q) => a.stock.supplierComparison(q)),
   route("GET", "stock/margin-settings", 200, (a) => a.stock.marginSettings()),
