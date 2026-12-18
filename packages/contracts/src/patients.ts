@@ -1139,3 +1139,46 @@ export const MotherLinkResultSchema = z
   })
   .meta({ id: 'MotherLinkResult' });
 export type MotherLinkResult = z.infer<typeof MotherLinkResultSchema>;
+
+// ---------------------------------------------------------------- sexo pelo primeiro nome (ADR-0052)
+
+/** Cadastros preenchidos por chamada de `POST /patients/sex-backfill` (o resto fica para a próxima). */
+export const SEX_BACKFILL_PER_REQUEST = 1000;
+
+/**
+ * `GET /patients/sex-backfill/preview` (`admin.data.import` de rede; `patients.write` na unidade ativa) → só
+ * contagens, nenhum nome. `withoutSex` = `fillable` + `ambiguousName`, e `fillable` = `female` + `male`.
+ */
+export const SexBackfillPreviewSchema = z
+  .object({
+    /** Pacientes ativos com o sexo em branco (a pendência `sex_missing`). "Não informado" não entra: é escolha. */
+    withoutSex: z.number().int().min(0),
+    /** Desses, os que a rotina preencheria. */
+    fillable: z.number().int().min(0),
+    female: z.number().int().min(0),
+    male: z.number().int().min(0),
+    /** Primeiro nome ambíguo ou fora do dicionário: ficam como estão, para o balcão. */
+    ambiguousName: z.number().int().min(0),
+    checkedAt: IsoDateTimeSchema,
+  })
+  .meta({ id: 'SexBackfillPreview' });
+export type SexBackfillPreview = z.infer<typeof SexBackfillPreviewSchema>;
+
+/**
+ * `POST /patients/sex-backfill` (`Idempotency-Key`). `expectedFillable` é o `fillable` da prévia que a pessoa viu: se
+ * o de agora for outro, `patient.sex_backfill_changed` (409) e nada é gravado.
+ */
+export const SexBackfillApplyRequestSchema = z
+  .object({ expectedFillable: z.number().int().min(1, 'Nada a preencher').max(1_000_000) })
+  .meta({ id: 'SexBackfillApplyRequest' });
+export type SexBackfillApplyRequest = z.infer<typeof SexBackfillApplyRequestSchema>;
+
+/** Cadastros preenchidos, os pulados na conferência final (o sexo deixou de estar em branco) e a prévia de depois. */
+export const SexBackfillResultSchema = z
+  .object({
+    filled: z.number().int().min(0),
+    skipped: z.number().int().min(0),
+    preview: SexBackfillPreviewSchema,
+  })
+  .meta({ id: 'SexBackfillResult' });
+export type SexBackfillResult = z.infer<typeof SexBackfillResultSchema>;
