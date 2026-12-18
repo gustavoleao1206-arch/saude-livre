@@ -68,6 +68,9 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['fiscal_document_snapshots'],
   ['fiscal_description_settings'],
   ['fiscal_dps_sequences'],
+  // ADR-0049 etapa 2: só apontam o CNPJ e quem gravou.
+  ['fiscal_ibpt_rates'],
+  ['fiscal_ibpt_settings'],
   ['fiscal_settings'],
   ['fiscal_tax_classifications'],
   ['fiscal_tax_rates'],

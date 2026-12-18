@@ -6045,6 +6045,116 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // Etapa 2: tributos aproximados (IBPT). O CNPJ de outra rede é inexistente antes de qualquer consulta externa.
+  'GET /fiscal/settings/{legalEntityId}/ibpt': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/ibpt`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'IBPT do CNPJ de outro tenant',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/settings/${id}/ibpt`,
+        vic.legalEntityId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /fiscal/settings/{legalEntityId}/ibpt': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/ibpt`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'IBPT do CNPJ de outro tenant (alteração)',
+        atk.admin,
+        'put',
+        (id) => `/fiscal/settings/${id}/ibpt`,
+        vic.legalEntityId,
+        { version: 0, enabled: true, token: 'token-ficticio-do-teste' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/settings/{legalEntityId}/ibpt/sync': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/ibpt/sync`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'consulta ao IBPT pelo CNPJ de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/settings/${id}/ibpt/sync`,
+        vic.legalEntityId,
+        { mode: 'sync' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/settings/{legalEntityId}/ibpt/import': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/ibpt/import`, corpo: {}, status: [422] }),
+    tenant: (_m, v, atk, vic) =>
+      comoInexistente(
+        v,
+        'tabela CSV do IBPT no CNPJ de outro tenant',
+        (id) =>
+          atk.admin.post(`/fiscal/settings/${id}/ibpt/import`, Buffer.from('codigo;tipo\n123019900;1'), {
+            headers: { 'Content-Type': 'text/csv', 'X-File-Name': 'TabelaIBPTaxAL26.2.D.csv' },
+          }),
+        vic.legalEntityId,
+      ).then((res) => void v.status('tabela CSV do IBPT no CNPJ de outro tenant', res, 404)),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/settings/{legalEntityId}/ibpt/rates': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({
+      caminho: `/fiscal/settings/${rnd()}/ibpt/rates`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'preenchimento manual do IBPT no CNPJ de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/settings/${id}/ibpt/rates`,
+        vic.legalEntityId,
+        {
+          federal: '11.11',
+          state: '0.00',
+          municipal: '2.22',
+          validFrom: '2026-01-01',
+          validTo: '2099-12-31',
+          tableVersion: 'TESTE.1',
+          reason: 'Teste de isolamento entre redes',
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/settings/{legalEntityId}/ibpt/restore': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({
+      caminho: `/fiscal/settings/${rnd()}/ibpt/restore`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'volta à tabela automática do IBPT no CNPJ de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/settings/${id}/ibpt/restore`,
+        vic.legalEntityId,
+        { reason: 'Teste de isolamento entre redes' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'GET /fiscal/tax-rules': {
     acesso: FISCAL_CONFIG,
     inocua: () => ({ caminho: '/fiscal/tax-rules', status: [200] }),

@@ -156,7 +156,10 @@ Um ZIP por CNPJ e por mês, baixado em **Fiscal › Exportar para o contador**:
   emissor passa a ser configurável por CNPJ, e o adaptador do GISS só entra com o manual oficial (etapa 4).
 - **Etapa 1 (sem decisão pendente):** dados do estabelecimento, descrição automática (funções puras em `@sl/contracts`),
   retrato imutável da nota, prévia, série por ambiente, IBS/CBS por vigência e diagnóstico. Contratos 0.60.0, T-0090.
-- **Etapas 2 a 4:** IBPT (T-0091), lote na venda e espera da aplicação, emissor de Maceió. Esperam as respostas do
+- **Etapa 2, IBPT:** API pronta em 18/12/2026 (contratos 0.63.0, migração `20261218120000`, sem publicar). Código em
+  `apps/api/src/modules/fiscal/ibpt/`: consulta à API oficial, CSV, preenchimento manual e rotina diária. A tabela guardada
+  é o cache; a nota nunca consulta o IBPT. Tela: T-0093.
+- **Etapas 3 e 4:** lote na venda e emissor de Maceió. Esperam as respostas do
   proprietário (ADR-0049, seção 7).
 - **Como a etapa 1 ficou no banco (migração `20261216100000`):**
   - seis tabelas novas, todas com `tenant_id`, RLS forçado e purga pela ADR-0034: `fiscal_description_settings`,

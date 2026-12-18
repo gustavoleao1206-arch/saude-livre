@@ -20,7 +20,8 @@ import {
   freezeFiscalContent,
   type FiscalDescriptionStore,
 } from "@/mocks/fiscal/description";
-interface FiscalStore extends FiscalDescriptionStore {
+import { createFiscalIbptMock, type FiscalIbptStore } from "@/mocks/fiscal/ibpt";
+interface FiscalStore extends FiscalDescriptionStore, FiscalIbptStore {
   settings: C.FiscalSettings[];
   documents: C.FiscalDocument[];
   sequences: Record<string, number>;
@@ -63,6 +64,8 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
       contents: {},
       dps: {},
       dpsSequences: [],
+      ibpt: {},
+      ibptAnswers: {},
     };
     stores.set(session.tenant.id, store);
   }
@@ -192,6 +195,7 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
   }
   return {
     ...createFiscalDescriptionMock(session, db),
+    ...createFiscalIbptMock(session, db),
     settings: async () => {
       allow("fiscal.settings.manage", true);
       return parse(C.FiscalSettingsListSchema, clone({ items: db().settings }));

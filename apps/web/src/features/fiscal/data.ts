@@ -132,6 +132,37 @@ export interface FiscalData {
   documentContent(id: string): Promise<C.FiscalDocumentContent>;
   /** `GET /fiscal/diagnostics` (`fiscal.settings.manage`, rede): o painel 🟢🟡🔴⚪ de cada CNPJ (só conferências locais). */
   diagnostics(): Promise<C.FiscalDiagnostics>;
+
+  // ------------------------------------------------------------ 0.63.0 (ADR-0049 etapa 2): tabela do IBPT
+
+  /**
+   * `GET /fiscal/settings/:legalEntityId/ibpt` (`fiscal.settings.manage`, rede): a situação, a tabela em uso e o
+   * histórico do CNPJ. O token nunca volta: só `tokenConfigured` e desde quando.
+   */
+  ibpt(legalEntityId: string): Promise<C.FiscalIbptState>;
+  /**
+   * `PUT /fiscal/settings/:legalEntityId/ibpt`: liga, desliga e troca o token. Sem `token`, o guardado continua; `null`
+   * apaga. `version` 0 cria; depois, a atual (`resource.version_conflict`). Ligar sem token: `fiscal.ibpt_token_required`.
+   */
+  updateIbpt(legalEntityId: string, input: C.FiscalIbptUpdate): Promise<C.FiscalIbptState>;
+  /**
+   * `POST …/ibpt/sync` → 200: `test` ("Testar conexão") só consulta e mostra; `sync` ("Sincronizar agora") guarda a tabela
+   * nova. Recusas: `fiscal.ibpt_token_required`, `_config_incomplete`, `_token_rejected`, `_code_not_found`,
+   * `_table_expired` e `_unavailable` (503). Depois da recusa, recarregue o estado: a última consulta mudou.
+   */
+  syncIbpt(legalEntityId: string, mode: C.FiscalIbptSyncRequest["mode"]): Promise<C.FiscalIbptSync>;
+  /**
+   * `POST …/ibpt/import` → 200: o CSV oficial, com o nome original (é ele que diz o estado). Recusas:
+   * `fiscal.ibpt_file_invalid` (também acima de 5 MB), `_file_other_uf`, `_code_not_found` e `_table_expired`.
+   */
+  importIbptTable(legalEntityId: string, file: File): Promise<C.FiscalIbptSync>;
+  /**
+   * `POST …/ibpt/rates` (`Idempotency-Key`) → 201: preenchimento manual autorizado, com motivo. Vale antes da tabela
+   * automática até vencer ou ser restaurada. Tabela já vencida: `fiscal.ibpt_table_expired`.
+   */
+  saveIbptRate(legalEntityId: string, input: C.FiscalIbptManualRate): Promise<C.FiscalIbptState>;
+  /** `POST …/ibpt/restore` → 200, com o motivo: volta à tabela automática. Sem manual: `fiscal.ibpt_no_manual_rate`. */
+  restoreIbpt(legalEntityId: string, input: C.FiscalIbptRestore): Promise<C.FiscalIbptState>;
 }
 
 export function createFiscalData(session: C.SessionContext): FiscalData {
@@ -309,5 +340,65 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
       ),
     diagnostics: async () =>
       parseData(C.FiscalDiagnosticsSchema, await browserApi.GET("/api/v1/fiscal/diagnostics", { params: { header } })),
+    ibpt: async (legalEntityId) =>
+      parseData(
+        C.FiscalIbptStateSchema,
+        await browserApi.GET("/api/v1/fiscal/settings/{legalEntityId}/ibpt", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+        }),
+      ),
+    updateIbpt: async (legalEntityId, input) =>
+      parseData(
+        C.FiscalIbptStateSchema,
+        await browserApi.PUT("/api/v1/fiscal/settings/{legalEntityId}/ibpt", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+          body: parseInput(C.FiscalIbptUpdateSchema, input),
+        }),
+      ),
+    syncIbpt: async (legalEntityId, mode) =>
+      parseData(
+        C.FiscalIbptSyncSchema,
+        await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/ibpt/sync", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header },
+          body: parseInput(C.FiscalIbptSyncRequestSchema, { mode }),
+        }),
+      ),
+    importIbptTable: async (legalEntityId, file) => {
+      if (file.size === 0 || file.size > C.FISCAL_IBPT_FILE_MAX_BYTES)
+        throw new ProblemError(problemFromCode("fiscal.ibpt_file_invalid"));
+      return parseData(
+        C.FiscalIbptSyncSchema,
+        await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/ibpt/import", {
+          params: {
+            path: { legalEntityId: pathId(legalEntityId) },
+            header: {
+              ...header,
+              "Content-Type": C.FISCAL_IBPT_FILE_TYPE,
+              // O cabeçalho HTTP não leva acento: o nome vai em percent-encoding, sem o caminho.
+              [C.FISCAL_IBPT_FILE_NAME_HEADER]: encodeURIComponent(file.name.split(/[\\/]/).pop() ?? file.name),
+            } as never,
+          },
+          // O corpo vai como os próprios bytes do arquivo.
+          body: file as never,
+          bodySerializer: (body: unknown) => body as Blob,
+        }),
+      );
+    },
+    saveIbptRate: async (legalEntityId, input) =>
+      parseData(
+        C.FiscalIbptStateSchema,
+        await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/ibpt/rates", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalIbptManualRateSchema, input),
+        }),
+      ),
+    restoreIbpt: async (legalEntityId, input) =>
+      parseData(
+        C.FiscalIbptStateSchema,
+        await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/ibpt/restore", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalIbptRestoreSchema, input),
+        }),
+      ),
   };
 }

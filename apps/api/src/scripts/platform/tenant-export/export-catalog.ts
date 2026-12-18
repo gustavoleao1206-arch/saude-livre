@@ -35,6 +35,7 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'patients.foreign_doc_index': 'índice cego do documento estrangeiro (o documento sai aberto)',
   'fiscal_certificates.pfx_sealed': 'certificado A1 (a rede guarda o arquivo original)',
   'fiscal_certificates.password_sealed': 'senha do certificado A1',
+  'fiscal_ibpt_settings.token_sealed': 'token da API do IBPT',
   'outbound_message_events.recipient_phone_hash': 'resumo técnico do número que recebeu a mensagem',
   'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
   // ADR-0045 etapa 4: o conteúdo do arquivo do descarte, da avaliação técnica e da ocorrência do equipamento.

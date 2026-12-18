@@ -1,0 +1,21 @@
+{
+  "$comment": "T-0093 (aba Transparência tributária – IBPT; contratos 0.63.0, ADR-0049 etapa 2). A fachada features/*/data.ts, os mocks, e2e/**, tests/api/**, os testes de mock (tests/fiscal/*-mock.test.ts, tests/fiscal/mock.test.ts), tests/fiscal/fixtures.ts, src/lib/**, components/ui/**, components/ds/**, public/** e os contratos são do Claude.",
+  "allowed": ["apps/web/src/features/fiscal/**", "apps/web/tests/fiscal/*.test.tsx", ".ai/handoffs/{task}-codex.md"],
+  "forbidden": [
+    "apps/web/src/features/*/data.ts",
+    "apps/web/src/features/sales/**",
+    "apps/web/src/features/admin/**",
+    "apps/web/src/mocks/**",
+    "apps/web/src/lib/**",
+    "apps/web/src/components/ui/**",
+    "apps/web/src/components/ds/**",
+    "apps/web/src/test/**",
+    "apps/web/public/**",
+    "apps/web/e2e/**",
+    "apps/web/tests/api/**",
+    "apps/web/tests/fiscal/*-mock.test.ts",
+    "apps/web/tests/fiscal/mock.test.ts",
+    "apps/web/tests/fiscal/fixtures.ts",
+    "packages/**"
+  ]
+}

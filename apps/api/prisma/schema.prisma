@@ -3132,6 +3132,54 @@ model FiscalTaxClassification {
   @@map("fiscal_tax_classifications")
 }
 
+/// Integração do CNPJ com o IBPT (ADR-0049 etapa 2): ligada ou não, o token cifrado e a última consulta.
+model FiscalIbptSettings {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  legalEntityId  String    @map("legal_entity_id") @db.Uuid
+  enabled        Boolean   @default(false)
+  tokenSealed    Bytes?    @map("token_sealed")
+  tokenUpdatedAt DateTime? @map("token_updated_at") @db.Timestamptz(6)
+  lastCheckedAt  DateTime? @map("last_checked_at") @db.Timestamptz(6)
+  /// updated | unchanged | token_rejected | code_not_found | expired_table | invalid_response | unavailable
+  lastResult     String?   @map("last_result")
+  nextCheckAt    DateTime? @map("next_check_at") @db.Timestamptz(6)
+  failures       Int       @default(0)
+  version        Int       @default(1)
+  updatedAt      DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String    @map("updated_by") @db.Uuid
+
+  @@id([tenantId, legalEntityId])
+  @@map("fiscal_ibpt_settings")
+}
+
+/// Tributos aproximados por serviço e estado, com versão e vigência (ADR-0049 etapa 2): só inclusão e encerramento.
+model FiscalIbptRate {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  legalEntityId String    @map("legal_entity_id") @db.Uuid
+  /// api | csv | manual
+  source        String
+  serviceCode   String    @map("service_code")
+  uf            String
+  federalRate   Decimal   @map("federal_rate") @db.Decimal(5, 2)
+  stateRate     Decimal   @map("state_rate") @db.Decimal(5, 2)
+  municipalRate Decimal   @map("municipal_rate") @db.Decimal(5, 2)
+  validFrom     DateTime  @map("valid_from") @db.Date
+  validTo       DateTime  @map("valid_to") @db.Date
+  tableVersion  String    @map("table_version")
+  /// Chave da versão da tabela, como o IBPT informa (só API e CSV).
+  tableKey      String?   @map("table_key")
+  reason        String?
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String?   @map("created_by") @db.Uuid
+  revokedAt     DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy     String?   @map("revoked_by") @db.Uuid
+  revokeReason  String?   @map("revoke_reason")
+
+  @@unique([tenantId, id])
+  @@map("fiscal_ibpt_rates")
+}
+
 /// Retrato fiscal imutável da nota (ADR-0049): a descrição, os tributos e as linhas com os lotes.
 model FiscalDocumentSnapshot {
   tenantId            String   @map("tenant_id") @db.Uuid

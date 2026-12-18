@@ -655,7 +655,9 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         ? undefined
         : RAW_BODY_PATHS.has(path)
           ? await readRaw(req)
-          : await readJson(req);
+          : IBPT_IMPORT_PATH.test(path)
+            ? await readNamedFile(req)
+            : await readJson(req);
       await route(req, res, method, path, url.searchParams, body);
     } catch (error) {
       // Regras do mock da administração: o Problem completo (com errors[] por campo).
@@ -698,6 +700,14 @@ const RAW_BODY_PATHS = new Set([
   // (ADR-0045 etapa 4) O arquivo do descarte, da avaliação técnica ou da ocorrência do equipamento.
   "/api/v1/stock/attachments",
 ]);
+
+/** (ADR-0049 etapa 2) A tabela CSV do IBPT: o corpo é o arquivo, e o nome dele vem no cabeçalho. */
+const IBPT_IMPORT_PATH = /\/fiscal\/settings\/[^/]+\/ibpt\/import$/;
+
+async function readNamedFile(req: IncomingMessage): Promise<File> {
+  const { bytes, type } = await readRaw(req);
+  return new File([bytes], decodeURIComponent(header(req, "x-file-name") ?? ""), { type });
+}
 
 async function readRaw(req: IncomingMessage): Promise<{ bytes: Uint8Array<ArrayBuffer>; type: string }> {
   const chunks: Buffer[] = [];

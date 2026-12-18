@@ -202,6 +202,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'fiscal_tax_classifications',
       'fiscal_document_snapshots',
       'fiscal_document_snapshot_items',
+      // ADR-0049 etapa 2: a integração do IBPT muda a situação e o token; a tabela só ganha o encerramento do manual.
+      'fiscal_ibpt_settings',
+      'fiscal_ibpt_rates',
       // M11 (ADR-0017): o contato do CRM é só de inclusão.
       'crm_contacts',
       // M09 (ADR-0016): versões e itens do pacote são só de inclusão; o termo só muda a publicação (por coluna).
@@ -492,6 +495,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         fiscal_tax_classifications: 1,
         fiscal_document_snapshots: 1,
         fiscal_document_snapshot_items: 1,
+        fiscal_ibpt_settings: 1,
+        fiscal_ibpt_rates: 1,
         crm_contacts: 1,
         vaccine_packages: 1,
         vaccine_package_versions: 1,
@@ -1291,6 +1296,21 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.legalEntityId,
       ],
+      fiscal_ibpt_settings: (t) => [
+        `INSERT INTO fiscal_ibpt_settings (tenant_id, legal_entity_id, updated_by) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_ibpt_rates: (t) => [
+        `INSERT INTO fiscal_ibpt_rates (tenant_id, legal_entity_id, source, service_code, uf, federal_rate, state_rate,
+           municipal_rate, valid_from, valid_to, table_version, created_by)
+         VALUES ($1::uuid, $2::uuid, 'csv', '123019900', 'AL', 11.11, 0.00, 2.22, DATE '2030-01-01', DATE '2030-01-31',
+           'TESTE.2', $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.userId,
+      ],
       fiscal_tax_rates: (t) => [
         `INSERT INTO fiscal_tax_rates (tenant_id, valid_from, valid_to, cbs_rate, ibs_state_rate, ibs_municipal_rate,
            legal_basis, created_by)
@@ -1664,7 +1684,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
             if (
               table === 'fiscal_settings' ||
               table === 'stock_margin_settings' ||
-              table === 'fiscal_description_settings'
+              table === 'fiscal_description_settings' ||
+              table === 'fiscal_ibpt_settings'
             ) {
               const [entity] = await tx.$queryRawUnsafe<{ id: string }[]>(
                 `INSERT INTO legal_entities (tenant_id, cnpj, corporate_name) VALUES ($1::uuid, $2, 'CNPJ de controle')

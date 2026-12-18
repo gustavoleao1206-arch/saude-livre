@@ -1,8 +1,21 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 15/12/2026 pelo Claude._
+_Atualizado em 18/12/2026 pelo Claude._
 
-## Pronta, não publicada (15/12/2026): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
+## API pronta, não publicada (18/12/2026): tributos aproximados pela tabela do IBPT (ADR-0049 etapa 2, contratos 0.63.0)
+
+**Pedido do proprietário (item 6 de 15/12, retomado em 16/12 e 18/12).** Branch `feature/claude-fiscal-ibpt`.
+
+- **Por CNPJ:** token cifrado que nunca volta, consulta à API oficial do IBPT, importação do CSV oficial, preenchimento
+  manual com motivo, volta à tabela automática e histórico. Matriz e filial não se misturam.
+- **Na nota:** a prévia, a DPS e o retrato usam a tabela vigente na competência, com a fonte e a versão. Sem tabela, valem os
+  percentuais digitados na configuração, como hoje. Nada é zerado nem inventado.
+- **Rotina diária**, com espera crescente depois de falha. A queda do IBPT não atrasa nenhuma nota.
+- **Migração** `20261218120000`, aditiva: duas tabelas novas, nenhum dado muda. Tudo nasce desligado.
+- **Faltam:** a tela T-0093 (o Codex volta em 24/12), o teste com a API real (espera o token gratuito, pergunta 6 do
+  ADR-0049) e a publicação, com o OK do proprietário.
+
+## No ar desde 16/12/2026 (publicação 119): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 
 **Pedido do proprietário (15/12):** configuração fiscal por CNPJ, descrição automática com vacina, lote, validade e
 valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS por ambiente, prévia, diagnóstico e tela em
@@ -33,7 +46,7 @@ valores, vínculo venda → lote → nota, IBS/CBS da LC 214/2025, série da DPS
   estadual 0,23; total 2,26), os outros testes fiscais, o isolamento das rotas e das tabelas, a purga e a exportação da
   rede passaram no `sl_test`.
 - **Nada emite nota real.** A produção continua travada; a emissão automática não liga sozinha.
-- **Etapas 2 a 4 esperam o proprietário:** IBPT (cadastro e token), lote escolhido na venda, emissor de Maceió.
+- **Etapas 3 e 4 esperam o proprietário:** lote escolhido na venda e emissor de Maceió. A etapa 2 está acima.
 
 ## No ar desde 15/12/2026, 16h51 (`producao` 6019c3a1, `main` 5f4e71a9): o saldo inicial na implantação, sem outra pessoa que aprove (ADR-0045, adendo de 15/12)
 

@@ -68,6 +68,33 @@ export async function addFiscalContentRows(
         createdBy: f.userId,
       },
     });
+    // Etapa 2: a integração do IBPT (desligada, com o token fictício cifrado de mentira) e uma tabela manual.
+    await tx.fiscalIbptSettings.create({
+      data: {
+        tenantId,
+        legalEntityId: f.legalEntityId,
+        tokenSealed: Buffer.from('cifrado-ficticio'),
+        tokenUpdatedAt: new Date('2026-01-10T12:00:00Z'),
+        updatedBy: f.userId,
+      },
+    });
+    await tx.fiscalIbptRate.create({
+      data: {
+        tenantId,
+        legalEntityId: f.legalEntityId,
+        source: 'manual',
+        serviceCode: '123019900',
+        uf: 'AL',
+        federalRate: '11.11',
+        stateRate: '0.00',
+        municipalRate: '2.22',
+        validFrom: new Date('2026-01-01'),
+        validTo: new Date('2026-01-31'),
+        tableVersion: 'TESTE.1',
+        reason: 'Percentuais sintéticos do teste',
+        createdBy: f.userId,
+      },
+    });
     const application = await tx.vaccineApplication.findUniqueOrThrow({
       where: { id: f.applicationId },
       select: { id: true, entitlementId: true, vaccineId: true, productId: true, lotId: true, appliedAt: true },
