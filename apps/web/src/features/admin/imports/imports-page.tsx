@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/ds/page-header";
 import { Button } from "@/components/ui/button";
 import { createImportsData, isWorking } from "@/features/admin/imports-data";
 import { MotherLinksCard } from "./mother-links-card";
+import { SexBackfillCard } from "./sex-backfill-card";
 import { ImportCard } from "./import-card";
 import { importErrorMessage } from "./import-error";
 import { number } from "./import-summary";
@@ -115,6 +116,7 @@ function ImportsContent({ session }: { session: SessionContext }) {
         ))}
       </div>
       <MotherLinksCard session={session} />
+      <SexBackfillCard session={session} />
     </>
   );
 }

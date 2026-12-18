@@ -167,6 +167,39 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
     return { preview, plan };
   }
   /** (ADR-0040) `admin.data.import` de rede e `patients.write` na unidade ativa, como a API. */
+  /**
+   * (ADR-0052) Prévia do sexo pelo primeiro nome. O dicionário de verdade mora na API
+   * (`apps/api/src/modules/patients/first-name-sex.ts`); aqui vai só o punhado de nomes das fixtures, o bastante
+   * para a tela ter o que mostrar.
+   */
+  const MOCK_FEMALE = new Set(["ana", "maria", "mariana", "helena", "carla", "beatriz", "elisa", "gabriela"]);
+  const MOCK_MALE = new Set(["joao", "jose", "bruno", "caio", "davi", "thiago", "heitor", "daniel", "gael"]);
+  function sexPreview(): { preview: C.SexBackfillPreview; plan: { id: string; sex: "female" | "male" }[] } {
+    const preview: C.SexBackfillPreview = {
+      withoutSex: 0,
+      fillable: 0,
+      female: 0,
+      male: 0,
+      ambiguousName: 0,
+      checkedAt: new Date().toISOString(),
+    };
+    const plan: { id: string; sex: "female" | "male" }[] = [];
+    for (const p of db.people) {
+      if (p.status !== "active" || !p.isPatient || p.sex) continue;
+      preview.withoutSex += 1;
+      const first = C.normalizePersonName(p.fullName).split(" ")[0] ?? "";
+      const sex = MOCK_FEMALE.has(first) ? "female" : MOCK_MALE.has(first) ? "male" : null;
+      if (!sex) {
+        preview.ambiguousName += 1;
+        continue;
+      }
+      preview.fillable += 1;
+      preview[sex] += 1;
+      plan.push({ id: p.id, sex });
+    }
+    return { preview, plan };
+  }
+
   async function authorizeMotherLinks() {
     await authorize("patients.write");
     if (!session.networkPermissions.includes("admin.data.import")) fail("access.forbidden");
@@ -990,6 +1023,29 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         }
         const linked = Math.min(plan.length, C.MOTHER_LINKS_PER_REQUEST);
         return C.MotherLinkResultSchema.parse({ linked, skipped: 0, preview: motherPreview().preview });
+      });
+    },
+
+    // --- (ADR-0052) O sexo pelo primeiro nome ---
+    async sexBackfillPreview() {
+      await authorizeMotherLinks();
+      return sexPreview().preview;
+    },
+    async applySexBackfill(input, key) {
+      await authorizeMotherLinks();
+      const v = parse(C.SexBackfillApplyRequestSchema, input);
+      if (key !== undefined && !/^[!-~]{8,255}$/.test(key))
+        fieldFail("validation_failed", "Idempotency-Key", "Chave inválida");
+      return transaction(() => {
+        const { plan } = sexPreview();
+        if (plan.length !== v.expectedFillable) fail("patient.sex_backfill_changed");
+        for (const { id, sex } of plan.slice(0, C.SEX_BACKFILL_PER_REQUEST)) {
+          const p = person(id);
+          p.sex = sex;
+          touch(p);
+        }
+        const filled = Math.min(plan.length, C.SEX_BACKFILL_PER_REQUEST);
+        return C.SexBackfillResultSchema.parse({ filled, skipped: 0, preview: sexPreview().preview });
       });
     },
   };
