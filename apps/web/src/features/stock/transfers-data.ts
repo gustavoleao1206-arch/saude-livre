@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M10a, ADR-0024). O Codex pode IMPORTAR, não editar.
+// Referência: M10a, ADR-0024.
 //
 // Fachada de dados da TRANSFERÊNCIA DE ESTOQUE entre unidades: pedido do destino, envio com a temperatura da caixa,
 // recebimento com a contagem CEGA (quem recebe não vê `dosesSent`, que chega nulo) e a diferença resolvida por outra

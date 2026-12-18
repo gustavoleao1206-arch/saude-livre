@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (ADR-0037). O Codex pode IMPORTAR, não editar.
+// Referência: ADR-0037.
 //
 // Fachada da LEITURA DE DOCUMENTOS das contas a pagar ("o operador digita o mínimo possível"):
 // - PDF ou foto (JPG, PNG, WebP, até 5 MB): vai à API como os próprios bytes (`POST /finance/titles/read-document`),

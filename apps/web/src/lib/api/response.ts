@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // - `parseInput`: corpo da requisição pelo esquema do contrato (padrões e normalização iguais aos da
 //   API); dado inválido vira `validation_failed` com os erros por campo, sem chamar a rede.

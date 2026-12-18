@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (segurança). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (segurança): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Rotas que exigem sessão: as do grupo `src/app/(app)` (o grupo não aparece na URL, por isso a
 // lista é pelo primeiro segmento) e a raiz, que leva ao dashboard. O teste

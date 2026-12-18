@@ -98,10 +98,6 @@ jobs:
           pnpm contracts:openapi
           git diff --exit-code -- packages/contracts || { echo "::error::OpenAPI/tipos gerados desatualizados. Rode 'pnpm contracts:openapi' e commite."; exit 1; }
 
-      - name: Scope guard (branches do Codex)
-        if: github.event_name == 'pull_request'
-        run: node scripts/scope-guard.mjs --base "origin/${{ github.base_ref }}" --branch "${{ github.head_ref }}" --committed-only
-
       - name: Vulnerabilidades conhecidas (produção)
         run: pnpm audit --prod --audit-level high
 

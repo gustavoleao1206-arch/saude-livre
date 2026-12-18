@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M14a e M14c, ADR-0025). O Codex pode IMPORTAR, não editar.
+// Referência: M14a e M14c, ADR-0025.
 //
 // Fachada da CENTRAL DE AVISOS: os alertas que os módulos já calculam (estoque, financeiro, vendas e caixa) para quem
 // lê, na unidade ativa, com o "visto" da própria pessoa; e as rotinas prontas da rede (liga e desliga, prazo), só com

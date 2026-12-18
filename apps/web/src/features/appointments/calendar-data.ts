@@ -1,5 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (M07, calendário; `.ai/architecture/M07-calendario-externo.md`). O Codex pode
-// IMPORTAR, não editar.
+// Referência: M07, calendário; `.ai/architecture/M07-calendario-externo.md`.
 //
 // Fachada do MÊS DA AGENDA (`appointments.read` na unidade): para cada dia, quantos horários há por situação, SEM
 // NOMES — serve à visão de mês em Agendamentos e ao mês do Dashboard, que fica aberto à vista de quem passa. A semana

@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração/segurança). O Codex não deve editá-lo.
+// ARQUIVO SENSÍVEL (integração/segurança): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // O navegador fala só com a origem do web; este route handler repassa /api/* à API interna
 // (API_INTERNAL_URL) com o IP confiável do cliente e só os cookies da API. Detalhes em

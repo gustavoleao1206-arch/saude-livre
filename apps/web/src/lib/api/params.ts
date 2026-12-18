@@ -1,4 +1,4 @@
-// ARQUIVO SOB RESPONSABILIDADE DO CLAUDE (integração). O Codex pode IMPORTAR, não editar.
+// ARQUIVO SENSÍVEL (integração): toda mudança pede revisão de segurança (CLAUDE.md, seção 2).
 //
 // Parâmetros das fachadas de dados (C-11):
 // - `queryOf`: filtros pelo esquema do contrato (mesma normalização da API), sem os vazios. Filtro
