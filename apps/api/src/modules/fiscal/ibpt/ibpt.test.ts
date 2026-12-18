@@ -7,7 +7,7 @@ import { ibptCoveredUntil, type IbptRateRow, ibptRateOn, ibptStatusOf, ibptTarge
 
 /** Percentuais sintéticos (11,11 e 2,22): não são os da tabela oficial. */
 const TOKEN = 'token-ficticio-do-teste';
-const pedido = { token: TOKEN, cnpj: '00000000000191', serviceCode: '123019900', uf: 'AL' as const };
+const pedido = { token: TOKEN, cnpj: '11222333000181', serviceCode: '123019900', uf: 'AL' as const };
 const servico = (extra: object = {}) => ({
   Codigo: '123019900',
   UF: 'AL',
@@ -90,7 +90,7 @@ describe('IBPT: cliente da API', () => {
     expect(u.origin + u.pathname).toBe('https://apidoni.ibpt.org.br/api/v1/servicos');
     expect(Object.fromEntries(u.searchParams)).toEqual({
       token: TOKEN,
-      cnpj: '00000000000191',
+      cnpj: '11222333000181',
       codigo: '123019900',
       uf: 'AL',
       descricao: 'SERVICO',
