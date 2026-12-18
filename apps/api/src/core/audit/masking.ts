@@ -411,7 +411,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'origin',
   ],
   // Só a lista dos campos alterados, sem os valores.
-  'patient.updated': ['fields'],
+  'patient.updated': ['fields', 'source'],
   'patient.viewed': [],
   'patient.identifiers_revealed': ['fields'],
   'patient.duplicate_acknowledged': ['candidates', 'reasons'],
@@ -435,6 +435,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'source',
   ],
   'patient.mother_links_applied': ['expectedLinkable', 'linked', 'skipped', 'remaining'],
+  'patient.sex_backfill_applied': ['expectedFillable', 'filled', 'skipped', 'remaining'],
   'patient.guardian_updated': [
     'patientId',
     'guardianId',
