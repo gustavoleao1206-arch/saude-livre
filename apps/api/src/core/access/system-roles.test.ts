@@ -156,6 +156,60 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
     expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', ...READS_BY_UNIT]));
   });
 
+  it('ADR-0052: cada papel tem, em cada módulo, só o nível decidido', () => {
+    // '—' não vê o módulo; 'lê' só consulta; 'age' tem também alguma escrita. Módulo novo no catálogo quebra o teste até
+    // alguém decidir o nível de cada papel.
+    const level = (key: string, module: string) => {
+      const codes = PERMISSION_CATALOG.filter((p) => p.module === module && byKey[key]?.includes(p.code));
+      if (codes.length === 0) return '—';
+      return codes.every((p) => p.code.endsWith('.read') || p.code === 'dashboard.view') ? 'lê' : 'age';
+    };
+    const modules = [...new Set(PERMISSION_CATALOG.map((p) => p.module))];
+    const matrix = Object.fromEntries(modules.map((m) => [m, SYSTEM_ROLES.map((r) => level(r.key, m)).join(' ')]));
+    expect(SYSTEM_ROLES.map((r) => r.key)).toEqual([
+      'network_admin',
+      'unit_manager',
+      'finance',
+      'reception',
+      'cashier',
+      'vaccinator',
+      'auditor',
+    ]);
+    expect(matrix).toEqual({
+      core: 'lê lê lê lê lê lê lê',
+      dashboard: 'lê lê lê — — — —',
+      patients: 'age age — age lê — lê',
+      appointments: 'age age — age — age lê',
+      applications: 'age age — — — age lê',
+      sales: 'age age — age age — lê',
+      packages: 'age lê — lê lê — lê',
+      crm: 'age age — age — — lê',
+      stock: 'age age lê — — age lê',
+      purchases: 'age age age — — — lê',
+      suppliers: 'age lê age — — — lê',
+      companies: 'age lê age — — — lê',
+      finance: 'age lê age — — — lê',
+      fiscal: 'age age age — — — lê',
+      reports: 'age age age — — — lê',
+      admin: 'age age — — — — lê',
+    });
+  });
+
+  it('ADR-0052: no Financeiro e no Fiscal, o Gerente consulta a unidade e cuida das notas dela, sem nada da rede', () => {
+    const manager = byKey.unit_manager ?? [];
+    expect(manager.filter((c) => c.startsWith('finance.'))).toEqual(['finance.read']);
+    expect(manager.filter((c) => c.startsWith('fiscal.'))).toEqual(['fiscal.read', 'fiscal.write']);
+    expect(manager.filter((c) => isNetworkOnlyPermission(c))).toEqual([]);
+  });
+
+  it('ADR-0052: leitura de módulo novo não chega ao Gerente sozinha, nem se nascer sem a marca de rede', () => {
+    const manager = SYSTEM_ROLES.find((r) => r.key === 'unit_manager')!;
+    for (const networkOnly of [true, false]) {
+      const entry = { code: 'accounting.read', module: 'accounting', sensitive: true, networkOnly };
+      expect(systemRolePermissions(manager, [...PERMISSION_CATALOG, entry])).toEqual(byKey.unit_manager);
+    }
+  });
+
   it('escopos: administrador, financeiro e auditor de rede; os demais de unidade', () => {
     const scopes = Object.fromEntries(SYSTEM_ROLES.map((r) => [r.key, r.scope]));
     expect(scopes).toEqual({
