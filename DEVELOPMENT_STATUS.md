@@ -9,12 +9,12 @@ recebidas".
 
 - **Canal:** a API de distribuição do Ambiente Nacional (ADN), com o A1 do CNPJ que o CRM já guarda. Traz emitidas e
   recebidas. O GISS Online de Maceió só consulta as emitidas, e por isso fica como complemento.
-- **API pronta** (branch `feature/claude-nfse-distribuicao-adn`): duas tabelas com RLS, purga e exportação da rede
+- **API:** duas tabelas com RLS, purga e exportação da rede
   (migração `20261218100000`, aditiva); a rotina que busca de hora em hora, por CNPJ ligado; sete rotas, todas no teste
   de isolamento. O XML fica cifrado e o CPF só sai mascarado.
 - **Desligada por padrão.** Com dados reais lê a Produção; em qualquer outro ambiente, a Produção Restrita. Não muda a
   emissão, que continua travada.
-- **Tela pronta** (T-0092, `/fiscal/emitidas-e-recebidas`): ligar a busca por CNPJ, "Buscar agora", totais do mês, lista com
+- **Tela** (T-0092, `/fiscal/emitidas-e-recebidas`): ligar a busca por CNPJ, "Buscar agora", totais do mês, lista com
   filtros e o detalhe com o XML. Pede `fiscal.read` num vínculo de rede; ligar e desligar pede `fiscal.settings.manage`.
   Revisão em `.ai/reports/T-0092-review.md`.
 - **Publicação 123** (producao `2d6ab416`, main `5a1d7ac2`), com a migração `20261218100000`. Não repetir.
@@ -32,7 +32,8 @@ recebidas".
 
 ## Pronta, não publicada (18/12/2026): tributos aproximados pela tabela do IBPT (ADR-0049 etapa 2, contratos 0.63.0)
 
-**Pedido do proprietário (item 6 de 15/12, retomado em 16/12 e 18/12).** Branch `feature/claude-fiscal-ibpt`.
+**Pedido do proprietário (item 6 de 15/12, retomado em 16/12 e 18/12).** Na `develop` desde 18/12/2026,
+com o OK do proprietário ("Pode juntar").
 
 - **Por CNPJ:** token cifrado que nunca volta, consulta à API oficial do IBPT, importação do CSV oficial, preenchimento
   manual com motivo, volta à tabela automática e histórico. Matriz e filial não se misturam.
@@ -42,8 +43,8 @@ recebidas".
 - **Migração** `20261218120000`, aditiva: duas tabelas novas, nenhum dado muda. Tudo nasce desligado.
 - **Tela (T-0093, `.ai/reports/T-0093-review.md`):** a aba 7 da configuração fiscal mostra a tabela em uso, o vencimento, o
   texto que sai na nota, o token, as ações e o histórico.
-- **Faltam:** integrar na `develop`, o teste com a API real (espera o token gratuito, pergunta 6 do ADR-0049) e a publicação,
-  com o OK do proprietário.
+- **Faltam:** a publicação, com backup e o OK do proprietário, e o teste com a API real, que espera o token gratuito
+  (pergunta 6 do ADR-0049).
 
 ## No ar desde 16/12/2026 (publicação 119): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 
