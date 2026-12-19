@@ -45,3 +45,12 @@ O revisor não encontrou partida que não feche nem dado de uma rede aparecendo 
 
 O revisor não cobriu as telas nem o desempenho. As telas têm testes próprios e foram vistas no navegador; o desempenho tem o teste de volume.
 
+## 5. Testes e ensaio
+
+- **API:** 2.272 testes passaram e 37 foram pulados. **Telas:** 4.063 de 4.064 na bateria inteira; o que faltou estourou o tempo com a
+  máquina carregada e passou três vezes sozinho. **Navegador, com a API fictícia:** 144 de 144.
+- **Desempenho** (25 mil vendas, um ano aberto): DRE do mês em 0,7 s, do ano em 0,8 s, balancete em 0,8 s e conferência do fechamento em
+  3,3 s.
+- **Ensaio das migrações:** 23 conjuntos de dados gerados pela versão que estava no ar (`55079c93`) receberam as duas migrações. Caixa,
+  bancos, estoque, insumos, cartões, PIX, contas a pagar e a receber, devoluções e adiantamentos bateram com os módulos de origem. Com 25
+  mil vendas, as migrações levaram menos de 1 segundo.
