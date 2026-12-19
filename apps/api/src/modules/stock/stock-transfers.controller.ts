@@ -4,6 +4,8 @@ import {
   StockTransferApproveSchema,
   StockTransferDispatchCreateSchema,
   StockTransferDispatchSchema,
+  type StockTransferFiscalIssueResolveParsed,
+  StockTransferFiscalIssueResolveSchema,
   type StockTransferListQueryParsed,
   StockTransferListQuerySchema,
   StockTransferPageSchema,
@@ -40,6 +42,8 @@ const DISPATCH_PROBLEMS = [
   'stock.transfer_nfe_required',
   'stock.transfer_nfe_issuer_mismatch',
   'stock.transfer_nfe_duplicate',
+  'stock.transfer_nfe_xml_required',
+  'stock.transfer_nfe_mismatch',
   'stock.transfer_other_entity',
   'stock.transfer_lot_short_expiry',
   'stock.insufficient_available',
@@ -240,5 +244,24 @@ export class StockTransfersController {
     @CurrentRequest() meta: RequestMeta,
   ) {
     return this.transfers.resolve(auth, meta.client, id, body);
+  }
+
+  @Post(':id/fiscal-issues/:issueId/resolve')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermission('fiscal.write')
+  @ApiOperation({
+    operationId: 'resolveStockTransferFiscalIssue',
+    summary: 'Diz como a NF-e da transferência foi ajustada depois de cancelamento, retorno ou perda (ADR-0054)',
+  })
+  @ResponseSchema(StockTransferSchema, { description: 'Transferência com a pendência encerrada' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'stock.transfer_issue_resolved')
+  resolveFiscalIssue(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Param('issueId', { schema: UuidSchema }) issueId: string,
+    @Body({ schema: StockTransferFiscalIssueResolveSchema }) body: StockTransferFiscalIssueResolveParsed,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ) {
+    return this.transfers.resolveFiscalIssue(auth, meta.client, id, issueId, body);
   }
 }

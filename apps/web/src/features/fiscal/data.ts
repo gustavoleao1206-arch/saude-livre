@@ -16,6 +16,7 @@ import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
+import { uploadNfe } from "./nfe-upload";
 
 /** Arquivo baixado da nota (XML ou DANFSe): o conteúdo e o nome que a API deu (só o número da nota). */
 export interface FiscalFile {
@@ -69,7 +70,25 @@ export interface FiscalDistributionData {
   downloadDistributionXml(id: string): Promise<FiscalFile>;
 }
 
-export interface FiscalData extends FiscalDistributionData {
+/** As notas de entrada em XML (0.68.0, ADR-0054): as NF-e que chegam aos CNPJs que o usuário acompanha. */
+export interface NfeDocumentsData {
+  /** `GET /fiscal/nfe-documents` (`fiscal.read`; cursor), da emissão mais recente para a mais antiga. */
+  nfeDocuments(query: C.NfeDocumentListQuery): Promise<C.NfeDocumentPage>;
+  /** `GET /fiscal/nfe-documents/pending` (`fiscal.read`): recebimentos sem o XML e transferências a ajustar. */
+  nfePending(query?: C.NfeDocumentPendingQuery): Promise<C.NfeDocumentPending>;
+  /** `GET /fiscal/nfe-documents/:id` (`fiscal.read`): os itens, os lotes e os impostos de cada item. */
+  nfeDocument(id: string): Promise<C.NfeDocumentDetail>;
+  /**
+   * `POST /fiscal/nfe-documents?unitId=`: guarda o XML pela unidade escolhida. `created: false` = já estava guardada.
+   * Recusas: `fiscal.nfe_file_invalid`, `fiscal.nfe_not_authorized`, `fiscal.nfe_other_recipient` e
+   * `fiscal.nfe_key_conflict`.
+   */
+  storeNfe(unitId: string, file: File): Promise<C.NfeDocumentStored>;
+  /** `GET /fiscal/nfe-documents/:id/xml` (`fiscal.read`): o arquivo enviado. Auditado. Salve com `saveFiscalFile`. */
+  downloadNfeXml(id: string): Promise<FiscalFile>;
+}
+
+export interface FiscalData extends FiscalDistributionData, NfeDocumentsData {
   /** `GET /fiscal/settings` (`fiscal.settings.manage`, rede): todos os CNPJs, com a configuração. */
   settings(): Promise<C.FiscalSettingsList>;
   /** `PUT /fiscal/settings/:legalEntityId`: `version` 0 cria; depois, a versão atual. */
@@ -418,6 +437,35 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
       });
       if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
       const fileName = FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "NFSe.xml";
+      return { fileName, blob: result.data };
+    },
+    nfeDocuments: async (query) =>
+      parseData(
+        C.NfeDocumentPageSchema,
+        await browserApi.GET("/api/v1/fiscal/nfe-documents", {
+          params: { query: queryOf(C.NfeDocumentListQuerySchema, query), header },
+        }),
+      ),
+    nfePending: async (query = {}) =>
+      parseData(
+        C.NfeDocumentPendingSchema,
+        await browserApi.GET("/api/v1/fiscal/nfe-documents/pending", {
+          params: { query: queryOf(C.NfeDocumentPendingQuerySchema, query), header },
+        }),
+      ),
+    nfeDocument: async (id) =>
+      parseData(
+        C.NfeDocumentDetailSchema,
+        await browserApi.GET("/api/v1/fiscal/nfe-documents/{id}", { params: { path: { id: pathId(id) }, header } }),
+      ),
+    storeNfe: (unitId, file) => uploadNfe(session, unitId, file),
+    downloadNfeXml: async (id) => {
+      const result = await browserApi.GET("/api/v1/fiscal/nfe-documents/{id}/xml", {
+        params: { path: { id: pathId(id) }, header },
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      const fileName = FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "NFe.xml";
       return { fileName, blob: result.data };
     },
     ibpt: async (legalEntityId) =>

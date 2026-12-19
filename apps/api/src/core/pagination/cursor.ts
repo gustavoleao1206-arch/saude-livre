@@ -60,6 +60,8 @@ export type NameCursorList =
   | 'fiscal_documents'
   // ADR-0050: as notas buscadas no Ambiente Nacional.
   | 'fiscal_distribution_notes'
+  // ADR-0054: as notas de entrada em XML.
+  | 'nfe_documents'
   | 'vaccine_packages'
   | 'crm_contact_list'
   | 'crm_contacts'

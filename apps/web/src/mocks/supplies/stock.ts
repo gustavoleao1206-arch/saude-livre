@@ -27,7 +27,9 @@ import {
   unit,
   type MockPendingItem,
 } from "./stock-state";
-import { mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts";
+import { getNfeStore } from "@/mocks/fiscal/nfe-store";
+import { storeNfeMock } from "@/mocks/fiscal/nfe";
+import { headOfficeUnitOf, mockReceiptDocumentDraft, receive, reversible } from "./stock-receipts";
 import { createColdChainMock } from "./cold-chain";
 import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
@@ -57,6 +59,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     const financial = hasAt(session, r.unitId, "stock.costs.read");
     return C.StockReceiptSchema.parse({
       ...r,
+      xmlStored: getNfeStore(session).notes.some((n) => n.note.accessKey === r.invoice.accessKey),
       invoice: { ...r.invoice, total: financial ? r.invoice.total : null },
       items: r.items.map((i) => ({
         ...i,
@@ -564,7 +567,13 @@ export function createStockMock(session: C.SessionContext): StockData {
         fail("validation_failed", "unitId");
       await read();
       const supplier = supplies.suppliers.find((s) => s.cnpj === q.issuerCnpj);
+      const headOfficeUnit = headOfficeUnitOf(
+        session,
+        session.units.find((u) => u.id === q.unitId)!,
+      );
       return C.StockReceiptOptionsSchema.parse({
+        branchPurchase: headOfficeUnit === null ? null : { headOfficeUnit },
+        ownNote: session.units.some((u) => u.legalEntityCnpj === q.issuerCnpj),
         supplier: supplier
           ? {
               id: supplier.id,
@@ -614,6 +623,10 @@ export function createStockMock(session: C.SessionContext): StockData {
       if (problem) throw new ProblemError(problemFromCode("document.file_invalid", { detail: problem }));
       const content = new TextDecoder("latin1").decode(await file.arrayBuffer());
       return mockReceiptDocumentDraft(db, supplies, session, session.activeUnitId, content, today(session));
+    },
+    async storeNfe(file) {
+      await read();
+      return storeNfeMock(session, session.activeUnitId, file);
     },
     async receiptDocumentStatus() {
       await write("stock.receive");

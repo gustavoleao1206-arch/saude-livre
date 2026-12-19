@@ -25,13 +25,15 @@ const calls = vi.hoisted(() => ({
   cancel: vi.fn(),
   reject: vi.fn(),
   balances: vi.fn(),
+  storeNfe: vi.fn(),
+  resolveFiscalIssue: vi.fn(),
   products: vi.fn(),
   push: vi.fn(),
 }));
 vi.mock("@/features/stock/transfers-data", () => ({ createStockTransfersData: () => calls }));
 vi.mock("@/features/stock/data", async (original) => ({
   ...(await original<typeof import("@/features/stock/data")>()),
-  createStockData: () => ({ balances: calls.balances }),
+  createStockData: () => ({ balances: calls.balances, storeNfe: calls.storeNfe }),
 }));
 vi.mock("@/features/catalog/data", () => ({ createCatalogData: () => ({ listProducts: calls.products }) }));
 vi.mock("next/navigation", () => ({
@@ -197,6 +199,149 @@ it("NF-e só aparece entre CNPJs, é obrigatória e aceita espaços", async () =
   await waitFor(() =>
     expect(calls.dispatchDirect).toHaveBeenCalledWith(expect.objectContaining({ nfeKey: key(), toUnitId: id(3) })),
   );
+});
+const storedNote = (patch: Partial<C.NfeDocumentStored> = {}): C.NfeDocumentStored => ({
+  id: id(60),
+  kind: "transfer",
+  accessKey: key(),
+  number: 1234,
+  series: 1,
+  issuedOn: "2026-12-01",
+  issuerCnpj: "55667788000186",
+  issuerName: "Matriz sintética",
+  created: true,
+  ...patch,
+});
+const sendXml = (label = "Enviar o XML da nota") =>
+  fireEvent.change(screen.getByLabelText(label), { target: { files: [new File(["<nfeProc/>"], "nota.xml")] } });
+it("Matriz e Filial: pede o XML, recusa nota de compra e envia com a chave lida da nota", async () => {
+  await dispatchForm();
+  change("Destino", id(4));
+  change("Temperatura da caixa na saída (°C)", "4");
+  expect(screen.queryByLabelText("Chave da NF-e de transferência")).not.toBeInTheDocument();
+  await click("Revisar envio");
+  expect((await screen.findAllByText(/Envie o XML da NF-e de transferência/)).length).toBeGreaterThan(0);
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  calls.storeNfe.mockRejectedValueOnce(new ProblemError(problemFromCode("fiscal.nfe_not_authorized")));
+  sendXml();
+  expect(await screen.findByText(/O XML não traz a autorização da SEFAZ/)).toBeVisible();
+  calls.storeNfe.mockResolvedValueOnce(storedNote({ kind: "purchase" }));
+  sendXml();
+  expect(await screen.findByText(/não é uma nota de transferência para Filial da mesma empresa/)).toBeVisible();
+  calls.storeNfe.mockResolvedValueOnce(storedNote());
+  sendXml();
+  expect(await screen.findByText(/Nota 1234 de Matriz sintética/)).toBeVisible();
+  expect(screen.getByLabelText("Trocar o XML da nota")).toBeInTheDocument();
+
+  await click("Revisar envio");
+  await screen.findByRole("dialog");
+  await click("Confirmar envio");
+  await waitFor(() =>
+    expect(calls.dispatchDirect).toHaveBeenCalledWith(expect.objectContaining({ nfeKey: key(), toUnitId: id(4) })),
+  );
+});
+it("a nota que não confere mostra cada divergência, sem enviar", async () => {
+  await dispatchForm();
+  change("Destino", id(4));
+  change("Temperatura da caixa na saída (°C)", "4");
+  calls.storeNfe.mockResolvedValue(storedNote());
+  sendXml();
+  await screen.findByText(/Nota 1234 de/);
+  await click("Revisar envio");
+  await screen.findByRole("dialog");
+  calls.dispatchDirect.mockRejectedValueOnce(
+    new ProblemError(
+      problemFromCode("stock.transfer_nfe_mismatch", {
+        errors: [
+          { path: "nfeKey", message: "Item 1: o CFOP não é de transferência (5.152 ou 5.409)." },
+          { path: "nfeKey", message: "Lote SINTETICO-1: a nota tem 8 doses e o envio tem 9." },
+        ],
+      }),
+    ),
+  );
+  await click("Confirmar envio");
+  const problems = within(await screen.findByRole("list", { name: "O que não confere na nota" }));
+  expect(problems.getAllByRole("listitem").map((item) => item.textContent)).toEqual([
+    "Item 1: o CFOP não é de transferência (5.152 ou 5.409).",
+    "Lote SINTETICO-1: a nota tem 8 doses e o envio tem 9.",
+  ]);
+  expect(screen.getByRole("alert")).toHaveTextContent(/não confere com o envio/);
+  expect(calls.push).not.toHaveBeenCalled();
+});
+const openIssue: C.StockTransferFiscalIssue = {
+  id: id(70),
+  kind: "cancelled",
+  doses: 174,
+  opened: { at: "2026-12-01T12:00:00Z", userId: id(30), name: "Operador sintético" },
+  resolved: null,
+};
+const branchTransfer = (patch: Partial<C.StockTransfer> = {}) =>
+  transfer({
+    crossEntity: true,
+    sameCompany: true,
+    nfeKey: key(),
+    nfeDocumentId: id(60),
+    status: "cancelled",
+    fiscalIssues: [openIssue],
+    ...patch,
+  });
+it("Matriz e Filial: diz que não há cobrança, abre a nota e registra como ela foi ajustada", async () => {
+  calls.get.mockResolvedValue(branchTransfer({ can: { ...transfer().can, adjustNote: true } }));
+  calls.resolveFiscalIssue.mockResolvedValue(branchTransfer());
+  mount(<TransferPage id={id(10)} />);
+  expect(await screen.findByText(/Matriz e Filial da mesma empresa\. Não há cobrança entre elas/)).toBeVisible();
+  expect(screen.getByText("Matriz e Filial")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Abrir a nota" })).toHaveAttribute("href", `/fiscal/entradas/${id(60)}`);
+  expect(screen.getByText("Envio cancelado depois da nota: 174 doses")).toBeVisible();
+
+  await click("Registrar o ajuste da nota");
+  const dialog = within(await screen.findByRole("dialog"));
+  await click("Encerrar a pendência");
+  expect((await dialog.findAllByText(/Selecione como a nota foi ajustada/)).length).toBeGreaterThan(0);
+  change("Como a nota foi ajustada", "return_note");
+  change("Chave da nota de ajuste", "123");
+  await click("Encerrar a pendência");
+  expect(calls.resolveFiscalIssue).not.toHaveBeenCalled();
+  // Trocar a opção descarta a chave digitada: o cancelamento não tem outra nota.
+  change("Como a nota foi ajustada", "note_cancelled");
+  expect(dialog.queryByLabelText("Chave da nota de ajuste")).not.toBeInTheDocument();
+  await click("Encerrar a pendência");
+  await waitFor(() =>
+    expect(calls.resolveFiscalIssue).toHaveBeenCalledWith(id(10), id(70), {
+      resolution: "note_cancelled",
+      nfeKey: null,
+      note: null,
+    }),
+  );
+  expect(await screen.findByText("Transferência atualizada.")).toBeVisible();
+});
+it("pendência: sem permissão não há ação; encerrada mostra o ajuste; a lista marca a nota a ajustar", async () => {
+  calls.get.mockResolvedValue(
+    branchTransfer({
+      fiscalIssues: [
+        openIssue,
+        {
+          ...openIssue,
+          id: id(71),
+          kind: "lost",
+          doses: 1,
+          resolved: { ...openIssue.opened, resolution: "loss_note", nfeKey: key(99), note: "Baixa feita" },
+        },
+      ],
+    }),
+  );
+  const view = mount(<TransferPage id={id(10)} />);
+  expect(await screen.findByText("Perda em trânsito: 1 dose")).toBeVisible();
+  expect(screen.getByText("Encerrada")).toBeVisible();
+  expect(screen.getByText(/Nota de baixa por perda/)).toBeVisible();
+  expect(screen.getByText(`Chave da nota: ${key(99)}`)).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Registrar o ajuste da nota" })).not.toBeInTheDocument();
+  view.unmount();
+  calls.list.mockResolvedValue({ items: [branchTransfer()], nextCursor: null });
+  mount(<TransfersPage />);
+  expect(await screen.findByText("Nota a ajustar")).toBeVisible();
+  expect(screen.queryByText("Entre CNPJs")).not.toBeInTheDocument();
 });
 it("não envia lote com menos de dois dias de validade nem doses acima do disponível", async () => {
   calls.balances.mockResolvedValue({ items: [{ ...balances[0], daysToExpiry: 1 }], nextCursor: null });

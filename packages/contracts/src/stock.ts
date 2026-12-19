@@ -401,6 +401,8 @@ export const SupplierProductCodeSchema = z
 
 export const StockReceiptItemRequestSchema = z.object({
   productId: z.uuid({ error: 'Selecione a apresentação' }),
+  /** (0.68.0, ADR-0054) O item da nota (`nItem`), para ligar a entrada aos impostos dele. Nulo sem o XML. */
+  invoiceItemNumber: z.number({ error: 'Item da nota inválido' }).int().min(1).max(9999).nullable().default(null),
   /**
    * (0.51.0, ADR-0045 etapa 2) Da nota: o código do produto no fornecedor (`cProd`), o GTIN (`cEAN`), o NCM e o CFOP.
    * Com o código, o recebimento ensina o vínculo código → apresentação daquele fornecedor (decisão 3 da etapa 2).
@@ -470,6 +472,11 @@ export const StockReceiptCreateRequestSchema = z
     arrivalTemperatureC: TemperatureSchema,
     storageEquipmentId: UuidSchema.nullable().default(null),
     withoutOrderReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
+    /**
+     * (0.68.0, ADR-0054) Por que a compra entrou na Filial: obrigatório quando a empresa tem Matriz ativa na rede
+     * (`branchPurchase` das opções do recebimento).
+     */
+    branchReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
     items: z.array(StockReceiptItemRequestSchema).min(1, 'Inclua ao menos um item').max(50),
     refusals: z.array(StockReceiptRefusalRequestSchema).max(50).default([]),
     /**
@@ -563,6 +570,10 @@ export const StockReceiptOptionsSchema = z
       .nullable(),
     /** Vazio quando o fornecedor não existe, está inativo ou não tem pedido a receber na unidade. */
     orderItems: z.array(StockReceiptOrderItemOptionSchema),
+    /** (0.68.0) A unidade é de uma Filial com Matriz ativa na rede: avise e peça o motivo da compra. */
+    branchPurchase: z.object({ headOfficeUnit: z.string() }).nullable(),
+    /** (0.68.0) O emitente é um CNPJ da própria rede: a nota é de transferência, não de compra. */
+    ownNote: z.boolean(),
   })
   .meta({ id: 'StockReceiptOptions' });
 export type StockReceiptOptions = z.infer<typeof StockReceiptOptionsSchema>;
@@ -594,6 +605,10 @@ export const StockReceiptSchema = z
     quarantine: z.boolean(),
     withoutOrder: z.boolean(),
     withoutOrderReason: z.string().nullable(),
+    /** (0.68.0) Motivo da compra lançada na Filial. */
+    branchReason: z.string().nullable(),
+    /** (0.68.0) O XML da nota está guardado. */
+    xmlStored: z.boolean(),
     items: z.array(
       z.object({
         id: UuidSchema,

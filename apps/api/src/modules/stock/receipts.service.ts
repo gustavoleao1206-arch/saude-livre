@@ -3,6 +3,7 @@ import {
   acquisitionCostCents,
   type ActiveStatus,
   centsToMoney,
+  cnpjCompanyRoot,
   type CommercialUnit,
   costPerDoseTicks,
   dosesPerCommercialUnit,
@@ -28,7 +29,7 @@ import {
 import type { Prisma } from '../../generated/prisma/client.js';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
-import type { RequestAuth } from '../../core/auth/request-auth.js';
+import type { AccessibleUnit, RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { isUniqueViolation } from '../../core/db/db-errors.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
@@ -72,6 +73,7 @@ const RECEIPT_SELECT = {
   quarantine: true,
   withoutOrder: true,
   withoutOrderReason: true,
+  branchReason: true,
   receivedAt: true,
   receivedBy: true,
   reversedAt: true,
@@ -225,18 +227,23 @@ export class ReceiptsService {
   async options(auth: RequestAuth, query: StockReceiptOptionsQueryParsed): Promise<StockReceiptOptions> {
     const unit = requireUnit(auth, query.unitId, 'stock.receive', 'receber vacinas');
     return this.db.run(async (tx) => {
+      const headOfficeUnit = await this.headOfficeUnitOf(tx, unit);
+      const origin = {
+        branchPurchase: headOfficeUnit === null ? null : { headOfficeUnit },
+        ownNote: await this.isOwnCnpj(tx, query.issuerCnpj),
+      };
       const supplier = await tx.supplier.findFirst({
         where: { cnpj: query.issuerCnpj },
         select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true },
       });
-      if (!supplier) return { supplier: null, orderItems: [] };
+      if (!supplier) return { supplier: null, orderItems: [], ...origin };
       const view = {
         id: supplier.id,
         name: supplier.tradeName ?? supplier.corporateName,
         cnpj: supplier.cnpj,
         status: supplier.status as ActiveStatus,
       };
-      if (supplier.status !== 'active') return { supplier: view, orderItems: [] };
+      if (supplier.status !== 'active') return { supplier: view, orderItems: [], ...origin };
       const orders = await tx.purchaseOrder.findMany({
         where: { unitId: unit.id, supplierId: supplier.id, status: { in: [...RECEIVABLE_PURCHASE_ORDER_STATUSES] } },
         select: {
@@ -285,8 +292,90 @@ export class ReceiptsService {
           })
           .filter((i) => i.pendingDoses > 0),
       );
-      return { supplier: view, orderItems };
+      return { supplier: view, orderItems, ...origin };
     });
+  }
+
+  /**
+   * ADR-0054: as compras entram pela Matriz. Para a unidade de uma Filial (CNPJ que não é o 0001) com a Matriz da mesma
+   * empresa ativa na rede, o nome da unidade da Matriz; senão, nulo.
+   */
+  private async headOfficeUnitOf(tx: TenantTransactionClient, unit: AccessibleUnit): Promise<string | null> {
+    const headOffice = `${cnpjCompanyRoot(unit.legalEntityCnpj)}0001`;
+    if (unit.legalEntityCnpj.startsWith(headOffice)) return null;
+    const found = await tx.unit.findFirst({
+      where: { status: 'active', legalEntity: { cnpj: { startsWith: headOffice } } },
+      select: { name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    return found?.name ?? null;
+  }
+
+  /** O emitente é um CNPJ da própria rede: a mercadoria chega por transferência, não por compra. */
+  private async isOwnCnpj(tx: TenantTransactionClient, cnpj: string): Promise<boolean> {
+    return (await tx.legalEntity.findFirst({ where: { cnpj }, select: { id: true } })) !== null;
+  }
+
+  /**
+   * ADR-0054: com o XML guardado, a entrada é a da nota: a mesma data, o mesmo total e, em cada item ligado a ela, o mesmo
+   * custo. Com recusa, ou com entrada sem o número do item (parte de um item dividido), o custo é no máximo o da nota. Sem
+   * o XML, nada a conferir aqui.
+   */
+  private async checkStoredNote(tx: TenantTransactionClient, input: StockReceiptCreateRequestParsed): Promise<void> {
+    const note = await tx.nfeDocument.findFirst({
+      where: { accessKey: input.invoice.accessKey },
+      select: {
+        issuedOn: true,
+        total: true,
+        items: {
+          select: {
+            itemNumber: true,
+            productValue: true,
+            discount: true,
+            freight: true,
+            insurance: true,
+            otherExpenses: true,
+            ipiAmount: true,
+            icmsStAmount: true,
+          },
+        },
+      },
+    });
+    if (!note) return;
+    const errors: { path: string; message: string }[] = [];
+    if (dateOf(note.issuedOn) !== input.invoice.issuedOn)
+      errors.push({ path: 'invoice.issuedOn', message: 'A data de emissão não é a do XML da nota' });
+    if (moneyToCents(note.total.toFixed(2)) !== moneyToCents(input.invoice.total))
+      errors.push({ path: 'invoice.total', message: 'O total não é o do XML da nota' });
+    const complete = input.refusals.length === 0 && input.items.every((item) => item.invoiceItemNumber !== null);
+    const received = new Map<number, { index: number; cents: bigint }>();
+    input.items.forEach((item, index) => {
+      if (item.invoiceItemNumber === null) return;
+      const before = received.get(item.invoiceItemNumber);
+      const cents = (before?.cents ?? 0n) + acquisitionCostCents(item.costs);
+      received.set(item.invoiceItemNumber, { index: before?.index ?? index, cents });
+    });
+    for (const [number, { index, cents }] of received) {
+      const path = `items.${String(index)}.costs.product`;
+      const item = note.items.find((i) => i.itemNumber === number);
+      if (!item) {
+        errors.push({ path, message: `A nota não tem o item ${String(number)}` });
+        continue;
+      }
+      const noted = acquisitionCostCents({
+        product: item.productValue.toFixed(2),
+        discount: item.discount.toFixed(2),
+        freight: item.freight.toFixed(2),
+        insurance: item.insurance.toFixed(2),
+        other: item.otherExpenses.toFixed(2),
+        ipi: item.ipiAmount?.toFixed(2) ?? '0.00',
+        icmsSt: item.icmsStAmount?.toFixed(2) ?? '0.00',
+      });
+      const diff = cents - noted;
+      if (diff > INVOICE_TOTAL_TOLERANCE_CENTS || (complete && diff < -INVOICE_TOTAL_TOLERANCE_CENTS))
+        errors.push({ path, message: `O custo não é o do item ${String(number)} do XML da nota` });
+    }
+    if (errors.length > 0) throw new ProblemException('stock.receipt_xml_mismatch', { errors });
   }
 
   async get(auth: RequestAuth, id: string): Promise<StockReceipt> {
@@ -311,6 +400,11 @@ export class ReceiptsService {
         throw new ProblemException('stock.receipt_recipient_mismatch');
       if (input.invoice.issuerCnpj !== supplier.cnpj) throw new ProblemException('stock.receipt_issuer_mismatch');
       await this.assertNotDuplicate(tx, auth, input.invoice.accessKey);
+      if (await this.isOwnCnpj(tx, input.invoice.issuerCnpj)) throw new ProblemException('stock.receipt_own_note');
+      const branchPurchase = (await this.headOfficeUnitOf(tx, unit)) !== null;
+      if (branchPurchase && input.branchReason === null)
+        throw new ProblemException('stock.receipt_branch_reason_required');
+      await this.checkStoredNote(tx, input);
 
       // ---- apresentações e equipamento
       const productIds = [...new Set([...input.items, ...input.refusals].map((i) => i.productId))];
@@ -520,6 +614,7 @@ export class ReceiptsService {
             storageEquipmentId: input.storageEquipmentId,
             withoutOrder,
             withoutOrderReason: withoutOrder ? input.withoutOrderReason : null,
+            branchReason: branchPurchase ? input.branchReason : null,
             receivedAt: now,
             receivedBy: auth.user.id,
           },
@@ -568,6 +663,7 @@ export class ReceiptsService {
             gtin: gtin14(x.item.gtin),
             ncm: x.item.ncm,
             cfop: x.item.cfop,
+            invoiceItemNumber: x.item.invoiceItemNumber,
           },
           select: { id: true },
         });
@@ -703,6 +799,7 @@ export class ReceiptsService {
             doses: planned.reduce((s, x) => s + x.doses, 0),
             itemCount: planned.length,
             withoutOrder,
+            branchPurchase,
             arrivalOutOfRange,
             priceAboveOrder: planned.some((x) => x.variance !== null && x.variance > PRICE_VARIANCE_ALERT_PERCENT),
           },
@@ -765,6 +862,7 @@ export class ReceiptsService {
       where: { receiptId: r.id, status: 'pending' },
       select: { id: true },
     });
+    const xml = await tx.nfeDocument.findFirst({ where: { accessKey: r.invoiceKey }, select: { id: true } });
     return this.protect(auth, {
       id: r.id,
       unitId: r.unitId,
@@ -784,6 +882,8 @@ export class ReceiptsService {
       quarantine: r.quarantine,
       withoutOrder: r.withoutOrder,
       withoutOrderReason: r.withoutOrderReason,
+      branchReason: r.branchReason,
+      xmlStored: xml !== null,
       items: r.items.map((item) => ({
         id: item.id,
         productId: item.productId,

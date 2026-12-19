@@ -68,6 +68,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   // ADR-0050: as notas buscadas no Ambiente Nacional e a busca de cada CNPJ só apontam o CNPJ e quem ligou.
   ['fiscal_distribution_documents'],
   ['fiscal_distribution_syncs'],
+  // ADR-0054: os itens apontam a nota; a nota aponta os CNPJs, a unidade e quem enviou.
+  ['nfe_document_items'],
+  ['nfe_documents'],
+  // ADR-0054: a pendência fiscal aponta a transferência.
+  ['stock_transfer_fiscal_issues'],
   ['fiscal_document_snapshots'],
   ['fiscal_description_settings'],
   ['fiscal_dps_sequences'],

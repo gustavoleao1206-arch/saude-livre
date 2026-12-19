@@ -7,6 +7,7 @@ import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
+import { NfeXmlButton } from "./nfe-xml-button";
 import {
   StockPage,
   useStock,
@@ -208,6 +209,26 @@ function Receipt({ id }: { id: string }) {
               Recebido por <Stamp value={r.received} />
             </p>
             {r.withoutOrderReason && <Notice>Sem pedido: {r.withoutOrderReason}</Notice>}
+            {r.branchReason && <Notice>Compra lançada na Filial: {r.branchReason}</Notice>}
+            {r.xmlStored ? (
+              <p>XML da nota guardado.</p>
+            ) : (
+              !r.reversed && (
+                <>
+                  <p>O XML desta nota ainda não foi guardado.</p>
+                  {can("stock.receive") && r.unitId === unitId && (
+                    <NfeXmlButton
+                      label="Enviar o XML da nota"
+                      onStored={(note) => {
+                        if (note.accessKey !== r.invoice.accessKey)
+                          return `O arquivo enviado é da nota ${note.number}, e não desta.`;
+                        data.reload();
+                      }}
+                    />
+                  )}
+                </>
+              )
+            )}
             {r.pendingRequestId && (
               <Link className="underline" href={`/estoque/aprovacoes#${r.pendingRequestId}`}>
                 Pedido aguardando aprovação

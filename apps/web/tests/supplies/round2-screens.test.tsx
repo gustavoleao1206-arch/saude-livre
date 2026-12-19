@@ -159,7 +159,7 @@ it("datas da lista e linha do tempo respeitam o fuso ativo atravessando meia-noi
 });
 it("edição apresenta CNPJ e telefone mascarados", () => {
   mount(<SupplierForm supplier={getSuppliesStore(getMockSession()).suppliers[0]} onSaved={noop} onReload={noop} />);
-  expect(screen.getByLabelText("CNPJ")).toHaveValue("11.222.333/0001-81");
+  expect(screen.getByLabelText("CNPJ")).toHaveValue("55.667.788/0001-86");
   expect(screen.getByLabelText("Telefone do contato")).toHaveValue("(82) 99999-8888");
 });
 it("fila só aparece para quem aprova", async () => {

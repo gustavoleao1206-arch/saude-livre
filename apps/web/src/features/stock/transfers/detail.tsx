@@ -28,6 +28,7 @@ import {
   withTemperature,
 } from "./shared";
 import { TransferCreate, temperatureInputValue } from "./create";
+import { FiscalIssues } from "./fiscal-issues";
 export function TransferPage({ id }: { id: string }) {
   return (
     <StockPage title="Detalhe da transferência">
@@ -38,7 +39,7 @@ export function TransferPage({ id }: { id: string }) {
 function TransferDetail({ id }: { id: string }) {
   const data = useTransfers();
   const state = useLoad(useCallback(() => data.get(id), [data, id]));
-  const [action, setAction] = useState<keyof C.StockTransfer["can"]>();
+  const [action, setAction] = useState<Exclude<keyof C.StockTransfer["can"], "adjustNote">>();
   const [message, setMessage] = useState("");
   const t = state.data;
   const reload = () => {
@@ -81,11 +82,18 @@ function TransferDetail({ id }: { id: string }) {
               </div>
             </div>
             <p>
-              {t.crossEntity
-                ? "Origem e destino pertencem a CNPJs diferentes."
-                : "Origem e destino pertencem ao mesmo CNPJ."}
+              {t.sameCompany
+                ? "Origem e destino são Matriz e Filial da mesma empresa. Não há cobrança entre elas."
+                : t.crossEntity
+                  ? "Origem e destino pertencem a CNPJs diferentes."
+                  : "Origem e destino pertencem ao mesmo CNPJ."}
             </p>
             {t.nfeKey && <p className="break-all">Chave da NF-e: {t.nfeKey}</p>}
+            {t.nfeDocumentId && (
+              <Link className="underline" href={`/fiscal/entradas/${t.nfeDocumentId}`}>
+                Abrir a nota
+              </Link>
+            )}
             {t.dispatchTemperature !== null && (
               <p className="flex items-center gap-2 text-sm">
                 <Thermometer className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -124,7 +132,7 @@ function TransferDetail({ id }: { id: string }) {
                 reason: { kind: "text" },
                 description:
                   t.status === "in_transit"
-                    ? "O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico."
+                    ? `O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico.${t.nfeKey ? " A NF-e continua valendo: a pendência fiscal fica aberta até a nota ser ajustada." : ""}`
                     : "O pedido será cancelado com o motivo e fica no histórico.",
                 disabledReason: !t.can.cancel
                   ? "A situação ou sua permissão nesta unidade não permite cancelar esta transferência."
@@ -147,6 +155,7 @@ function TransferDetail({ id }: { id: string }) {
               )}
             </div>
           </Section>
+          <FiscalIssues transfer={t} onSaved={saved} onReload={reload} />
           {!blind && t.items.length > 0 && (
             <Section title="Itens do pedido">
               <ul className="space-y-3">

@@ -41,7 +41,12 @@ export function TransferBadge({ transfer }: { transfer: C.StockTransfer }) {
       {transfer.status === "in_transit" && hasArrivals(transfer) && (
         <Badge className="bg-success-soft text-success">Recebimento parcial</Badge>
       )}
-      {transfer.crossEntity && <Badge variant="outline">Entre CNPJs</Badge>}
+      {transfer.crossEntity && (
+        <Badge variant="outline">{transfer.sameCompany ? "Matriz e Filial" : "Entre CNPJs"}</Badge>
+      )}
+      {transfer.fiscalIssues.some((issue) => !issue.resolved) && (
+        <Badge className="h-auto bg-warning-soft whitespace-normal text-warning">Nota a ajustar</Badge>
+      )}
     </div>
   );
 }

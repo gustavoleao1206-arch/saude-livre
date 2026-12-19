@@ -23,6 +23,9 @@ const snapshotAadOf = (owner: FiscalDocumentOwner): string =>
 const distributionAadOf = (owner: FiscalDocumentOwner): string =>
   `fiscal_distribution:${owner.tenantId}:${owner.legalEntityId}:${owner.documentId}:xml`;
 
+const inboundAadOf = (owner: FiscalDocumentOwner): string =>
+  `nfe_document:${owner.tenantId}:${owner.legalEntityId}:${owner.documentId}:xml`;
+
 /**
  * XML autorizado da NFS-e em repouso (ADR-0020 §5): traz o CPF ou o CNPJ e o nome do tomador. Mesmo esquema do
  * certificado A1 (AES-256-GCM, subchave HKDF da `DATA_ENCRYPTION_KEY`), com finalidade própria e os dados associados
@@ -66,5 +69,17 @@ export class FiscalDocumentCipher {
 
   openDistribution(owner: FiscalDocumentOwner, sealed: Uint8Array): string {
     return gunzipSync(this.box.open(sealed, distributionAadOf(owner))).toString('utf8');
+  }
+
+  /**
+   * ADR-0054: o XML da NF-e de entrada, como o emitente a enviou. Dados associados próprios (`nfe_document`), presos à
+   * rede, ao CNPJ destinatário e à linha. Guarda os bytes do arquivo: outra codificação estragaria a assinatura digital.
+   */
+  sealInbound(owner: FiscalDocumentOwner, file: Uint8Array): Bytes {
+    return this.box.seal(gzipSync(file), inboundAadOf(owner));
+  }
+
+  openInbound(owner: FiscalDocumentOwner, sealed: Uint8Array): Buffer {
+    return gunzipSync(this.box.open(sealed, inboundAadOf(owner)));
   }
 }

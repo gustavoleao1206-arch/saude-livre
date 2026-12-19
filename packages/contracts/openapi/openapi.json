@@ -6093,6 +6093,7 @@
                 "stock.transfer_cancelled",
                 "stock.transfer_received",
                 "stock.transfer_resolved",
+                "stock.transfer_note_adjusted",
                 "stock.recall_created",
                 "stock.recall_ended",
                 "stock.inventory_opened",
@@ -6250,6 +6251,8 @@
                 "fiscal.distribution_requested",
                 "fiscal.distribution_fetched",
                 "fiscal.distribution_xml_downloaded",
+                "fiscal.nfe_stored",
+                "fiscal.nfe_xml_downloaded",
                 "fiscal.ibpt_settings_updated",
                 "fiscal.ibpt_checked",
                 "fiscal.ibpt_rate_saved",
@@ -6414,6 +6417,7 @@
                 "fiscal_tax_classification",
                 "fiscal_distribution",
                 "fiscal_distribution_document",
+                "nfe_document",
                 "fiscal_ibpt_settings",
                 "fiscal_ibpt_rate",
                 "vaccine_package",
@@ -13806,7 +13810,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `purchase.over_received`, `stock.receipt_recipient_mismatch`, `stock.receipt_issuer_mismatch`, `stock.invoice_total_mismatch`, `stock.conversion_invalid`, `stock.lot_mismatch`, `stock.short_expiry_unconfirmed`",
+            "description": "Problem (application/problem+json): `purchase.over_received`, `stock.receipt_recipient_mismatch`, `stock.receipt_issuer_mismatch`, `stock.receipt_own_note`, `stock.receipt_branch_reason_required`, `stock.receipt_xml_mismatch`, `stock.invoice_total_mismatch`, `stock.conversion_invalid`, `stock.lot_mismatch`, `stock.short_expiry_unconfirmed`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -18910,7 +18914,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_lot_short_expiry`",
+            "description": "Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_nfe_xml_required`, `stock.transfer_nfe_mismatch`, `stock.transfer_lot_short_expiry`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -19477,7 +19481,7 @@
             }
           },
           "422": {
-            "description": "Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_lot_short_expiry`",
+            "description": "Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_nfe_xml_required`, `stock.transfer_nfe_mismatch`, `stock.transfer_lot_short_expiry`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20044,6 +20048,144 @@
           }
         },
         "summary": "Outra pessoa resolve a diferença: perda em trânsito, encontrada no destino ou ficou na origem",
+        "tags": [
+          "suprimentos: estoque"
+        ]
+      }
+    },
+    "/api/v1/stock/transfers/{id}/fiscal-issues/{issueId}/resolve": {
+      "post": {
+        "operationId": "resolveStockTransferFiscalIssue",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "issueId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StockTransferFiscalIssueResolve"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transferência com a pendência encerrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StockTransfer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `stock.transfer_issue_resolved`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Diz como a NF-e da transferência foi ajustada depois de cancelamento, retorno ou perda (ADR-0054)",
         "tags": [
           "suprimentos: estoque"
         ]
@@ -47654,6 +47796,554 @@
         ]
       }
     },
+    "/api/v1/fiscal/nfe-documents": {
+      "get": {
+        "operationId": "listNfeDocuments",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "purchase",
+                "transfer"
+              ]
+            }
+          },
+          {
+            "name": "situation",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "linked"
+              ]
+            }
+          },
+          {
+            "name": "number",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,9}$"
+            }
+          },
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date",
+              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Notas dos CNPJs que você acompanha",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NfeDocumentPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Notas de entrada, da emissão mais recente (cursor)",
+        "tags": [
+          "fiscal"
+        ]
+      },
+      "post": {
+        "operationId": "storeNfeDocument",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/xml": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Nota guardada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NfeDocumentStored"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `fiscal.nfe_key_conflict`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `fiscal.nfe_file_invalid`, `fiscal.nfe_not_authorized`, `fiscal.nfe_other_recipient`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Guarda o XML de uma NF-e (cifrado) com os impostos de cada item; o mesmo arquivo de novo não duplica",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/nfe-documents/pending": {
+      "get": {
+        "operationId": "listNfeDocumentPending",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Pendências das notas de entrada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NfeDocumentPending"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Recebimentos sem o XML da nota e transferências com a nota a ajustar",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/nfe-documents/{id}": {
+      "get": {
+        "operationId": "getNfeDocument",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Nota",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NfeDocumentDetail"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Nota de entrada, com os itens e os impostos",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/nfe-documents/{id}/xml": {
+      "get": {
+        "operationId": "downloadNfeDocumentXml",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "XML da NF-e (`attachment`, `no-store`)",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `fiscal.nfe_blind`",
+            "content": {
+              "application/xml": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "O XML da nota, como foi enviado (auditado)",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
     "/api/v1/official-records": {
       "get": {
         "operationId": "listOfficialRecords",
@@ -60824,6 +61514,11 @@
               "fiscal.national_certificate_required",
               "fiscal.distribution_certificate_required",
               "fiscal.distribution_disabled",
+              "fiscal.nfe_file_invalid",
+              "fiscal.nfe_not_authorized",
+              "fiscal.nfe_other_recipient",
+              "fiscal.nfe_key_conflict",
+              "fiscal.nfe_blind",
               "fiscal.national_production_locked",
               "fiscal.document_without_xml",
               "fiscal.cancel_rejected",
@@ -60887,6 +61582,9 @@
               "stock.receipt_not_reversible",
               "stock.receipt_recipient_mismatch",
               "stock.receipt_issuer_mismatch",
+              "stock.receipt_branch_reason_required",
+              "stock.receipt_own_note",
+              "stock.receipt_xml_mismatch",
               "stock.invoice_total_mismatch",
               "stock.inventory_open",
               "stock.daily_check_incomplete",
@@ -60903,6 +61601,9 @@
               "stock.transfer_nfe_issuer_mismatch",
               "stock.transfer_nfe_duplicate",
               "stock.transfer_other_entity",
+              "stock.transfer_nfe_xml_required",
+              "stock.transfer_nfe_mismatch",
+              "stock.transfer_issue_resolved",
               "stock.transfer_lot_short_expiry",
               "stock.transfer_counts_incomplete",
               "stock.transfer_count_above_sent",
@@ -63784,6 +64485,7 @@
               "stock.transfer_cancelled",
               "stock.transfer_received",
               "stock.transfer_resolved",
+              "stock.transfer_note_adjusted",
               "stock.recall_created",
               "stock.recall_ended",
               "stock.inventory_opened",
@@ -63941,6 +64643,8 @@
               "fiscal.distribution_requested",
               "fiscal.distribution_fetched",
               "fiscal.distribution_xml_downloaded",
+              "fiscal.nfe_stored",
+              "fiscal.nfe_xml_downloaded",
               "fiscal.ibpt_settings_updated",
               "fiscal.ibpt_checked",
               "fiscal.ibpt_rate_saved",
@@ -64105,6 +64809,7 @@
               "fiscal_tax_classification",
               "fiscal_distribution",
               "fiscal_distribution_document",
+              "nfe_document",
               "fiscal_ibpt_settings",
               "fiscal_ibpt_rate",
               "vaccine_package",
@@ -70098,11 +70803,29 @@
               ],
               "additionalProperties": false
             }
+          },
+          "branchPurchase": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "headOfficeUnit": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "headOfficeUnit"
+            ],
+            "additionalProperties": false
+          },
+          "ownNote": {
+            "type": "boolean"
           }
         },
         "required": [
           "supplier",
-          "orderItems"
+          "orderItems",
+          "branchPurchase",
+          "ownNote"
         ],
         "additionalProperties": false
       },
@@ -70210,6 +70933,13 @@
           "withoutOrderReason": {
             "nullable": true,
             "type": "string"
+          },
+          "branchReason": {
+            "nullable": true,
+            "type": "string"
+          },
+          "xmlStored": {
+            "type": "boolean"
           },
           "items": {
             "type": "array",
@@ -70477,6 +71207,8 @@
           "quarantine",
           "withoutOrder",
           "withoutOrderReason",
+          "branchReason",
+          "xmlStored",
           "items",
           "refusals",
           "received",
@@ -70571,6 +71303,12 @@
             "minLength": 3,
             "maxLength": 500
           },
+          "branchReason": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          },
           "items": {
             "minItems": 1,
             "maxItems": 50,
@@ -70582,6 +71320,13 @@
                   "type": "string",
                   "format": "uuid",
                   "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "invoiceItemNumber": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
                 },
                 "supplierCode": {
                   "nullable": true,
@@ -74247,9 +74992,24 @@
           "crossEntity": {
             "type": "boolean"
           },
+          "sameCompany": {
+            "type": "boolean"
+          },
           "nfeKey": {
             "nullable": true,
             "type": "string"
+          },
+          "nfeDocumentId": {
+            "nullable": true,
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "fiscalIssues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockTransferFiscalIssue"
+            }
           },
           "dispatchTemperature": {
             "nullable": true,
@@ -74501,6 +75261,9 @@
               },
               "resolve": {
                 "type": "boolean"
+              },
+              "adjustNote": {
+                "type": "boolean"
               }
             },
             "required": [
@@ -74508,7 +75271,8 @@
               "reject",
               "receive",
               "cancel",
-              "resolve"
+              "resolve",
+              "adjustNote"
             ],
             "additionalProperties": false
           }
@@ -74520,7 +75284,10 @@
           "fromUnit",
           "toUnit",
           "crossEntity",
+          "sameCompany",
           "nfeKey",
+          "nfeDocumentId",
+          "fiscalIssues",
           "dispatchTemperature",
           "arrivalTemperature",
           "arrivalOutOfRange",
@@ -74536,6 +75303,110 @@
           "cancelled",
           "version",
           "can"
+        ],
+        "additionalProperties": false
+      },
+      "StockTransferFiscalIssue": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "cancelled",
+              "returned",
+              "lost"
+            ]
+          },
+          "doses": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "opened": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "resolved": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "resolution": {
+                "type": "string",
+                "enum": [
+                  "note_cancelled",
+                  "return_note",
+                  "loss_note",
+                  "other",
+                  "reused"
+                ]
+              },
+              "nfeKey": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{6}[0-9A-Z]{12}\\d{2}\\d{24}$"
+              },
+              "note": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name",
+              "resolution",
+              "nfeKey",
+              "note"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "doses",
+          "opened",
+          "resolved"
         ],
         "additionalProperties": false
       },
@@ -74712,13 +75583,19 @@
             "type": "string",
             "format": "uuid",
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "companyRoot": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 8
           }
         },
         "required": [
           "id",
           "name",
           "code",
-          "legalEntityId"
+          "legalEntityId",
+          "companyRoot"
         ],
         "additionalProperties": false
       },
@@ -75016,6 +75893,36 @@
           "version",
           "note",
           "lines"
+        ]
+      },
+      "StockTransferFiscalIssueResolve": {
+        "type": "object",
+        "properties": {
+          "resolution": {
+            "type": "string",
+            "enum": [
+              "note_cancelled",
+              "return_note",
+              "loss_note",
+              "other"
+            ]
+          },
+          "nfeKey": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 64,
+            "description": "Chave de acesso da NF-e (44 posições)",
+            "example": "27261111222333000181550010000012341000012342"
+          },
+          "note": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "resolution"
         ]
       },
       "StockCenter": {
@@ -99169,6 +100076,860 @@
           "enabled",
           "version"
         ]
+      },
+      "NfeDocumentPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NfeDocument"
+            }
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "NfeDocument": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "transfer"
+            ]
+          },
+          "situation": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "linked"
+            ]
+          },
+          "accessKey": {
+            "type": "string",
+            "pattern": "^\\d{6}[0-9A-Z]{12}\\d{2}\\d{24}$"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "series": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "issuedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "object",
+            "properties": {
+              "cnpj": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cnpj",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "recipient": {
+            "type": "object",
+            "properties": {
+              "legalEntityId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "cnpj": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "legalEntityId",
+              "cnpj",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "blind": {
+            "type": "boolean"
+          },
+          "total": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "itemCount": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "link": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "receipt",
+                  "transfer"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "unitName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "unitName"
+            ],
+            "additionalProperties": false
+          },
+          "stored": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "situation",
+          "accessKey",
+          "number",
+          "series",
+          "issuedOn",
+          "operation",
+          "issuer",
+          "recipient",
+          "blind",
+          "total",
+          "itemCount",
+          "link",
+          "stored"
+        ],
+        "additionalProperties": false
+      },
+      "NfeDocumentPending": {
+        "type": "object",
+        "properties": {
+          "receiptsWithoutXml": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "receiptId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "unitName": {
+                  "type": "string"
+                },
+                "supplierName": {
+                  "type": "string"
+                },
+                "invoiceNumber": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "accessKey": {
+                  "type": "string",
+                  "pattern": "^\\d{6}[0-9A-Z]{12}\\d{2}\\d{24}$"
+                },
+                "issuedOn": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "receivedAt": {
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "receiptId",
+                "unitName",
+                "supplierName",
+                "invoiceNumber",
+                "accessKey",
+                "issuedOn",
+                "receivedAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "transferIssues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "transferId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "transferNumber": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "fromUnitName": {
+                  "type": "string"
+                },
+                "toUnitName": {
+                  "type": "string"
+                },
+                "issue": {
+                  "$ref": "#/components/schemas/StockTransferFiscalIssue"
+                }
+              },
+              "required": [
+                "transferId",
+                "transferNumber",
+                "fromUnitName",
+                "toUnitName",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "receiptsWithoutXml",
+          "transferIssues",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "NfeDocumentStored": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "transfer"
+            ]
+          },
+          "accessKey": {
+            "type": "string",
+            "pattern": "^\\d{6}[0-9A-Z]{12}\\d{2}\\d{24}$"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "series": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "issuedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "issuerCnpj": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{12}\\d{2}$"
+          },
+          "issuerName": {
+            "type": "string"
+          },
+          "created": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "accessKey",
+          "number",
+          "series",
+          "issuedOn",
+          "issuerCnpj",
+          "issuerName",
+          "created"
+        ],
+        "additionalProperties": false
+      },
+      "NfeDocumentDetail": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "purchase",
+              "transfer"
+            ]
+          },
+          "situation": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "linked"
+            ]
+          },
+          "accessKey": {
+            "type": "string",
+            "pattern": "^\\d{6}[0-9A-Z]{12}\\d{2}\\d{24}$"
+          },
+          "number": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "series": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "issuedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "operation": {
+            "type": "string"
+          },
+          "issuer": {
+            "type": "object",
+            "properties": {
+              "cnpj": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "cnpj",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "recipient": {
+            "type": "object",
+            "properties": {
+              "legalEntityId": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "cnpj": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "legalEntityId",
+              "cnpj",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "blind": {
+            "type": "boolean"
+          },
+          "total": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "itemCount": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "link": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "receipt",
+                  "transfer"
+                ]
+              },
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "unitName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "type",
+              "id",
+              "unitName"
+            ],
+            "additionalProperties": false
+          },
+          "stored": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "issuerState": {
+            "nullable": true,
+            "type": "string"
+          },
+          "issuerStateRegistration": {
+            "nullable": true,
+            "type": "string"
+          },
+          "issuerTaxRegime": {
+            "nullable": true,
+            "type": "string"
+          },
+          "authorizedAt": {
+            "nullable": true,
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "totals": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "products": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "discount": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "freight": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "insurance": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "other": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "icms": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "icmsSt": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "ipi": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "pis": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "cofins": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "ibs": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "cbs": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "products",
+              "discount",
+              "freight",
+              "insurance",
+              "other",
+              "icms",
+              "icmsSt",
+              "ipi",
+              "pis",
+              "cofins",
+              "ibs",
+              "cbs"
+            ],
+            "additionalProperties": false
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NfeDocumentItem"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "situation",
+          "accessKey",
+          "number",
+          "series",
+          "issuedOn",
+          "operation",
+          "issuer",
+          "recipient",
+          "blind",
+          "total",
+          "itemCount",
+          "link",
+          "stored",
+          "issuerState",
+          "issuerStateRegistration",
+          "issuerTaxRegime",
+          "authorizedAt",
+          "totals",
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "NfeDocumentItem": {
+        "type": "object",
+        "properties": {
+          "itemNumber": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "supplierCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "gtin": {
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "anvisaCode": {
+            "nullable": true,
+            "type": "string"
+          },
+          "ncm": {
+            "nullable": true,
+            "type": "string"
+          },
+          "cest": {
+            "nullable": true,
+            "type": "string"
+          },
+          "cfop": {
+            "nullable": true,
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "string"
+          },
+          "unitPrice": {
+            "type": "string"
+          },
+          "productValue": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "discount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "freight": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "insurance": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "other": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "icmsSt": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "icms": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NfeItemTax"
+              }
+            ]
+          },
+          "ipi": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NfeItemTax"
+              }
+            ]
+          },
+          "pis": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NfeItemTax"
+              }
+            ]
+          },
+          "cofins": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/NfeItemTax"
+              }
+            ]
+          },
+          "ibsCbs": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "cst": {
+                "nullable": true,
+                "type": "string"
+              },
+              "classCode": {
+                "nullable": true,
+                "type": "string"
+              },
+              "base": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "ibsAmount": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "cbsAmount": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "cst",
+              "classCode",
+              "base",
+              "ibsAmount",
+              "cbsAmount"
+            ],
+            "additionalProperties": false
+          },
+          "lots": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lotNumber": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "string"
+                },
+                "manufacturedOn": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "expiresOn": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                }
+              },
+              "required": [
+                "lotNumber",
+                "quantity",
+                "manufacturedOn",
+                "expiresOn"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "itemNumber",
+          "supplierCode",
+          "gtin",
+          "description",
+          "anvisaCode",
+          "ncm",
+          "cest",
+          "cfop",
+          "unit",
+          "quantity",
+          "unitPrice",
+          "productValue",
+          "discount",
+          "freight",
+          "insurance",
+          "other",
+          "icmsSt",
+          "icms",
+          "ipi",
+          "pis",
+          "cofins",
+          "ibsCbs",
+          "lots"
+        ],
+        "additionalProperties": false
+      },
+      "NfeItemTax": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "nullable": true,
+            "type": "string"
+          },
+          "base": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "rate": {
+            "nullable": true,
+            "type": "string"
+          },
+          "amount": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          }
+        },
+        "required": [
+          "code",
+          "base",
+          "rate",
+          "amount"
+        ],
+        "additionalProperties": false
       },
       "OfficialRecordKind": {
         "type": "string",

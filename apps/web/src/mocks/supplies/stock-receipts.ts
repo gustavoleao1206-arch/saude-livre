@@ -24,6 +24,13 @@ const storedReceipt = C.StockReceiptSchema.extend({
 });
 export type StoredReceipt = ReturnType<typeof storedReceipt.parse>;
 
+/** ADR-0054: para a unidade de uma Filial com a Matriz da mesma empresa na rede, o nome da unidade da Matriz. */
+export function headOfficeUnitOf(s: C.SessionContext, u: C.SessionContext["units"][number]): string | null {
+  const root = `${C.cnpjCompanyRoot(u.legalEntityCnpj)}0001`;
+  if (u.legalEntityCnpj.startsWith(root)) return null;
+  return s.units.find((other) => other.legalEntityCnpj.startsWith(root))?.name ?? null;
+}
+
 export function receive(
   db: StockState,
   supplies: SuppliesStore,
@@ -45,6 +52,10 @@ export function receive(
   if (data.invoice.recipientCnpj !== u.legalEntityCnpj)
     fail("stock.receipt_recipient_mismatch", "invoice.recipientCnpj");
   if (data.invoice.issuerCnpj !== supplier.cnpj) fail("stock.receipt_issuer_mismatch", "invoice.issuerCnpj");
+  if (s.units.some((v) => v.legalEntityCnpj === data.invoice.issuerCnpj))
+    fail("stock.receipt_own_note", "invoice.issuerCnpj");
+  const branchPurchase = headOfficeUnitOf(s, u) !== null;
+  if (branchPurchase && data.branchReason === null) fail("stock.receipt_branch_reason_required", "branchReason");
   if (
     data.storageEquipmentId &&
     !db.equipments.some((e) => e.id === data.storageEquipmentId && e.unitId === u.id && e.status === "active")
@@ -168,6 +179,9 @@ export function receive(
     quarantine: false,
     withoutOrder: data.items.some((i) => !i.isBonus && !i.orderItemId),
     withoutOrderReason: data.withoutOrderReason,
+    branchReason: branchPurchase ? data.branchReason : null,
+    // Quem lê confere se o XML da nota chegou (`receiptView`).
+    xmlStored: false,
     items,
     refusals: data.refusals.map((v, i) => ({
       ...v,

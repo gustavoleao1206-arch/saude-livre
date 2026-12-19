@@ -2,7 +2,10 @@ import { beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SessionProvider } from "@/lib/session/session-provider";
+import type * as C from "@sl/contracts";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { ReceiptFormPage } from "@/features/stock/receipt-form";
+import { ReceiptPage } from "@/features/stock/receipts";
 import * as data from "@/features/stock/data";
 import { getMockSession } from "@/mocks/session";
 import { createStockMock } from "@/mocks/supplies/stock";
@@ -95,6 +98,76 @@ it("dois XML avançam na fila após confirmação, sem lançar o segundo; repeti
   await confirm();
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(await screen.findByText("0 notas ainda não lançadas")).toBeVisible();
+});
+it("guarda o XML na API e liga cada item ao da nota", async () => {
+  const api = mount(),
+    save = vi.spyOn(api, "createReceipt"),
+    store = vi.spyOn(api, "storeNfe");
+  await upload([file(2001)]);
+  await screen.findByText(/Pela GTIN/);
+  expect(store).toHaveBeenCalledOnce();
+  expect(screen.queryByText(/O XML não foi guardado/)).not.toBeInTheDocument();
+  await confirm();
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect(save.mock.calls[0]![0].items[0]!.invoiceItemNumber).toBe(1);
+  expect((await save.mock.results[0]!.value).xmlStored).toBe(true);
+});
+it("sem conseguir guardar o XML, avisa o motivo e o recebimento segue", async () => {
+  const api = mount(),
+    save = vi.spyOn(api, "createReceipt");
+  await upload([file(2001, (s) => s.replace("<cStat>100</cStat>", "<cStat>110</cStat>"))]);
+  expect(await screen.findByText(/O XML não foi guardado: O XML não traz a autorização da SEFAZ/)).toBeVisible();
+  await screen.findByText(/Pela GTIN/);
+  await confirm();
+  await waitFor(() => expect(save).toHaveBeenCalledOnce());
+  expect((await save.mock.results[0]!.value).xmlStored).toBe(false);
+});
+/** A API com a unidade numa Filial, ou com a nota emitida por um CNPJ da rede. */
+function withOptions(patch: Partial<C.StockReceiptOptions>) {
+  const api = createStockMock(admin());
+  const options = api.receiptOptions.bind(api);
+  vi.spyOn(api, "receiptOptions").mockImplementation(async (query) => ({ ...(await options(query)), ...patch }));
+  return mount(api);
+}
+it("compra na Filial: avisa que as compras entram pela Matriz e envia o motivo", async () => {
+  const api = withOptions({ branchPurchase: { headOfficeUnit: "Matriz fictícia" } }),
+    save = vi.spyOn(api, "createReceipt");
+  save.mockRejectedValueOnce(new ProblemError(problemFromCode("stock.receipt_branch_reason_required")));
+  await upload([file(2001)]);
+  expect(await screen.findByText(/As compras entram pela Matriz \(Matriz fictícia\)/)).toBeVisible();
+  await screen.findByText(/Pela GTIN/);
+  await confirm();
+  expect((await screen.findAllByText(/Explique por que esta nota entra na Filial/)).length).toBeGreaterThan(0);
+  change("Motivo da compra na Filial", "Urgência da campanha");
+  await userEvent.setup().click(screen.getByRole("button", { name: "Confirmar recebimento" }));
+  await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
+  expect(save.mock.calls[1]![0].branchReason).toBe("Urgência da campanha");
+});
+it("nota de um CNPJ da rede: manda receber em Transferências", async () => {
+  withOptions({ supplier: null, orderItems: [], ownNote: true });
+  await upload([file(2001)]);
+  expect(await screen.findByRole("link", { name: "Receba as doses em Transferências" })).toHaveAttribute(
+    "href",
+    "/estoque/transferencias",
+  );
+  expect(screen.queryByText(/Fornecedor não cadastrado/)).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Motivo da compra na Filial")).not.toBeInTheDocument();
+});
+it("o recebimento sem o XML aceita o arquivo depois, só o da própria nota", async () => {
+  const api = createStockMock(admin());
+  const created = await api.createReceipt(receipt(2003));
+  vi.spyOn(data, "createStockData").mockReturnValue(api);
+  render(
+    <SessionProvider session={admin()}>
+      <ReceiptPage id={created.id} />
+    </SessionProvider>,
+  );
+  const input = await screen.findByLabelText("Enviar o XML da nota");
+  fireEvent.change(input, { target: { files: [file(2004)] } });
+  expect(await screen.findByText("O arquivo enviado é da nota 2004, e não desta.")).toBeVisible();
+  fireEvent.change(input, { target: { files: [file(2003)] } });
+  expect(await screen.findByText("XML da nota guardado.")).toBeVisible();
+  expect(screen.queryByLabelText("Enviar o XML da nota")).not.toBeInTheDocument();
 });
 it("usa vínculo do fornecedor e envia campos fiscais e retenção", async () => {
   const api = createStockMock(admin()),

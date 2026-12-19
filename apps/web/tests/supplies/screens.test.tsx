@@ -161,7 +161,7 @@ it("contato fica fora da lista, aparece formatado só no detalhe", async () => {
   expect(screen.queryByText("comercial@example.test")).not.toBeInTheDocument();
   mounted.unmount();
   mount(<SupplierDetailPage id={supplyId(202)} />);
-  await screen.findByText("12.ABC.345/01DE-35");
+  await screen.findByText("98.XYZ.765/01DE-04");
   expect(screen.queryByText(/licença|\bAFE\b/i)).not.toBeInTheDocument();
   expect(screen.getByText("Contato fictício")).toBeVisible();
   expect(screen.getByText("(82) 99999-8888")).toBeVisible();
@@ -169,8 +169,8 @@ it("contato fica fora da lista, aparece formatado só no detalhe", async () => {
 it("CNPJ minúsculo normaliza, duplicado bloqueia salvar e edição é leitura", async () => {
   const mounted = mount(<SupplierForm onSaved={noop} onReload={noop} />);
   const user = userEvent.setup();
-  await user.type(screen.getByLabelText("CNPJ"), "12abc34501de35");
-  expect(screen.getByLabelText("CNPJ")).toHaveValue("12.ABC.345/01DE-35");
+  await user.type(screen.getByLabelText("CNPJ"), "98xyz76501de04");
+  expect(screen.getByLabelText("CNPJ")).toHaveValue("98.XYZ.765/01DE-04");
   await user.type(screen.getByLabelText("Razão social"), "Fornecedor teste");
   await user.click(screen.getByRole("button", { name: "Salvar" }));
   expect(await screen.findByText(/Este fornecedor já está cadastrado:/)).toBeVisible();

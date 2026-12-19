@@ -328,6 +328,7 @@ export function SupplyForm<S extends z.ZodType>({
   onReload,
   disabled = false,
   preventUnchanged = false,
+  savedMessage = "Alterações salvas com sucesso.",
 }: {
   schema: S;
   defaults: FieldValues;
@@ -337,6 +338,8 @@ export function SupplyForm<S extends z.ZodType>({
   onReload?: () => void;
   disabled?: boolean;
   preventUnchanged?: boolean;
+  /** O aviso depois do envio. Vazio quando o passo só abre a confirmação e nada foi salvo ainda. */
+  savedMessage?: string;
 }) {
   const form = useForm({ defaultValues: defaults });
   const [error, setError] = useState<unknown>();
@@ -398,7 +401,7 @@ export function SupplyForm<S extends z.ZodType>({
           {label}
         </Button>
         <p role="status" className="text-sm text-success">
-          {saved ? "Alterações salvas com sucesso." : ""}
+          {saved ? savedMessage : ""}
         </p>
       </form>
     </FormProvider>

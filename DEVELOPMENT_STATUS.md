@@ -2,6 +2,25 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
+## Na develop (18/12/2026): etapa 3 do Lucro Real, parte 3.1, notas de entrada e transferência com NF-e (ADR-0054, contratos 0.68.0)
+
+**Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 2. A etapa 3 sai em três partes: **3.1** (esta),
+**3.2** (catálogo fiscal e insumos no estoque) e **3.3** (crédito sugerido e nota que vira conta a pagar a conferir).
+
+- **XML guardado cifrado**, com os impostos de cada item (ICMS, ICMS-ST, IPI, PIS, COFINS, IBS e CBS) lidos pela API. O que a
+  nota não informa fica vazio, nunca zero. Só entra NF-e autorizada, destinada a um CNPJ da rede.
+- **Tela nova, Notas de entrada (XML)** (`/fiscal/entradas`, grupo Fiscal): enviar, filtrar, ver os impostos por item, baixar o
+  arquivo e acompanhar as pendências. O recebimento no estoque guarda o XML junto; sem ele, o recebimento segue e vira
+  pendência.
+- **Matriz → Filial:** o envio só sai com o XML da NF-e. A API confere emitente, destinatário, CFOP, lotes e doses. Não há
+  cobrança entre os dois CNPJs e a contagem no destino continua cega.
+- **Nota a ajustar:** cancelamento, devolução ou perda depois da nota abre uma pendência fiscal na transferência.
+- **Compra na Filial:** aviso e motivo obrigatório. Nota emitida por um CNPJ da rede não entra como compra.
+- **Migração `20261218230000`**, aditiva: três tabelas novas e duas colunas.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário. A NF-e de transferência é emitida fora do CRM, e o XML é
+enviado a ele; emitir pelo CRM seria módulo novo e pede a decisão do proprietário.
+
 ## No ar (18/12/2026, 22h42): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)
 
 **Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 1.
@@ -16,7 +35,7 @@ _Atualizado em 18/12/2026 pelo Claude._
 
 **Publicação 125** (producao `c716e1eb`, main `9bc0800c`, develop `adaa4d81`), com o backup e o OK do proprietário. Não repetir.
 Conferida sem sessão: as 49 rotas de leitura de estoque, vendas, pacotes e relatórios pedem login. O valor da tela Custo médio
-fica para o proprietário conferir. A etapa 3 (entrada de notas e transferência Matriz → Filial) espera a validação dele.
+foi conferido pelo proprietário, que validou a etapa no mesmo dia.
 
 ## No ar (18/12/2026, 18h09): etapa 1 do Lucro Real (ADR-0052, contratos 0.66.0)
 
@@ -29,8 +48,7 @@ decisões estão no ADR-0052, e o que ele pode mudar vira configuração. O prop
 
 - **Matriz ou Filial no menu lateral**, com o CNPJ e a troca de unidade ali mesmo. No celular ou com o menu recolhido, o
   seletor fica no cabeçalho.
-- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial espera a etapa 3:
-  hoje a chave entre CNPJs está desligada.
+- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial vem com a etapa 3.
 - **Menu em oito grupos.** Frente de caixa em `/caixa`, separada de Vendas; `/vendas/caixa` redireciona. Exportação
   contábil em tela própria, no grupo Contábil.
 - **Acessos:** o Gerente vê o Financeiro e o Fiscal da unidade e não vê o Contábil. Leitura de módulo novo não entra mais

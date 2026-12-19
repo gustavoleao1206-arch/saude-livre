@@ -2541,6 +2541,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/transfers/{id}/fiscal-issues/{issueId}/resolve': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Diz como a NF-e da transferência foi ajustada depois de cancelamento, retorno ou perda (ADR-0054) */
+    post: operations['resolveStockTransferFiscalIssue'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/center': {
     parameters: {
       query?: never;
@@ -5939,6 +5956,75 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/nfe-documents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Notas de entrada, da emissão mais recente (cursor) */
+    get: operations['listNfeDocuments'];
+    put?: never;
+    /** Guarda o XML de uma NF-e (cifrado) com os impostos de cada item; o mesmo arquivo de novo não duplica */
+    post: operations['storeNfeDocument'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/nfe-documents/pending': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Recebimentos sem o XML da nota e transferências com a nota a ajustar */
+    get: operations['listNfeDocumentPending'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/nfe-documents/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Nota de entrada, com os itens e os impostos */
+    get: operations['getNfeDocument'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/nfe-documents/{id}/xml': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** O XML da nota, como foi enviado (auditado) */
+    get: operations['downloadNfeDocumentXml'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/official-records': {
     parameters: {
       query?: never;
@@ -7678,6 +7764,11 @@ export interface components {
         | 'fiscal.national_certificate_required'
         | 'fiscal.distribution_certificate_required'
         | 'fiscal.distribution_disabled'
+        | 'fiscal.nfe_file_invalid'
+        | 'fiscal.nfe_not_authorized'
+        | 'fiscal.nfe_other_recipient'
+        | 'fiscal.nfe_key_conflict'
+        | 'fiscal.nfe_blind'
         | 'fiscal.national_production_locked'
         | 'fiscal.document_without_xml'
         | 'fiscal.cancel_rejected'
@@ -7741,6 +7832,9 @@ export interface components {
         | 'stock.receipt_not_reversible'
         | 'stock.receipt_recipient_mismatch'
         | 'stock.receipt_issuer_mismatch'
+        | 'stock.receipt_branch_reason_required'
+        | 'stock.receipt_own_note'
+        | 'stock.receipt_xml_mismatch'
         | 'stock.invoice_total_mismatch'
         | 'stock.inventory_open'
         | 'stock.daily_check_incomplete'
@@ -7757,6 +7851,9 @@ export interface components {
         | 'stock.transfer_nfe_issuer_mismatch'
         | 'stock.transfer_nfe_duplicate'
         | 'stock.transfer_other_entity'
+        | 'stock.transfer_nfe_xml_required'
+        | 'stock.transfer_nfe_mismatch'
+        | 'stock.transfer_issue_resolved'
         | 'stock.transfer_lot_short_expiry'
         | 'stock.transfer_counts_incomplete'
         | 'stock.transfer_count_above_sent'
@@ -9092,6 +9189,7 @@ export interface components {
         | 'stock.transfer_cancelled'
         | 'stock.transfer_received'
         | 'stock.transfer_resolved'
+        | 'stock.transfer_note_adjusted'
         | 'stock.recall_created'
         | 'stock.recall_ended'
         | 'stock.inventory_opened'
@@ -9249,6 +9347,8 @@ export interface components {
         | 'fiscal.distribution_requested'
         | 'fiscal.distribution_fetched'
         | 'fiscal.distribution_xml_downloaded'
+        | 'fiscal.nfe_stored'
+        | 'fiscal.nfe_xml_downloaded'
         | 'fiscal.ibpt_settings_updated'
         | 'fiscal.ibpt_checked'
         | 'fiscal.ibpt_rate_saved'
@@ -9382,6 +9482,7 @@ export interface components {
         | 'fiscal_tax_classification'
         | 'fiscal_distribution'
         | 'fiscal_distribution_document'
+        | 'nfe_document'
         | 'fiscal_ibpt_settings'
         | 'fiscal_ibpt_rate'
         | 'vaccine_package'
@@ -10917,6 +11018,10 @@ export interface components {
         receivedDoses: number;
         pendingDoses: number;
       }[];
+      branchPurchase: {
+        headOfficeUnit: string;
+      } | null;
+      ownNote: boolean;
     };
     StockReceipt: {
       /** Format: uuid */
@@ -10946,6 +11051,8 @@ export interface components {
       quarantine: boolean;
       withoutOrder: boolean;
       withoutOrderReason: string | null;
+      branchReason: string | null;
+      xmlStored: boolean;
       items: {
         /** Format: uuid */
         id: string;
@@ -11042,9 +11149,12 @@ export interface components {
        */
       storageEquipmentId: string | null;
       withoutOrderReason?: string | null;
+      branchReason?: string | null;
       items: {
         /** Format: uuid */
         productId: string;
+        /** @default null */
+        invoiceItemNumber: number | null;
         supplierCode?: string | null;
         gtin?: string | null;
         ncm?: string | null;
@@ -12068,7 +12178,11 @@ export interface components {
         name: string;
       };
       crossEntity: boolean;
+      sameCompany: boolean;
       nfeKey: string | null;
+      /** Format: uuid */
+      nfeDocumentId: string | null;
+      fiscalIssues: components['schemas']['StockTransferFiscalIssue'][];
       dispatchTemperature: number | null;
       arrivalTemperature: number | null;
       arrivalOutOfRange: boolean;
@@ -12136,7 +12250,33 @@ export interface components {
         receive: boolean;
         cancel: boolean;
         resolve: boolean;
+        adjustNote: boolean;
       };
+    };
+    StockTransferFiscalIssue: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'cancelled' | 'returned' | 'lost';
+      doses: number;
+      opened: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      resolved: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        /** @enum {string} */
+        resolution: 'note_cancelled' | 'return_note' | 'loss_note' | 'other' | 'reused';
+        nfeKey: string | null;
+        note: string | null;
+      } | null;
     };
     StockTransferItem: {
       /** Format: uuid */
@@ -12179,6 +12319,7 @@ export interface components {
       code: string;
       /** Format: uuid */
       legalEntityId: string;
+      companyRoot: string;
     };
     StockTransferRequestCreate: {
       /** Format: uuid */
@@ -12251,6 +12392,16 @@ export interface components {
         /** @enum {string} */
         resolution: 'lost' | 'found' | 'returned';
       }[];
+    };
+    StockTransferFiscalIssueResolve: {
+      /** @enum {string} */
+      resolution: 'note_cancelled' | 'return_note' | 'loss_note' | 'other';
+      /**
+       * @description Chave de acesso da NF-e (44 posições)
+       * @example 27261111222333000181550010000012341000012342
+       */
+      nfeKey?: string | null;
+      note?: string | null;
     };
     StockCenter: {
       scope: {
@@ -18835,6 +18986,193 @@ export interface components {
       enabled: boolean;
       version: number;
     };
+    NfeDocumentPage: {
+      items: components['schemas']['NfeDocument'][];
+      nextCursor: string | null;
+    };
+    NfeDocument: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'purchase' | 'transfer';
+      /** @enum {string} */
+      situation: 'pending' | 'linked';
+      accessKey: string;
+      number: number;
+      series: number;
+      /** Format: date */
+      issuedOn: string;
+      operation: string;
+      issuer: {
+        cnpj: string;
+        name: string;
+      };
+      recipient: {
+        /** Format: uuid */
+        legalEntityId: string;
+        cnpj: string;
+        name: string;
+      };
+      blind: boolean;
+      total: string | null;
+      itemCount: number | null;
+      link: {
+        /** @enum {string} */
+        type: 'receipt' | 'transfer';
+        /** Format: uuid */
+        id: string;
+        unitName: string;
+      } | null;
+      stored: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    NfeDocumentPending: {
+      receiptsWithoutXml: {
+        /** Format: uuid */
+        receiptId: string;
+        unitName: string;
+        supplierName: string;
+        invoiceNumber: number;
+        accessKey: string;
+        /** Format: date */
+        issuedOn: string;
+        /** Format: date-time */
+        receivedAt: string;
+      }[];
+      transferIssues: {
+        /** Format: uuid */
+        transferId: string;
+        transferNumber: number;
+        fromUnitName: string;
+        toUnitName: string;
+        issue: components['schemas']['StockTransferFiscalIssue'];
+      }[];
+      truncated: boolean;
+    };
+    NfeDocumentStored: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'purchase' | 'transfer';
+      accessKey: string;
+      number: number;
+      series: number;
+      /** Format: date */
+      issuedOn: string;
+      issuerCnpj: string;
+      issuerName: string;
+      created: boolean;
+    };
+    NfeDocumentDetail: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind: 'purchase' | 'transfer';
+      /** @enum {string} */
+      situation: 'pending' | 'linked';
+      accessKey: string;
+      number: number;
+      series: number;
+      /** Format: date */
+      issuedOn: string;
+      operation: string;
+      issuer: {
+        cnpj: string;
+        name: string;
+      };
+      recipient: {
+        /** Format: uuid */
+        legalEntityId: string;
+        cnpj: string;
+        name: string;
+      };
+      blind: boolean;
+      total: string | null;
+      itemCount: number | null;
+      link: {
+        /** @enum {string} */
+        type: 'receipt' | 'transfer';
+        /** Format: uuid */
+        id: string;
+        unitName: string;
+      } | null;
+      stored: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      issuerState: string | null;
+      issuerStateRegistration: string | null;
+      issuerTaxRegime: string | null;
+      /** Format: date-time */
+      authorizedAt: string | null;
+      totals: {
+        products: string;
+        discount: string | null;
+        freight: string | null;
+        insurance: string | null;
+        other: string | null;
+        icms: string | null;
+        icmsSt: string | null;
+        ipi: string | null;
+        pis: string | null;
+        cofins: string | null;
+        ibs: string | null;
+        cbs: string | null;
+      } | null;
+      items: components['schemas']['NfeDocumentItem'][];
+    };
+    NfeDocumentItem: {
+      itemNumber: number;
+      supplierCode: string | null;
+      gtin: string | null;
+      description: string;
+      anvisaCode: string | null;
+      ncm: string | null;
+      cest: string | null;
+      cfop: string | null;
+      unit: string;
+      quantity: string;
+      unitPrice: string;
+      productValue: string;
+      discount: string;
+      freight: string;
+      insurance: string;
+      other: string;
+      icmsSt: string | null;
+      icms: components['schemas']['NfeItemTax'] | null;
+      ipi: components['schemas']['NfeItemTax'] | null;
+      pis: components['schemas']['NfeItemTax'] | null;
+      cofins: components['schemas']['NfeItemTax'] | null;
+      ibsCbs: {
+        cst: string | null;
+        classCode: string | null;
+        base: string | null;
+        ibsAmount: string | null;
+        cbsAmount: string | null;
+      } | null;
+      lots: {
+        lotNumber: string;
+        quantity: string;
+        /** Format: date */
+        manufacturedOn: string | null;
+        /** Format: date */
+        expiresOn: string | null;
+      }[];
+    };
+    NfeItemTax: {
+      code: string | null;
+      base: string | null;
+      rate: string | null;
+      amount: string | null;
+    };
     /** @enum {string} */
     OfficialRecordKind: 'register' | 'cancel';
     OfficialRecordPage: {
@@ -25212,6 +25550,7 @@ export interface operations {
           | 'stock.transfer_cancelled'
           | 'stock.transfer_received'
           | 'stock.transfer_resolved'
+          | 'stock.transfer_note_adjusted'
           | 'stock.recall_created'
           | 'stock.recall_ended'
           | 'stock.inventory_opened'
@@ -25369,6 +25708,8 @@ export interface operations {
           | 'fiscal.distribution_requested'
           | 'fiscal.distribution_fetched'
           | 'fiscal.distribution_xml_downloaded'
+          | 'fiscal.nfe_stored'
+          | 'fiscal.nfe_xml_downloaded'
           | 'fiscal.ibpt_settings_updated'
           | 'fiscal.ibpt_checked'
           | 'fiscal.ibpt_rate_saved'
@@ -25494,6 +25835,7 @@ export interface operations {
           | 'fiscal_tax_classification'
           | 'fiscal_distribution'
           | 'fiscal_distribution_document'
+          | 'nfe_document'
           | 'fiscal_ibpt_settings'
           | 'fiscal_ibpt_rate'
           | 'vaccine_package'
@@ -29688,7 +30030,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `purchase.over_received`, `stock.receipt_recipient_mismatch`, `stock.receipt_issuer_mismatch`, `stock.invoice_total_mismatch`, `stock.conversion_invalid`, `stock.lot_mismatch`, `stock.short_expiry_unconfirmed` */
+      /** @description Problem (application/problem+json): `purchase.over_received`, `stock.receipt_recipient_mismatch`, `stock.receipt_issuer_mismatch`, `stock.receipt_own_note`, `stock.receipt_branch_reason_required`, `stock.receipt_xml_mismatch`, `stock.invoice_total_mismatch`, `stock.conversion_invalid`, `stock.lot_mismatch`, `stock.short_expiry_unconfirmed` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -32621,7 +32963,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_lot_short_expiry` */
+      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_nfe_xml_required`, `stock.transfer_nfe_mismatch`, `stock.transfer_lot_short_expiry` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -32970,7 +33312,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_lot_short_expiry` */
+      /** @description Problem (application/problem+json): `stock.transfer_same_unit`, `stock.transfer_temperature`, `stock.transfer_nfe_required`, `stock.transfer_nfe_issuer_mismatch`, `stock.transfer_nfe_xml_required`, `stock.transfer_nfe_mismatch`, `stock.transfer_lot_short_expiry` */
       422: {
         headers: {
           [name: string]: unknown;
@@ -33310,6 +33652,86 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `stock.transfer_resolution_invalid` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  resolveStockTransferFiscalIssue: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        issueId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockTransferFiscalIssueResolve'];
+      };
+    };
+    responses: {
+      /** @description Transferência com a pendência encerrada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockTransfer'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `stock.transfer_issue_resolved` */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -49495,6 +49917,318 @@ export interface operations {
         content: {
           'application/problem+json': components['schemas']['Problem'];
           'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listNfeDocuments: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        kind?: 'purchase' | 'transfer';
+        situation?: 'pending' | 'linked';
+        number?: string;
+        from?: string;
+        to?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Notas dos CNPJs que você acompanha */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NfeDocumentPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  storeNfeDocument: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/xml': string;
+      };
+    };
+    responses: {
+      /** @description Nota guardada */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NfeDocumentStored'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.nfe_key_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.nfe_file_invalid`, `fiscal.nfe_not_authorized`, `fiscal.nfe_other_recipient` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listNfeDocumentPending: {
+    parameters: {
+      query?: {
+        unitId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Pendências das notas de entrada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NfeDocumentPending'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getNfeDocument: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Nota */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NfeDocumentDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  downloadNfeDocumentXml: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description XML da NF-e (`attachment`, `no-store`) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.nfe_blind` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/xml': components['schemas']['Problem'];
         };
       };
     };

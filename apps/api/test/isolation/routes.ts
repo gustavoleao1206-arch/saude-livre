@@ -26,6 +26,7 @@ import type { SystemRoleKey } from '../../src/core/access/system-roles.js';
 import { CursorCodec, type NameCursorList } from '../../src/core/pagination/cursor.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { cnpjFrom } from '../support/admin.js';
 import type { TestApp } from '../support/auth-app.js';
 import type { TenantTable } from '../support/db.js';
 import { withNetworkAdminLockHeld } from '../support/locks.js';
@@ -35,6 +36,7 @@ import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
 import { idsSanitarios, PDF_SINTETICO, type Sanitario } from '../support/sanitary-api.js';
 import { boletoBarcode, syntheticPdf } from '../support/documents.js';
+import { nfeXml } from '../support/nfe.js';
 import type { AgendaSemeada } from '../support/appointments.js';
 import type { PacotesSemeados } from '../support/packages.js';
 import {
@@ -107,6 +109,8 @@ export interface Lado {
   readonly marca: { readonly dominio: string; readonly nome: string; readonly logoSha256: string };
   /** (ADR-0033) Importação de fornecedores com a prévia pronta (só na memória da API). */
   readonly importacaoId: string;
+  /** (ADR-0054) Nota de entrada em XML guardada pela API. */
+  readonly notaId: string;
 }
 
 export type PersonaChave =
@@ -423,6 +427,8 @@ const FISCAL_LER = permissao('fiscal.read');
 // ADR-0050: as notas do CNPJ, buscadas no Ambiente Nacional, só num vínculo de rede.
 const FISCAL_LER_REDE = permissao('fiscal.read', 'network');
 const FISCAL_ESCREVER = permissao('fiscal.write');
+// ADR-0054: envia o XML quem recebe a mercadoria, quem a transfere ou quem escreve no Fiscal.
+const NOTA_ENVIAR = permissao(['stock.receive', 'stock.transfer', 'fiscal.write']);
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
 // ADR-0032: a exportação contábil mensal por CNPJ.
 const FISCAL_EXPORTAR = permissao('fiscal.export', 'network');
@@ -606,6 +612,8 @@ async function cursorAlheio(
     fiscal_documents: `/fiscal/documents?unitId=${atk.unitId}`,
     // ADR-0050: as notas do Ambiente Nacional são por CNPJ (o atacante pede as do próprio).
     fiscal_distribution_notes: `/fiscal/distribution/notes?legalEntityId=${atk.legalEntityId}`,
+    // ADR-0054: as notas de entrada em XML dos CNPJs que o usuário acompanha.
+    nfe_documents: '/fiscal/nfe-documents',
     vaccine_packages: '/vaccine-packages',
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
@@ -2371,7 +2379,12 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         `/stock/receipts/options?unitId=${atk.unitId}&issuerCnpj=${vic.suprimentos.fornecedorCnpj}`,
       );
       if (v.status('opções do recebimento com o CNPJ do fornecedor de outro tenant', res, 200)) {
-        v.igual('fornecedor de outro tenant nas opções do recebimento', res.body, { supplier: null, orderItems: [] });
+        v.igual('fornecedor de outro tenant nas opções do recebimento', res.body, {
+          supplier: null,
+          orderItems: [],
+          branchPurchase: null,
+          ownNote: false,
+        });
       }
       semIdsDe(
         v,
@@ -3403,6 +3416,25 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/stock/transfers/${id}/resolve`,
         transferenciaDe(vic),
         { version: 1, note: 'Teste de isolamento', lines: [{ lineId: rnd(), resolution: 'lost' }] },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/transfers/{id}/fiscal-issues/{issueId}/resolve': {
+    acesso: FISCAL_ESCREVER,
+    inocua: () => ({
+      caminho: `/stock/transfers/${rnd()}/fiscal-issues/${rnd()}/resolve`,
+      corpo: { resolution: 'note_cancelled' },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/transfers/:id/fiscal-issues/:issueId/resolve',
+        atk.admin,
+        'post',
+        (id) => `/stock/transfers/${id}/fiscal-issues/${rnd()}/resolve`,
+        transferenciaDe(vic),
+        { resolution: 'note_cancelled' },
       ),
     contencao: na(SEM_ALVO),
   },
@@ -6106,6 +6138,103 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'get',
         (id) => `/fiscal/distribution/notes/${id}/xml`,
         rnd(),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // M13 — notas de entrada em XML (ADR-0054): a nota de outra rede é inexistente, e o XML dela não entra aqui.
+  'GET /fiscal/nfe-documents': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: '/fiscal/nfe-documents', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const contexto = 'GET /fiscal/nfe-documents';
+      await soDoProprio(m, v, contexto, await atk.admin.get('/fiscal/nfe-documents'), atk, vic, 'nfe_documents');
+      await comoInexistente(
+        v,
+        'notas de entrada da unidade de outro tenant',
+        (id) => atk.admin.get(`/fiscal/nfe-documents?unitId=${id}`),
+        vic.unitId,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (notas de entrada)',
+        atk,
+        vic,
+        'nfe_documents',
+        vic.notaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/nfe-documents/pending': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: '/fiscal/nfe-documents/pending', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'GET /fiscal/nfe-documents/pending';
+      const res = await atk.admin.get('/fiscal/nfe-documents/pending');
+      if (!v.status(contexto, res, 200)) return;
+      const texto = JSON.stringify(res.body);
+      v.verdade(contexto, texto.includes(atk.suprimentos.recebimentoId), 'não trouxe o próprio recebimento sem XML');
+      v.verdade(contexto, !texto.includes(vic.suprimentos.recebimentoId), 'recebimento de outro tenant');
+      await comoInexistente(
+        v,
+        'pendências das notas da unidade de outro tenant',
+        (id) => atk.admin.get(`/fiscal/nfe-documents/pending?unitId=${id}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/nfe-documents': {
+    acesso: NOTA_ENVIAR,
+    inocua: () => ({ caminho: `/fiscal/nfe-documents?unitId=${rnd()}`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const enviar = (unitId: string, recipient: string) =>
+        atk.admin.send(
+          'post',
+          `/fiscal/nfe-documents?unitId=${unitId}`,
+          Buffer.from(nfeXml({ issuer: atk.suprimentos.fornecedorCnpj, recipient, number: 778 }), 'utf8'),
+          { headers: { 'Content-Type': 'application/xml' } },
+        );
+      await comoInexistente(v, 'nota na unidade de outro tenant', (id) => enviar(id, vic.cnpj), vic.unitId);
+      // O CNPJ de outra rede é um destinatário qualquer, como o de um desconhecido.
+      const contexto = 'nota destinada ao CNPJ de outro tenant';
+      const alvo = await enviar(atk.unitId, vic.cnpj);
+      v.mesmaResposta(contexto, alvo, await enviar(atk.unitId, cnpjFrom('998887770001')));
+      v.problema(contexto, alvo, 'fiscal.nfe_other_recipient');
+      const gravadas = await runInTenantTransaction(m.owner, { tenantId: vic.tenantId }, (tx) =>
+        tx.nfeDocument.count({ where: { number: 778 } }),
+      );
+      v.verdade(contexto, gravadas === 0, 'a nota foi gravada na rede da vítima');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/nfe-documents/{id}': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: `/fiscal/nfe-documents/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /fiscal/nfe-documents/:id',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/nfe-documents/${id}`,
+        vic.notaId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/nfe-documents/{id}/xml': {
+    acesso: FISCAL_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/fiscal/nfe-documents/${rnd()}/xml`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /fiscal/nfe-documents/:id/xml',
+        atk.admin,
+        'get',
+        (id) => `/fiscal/nfe-documents/${id}/xml`,
+        vic.notaId,
       ),
     contencao: na(SEM_ALVO),
   },

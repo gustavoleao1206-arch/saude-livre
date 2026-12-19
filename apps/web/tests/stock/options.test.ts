@@ -1,15 +1,16 @@
 import { beforeEach, expect, it } from "vitest";
+import type * as C from "@sl/contracts";
 import { createStockMock } from "@/mocks/supplies/stock";
 import { getMockSession } from "@/mocks/session";
 import { getSuppliesStore, resetSuppliesStore, suppliesMockControls, supplyId } from "@/mocks/supplies/store";
-import { admin, manager, unitId, receipt, key, approvedOrder } from "./fixtures";
+import { admin, manager, unitId, receipt, key, approvedOrder, supplierCnpj } from "./fixtures";
 beforeEach(() => {
   resetSuppliesStore();
   suppliesMockControls.latencyMs = 0;
   suppliesMockControls.now = "2026-11-13T15:00:00Z";
 });
 const nurse = () => createStockMock(getMockSession("aplicador"));
-const query = () => ({ unitId, issuerCnpj: "11222333000181" });
+const query = () => ({ unitId, issuerCnpj: supplierCnpj });
 it("Aplicador consulta opções sem contato nem permissões de fornecedores/compras", async () => {
   const session = getMockSession("aplicador");
   expect(session.permissions).not.toContain("suppliers.read");
@@ -46,10 +47,37 @@ it("fornecedor inexistente retorna nulo e inativo não traz itens", async () => 
   expect(await api.receiptOptions({ ...query(), issuerCnpj: "60701190000104" })).toEqual({
     supplier: null,
     orderItems: [],
+    branchPurchase: null,
+    ownNote: false,
   });
   getSuppliesStore(admin()).suppliers[0]!.status = "inactive";
   expect(await api.receiptOptions(query())).toMatchObject({ supplier: { status: "inactive" }, orderItems: [] });
   await expect(api.createReceipt(receipt())).rejects.toMatchObject({ code: "supplier.inactive" });
+});
+it("ADR-0054: a Filial avisa que a compra entra pela Matriz e exige o motivo; nota da rede não é compra", async () => {
+  const session = admin();
+  const [unit, headOffice] = session.units;
+  const branch: C.SessionContext = {
+    ...session,
+    units: [
+      { ...unit!, legalEntityCnpj: "11222333000262" },
+      { ...headOffice!, name: "Matriz fictícia", legalEntityCnpj: "11222333000181" },
+    ],
+  };
+  // A semente do estoque nasce com a sessão da Matriz.
+  const main = createStockMock(session);
+  const api = createStockMock(branch);
+  expect(await api.receiptOptions(query())).toMatchObject({
+    branchPurchase: { headOfficeUnit: "Matriz fictícia" },
+    ownNote: false,
+  });
+  expect(await api.receiptOptions({ ...query(), issuerCnpj: "11222333000181" })).toMatchObject({ ownNote: true });
+  const input = receipt();
+  input.invoice.recipientCnpj = "11222333000262";
+  await expect(api.createReceipt(input)).rejects.toMatchObject({ code: "stock.receipt_branch_reason_required" });
+  expect((await api.createReceipt({ ...input, branchReason: " Urgência " })).branchReason).toBe("Urgência");
+  // Na Matriz, o motivo não é pedido nem guardado.
+  expect((await main.createReceipt({ ...receipt(77), branchReason: "Sem efeito" })).branchReason).toBeNull();
 });
 it("fornecedor ativo permite consultar e receber sem quarentena", async () => {
   const api = nurse();
