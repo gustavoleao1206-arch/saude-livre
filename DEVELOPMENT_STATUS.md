@@ -8,7 +8,8 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Seis migrações**, todas aditivas: `20261218230000`, `20261219090000`, `20261219120000`, `20261219150000`, `20261219180000` e
   `20261219210000`. Antes, foram ensaiadas sobre dados de teste da versão que estava no ar (`c716e1eb`).
 - Conferida sem sessão: o contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as 124 rotas de leitura de
-  fiscal, estoque, insumos, compras, vacinas e financeiro pedem login. **Falta a validação do proprietário nas telas.**
+  fiscal, estoque, insumos, compras, vacinas e financeiro pedem login. O proprietário validou as telas em 19/12
+  ("Abriram certas").
 - Decisão pendente: quem emite a NF-e de transferência. Por enquanto ela é emitida fora e o XML vem para o CRM.
 
 ## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.3, créditos de CBS e IBS (ADR-0054 §14, contratos 0.73.0)
