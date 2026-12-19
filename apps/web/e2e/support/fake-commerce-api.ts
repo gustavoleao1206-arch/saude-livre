@@ -503,6 +503,22 @@ const ROUTES = [
     (a, [id]) => a.fiscal.createDistributionPayable(id!),
     IDEM,
   ),
+  // ADR-0054 §14 (0.73.0): os créditos de CBS e IBS
+  route("GET", "fiscal/credits", 200, (a, _i, q) => a.fiscal.credits(q as never)),
+  route("GET", "fiscal/credits/summary", 200, (a, _i, q) => a.fiscal.creditSummary(q as never)),
+  route("GET", "fiscal/credits/losses", 200, (a, _i, q) => a.fiscal.creditLosses(q as never)),
+  route("POST", "fiscal/credits/confirm", 200, (a, _i, _q, b) => a.fiscal.confirmCredits(b as never), IDEM),
+  route("GET", "fiscal/credits/:id", 200, (a, [id]) => a.fiscal.credit(id!)),
+  route("POST", "fiscal/credits/:id/confirm", 200, (a, [id], _q, b) => a.fiscal.confirmCredit(id!, b as never), IDEM),
+  route("POST", "fiscal/credits/:id/refuse", 200, (a, [id], _q, b) => a.fiscal.refuseCredit(id!, b as never), IDEM),
+  route("POST", "fiscal/credits/:id/reverse", 200, (a, [id], _q, b) => a.fiscal.reverseCredit(id!, b as never), IDEM),
+  route(
+    "POST",
+    "fiscal/credits/losses/(stock|transfer)/:id/review",
+    200,
+    (a, [source, id], _q, b) => a.fiscal.reviewCreditLoss(source as never, id!, b as never),
+    IDEM,
+  ),
   // ADR-0052: a tela Exportação contábil abre pelo menu; o arquivo fica no E2E contra a API real.
   route("GET", "fiscal/accounting-export/options", 200, (a) => a.fiscal.accountingExportOptions()),
   // 0.63.0 (ADR-0049 etapa 2): a tabela do IBPT. O CSV chega como arquivo (`fake-api.ts`).

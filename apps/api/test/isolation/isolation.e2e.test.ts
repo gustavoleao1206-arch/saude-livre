@@ -828,6 +828,8 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // (ADR-0054) Uma nota de entrada em XML em cada rede, pela API.
   const notaA = await semearNota(admin, un.MCZ, leA.cnpj, suprimentosA.fornecedorCnpj);
   const notaB = await semearNota(adminB, redeB.unidades.BEL, redeB.cnpj, suprimentosB.fornecedorCnpj);
+  const creditoDa = async (tenantId: string, nfeDocumentId: string): Promise<string> =>
+    (await inTenant(owner, tenantId, (tx) => tx.fiscalCredit.findFirstOrThrow({ where: { nfeDocumentId } }))).id;
   // (ADR-0054 §11) Um insumo com saldo em cada rede, pela API.
   const insumosA = await semearInsumos(admin, 'A', un.MCZ);
   const insumosB = await semearInsumos(adminB, 'B', redeB.unidades.BEL);
@@ -880,6 +882,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     marca: marcaA,
     importacaoId: importacaoA,
     notaId: notaA,
+    creditoId: await creditoDa(tenantA, notaA),
   };
   const B: Lado = {
     nome: 'B',
@@ -914,6 +917,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     marca: marcaB,
     importacaoId: importacaoB,
     notaId: notaB,
+    creditoId: await creditoDa(redeB.tenantId, notaB),
   };
 
   return {

@@ -4,7 +4,8 @@
 - **Situação:** aceito
 - **Contexto:** Lucro Real, etapa 3 (ADR-0052). O proprietário validou a etapa 2 e autorizou a construção da etapa 3 em
   18/12/2026.
-- **Contratos:** 0.68.0 (parte 3.1), 0.69.0 (catálogo fiscal), 0.70.0 (insumos) e 0.71.0 (transferência de insumo)
+- **Contratos:** 0.68.0 (parte 3.1), 0.69.0 (catálogo fiscal), 0.70.0 (insumos), 0.71.0 (transferência de insumo), 0.72.0 (nota
+  recebida vira conta) e 0.73.0 (créditos de CBS e IBS)
 
 ## 1. A etapa 3 sai em três partes
 
@@ -16,7 +17,7 @@ Cada parte é construída, testada e publicada sozinha.
 | **3.2** | Catálogo fiscal (NCM, CEST, classificação, dados do fornecedor) e insumos no estoque |
 | **3.3** | Crédito sugerido por vigência e nota recebida que vira conta a pagar a conferir |
 
-As seções 2 a 8 decidem a 3.1. A 3.2 começa na seção 9. A 3.3 ganha a própria seção quando começar.
+As seções 2 a 8 decidem a 3.1, as seções 9 a 12, a 3.2, e as seções 13 e 14, a 3.3.
 
 ## 2. O XML passa a ser lido no servidor
 
@@ -185,3 +186,53 @@ valor; outra pessoa aprova, como nas demais contas.
 - **Permissões:** `finance.write` na rede para a NFS-e, que é do CNPJ, e na unidade que guardou a nota para a NF-e. Quem não lê o
   Financeiro não vê a seção Contas a pagar.
 - **Unidade da conta:** a primeira unidade ativa do CNPJ, pelo nome, na NFS-e; a unidade que guardou a nota, na NF-e.
+
+## 14. Créditos de CBS e IBS das compras (parte 3.3, contratos 0.73.0)
+
+Tela **Créditos de CBS e IBS** (`/fiscal/creditos`, grupo Fiscal). Cada item de NF-e de compra e cada NFS-e recebida nasce com uma
+**sugestão**. O crédito só existe depois que o Financeiro confirma, e só nessa hora conta nos totais.
+
+- **O CRM não calcula alíquota.** O valor é sempre o destacado na nota. O que ela não informa fica "Não informado", nunca zero, e a
+  confirmação não passa do destacado. Por menos, só com a observação.
+- **A regra e a vigência ficam gravadas** com a sugestão, e a tela mostra as duas com a base legal. Mudança de lei entra como regra
+  nova, com a vigência dela; o crédito já sugerido guarda a regra com que nasceu.
+
+| Regra (LC 214/2025, com a LC 227/2026) | Sugestão |
+|---|---|
+| Nota de 2026, o ano de teste (arts. 343, 346 e 348, § 1º) | Sem crédito |
+| Vacina com alíquota zero (arts. 49 e 146, § 1º, III) | Sem crédito |
+| Vacina com CBS ou IBS cobrados na nota | A conferir com o fornecedor |
+| CBS e IBS zerados na nota (arts. 47, § 2º, I, e 49) | Sem crédito |
+| Hotel e parque de diversões (art. 283) | Sem crédito |
+| Plano de saúde (arts. 57, § 3º, IV, f, e 238) | A conferir |
+| Fornecedor do Simples Nacional ou MEI (art. 47, §§ 3º e 9º, II) | A conferir |
+| Possível uso pessoal: bebida, tabaco, joia, arma, arte, estética, academia (art. 57) | A conferir |
+| Nota sem a CBS e o IBS (arts. 47, §§ 1º e 2º, e 48) | A conferir |
+| CBS e IBS destacados por fornecedor do regime regular (arts. 47 e 48) | Com direito |
+
+- **Quando nasce:** na mesma transação que guarda a NF-e de compra, e ao fim de cada busca da NFS-e, em lotes. Uma falha na sugestão
+  não desfaz a busca: o que faltar entra na rodada seguinte. Transferência e nota entre CNPJs da mesma empresa não entram
+  (art. 6º, II).
+- **Decisões:** confirmar (um ou vários sugeridos), recusar, estornar em parte ou por inteiro. A recusa e o estorno pedem o motivo, e
+  os dois se desfazem confirmando de novo. O estorno por **correção** é do saldo inteiro e devolve o crédito à sugestão.
+- **Perda de insumo (art. 47, § 6º):** a perda registrada em Insumos e a falta de transferência dada como perdida aparecem na aba
+  **Perdas** quando a compra tem crédito confirmado. A proposta sai das compras mais recentes anteriores à perda, na proporção das
+  unidades, e nunca conta de novo a unidade já estornada. O Financeiro estorna o proposto, ou mantém o crédito com o motivo. Cada
+  perda é decidida uma vez. A perda desfeita depois do estorno se acerta com o estorno por correção e uma nova confirmação.
+- **Nota de serviço cancelada ou substituída:** não se confirma. Se já estava confirmada, a tela pede o estorno.
+- **Permissões:** `fiscal.read` numa unidade do CNPJ para ver; `finance.write` numa unidade do CNPJ para decidir. O Gerente vê o CNPJ
+  da unidade dele e não decide.
+- **Banco:** `fiscal_credits`, `fiscal_credit_entries` (razão, só inclusão) e `fiscal_credit_loss_reviews`. O razão e o saldo só mudam
+  pela função `fiscal_credit_post`, que trava a linha e confere a versão, o teto e a situação. Um gatilho confere a sugestão com a
+  nota guardada.
+- **Privacidade:** a NFS-e entra como "Serviço tomado", sem a descrição, que pode trazer dado pessoal. A auditoria guarda a nota, a
+  regra e os valores, nunca a descrição do item nem a observação.
+
+**O que a tela não faz, e a pessoa confere:**
+
+- O CRM não acompanha o recolhimento do imposto pelo fornecedor, do qual o crédito depende (art. 47). A confirmação lembra disso.
+- O CRM não acompanha o cancelamento da NF-e de compra. O estorno é manual, com o motivo "Nota cancelada".
+- Restaurante, serviço financeiro e devolução ao fornecedor não têm regra automática.
+- Perda de vacina com crédito confirmado (só existe quando a nota cobrou CBS ou IBS) tem estorno manual.
+- As regras supõem a empresa no regime regular da CBS e do IBS.
+- A apuração do mês, com os débitos das notas emitidas, fica para a etapa fiscal seguinte do plano.

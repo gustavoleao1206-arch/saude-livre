@@ -2,6 +2,7 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
 import { addConsumableRows, type ConsumableFixture } from './consumables.js';
+import { addCreditRows, type CreditFixture } from './fiscal-credits.js';
 import { addDocumentReadRows, type DocumentReadFixture } from './document-reads.js';
 import { addFiscalContentRows, type FiscalContentFixture } from './fiscal-content.js';
 import { createTenantFixture, type TenantFixture as BaseFixture } from './fixtures.js';
@@ -39,7 +40,8 @@ export type FullTenantFixture = BaseFixture &
   StockPendingFixture &
   FiscalContentFixture &
   NfeFixture &
-  ConsumableFixture;
+  ConsumableFixture &
+  CreditFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -50,6 +52,10 @@ export async function createFullTenantFixture(
   const transfers = await addTransferRows(client, base);
   const applications = await addApplicationRows(client, base);
   const intercompany = await addIntercompanyRows(client, { ...base, ...transfers });
+  // ADR-0054: uma nota de entrada em XML e a pendência fiscal de uma transferência.
+  const nfe = await addNfeRows(client, { ...base, ...intercompany });
+  // ADR-0054 §11 e §12: um insumo da nota, com a entrada no saldo, o código do fornecedor e um envio.
+  const consumables = await addConsumableRows(client, { ...base, ...transfers });
   return {
     ...base,
     ...applications,
@@ -68,9 +74,9 @@ export async function createFullTenantFixture(
     ...(await addStockCostRows(client, base)),
     // ADR-0049: a descrição automática, a sequência da DPS, as regras do IBS/CBS e o retrato de uma nota.
     ...(await addFiscalContentRows(client, { ...base, ...applications })),
-    // ADR-0054: uma nota de entrada em XML e a pendência fiscal de uma transferência.
-    ...(await addNfeRows(client, { ...base, ...intercompany })),
-    // ADR-0054 §11 e §12: um insumo da nota, com a entrada no saldo, o código do fornecedor e um envio.
-    ...(await addConsumableRows(client, { ...base, ...transfers })),
+    ...nfe,
+    ...consumables,
+    // ADR-0054 §14: o crédito confirmado do item da nota e a perda de insumo que estornou parte dele.
+    ...(await addCreditRows(client, { ...base, ...nfe, ...consumables })),
   };
 }

@@ -98,7 +98,39 @@ export interface NfeDocumentsData {
   downloadNfeXml(id: string): Promise<FiscalFile>;
 }
 
-export interface FiscalData extends FiscalDistributionData, NfeDocumentsData {
+/** Créditos de CBS e IBS das compras (0.73.0, ADR-0054 §14): a nota traz a sugestão, e o Financeiro decide. */
+export interface FiscalCreditsData {
+  /** `GET /fiscal/credits` (`fiscal.read`; cursor), da nota mais recente para a mais antiga. */
+  credits(query: C.FiscalCreditListQuery): Promise<C.FiscalCreditPage>;
+  /** `GET /fiscal/credits/summary` (`fiscal.read`): os totais e o que espera decisão. */
+  creditSummary(query: C.FiscalCreditSummaryQuery): Promise<C.FiscalCreditSummary>;
+  /** `GET /fiscal/credits/:id` (`fiscal.read`): o crédito com o histórico. */
+  credit(id: string): Promise<C.FiscalCreditDetail>;
+  /**
+   * `POST /fiscal/credits/confirm` (`finance.write`; `Idempotency-Key`): os sugeridos da lista, pelo valor destacado. Ou
+   * todos, ou nenhum. Recusa: `resource.version_conflict`.
+   */
+  confirmCredits(input: C.FiscalCreditBatchRequest): Promise<C.FiscalCreditBatchResult>;
+  /** `POST /fiscal/credits/:id/confirm` (`finance.write`): até o destacado. Recusa: `fiscal.credit_state`. */
+  confirmCredit(id: string, input: C.FiscalCreditConfirmRequest): Promise<C.FiscalCreditDetail>;
+  /** `POST /fiscal/credits/:id/refuse` (`finance.write`). */
+  refuseCredit(id: string, input: C.FiscalCreditRefuseRequest): Promise<C.FiscalCreditDetail>;
+  /** `POST /fiscal/credits/:id/reverse` (`finance.write`): até o saldo confirmado. */
+  reverseCredit(id: string, input: C.FiscalCreditReverseRequest): Promise<C.FiscalCreditDetail>;
+  /** `GET /fiscal/credits/losses` (`fiscal.read`): perdas de insumo com crédito confirmado, sem decisão. */
+  creditLosses(query?: C.FiscalCreditLossQuery): Promise<C.FiscalCreditLossList>;
+  /**
+   * `POST /fiscal/credits/losses/:source/:id/review` (`finance.write`): estorna o proposto, ou mantém com o motivo. Uma
+   * vez por perda. Recusa: `fiscal.credit_loss_changed`.
+   */
+  reviewCreditLoss(
+    source: C.FiscalCreditLossSource,
+    id: string,
+    input: C.FiscalCreditLossReviewRequest,
+  ): Promise<C.FiscalCreditLossList>;
+}
+
+export interface FiscalData extends FiscalDistributionData, NfeDocumentsData, FiscalCreditsData {
   /** `GET /fiscal/settings` (`fiscal.settings.manage`, rede): todos os CNPJs, com a configuração. */
   settings(): Promise<C.FiscalSettingsList>;
   /** `PUT /fiscal/settings/:legalEntityId`: `version` 0 cria; depois, a versão atual. */
@@ -550,6 +582,72 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
         await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/ibpt/restore", {
           params: { path: { legalEntityId: pathId(legalEntityId) }, header: creationHeaders(session) },
           body: parseInput(C.FiscalIbptRestoreSchema, input),
+        }),
+      ),
+    credits: async (query) =>
+      parseData(
+        C.FiscalCreditPageSchema,
+        await browserApi.GET("/api/v1/fiscal/credits", {
+          params: { query: queryOf(C.FiscalCreditListQuerySchema, query), header },
+        }),
+      ),
+    creditSummary: async (query) =>
+      parseData(
+        C.FiscalCreditSummarySchema,
+        await browserApi.GET("/api/v1/fiscal/credits/summary", {
+          params: { query: queryOf(C.FiscalCreditSummaryQuerySchema, query), header },
+        }),
+      ),
+    credit: async (id) =>
+      parseData(
+        C.FiscalCreditDetailSchema,
+        await browserApi.GET("/api/v1/fiscal/credits/{id}", { params: { path: { id: pathId(id) }, header } }),
+      ),
+    confirmCredits: async (input) =>
+      parseData(
+        C.FiscalCreditBatchResultSchema,
+        await browserApi.POST("/api/v1/fiscal/credits/confirm", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FiscalCreditBatchRequestSchema, input),
+        }),
+      ),
+    confirmCredit: async (id, input) =>
+      parseData(
+        C.FiscalCreditDetailSchema,
+        await browserApi.POST("/api/v1/fiscal/credits/{id}/confirm", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalCreditConfirmRequestSchema, input),
+        }),
+      ),
+    refuseCredit: async (id, input) =>
+      parseData(
+        C.FiscalCreditDetailSchema,
+        await browserApi.POST("/api/v1/fiscal/credits/{id}/refuse", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalCreditRefuseRequestSchema, input),
+        }),
+      ),
+    reverseCredit: async (id, input) =>
+      parseData(
+        C.FiscalCreditDetailSchema,
+        await browserApi.POST("/api/v1/fiscal/credits/{id}/reverse", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalCreditReverseRequestSchema, input),
+        }),
+      ),
+    creditLosses: async (query = {}) =>
+      parseData(
+        C.FiscalCreditLossListSchema,
+        await browserApi.GET("/api/v1/fiscal/credits/losses", {
+          params: { query: queryOf(C.FiscalCreditLossQuerySchema, query), header },
+        }),
+      ),
+    reviewCreditLoss: async (source, id, input) =>
+      parseData(
+        C.FiscalCreditLossListSchema,
+        await browserApi.POST("/api/v1/fiscal/credits/losses/{source}/{id}/review", {
+          params: { path: { source, id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FiscalCreditLossReviewRequestSchema, input),
         }),
       ),
   };

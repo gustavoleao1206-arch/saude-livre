@@ -144,6 +144,8 @@ model LegalEntity {
   tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   units  Unit[]
 
+  fiscalCredits FiscalCredit[]
+
   @@unique([tenantId, id])
   @@unique([tenantId, cnpj])
   @@index([tenantId, status, corporateName])
@@ -3381,6 +3383,7 @@ model FiscalDistributionDocument {
   receivedAt           DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
 
   payables FinanceTitle[]
+  credit   FiscalCredit?
 
   @@unique([tenantId, id])
   @@unique([tenantId, legalEntityId, environment, nsu], map: "fiscal_distribution_documents_nsu_key")
@@ -3479,10 +3482,101 @@ model NfeDocumentItem {
   cbsAmount     Decimal? @map("cbs_amount") @db.Decimal(14, 2)
   lots          Json     @default("[]")
 
-  document NfeDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  document NfeDocument   @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  credit   FiscalCredit?
 
   @@id([tenantId, documentId, itemNumber])
   @@map("nfe_document_items")
+}
+
+/// ADR-0054 §14: crédito de CBS e IBS de um item de NF-e de compra ou de uma NFS-e recebida. A sugestão não muda; a situação
+/// e o saldo só mudam pela função fiscal_credit_post.
+model FiscalCredit {
+  tenantId               String   @map("tenant_id") @db.Uuid
+  id                     String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  legalEntityId          String   @map("legal_entity_id") @db.Uuid
+  nfeDocumentId          String?  @map("nfe_document_id") @db.Uuid
+  itemNumber             Int?     @map("item_number")
+  distributionDocumentId String?  @map("distribution_document_id") @db.Uuid
+  noteNumber             String   @map("note_number")
+  /// A emissão da NF-e ou a competência da NFS-e.
+  referenceOn            DateTime @map("reference_on") @db.Date
+  issuerCnpj             String?  @map("issuer_cnpj")
+  issuerName             String?  @map("issuer_name")
+  description            String
+  ncm                    String?
+  serviceCode            String?  @map("service_code")
+  cbsHighlighted         Decimal? @map("cbs_highlighted") @db.Decimal(14, 2)
+  ibsHighlighted         Decimal? @map("ibs_highlighted") @db.Decimal(14, 2)
+  /// eligible | review | ineligible
+  suggestion             String
+  rule                   String
+  ruleFrom               DateTime @map("rule_from") @db.Date
+  /// suggested | review | ineligible | confirmed | refused | reversed
+  status                 String
+  cbsBalance             Decimal  @default(0) @map("cbs_balance") @db.Decimal(14, 2)
+  ibsBalance             Decimal  @default(0) @map("ibs_balance") @db.Decimal(14, 2)
+  version                Int      @default(1)
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  legalEntity          LegalEntity                 @relation(fields: [tenantId, legalEntityId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_credits_legal_entity_fkey")
+  nfeItem              NfeDocumentItem?            @relation(fields: [tenantId, nfeDocumentId, itemNumber], references: [tenantId, documentId, itemNumber], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_credits_nfe_item_fkey")
+  distributionDocument FiscalDistributionDocument? @relation(fields: [tenantId, distributionDocumentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_credits_distribution_fkey")
+  entries              FiscalCreditEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, nfeDocumentId, itemNumber], map: "fiscal_credits_nfe_item_key")
+  @@unique([tenantId, distributionDocumentId], map: "fiscal_credits_distribution_key")
+  @@index([tenantId, legalEntityId, referenceOn(sort: Desc), id(sort: Desc)], map: "fiscal_credits_list_idx")
+  @@index([tenantId, legalEntityId, status], map: "fiscal_credits_status_idx")
+  @@map("fiscal_credits")
+}
+
+/// ADR-0054 §14: a decisão sobre uma perda de insumo com crédito confirmado. Só inclusão.
+model FiscalCreditLossReview {
+  tenantId       String   @map("tenant_id") @db.Uuid
+  id             String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  movementId     String?  @map("movement_id") @db.Uuid
+  transferLineId String?  @map("transfer_line_id") @db.Uuid
+  /// reversed | kept
+  outcome        String
+  note           String?
+  reviewedAt     DateTime @default(now()) @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy     String   @map("reviewed_by") @db.Uuid
+
+  entries FiscalCreditEntry[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, movementId], map: "fiscal_credit_loss_reviews_movement_key")
+  @@unique([tenantId, transferLineId], map: "fiscal_credit_loss_reviews_transfer_line_key")
+  @@index([tenantId, reviewedBy], map: "fiscal_credit_loss_reviews_reviewed_by_idx")
+  @@map("fiscal_credit_loss_reviews")
+}
+
+/// ADR-0054 §14: o razão do crédito: confirmação, recusa e estorno. Só inclusão, pela função fiscal_credit_post.
+model FiscalCreditEntry {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  creditId     String   @map("credit_id") @db.Uuid
+  /// confirmation | refusal | reversal
+  kind         String
+  cbsAmount    Decimal  @default(0) @map("cbs_amount") @db.Decimal(14, 2)
+  ibsAmount    Decimal  @default(0) @map("ibs_amount") @db.Decimal(14, 2)
+  /// lost | returned | cancelled | correction
+  reason       String?
+  note         String?
+  lossReviewId String?  @map("loss_review_id") @db.Uuid
+  recordedAt   DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy   String   @map("recorded_by") @db.Uuid
+
+  credit     FiscalCredit            @relation(fields: [tenantId, creditId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_credit_entries_credit_fkey")
+  lossReview FiscalCreditLossReview? @relation(fields: [tenantId, lossReviewId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_credit_entries_loss_review_fkey")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, lossReviewId, creditId], map: "fiscal_credit_entries_loss_key")
+  @@index([tenantId, creditId, id(sort: Desc)], map: "fiscal_credit_entries_credit_idx")
+  @@index([tenantId, recordedBy], map: "fiscal_credit_entries_recorded_by_idx")
+  @@map("fiscal_credit_entries")
 }
 
 /// Alíquotas nominais do IBS e da CBS por vigência (ADR-0049): só inclusão e revogação.

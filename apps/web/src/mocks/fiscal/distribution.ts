@@ -13,6 +13,8 @@ type Entity = { legalEntityId: string; cnpj: string; corporateName: string };
 export interface FiscalDistributionMockNote extends Omit<C.FiscalDistributionNoteDetail, "payables"> {
   /** A descrição como está no XML (a tela nunca a recebe quando a outra parte é pessoa). */
   readonly xmlDescription: string;
+  /** A CBS e o IBS do XML, e se o prestador é do Simples (a tela da nota não os recebe). */
+  readonly taxes?: { readonly cbs: string | null; readonly ibs: string | null; readonly simples: boolean };
 }
 export interface FiscalDistributionStore {
   settings: readonly Entity[];

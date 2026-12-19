@@ -113,6 +113,8 @@ export interface Lado {
   readonly importacaoId: string;
   /** (ADR-0054) Nota de entrada em XML guardada pela API. */
   readonly notaId: string;
+  /** (ADR-0054 §14) O crédito de CBS e IBS do item dessa nota. */
+  readonly creditoId: string;
 }
 
 export type PersonaChave =
@@ -620,6 +622,8 @@ async function cursorAlheio(
     fiscal_distribution_notes: `/fiscal/distribution/notes?legalEntityId=${atk.legalEntityId}`,
     // ADR-0054: as notas de entrada em XML dos CNPJs que o usuário acompanha.
     nfe_documents: '/fiscal/nfe-documents',
+    // ADR-0054 §14: os créditos de CBS e IBS dos mesmos CNPJs.
+    fiscal_credits: '/fiscal/credits',
     vaccine_packages: '/vaccine-packages',
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
@@ -6566,6 +6570,164 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         {},
         true,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0054 §14: os créditos de CBS e IBS das compras; o de outra rede é inexistente.
+  'GET /fiscal/credits': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: '/fiscal/credits', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const contexto = 'GET /fiscal/credits';
+      await soDoProprio(m, v, contexto, await atk.admin.get('/fiscal/credits'), atk, vic, 'fiscal_credits');
+      await comoInexistente(
+        v,
+        'créditos da unidade de outro tenant',
+        (id) => atk.admin.get(`/fiscal/credits?unitId=${id}`),
+        vic.unitId,
+      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (créditos)', atk, vic, 'fiscal_credits', vic.creditoId);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/credits/summary': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: '/fiscal/credits/summary', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'resumo dos créditos da unidade de outro tenant',
+        (id) => atk.admin.get(`/fiscal/credits/summary?unitId=${id}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/credits/losses': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: '/fiscal/credits/losses', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'perdas com crédito da unidade de outro tenant',
+        (id) => atk.admin.get(`/fiscal/credits/losses?unitId=${id}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/credits/{id}': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: `/fiscal/credits/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /fiscal/credits/:id', atk.admin, 'get', (id) => `/fiscal/credits/${id}`, vic.creditoId),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/credits/confirm': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: '/fiscal/credits/confirm',
+      corpo: { credits: [{ id: rnd(), version: 1 }] },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'crédito de outro tenant na confirmação em lote';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) => atk.admin.post('/fiscal/credits/confirm', { credits: [{ id, version: 1 }] }, chave()),
+        vic.creditoId,
+      );
+      v.problema(contexto, alvo, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/credits/{id}/confirm': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/fiscal/credits/${rnd()}/confirm`,
+      corpo: { cbs: '0.90', ibs: '0.10', version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /fiscal/credits/:id/confirm',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/credits/${id}/confirm`,
+        vic.creditoId,
+        { cbs: '0.90', ibs: '0.10', version: 1 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/credits/{id}/refuse': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/fiscal/credits/${rnd()}/refuse`,
+      corpo: { note: 'Uso pessoal', version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /fiscal/credits/:id/refuse',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/credits/${id}/refuse`,
+        vic.creditoId,
+        { note: 'Uso pessoal', version: 1 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/credits/{id}/reverse': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/fiscal/credits/${rnd()}/reverse`,
+      corpo: { cbs: '0.90', ibs: '0.10', reason: 'returned', note: 'Devolvido', version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /fiscal/credits/:id/reverse',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/credits/${id}/reverse`,
+        vic.creditoId,
+        { cbs: '0.90', ibs: '0.10', reason: 'returned', note: 'Devolvido', version: 1 },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/credits/losses/{source}/{id}/review': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/fiscal/credits/losses/stock/${rnd()}/review`,
+      corpo: { outcome: 'kept', note: 'Sem crédito' },
+      status: [409],
+      idempotente: true,
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'perda de insumo de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) =>
+          atk.admin.post(
+            `/fiscal/credits/losses/stock/${id}/review`,
+            { outcome: 'kept', note: 'Sem crédito' },
+            chave(),
+          ),
+        vic.insumos.movimentoId,
+      );
+      v.problema(contexto, alvo, 'fiscal.credit_loss_changed');
+    },
     contencao: na(SEM_ALVO),
   },
   'PUT /fiscal/distribution/{legalEntityId}': {

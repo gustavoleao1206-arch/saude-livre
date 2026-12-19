@@ -14,6 +14,7 @@ Conferir que o sistema emite a nota fiscal de serviço (NFS-e) da venda paga, co
 - a tela do certificado A1 recusa arquivo e senha errados e não guarda nada no navegador;
 - a configuração do emissor nacional recusa ligar sem certificado, e a produção fica travada;
 - o pacote do contador sai por CNPJ e mês, com o aviso dos dados pessoais;
+- a nota de compra vira conta a pagar a conferir, e o crédito de CBS e IBS só vale depois da confirmação do Financeiro;
 - tudo fica na auditoria.
 
 ## Quem testa
@@ -156,6 +157,23 @@ O envio de um certificado A1 **válido** fica de fora (veja "O que fica de fora"
 37. Troque o **Tipo de entidade** para "Configuração fiscal" e, depois, para "CNPJ", clicando em **Aplicar filtros** a cada vez.
     - **Esperado:** em "Configuração fiscal", um "Configuração fiscal do CNPJ alterada" para cada vez que a configuração foi salva, com o **Alvo** "Rede Demo Vacinas Nordeste Ltda". As tentativas recusadas não aparecem. Em "CNPJ", um "Exportação contábil do mês baixada" para cada pacote, com o **Autor** "Financeiro Teste" e o **Alvo** "11.222.333/0001-81". O detalhe traz o mês e as contagens, nunca o conteúdo do pacote.
 
+### Parte L — Conta a pagar e créditos das notas de compra (opcional)
+
+Esta parte usa a nota sintética `docs/homologacao/nfe-sintetica-2027-insumos.xml`, com emissão em janeiro de 2027. Os valores de CBS e IBS são inventados.
+
+38. Como **Administrador**, abra **Fiscal → Notas de entrada (XML)**. Clique em **Enviar XML** e escolha `docs/homologacao/nfe-sintetica-2027-insumos.xml`.
+    - **Esperado:** abaixo do botão, aparece "Nota 2001 de Distribuidora Fictícia de Vacinas Ltda: guardada.". A lista passa a trazer a nota.
+39. Abra a nota 2001 e, em **Contas a pagar**, clique em **Lançar conta a pagar**.
+    - **Esperado:** "Conta lançada. Falta conferir a categoria e o vencimento no Financeiro." e duas parcelas de R$ 150,00, que vencem em 10/02/2027 e 10/03/2027, com a situação "A conferir".
+40. Como **Financeiro Teste**, abra **Fiscal → Créditos de CBS e IBS**.
+    - **Esperado:** **Sugerido** em R$ 15,00, com "CBS R$ 13,50 · IBS R$ 1,50" e "2 esperam a confirmação". A lista traz a seringa e a luva, com "Sugerido". A vacina não aparece: ela está em **Situação** → "Sem crédito", porque tem alíquota zero.
+41. Abra a seringa, clique em **Confirmar crédito**, deixe os valores da nota e clique no segundo **Confirmar crédito**.
+    - **Esperado:** "Crédito confirmado." e o **Confirmado** em R$ 10,00.
+42. Abra a luva e clique em **Recusar crédito**. Escreva no **Motivo** "Uso pessoal" e confirme.
+    - **Esperado:** "Crédito recusado." e a lista com "Nada esperando decisão". Em **Situação** → "Recusado", a luva mostra o motivo e o seu nome no **Histórico**.
+43. Como **Gerente Teste Maceió**, abra **Fiscal → Créditos de CBS e IBS** e a seringa, em **Situação** → "Confirmado".
+    - **Esperado:** o gerente vê o crédito e o histórico, sem os botões de decisão.
+
 Para terminar, apague os arquivos falsos do passo 21, se quiser:
 
 ```bash
@@ -168,7 +186,8 @@ rm ~/Desktop/certificado-grande.pfx ~/Desktop/certificado-falso.pfx
 - **O primeiro envio à Produção Restrita** (o ambiente oficial de testes da Sefin). Depende do A1 real da empresa, dos códigos do contador (código de serviço, NBS, CST, classificação, indicador da operação, percentuais e série da DPS) e do OK do proprietário e do contador. Só depois disso os botões **Baixar XML** e **Baixar DANFSe (PDF)** aparecem numa nota.
 - **A emissão real, em produção.** Fica travada no servidor até a homologação na Produção Restrita.
 - **A integração direta com o sistema do escritório de contabilidade**, o XML do evento de cancelamento, o nome do tomador pessoa no pacote e o fechamento do mês. Hoje o pacote é uma foto do momento.
-- **O que o M13 ainda não faz:** o cancelamento automático da nota quando a venda é devolvida, a nota da fatura da empresa cliente, o resumo das notas do mês por CNPJ (o "painel fiscal") e o Simples Nacional no emissor nacional.
+- **O crédito da nota de serviço e o estorno pela perda de insumo.** A nota de serviço chega pela busca no Ambiente Nacional, que precisa do A1 real, e a perda precisa do insumo comprado e recebido. Os testes automáticos cobrem os dois.
+- **O que o M13 ainda não faz:** a apuração mensal da CBS e do IBS, o cancelamento automático da nota quando a venda é devolvida, a nota da fatura da empresa cliente, o resumo das notas do mês por CNPJ (o "painel fiscal") e o Simples Nacional no emissor nacional.
 
 ## Registro
 

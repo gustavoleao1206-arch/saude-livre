@@ -26,6 +26,7 @@ import { CursorCodec, invalidCursor, pageFrom } from '../../../core/pagination/c
 import { TenantDb } from '../../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../../core/tenancy/tenant-transaction.js';
 import { goodsNotePayables, issueGoodsNotePayables, notePayableView } from '../../finance/note-payables.js';
+import { suggestGoodsCredits } from '../credits/fiscal-credit-notes.js';
 import { hasAt, unitsWith } from '../../purchases/purchase-rules.js';
 import { dateColumn, dateOf, stampOf, unitOf, userNames } from '../../stock/stock-views.js';
 import { FISCAL_ISSUE_SELECT, fiscalIssueView } from '../../stock/transfer-fiscal-issues.js';
@@ -253,6 +254,18 @@ export class NfeDocumentsService {
           lots: i.lots.map((l) => ({ ...l })),
         })),
       });
+      // ADR-0054 §14: a compra já entra com a sugestão de crédito de CBS e IBS de cada item.
+      if (kind === 'purchase') {
+        await suggestGoodsCredits(tx, {
+          id,
+          tenantId,
+          legalEntityId: recipient.id,
+          number: note.number,
+          issuedOn: note.issuedOn,
+          issuer: note.issuer,
+          items: note.items,
+        });
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),

@@ -343,6 +343,29 @@ export function serviceNotePayable(
   }
 }
 
+/**
+ * A CBS e o IBS destacados na nota e se o prestador é do Simples Nacional ou MEI (ADR-0054 §14). Nulo é o que a nota não traz;
+ * nunca lança.
+ */
+export function serviceNoteTaxes(xml: string): {
+  readonly cbs: string | null;
+  readonly ibs: string | null;
+  readonly simples: boolean;
+} {
+  try {
+    const inf = xmlAt(readXml(xml), 'infNFSe');
+    const totals = xmlAt(inf, 'IBSCBS/totCIBS');
+    const regime = xmlText(inf, 'DPS/infDPS/prest/regTrib/opSimpNac');
+    return {
+      cbs: moneyOf(xmlText(totals, 'gCBS/vCBS')),
+      ibs: moneyOf(xmlText(totals, 'gIBS/vIBSTot')),
+      simples: regime === '2' || regime === '3',
+    };
+  } catch {
+    return { cbs: null, ibs: null, simples: false };
+  }
+}
+
 /** Eventos que tiram a validade da nota, e a situação que deixam. */
 export const CANCELLING_EVENTS: Readonly<Record<string, 'cancelled' | 'substituted'>> = {
   '101101': 'cancelled',

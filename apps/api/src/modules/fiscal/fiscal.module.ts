@@ -13,6 +13,8 @@ import {
 import { FiscalCertificatesService } from './fiscal-certificates.service.js';
 import { FiscalConfigController } from './fiscal-config.controller.js';
 import { FiscalConfigService } from './fiscal-config.service.js';
+import { FiscalCreditsController } from './credits/fiscal-credits.controller.js';
+import { FiscalCreditsService } from './credits/fiscal-credits.service.js';
 import { FiscalDistributionController } from './fiscal-distribution.controller.js';
 import { FiscalDistributionService } from './fiscal-distribution.service.js';
 import { FiscalDistributionSyncService } from './fiscal-distribution-sync.service.js';
@@ -40,6 +42,7 @@ import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
     FiscalAccountingExportController,
     FiscalDistributionController,
     NfeDocumentsController,
+    FiscalCreditsController,
   ],
   providers: [
     FiscalService,
@@ -62,6 +65,8 @@ import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
     FiscalDistributionService,
     // ADR-0054: as NF-e de entrada, lidas do XML.
     NfeDocumentsService,
+    // ADR-0054 §14: os créditos de CBS e IBS das compras.
+    FiscalCreditsService,
     // ADR-0020: o emissor nacional atende os CNPJs com ele ligado na configuração fiscal.
     NationalFiscalProvider,
     {

@@ -65,6 +65,8 @@ export type NameCursorList =
   | 'fiscal_distribution_notes'
   // ADR-0054: as notas de entrada em XML.
   | 'nfe_documents'
+  // ADR-0054 §14: os créditos de CBS e IBS.
+  | 'fiscal_credits'
   | 'vaccine_packages'
   | 'crm_contact_list'
   | 'crm_contacts'

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NF-e SINTÉTICA de insumos, com emissão em janeiro de 2027, para a homologação dos créditos de CBS e IBS (roteiro 07, Parte L).
+     Não é uma nota real: emitente = fornecedor fictício 11.444.777/0001-61; destinatário = Rede Demo Vacinas Nordeste Ltda
+     (11.222.333/0001-81). Os valores de CBS e IBS são inventados: não seguem nenhuma alíquota. -->
+<nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00">
+  <NFe>
+    <infNFe Id="NFe27270111444777000161550010000020011202701109" versao="4.00">
+      <ide><natOp>Venda</natOp><mod>55</mod><serie>1</serie><nNF>2001</nNF><dhEmi>2027-01-10T09:00:00-03:00</dhEmi></ide>
+      <emit><CNPJ>11444777000161</CNPJ><xNome>Distribuidora Fictícia de Vacinas Ltda</xNome><CRT>3</CRT></emit>
+      <dest><CNPJ>11222333000181</CNPJ><xNome>Rede Demo Vacinas Nordeste Ltda</xNome></dest>
+      <det nItem="1">
+        <prod>
+          <cProd>SER-3</cProd><cEAN>SEM GTIN</cEAN><xProd>Seringa descartável 3 ml com agulha (sintética)</xProd><NCM>90183111</NCM><CFOP>5102</CFOP>
+          <uCom>CX</uCom><qCom>10.0000</qCom><vUnCom>10.00</vUnCom><vProd>100.00</vProd>
+        </prod>
+        <imposto>
+          <ICMS><ICMS40><orig>0</orig><CST>40</CST></ICMS40></ICMS>
+          <IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>100.00</vBC>
+            <gIBSUF><pIBSUF>0.0000</pIBSUF><vIBSUF>1.00</vIBSUF></gIBSUF>
+            <gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun>
+            <vIBS>1.00</vIBS>
+            <gCBS><pCBS>0.0000</pCBS><vCBS>9.00</vCBS></gCBS></gIBSCBS></IBSCBS>
+        </imposto>
+      </det>
+      <det nItem="2">
+        <prod>
+          <cProd>LUV-M</cProd><cEAN>SEM GTIN</cEAN><xProd>Luva de procedimento tamanho M (sintética)</xProd><NCM>40151200</NCM><CFOP>5102</CFOP>
+          <uCom>CX</uCom><qCom>5.0000</qCom><vUnCom>10.00</vUnCom><vProd>50.00</vProd>
+        </prod>
+        <imposto>
+          <ICMS><ICMS40><orig>0</orig><CST>40</CST></ICMS40></ICMS>
+          <IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>50.00</vBC>
+            <gIBSUF><pIBSUF>0.0000</pIBSUF><vIBSUF>0.50</vIBSUF></gIBSUF>
+            <gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun>
+            <vIBS>0.50</vIBS>
+            <gCBS><pCBS>0.0000</pCBS><vCBS>4.50</vCBS></gCBS></gIBSCBS></IBSCBS>
+        </imposto>
+      </det>
+      <det nItem="3">
+        <prod>
+          <cProd>VAC-HB</cProd><cEAN>SEM GTIN</cEAN><xProd>Vacina Hepatite B adulto (sintética)</xProd><NCM>30024120</NCM><CFOP>5102</CFOP>
+          <uCom>CX</uCom><qCom>1.0000</qCom><vUnCom>150.00</vUnCom><vProd>150.00</vProd>
+        </prod>
+        <imposto>
+          <ICMS><ICMS40><orig>0</orig><CST>40</CST></ICMS40></ICMS>
+          <IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>150.00</vBC>
+            <gIBSUF><pIBSUF>0.0000</pIBSUF><vIBSUF>0.00</vIBSUF></gIBSUF>
+            <gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun>
+            <vIBS>0.00</vIBS>
+            <gCBS><pCBS>0.0000</pCBS><vCBS>0.00</vCBS></gCBS></gIBSCBS></IBSCBS>
+        </imposto>
+      </det>
+      <total><ICMSTot><vProd>300.00</vProd><vNF>300.00</vNF></ICMSTot></total>
+      <cobr>
+        <dup><nDup>001</nDup><dVenc>2027-02-10</dVenc><vDup>150.00</vDup></dup>
+        <dup><nDup>002</nDup><dVenc>2027-03-10</dVenc><vDup>150.00</vDup></dup>
+      </cobr>
+    </infNFe>
+  </NFe>
+  <protNFe versao="4.00"><infProt><chNFe>27270111444777000161550010000020011202701109</chNFe><cStat>100</cStat></infProt></protNFe>
+</nfeProc>

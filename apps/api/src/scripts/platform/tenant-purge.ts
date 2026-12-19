@@ -67,6 +67,10 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['fiscal_documents'],
   // ADR-0050: a busca de cada CNPJ só aponta o CNPJ e quem ligou.
   ['fiscal_distribution_syncs'],
+  // ADR-0054 §14: o razão aponta o crédito e a decisão sobre a perda; o crédito aponta a nota; a decisão, a perda.
+  ['fiscal_credit_entries'],
+  ['fiscal_credits'],
+  ['fiscal_credit_loss_reviews'],
   // ADR-0054: os itens apontam a nota.
   ['nfe_document_items'],
   // ADR-0054: a pendência fiscal aponta a transferência.

@@ -10,6 +10,7 @@ import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { cancelServiceNotePayables, issueServiceNotePayable } from '../finance/note-payables.js';
+import { SERVICE_CREDIT_BATCH, suggestServiceCredits } from './credits/fiscal-credit-notes.js';
 import {
   brasiliaDay,
   CANCELLING_EVENTS,
@@ -168,7 +169,27 @@ export class FiscalDistributionSyncService implements OnApplicationBootstrap, On
     result.events += totals.events;
     result.unreadable += totals.unreadable;
     if (ending.kind === 'failed' || ending.kind === 'blocked') result.failed += 1;
+    await this.suggestCredits(sync);
     await this.finish(sync, ending, totals);
+  }
+
+  /**
+   * ADR-0054 §14: as notas recebidas viram sugestão de crédito de CBS e IBS. Fica fora da gravação das notas: uma falha aqui
+   * não desfaz a busca, e o que faltar entra na rodada seguinte.
+   */
+  private async suggestCredits(sync: Claimed): Promise<void> {
+    const { tenantId, legalEntityId, cnpj } = sync;
+    const owner = { tenantId, legalEntityId, cnpj, environment: distributionEnvironment(this.env) };
+    try {
+      let read = SERVICE_CREDIT_BATCH;
+      while (read === SERVICE_CREDIT_BATCH) {
+        read = await this.db.runAs({ tenantId, userId: null }, async (tx) =>
+          (await this.hold(tx, sync)) ? suggestServiceCredits(tx, this.cipher, owner) : 0,
+        );
+      }
+    } catch (error) {
+      this.logger.error({ err: error }, 'Falha ao sugerir os créditos das notas recebidas');
+    }
   }
 
   private fetchAll(sync: Claimed, totals: Totals): Promise<Ending> {

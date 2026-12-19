@@ -480,6 +480,17 @@ export const PROBLEM_CODES = [
     status: 422,
     message: 'Esta nota não gera conta a pagar.',
   },
+  // (0.73.0, ADR-0054 §14) Os créditos de CBS e IBS.
+  {
+    code: 'fiscal.credit_state',
+    status: 409,
+    message: 'A situação deste crédito não permite essa ação. Atualize a tela.',
+  },
+  {
+    code: 'fiscal.credit_loss_changed',
+    status: 409,
+    message: 'Esta perda já foi decidida ou o valor do estorno mudou. Atualize a lista.',
+  },
   {
     code: 'fiscal.national_production_locked',
     status: 422,

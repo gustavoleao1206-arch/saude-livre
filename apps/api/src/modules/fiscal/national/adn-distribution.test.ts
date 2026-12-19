@@ -7,6 +7,7 @@ import {
   retryAfterSeconds,
   serviceDescriptionOf,
   serviceNotePayable,
+  serviceNoteTaxes,
 } from './adn-distribution.js';
 import { gzipBase64 } from './sefin-api.js';
 
@@ -45,6 +46,19 @@ describe('o que se paga da NFS-e recebida (ADR-0054 §13)', () => {
     expect(recebida('2027-01-10')).toBe('950.00');
     expect(recebida('2027-01-10', { ...total, total: '10.00' })).toBe('950.00');
     expect(serviceNotePayable('<quebrado', { competence: '2027-01-10', amount: '7.00', netAmount: null })).toBe('7.00');
+  });
+});
+
+describe('a CBS e o IBS da NFS-e recebida (ADR-0054 §14)', () => {
+  const impostos = (input: Partial<Parameters<typeof noteXml>[0]>) =>
+    serviceNoteTaxes(noteXml({ number: 31, provider: { cnpj: FORNECEDOR }, taker: { cnpj: NOSSO }, ...input }).xml);
+
+  it('lê o destacado na nota e o regime do prestador; o que falta é nulo, nunca zero', () => {
+    const ibsCbs = { cbs: '10.00', ibs: '1.00', total: '961.00' };
+    expect(impostos({ ibsCbs })).toEqual({ cbs: '10.00', ibs: '1.00', simples: false });
+    expect(impostos({ simples: 2 })).toEqual({ cbs: null, ibs: null, simples: true });
+    expect(impostos({ simples: 3 })).toEqual({ cbs: null, ibs: null, simples: true });
+    expect(serviceNoteTaxes('<quebrado')).toEqual({ cbs: null, ibs: null, simples: false });
   });
 });
 
