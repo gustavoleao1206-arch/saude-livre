@@ -2,7 +2,16 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
-## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.3, créditos de CBS e IBS (ADR-0054 §14, contratos 0.73.0)
+## Publicação 126 (19/12/2026, 07h58): etapa 3 do Lucro Real inteira
+
+- producao `27e4b9a1`, main `3fd145c9`, develop `5d036b23`, contratos 0.73.0, com o backup e o OK do proprietário. Não repetir.
+- **Seis migrações**, todas aditivas: `20261218230000`, `20261219090000`, `20261219120000`, `20261219150000`, `20261219180000` e
+  `20261219210000`. Antes, foram ensaiadas sobre dados de teste da versão que estava no ar (`c716e1eb`).
+- Conferida sem sessão: o contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as 124 rotas de leitura de
+  fiscal, estoque, insumos, compras, vacinas e financeiro pedem login. **Falta a validação do proprietário nas telas.**
+- Decisão pendente: quem emite a NF-e de transferência. Por enquanto ela é emitida fora e o XML vem para o CRM.
+
+## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.3, créditos de CBS e IBS (ADR-0054 §14, contratos 0.73.0)
 
 - **Tela nova, Créditos de CBS e IBS** (`/fiscal/creditos`, grupo Fiscal): cada item de NF-e de compra e cada NFS-e recebida traz uma
   sugestão (com direito, a conferir ou sem direito), com a regra, a vigência e a base legal.
@@ -17,7 +26,7 @@ _Atualizado em 19/12/2026 pelo Claude._
 
 **Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a etapa 3 está construída.
 
-## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.3, nota recebida vira conta a pagar (ADR-0054 §13, contratos 0.72.0)
+## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.3, nota recebida vira conta a pagar (ADR-0054 §13, contratos 0.72.0)
 
 - **NFS-e recebida do Ambiente Nacional:** a busca lança a conta a pagar sozinha, a conferir, para a nota emitida a partir do dia em que
   esta versão entrar no ar. As anteriores, como as 13 da Serraria, entram pelo botão **Lançar conta a pagar** na nota, e o filtro
@@ -32,7 +41,7 @@ _Atualizado em 19/12/2026 pelo Claude._
 
 **Não publicada.** Antes: CI verde, backup e OK do proprietário.
 
-## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.2, catálogo fiscal e insumos (ADR-0054 §10 a §12, contratos 0.71.0)
+## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.2, catálogo fiscal e insumos (ADR-0054 §10 a §12, contratos 0.71.0)
 
 - **Catálogo fiscal:** NCM, CEST e classificação da CBS e do IBS na apresentação da vacina e no insumo; UF, inscrição estadual e
   regime no fornecedor. A última nota em XML sugere, e a pessoa confere e salva. Nada é obrigatório.
@@ -49,7 +58,7 @@ _Atualizado em 19/12/2026 pelo Claude._
 
 **Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a parte 3.2 está construída.
 
-## Na develop (18/12/2026): etapa 3 do Lucro Real, parte 3.1, notas de entrada e transferência com NF-e (ADR-0054, contratos 0.68.0)
+## No ar (19/12/2026, 07h58): etapa 3 do Lucro Real, parte 3.1, notas de entrada e transferência com NF-e (ADR-0054, contratos 0.68.0)
 
 **Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 2. A etapa 3 sai em três partes: **3.1** (esta),
 **3.2** (catálogo fiscal e insumos no estoque) e **3.3** (crédito sugerido e nota que vira conta a pagar a conferir).

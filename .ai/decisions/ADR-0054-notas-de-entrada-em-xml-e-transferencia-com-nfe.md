@@ -9,7 +9,7 @@
 
 ## 1. A etapa 3 sai em três partes
 
-Cada parte é construída, testada e publicada sozinha.
+Cada parte é construída e testada sozinha. As três foram publicadas juntas em 19/12/2026 (publicação 126).
 
 | Parte | O que entrega |
 |---|---|
