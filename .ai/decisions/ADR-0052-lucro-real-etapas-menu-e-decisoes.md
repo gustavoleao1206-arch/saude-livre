@@ -1,7 +1,7 @@
 # ADR-0052 — Lucro Real: etapas, menu novo, acessos e decisões
 
-- **Situação:** aceita (18/12/2026) e revista no mesmo dia com as diretrizes fechadas do proprietário. Etapa 1 pronta; da
-  etapa 2 em diante, uma de cada vez, com a palavra dele.
+- **Situação:** aceita (18/12/2026) e revista no mesmo dia com as diretrizes fechadas do proprietário. Etapa 1 no ar
+  desde 18/12/2026, 18h09 (publicação 124, producao `d23bb125`); da etapa 2 em diante, uma de cada vez, com a palavra dele.
 - **Pedido do proprietário (18/12/2026):** reorganizar o sistema para o Lucro Real. A empresa começa do zero nesse regime,
   sem operação anterior, e o contador ainda será contratado. **Nenhuma etapa espera por ele:** o que ele pode querer mudar
   vira configuração.
@@ -48,8 +48,8 @@
 | Etapa | Entrega | Situação |
 |---|---|---|
 | 0 | Estoque em uma data | **Cancelada** e retirada do código (contratos 0.66.0); nunca publicada |
-| 1 | Menu em oito grupos, Frente de caixa separada de Vendas, acessos do Gerente e nota substituta | Pronta (contratos 0.65.0) |
-| 2 | Custo médio por produto e CNPJ, congelado em cada saída | Espera o proprietário |
+| 1 | Menu em oito grupos, Matriz ou Filial no menu, Frente de caixa separada de Vendas, acessos do Gerente e nota substituta | **No ar** (contratos 0.66.0, publicação 124) |
+| 2 | Custo médio por produto e CNPJ, congelado em cada saída | Construída (ADR-0053, contratos 0.67.0); falta publicar |
 | 3 | Entradas, catálogo fiscal, insumos e transferência da matriz para a filial com NF-e | Espera |
 | 4 | Pacotes: adiantamento, competência, antecipação e gatilho da NFS-e | Espera |
 | 5 | Plano de contas, lançamentos, DRE, fechamento, perdas com laudo e exportação | Espera |

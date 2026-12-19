@@ -49,7 +49,7 @@ sl_wipe_tenant_data() {
       "stock_block_appointment_items", "cold_equipment_events", "stock_lot_locations", "stock_disposals",
       "stock_disposal_items", "stock_attachments", "stock_alert_rules", "stock_routine_runs",
       "stock_scheduled_reports", "stock_pending_items", "stock_pending_movements", "stock_inventory_pending_counts",
-      "stock_requests", "stock_blocks", "stock_balances",
+      "stock_requests", "stock_blocks", "stock_balances", "stock_cost_positions", "stock_cost_adjustments",
       "stock_movements", "stock_inventories", "stock_inventory_counts", "stock_open_vials", "stock_minimums", "cold_equipments",
       "temperature_readings",
       "sale_services", "sale_prices", "sale_discount_limits", "sales", "sale_items", "dose_entitlements",

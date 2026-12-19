@@ -988,6 +988,17 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Já há um pedido para completar este cadastro aguardando aprovação.',
   },
+  // (0.67.0, ADR-0053) Custo médio por CNPJ.
+  {
+    code: 'stock.cost_not_pending',
+    status: 409,
+    message: 'Este lote não tem mais dose sem custo nesta unidade. Recarregue a página.',
+  },
+  {
+    code: 'stock.cost_changed',
+    status: 409,
+    message: 'O número de doses sem custo deste lote mudou. Recarregue a página e confira antes de informar.',
+  },
   {
     code: 'stock.alert_rule_locked',
     status: 409,

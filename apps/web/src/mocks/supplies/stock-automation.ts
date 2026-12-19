@@ -456,6 +456,7 @@ export function createStockAutomationMock(
           source,
           unitCost: financial && ticks !== undefined ? C.ticksToUnitPrice(ticks) : null,
           cost: financial && ticks !== undefined ? C.centsToMoney(valueCents(doses, ticks)) : null,
+          dosesWithoutCost: financial && ticks === undefined ? doses : 0,
         };
       });
       const totals = new Map<C.StockOutflowClass, { movements: number; doses: number; ticks: bigint; none: number }>();

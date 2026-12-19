@@ -288,6 +288,7 @@ test("etapa 3: a cotação pela sugestão, os rascunhos pela cotação e as tela
     ["/compras/comparativo", "Comparativo de fornecedores"],
     ["/estoque/transferencias/sugestoes", "Sugestões de transferência"],
     ["/estoque/minimos", "Mínimo, ideal e máximo"],
+    ["/estoque/custo-medio", "Custo médio"],
     ["/estoque/margens", "Margens e tributos"],
     ["/estoque/curva-abc", "Curva ABC"],
     ["/estoque/rentabilidade", "Rentabilidade"],

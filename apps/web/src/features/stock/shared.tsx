@@ -93,7 +93,7 @@ export function StockPage({
             <div className="flex gap-1">
               {group.links
                 .filter(([path]) =>
-                  path === "/rentabilidade"
+                  path === "/rentabilidade" || path === "/custo-medio"
                     ? can("stock.costs.read")
                     : path === "/margens"
                       ? can("stock.costs.read") || session.networkPermissions.includes("sales.prices.manage")

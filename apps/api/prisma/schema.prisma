@@ -1630,6 +1630,8 @@ model StockBalance {
   onHand    Int      @default(0) @map("on_hand")
   reserved  Int      @default(0)
   blocked   Int      @default(0)
+  /// ADR-0053: doses do lote sem custo conhecido (fora da média do CNPJ)
+  uncosted  Int      @default(0)
   updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
 
   lot StockLot @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1660,6 +1662,12 @@ model StockMovement {
   reversesId       String?  @map("reverses_id") @db.Uuid
   recordedBy       String?  @map("recorded_by") @db.Uuid
   recordedAt       DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  /// ADR-0053: o custo gravado no lançamento (vazio: não mexe no físico, ou é anterior à etapa)
+  unitCost         Decimal? @map("unit_cost") @db.Decimal(14, 4)
+  totalCost        Decimal? @map("total_cost") @db.Decimal(18, 4)
+  uncostedDoses    Int?     @map("uncosted_doses")
+  costSeq          BigInt?  @map("cost_seq")
+  costSourceId     String?  @map("cost_source_id") @db.Uuid
 
   lot   StockLot    @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   transferLink StockTransferMovement?
@@ -1670,6 +1678,47 @@ model StockMovement {
   @@index([tenantId, unitId, recordedAt(sort: Desc)])
   @@index([tenantId, receiptId])
   @@map("stock_movements")
+}
+
+/// ADR-0053: custo médio ponderado móvel por CNPJ e apresentação. Escrita só pela stock_post e pela stock_cost_inform.
+model StockCostPosition {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  /// doses com custo conhecido, em todas as unidades do CNPJ
+  doses         Int      @default(0)
+  value         Decimal  @default(0) @db.Decimal(18, 4)
+  lastSeq       BigInt   @default(0) @map("last_seq")
+  openedAt      DateTime @default(now()) @map("opened_at") @db.Timestamptz(6)
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([tenantId, legalEntityId, productId])
+  @@index([tenantId, productId], map: "stock_cost_positions_product_idx")
+  @@map("stock_cost_positions")
+}
+
+/// ADR-0053: custo sem movimento físico, só inclusão (o ponto de partida da etapa e o custo informado depois).
+model StockCostAdjustment {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  productId     String   @map("product_id") @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  lotId         String   @map("lot_id") @db.Uuid
+  /// opening | informed
+  kind          String
+  doses         Int
+  unitCost      Decimal  @map("unit_cost") @db.Decimal(14, 4)
+  totalCost     Decimal  @map("total_cost") @db.Decimal(18, 4)
+  costSeq       BigInt   @map("cost_seq")
+  reason        String?
+  recordedBy    String?  @map("recorded_by") @db.Uuid
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, productId, legalEntityId, costSeq], map: "stock_cost_adjustments_position_idx")
+  @@index([tenantId, lotId], map: "stock_cost_adjustments_lot_idx")
+  @@map("stock_cost_adjustments")
 }
 
 /// Inventário por unidade (contagem cega): aberto → submetido → aprovado | cancelado.

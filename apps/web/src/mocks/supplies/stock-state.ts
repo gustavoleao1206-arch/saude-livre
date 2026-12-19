@@ -39,6 +39,8 @@ export interface StockState {
   receiptEquipment: Record<string, string>;
   /** (0.57.0) Cadastro pendente do saldo inicial (não é lote) e o razão dele (só inclusão). */
   pendingItems: MockPendingItem[];
+  /** (ADR-0053) O custo por dose informado depois, por lote. */
+  informedCosts: Record<string, string>;
   pendingMovements: MockPendingMovement[];
 }
 /** (0.57.0, ADR-0045) Registro pendente: as doses restantes mudam só pelo razão dele (`pendingMovements`). */
@@ -484,6 +486,7 @@ export function getStockState(s: C.SessionContext): StockState {
     receiptEquipment: {},
     pendingItems: [],
     pendingMovements: [],
+    informedCosts: {},
   };
   supplies.stock = db;
   const date = (days: number) => new Date(Date.parse(today(s)) + days * 86400000).toISOString().slice(0, 10);

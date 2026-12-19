@@ -660,7 +660,7 @@ export const StockRealizedSchema = z.object({
   packageDoses: Doses,
   /** Receita: o valor vigente dos itens (já sem desconto e sem as doses canceladas); a dose de pacote pela parte alocada. */
   revenue: MoneyValueSchema,
-  /** Custo das doses vendidas: doses × custo médio das aplicadas no período (ou do estoque, ou do último recebimento). */
+  /** Custo das doses vendidas: o gravado na aplicação; na dose ainda não aplicada, a média de hoje (ADR-0053). */
   cmv: MoneyValueSchema,
   /** Taxa real do cartão (títulos do cartão das vendas), rateada pela receita. */
   cardFees: MoneyValueSchema,

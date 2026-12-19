@@ -115,6 +115,9 @@ export const AUDIT_ACTIONS = [
   'stock.inventory_cancelled',
   'stock.minimums_updated',
   'stock.ledger_divergence',
+  // (0.67.0, ADR-0053) Custo médio por CNPJ.
+  'stock.cost_informed',
+  'stock.cost_divergence',
   // (0.51.0, ADR-0045 etapa 2) Código do produto no fornecedor.
   'stock.supplier_code_learned',
   'stock.supplier_code_changed',
@@ -555,6 +558,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'stock.inventory_cancelled': 'Inventário cancelado',
   'stock.minimums_updated': 'Estoque mínimo alterado',
   'stock.ledger_divergence': 'Saldo divergente do livro-razão',
+  'stock.cost_informed': 'Custo informado para doses sem custo',
+  'stock.cost_divergence': 'Custo médio divergente dos lançamentos',
   'stock.supplier_code_learned': 'Código do produto no fornecedor vinculado',
   'stock.supplier_code_changed': 'Código do produto no fornecedor vinculado a outra apresentação',
   'stock.supplier_code_removed': 'Vínculo do código do produto no fornecedor desfeito',

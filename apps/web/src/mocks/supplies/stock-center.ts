@@ -501,6 +501,7 @@ export function createStockCenterMock(
                       ? {
                           unitCost: ticks === undefined ? null : C.ticksToUnitPrice(ticks),
                           costValue: ticks === undefined ? null : money(valueCents(b.onHand, ticks)),
+                          unknownCostDoses: ticks === undefined ? b.onHand : 0,
                         }
                       : null,
                   };
@@ -723,6 +724,7 @@ export function createStockCenterMock(
                   costValue: ticks !== undefined ? money(valueCents(b.onHand, ticks)) : null,
                   saleValue: priceCents !== null ? money(BigInt(b.available + b.reserved) * priceCents) : null,
                   riskValue: ticks !== undefined ? money(valueCents(riskDoses, ticks)) : null,
+                  unknownCostDoses: ticks !== undefined ? 0 : b.onHand,
                 }
               : null,
           };

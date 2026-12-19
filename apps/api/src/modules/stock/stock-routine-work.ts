@@ -21,7 +21,7 @@ import type { AccessibleUnit } from '../../core/auth/request-auth.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { intercompanyConfig } from '../finance/intercompany-ledger.js';
 import { pendingByUnitVaccine } from './stock-center.service.js';
-import { LOT_COST_SQL } from './lot-cost.js';
+import { CURRENT_COST_SQL, NO_RECORDED_COST_NOTE } from './stock-costs.js';
 import type { StockIntelligenceService } from './stock-intelligence.service.js';
 import { transferPlan, type UnitVaccinePlan } from './stock-planning.js';
 import { expiryCounts, loadPlans, reservationDivergences, stockLevelOf } from './stock-signals.js';
@@ -148,7 +148,7 @@ const REPORT_NOTES: Record<StockScheduledReportKind, readonly string[]> = {
     '"Pode faltar em" usa a saída média dos últimos 90 dias e as doses comprometidas (agenda e pacotes), como a sugestão de transferência.',
   ],
   monthly_losses: [
-    'Perdas registradas no mês (sem as estornadas), pelo dia de cada unidade. O valor usa o custo do lote.',
+    'Perdas registradas no mês (sem as estornadas), pelo dia de cada unidade. O valor é o custo gravado em cada perda.',
   ],
   monthly_profitability: [
     'Vendas confirmadas do mês, pela mesma conta da tela de rentabilidade. A margem de contribuição fica vazia sem os tributos do CNPJ.',
@@ -409,14 +409,14 @@ async function weeklyStockRows(ctx: RoutineContext): Promise<{ rows: ReportRow[]
            coalesce(sum(b.on_hand) FILTER (WHERE l.expires_on < (${now}::timestamptz AT TIME ZONE u.timezone)::date), 0)::int AS expired,
            coalesce(sum(b.on_hand) FILTER (WHERE l.expires_on >= (${now}::timestamptz AT TIME ZONE u.timezone)::date
                                              AND l.expires_on <= (${now}::timestamptz AT TIME ZONE u.timezone)::date + 30), 0)::int AS expiring30,
-           coalesce(sum(round(b.on_hand * round(c.per_dose, 4), 2)), 0)::text AS value,
-           coalesce(sum(b.on_hand) FILTER (WHERE c.per_dose IS NULL), 0)::int AS unknown_cost_doses
+           coalesce(sum(round(c.costed * c.per_dose, 2)), 0)::text AS value,
+           coalesce(sum(CASE WHEN c.per_dose IS NULL THEN b.on_hand ELSE c.uncosted END), 0)::int AS unknown_cost_doses
       FROM stock_balances b
       JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
       JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
       JOIN vaccines v ON v.tenant_id = p.tenant_id AND v.id = p.vaccine_id
       JOIN units u ON u.tenant_id = b.tenant_id AND u.id = b.unit_id
-      LEFT JOIN (${LOT_COST_SQL}) c ON c.lot_id = b.lot_id
+      LEFT JOIN (${CURRENT_COST_SQL}) c ON c.unit_id = b.unit_id AND c.lot_id = b.lot_id
      WHERE b.unit_id = ANY(${ids}::uuid[]) AND (b.on_hand > 0 OR b.reserved > 0 OR b.blocked > 0)
      GROUP BY b.unit_id, p.vaccine_id, v.name`;
   const plans = new Map((await loadPlans(tx, units, now)).map((p) => [`${p.unitId}:${p.vaccineId}`, p]));
@@ -490,14 +490,13 @@ async function lossRows(ctx: RoutineContext): Promise<{ rows: ReportRow[]; notes
     { unit_id: string; vaccine: string; reason: string | null; doses: number; value: string; missing: boolean }[]
   >`
     SELECT m.unit_id::text, v.name AS vaccine, m.reason, (-sum(m.on_hand_delta))::int AS doses,
-           round(coalesce(sum(-m.on_hand_delta * c.per_dose), 0), 2)::text AS value,
-           bool_or(c.per_dose IS NULL) AS missing
+           round(coalesce(sum(m.total_cost), 0), 2)::text AS value,
+           bool_or(coalesce(m.uncosted_doses, 1) > 0) AS missing
       FROM stock_movements m
       JOIN units u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
       JOIN stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
       JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
       JOIN vaccines v ON v.tenant_id = p.tenant_id AND v.id = p.vaccine_id
-      LEFT JOIN (${LOT_COST_SQL}) c ON c.lot_id = m.lot_id
      WHERE m.unit_id = ANY(${unitIdsOf(units)}::uuid[]) AND m.kind = 'loss'
        AND NOT EXISTS (SELECT 1 FROM stock_movements r WHERE r.tenant_id = m.tenant_id AND r.reverses_id = m.id)
        AND (m.recorded_at AT TIME ZONE u.timezone)::date BETWEEN ${period.from}::date AND ${period.to}::date
@@ -519,7 +518,7 @@ async function lossRows(ctx: RoutineContext): Promise<{ rows: ReportRow[]; notes
     .sort((a, b) => byName(a, b) || String(a.cells.reason).localeCompare(String(b.cells.reason), 'pt-BR'));
   return {
     rows: out,
-    notes: rows.some((r) => r.missing) ? ['Há perda de lote sem custo conhecido: ela entra no valor como zero.'] : [],
+    notes: rows.some((r) => r.missing) ? [NO_RECORDED_COST_NOTE] : [],
   };
 }
 

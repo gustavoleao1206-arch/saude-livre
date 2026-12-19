@@ -117,7 +117,7 @@ export function LotCard({
           {financial && item.money && (
             <p>
               Valor em risco: {money(item.money.riskValue)}
-              {item.money.riskValue === null ? " · Sem custo de entrada" : ""}
+              {item.money.riskValue === null ? " · Sem custo" : ""}
             </p>
           )}
         </div>
@@ -138,10 +138,14 @@ export function LotCard({
               </div>
             ))}
           </dl>
-          {item.money.unitCost === null && (
-            <p className="mt-3 text-muted-foreground">
-              Sem custo de entrada registrado; estas doses não entram no valor.
-            </p>
+          {item.money.unitCost === null ? (
+            <p className="mt-3 text-muted-foreground">Sem custo informado; estas doses não entram no valor.</p>
+          ) : (
+            item.money.unknownCostDoses > 0 && (
+              <p className="mt-3 text-muted-foreground">
+                {count(item.money.unknownCostDoses, "dose sem custo não entra", "doses sem custo não entram")} no valor.
+              </p>
+            )
           )}
         </div>
       )}

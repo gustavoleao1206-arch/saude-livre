@@ -404,6 +404,21 @@ const CASES: readonly Case[] = [
     path: "stock/supplier-comparison",
     query: { months: "6" },
   },
+  // --- custo médio por apresentação e CNPJ (0.67.0, ADR-0053)
+  {
+    name: "stock.costs",
+    call: (a) => a.stock.costs({ unitId }),
+    method: "GET",
+    path: "stock/costs",
+    query: { unitId },
+  },
+  {
+    name: "stock.informCost",
+    call: (a) => a.stock.informCost({ unitId, lotId: ID, doses: 2, unitCost: "169.1234", ...reason }),
+    method: "POST",
+    path: "stock/costs/inform",
+    creation: true,
+  },
   { name: "stock.marginSettings", call: (a) => a.stock.marginSettings(), method: "GET", path: "stock/margin-settings" },
   {
     name: "stock.updateMarginSettings",

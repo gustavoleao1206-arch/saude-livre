@@ -7,7 +7,8 @@ import {
   type StockQuarantineReason,
 } from '@sl/contracts';
 import { sql } from '../../../core/tenancy/sql.js';
-import { LOT_COST_SQL, NO_COST_NOTE, scopeSql } from '../report-scope.js';
+import { NO_RECORDED_COST_NOTE } from '../../stock/stock-costs.js';
+import { scopeSql } from '../report-scope.js';
 import type { RawRow } from '../report-table.js';
 import {
   dimsOf,
@@ -290,13 +291,12 @@ export const disposalsReport: ReportRunner = {
     const group = DISPOSAL_GROUPS[query.groupBy];
     if (!group) throw unsupportedGroup('disposals', query.groupBy);
     const rows = await tx.$queryRaw<DisposalRow[]>`
-      WITH s AS (${scopeSql(units)}),
-           c AS (${LOT_COST_SQL})
+      WITH s AS (${scopeSql(units)})
       SELECT ${selectGroup(group)},
              count(DISTINCT d.id)::int AS disposals,
              (-sum(m.on_hand_delta))::int AS doses,
-             round(sum(-m.on_hand_delta * coalesce(c.per_dose, 0)) * 100)::bigint AS cost,
-             coalesce(bool_or(c.per_dose IS NULL), false) AS no_cost
+             round(sum(coalesce(m.total_cost, 0)) * 100)::bigint AS cost,
+             coalesce(bool_or(coalesce(m.uncosted_doses, 1) > 0), false) AS no_cost
         FROM stock_disposals d
         JOIN s ON s.unit_id = d.unit_id
               AND d.disposed_on >= (s.start_at AT TIME ZONE s.tz)::date
@@ -304,7 +304,6 @@ export const disposalsReport: ReportRunner = {
         JOIN stock_disposal_items di ON di.tenant_id = d.tenant_id AND di.disposal_id = d.id AND di.active
         JOIN stock_movements m ON m.tenant_id = di.tenant_id AND m.id = di.movement_id
         ${LOT_JOINS(sql`m`, sql`m.lot_id`)}
-        LEFT JOIN c ON c.lot_id = m.lot_id
        WHERE d.cancelled_at IS NULL AND ${vaccineFilter(query.vaccineId)}
        ${GROUP_BY}
        LIMIT ${REPORT_MAX_ROWS + 1}`;
@@ -318,7 +317,7 @@ export const disposalsReport: ReportRunner = {
          AND NOT EXISTS (SELECT 1 FROM stock_disposal_items di
                           WHERE di.tenant_id = m.tenant_id AND di.movement_id = m.id AND di.active)`;
     const notes: string[] = [];
-    if (rows.some((r) => r.no_cost)) notes.push(NO_COST_NOTE);
+    if (rows.some((r) => r.no_cost)) notes.push(NO_RECORDED_COST_NOTE);
     if ((waiting?.doses ?? 0) > 0)
       notes.push(`${waiting!.doses} dose(s) de perdas físicas ainda aguardam o registro do descarte.`);
     return {

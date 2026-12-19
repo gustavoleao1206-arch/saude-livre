@@ -2575,6 +2575,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/costs': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Custo médio por produto e CNPJ, com as doses sem custo conhecido */
+    get: operations['listStockCosts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/costs/inform': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Informa o custo das doses sem custo de um lote (elas passam a compor a média do CNPJ) */
+    post: operations['informStockCost'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/minimums/suggestions': {
     parameters: {
       query?: never;
@@ -7739,6 +7773,8 @@ export interface components {
         | 'stock.pending_item_closed'
         | 'stock.pending_doses_exceeded'
         | 'stock.pending_completion_open'
+        | 'stock.cost_not_pending'
+        | 'stock.cost_changed'
         | 'stock.alert_rule_locked'
         | 'stock.routine_not_due'
         | 'stock.routine_done'
@@ -9066,6 +9102,8 @@ export interface components {
         | 'stock.inventory_cancelled'
         | 'stock.minimums_updated'
         | 'stock.ledger_divergence'
+        | 'stock.cost_informed'
+        | 'stock.cost_divergence'
         | 'stock.supplier_code_learned'
         | 'stock.supplier_code_changed'
         | 'stock.supplier_code_removed'
@@ -10701,6 +10739,7 @@ export interface components {
       } | null;
       unitCost: string | null;
       cost: string | null;
+      dosesWithoutCost: number;
     };
     StockSummaryList: {
       items: components['schemas']['StockVaccineSummary'][];
@@ -12266,6 +12305,7 @@ export interface components {
           money: {
             costValue: string | null;
             unitCost: string | null;
+            unknownCostDoses: number;
           } | null;
         }[];
         pending: {
@@ -12479,9 +12519,70 @@ export interface components {
       money: {
         unitCost: string | null;
         costValue: string | null;
+        unknownCostDoses: number;
         saleValue: string | null;
         riskValue: string | null;
       } | null;
+    };
+    StockCostList: {
+      items: components['schemas']['StockCostPosition'][];
+      uncostedLots: components['schemas']['StockUncostedLot'][];
+      totals: {
+        costedDoses: number;
+        value: string;
+        uncostedDoses: number;
+      };
+    };
+    StockCostPosition: {
+      legalEntity: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        cnpj: string;
+      };
+      product: {
+        /** Format: uuid */
+        id: string;
+        tradeName: string;
+        manufacturer: string;
+        /** Format: uuid */
+        vaccineId: string;
+        vaccineName: string;
+      };
+      averageCost: string | null;
+      costedDoses: number;
+      value: string;
+      uncostedDoses: number;
+      units: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        costedDoses: number;
+        uncostedDoses: number;
+      }[];
+      /** Format: date-time */
+      updatedAt: string;
+    };
+    StockUncostedLot: {
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      lot: components['schemas']['StockLotRef'];
+      doses: number;
+      canInform: boolean;
+    };
+    StockCostInformRequest: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: uuid */
+      lotId: string;
+      doses: number;
+      /**
+       * @description Preço unitário, texto decimal com ponto
+       * @example 89.9000
+       */
+      unitCost: string;
+      reason: string;
     };
     StockMinimumSuggestionList: {
       /** Format: uuid */
@@ -25121,6 +25222,8 @@ export interface operations {
           | 'stock.inventory_cancelled'
           | 'stock.minimums_updated'
           | 'stock.ledger_divergence'
+          | 'stock.cost_informed'
+          | 'stock.cost_divergence'
           | 'stock.supplier_code_learned'
           | 'stock.supplier_code_changed'
           | 'stock.supplier_code_removed'
@@ -33322,6 +33425,140 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockCosts: {
+    parameters: {
+      query?: {
+        unitId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Custo médio do estoque */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockCostList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  informStockCost: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockCostInformRequest'];
+      };
+    };
+    responses: {
+      /** @description A posição de custo do produto */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockCostPosition'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.cost_not_pending`, `stock.cost_changed` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

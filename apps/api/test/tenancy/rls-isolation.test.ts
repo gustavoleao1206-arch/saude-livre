@@ -141,6 +141,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
     // Livros-razão e tabelas sem exclusão: o privilégio já nega a operação (testado à parte).
     const M04_LEDGERS: TenantTable[] = [
       'stock_balances',
+      // ADR-0053: o custo é escrito só pelas funções do banco
+      'stock_cost_positions',
+      'stock_cost_adjustments',
       'stock_movements',
       'stock_receipt_items',
       'stock_receipt_item_lots',
@@ -439,6 +442,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_blocks: 1,
         // mais o do lote do M10a na unidade do segundo CNPJ (M10c)
         stock_balances: 4,
+        // ADR-0053: um por CNPJ (o segundo é o do M10c); o custo informado
+        stock_cost_positions: 2,
+        stock_cost_adjustments: 1,
         // entrada, saldo inicial e bloqueio; o saldo inicial e o consumo do lote do M08; o saldo inicial e a reserva
         // do M07a; o saldo inicial e a saída da transferência do M10a; a saída e a entrada da transferência do M10c;
         // a liberação da avaliação técnica (ADR-0045 etapa 4)
@@ -559,12 +565,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
 
   describe('tenant A não insere linhas no tenant B', () => {
     const hash = () => randomBytes(32);
-    // Saldo e razão: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010, e a
+    // Saldo, razão e custo: o sl_app não insere em nenhum tenant (só a stock_post, ADR-0010 e ADR-0053, e a
     // finance_post, ADR-0011).
     // M15 (ADR-0027): o arquivo da exportação também (só o comando da plataforma grava, com o papel de migração).
     // M15d (ADR-0029): os endereços da rede também (só o comando da plataforma grava).
     type LedgerTable =
       | 'stock_balances'
+      | 'stock_cost_positions'
+      | 'stock_cost_adjustments'
       | 'stock_movements'
       | 'finance_balances'
       | 'finance_movements'
@@ -574,6 +582,23 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       stock_balances: (t) => [
         `INSERT INTO stock_balances (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
         t.tenantId,
+        t.unitId,
+        t.lotId,
+      ],
+      stock_cost_positions: (t) => [
+        `INSERT INTO stock_cost_positions (tenant_id, legal_entity_id, product_id, doses, value)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 1)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.productId,
+      ],
+      stock_cost_adjustments: (t) => [
+        `INSERT INTO stock_cost_adjustments (tenant_id, legal_entity_id, product_id, unit_id, lot_id, kind, doses,
+           unit_cost, total_cost, cost_seq)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'opening', 1, 1, 1, 1)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.productId,
         t.unitId,
         t.lotId,
       ],

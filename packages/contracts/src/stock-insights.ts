@@ -50,11 +50,11 @@ export const StockInsightStockPointSchema = z.object({
   month: Month,
   /** Físico no último dia do mês (no mês corrente, hoje). */
   doses: Doses,
-  /** Doses × custo do lote (a regra única da central). Nulo sem `stock.costs.read`. */
+  /** Doses com custo × custo médio do CNPJ (ADR-0053, a regra única da central). Nulo sem `stock.costs.read`. */
   value: MoneyValueSchema.nullable(),
   /** Valor ÷ doses com custo. Nulo sem custos ou sem doses com custo. */
   averageCost: UnitPriceValueSchema.nullable(),
-  /** Doses de lotes sem custo (fora do valor e do custo médio). */
+  /** Doses sem custo conhecido (fora do valor e do custo médio). */
   dosesWithoutCost: Doses,
 });
 export type StockInsightStockPoint = z.infer<typeof StockInsightStockPointSchema>;
@@ -207,7 +207,7 @@ export const STOCK_ASSISTANT_CATALOG: Record<StockAssistantQuestion, StockAssist
   },
   expiry_loss_30d: {
     label: 'Quanto poderei perder com os vencimentos dos próximos 30 dias?',
-    source: 'Lotes e vencimentos (risco de vencer pelo FEFO) e custo do lote',
+    source: 'Lotes e vencimentos (risco de vencer pelo FEFO) e custo médio do CNPJ',
     href: '/estoque/lotes',
     costs: true,
   },

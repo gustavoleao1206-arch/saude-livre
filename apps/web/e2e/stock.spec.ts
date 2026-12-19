@@ -35,6 +35,7 @@ async function nav(page: Page, name: string) {
         "Indicadores e resumo diário",
         "Gráficos",
         "Curva ABC",
+        "Custo médio",
         "Rentabilidade",
         "Margens e tributos",
         "Relatórios programados",
@@ -461,7 +462,8 @@ for (const theme of ["light", "dark"])
         await page.getByRole("combobox", { name: "Tipo", exact: true }).selectOption("loss");
         await expect(page).toHaveURL(/tipo=loss/);
         await expect(page.getByRole("heading", { name: /· Quebra/ }).first()).toBeVisible();
-        await expect(page.getByText(/Custo por dose:/).first()).toBeVisible();
+        // A perda da semente é de um lote sem custo: a tela avisa, sem inventar valor (ADR-0053).
+        await expect(page.getByText("Sem custo gravado", { exact: true }).first()).toBeVisible();
         await page.screenshot({ path: test.info().outputPath("automacao-saidas.png"), fullPage: true });
         await axe(page);
 
@@ -539,6 +541,24 @@ for (const theme of ["light", "dark"])
         await page.keyboard.press("Escape");
         await expect(simulator).toHaveCount(0);
 
+        // (ADR-0053) Custo médio: a dose sem custo fica à parte até alguém informar; depois, entra na média do CNPJ.
+        await nav(page, "Custo médio");
+        await expect(page.getByRole("heading", { name: "Custo médio por vacina", exact: true })).toBeVisible();
+        const uncosted = page.getByRole("button", { name: /^Informar custo · / });
+        const before = await uncosted.count();
+        expect(before).toBeGreaterThan(0);
+        await page.screenshot({ path: test.info().outputPath("resultados-custo-medio.png"), fullPage: true });
+        await axe(page);
+        await uncosted.first().click();
+        const inform = page.getByRole("dialog");
+        await inform.getByLabel("Custo por dose (R$)", { exact: true }).fill("169,1234");
+        await inform.getByLabel("De onde vem este custo", { exact: true }).fill("Nota fiscal sintética 123");
+        await axe(page);
+        await page.screenshot({ path: test.info().outputPath("resultados-custo-informar.png"), fullPage: true });
+        await inform.getByRole("button", { name: "Confirmar custo", exact: true }).click();
+        await expect(page.getByText(/^Custo informado\. Custo médio de .+ por dose\.$/)).toBeVisible();
+        await expect(uncosted).toHaveCount(before - 1);
+
         // Curva ABC: critério em dinheiro para quem vê custos; classes e a tabela do Pareto.
         await nav(page, "Curva ABC");
         await page.getByRole("combobox", { name: "Critério", exact: true }).selectOption("capital");
@@ -554,6 +574,7 @@ for (const theme of ["light", "dark"])
         const nav2 = page.getByRole("navigation", { name: "Estoque", exact: true });
         await expect(nav2.getByRole("link", { name: "Rentabilidade" })).toHaveCount(0);
         await expect(nav2.getByRole("link", { name: "Margens e tributos" })).toHaveCount(0);
+        await expect(nav2.getByRole("link", { name: "Custo médio" })).toHaveCount(0);
         await expect(page.getByRole("option", { name: "Capital investido" })).toHaveCount(0);
         await expect(page.locator("main")).not.toContainText("R$");
       });

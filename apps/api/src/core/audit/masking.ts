@@ -549,6 +549,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.inventory_cancelled': ['reason'],
   'stock.minimums_updated': ['minimums.vaccineId', 'minimums.minDoses'],
   'stock.ledger_divergence': ['count'],
+  // (ADR-0053) O motivo é texto livre: fica só no lançamento de custo.
+  'stock.cost_informed': ['lotId', 'productId', 'doses', 'unitCost', 'averageBefore', 'averageAfter'],
+  'stock.cost_divergence': ['legalEntityId', 'count'],
   // (ADR-0045 etapa 2) O código do produto no fornecedor é do fornecedor (não é dado pessoal).
   'stock.supplier_code_learned': ['supplierId', 'code', 'receiptId', 'productId', 'commercialUnit'],
   'stock.supplier_code_changed': [

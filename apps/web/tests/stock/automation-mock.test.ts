@@ -215,7 +215,14 @@ describe("central de saídas", () => {
     expect(page.to).toBe("2026-11-13");
     expect(page.from).toBe("2026-10-14");
     const loss = page.items.find((o) => o.lot.id === l.id)!;
-    expect(loss).toMatchObject({ class: "loss", lossReason: "broken", doses: 2, unitCost: null, cost: null });
+    expect(loss).toMatchObject({
+      class: "loss",
+      lossReason: "broken",
+      doses: 2,
+      unitCost: null,
+      cost: null,
+      dosesWithoutCost: 2,
+    });
     expect(loss.recordedBy?.name).toBe(admin().user.name);
     const totals = page.totals.find((t) => t.class === "loss")!;
     expect(totals.doses).toBeGreaterThanOrEqual(2);

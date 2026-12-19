@@ -839,7 +839,7 @@ export const ReportTableSchema = z
     rows: z.array(ReportRowSchema),
     /** Totais no formato das linhas (o percentual é recalculado, nunca somado), ou nulo. */
     totals: z.record(z.string(), ReportCellSchema).nullable(),
-    /** Avisos do relatório (ex.: "Lotes sem custo entram a zero."). */
+    /** Avisos do relatório (ex.: doses sem custo, que entram a zero). */
     notes: z.array(z.string()),
     /** Passou de `REPORT_MAX_ROWS` linhas. */
     truncated: z.boolean(),
