@@ -43,6 +43,7 @@ export function FiscalPage({
   distribution = false,
   inbound = false,
   credits = false,
+  advance = false,
   children,
 }: {
   title: string;
@@ -53,6 +54,8 @@ export function FiscalPage({
   inbound?: boolean;
   /** Créditos de CBS e IBS das compras (ADR-0054 §14), dos CNPJs que o usuário acompanha. */
   credits?: boolean;
+  /** CBS e IBS do pagamento antecipado (ADR-0055 §3), dos CNPJs que o usuário acompanha. */
+  advance?: boolean;
   children: ReactNode;
 }) {
   const session = useSession();
@@ -70,7 +73,9 @@ export function FiscalPage({
               ? "NF-e de compra e de transferência, com os impostos de cada item"
               : credits
                 ? "O que as notas de compra sugerem, e o que o Financeiro confirmou"
-                : "Notas de serviço emitidas no pagamento da venda"
+                : advance
+                  ? "O imposto do que foi pago antes da dose, e o acerto quando ela é aplicada"
+                  : "Notas de serviço das vendas e das doses de pacote"
         }
         breadcrumb={[{ label: GROUPS.fiscal }, { label: title }]}
       />
@@ -99,6 +104,14 @@ export function FiscalPage({
                 href="/fiscal/creditos"
               >
                 Créditos de CBS e IBS
+              </Link>
+            )}
+            {read && (
+              <Link
+                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                href="/fiscal/antecipacao"
+              >
+                Antecipação de CBS e IBS
               </Link>
             )}
             {networkRead && (
@@ -146,6 +159,7 @@ export function FiscalBadges({ document: d }: { document: C.FiscalDocument }) {
               : C.FISCAL_ENVIRONMENT_LABELS[d.environment]}
         </SupplyBadge>
       )}
+      {d.review && <SupplyBadge warning>Conferir com a venda</SupplyBadge>}
     </div>
   );
 }

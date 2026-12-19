@@ -454,6 +454,9 @@ const ROUTES = [
   route("POST", "finance/transfers/:id/reversal", 200, (a, [id], _q, b) => a.finance.reverseTransfer(id!, b), IDEM),
   route("GET", "finance/accounts/:id/movements", 200, (a, [id], q) => a.finance.statement(id!, q as never)),
   route("GET", "finance/cash-flow", 200, (a, _i, q) => a.finance.cashFlow(q as never)),
+  // 0.74.0 (ADR-0055): o adiantamento de clientes
+  route("GET", "finance/customer-advances", 200, (a, _i, q) => a.finance.customerAdvances(q as never)),
+  route("GET", "finance/customer-advances/sales", 200, (a, _i, q) => a.finance.customerAdvanceSales(q as never)),
   route("GET", "finance/alerts", 200, (a, _i, q) => a.finance.alerts(q)),
   // --- fiscal (M13, ADR-0015): o mock da T-0024, com as regras da API
   route("GET", "fiscal/settings", 200, (a) => a.fiscal.settings()),
@@ -461,6 +464,10 @@ const ROUTES = [
   route("GET", "fiscal/documents", 200, (a, _i, q) => a.fiscal.documents(q as never)),
   route("POST", "fiscal/documents", 201, (a, _i, _q, b) => a.fiscal.enqueue(b), IDEM),
   route("GET", "fiscal/documents/:id", 200, (a, [id]) => a.fiscal.document(id!)),
+  // 0.74.0 (ADR-0055): as notas de uma venda (a nota do pacote por dose) e a antecipação de CBS e IBS
+  route("GET", "fiscal/sales/:id/notes", 200, (a, [id]) => a.fiscal.saleNotes(id!)),
+  route("GET", "fiscal/advance-taxes", 200, (a, _i, q) => a.fiscal.advanceTaxes(q as never)),
+  route("GET", "fiscal/advance-taxes/sales", 200, (a, _i, q) => a.fiscal.advanceTaxSales(q as never)),
   route("POST", "fiscal/documents/:id/retry", 200, (a, [id]) => a.fiscal.retry(id!), IDEM),
   route("POST", "fiscal/documents/:id/cancel", 200, (a, [id], _q, b) => a.fiscal.cancel(id!, b), IDEM),
   // 0.60.0 (ADR-0049): descrição automática, numeração da DPS, IBS/CBS por vigência, prévia, retrato e diagnóstico

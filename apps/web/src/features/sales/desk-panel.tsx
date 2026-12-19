@@ -91,8 +91,8 @@ function Integration({ row, kind }: { row: Row; kind: "fiscal" | "rnds" }) {
       {i?.state === "disabled" && <p>O setor fiscal precisa revisar a habilitação do estabelecimento.</p>}
       {i?.state === "amount_review" && (
         <p>
-          O total atual difere da nota original. O setor fiscal deve conferir o documento e a devolução antes de
-          qualquer correção.
+          A nota não bate mais com a venda: o valor mudou, ou a dose dela foi estornada. O setor fiscal deve conferir
+          antes de qualquer correção.
         </p>
       )}
       {i?.state === "review" && (

@@ -40,7 +40,7 @@ export function applicationText(r: Row) {
         : "Ver doses";
 }
 const states: Record<string, string> = {
-  amount_review: "Conferir valor",
+  amount_review: "Conferir nota",
   waiting: "Aguardando condição",
   disabled: "Desativada",
   queued: "Na fila",

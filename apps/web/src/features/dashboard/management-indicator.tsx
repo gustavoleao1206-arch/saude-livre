@@ -1,7 +1,7 @@
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
-import { formatValue } from "./management-shared";
+import { formatValue, indicatorHelp } from "./management-shared";
 
 export type OpenDetail = (indicator: C.DashboardIndicator, trigger: HTMLElement) => void;
 export function ManagementIndicator({
@@ -14,13 +14,17 @@ export function ManagementIndicator({
   onDetail: OpenDetail;
 }) {
   const label = C.DASHBOARD_INDICATOR_LABELS[indicator.key];
+  const help = indicatorHelp[indicator.key];
   const change = indicator.variation === null ? null : Number(indicator.variation);
   const inverse = ["vaccine_cost", "expenses", "losses_cost"].includes(indicator.key);
   const reference = compare === "last_year" ? "o mesmo período do ano anterior" : "o período anterior";
   return (
     <Card className="min-w-0 shadow-sm">
       <CardContent className="flex h-full flex-col gap-3">
-        <h3 className="text-sm font-medium text-muted-foreground">{label}</h3>
+        <div>
+          <h3 className="text-sm font-medium text-muted-foreground">{label}</h3>
+          {help && <p className="mt-1 text-xs text-muted-foreground">{help}</p>}
+        </div>
         <p className="break-words text-2xl font-semibold tracking-tight tabular-nums">
           {formatValue(indicator.current, indicator.kind)}
         </p>

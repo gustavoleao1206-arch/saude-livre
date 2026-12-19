@@ -3,6 +3,8 @@ import {
   FiscalDistributionNotePageSchema,
   FiscalDocumentPageSchema,
   FiscalDocumentSchema,
+  SaleRequestSchema,
+  SaleSchema,
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
@@ -12,7 +14,7 @@ import { reactivateTenant, suspendTenant } from '../../src/scripts/platform/plat
 import { syntheticA1 } from '../support/a1-fixture.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
-import { expectNoInternalFields, signInAdmin } from '../support/admin.js';
+import { expectNoInternalFields, signInAdmin, signInWith } from '../support/admin.js';
 import { semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
 import { noteXml } from '../support/distribution-fixture.js';
@@ -257,6 +259,39 @@ describe('fiscal: emissor nacional contra a Sefin falsa', () => {
     expect(await fila()).toMatchObject({ authorized: 1 });
     expect((await nota(id)).status).toBe('authorized');
     expect(sefin.issued.size).toBe(1);
+  });
+
+  it('a venda muda depois da DPS reservada: a fila só consulta, e nunca envia a nota com o valor antigo', async () => {
+    await configurar('homologation');
+    const id = await vendaPaga();
+    sefin.emitPlan.push('unavailable');
+    expect(await fila()).toMatchObject({ postponed: 1 });
+    const enviadas = sefin.dpsReceived.length;
+    const { saleId, dpsId, snapshotId } = await linha(id);
+    expect(dpsId).not.toBeNull();
+
+    const venda = SaleSchema.parse((await admin.get(`/sales/${saleId}`, naUnidade())).body);
+    const pedido = await admin.post(
+      `/sales/${saleId}/requests`,
+      {
+        kind: 'cancellation',
+        version: venda.version,
+        items: [{ itemId: venda.items[0]!.id, quantity: 1 }],
+        refundPlan: [{ paymentId: venda.payments[0]!.id, method: 'cash', amount: '150.00' }],
+        reason: 'Desistiu da vacina',
+      },
+      naUnidade(),
+    );
+    expectStatus(pedido, 201);
+    const { id: pedidoId, saleVersion } = SaleRequestSchema.parse(pedido.body);
+    const gerente = await signInWith(t, net.manager.email, net.manager.password);
+    expectStatus(await gerente.post(`/sale-requests/${pedidoId}/approve`, { saleVersion }, naUnidade()), 200);
+
+    t.clock.advance(2 * 60_000);
+    expect(await fila()).toMatchObject({ authorized: 0, rejected: 1 });
+    expect(sefin.dpsReceived).toHaveLength(enviadas);
+    expect(sefin.dpsLookups).toEqual([dpsId]);
+    expect(await linha(id)).toMatchObject({ status: 'rejected', rejectionCode: 'NFSE-CONFERIR', dpsId, snapshotId });
   });
 
   it('cancela por evento assinado; a recusa da Sefin vira fiscal.cancel_rejected e a nota continua autorizada', async () => {

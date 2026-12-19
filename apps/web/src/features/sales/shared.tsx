@@ -75,6 +75,7 @@ export function CommercePage({
           ["/financeiro", "Fluxo de caixa"],
           ["/financeiro/receber", "A receber"],
           ["/financeiro/pagar", "A pagar"],
+          ["/financeiro/adiantamentos", "Adiantamento de clientes"],
           ["/financeiro/despesas-fixas", "Despesas fixas"],
           ["/financeiro/contas", "Contas e extratos"],
           ["/financeiro/transferencias", "Transferências"],

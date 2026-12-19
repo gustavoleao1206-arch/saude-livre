@@ -319,8 +319,13 @@ export const FiscalDocumentContentSchema = z
   .meta({ id: 'FiscalDocumentContent' });
 export type FiscalDocumentContent = z.infer<typeof FiscalDocumentContentSchema>;
 
-/** `POST /fiscal/previews` (`fiscal.read` na unidade da venda): a prévia da nota de uma venda confirmada. */
-export const FiscalPreviewRequestSchema = z.object({ saleId: UuidSchema }).meta({ id: 'FiscalPreviewRequest' });
+/**
+ * `POST /fiscal/previews` (`fiscal.read` na unidade da venda): a prévia da nota de uma venda confirmada ou, com
+ * `entitlementId` (0.74.0), a da nota de uma dose de pacote.
+ */
+export const FiscalPreviewRequestSchema = z
+  .object({ saleId: UuidSchema, entitlementId: UuidSchema.optional() })
+  .meta({ id: 'FiscalPreviewRequest' });
 export type FiscalPreviewRequest = z.input<typeof FiscalPreviewRequestSchema>;
 
 export const FiscalPreviewSchema = z

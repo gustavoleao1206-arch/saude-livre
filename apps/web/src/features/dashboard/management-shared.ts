@@ -77,3 +77,10 @@ export function filterSearch(query: C.DashboardManagementQuery, preset: Preset) 
   }
   return params.toString();
 }
+
+/** O que cada indicador conta, quando o nome não basta (ADR-0055). */
+export const indicatorHelp: Partial<Record<C.DashboardIndicator, string>> = {
+  net_revenue: "Doses aplicadas e serviços do período",
+  sales_total: "Vendas confirmadas no período, com dose aplicada ou não",
+  customer_advances: "Pago e ainda não aplicado, no fim do período",
+};

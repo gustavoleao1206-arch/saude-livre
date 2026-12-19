@@ -74,7 +74,10 @@ function FiscalList() {
                 {d.number ?? "Sem número"}
               </Link>
             </td>
-            <td>{d.sale.number ?? "—"}</td>
+            <td>
+              <span className="block">{d.sale.number ?? "—"}</span>
+              {d.dose && <span className="block text-xs text-muted-foreground">Dose: {d.dose.vaccine}</span>}
+            </td>
             <td className="max-w-64 break-words">{d.taker.name}</td>
             <td className="whitespace-nowrap">{formatMoney(d.amount)}</td>
             <td>

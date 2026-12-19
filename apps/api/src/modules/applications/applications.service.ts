@@ -120,6 +120,16 @@ function defaultQuestionId(tenantId: string, position: number): string {
 }
 
 /**
+ * ADR-0055: trava a venda da dose antes do estoque e do direito, na mesma ordem do cancelamento. A receita da dose é
+ * lançada no fim desta transação, sobre a venda já travada.
+ */
+async function lockSaleOfDose(tx: TenantTransactionClient, entitlementId: string): Promise<void> {
+  await tx.$queryRaw`
+    SELECT s.id FROM sales s JOIN dose_entitlements e ON e.tenant_id = s.tenant_id AND e.sale_id = s.id
+     WHERE e.id = ${entitlementId}::uuid FOR UPDATE OF s`;
+}
+
+/**
  * M08 — Registro de aplicações (ADR-0013). Uma transação por aplicação: direito de dose travado,
  * triagem conferida, dose consumida pelo `stock_post`, aplicação e respostas gravadas e o direito
  * marcado como aplicado. O estorno é por outra pessoa e devolve a dose ao lote.
@@ -252,6 +262,7 @@ export class ApplicationsService {
     const unit = requireUnit(auth, input.unitId, 'applications.write', 'aplicar vacinas');
     const tenantId = auth.session.tenantId;
     return this.db.run(async (tx) => {
+      await lockSaleOfDose(tx, input.entitlementId);
       await lockStockCosts(tx, [unit.id]);
       const registry = await tx.professionalRegistry.findUnique({
         where: { tenantId_userId: { tenantId, userId: auth.user.id } },
@@ -451,12 +462,18 @@ export class ApplicationsService {
         }[]
       >`SELECT id, unit_id, lot_id, patient_person_id, entitlement_id, applied_by, stock_movement_id, reversed_at,
                open_vial_id
-          FROM vaccine_applications WHERE id = ${id}::uuid FOR UPDATE`;
+          FROM vaccine_applications WHERE id = ${id}::uuid`;
       if (!row || !hasAt(auth.grants, row.unit_id, 'applications.reverse')) {
         throw new ProblemException('resource.not_found');
       }
       if (row.reversed_at) throw new ProblemException('application.already_reversed');
       if (row.applied_by === auth.user.id) throw new ProblemException('application.self_reversal');
+      // ADR-0055: a venda antes da aplicação, na ordem do cancelamento (que lança a receita da aplicação com a venda
+      // travada). Com a trava, confere de novo se outro estorno não chegou antes.
+      await lockSaleOfDose(tx, row.entitlement_id);
+      const [locked] = await tx.$queryRaw<{ reversed_at: Date | null }[]>`
+        SELECT reversed_at FROM vaccine_applications WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!locked || locked.reversed_at) throw new ProblemException('application.already_reversed');
       await lockStockCosts(tx, [row.unit_id]);
       await tx.$queryRaw`SELECT id FROM dose_entitlements WHERE id = ${row.entitlement_id}::uuid FOR UPDATE`;
       // ADR-0045 (erro 2): serializa com o recolhimento do mesmo número de lote, como as outras entradas do lote; sem

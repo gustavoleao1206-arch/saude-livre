@@ -10,11 +10,13 @@ import { IsoDateTimeSchema, UuidSchema } from './common.js';
  * (sensível): o Administrador e o Financeiro de rede (a rede e cada unidade) e o Gerente (as unidades do vínculo).
  * Nenhuma leitura traz pessoa: só somas, contagens e médias por unidade, dia, categoria, vacina ou forma de pagamento.
  *
- * Regime de competência (decisão 38):
- * - **receita líquida:** o valor vigente das vendas confirmadas no período (a venda cancelada sai; a cancelada em parte
- *   entra pelo que restou), mais as receitas extras do caixa e as receitas lançadas no Financeiro;
+ * Regime de competência (decisão 38, mudada pelo ADR-0055 em 0.74.0):
+ * - **receita líquida:** as doses aplicadas e os serviços vendidos no período, com os estornos no dia deles, mais as
+ *   receitas extras do caixa e as receitas lançadas no Financeiro;
  * - **custo das vacinas:** as doses aplicadas e as perdas do período, pelo custo gravado em cada saída (ADR-0053); a
- *   saída sem custo gravado entra a zero;
+ *   saída sem custo gravado entra a zero, e a dose estornada sai no dia do estorno;
+ * - **total vendido:** o valor vigente das vendas confirmadas no período (indicador comercial, fora do resultado);
+ * - **adiantamento de clientes:** no fim do período, o que foi pago e ainda não virou dose aplicada;
  * - **despesas:** as do caixa e os títulos a pagar do Financeiro (manuais, fixos e já pagos, pela emissão), mais as taxas
  *   de cartão; as notas de vacina não entram (viram custo quando a dose é aplicada).
  */
@@ -35,6 +37,8 @@ export const DASHBOARD_INDICATORS = [
   'expenses',
   'result',
   'margin',
+  'sales_total',
+  'customer_advances',
   'sales_count',
   'average_ticket',
   'doses_sold',
@@ -53,6 +57,8 @@ export const DASHBOARD_INDICATOR_KINDS: Record<DashboardIndicator, DashboardValu
   expenses: 'money',
   result: 'money',
   margin: 'percent',
+  sales_total: 'money',
+  customer_advances: 'money',
   sales_count: 'count',
   average_ticket: 'money',
   doses_sold: 'count',
@@ -65,6 +71,8 @@ export const DASHBOARD_INDICATOR_LABELS: Record<DashboardIndicator, string> = {
   expenses: 'Despesas',
   result: 'Resultado',
   margin: 'Margem',
+  sales_total: 'Total vendido',
+  customer_advances: 'Adiantamento de clientes',
   sales_count: 'Vendas confirmadas',
   average_ticket: 'Ticket médio',
   doses_sold: 'Doses vendidas',
@@ -166,7 +174,9 @@ export type DashboardBreakdownDimension = z.infer<typeof DashboardBreakdownDimen
 export const DASHBOARD_BREAKDOWNS: Readonly<
   Partial<Record<DashboardIndicator, readonly DashboardBreakdownDimension[]>>
 > = {
-  net_revenue: ['unit', 'payment_method', 'day'],
+  net_revenue: ['unit', 'vaccine', 'day'],
+  sales_total: ['unit', 'payment_method', 'day'],
+  customer_advances: ['unit'],
   expenses: ['unit', 'category', 'day'],
   vaccine_cost: ['unit', 'vaccine', 'day'],
   doses_applied: ['unit', 'vaccine', 'day'],
@@ -201,7 +211,7 @@ export const DashboardBreakdownSchema = z
     kind: z.enum(DASHBOARD_VALUE_KINDS),
     /**
      * Do maior para o menor (no `day`, pela data). `key` é o id (unidade, vacina, categoria), o código da forma de
-     * pagamento ou a data; `zeroCost` marca a vacina com dose a custo zero (saída sem custo gravado), no custo e nas perdas.
+     * pagamento, a origem (a receita que não é de vacina) ou a data; `zeroCost` marca a vacina com dose a custo zero (saída sem custo gravado), no custo e nas perdas.
      */
     rows: z.array(
       z.object({ key: z.string(), label: z.string(), value: NumberTextSchema, zeroCost: z.boolean().optional() }),

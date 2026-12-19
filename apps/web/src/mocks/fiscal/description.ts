@@ -4,20 +4,20 @@
 // IBS/CBS por vigência, a prévia (sem valor fiscal), o retrato da nota e o diagnóstico. Usa o mesmo motor da API
 // (`buildFiscalDescription`, `computeIbsCbs` e `approximateTaxesText`, de `@sl/contracts`) e só dados fictícios.
 //
-// Simplificações (a API real faz mais): as doses do mock nunca têm a aplicação registrada (a linha diz que o lote
-// será registrado na aplicação) e o diagnóstico não confere a numeração contra as notas antigas.
+// Simplificações (a API real faz mais): fora da nota por dose, as doses do mock nunca têm a aplicação registrada (a
+// linha diz que o lote será registrado na aplicação) e o diagnóstico não confere a numeração contra as notas antigas.
 import * as C from "@sl/contracts";
 import type { FiscalData } from "@/features/fiscal/data";
 import { clone, fail, find, getCommerceStore, id, now, parse, stamp, unit, version } from "@/mocks/commerce/store";
 
 import { type FiscalIbptStore, ibptApproximateRates, ibptSituation } from "@/mocks/fiscal/ibpt";
+import { currentApplication } from "@/mocks/commerce/advances";
+import { doseToNote, type FiscalSaleNotesStore, packageTiming, saleNoteAmount } from "@/mocks/fiscal/sale-notes";
 
 type Snapshot = NonNullable<C.FiscalDocumentContent["snapshot"]>;
 
 /** O pedaço do estado do mock fiscal que estas funções usam (fica em `FiscalStore`). */
-export interface FiscalDescriptionStore extends FiscalIbptStore {
-  settings: C.FiscalSettings[];
-  documents: C.FiscalDocument[];
+export interface FiscalDescriptionStore extends FiscalIbptStore, FiscalSaleNotesStore {
   certificates: Record<string, C.FiscalCertificate>;
   descriptions: Record<string, C.FiscalDescriptionConfig>;
   taxRates: C.FiscalTaxRate[];
@@ -86,8 +86,12 @@ export function taxRulesFor(store: FiscalDescriptionStore, day: string, settings
   return { rate, classification };
 }
 
-function noteTaxes(store: FiscalDescriptionStore, settings: C.FiscalSettings, amountCents: bigint): C.FiscalNoteTaxes {
-  const competence = today();
+export function noteTaxes(
+  store: FiscalDescriptionStore,
+  settings: C.FiscalSettings,
+  amountCents: bigint,
+  competence = today(),
+): C.FiscalNoteTaxes {
   const issCents = C.fiscalIssCents(amountCents, settings.issRate);
   const { rate, classification } = taxRulesFor(store, competence, settings);
   let ibsCbs: C.FiscalNoteTaxes["ibsCbs"] = null;
@@ -150,10 +154,41 @@ function noteTaxes(store: FiscalDescriptionStore, settings: C.FiscalSettings, am
   };
 }
 
-/** As entradas da descrição de uma venda: uma por item vigente, antes da aplicação (sem lote no mock). */
-function entriesOf(sale: MockSale): C.FiscalDescriptionEntry[] {
+/** O que a nota cobre: a venda inteira, só o que não é pacote ou uma dose aplicada (ADR-0055 §4). */
+interface NoteScope {
+  readonly withoutPackages?: boolean;
+  readonly dose?: C.FiscalDocument["dose"];
+}
+const scopeOf = (store: FiscalDescriptionStore, sale: MockSale, dose: NoteScope["dose"]): NoteScope => ({
+  dose,
+  withoutPackages: packageTiming(store, sale) === "application",
+});
+
+/** As entradas da descrição: uma por item vigente, antes da aplicação (sem lote no mock), ou só a dose da nota. */
+function entriesOf(sale: MockSale, amountCents: bigint, scope: NoteScope): C.FiscalDescriptionEntry[] {
+  if (scope.dose) {
+    const application = currentApplication(scope.dose.entitlementId);
+    return [
+      {
+        kind: "vaccine",
+        name: scope.dose.vaccine,
+        manufacturer: application?.product.manufacturer ?? null,
+        lotNumber: application?.lot.number ?? null,
+        expiresOn: application?.lot.expiresOn ?? null,
+        applied: application !== null,
+        appliedOn: scope.dose.appliedOn,
+        quantity: 1,
+        unitPriceCents: amountCents,
+        discountCents: 0n,
+        totalCents: amountCents,
+        packageName: sale.items.find((i) => i.itemKind === "package")?.itemName ?? null,
+        patient: null,
+      },
+    ];
+  }
   return sale.items
     .filter((item) => item.quantity - item.cancelledQuantity > 0)
+    .filter((item) => !scope.withoutPackages || item.itemKind !== "package")
     .map((item) => ({
       kind: item.itemKind === "service" ? "service" : "vaccine",
       name: item.itemName,
@@ -180,6 +215,7 @@ function describeSale(
   sale: MockSale,
   amountCents: bigint,
   maskPersonalData: boolean,
+  scope: NoteScope = {},
 ): C.FiscalDescriptionResult {
   const desc = store.descriptions[settings.legalEntityId] ?? defaultDescriptionConfig(settings.legalEntityId);
   const approx = ibptApproximateRates(store, settings);
@@ -191,7 +227,7 @@ function describeSale(
       fields: desc.fields,
       groupItems: desc.groupItems,
     },
-    entries: entriesOf(sale),
+    entries: entriesOf(sale, amountCents, scope),
     expectedTotalCents: amountCents,
     additionalInfo: approx ? C.approximateTaxesText(amountCents, approx) : null,
     maskPersonalData,
@@ -356,14 +392,15 @@ export function createFiscalDescriptionMock(
     },
     preview: async (input) => {
       allow("fiscal.read");
-      const { saleId } = parse(C.FiscalPreviewRequestSchema, input);
+      const { saleId, entitlementId } = parse(C.FiscalPreviewRequestSchema, input);
       const sale = find(getCommerceStore(session).sales, saleId);
       unit(session, sale.unitId, "fiscal.read", false);
       if (sale.status !== "confirmed") fail("fiscal.preview_unavailable");
       const settings = settingsOf(sale.legalEntityId);
-      const total = C.moneyToCents(sale.total);
-      const taxes = settings.configured ? noteTaxes(db(), settings, total) : null;
-      const result = describeSale(db(), settings, sale, total, true);
+      const dose = entitlementId ? doseToNote(session, db(), sale, entitlementId) : null;
+      const total = C.moneyToCents(dose?.amount ?? saleNoteAmount(db(), sale));
+      const taxes = settings.configured ? noteTaxes(db(), settings, total, dose?.appliedOn) : null;
+      const result = describeSale(db(), settings, sale, total, true, scopeOf(db(), sale, dose));
       const issues: C.FiscalIssue[] = [];
       if (!settings.enabled || !settings.serviceCode)
         issues.push({
@@ -379,14 +416,21 @@ export function createFiscalDescriptionMock(
           code: "ibs_cbs_rule_missing",
           message: "Sem alíquota ou classificação do IBS e da CBS vigente para a competência.",
         });
-      const existing = db().documents.find((d) => d.sale.id === saleId && d.status !== "cancelled") ?? null;
+      const existing =
+        db().documents.find(
+          (d) =>
+            d.sale.id === saleId &&
+            d.status !== "cancelled" &&
+            (d.dose?.entitlementId ?? null) === (entitlementId ?? null),
+        ) ?? null;
       const paid = C.saleAcceptsFiscalDocument(sale);
       const national = settings.national;
       const nationalOn = national && national.environment !== "disabled" && national.dpsSeries;
-      const gross = sale.items.reduce(
-        (s, i) => s + C.moneyToCents(i.listPrice) * BigInt(i.quantity - i.cancelledQuantity),
-        0n,
-      );
+      const gross = dose
+        ? total
+        : sale.items
+            .filter((i) => i.itemKind !== "package" || packageTiming(db(), sale) !== "application")
+            .reduce((s, i) => s + C.moneyToCents(i.listPrice) * BigInt(i.quantity - i.cancelledQuantity), 0n);
       return parse(C.FiscalPreviewSchema, {
         preview: true,
         environment: settings.enabled ? (nationalOn ? national.environment : "simulated") : null,
@@ -411,7 +455,7 @@ export function createFiscalDescriptionMock(
         totals: {
           gross: C.centsToMoney(gross),
           discount: C.centsToMoney(gross > total ? gross - total : 0n),
-          total: sale.total,
+          total: C.centsToMoney(total),
         },
         taxes,
         dps: nationalOn
@@ -454,7 +498,7 @@ export function freezeFiscalContent(
   const settings = store.settings.find((s) => s.legalEntityId === document.legalEntity.id);
   if (!sale || !settings) return;
   const amountCents = C.moneyToCents(document.amount);
-  const result = describeSale(store, settings, sale, amountCents, false);
+  const result = describeSale(store, settings, sale, amountCents, false, scopeOf(store, sale, document.dose));
   if (!result.ok) return;
   store.contents[document.id] = {
     createdAt: now(),
@@ -462,7 +506,7 @@ export function freezeFiscalContent(
     additionalInfo: result.additionalInfo,
     mode: result.mode,
     lines: result.lines.map(lineOf),
-    taxes: noteTaxes(store, settings, amountCents),
+    taxes: noteTaxes(store, settings, amountCents, document.dose?.appliedOn ?? undefined),
   };
 }
 

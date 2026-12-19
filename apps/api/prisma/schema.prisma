@@ -2160,6 +2160,8 @@ model Sale {
   status             String    @default("draft")
   /// unpaid | partial | paid | partially_refunded | refunded
   paymentStatus      String    @default("unpaid") @map("payment_status")
+  /// payment | application: gravado quando a venda é quitada (ADR-0055 §4)
+  packageNoteTiming  String?   @map("package_note_timing")
   grossTotal         Decimal   @default(0) @map("gross_total") @db.Decimal(14, 2)
   discountTotal      Decimal   @default(0) @map("discount_total") @db.Decimal(14, 2)
   total              Decimal   @default(0) @db.Decimal(14, 2)
@@ -2356,6 +2358,38 @@ model SalePayment {
   @@index([tenantId, sessionId])
   @@index([tenantId, saleId])
   @@map("sale_payments")
+}
+
+/// ADR-0055: o razão da receita da venda (só inclusão, gravado pelo banco: `sale_revenue_sync`).
+model SaleRevenueEntry {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId        String   @map("sale_id") @db.Uuid
+  saleItemId    String   @map("sale_item_id") @db.Uuid
+  entitlementId String?  @map("entitlement_id") @db.Uuid
+  applicationId String?  @map("application_id") @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  appliedUnitId String?  @map("applied_unit_id") @db.Uuid
+  /// dose_applied | dose_reversed | service_sold | adjustment
+  kind          String
+  doses         Int
+  amount        Decimal  @db.Decimal(14, 2)
+  recognizedOn  DateTime @map("recognized_on") @db.Date
+  /// O dia em que a receita nasceu (o do estorno e do ajuste é o da dose ou do serviço).
+  originOn      DateTime @map("origin_on") @db.Date
+  opening       Boolean  @default(false)
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, recognizedOn], map: "sale_revenue_entries_unit_day_idx")
+  @@index([tenantId, saleId], map: "sale_revenue_entries_sale_idx")
+  @@index([tenantId, saleItemId], map: "sale_revenue_entries_item_idx")
+  @@index([tenantId, entitlementId], map: "sale_revenue_entries_entitlement_idx")
+  @@index([tenantId, applicationId], map: "sale_revenue_entries_application_idx")
+  @@index([tenantId, appliedUnitId], map: "sale_revenue_entries_applied_unit_idx")
+  @@index([tenantId, legalEntityId, recognizedOn], map: "sale_revenue_entries_legal_entity_idx")
+  @@map("sale_revenue_entries")
 }
 
 /// Devolução ao cliente: pendente → feita | com o Financeiro (PIX) | trocada por outra forma.
@@ -3282,6 +3316,8 @@ model FiscalSettings {
   /// national_api | municipal_system
   issuerChannel             String    @default("national_api") @map("issuer_channel")
   applicationWaitMinutes    Int       @default(0) @map("application_wait_minutes")
+  /// payment | application: quando sai a nota do pacote (ADR-0055 §4)
+  packageNoteTiming         String    @default("payment") @map("package_note_timing")
   version                   Int       @default(1)
   updatedAt                 DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   updatedBy                 String    @map("updated_by") @db.Uuid
@@ -3774,6 +3810,10 @@ model FiscalDocument {
   /// simulated | homologation | production
   environment         String?
   saleId              String    @map("sale_id") @db.Uuid
+  /// A dose de pacote da nota (ADR-0055 §4); nula na nota da venda.
+  entitlementId       String?   @map("entitlement_id") @db.Uuid
+  /// O dia do serviço da nota da dose; nulo: o da entrada na fila.
+  competenceAt        DateTime? @map("competence_at") @db.Timestamptz(6)
   unitId              String    @map("unit_id") @db.Uuid
   legalEntityId       String    @map("legal_entity_id") @db.Uuid
   takerKind           String    @map("taker_kind")

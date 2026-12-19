@@ -478,8 +478,8 @@ export class FiscalAccountingExportService {
       SELECT st.id, b.settled_on::text AS settled_on,
              (st.reversed_at AT TIME ZONE u.timezone)::date::text AS reversed_on, st.reversed_at IS NOT NULL AS reversed,
              u.code AS unit_code, s.number AS sale_number,
-             (SELECT fd.number FROM fiscal_documents fd
-               WHERE fd.sale_id = t.sale_id AND fd.status = 'authorized' ORDER BY fd.id DESC LIMIT 1) AS note_number,
+             (SELECT string_agg(fd.number, ', ' ORDER BY fd.id) FROM fiscal_documents fd
+               WHERE fd.sale_id = t.sale_id AND fd.status = 'authorized') AS note_number,
              t.origin, CASE WHEN pc.name IS NULL THEN c.name ELSE pc.name || ' / ' || c.name END AS category,
              t.counterparty_kind, t.counterparty_name, coalesce(sp.cnpj, cc.cnpj) AS counterparty_doc,
              t.document_number, t.description, t.issued_on::text AS issued_on, t.due_on::text AS due_on,
@@ -541,8 +541,8 @@ export class FiscalAccountingExportService {
       }[]
     >`
       SELECT p.id, p.business_date::text AS day, u.code AS unit_code, s.number AS sale_number,
-             (SELECT fd.number FROM fiscal_documents fd
-               WHERE fd.sale_id = s.id AND fd.status = 'authorized' ORDER BY fd.id DESC LIMIT 1) AS note_number,
+             (SELECT string_agg(fd.number, ', ' ORDER BY fd.id) FROM fiscal_documents fd
+               WHERE fd.sale_id = s.id AND fd.status = 'authorized') AS note_number,
              p.method, a.name AS acquirer, p.installments, p.receipt_number, p.amount::text AS amount,
              p.corrected_at IS NOT NULL AS corrected, p.not_received_title_id IS NOT NULL AS not_received,
              cc.corporate_name AS company_name, cc.cnpj AS company_cnpj
@@ -592,8 +592,8 @@ export class FiscalAccountingExportService {
     >`
       SELECT r.id, (r.executed_at AT TIME ZONE u.timezone)::date::text AS day, u.code AS unit_code,
              s.number AS sale_number,
-             (SELECT fd.number FROM fiscal_documents fd
-               WHERE fd.sale_id = s.id AND fd.status = 'authorized' ORDER BY fd.id DESC LIMIT 1) AS note_number,
+             (SELECT string_agg(fd.number, ', ' ORDER BY fd.id) FROM fiscal_documents fd
+               WHERE fd.sale_id = s.id AND fd.status = 'authorized') AS note_number,
              r.method, r.receipt_number, r.amount::text AS amount
         FROM sale_refunds r
         JOIN sales s ON s.id = r.sale_id

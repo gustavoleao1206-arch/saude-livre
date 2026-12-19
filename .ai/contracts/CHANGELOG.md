@@ -1,5 +1,34 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.74.0 — 2026-12-19 (Pacotes: caixa x competência)
+
+ADR-0055 (Lucro Real, etapa 4). Migrações `20261219230000_m06_receita_por_dose_aplicada` e
+`20261220000000_m13_nota_do_pacote_por_dose`.
+
+### Novo
+- `GET /finance/customer-advances` (`finance.read`) → `CustomerAdvanceSummary`: o adiantamento de clientes no mês, por unidade, com o
+  que está vencido sem uso.
+- `GET /finance/customer-advances/sales` (cursor) → `CustomerAdvanceSalePage`: venda a venda, nas situações `advance`, `expired` e
+  `receivable`. Nenhuma das duas traz pessoa.
+- `GET /fiscal/advance-taxes` (`fiscal.read`) → `FiscalAdvanceTaxSummary`: CBS e IBS do pagamento antecipado no mês, por CNPJ.
+- `GET /fiscal/advance-taxes/sales` (cursor) → `FiscalAdvanceTaxSalePage`.
+- `GET /fiscal/sales/:saleId/notes` (`fiscal.read` na unidade da venda) → `FiscalSaleNotes`: a nota da venda, a de cada dose aplicada, as
+  que faltam e as doses que ainda esperam a aplicação.
+- `advanceTaxMovements`, `advanceTaxDebit` e `addAdvanceTax`: a conta da antecipação, usada pela API e pela API fictícia.
+
+### Campos novos
+- `FiscalEstablishment.packageNoteTiming` (`payment` ou `application`), opcional na leitura e na gravação. Sem valor, é `payment`.
+- `FiscalDocument.dose` (a dose da nota) e `FiscalDocument.review` (o que conferir na nota autorizada: `dose_reversed`,
+  `application_changed` ou `amount_changed`).
+- `entitlementId`, opcional, em `POST /fiscal/documents` e `POST /fiscal/previews`: a nota de uma dose aplicada.
+- Indicadores do painel `sales_total` (Total vendido) e `customer_advances` (Adiantamento de clientes).
+
+### Muda o significado
+- No painel, `net_revenue`, `result` e `margin` seguem a **dose aplicada e o serviço**, não mais a venda confirmada. O custo da dose
+  estornada sai no dia do estorno.
+- `net_revenue` deixa de se abrir por `payment_method`; quem se abre por forma de pagamento é `sales_total`.
+- `POST /fiscal/documents/:id/retry` recalcula o valor da nota pelo que a venda ou a dose tem agora.
+
 ## 0.73.0 — 2026-12-19 (Créditos de CBS e IBS)
 
 ADR-0054 §14 (Lucro Real, etapa 3, parte 3.3). Migração `20261219210000_m13_creditos_cbs_ibs`, aditiva.
