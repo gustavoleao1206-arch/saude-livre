@@ -50,6 +50,7 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
  */
 export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'card_acquirers.name_key',
+  'consumables.name_key',
   // ADR-0037: a contagem de tokens da leitura por IA (o consumo e o custo), não credencial.
   'document_ai_reads.input_tokens',
   'document_ai_reads.output_tokens',

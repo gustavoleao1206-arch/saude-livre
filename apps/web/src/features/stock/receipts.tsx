@@ -136,8 +136,14 @@ function Receipts() {
             </Link>
           </h2>
           <p>
-            {doseLabel(r.doses)} · {r.invoiceTotal !== null && `${formatMoney(r.invoiceTotal)} · `}
-            {r.itemCount} itens
+            {r.itemCount > 0 && `${doseLabel(r.doses)} · `}
+            {r.invoiceTotal !== null && `${formatMoney(r.invoiceTotal)} · `}
+            {[
+              r.itemCount > 0 && plural(r.itemCount, "vacina", "vacinas"),
+              r.consumableCount > 0 && plural(r.consumableCount, "insumo", "insumos"),
+            ]
+              .filter(Boolean)
+              .join(" e ")}
           </p>
           <ReceiptBadges receipt={r} />
           <Stamp value={r.received} />
@@ -149,6 +155,7 @@ function Receipts() {
     </>
   );
 }
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 function ReceiptBadges({
   receipt: r,
 }: {
@@ -204,11 +211,17 @@ function Receipt({ id }: { id: string }) {
             <p>
               Emitente: {r.invoice.issuerCnpj} · Destinatário: {r.invoice.recipientCnpj}
             </p>
-            <p>Temperatura de chegada: {temperatureLabel(r.arrivalTemperatureC)} °C</p>
+            {r.arrivalTemperatureC !== null && (
+              <p>Temperatura de chegada: {temperatureLabel(r.arrivalTemperatureC)} °C</p>
+            )}
             <p>
               Recebido por <Stamp value={r.received} />
             </p>
-            {r.withoutOrderReason && <Notice>Sem pedido: {r.withoutOrderReason}</Notice>}
+            {r.withoutOrderReason && (
+              <Notice>
+                {r.withoutOrder ? "Sem pedido" : "Bonificação ou doação"}: {r.withoutOrderReason}
+              </Notice>
+            )}
             {r.branchReason && <Notice>Compra lançada na Filial: {r.branchReason}</Notice>}
             {r.xmlStored ? (
               <p>XML da nota guardado.</p>
@@ -241,9 +254,11 @@ function Receipt({ id }: { id: string }) {
             />
             {can("stock.receive") && !r.reversed && !r.pendingRequestId && (
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" onClick={() => setAction("return")}>
-                  Devolver ao fornecedor
-                </Button>
+                {r.items.length > 0 && (
+                  <Button variant="outline" onClick={() => setAction("return")}>
+                    Devolver ao fornecedor
+                  </Button>
+                )}
               </div>
             )}
           </Section>
@@ -279,6 +294,46 @@ function Receipt({ id }: { id: string }) {
               </Table>
             </Section>
           ))}
+          {r.consumables.length > 0 && (
+            <Section title="Insumos da nota">
+              <ul className="divide-y">
+                {r.consumables.map((line) => (
+                  <li key={line.id} className="min-w-0 space-y-1 py-3 [overflow-wrap:anywhere] first:pt-0 last:pb-0">
+                    <p className="font-semibold">{line.consumable.name}</p>
+                    <p>
+                      Entraram {C.consumableQuantityText(line.accepted, line.consumable.unit)}
+                      {line.unitsPerPackage > 1 &&
+                        ` · Na nota: ${line.quantity} com ${C.consumableQuantityText(line.unitsPerPackage, line.consumable.unit)} em cada`}
+                    </p>
+                    {line.acquisitionCost !== null && (
+                      <p>
+                        {formatMoney(line.acquisitionCost)}
+                        {line.unitCost !== null && ` · ${formatMoney(line.unitCost, 4)} cada`}
+                      </p>
+                    )}
+                    {line.refused > 0 && (
+                      <p>
+                        Recusados na porta: {C.consumableQuantityText(line.refused, line.consumable.unit)}
+                        {line.refusalReason && ` · ${C.STOCK_REFUSAL_REASON_LABELS[line.refusalReason]}`}
+                        {line.refusalNote && ` · ${line.refusalNote}`}
+                      </p>
+                    )}
+                    {(line.lotNumber || line.expiresOn) && (
+                      <p className="text-sm text-muted-foreground">
+                        {[
+                          line.lotNumber && `Lote ${line.lotNumber}`,
+                          line.expiresOn && `Validade ${dateLabel(line.expiresOn)}`,
+                        ]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                    )}
+                    {line.isBonus && <SupplyBadge>Bonificação</SupplyBadge>}
+                  </li>
+                ))}
+              </ul>
+            </Section>
+          )}
           <Section title="Recusas na porta">
             {r.refusals.length ? (
               r.refusals.map((v, i) => (
@@ -325,6 +380,7 @@ function Receipt({ id }: { id: string }) {
                 Será pedido um estorno com o motivo, aprovado por outra pessoa; o lançamento original fica no histórico.
                 O estorno só é possível se os lotes ainda tiverem as doses recebidas, no disponível ou nos bloqueios
                 deste recebimento. Doses já consumidas, perdidas ou comprometidas impedem o estorno.
+                {r.consumables.length > 0 && ` ${consumablesReversal}`}
               </Notice>
               <Field name="reason" label="Motivo do estorno" type="textarea" />
             </StockForm>
@@ -357,6 +413,7 @@ function Receipt({ id }: { id: string }) {
     </>
   );
 }
+const consumablesReversal = "Os insumos da nota também saem do saldo, que precisa cobrir a quantidade recebida.";
 function ReturnLines({ lots, blocks }: { lots: C.StockLotRef[]; blocks: C.StockBlock[] }) {
   const { control } = useFormContext(),
     lines = useWatch({ control, name: "lines" }) as { lotId: string }[],
@@ -456,7 +513,11 @@ function receiptControls(r: C.StockReceipt, allowed: boolean, open: (action: "ex
         ? "Há um pedido aguardando aprovação."
         : null;
   return {
-    edit: { onSelect: () => open("expiry"), disabledReason },
+    edit: {
+      onSelect: () => open("expiry"),
+      disabledReason:
+        disabledReason ?? (r.items.length ? null : "Esta nota não tem lote de vacina para corrigir a validade."),
+    },
     remove: { onSelect: () => open("reversal"), disabledReason },
   };
 }
@@ -503,6 +564,7 @@ function ReceiptCorrection({
             Será pedido um estorno com o motivo, aprovado por outra pessoa; o lançamento original fica no histórico. O
             estorno só é possível se os lotes ainda tiverem as doses recebidas, no disponível ou nos bloqueios deste
             recebimento. Doses já consumidas, perdidas ou comprometidas impedem o estorno.
+            {r.consumables.length > 0 && ` ${consumablesReversal}`}
           </Notice>
           <Field name="reason" label="Motivo do estorno" type="textarea" />
         </StockForm>

@@ -108,6 +108,10 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['stock_balances'],
   // ADR-0053: a posição aponta o CNPJ e a apresentação; o ajuste, também a unidade e o lote.
   ['stock_cost_positions', 'stock_cost_adjustments'],
+  // ADR-0054 §11: o movimento do insumo aponta a linha da nota; o código do fornecedor e a linha, o recebimento.
+  ['consumable_movements'],
+  ['consumable_balances', 'consumable_cost_positions', 'consumable_supplier_codes', 'consumable_receipt_items'],
+  ['consumables'],
   ['stock_inventory_counts'],
   ['stock_minimums'],
   ['stock_receipt_refusals'],
@@ -221,6 +225,7 @@ export const SMALL_PARENT_TABLES: ReadonlySet<string> = new Set([
   'cold_equipments',
   'company_contracts',
   'consent_terms',
+  'consumables',
   'finance_accounts',
   'finance_categories',
   'finance_openings',

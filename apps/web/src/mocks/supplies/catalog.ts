@@ -60,6 +60,45 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
     touch(row);
     return viewProduct(row);
   }
+  const consumable = (id: string) => db.consumables.find((c) => c.id === id) ?? fail("resource.not_found");
+  const viewConsumable = (c: C.Consumable) => C.ConsumableSchema.parse({ ...c });
+  const uniqueConsumable = (data: { name?: string; gtin?: string | null }, id?: string) => {
+    const others = db.consumables.filter((c) => c.id !== id);
+    if (data.name && others.some((c) => C.normalizeCatalogName(c.name) === C.normalizeCatalogName(data.name!)))
+      fail("consumable.name_duplicate", "name");
+    if (data.gtin && others.some((c) => C.gtin14(c.gtin) === C.gtin14(data.gtin!)))
+      fail("consumable.gtin_duplicate", "gtin");
+  };
+  async function consumableStatus(id: string, input: C.VersionedRequest, status: C.ActiveStatus) {
+    await manage();
+    const row = consumable(id);
+    version(row, input);
+    if (row.status !== status) {
+      row.status = status;
+      row.version++;
+    }
+    return viewConsumable(row);
+  }
+  /** Só pelo GTIN: a ligação pelo recebimento fica nos testes da API. */
+  function noteHint(itemGtin: string | null) {
+    const gtin = C.gtin14(itemGtin);
+    const [found] = getNfeStore(session)
+      .notes.flatMap(({ note }) => note.items.map((item) => ({ note, item })))
+      .filter(({ item }) => gtin !== null && item.ncm && C.gtin14(item.gtin) === gtin)
+      .sort((a, b) => b.note.issuedOn.localeCompare(a.note.issuedOn));
+    return C.ItemNoteHintSchema.parse({
+      hint: found
+        ? {
+            noteNumber: found.note.number,
+            issuedOn: found.note.issuedOn,
+            issuerName: found.note.issuer.name,
+            ncm: found.item.ncm,
+            cest: found.item.cest,
+            taxClassCode: found.item.ibsCbs?.classCode ?? null,
+          }
+        : null,
+    });
+  }
   return {
     async listVaccines(input) {
       await read();
@@ -129,26 +168,9 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
       await read();
       return viewProduct(product(id));
     },
-    /** Só pelo GTIN: a ligação pelo recebimento fica nos testes da API. */
     async productNoteHint(id) {
       await manage();
-      const gtin = C.gtin14(product(id).gtin);
-      const [found] = getNfeStore(session)
-        .notes.flatMap(({ note }) => note.items.map((item) => ({ note, item })))
-        .filter(({ item }) => gtin !== null && item.ncm && C.gtin14(item.gtin) === gtin)
-        .sort((a, b) => b.note.issuedOn.localeCompare(a.note.issuedOn));
-      return C.ItemNoteHintSchema.parse({
-        hint: found
-          ? {
-              noteNumber: found.note.number,
-              issuedOn: found.note.issuedOn,
-              issuerName: found.note.issuer.name,
-              ncm: found.item.ncm,
-              cest: found.item.cest,
-              taxClassCode: found.item.ibsCbs?.classCode ?? null,
-            }
-          : null,
-      });
+      return noteHint(product(id).gtin);
     },
     async createProduct(input) {
       await manage();
@@ -187,5 +209,56 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
     },
     deactivateProduct: (id, input) => productStatus(id, input, "inactive"),
     reactivateProduct: (id, input) => productStatus(id, input, "active"),
+    async listConsumables(input) {
+      await read();
+      const q = parse(C.ConsumableListQuerySchema, input);
+      return paginate(
+        db.consumables
+          .filter(
+            (c) =>
+              (!q.status || c.status === q.status) &&
+              (!q.category || c.category === q.category) &&
+              (matchesCatalogName(q.q, c.name) || matchesDigits(q.q, c.gtin)),
+          )
+          .map(viewConsumable)
+          .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id)),
+        q,
+      );
+    },
+    async getConsumable(id) {
+      await read();
+      return viewConsumable(consumable(id));
+    },
+    async consumableNoteHint(id) {
+      await manage();
+      return noteHint(consumable(id).gtin);
+    },
+    async createConsumable(input) {
+      await manage();
+      const data = parse(C.ConsumableCreateRequestSchema, input);
+      uniqueConsumable(data);
+      const row = C.ConsumableSchema.parse({
+        ...data,
+        id: crypto.randomUUID(),
+        status: "active",
+        locked: false,
+        version: 1,
+      });
+      db.consumables.push(row);
+      return viewConsumable(row);
+    },
+    async updateConsumable(id, input) {
+      await manage();
+      const data = parse(C.ConsumableUpdateRequestSchema, input);
+      const row = consumable(id);
+      version(row, data);
+      assertChanges(row, data);
+      if (row.locked && data.unit !== undefined && data.unit !== row.unit) fail("consumable.unit_locked", "unit");
+      uniqueConsumable(data, id);
+      Object.assign(row, data, { version: row.version + 1 });
+      return viewConsumable(row);
+    },
+    deactivateConsumable: (id, input) => consumableStatus(id, input, "inactive"),
+    reactivateConsumable: (id, input) => consumableStatus(id, input, "active"),
   };
 }

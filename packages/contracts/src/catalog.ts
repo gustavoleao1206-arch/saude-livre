@@ -138,15 +138,15 @@ export type Vaccine = z.infer<typeof VaccineSchema>;
 
 const AbbreviationSchema = nullableFormField(cleanText(1, 20));
 
-/** Nome da vacina: a chave normalizada também precisa de 2 letras ou números (unicidade, CHECK do banco). */
-const VaccineNameSchema = cleanText(2, 120).refine(
+/** Nome da vacina ou do insumo: a chave normalizada também precisa de 2 letras ou números (unicidade, CHECK do banco). */
+export const CatalogNameSchema = cleanText(2, 120).refine(
   (v) => normalizeCatalogName(v).length >= 2,
   'Use ao menos 2 letras ou números',
 );
 
 export const VaccineCreateRequestSchema = z
   .object({
-    name: VaccineNameSchema,
+    name: CatalogNameSchema,
     abbreviation: AbbreviationSchema.default(null),
     route: VaccineRouteSchema,
     cardGroup: VaccineCardGroupSchema.nullable().default(null),
@@ -159,7 +159,7 @@ export type VaccineCreateRequest = z.input<typeof VaccineCreateRequestSchema>;
 export const VaccineUpdateRequestSchema = z
   .object({
     version: VersionSchema,
-    name: VaccineNameSchema.optional(),
+    name: CatalogNameSchema.optional(),
     abbreviation: AbbreviationSchema.optional(),
     route: VaccineRouteSchema.optional(),
     cardGroup: VaccineCardGroupSchema.nullable().optional(),

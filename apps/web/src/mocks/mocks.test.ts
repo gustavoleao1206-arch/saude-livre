@@ -41,7 +41,7 @@ describe("Mocks e permissões", () => {
       Atendimento: ["Pacientes", "Agendamentos", "Aplicações", "Envios ao DataSUS"],
       "Comercial e marketing": ["Vendas", "CRM", "Pacotes e planos", "Empresas e convênios"],
       "Suprimentos e estoque": [
-        "Catálogo de vacinas",
+        "Catálogo de vacinas e insumos",
         "Estoque e lotes",
         "Transferências entre unidades",
         "Perdas e avarias",
@@ -75,7 +75,7 @@ describe("Mocks e permissões", () => {
       Atendimento: ["Agendamentos", "Aplicações", "Envios ao DataSUS"],
       "Comercial e marketing": ["Pacotes e planos"],
       "Suprimentos e estoque": [
-        "Catálogo de vacinas",
+        "Catálogo de vacinas e insumos",
         "Estoque e lotes",
         "Transferências entre unidades",
         "Perdas e avarias",

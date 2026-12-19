@@ -92,7 +92,8 @@ Emitir NF-e pelo CRM é módulo novo: pede decisão do proprietário, credenciam
 ## 9. Parte 3.2: duas entregas
 
 1. **Catálogo fiscal** (seção 10): campos novos em cadastros que já existem.
-2. **Insumos no estoque:** cadastro e movimentação próprios. Ganham a própria seção quando começarem.
+2. **Insumos no estoque** (seção 11): cadastro e movimentação próprios. A transferência de insumo da Matriz para a Filial vem
+   logo depois, numa fatia à parte.
 
 ## 10. Catálogo fiscal
 
@@ -106,3 +107,33 @@ Emitir NF-e pelo CRM é módulo novo: pede decisão do proprietário, credenciam
 - **O CRM não traz a tabela oficial de NCM nem deduz classificação.** Ele confere só o número de dígitos.
 - O histórico não muda: cada item de nota guarda o NCM e os impostos com que chegou (seção 2).
 - As mudanças ficam na auditoria. Ver a sugestão pede a permissão de gerir o cadastro.
+
+## 11. Insumos no estoque
+
+O estoque só conhecia vacina: todo item precisava de apresentação, lote e dose. A nota com vacina e seringa juntas não entrava.
+
+- **Cadastro da rede, controle separado da vacina.** O insumo tem nome, categoria, unidade de controle (unidade, par, pacote,
+  caixa, rolo ou frasco), GTIN e classificação fiscal. O saldo é em número inteiro, por unidade da rede, sem lote e sem
+  reserva. O lote e a validade da nota ficam no recebimento, só para consulta.
+- **Razão próprio** (`consumable_movements`), só com INSERT. `consumable_post` é a única função que escreve saldo e razão, com a
+  mesma trava por CNPJ do custo da vacina, sempre a primeira.
+- **Custo médio móvel por insumo e CNPJ**, como na seção 2 do ADR-0053. Cada saída grava o custo do momento. O estorno devolve o
+  custo que saiu.
+- **Entrada só pela nota ou pelo saldo inicial.** O saldo inicial é um por insumo e unidade, antes do primeiro movimento, com
+  custo obrigatório: assim nenhum insumo nasce sem custo.
+- **Saída por uso, perda ou contagem.** O CRM não baixa seringa por dose aplicada: a equipe registra quando o insumo sai do
+  estoque ou conta de tempos em tempos. A falta na contagem conta como uso do período; a sobra entra pela média. A contagem
+  leva o saldo que a tela mostrou e é recusada se ele mudou.
+- **Na nota,** cada insumo tem a quantidade, quantas unidades vêm em cada embalagem e o valor da linha inteira. A parte recusada
+  na porta sai do custo na proporção. O código do fornecedor fica ligado ao insumo, com o fator da embalagem, e a próxima nota
+  já vem identificada. Se o mesmo código já foi de uma vacina, vale o uso mais recente.
+- **A nota com insumo pago passa pelo Financeiro.** O pedido de compra ainda é só de vacina, e sem pedido não há valor aprovado
+  para comparar.
+- **O estorno do recebimento tira os insumos junto,** e só é aceito se o saldo cobrir.
+- **Permissões:** as do estoque que já existem. O Aplicador recebe, registra uso e conta, sem ver custo nem estornar.
+
+Fica de fora desta entrega, e volta se o proprietário pedir: segunda aprovação para perda, contagem ou saldo inicial de insumo,
+mínimo e alerta de reposição, pedido de compra e cotação de insumo.
+
+**Correção que veio junto:** ao enviar o XML de uma nota com dois ou mais itens, a conferência mostrava só o primeiro. A lista
+era preenchida logo depois de o formulário ser reiniciado, e a biblioteca não redesenhava os itens novos.

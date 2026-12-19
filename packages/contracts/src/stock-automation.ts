@@ -188,6 +188,11 @@ export const StockReceiptMatchSchema = z
         conflict: z.boolean(),
         /** Sugestões para a pessoa escolher (nome parecido ou os lados do conflito). Nunca escolhidas sozinhas. */
         suggestions: z.array(MatchProductSchema),
+        /** (0.70.0) O item é um insumo já conhecido, pelo código do fornecedor ou pelo GTIN; nulo se é vacina ou novo. */
+        consumable: z
+          .object({ id: UuidSchema, unitsPerPackage: z.number().int().min(1).nullable() })
+          .nullable()
+          .default(null),
       }),
     ),
   })

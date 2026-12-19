@@ -146,6 +146,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_cost_positions',
       'stock_cost_adjustments',
       'stock_movements',
+      // ADR-0054 §11: o saldo, o custo e o razão dos insumos (só a função do banco grava) e a linha da nota
+      'consumable_balances',
+      'consumable_cost_positions',
+      'consumable_movements',
+      'consumable_receipt_items',
       'stock_receipt_items',
       'stock_receipt_item_lots',
       'stock_receipt_refusals',
@@ -272,6 +277,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_open_vials',
       // ADR-0045 etapa 2: o código do fornecedor muda só o vínculo (privilégio por coluna); quem gere o catálogo apaga.
       'stock_supplier_codes',
+      // ADR-0054 §11: o insumo e o código dele no fornecedor mudam só as colunas deles (privilégio por coluna).
+      'consumables',
+      'consumable_supplier_codes',
       // ADR-0045 etapa 3: a cotação, os itens, as propostas e os parâmetros de rentabilidade mudam só as colunas deles
       // (privilégio por coluna) e não se apagam; os preços da proposta são trocados (exclusão e inclusão).
       'purchase_quotes',
@@ -454,6 +462,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         // do M07a; o saldo inicial e a saída da transferência do M10a; a saída e a entrada da transferência do M10c;
         // a liberação da avaliação técnica (ADR-0045 etapa 4)
         stock_movements: 12,
+        consumables: 1,
+        consumable_receipt_items: 1,
+        consumable_supplier_codes: 1,
+        consumable_balances: 1,
+        consumable_cost_positions: 1,
+        consumable_movements: 1,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -582,6 +596,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'stock_cost_positions'
       | 'stock_cost_adjustments'
       | 'stock_movements'
+      | 'consumable_balances'
+      | 'consumable_cost_positions'
+      | 'consumable_movements'
       | 'finance_balances'
       | 'finance_movements'
       | 'tenant_export_chunks'
@@ -609,6 +626,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.productId,
         t.unitId,
         t.lotId,
+      ],
+      consumable_balances: (t) => [
+        `INSERT INTO consumable_balances (tenant_id, unit_id, consumable_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.consumableId,
+      ],
+      consumable_cost_positions: (t) => [
+        `INSERT INTO consumable_cost_positions (tenant_id, legal_entity_id, consumable_id)
+         VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.consumableId,
+      ],
+      consumable_movements: (t) => [
+        `INSERT INTO consumable_movements (tenant_id, unit_id, legal_entity_id, consumable_id, kind, quantity, unit_cost,
+           total_cost, cost_seq, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'consumption', -1, 1, 1, 99, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.consumableId,
+        t.userId,
       ],
       stock_movements: (t) => [
         `INSERT INTO stock_movements (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
@@ -833,6 +873,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.receiptId,
         t.productId,
+      ],
+      consumables: (t) => [
+        `INSERT INTO consumables (tenant_id, name, name_key, category, unit)
+         VALUES ($1::uuid, 'Intruso', 'intruso', 'other', 'unit')`,
+        t.tenantId,
+      ],
+      consumable_receipt_items: (t) => [
+        `INSERT INTO consumable_receipt_items (tenant_id, receipt_id, consumable_id, quantity, units_per_package,
+           accepted, product_value, acquisition_cost)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 1, 1, 1, 1)`,
+        t.tenantId,
+        t.receiptId,
+        t.consumableId,
+      ],
+      consumable_supplier_codes: (t) => [
+        `INSERT INTO consumable_supplier_codes (tenant_id, supplier_id, code, consumable_id, units_per_package,
+           confirmed_by, last_receipt_id)
+         VALUES ($1::uuid, $2::uuid, 'INTRUSO', $3::uuid, 1, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.supplierId,
+        t.consumableId,
+        t.userId,
+        t.receiptId,
       ],
       stock_supplier_codes: (t) => [
         `INSERT INTO stock_supplier_codes (tenant_id, supplier_id, code, product_id, commercial_unit, confirmed_by)

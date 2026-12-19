@@ -29,6 +29,8 @@ const PRODUCT_FIELDS = [
   'storageMinC',
   'storageMaxC',
 ];
+const CONSUMABLE_FIELDS = ['name', 'category', 'unit', 'gtin', 'ncm', 'cest', 'taxClassCode'];
+const CONSUMABLE_MOVEMENT_FIELDS = ['lines.consumableId', 'lines.quantity', 'lines.kind', 'reason'];
 const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'uf', 'stateRegistration', 'taxRegime'];
 /** (ADR-0045 etapa 4) Cadastro do equipamento de conservação, sem o responsável técnico nem o plano (texto livre). */
 const COLD_EQUIPMENT_REGISTER_FIELDS = [
@@ -480,6 +482,16 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'vaccine_product.updated': PRODUCT_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
   'vaccine_product.deactivated': [],
   'vaccine_product.reactivated': [],
+  // (ADR-0054 §11) Insumos.
+  'consumable.created': CONSUMABLE_FIELDS,
+  'consumable.updated': CONSUMABLE_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'consumable.deactivated': [],
+  'consumable.reactivated': [],
+  'stock.consumable_used': CONSUMABLE_MOVEMENT_FIELDS,
+  'stock.consumable_lost': CONSUMABLE_MOVEMENT_FIELDS,
+  'stock.consumable_opened': CONSUMABLE_MOVEMENT_FIELDS,
+  'stock.consumable_counted': [...CONSUMABLE_MOVEMENT_FIELDS, 'countedLines'],
+  'stock.consumable_reversed': CONSUMABLE_MOVEMENT_FIELDS,
   // O contato do fornecedor (pessoa natural) nunca entra: só a lista dos campos alterados.
   'supplier.created': [...SUPPLIER_FIELDS, 'contactFieldsChanged'],
   'supplier.updated': [...SUPPLIER_FIELDS, 'contactFieldsChanged'].flatMap((f) => [`before.${f}`, `after.${f}`]),
@@ -506,6 +518,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'supplierId',
     'doses',
     'itemCount',
+    'consumableCount',
     'withoutOrder',
     // ADR-0054: a compra entrou na Filial (o motivo fica no recebimento).
     'branchPurchase',
@@ -560,7 +573,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.ledger_divergence': ['count'],
   // (ADR-0053) O motivo é texto livre: fica só no lançamento de custo.
   'stock.cost_informed': ['lotId', 'productId', 'doses', 'unitCost', 'averageBefore', 'averageAfter'],
-  'stock.cost_divergence': ['legalEntityId', 'count'],
+  'stock.cost_divergence': ['legalEntityId', 'count', 'consumables'],
   // (ADR-0045 etapa 2) O código do produto no fornecedor é do fornecedor (não é dado pessoal).
   'stock.supplier_code_learned': ['supplierId', 'code', 'receiptId', 'productId', 'commercialUnit'],
   'stock.supplier_code_changed': [

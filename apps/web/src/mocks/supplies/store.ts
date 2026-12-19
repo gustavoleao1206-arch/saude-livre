@@ -80,6 +80,8 @@ export interface SuppliesStore {
   stock?: import("./stock-state").StockState;
   vaccines: C.Vaccine[];
   products: C.VaccineProduct[];
+  /** (ADR-0054 §11) Insumos da rede. */
+  consumables: C.Consumable[];
   suppliers: C.Supplier[];
   orders: C.PurchaseOrder[];
   limits: C.PurchaseApprovalLimit[];
@@ -134,6 +136,28 @@ function seed(session: C.SessionContext): SuppliesStore {
       storageMaxC: 8,
       locked: i === 0,
       status: i === 5 ? "inactive" : "active",
+    }),
+  );
+  const consumables = (
+    [
+      ["Seringa descartável 3 mL sintética", "application", "unit", "7890000000017"],
+      ["Luva de procedimento M sintética", "ppe", "pair", null],
+      ["Caixa de descarte 13 L sintética", "waste", "unit", null],
+    ] as const
+  ).map(([name, category, unit, gtin], i) =>
+    C.ConsumableSchema.parse({
+      id: supplyId(701 + i),
+      name,
+      category,
+      unit,
+      gtin,
+      ncm: i === 0 ? "90183119" : null,
+      cest: null,
+      taxClassCode: null,
+      status: "active",
+      // A caixa de descarte ainda não tem movimento.
+      locked: i < 2,
+      version: 1,
     }),
   );
   const date = (days: number) =>
@@ -202,6 +226,7 @@ function seed(session: C.SessionContext): SuppliesStore {
   return {
     vaccines,
     products,
+    consumables,
     suppliers,
     orders,
     limits: [

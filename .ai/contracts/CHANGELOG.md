@@ -1,5 +1,35 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.70.0 — 2026-12-19 (Insumos no estoque)
+
+ADR-0054 §11 (Lucro Real, etapa 3, parte 3.2). Migração `20261219120000_m04_insumos`, aditiva.
+
+### Novo (`consumables.ts`)
+- `GET`/`POST /consumables`, `GET`/`PATCH /consumables/:id`, `POST /consumables/:id/deactivate` e `/reactivate`: o cadastro da
+  rede. Ler pede `stock.read`; gerir pede `stock.catalog.manage`. A unidade de controle trava no primeiro movimento.
+- `GET /consumables/:id/note-hint` (`stock.catalog.manage`) → `ItemNoteHint`: a classificação da última nota com o insumo.
+- `GET /stock/consumables?unitId=` (`stock.read`) → `ConsumableStock`: saldo, custo médio e valor por insumo.
+- `GET /stock/consumables/movements` (`stock.read`) → `ConsumableMovementPage`: o histórico da unidade.
+- `POST /stock/consumables/outputs` (`stock.loss`), `/openings` (`stock.receive`) e `/counts` (`stock.count`), e
+  `POST /stock/consumables/movements/:id/reverse` (`stock.adjust`), todos com `Idempotency-Key` → `ConsumableMovements`.
+- Problemas `consumable.name_duplicate`, `consumable.gtin_duplicate`, `consumable.unit_locked`, `consumable.inactive`,
+  `consumable.insufficient`, `consumable.opening_exists`, `consumable.cost_unknown`, `consumable.count_changed` e
+  `consumable.not_reversible` (409).
+- Ações da trilha `consumable.*` e `stock.consumable_*`.
+
+### Campos novos
+- `StockReceiptCreateRequest.consumables`: os insumos da mesma nota, vazio por padrão. `StockReceipt.consumables`,
+  `StockReceiptListItem.consumableCount` e `StockRequest.consumables` (pedido de estorno).
+- `StockReceiptMatch.items[].consumable`: o insumo identificado pelo código do fornecedor ou pelo GTIN.
+
+### Muda o formato
+- `arrivalTemperatureC` do recebimento aceita nulo, no pedido e na resposta: só a nota com vacina exige a temperatura.
+- `items` do recebimento pode vir vazio quando a nota traz insumo.
+
+### Muda sem mudar o formato
+- `withoutOrderReason` também é gravado quando a nota só tem bonificação. Antes, a tela pedia o motivo e ele se perdia.
+- O alerta "recebida com bonificação ou doação" vale também para insumo.
+
 ## 0.69.0 — 2026-12-19 (Catálogo fiscal)
 
 ADR-0054 §10 (Lucro Real, etapa 3, parte 3.2). Migração `20261219090000_m04_catalogo_fiscal`, aditiva.

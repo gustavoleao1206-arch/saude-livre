@@ -1,9 +1,29 @@
+import type { ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { z } from "zod";
 import { brazilianMoneySchema, doseLabel, formatMoney, SupplyBadge } from "./shared";
+import type { ConsumableLine } from "./receipt-consumables";
 import type { receiptFormSchema } from "./receipt-form";
 
 type Item = z.input<typeof receiptFormSchema>["items"][number];
+export const costLabels = {
+  product: "Produto",
+  discount: "Desconto",
+  freight: "Frete",
+  insurance: "Seguro",
+  other: "Outras despesas",
+  ipi: "IPI",
+  icmsSt: "ICMS-ST",
+};
+export const blankCosts = {
+  product: "0,00",
+  discount: "0,00",
+  freight: "0,00",
+  insurance: "0,00",
+  other: "0,00",
+  ipi: "0,00",
+  icmsSt: "0,00",
+};
 export const costsSchema = z.object({
   product: brazilianMoneySchema(),
   discount: brazilianMoneySchema(),
@@ -13,6 +33,27 @@ export const costsSchema = z.object({
   ipi: brazilianMoneySchema(),
   icmsSt: brazilianMoneySchema(),
 });
+
+/** O item como está na nota, para conferir com o que foi preenchido. */
+export function SourceLine({ source, children }: { source: C.NfeDraft["items"][number]; children?: ReactNode }) {
+  return (
+    <div className="space-y-1 rounded-xl bg-muted p-3 text-sm [overflow-wrap:anywhere]">
+      <p className="font-medium">
+        Item {source.itemNumber} da nota · {source.description || "Descrição não informada"}
+      </p>
+      <p>
+        {source.quantity || "Quantidade pendente"} {source.commercialUnitText || "Unidade pendente"} · Código{" "}
+        {source.supplierCode ?? "ausente"} · GTIN {source.gtin ?? "ausente"}
+      </p>
+      {!!source.taxDetails?.length && (
+        <p>
+          Tributos destacados · {source.taxDetails.map((tax) => `${tax.label} ${formatMoney(tax.amount)}`).join(" · ")}
+        </p>
+      )}
+      {children}
+    </div>
+  );
+}
 
 /** qLote vem na unidade comercial. Não arredondar frações de dose nem presumir o fator. */
 export function lotDoses(quantity: string, factor: number | null): number | null {
@@ -33,6 +74,7 @@ function totalFor(item: Item, products: C.VaccineProduct[]) {
 export function ReceiptReview({
   unit,
   items,
+  consumables,
   products,
   orders,
   total,
@@ -41,6 +83,7 @@ export function ReceiptReview({
 }: {
   unit: string;
   items: Item[];
+  consumables: ConsumableLine[];
   products: C.VaccineProduct[];
   orders: C.StockReceiptOrderItemOption[];
   total: string;
@@ -64,12 +107,23 @@ export function ReceiptReview({
     const pending = !expected || !lotsReady || expected !== allocated || cents === null || cents < 0n;
     return { expected, allocated, pending, cents, orderItemId: item.orderItemId };
   });
+  const supplies = consumables.map((line) => {
+    const parts = costsSchema.safeParse(line.costs);
+    const cents = parts.success ? C.acquisitionCostCents(parts.data) : null;
+    const total = line.quantity * line.unitsPerPackage;
+    const refused = line.refused ? (line.refusedQuantity ?? 0) : 0;
+    const counted = Number.isSafeInteger(total) && total > 0 && refused >= 0 && refused <= total;
+    const explained = !line.refused || (refused > 0 && !!line.refusalReason);
+    return { cents, pending: !line.consumableId || !counted || !explained || cents === null || cents < 0n };
+  });
   const problems = lines.flatMap((row, i) => (row.pending ? [i + 1] : []));
+  const supplyProblems = supplies.flatMap((row, i) => (row.pending ? [i + 1] : []));
   const doses = lines.reduce((sum, l) => sum + (l.expected ?? 0), 0);
   const invoice = brazilianMoneySchema().safeParse(total);
-  const sum = lines.reduce((s, l) => s + (l.cents ?? 0n), 0n);
+  const all = [...lines, ...supplies];
+  const sum = all.reduce((s, l) => s + (l.cents ?? 0n), 0n);
   const amount = C.centsToMoney(sum);
-  const priced = lines.every((l) => l.cents !== null && l.cents >= 0n) && C.MONEY_PATTERN.test(amount);
+  const priced = all.every((l) => l.cents !== null && l.cents >= 0n) && C.MONEY_PATTERN.test(amount);
   const diff = invoice.success && priced ? sum - C.moneyToCents(invoice.data) : null;
   const mismatch =
     diff !== null && (diff > C.INVOICE_TOTAL_TOLERANCE_CENTS || (!refused && diff < -C.INVOICE_TOTAL_TOLERANCE_CENTS));
@@ -85,8 +139,11 @@ export function ReceiptReview({
       </div>
       <dl className="grid gap-3 sm:grid-cols-3">
         {[
-          ["Itens com pendência", `${problems.length} de ${items.length}`],
-          ["Conversão dos itens", lines.some((l) => l.expected === null) ? "A conferir" : doseLabel(doses)],
+          ["Itens com pendência", `${problems.length + supplyProblems.length} de ${all.length}`],
+          [
+            "Conversão dos itens",
+            !lines.length ? "Só insumos" : lines.some((l) => l.expected === null) ? "A conferir" : doseLabel(doses),
+          ],
           ["Valor dos itens", priced ? formatMoney(amount) : "A conferir"],
         ].map(([name, value]) => (
           <div key={name}>
@@ -97,6 +154,9 @@ export function ReceiptReview({
       </dl>
       {problems.length > 0 && (
         <p>Revise a apresentação, os lotes, as doses ou o custo dos itens {problems.join(", ")}.</p>
+      )}
+      {supplyProblems.length > 0 && (
+        <p>Revise o cadastro, a quantidade, a recusa ou o custo dos insumos {supplyProblems.join(", ")}.</p>
       )}
       {mismatch && (
         <p className="font-medium text-danger">

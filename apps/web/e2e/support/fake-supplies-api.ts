@@ -109,6 +109,14 @@ const ROUTES = [
   route("PATCH", "vaccine-products/:id", 200, (a, [id], _q, b) => a.catalog.updateProduct(id!, b)),
   route("POST", "vaccine-products/:id/deactivate", 200, (a, [id], _q, b) => a.catalog.deactivateProduct(id!, b)),
   route("POST", "vaccine-products/:id/reactivate", 200, (a, [id], _q, b) => a.catalog.reactivateProduct(id!, b)),
+  // ADR-0054 §11 (0.70.0): os insumos da rede.
+  route("GET", "consumables", 200, (a, _i, q) => a.catalog.listConsumables(q)),
+  route("POST", "consumables", 201, (a, _i, _q, b) => a.catalog.createConsumable(b), true),
+  route("GET", "consumables/:id", 200, (a, [id]) => a.catalog.getConsumable(id!)),
+  route("GET", "consumables/:id/note-hint", 200, (a, [id]) => a.catalog.consumableNoteHint(id!)),
+  route("PATCH", "consumables/:id", 200, (a, [id], _q, b) => a.catalog.updateConsumable(id!, b)),
+  route("POST", "consumables/:id/deactivate", 200, (a, [id], _q, b) => a.catalog.deactivateConsumable(id!, b)),
+  route("POST", "consumables/:id/reactivate", 200, (a, [id], _q, b) => a.catalog.reactivateConsumable(id!, b)),
   // --- fornecedores (4.1)
   route("GET", "suppliers", 200, (a, _i, q) => a.suppliers.list(q)),
   route("POST", "suppliers", 201, (a, _i, _q, b) => a.suppliers.create(b), true),
@@ -163,6 +171,19 @@ const ROUTES = [
   route("GET", "stock/transfer-suggestions", 200, (a, _i, q) => a.stock.transferSuggestions(q)),
   route("GET", "stock/supplier-comparison", 200, (a, _i, q) => a.stock.supplierComparison(q)),
   // (ADR-0053; 0.67.0) O custo médio e o custo informado depois.
+  // ADR-0054 §11 (0.70.0): saldo, saídas, contagem e histórico dos insumos.
+  route("GET", "stock/consumables", 200, (a, _i, q) => a.stock.consumableStock(q as never)),
+  route("GET", "stock/consumables/movements", 200, (a, _i, q) => a.stock.consumableMovements(q as never)),
+  route("POST", "stock/consumables/outputs", 201, (a, _i, _q, b) => a.stock.recordConsumableOutput(b), true),
+  route("POST", "stock/consumables/openings", 201, (a, _i, _q, b) => a.stock.openConsumables(b), true),
+  route("POST", "stock/consumables/counts", 201, (a, _i, _q, b) => a.stock.countConsumables(b), true),
+  route(
+    "POST",
+    "stock/consumables/movements/:id/reverse",
+    201,
+    (a, [id], _q, b) => a.stock.reverseConsumableMovement(id!, b),
+    true,
+  ),
   route("GET", "stock/costs", 200, (a, _i, q) => a.stock.costs(q)),
   route("POST", "stock/costs/inform", 201, (a, _i, _q, b) => a.stock.informCost(b), true),
   route("GET", "stock/margin-settings", 200, (a) => a.stock.marginSettings()),

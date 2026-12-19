@@ -24,6 +24,12 @@ const M04_TABLES = [
   'stock_cost_positions',
   'stock_cost_adjustments',
   'stock_movements',
+  'consumables',
+  'consumable_receipt_items',
+  'consumable_supplier_codes',
+  'consumable_balances',
+  'consumable_cost_positions',
+  'consumable_movements',
   'stock_inventories',
   'stock_inventory_counts',
   'stock_minimums',
@@ -98,7 +104,16 @@ describe('M03/M04: esquema de suprimentos e estoque (sl_test)', () => {
         app.$queryRaw<{ ok: boolean }[]>`SELECT has_table_privilege('sl_app', ${table}, ${privilege}) AS ok`.then(
           (r) => r[0]!.ok,
         );
-      for (const t of ['stock_balances', 'stock_movements', 'stock_cost_positions', 'stock_cost_adjustments']) {
+      for (const t of [
+        'stock_balances',
+        'stock_movements',
+        'stock_cost_positions',
+        'stock_cost_adjustments',
+        // ADR-0054 §11: só a consumable_post grava.
+        'consumable_balances',
+        'consumable_cost_positions',
+        'consumable_movements',
+      ]) {
         expect(await has(t, 'SELECT')).toBe(true);
         for (const p of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE']) expect(await has(t, p), `${t} ${p}`).toBe(false);
       }

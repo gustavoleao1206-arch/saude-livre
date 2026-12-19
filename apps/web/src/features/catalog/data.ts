@@ -1,7 +1,7 @@
 // Referência: M03/M04 3.5.
 //
-// Fachada de dados do catálogo de vacinas da rede (M04 2.4.2, rotas da seção 4.1): vacinas e
-// apresentações comerciais. Ler: `stock.read`; gerir: `stock.catalog.manage` de rede (MFA).
+// Fachada de dados do catálogo da rede (M04 2.4.2, rotas da seção 4.1): vacinas, apresentações
+// comerciais e insumos (ADR-0054 §11). Ler: `stock.read`; gerir: `stock.catalog.manage` de rede (MFA).
 //
 // - Toda alteração envia a `version` lida (`resource.version_conflict` se outra pessoa mudou).
 // - Depois do primeiro uso (`locked`), fatores, faixa e validade depois de aberto não mudam
@@ -48,6 +48,22 @@ export interface CatalogData {
   deactivateProduct(id: string, input: C.VersionedRequest): Promise<C.VaccineProduct>;
   /** `POST /vaccine-products/:id/reactivate` com `version` (vacina desativada → `catalog.product_inactive`). */
   reactivateProduct(id: string, input: C.VersionedRequest): Promise<C.VaccineProduct>;
+
+  // --- Insumos (0.70.0, ADR-0054 §11) ---
+  /** `GET /consumables` (cursor; categoria, situação e busca por nome ou GTIN). */
+  listConsumables(query: C.ConsumableListQuery): Promise<C.ConsumablePage>;
+  /** `GET /consumables/:id`. */
+  getConsumable(id: string): Promise<C.Consumable>;
+  /** `GET /consumables/:id/note-hint` (`stock.catalog.manage`): NCM, CEST e classificação da última nota em XML. */
+  consumableNoteHint(id: string): Promise<C.ItemNoteHint>;
+  /** `POST /consumables` → 201 (`consumable.name_duplicate`, `consumable.gtin_duplicate`). */
+  createConsumable(input: C.ConsumableCreateRequest): Promise<C.Consumable>;
+  /** `PATCH /consumables/:id` com `version` (`consumable.unit_locked` depois do primeiro movimento). */
+  updateConsumable(id: string, input: C.ConsumableUpdateRequest): Promise<C.Consumable>;
+  /** `POST /consumables/:id/deactivate` com `version`: o saldo continua e pode ser gasto. */
+  deactivateConsumable(id: string, input: C.VersionedRequest): Promise<C.Consumable>;
+  /** `POST /consumables/:id/reactivate` com `version`. */
+  reactivateConsumable(id: string, input: C.VersionedRequest): Promise<C.Consumable>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -139,6 +155,50 @@ export function createCatalogData(session: C.SessionContext): CatalogData {
       parseData(
         C.VaccineProductSchema,
         await browserApi.POST("/api/v1/vaccine-products/{id}/reactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+
+    listConsumables: async (query) =>
+      parseData(
+        C.ConsumablePageSchema,
+        await browserApi.GET("/api/v1/consumables", {
+          params: { query: queryOf(C.ConsumableListQuerySchema, query), header },
+        }),
+      ),
+    getConsumable: async (id) =>
+      parseData(C.ConsumableSchema, await browserApi.GET("/api/v1/consumables/{id}", { params: byId(id) })),
+    consumableNoteHint: async (id) =>
+      parseData(C.ItemNoteHintSchema, await browserApi.GET("/api/v1/consumables/{id}/note-hint", { params: byId(id) })),
+    createConsumable: async (input) =>
+      parseData(
+        C.ConsumableSchema,
+        await browserApi.POST("/api/v1/consumables", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.ConsumableCreateRequestSchema, input),
+        }),
+      ),
+    updateConsumable: async (id, input) =>
+      parseData(
+        C.ConsumableSchema,
+        await browserApi.PATCH("/api/v1/consumables/{id}", {
+          params: byId(id),
+          body: parseInput(C.ConsumableUpdateRequestSchema, input),
+        }),
+      ),
+    deactivateConsumable: async (id, input) =>
+      parseData(
+        C.ConsumableSchema,
+        await browserApi.POST("/api/v1/consumables/{id}/deactivate", {
+          params: byId(id),
+          body: parseInput(C.VersionedRequestSchema, input),
+        }),
+      ),
+    reactivateConsumable: async (id, input) =>
+      parseData(
+        C.ConsumableSchema,
+        await browserApi.POST("/api/v1/consumables/{id}/reactivate", {
           params: byId(id),
           body: parseInput(C.VersionedRequestSchema, input),
         }),

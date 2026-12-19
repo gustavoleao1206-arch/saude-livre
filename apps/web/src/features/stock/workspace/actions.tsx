@@ -139,7 +139,7 @@ export function Actions({
               <Link href={"/estoque/cadastro-pendente?" + values}>Cadastro pendente</Link>
             </DropdownMenuItem>
             <DropdownMenuItem asChild>
-              <Link href="/catalogo">Catálogo de vacinas</Link>
+              <Link href="/catalogo">Catálogo de vacinas e insumos</Link>
             </DropdownMenuItem>
             {can("purchases.read") && (
               <DropdownMenuItem asChild>

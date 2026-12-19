@@ -139,7 +139,7 @@ Todos trabalham na unidade **Demo Maceió - Ponta Verde**. Para ter duas pessoas
 
 ### Parte I — Catálogo (Administrador)
 
-40. Como Administrador, abra **Suprimentos → Catálogo de vacinas**, aba **Vacinas**. Em **Buscar por nome ou sigla**, procure uma de cada vez: `Influenza quadrivalente`, `Tetraviral` e `Meningocócica C`.
+40. Como Administrador, abra **Suprimentos → Catálogo de vacinas e insumos**, aba **Vacinas**. Em **Buscar por nome ou sigla**, procure uma de cada vez: `Influenza quadrivalente`, `Tetraviral` e `Meningocócica C`.
     - **Esperado:** cada vacina mostra a **Linha no cartão de vacinas**, o **Também conta para** e o código do SI-PNI. Influenza quadrivalente: "Influenza (gripe)", "Nenhuma outra linha" e "SI-PNI: 77". Tetraviral: "Tríplice/Tetra viral", "Varicela" (a dose conta também para a varicela na situação vacinal) e "SI-PNI: 56". Meningocócica C conjugada: "Outras vacinas" e "SI-PNI: 41".
 41. Na aba **Apresentações**, ache **Influenza 4V Fictícia**. Clique em **Ações** e em **Alterar**, escolha em **Fabricante na RNDS** a opção `152 — BUTANTAN — INSTITUTO BUTANTAN` (no teste, qualquer uma serve) e clique em **Salvar**.
     - **Esperado:** antes, o cartão da apresentação diz "SI-PNI: 77 (da vacina)", "Sem fabricante na RNDS" e "O envio aguarda os códigos necessários." Depois, "Apresentação salva com sucesso." e "Fabricante na RNDS: 152 — INSTITUTO BUTANTAN"; o aviso some. No envio simulado, a falta do código não segura o envio: o aviso vale para o envio real.

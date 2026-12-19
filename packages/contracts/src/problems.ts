@@ -1061,6 +1061,41 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'O número de doses sem custo deste lote mudou. Recarregue a página e confira antes de informar.',
   },
+  // (0.70.0, ADR-0054 §11) Insumos.
+  { code: 'consumable.name_duplicate', status: 409, message: 'Já existe um insumo com este nome.', field: 'name' },
+  { code: 'consumable.gtin_duplicate', status: 409, message: 'Já existe um insumo com este GTIN.', field: 'gtin' },
+  {
+    code: 'consumable.unit_locked',
+    status: 409,
+    message: 'A unidade de controle não muda depois do primeiro movimento. Cadastre outro insumo.',
+    field: 'unit',
+  },
+  { code: 'consumable.inactive', status: 409, message: 'Este insumo está desativado.' },
+  {
+    code: 'consumable.insufficient',
+    status: 409,
+    message: 'A quantidade passa do saldo do insumo nesta unidade. Confira o saldo ou registre a contagem.',
+  },
+  {
+    code: 'consumable.opening_exists',
+    status: 409,
+    message: 'Este insumo já tem movimento nesta unidade. Registre a diferença pela contagem.',
+  },
+  {
+    code: 'consumable.cost_unknown',
+    status: 409,
+    message: 'Este insumo ainda não tem custo neste CNPJ. Registre o saldo inicial com o custo.',
+  },
+  {
+    code: 'consumable.count_changed',
+    status: 409,
+    message: 'O saldo mudou depois que a tela abriu. Confira o saldo atual e registre a contagem de novo.',
+  },
+  {
+    code: 'consumable.not_reversible',
+    status: 409,
+    message: 'Este movimento já foi estornado ou não pode ser estornado por aqui.',
+  },
   {
     code: 'stock.alert_rule_locked',
     status: 409,

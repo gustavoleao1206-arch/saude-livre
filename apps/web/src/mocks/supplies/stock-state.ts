@@ -42,6 +42,30 @@ export interface StockState {
   /** (ADR-0053) O custo por dose informado depois, por lote. */
   informedCosts: Record<string, string>;
   pendingMovements: MockPendingMovement[];
+  // (ADR-0054 §11) Insumos: o razão (só inclusão) e o código do fornecedor aprendido no recebimento.
+  consumableMovements: MockConsumableMovement[];
+  consumableCodes: MockConsumableCode[];
+}
+export interface MockConsumableMovement {
+  id: string;
+  unitId: string;
+  consumableId: string;
+  kind: C.ConsumableMovementKind;
+  /** Com sinal: entrada positiva, saída negativa. */
+  quantity: number;
+  /** O custo total do lançamento, sempre positivo, em décimos de milésimo. */
+  totalTicks: bigint;
+  reason: string | null;
+  receipt: { id: string; invoiceNumber: number } | null;
+  reversesId: string | null;
+  recorded: C.PersonStamp;
+}
+export interface MockConsumableCode {
+  supplierId: string;
+  code: string;
+  consumableId: string;
+  unitsPerPackage: number;
+  confirmedAt: string;
 }
 /** (0.57.0, ADR-0045) Registro pendente: as doses restantes mudam só pelo razão dele (`pendingMovements`). */
 export interface MockPendingItem {
@@ -447,13 +471,15 @@ export function moveBlock(
 export function atomic<T>(supplies: SuppliesStore, db: StockState, action: () => T): T {
   const stockBefore = structuredClone(db),
     orders = structuredClone(supplies.orders),
-    products = structuredClone(supplies.products);
+    products = structuredClone(supplies.products),
+    consumables = structuredClone(supplies.consumables);
   try {
     return structuredClone(action());
   } catch (e) {
     Object.assign(db, stockBefore);
     supplies.orders = orders;
     supplies.products = products;
+    supplies.consumables = consumables;
     throw e;
   }
 }
@@ -487,6 +513,23 @@ export function getStockState(s: C.SessionContext): StockState {
     pendingItems: [],
     pendingMovements: [],
     informedCosts: {},
+    // Ids próprios: não mudam a sequência dos outros registros sintéticos.
+    consumableMovements: [
+      { index: 0, quantity: 400, ticks: 4_500n },
+      { index: 1, quantity: 120, ticks: 6_200n },
+    ].map(({ index, quantity, ticks }) => ({
+      id: supplyId(711 + index),
+      unitId: s.activeUnitId!,
+      consumableId: supplyId(701 + index),
+      kind: "opening" as const,
+      quantity,
+      totalTicks: ticks * BigInt(quantity),
+      reason: "Implantação sintética",
+      receipt: null,
+      reversesId: null,
+      recorded: stamp(s),
+    })),
+    consumableCodes: [],
   };
   supplies.stock = db;
   const date = (days: number) => new Date(Date.parse(today(s)) + days * 86400000).toISOString().slice(0, 10);
@@ -557,6 +600,7 @@ export function getStockState(s: C.SessionContext): StockState {
           newExpiresOn: null,
           pendingLines: [],
           pendingItem: null,
+          consumables: [],
           requested: { userId: supplyId(999), name: "Operador sintético", at: now() },
           decided: null,
           canDecide: false,
