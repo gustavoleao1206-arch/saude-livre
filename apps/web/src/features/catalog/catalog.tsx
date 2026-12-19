@@ -6,6 +6,9 @@ import { useController, useFormContext, useWatch } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
+import { ConsumablesList } from "./consumables";
+import { TaxFields, taxDefaults, taxDetails } from "./tax-fields";
+import { useStockLocation } from "@/features/stock/center/url";
 import { RndsCodeField, RndsCodes } from "./rnds-codes";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -28,10 +31,19 @@ import {
   useSupplies,
 } from "@/features/purchases/shared";
 export const formatAnvisa = (value: string) => value.replace(/^(\d)(\d{4})(\d{4})(\d{3})(\d)$/, "$1.$2.$3.$4-$5");
+const tabs = { vacinas: "vaccines", apresentacoes: "products", insumos: "consumables" } as const;
 export function CatalogPage() {
+  const { params, update } = useStockLocation();
+  const current = tabs[params.get("aba") as keyof typeof tabs] ?? "vaccines";
   return (
-    <SupplyPage title="Catálogo de vacinas" permission="stock.read">
-      <Tabs defaultValue="vaccines">
+    <SupplyPage title="Catálogo de vacinas e insumos" permission="stock.read">
+      <Tabs
+        value={current}
+        onValueChange={(value) => {
+          const [aba] = Object.entries(tabs).find(([, tab]) => tab === value)!;
+          update({ aba: aba === "vacinas" ? undefined : aba }, true);
+        }}
+      >
         <TabsList aria-label="Catálogo" className="mb-4 min-h-11">
           <TabsTrigger value="vaccines" className="px-4">
             Vacinas
@@ -39,12 +51,18 @@ export function CatalogPage() {
           <TabsTrigger value="products" className="px-4">
             Apresentações
           </TabsTrigger>
+          <TabsTrigger value="consumables" className="px-4">
+            Insumos
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="vaccines">
           <CatalogList kind="vaccines" />
         </TabsContent>
         <TabsContent value="products">
           <CatalogList kind="products" />
+        </TabsContent>
+        <TabsContent value="consumables">
+          <ConsumablesList />
         </TabsContent>
       </Tabs>
     </SupplyPage>
@@ -139,7 +157,12 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
                   </p>
                 )}
               </div>
-              <StatusBadge status={row.status === "active" ? "Ativo" : "Desativado"} />
+              <div className="flex flex-wrap items-center gap-2">
+                {"tradeName" in row && row.status === "active" && !row.ncm && (
+                  <SupplyBadge warning>Falta o NCM</SupplyBadge>
+                )}
+                <StatusBadge status={row.status === "active" ? "Ativo" : "Desativado"} />
+              </div>
             </div>
             {!("tradeName" in row) && (
               <p className="text-sm">
@@ -161,6 +184,7 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
                   {Object.entries({
                     "Registro ANVISA": formatAnvisa(row.anvisaRegistration),
                     GTIN: row.gtin ?? "Não informado",
+                    ...taxDetails(row),
                     "Doses por frasco": row.dosesPerVial,
                     "Frascos por embalagem": row.vialsPerPack,
                     "Validade depois de aberto": row.openVialHours ? `${row.openVialHours} horas` : "Não informada",
@@ -417,13 +441,16 @@ export function ProductForm({
   onReload: () => void;
 }) {
   const { catalog } = useSupplies();
+  const id = product?.id;
+  const loadHint = useCallback(() => catalog.productNoteHint(id!), [catalog, id]);
   return (
     <SupplyForm
       preventUnchanged={!!product}
       schema={C.VaccineProductCreateRequestSchema}
       defaults={
-        product ?? {
+        (product && { ...product, ...taxDefaults(product) }) ?? {
           vaccineId: "",
+          ...taxDefaults(),
           sipniCode: null,
           rndsManufacturerCode: null,
           manufacturer: "",
@@ -490,6 +517,7 @@ export function ProductForm({
         <Field name="storageMinC" label="Conservação mínima (°C)" type="number" disabled={product?.locked} required />
         <Field name="storageMaxC" label="Conservação máxima (°C)" type="number" disabled={product?.locked} required />
       </div>
+      <TaxFields loadHint={product && loadHint} />
     </SupplyForm>
   );
 }

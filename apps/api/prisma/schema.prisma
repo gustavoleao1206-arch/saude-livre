@@ -856,6 +856,11 @@ model VaccineProduct {
   sipniCode            String?   @map("sipni_code")
   /// Envio à RNDS (0.26.0): código do fabricante (BRFabricantePNI) que o RIA-R exige
   rndsManufacturerCode String?   @map("rnds_manufacturer_code")
+  /// Catálogo fiscal (0.69.0, ADR-0054): nulo até alguém preencher
+  ncm                  String?
+  cest                 String?
+  /// cClassTrib da CBS e do IBS
+  taxClassCode         String?   @map("tax_class_code")
   dosesPerVial         Int       @map("doses_per_vial")
   vialsPerPack         Int       @map("vials_per_pack")
   openVialHours        Int?      @map("open_vial_hours")
@@ -884,21 +889,26 @@ model VaccineProduct {
 
 /// Fornecedor (distribuidor). Da rede. O contato é dado de pessoa natural: fora do sl_readonly.
 model Supplier {
-  tenantId      String   @map("tenant_id") @db.Uuid
-  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  cnpj          String   @db.Char(14)
-  corporateName String   @map("corporate_name")
-  tradeName     String?  @map("trade_name")
-  contactName   String?  @map("contact_name")
-  contactEmail  String?  @map("contact_email")
-  contactPhone  String?  @map("contact_phone")
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  cnpj              String   @db.Char(14)
+  corporateName     String   @map("corporate_name")
+  tradeName         String?  @map("trade_name")
+  contactName       String?  @map("contact_name")
+  contactEmail      String?  @map("contact_email")
+  contactPhone      String?  @map("contact_phone")
+  /// Dados fiscais (0.69.0, ADR-0054): nulos até alguém preencher
+  uf                String?  @db.Char(2)
+  stateRegistration String?  @map("state_registration")
+  /// CRT da NF-e: 1 Simples | 2 Simples acima do sublimite | 3 regime normal | 4 MEI
+  taxRegime         String?  @map("tax_regime")
   /// active | inactive
-  status        String   @default("active")
-  version       Int      @default(1)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy     String?  @map("created_by") @db.Uuid
-  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy     String?  @map("updated_by") @db.Uuid
+  status            String   @default("active")
+  version           Int      @default(1)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String?  @map("created_by") @db.Uuid
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy         String?  @map("updated_by") @db.Uuid
 
   orders        PurchaseOrder[]
   receipts      StockReceipt[]
@@ -1053,7 +1063,8 @@ model StockReceipt {
   issuerCnpj          String    @map("issuer_cnpj") @db.Char(14)
   recipientCnpj       String    @map("recipient_cnpj") @db.Char(14)
   invoiceTotal        Decimal   @map("invoice_total") @db.Decimal(14, 2)
-  arrivalTemperatureC Decimal   @map("arrival_temperature_c") @db.Decimal(4, 1)
+  /// Nula na nota só de insumos (ADR-0054 §11).
+  arrivalTemperatureC Decimal?  @map("arrival_temperature_c") @db.Decimal(4, 1)
   arrivalOutOfRange   Boolean   @map("arrival_out_of_range")
   quarantine          Boolean   @default(false)
   storageEquipmentId  String?   @map("storage_equipment_id") @db.Uuid
@@ -1068,11 +1079,12 @@ model StockReceipt {
   reversalReason      String?   @map("reversal_reason")
   reversalRequestId   String?   @map("reversal_request_id") @db.Uuid
 
-  supplier      Supplier              @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  equipment     ColdEquipment?        @relation(fields: [tenantId, storageEquipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  supplier      Supplier                @relation(fields: [tenantId, supplierId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  equipment     ColdEquipment?          @relation(fields: [tenantId, storageEquipmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   items         StockReceiptItem[]
   refusals      StockReceiptRefusal[]
   supplierCodes StockSupplierCode[]
+  consumables   ConsumableReceiptItem[]
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, receivedAt(sort: Desc)])
@@ -1520,6 +1532,172 @@ model StockSupplierCode {
   @@index([tenantId, productId], map: "stock_supplier_codes_product_idx")
   @@index([tenantId, lastReceiptId], map: "stock_supplier_codes_last_receipt_idx")
   @@map("stock_supplier_codes")
+}
+
+/// Insumo da rede (ADR-0054 §11): o que a clínica compra e gasta e não é vacina.
+model Consumable {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name         String
+  nameKey      String    @map("name_key")
+  /// application | ppe | cold_chain | waste | cleaning | other
+  category     String
+  /// unit | pair | pack | box | roll | bottle: a unidade em que se conta. Trava no primeiro movimento.
+  unit         String
+  gtin         String?   @db.VarChar(14)
+  ncm          String?
+  cest         String?
+  taxClassCode String?   @map("tax_class_code")
+  firstUsedAt  DateTime? @map("first_used_at") @db.Timestamptz(6)
+  /// active | inactive
+  status       String    @default("active")
+  version      Int       @default(1)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String?   @map("created_by") @db.Uuid
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy    String?   @map("updated_by") @db.Uuid
+
+  receiptItems  ConsumableReceiptItem[]
+  supplierCodes ConsumableSupplierCode[]
+  movements     ConsumableMovement[]
+  transferLines StockTransferConsumable[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, nameKey], map: "consumables_name_key_key")
+  @@unique([tenantId, gtin], map: "consumables_gtin_key")
+  @@index([tenantId, status, nameKey, id], map: "consumables_status_name_idx")
+  @@index([tenantId, createdBy], map: "consumables_created_by_idx")
+  @@index([tenantId, updatedBy], map: "consumables_updated_by_idx")
+  @@map("consumables")
+}
+
+/// O insumo na nota recebida, com os valores da linha inteira, o que entrou e o que foi recusado. Só inclusão.
+model ConsumableReceiptItem {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  receiptId         String    @map("receipt_id") @db.Uuid
+  consumableId      String    @map("consumable_id") @db.Uuid
+  invoiceItemNumber Int?      @map("invoice_item_number")
+  /// como está na nota; `units_per_package` converte para a unidade de controle
+  quantity          Int
+  unitsPerPackage   Int       @map("units_per_package")
+  accepted          Int
+  refused           Int       @default(0)
+  refusalReason     String?   @map("refusal_reason")
+  refusalNote       String?   @map("refusal_note")
+  isBonus           Boolean   @default(false) @map("is_bonus")
+  productValue      Decimal   @map("product_value") @db.Decimal(14, 2)
+  discount          Decimal   @default(0) @db.Decimal(14, 2)
+  freight           Decimal   @default(0) @db.Decimal(14, 2)
+  insurance         Decimal   @default(0) @db.Decimal(14, 2)
+  otherExpenses     Decimal   @default(0) @map("other_expenses") @db.Decimal(14, 2)
+  ipi               Decimal   @default(0) @db.Decimal(14, 2)
+  icmsSt            Decimal   @default(0) @map("icms_st") @db.Decimal(14, 2)
+  acquisitionCost   Decimal   @map("acquisition_cost") @db.Decimal(14, 2)
+  supplierCode      String?   @map("supplier_code")
+  gtin              String?
+  ncm               String?
+  cfop              String?
+  lotNumber         String?   @map("lot_number")
+  expiresOn         DateTime? @map("expires_on") @db.Date
+
+  receipt    StockReceipt         @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_receipt_items_receipt_fkey")
+  consumable Consumable           @relation(fields: [tenantId, consumableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_receipt_items_consumable_fkey")
+  movements  ConsumableMovement[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, receiptId], map: "consumable_receipt_items_receipt_idx")
+  @@index([tenantId, consumableId], map: "consumable_receipt_items_consumable_idx")
+  @@map("consumable_receipt_items")
+}
+
+/// O código do fornecedor → insumo e embalagem, vinculado por quem recebeu.
+model ConsumableSupplierCode {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  supplierId      String   @map("supplier_id") @db.Uuid
+  code            String
+  consumableId    String   @map("consumable_id") @db.Uuid
+  unitsPerPackage Int      @map("units_per_package")
+  confirmedBy     String   @map("confirmed_by") @db.Uuid
+  confirmedAt     DateTime @default(now()) @map("confirmed_at") @db.Timestamptz(6)
+  lastReceiptId   String   @map("last_receipt_id") @db.Uuid
+
+  consumable Consumable @relation(fields: [tenantId, consumableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_supplier_codes_consumable_fkey")
+
+  @@id([tenantId, supplierId, code])
+  @@index([tenantId, consumableId], map: "consumable_supplier_codes_consumable_idx")
+  @@index([tenantId, confirmedBy], map: "consumable_supplier_codes_confirmed_by_idx")
+  @@index([tenantId, lastReceiptId], map: "consumable_supplier_codes_receipt_idx")
+  @@map("consumable_supplier_codes")
+}
+
+/// Saldo do insumo na unidade. Escrito só pela `consumable_post`.
+model ConsumableBalance {
+  tenantId     String   @map("tenant_id") @db.Uuid
+  unitId       String   @map("unit_id") @db.Uuid
+  consumableId String   @map("consumable_id") @db.Uuid
+  onHand       Int      @default(0) @map("on_hand")
+  updatedAt    DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([tenantId, unitId, consumableId])
+  @@index([tenantId, consumableId], map: "consumable_balances_consumable_idx")
+  @@map("consumable_balances")
+}
+
+/// Custo médio ponderado móvel por CNPJ e insumo. Escrito só pela `consumable_post`.
+model ConsumableCostPosition {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  consumableId  String   @map("consumable_id") @db.Uuid
+  quantity      Int      @default(0)
+  value         Decimal  @default(0) @db.Decimal(18, 4)
+  lastUnitCost  Decimal? @map("last_unit_cost") @db.Decimal(14, 4)
+  lastSeq       BigInt   @default(0) @map("last_seq")
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+
+  @@id([tenantId, legalEntityId, consumableId])
+  @@index([tenantId, consumableId], map: "consumable_cost_positions_consumable_idx")
+  @@map("consumable_cost_positions")
+}
+
+/// Razão dos insumos, só inclusão, com o custo gravado na hora. Escrito só pela `consumable_post`.
+model ConsumableMovement {
+  tenantId        String   @map("tenant_id") @db.Uuid
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId          String   @map("unit_id") @db.Uuid
+  legalEntityId   String   @map("legal_entity_id") @db.Uuid
+  consumableId    String   @map("consumable_id") @db.Uuid
+  /// entry | opening | consumption | loss | count_in | count_out | transfer_out | transfer_in | reversal
+  kind            String
+  quantity        Int
+  unitCost        Decimal  @map("unit_cost") @db.Decimal(14, 4)
+  totalCost       Decimal  @map("total_cost") @db.Decimal(18, 4)
+  costSeq         BigInt   @map("cost_seq")
+  reason          String?
+  receiptItemId   String?  @map("receipt_item_id") @db.Uuid
+  reversesId      String?  @map("reverses_id") @db.Uuid
+  recordedAt      DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy      String   @map("recorded_by") @db.Uuid
+  transferLineId  String?  @map("transfer_line_id") @db.Uuid
+  /// dispatch | receipt | found | returned | cancel_return
+  transferRole    String?  @map("transfer_role")
+  transferVersion Int?     @map("transfer_version")
+
+  transferLine StockTransferConsumable? @relation(fields: [tenantId, transferLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_transfer_line_fkey")
+  consumable   Consumable               @relation(fields: [tenantId, consumableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_consumable_fkey")
+  receiptItem  ConsumableReceiptItem?   @relation(fields: [tenantId, receiptItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_receipt_item_fkey")
+  reverses     ConsumableMovement?      @relation("ConsumableReversal", fields: [tenantId, reversesId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_reverses_fkey")
+  reversedBy   ConsumableMovement?      @relation("ConsumableReversal")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, legalEntityId, consumableId, costSeq], map: "consumable_movements_seq_key")
+  @@unique([tenantId, reversesId], map: "consumable_movements_reverses_key")
+  @@index([tenantId, receiptItemId], map: "consumable_movements_receipt_item_idx")
+  @@index([tenantId, transferLineId], map: "consumable_movements_transfer_line_idx")
+  @@index([tenantId, unitId, id(sort: Desc)], map: "consumable_movements_unit_idx")
+  @@index([tenantId, consumableId, unitId, id(sort: Desc)], map: "consumable_movements_consumable_idx")
+  @@index([tenantId, recordedBy], map: "consumable_movements_recorded_by_idx")
+  @@map("consumable_movements")
 }
 
 /// Um item da nota em um ou mais lotes.
@@ -3919,6 +4097,7 @@ model StockTransfer {
 
   items        StockTransferItem[]
   lines        StockTransferLine[]
+  consumables  StockTransferConsumable[]
   fiscalIssues StockTransferFiscalIssue[]
 
   @@unique([tenantId, id])
@@ -3936,6 +4115,8 @@ model StockTransferFiscalIssue {
   /// cancelled | returned | lost
   kind           String
   doses          Int
+  /// quantos insumos diferentes
+  consumables    Int       @default(0)
   openedAt       DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
   openedBy       String    @map("opened_by") @db.Uuid
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
@@ -3986,6 +4167,29 @@ model StockTransferLine {
   @@unique([tenantId, transferId, lotId])
   @@index([tenantId, lotId])
   @@map("stock_transfer_lines")
+}
+
+/// Insumo que viaja na transferência (ADR-0054 §12), na unidade de controle: enviado, chegado e o destino da diferença.
+model StockTransferConsumable {
+  tenantId         String  @map("tenant_id") @db.Uuid
+  id               String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  transferId       String  @map("transfer_id") @db.Uuid
+  consumableId     String  @map("consumable_id") @db.Uuid
+  noteItemNumber   Int?    @map("note_item_number")
+  quantitySent     Int     @map("quantity_sent")
+  quantityReceived Int?    @map("quantity_received")
+  /// lost | found | returned
+  resolution       String?
+
+  transfer   StockTransfer        @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "stock_transfer_consumables_transfer_fkey")
+  consumable Consumable           @relation(fields: [tenantId, consumableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "stock_transfer_consumables_consumable_fkey")
+  movements  ConsumableMovement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferId, consumableId], map: "stock_transfer_consumables_consumable_key")
+  @@unique([tenantId, transferId, noteItemNumber], map: "stock_transfer_consumables_note_item_key")
+  @@index([tenantId, consumableId], map: "stock_transfer_consumables_consumable_idx")
+  @@map("stock_transfer_consumables")
 }
 
 /// Liga cada movimento do razão a uma linha da transferência (só inclusão).

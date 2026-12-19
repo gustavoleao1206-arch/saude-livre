@@ -18,7 +18,10 @@ export * from './patients.js';
 export * from './consents.js';
 export * from './money.js';
 export * from './nfe.js';
+export * from './tax-catalog.js';
 export * from './catalog.js';
+// (0.70.0, ADR-0054) Insumos: cadastro, saldo e movimentos próprios.
+export * from './consumables.js';
 export * from './suppliers.js';
 export * from './purchases.js';
 export * from './stock.js';

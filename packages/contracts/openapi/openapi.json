@@ -6065,6 +6065,15 @@
                 "vaccine_product.updated",
                 "vaccine_product.deactivated",
                 "vaccine_product.reactivated",
+                "consumable.created",
+                "consumable.updated",
+                "consumable.deactivated",
+                "consumable.reactivated",
+                "stock.consumable_used",
+                "stock.consumable_lost",
+                "stock.consumable_opened",
+                "stock.consumable_counted",
+                "stock.consumable_reversed",
                 "supplier.created",
                 "supplier.updated",
                 "supplier.deactivated",
@@ -6371,6 +6380,8 @@
                 "consent_term",
                 "vaccine",
                 "vaccine_product",
+                "consumable",
+                "consumable_movement",
                 "supplier",
                 "purchase_order",
                 "stock_receipt",
@@ -11645,6 +11656,109 @@
         ]
       }
     },
+    "/api/v1/suppliers/{id}/note-hint": {
+      "get": {
+        "operationId": "getSupplierNoteHint",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sugestão; nada é gravado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierNoteHint"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A UF, a inscrição estadual e o regime do fornecedor na última nota em XML, para o cadastro (ADR-0054)",
+        "tags": [
+          "suprimentos: fornecedores"
+        ]
+      }
+    },
     "/api/v1/suppliers/{id}/deactivate": {
       "post": {
         "description": "Sem pedido nem recebimento novo dele; o histórico continua.",
@@ -13795,7 +13909,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `conflict.idempotency`, `supplier.inactive`, `catalog.product_inactive`, `stock.receipt_duplicate`",
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `supplier.inactive`, `catalog.product_inactive`, `stock.receipt_duplicate`, `consumable.inactive`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -20648,6 +20762,705 @@
         "summary": "Informa o custo das doses sem custo de um lote (elas passam a compor a média do CNPJ)",
         "tags": [
           "suprimentos: estoque"
+        ]
+      }
+    },
+    "/api/v1/stock/consumables": {
+      "get": {
+        "operationId": "listConsumableStock",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Insumos da unidade, em ordem de nome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumableStock"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Saldo e custo médio dos insumos da unidade",
+        "tags": [
+          "suprimentos: insumos"
+        ]
+      }
+    },
+    "/api/v1/stock/consumables/movements": {
+      "get": {
+        "operationId": "listConsumableMovements",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "unitId",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "consumableId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "entry",
+                "opening",
+                "consumption",
+                "loss",
+                "count_in",
+                "count_out",
+                "transfer_out",
+                "transfer_in",
+                "reversal"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de movimentos, do mais recente ao mais antigo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumableMovementPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Movimentos dos insumos da unidade",
+        "tags": [
+          "suprimentos: insumos"
+        ]
+      }
+    },
+    "/api/v1/stock/consumables/outputs": {
+      "post": {
+        "operationId": "createConsumableOutput",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumableOutputRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Lançamentos feitos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumableMovements"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `consumable.insufficient`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Registra o uso ou a perda de insumos",
+        "tags": [
+          "suprimentos: insumos"
+        ]
+      }
+    },
+    "/api/v1/stock/consumables/openings": {
+      "post": {
+        "operationId": "createConsumableOpening",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumableOpeningRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Lançamentos feitos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumableMovements"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `consumable.opening_exists`, `consumable.inactive`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lança o saldo inicial de insumos, com o custo (uma vez por insumo e unidade)",
+        "tags": [
+          "suprimentos: insumos"
+        ]
+      }
+    },
+    "/api/v1/stock/consumables/counts": {
+      "post": {
+        "operationId": "createConsumableCount",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumableCountRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Lançamentos feitos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumableMovements"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `consumable.count_changed`, `consumable.cost_unknown`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Registra a contagem: a falta sai como uso e a sobra entra pela média",
+        "tags": [
+          "suprimentos: insumos"
+        ]
+      }
+    },
+    "/api/v1/stock/consumables/movements/{id}/reverse": {
+      "post": {
+        "operationId": "reverseConsumableMovement",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumableReverseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "O estorno",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumableMovements"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `consumable.not_reversible`, `consumable.insufficient`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Estorna um lançamento (a entrada por nota sai no estorno do recebimento)",
+        "tags": [
+          "suprimentos: insumos"
         ]
       }
     },
@@ -39801,6 +40614,109 @@
         ]
       }
     },
+    "/api/v1/vaccine-products/{id}/note-hint": {
+      "get": {
+        "operationId": "getVaccineProductNoteHint",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sugestão; nada é gravado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemNoteHint"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "O NCM, o CEST e a classificação da apresentação na última nota em XML, para preencher o cadastro (ADR-0054)",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      }
+    },
     "/api/v1/vaccine-products/{id}/deactivate": {
       "post": {
         "description": "Não entra em pedido novo; o saldo dos lotes continua.",
@@ -40053,6 +40969,841 @@
           }
         },
         "summary": "Reativa uma apresentação",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      }
+    },
+    "/api/v1/consumables": {
+      "get": {
+        "operationId": "listConsumables",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 2048,
+              "pattern": "^[A-Za-z0-9_-]+$"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "default": 25,
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100
+            }
+          },
+          {
+            "name": "category",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "application",
+                "ppe",
+                "cold_chain",
+                "waste",
+                "cleaning",
+                "other"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "inactive"
+              ]
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Página de insumos, em ordem de nome",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConsumablePage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Lista os insumos (busca por nome ou GTIN)",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      },
+      "post": {
+        "operationId": "createConsumable",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumableCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Insumo cadastrado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Consumable"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `consumable.name_duplicate`, `consumable.gtin_duplicate`, `conflict.idempotency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Cadastra um insumo",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      }
+    },
+    "/api/v1/consumables/{id}": {
+      "get": {
+        "operationId": "getConsumable",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Insumo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Consumable"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Detalhe de um insumo",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      },
+      "patch": {
+        "operationId": "updateConsumable",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConsumableUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Insumo alterado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Consumable"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `consumable.name_duplicate`, `consumable.gtin_duplicate`, `consumable.unit_locked`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Altera um insumo (a unidade de controle trava no primeiro movimento)",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      }
+    },
+    "/api/v1/consumables/{id}/note-hint": {
+      "get": {
+        "operationId": "getConsumableNoteHint",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sugestão; nada é gravado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemNoteHint"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "O NCM, o CEST e a classificação do insumo na última nota em XML, para preencher o cadastro (ADR-0054)",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      }
+    },
+    "/api/v1/consumables/{id}/deactivate": {
+      "post": {
+        "description": "O saldo continua e pode ser gasto; nenhuma entrada nova é aceita.",
+        "operationId": "deactivateConsumable",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Insumo desativado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Consumable"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `resource.version_conflict`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Desativa um insumo",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      }
+    },
+    "/api/v1/consumables/{id}/reactivate": {
+      "post": {
+        "operationId": "reactivateConsumable",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VersionedRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Insumo reativado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Consumable"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `resource.version_conflict`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reativa um insumo",
         "tags": [
           "suprimentos: catálogo"
         ]
@@ -61603,6 +63354,7 @@
               "stock.transfer_other_entity",
               "stock.transfer_nfe_xml_required",
               "stock.transfer_nfe_mismatch",
+              "stock.transfer_consumables_other_company",
               "stock.transfer_issue_resolved",
               "stock.transfer_lot_short_expiry",
               "stock.transfer_counts_incomplete",
@@ -61622,6 +63374,15 @@
               "stock.pending_completion_open",
               "stock.cost_not_pending",
               "stock.cost_changed",
+              "consumable.name_duplicate",
+              "consumable.gtin_duplicate",
+              "consumable.unit_locked",
+              "consumable.inactive",
+              "consumable.insufficient",
+              "consumable.opening_exists",
+              "consumable.cost_unknown",
+              "consumable.count_changed",
+              "consumable.not_reversible",
               "stock.alert_rule_locked",
               "stock.routine_not_due",
               "stock.routine_done",
@@ -64457,6 +66218,15 @@
               "vaccine_product.updated",
               "vaccine_product.deactivated",
               "vaccine_product.reactivated",
+              "consumable.created",
+              "consumable.updated",
+              "consumable.deactivated",
+              "consumable.reactivated",
+              "stock.consumable_used",
+              "stock.consumable_lost",
+              "stock.consumable_opened",
+              "stock.consumable_counted",
+              "stock.consumable_reversed",
               "supplier.created",
               "supplier.updated",
               "supplier.deactivated",
@@ -64763,6 +66533,8 @@
               "consent_term",
               "vaccine",
               "vaccine_product",
+              "consumable",
+              "consumable_movement",
               "supplier",
               "purchase_order",
               "stock_receipt",
@@ -67905,6 +69677,56 @@
             "nullable": true,
             "type": "string"
           },
+          "uf": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "taxRegime": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -67933,6 +69755,9 @@
           "cnpj",
           "corporateName",
           "tradeName",
+          "uf",
+          "stateRegistration",
+          "taxRegime",
           "status",
           "version",
           "createdAt",
@@ -67980,6 +69805,55 @@
             "pattern": "^\\+?[\\d\\s().-]+$",
             "description": "Telefone com DDD, ou internacional com +",
             "example": "(82) 98765-4321"
+          },
+          "uf": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20
+          },
+          "taxRegime": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
           }
         },
         "required": [
@@ -68019,6 +69893,56 @@
             "type": "string",
             "pattern": "^\\+[1-9]\\d{7,14}$"
           },
+          "uf": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "taxRegime": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -68050,6 +69974,9 @@
           "contactName",
           "contactEmail",
           "contactPhone",
+          "uf",
+          "stateRegistration",
+          "taxRegime",
           "status",
           "version",
           "createdAt",
@@ -68161,6 +70088,55 @@
         ],
         "additionalProperties": false
       },
+      "SupplierNoteHint": {
+        "type": "object",
+        "properties": {
+          "hint": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "noteNumber": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "issuedOn": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "issuerName": {
+                "type": "string"
+              },
+              "uf": {
+                "nullable": true,
+                "type": "string"
+              },
+              "stateRegistration": {
+                "nullable": true,
+                "type": "string"
+              },
+              "taxRegime": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "noteNumber",
+              "issuedOn",
+              "issuerName",
+              "uf",
+              "stateRegistration",
+              "taxRegime"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "hint"
+        ],
+        "additionalProperties": false
+      },
       "SupplierUpdateRequest": {
         "type": "object",
         "properties": {
@@ -68199,6 +70175,55 @@
             "pattern": "^\\+?[\\d\\s().-]+$",
             "description": "Telefone com DDD, ou internacional com +",
             "example": "(82) 98765-4321"
+          },
+          "uf": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20
+          },
+          "taxRegime": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
           }
         },
         "required": [
@@ -69462,6 +71487,29 @@
                     ],
                     "additionalProperties": false
                   }
+                },
+                "consumable": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "unitsPerPackage": {
+                      "nullable": true,
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "unitsPerPackage"
+                  ],
+                  "additionalProperties": false
                 }
               },
               "required": [
@@ -69469,7 +71517,8 @@
                 "matchedBy",
                 "commercialUnit",
                 "conflict",
-                "suggestions"
+                "suggestions",
+                "consumable"
               ],
               "additionalProperties": false
             }
@@ -70652,6 +72701,12 @@
             "type": "integer",
             "minimum": -9007199254740991,
             "maximum": 9007199254740991
+          },
+          "consumableCount": {
+            "default": 0,
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -70667,7 +72722,8 @@
           "invoiceNumber",
           "invoiceTotal",
           "doses",
-          "itemCount"
+          "itemCount",
+          "consumableCount"
         ],
         "additionalProperties": false
       },
@@ -70919,6 +72975,7 @@
             "additionalProperties": false
           },
           "arrivalTemperatureC": {
+            "nullable": true,
             "type": "number"
           },
           "arrivalOutOfRange": {
@@ -71134,6 +73191,151 @@
               "additionalProperties": false
             }
           },
+          "consumables": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "consumable": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "application",
+                        "ppe",
+                        "cold_chain",
+                        "waste",
+                        "cleaning",
+                        "other"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "unit",
+                        "pair",
+                        "pack",
+                        "box",
+                        "roll",
+                        "bottle"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "category",
+                    "unit"
+                  ],
+                  "additionalProperties": false
+                },
+                "supplierCode": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "ncm": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "cfop": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "unitsPerPackage": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "accepted": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "refused": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                },
+                "refusalReason": {
+                  "nullable": true,
+                  "type": "string",
+                  "enum": [
+                    "damaged",
+                    "temperature",
+                    "divergence",
+                    "expired",
+                    "other"
+                  ]
+                },
+                "refusalNote": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "isBonus": {
+                  "type": "boolean"
+                },
+                "acquisitionCost": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^\\d{1,12}\\.\\d{2}$"
+                },
+                "unitCost": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^\\d{1,10}\\.\\d{4}$"
+                },
+                "lotNumber": {
+                  "nullable": true,
+                  "type": "string"
+                },
+                "expiresOn": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                }
+              },
+              "required": [
+                "id",
+                "consumable",
+                "supplierCode",
+                "ncm",
+                "cfop",
+                "quantity",
+                "unitsPerPackage",
+                "accepted",
+                "refused",
+                "refusalReason",
+                "refusalNote",
+                "isBonus",
+                "acquisitionCost",
+                "unitCost",
+                "lotNumber",
+                "expiresOn"
+              ],
+              "additionalProperties": false
+            }
+          },
           "received": {
             "type": "object",
             "properties": {
@@ -71211,6 +73413,7 @@
           "xmlStored",
           "items",
           "refusals",
+          "consumables",
           "received",
           "reversed",
           "pendingRequestId"
@@ -71286,6 +73489,8 @@
             ]
           },
           "arrivalTemperatureC": {
+            "default": null,
+            "nullable": true,
             "type": "number",
             "minimum": -90,
             "maximum": 60
@@ -71310,7 +73515,6 @@
             "maxLength": 500
           },
           "items": {
-            "minItems": 1,
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -71536,6 +73740,162 @@
               ]
             }
           },
+          "consumables": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "invoiceItemNumber": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
+                },
+                "supplierCode": {
+                  "nullable": true,
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "pattern": "^[\\x21-\\x7E]+(?: [\\x21-\\x7E]+)*$"
+                },
+                "gtin": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 20,
+                  "pattern": "^\\d+$"
+                },
+                "ncm": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^\\d{8}$"
+                },
+                "cfop": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^\\d{4}$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "unitsPerPackage": {
+                  "default": 1,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100000
+                },
+                "refusedQuantity": {
+                  "default": 0,
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "refusalReason": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "string",
+                  "enum": [
+                    "damaged",
+                    "temperature",
+                    "divergence",
+                    "expired",
+                    "other"
+                  ]
+                },
+                "refusalNote": {
+                  "nullable": true,
+                  "type": "string",
+                  "minLength": 3,
+                  "maxLength": 500
+                },
+                "isBonus": {
+                  "default": false,
+                  "type": "boolean"
+                },
+                "costs": {
+                  "type": "object",
+                  "properties": {
+                    "product": {
+                      "type": "string",
+                      "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                      "description": "Valor em reais, texto decimal com ponto",
+                      "example": "1234.50"
+                    },
+                    "discount": {
+                      "default": "0",
+                      "type": "string",
+                      "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                      "description": "Valor em reais, texto decimal com ponto",
+                      "example": "1234.50"
+                    },
+                    "freight": {
+                      "default": "0",
+                      "type": "string",
+                      "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                      "description": "Valor em reais, texto decimal com ponto",
+                      "example": "1234.50"
+                    },
+                    "insurance": {
+                      "default": "0",
+                      "type": "string",
+                      "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                      "description": "Valor em reais, texto decimal com ponto",
+                      "example": "1234.50"
+                    },
+                    "other": {
+                      "default": "0",
+                      "type": "string",
+                      "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                      "description": "Valor em reais, texto decimal com ponto",
+                      "example": "1234.50"
+                    },
+                    "ipi": {
+                      "default": "0",
+                      "type": "string",
+                      "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                      "description": "Valor em reais, texto decimal com ponto",
+                      "example": "1234.50"
+                    },
+                    "icmsSt": {
+                      "default": "0",
+                      "type": "string",
+                      "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                      "description": "Valor em reais, texto decimal com ponto",
+                      "example": "1234.50"
+                    }
+                  },
+                  "required": [
+                    "product"
+                  ]
+                },
+                "lotNumber": {
+                  "nullable": true,
+                  "type": "string",
+                  "maxLength": 60,
+                  "pattern": "^[0-9A-Z][0-9A-Z./-]{0,29}$"
+                },
+                "expiresOn": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                }
+              },
+              "required": [
+                "consumableId",
+                "quantity",
+                "costs"
+              ]
+            }
+          },
           "installments": {
             "default": [],
             "maxItems": 120,
@@ -71549,7 +73909,6 @@
           "unitId",
           "supplierId",
           "invoice",
-          "arrivalTemperatureC",
           "items"
         ]
       },
@@ -71689,6 +74048,67 @@
                 "expiresOn",
                 "doses",
                 "blockId"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "consumables": {
+            "default": [],
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumable": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "application",
+                        "ppe",
+                        "cold_chain",
+                        "waste",
+                        "cleaning",
+                        "other"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "unit",
+                        "pair",
+                        "pack",
+                        "box",
+                        "roll",
+                        "bottle"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "category",
+                    "unit"
+                  ],
+                  "additionalProperties": false
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "consumable",
+                "quantity"
               ],
               "additionalProperties": false
             }
@@ -71919,6 +74339,7 @@
           "unitId",
           "unitName",
           "lines",
+          "consumables",
           "reason",
           "lossReason",
           "receiptId",
@@ -75042,6 +77463,12 @@
               "$ref": "#/components/schemas/StockTransferLine"
             }
           },
+          "consumables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockTransferConsumable"
+            }
+          },
           "requested": {
             "nullable": true,
             "type": "object",
@@ -75295,6 +77722,7 @@
           "dispatchNote",
           "items",
           "lines",
+          "consumables",
           "requested",
           "rejected",
           "dispatched",
@@ -75324,7 +77752,12 @@
           },
           "doses": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "consumables": {
+            "type": "integer",
+            "minimum": 0,
             "maximum": 9007199254740991
           },
           "opened": {
@@ -75405,6 +77838,7 @@
           "id",
           "kind",
           "doses",
+          "consumables",
           "opened",
           "resolved"
         ],
@@ -75550,6 +77984,94 @@
         ],
         "additionalProperties": false
       },
+      "StockTransferConsumable": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "consumable": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "ppe",
+                  "cold_chain",
+                  "waste",
+                  "cleaning",
+                  "other"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "unit",
+                  "pair",
+                  "pack",
+                  "box",
+                  "roll",
+                  "bottle"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "category",
+              "unit"
+            ],
+            "additionalProperties": false
+          },
+          "noteItemNumber": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "quantitySent": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "quantityReceived": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "resolution": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "lost",
+              "found",
+              "returned"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "consumable",
+          "noteItemNumber",
+          "quantitySent",
+          "quantityReceived",
+          "resolution"
+        ],
+        "additionalProperties": false
+      },
       "StockTransferUnitOptionList": {
         "type": "object",
         "properties": {
@@ -75663,7 +78185,7 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "lines": {
-            "minItems": 1,
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -75686,7 +78208,40 @@
               ]
             }
           },
+          "consumables": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "noteItemNumber": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
+                }
+              },
+              "required": [
+                "consumableId",
+                "quantity"
+              ]
+            }
+          },
           "temperature": {
+            "default": null,
+            "nullable": true,
             "type": "number",
             "minimum": -90,
             "maximum": 60
@@ -75707,9 +78262,7 @@
         },
         "required": [
           "fromUnitId",
-          "toUnitId",
-          "lines",
-          "temperature"
+          "toUnitId"
         ]
       },
       "StockTransferApprove": {
@@ -75734,7 +78287,7 @@
             "maximum": 9007199254740991
           },
           "lines": {
-            "minItems": 1,
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -75757,7 +78310,40 @@
               ]
             }
           },
+          "consumables": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "noteItemNumber": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
+                }
+              },
+              "required": [
+                "consumableId",
+                "quantity"
+              ]
+            }
+          },
           "temperature": {
+            "default": null,
+            "nullable": true,
             "type": "number",
             "minimum": -90,
             "maximum": 60
@@ -75777,9 +78363,7 @@
           }
         },
         "required": [
-          "version",
-          "lines",
-          "temperature"
+          "version"
         ]
       },
       "StockTransferReasonRequest": {
@@ -75810,6 +78394,8 @@
             "maximum": 9007199254740991
           },
           "temperature": {
+            "default": null,
+            "nullable": true,
             "type": "number",
             "minimum": -90,
             "maximum": 60
@@ -75818,7 +78404,7 @@
             "type": "boolean"
           },
           "counts": {
-            "minItems": 1,
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -75840,12 +78426,34 @@
                 "doses"
               ]
             }
+          },
+          "consumables": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lineId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                }
+              },
+              "required": [
+                "lineId",
+                "quantity"
+              ]
+            }
           }
         },
         "required": [
-          "version",
-          "temperature",
-          "counts"
+          "version"
         ]
       },
       "StockTransferResolve": {
@@ -75862,7 +78470,34 @@
             "maxLength": 500
           },
           "lines": {
-            "minItems": 1,
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lineId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "resolution": {
+                  "type": "string",
+                  "enum": [
+                    "lost",
+                    "found",
+                    "returned"
+                  ]
+                }
+              },
+              "required": [
+                "lineId",
+                "resolution"
+              ]
+            }
+          },
+          "consumables": {
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -75891,8 +78526,7 @@
         },
         "required": [
           "version",
-          "note",
-          "lines"
+          "note"
         ]
       },
       "StockTransferFiscalIssueResolve": {
@@ -77500,6 +80134,492 @@
           "lotId",
           "doses",
           "unitCost",
+          "reason"
+        ]
+      },
+      "ConsumableStock": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumable": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid",
+                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                    },
+                    "name": {
+                      "type": "string"
+                    },
+                    "category": {
+                      "type": "string",
+                      "enum": [
+                        "application",
+                        "ppe",
+                        "cold_chain",
+                        "waste",
+                        "cleaning",
+                        "other"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "unit",
+                        "pair",
+                        "pack",
+                        "box",
+                        "roll",
+                        "bottle"
+                      ]
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "active",
+                        "inactive"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name",
+                    "category",
+                    "unit",
+                    "status"
+                  ],
+                  "additionalProperties": false
+                },
+                "onHand": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "averageCost": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^\\d{1,10}\\.\\d{4}$"
+                },
+                "value": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^\\d{1,12}\\.\\d{2}$"
+                },
+                "canOpen": {
+                  "type": "boolean"
+                },
+                "lastMovementAt": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date-time",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                }
+              },
+              "required": [
+                "consumable",
+                "onHand",
+                "averageCost",
+                "value",
+                "canOpen",
+                "lastMovementAt"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "totalValue": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          }
+        },
+        "required": [
+          "items",
+          "totalValue"
+        ],
+        "additionalProperties": false
+      },
+      "ConsumableMovementPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsumableMovement"
+            }
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "ConsumableMovement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "consumable": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "ppe",
+                  "cold_chain",
+                  "waste",
+                  "cleaning",
+                  "other"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "unit",
+                  "pair",
+                  "pack",
+                  "box",
+                  "roll",
+                  "bottle"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "category",
+              "unit"
+            ],
+            "additionalProperties": false
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "entry",
+              "opening",
+              "consumption",
+              "loss",
+              "count_in",
+              "count_out",
+              "transfer_out",
+              "transfer_in",
+              "reversal"
+            ]
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "unitCost": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,10}\\.\\d{4}$"
+          },
+          "totalCost": {
+            "nullable": true,
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "reason": {
+            "nullable": true,
+            "type": "string"
+          },
+          "receipt": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "invoiceNumber": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "invoiceNumber"
+            ],
+            "additionalProperties": false
+          },
+          "transfer": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "number"
+            ],
+            "additionalProperties": false
+          },
+          "recorded": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "reversed": {
+            "type": "boolean"
+          },
+          "canReverse": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "unitId",
+          "consumable",
+          "kind",
+          "quantity",
+          "unitCost",
+          "totalCost",
+          "reason",
+          "receipt",
+          "transfer",
+          "recorded",
+          "reversed",
+          "canReverse"
+        ],
+        "additionalProperties": false
+      },
+      "ConsumableOutputRequest": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "consumption",
+              "loss"
+            ]
+          },
+          "reason": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "lines": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000
+                }
+              },
+              "required": [
+                "consumableId",
+                "quantity"
+              ]
+            }
+          }
+        },
+        "required": [
+          "unitId",
+          "kind",
+          "lines"
+        ]
+      },
+      "ConsumableMovements": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConsumableMovement"
+            }
+          }
+        },
+        "required": [
+          "items"
+        ],
+        "additionalProperties": false
+      },
+      "ConsumableOpeningRequest": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "lines": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 10000000
+                },
+                "unitCost": {
+                  "type": "string",
+                  "pattern": "^\\d{1,10}(\\.\\d{1,4})?$",
+                  "description": "Preço unitário, texto decimal com ponto",
+                  "example": "89.9000"
+                }
+              },
+              "required": [
+                "consumableId",
+                "quantity",
+                "unitCost"
+              ]
+            }
+          }
+        },
+        "required": [
+          "unitId",
+          "reason",
+          "lines"
+        ]
+      },
+      "ConsumableCountRequest": {
+        "type": "object",
+        "properties": {
+          "unitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "reason": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          },
+          "lines": {
+            "minItems": 1,
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "counted": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000000
+                },
+                "expected": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10000000
+                }
+              },
+              "required": [
+                "consumableId",
+                "counted",
+                "expected"
+              ]
+            }
+          }
+        },
+        "required": [
+          "unitId",
+          "lines"
+        ]
+      },
+      "ConsumableReverseRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
           "reason"
         ]
       },
@@ -92690,6 +95810,21 @@
             "type": "string",
             "pattern": "^\\d{1,6}$"
           },
+          "ncm": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "cest": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "taxClassCode": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
           "dosesPerVial": {
             "type": "integer",
             "minimum": 1,
@@ -92752,6 +95887,9 @@
           "gtin",
           "sipniCode",
           "rndsManufacturerCode",
+          "ncm",
+          "cest",
+          "taxClassCode",
           "dosesPerVial",
           "vialsPerPack",
           "openVialHours",
@@ -92806,6 +95944,24 @@
             "description": "Código do fabricante na RNDS (BRFabricantePNI)",
             "example": "27880"
           },
+          "ncm": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "cest": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "taxClassCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
           "dosesPerVial": {
             "type": "integer",
             "minimum": 1,
@@ -92844,6 +96000,54 @@
           "dosesPerVial",
           "vialsPerPack"
         ]
+      },
+      "ItemNoteHint": {
+        "type": "object",
+        "properties": {
+          "hint": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "noteNumber": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "issuedOn": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "issuerName": {
+                "type": "string"
+              },
+              "ncm": {
+                "type": "string"
+              },
+              "cest": {
+                "nullable": true,
+                "type": "string"
+              },
+              "taxClassCode": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "noteNumber",
+              "issuedOn",
+              "issuerName",
+              "ncm",
+              "cest",
+              "taxClassCode"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "hint"
+        ],
+        "additionalProperties": false
       },
       "VaccineProductUpdateRequest": {
         "type": "object",
@@ -92886,6 +96090,24 @@
             "description": "Código do fabricante na RNDS (BRFabricantePNI)",
             "example": "27880"
           },
+          "ncm": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "cest": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "taxClassCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
           "dosesPerVial": {
             "type": "integer",
             "minimum": 1,
@@ -92911,6 +96133,234 @@
             "type": "number",
             "minimum": -90,
             "maximum": 60
+          }
+        },
+        "required": [
+          "version"
+        ]
+      },
+      "ConsumablePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Consumable"
+            }
+          },
+          "nextCursor": {
+            "nullable": true,
+            "type": "string"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "additionalProperties": false
+      },
+      "Consumable": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "name": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "application",
+              "ppe",
+              "cold_chain",
+              "waste",
+              "cleaning",
+              "other"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "unit",
+              "pair",
+              "pack",
+              "box",
+              "roll",
+              "bottle"
+            ]
+          },
+          "gtin": {
+            "nullable": true,
+            "type": "string"
+          },
+          "ncm": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "cest": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "taxClassCode": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "category",
+          "unit",
+          "gtin",
+          "ncm",
+          "cest",
+          "taxClassCode",
+          "status",
+          "locked",
+          "version"
+        ],
+        "additionalProperties": false
+      },
+      "ConsumableCreateRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "application",
+              "ppe",
+              "cold_chain",
+              "waste",
+              "cleaning",
+              "other"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "unit",
+              "pair",
+              "pack",
+              "box",
+              "roll",
+              "bottle"
+            ]
+          },
+          "gtin": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "ncm": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "cest": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "taxClassCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          }
+        },
+        "required": [
+          "name",
+          "category",
+          "unit"
+        ]
+      },
+      "ConsumableUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 120
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "application",
+              "ppe",
+              "cold_chain",
+              "waste",
+              "cleaning",
+              "other"
+            ]
+          },
+          "unit": {
+            "type": "string",
+            "enum": [
+              "unit",
+              "pair",
+              "pack",
+              "box",
+              "roll",
+              "bottle"
+            ]
+          },
+          "gtin": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "ncm": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "cest": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "taxClassCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
           }
         },
         "required": [

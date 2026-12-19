@@ -1,5 +1,5 @@
 import { beforeAll, beforeEach, expect, it, vi } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { SessionProvider } from "@/lib/session/session-provider";
 import type * as C from "@sl/contracts";
@@ -98,6 +98,22 @@ it("dois XML avançam na fila após confirmação, sem lançar o segundo; repeti
   await confirm();
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(await screen.findByText("0 notas ainda não lançadas")).toBeVisible();
+});
+it("a nota com dois itens mostra os dois, com os lotes de cada um", async () => {
+  mount();
+  const second = `<det nItem="2"><prod><cEAN>SEM GTIN</cEAN><xProd>Outra vacina sintética</xProd><uCom>CX</uCom><qCom>1.0000</qCom><vProd>0.00</vProd><rastro><nLote>TESTE-C</nLote><qLote>1.000</qLote><dVal>2027-09-30</dVal></rastro></prod></det>`;
+  await upload([file(2001, (s) => s.replace("</det><total>", `</det>${second}<total>`)), file(2002)]);
+  await screen.findByText(/Pela GTIN/);
+  expect(screen.getByRole("group", { name: /^Item 1 —/ })).toBeVisible();
+  const added = within(screen.getByRole("group", { name: /^Item 2 —/ }));
+  expect(added.getByText(/Item 2 da nota · Outra vacina sintética/)).toBeVisible();
+  expect(added.getByLabelText("Número do lote 1")).toHaveValue("TESTE-C");
+  // A nota seguinte da fila volta a um item só.
+  const user = userEvent.setup();
+  await user.click(screen.getAllByRole("button", { name: "Tirar da fila" })[0]!);
+  await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Confirmar" }));
+  await waitFor(() => expect(screen.getByLabelText("Número da nota")).toHaveValue(2002));
+  expect(screen.queryByRole("group", { name: /^Item 2 —/ })).toBeNull();
 });
 it("guarda o XML na API e liga cada item ao da nota", async () => {
   const api = mount(),
@@ -296,7 +312,16 @@ it("não confirma retenção sem motivo e não recebe enquanto identifica produt
   await waitFor(() => expect(matching).toHaveBeenCalledOnce());
   expect(screen.getByRole("button", { name: "Confirmar recebimento" })).toBeDisabled();
   resolve({
-    items: [{ productId: supplyId(101), commercialUnit: null, matchedBy: "gtin", conflict: false, suggestions: [] }],
+    items: [
+      {
+        productId: supplyId(101),
+        commercialUnit: null,
+        matchedBy: "gtin",
+        conflict: false,
+        suggestions: [],
+        consumable: null,
+      },
+    ],
   });
   await screen.findByText(/Pela GTIN/);
   await userEvent.setup().click(screen.getAllByLabelText("Reter este lote na conferência")[0]!);

@@ -14,12 +14,17 @@ import {
   unit,
   type StockState,
 } from "./stock-state";
+import { consumableOnHand, consumableRef, postConsumable } from "./stock-consumables";
 
 /** Dados sintéticos completos no repositório em memória. Só a resposta recebe a máscara de permissões. */
 const storedReceipt = C.StockReceiptSchema.extend({
   invoice: C.StockReceiptSchema.shape.invoice.extend({ total: C.MoneyValueSchema }),
   items: C.StockReceiptSchema.shape.items.element
     .extend({ acquisitionCost: C.MoneyValueSchema, unitCostPerDose: C.UnitPriceValueSchema })
+    .array(),
+  consumables: C.StockReceiptSchema.shape.consumables
+    .unwrap()
+    .element.extend({ acquisitionCost: C.MoneyValueSchema })
     .array(),
 });
 export type StoredReceipt = ReturnType<typeof storedReceipt.parse>;
@@ -101,7 +106,9 @@ export function receive(
       order.updatedAt = now();
       orderNumber = order.number;
     }
-    const arrival = data.arrivalTemperatureC < p.storageMinC || data.arrivalTemperatureC > p.storageMaxC;
+    // O contrato exige a temperatura quando há vacina na nota.
+    const temperature = data.arrivalTemperatureC!;
+    const arrival = temperature < p.storageMinC || temperature > p.storageMaxC;
     outOfRange ||= arrival;
     const lots = item.lots.map((line, j) => {
       const left = daysUntil(s, line.expiresOn, u.id);
@@ -161,6 +168,44 @@ export function receive(
       lots,
     };
   });
+  const consumables = data.consumables.map((item, index) => {
+    const path = `consumables.${index}`;
+    const c =
+      supplies.consumables.find((v) => v.id === item.consumableId) ?? fail("validation_failed", `${path}.consumableId`);
+    if (c.status !== "active") fail("consumable.inactive", `${path}.consumableId`);
+    const cents = C.acquisitionCostCents(item.costs);
+    if (cents < 0n) fail("validation_failed", `${path}.costs.discount`);
+    total += cents;
+    const split = C.consumableReceiptSplit(item, cents);
+    const cost = item.isBonus ? 0n : split.acceptedCents;
+    if (split.accepted > 0)
+      postConsumable(db, supplies, s, {
+        unitId: u.id,
+        consumableId: c.id,
+        kind: "entry",
+        quantity: split.accepted,
+        receipt: { id: receiptId, invoiceNumber: data.invoice.number },
+        totalTicks: cost * 100n,
+      });
+    return {
+      id: stockId(db),
+      consumable: consumableRef(c),
+      supplierCode: item.supplierCode,
+      ncm: item.ncm,
+      cfop: item.cfop,
+      quantity: item.quantity,
+      unitsPerPackage: item.unitsPerPackage,
+      accepted: split.accepted,
+      refused: item.refusedQuantity,
+      refusalReason: item.refusedQuantity > 0 ? item.refusalReason : null,
+      refusalNote: item.refusedQuantity > 0 ? item.refusalNote : null,
+      isBonus: item.isBonus,
+      acquisitionCost: C.centsToMoney(cost),
+      unitCost: split.accepted > 0 ? C.ticksToUnitPrice(C.costPerDoseTicks(cost, split.accepted)) : null,
+      lotNumber: item.lotNumber,
+      expiresOn: item.expiresOn,
+    };
+  });
   const delta = total - C.moneyToCents(data.invoice.total);
   if (delta > 5n || (!data.refusals.length && delta < -5n))
     throw new ProblemError(
@@ -189,6 +234,7 @@ export function receive(
         supplies.products.find((p) => p.id === v.productId)?.tradeName ??
         fail("validation_failed", `refusals.${i}.productId`),
     })),
+    consumables,
     received: stamp(s),
     reversed: null,
     pendingRequestId: null,
@@ -197,7 +243,25 @@ export function receive(
   // ADR-0045 etapa 4: o equipamento do recebimento é onde o lote fica, até alguém marcar outro.
   if (data.storageEquipmentId) db.receiptEquipment[r.id] = data.storageEquipmentId;
   learnSupplierCodes(db, s, supplier.id, r.id, data.items);
+  learnConsumableCodes(db, supplier.id, data.consumables);
   return r;
+}
+
+/** (ADR-0054 §11) Como nas vacinas: o código repetido na nota para insumos ou embalagens diferentes não ensina nada. */
+function learnConsumableCodes(
+  db: StockState,
+  supplierId: string,
+  lines: readonly { supplierCode: string | null; consumableId: string; unitsPerPackage: number }[],
+) {
+  for (const { supplierCode: code, consumableId, unitsPerPackage } of lines) {
+    if (!code) continue;
+    const same = lines.filter((l) => l.supplierCode === code);
+    if (same.some((l) => l.consumableId !== consumableId || l.unitsPerPackage !== unitsPerPackage)) continue;
+    const link = { supplierId, code, consumableId, unitsPerPackage, confirmedAt: now() };
+    const existing = db.consumableCodes.find((c) => c.supplierId === supplierId && c.code === code);
+    if (existing) Object.assign(existing, link);
+    else db.consumableCodes.push(link);
+  }
 }
 
 /**
@@ -254,6 +318,10 @@ export function reversible(db: StockState, s: C.SessionContext, r: C.StockReceip
       .filter((v) => v.receiptId === r.id && v.lot.id === id)
       .reduce((n, v) => n + v.dosesRemaining, 0);
     if (b.available + owned < doses) fail("stock.receipt_not_reversible");
+  }
+  for (const { consumable } of r.consumables) {
+    const accepted = r.consumables.reduce((n, c) => (c.consumable.id === consumable.id ? n + c.accepted : n), 0);
+    if (consumableOnHand(db, r.unitId, consumable.id) < accepted) fail("stock.receipt_not_reversible");
   }
 }
 

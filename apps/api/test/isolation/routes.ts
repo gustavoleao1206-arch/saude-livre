@@ -36,6 +36,7 @@ import { type Comercial, idsComerciais } from '../support/commerce.js';
 import type { Suprimentos } from '../support/supplies.js';
 import { idsSanitarios, PDF_SINTETICO, type Sanitario } from '../support/sanitary-api.js';
 import { boletoBarcode, syntheticPdf } from '../support/documents.js';
+import type { InsumosSemeados } from '../support/consumables.js';
 import { nfeXml } from '../support/nfe.js';
 import type { AgendaSemeada } from '../support/appointments.js';
 import type { PacotesSemeados } from '../support/packages.js';
@@ -93,6 +94,7 @@ export interface Lado {
   readonly familia: Familia;
   /** (M03/M04) Vacina, apresentação e fornecedor da rede. */
   readonly suprimentos: Suprimentos;
+  readonly insumos: InsumosSemeados;
   /** (ADR-0045 etapa 4) Quarentena avaliada, descarte com arquivo e ocorrência do equipamento. */
   readonly sanitario: Sanitario;
   /** (ADR-0045 etapa 5) Execução da rotina semanal, o relatório dela e o limite da regra "sem movimento" da rede. */
@@ -579,6 +581,9 @@ async function cursorAlheio(
     legal_entities: '/legal-entities',
     vaccines: '/vaccines',
     vaccine_products: '/vaccine-products',
+    // (ADR-0054 §11)
+    consumables: '/consumables',
+    consumable_movements: `/stock/consumables/movements?unitId=${atk.unitId}`,
     suppliers: '/suppliers',
     purchase_orders: '/purchase-orders',
     // (ADR-0045 etapa 3)
@@ -1525,6 +1530,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  'GET /vaccine-products/{id}/note-hint': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccine-products/${rnd()}/note-hint`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /vaccine-products/:id/note-hint',
+        atk.admin,
+        'get',
+        (id) => `/vaccine-products/${id}/note-hint`,
+        vic.suprimentos.apresentacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'PATCH /vaccine-products/{id}': {
     acesso: CATALOGO_GERIR,
     inocua: () => ({ caminho: `/vaccine-products/${rnd()}`, corpo: {}, status: [400] }),
@@ -1566,6 +1585,112 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'post',
         (id) => `/vaccine-products/${id}/reactivate`,
         vic.suprimentos.apresentacaoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0054 §11: insumos.
+  'GET /consumables': {
+    acesso: ESTOQUE_LER,
+    inocua: () => ({ caminho: '/consumables', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /consumables',
+        await atk.admin.get('/consumables?limit=100'),
+        atk,
+        vic,
+        'consumables',
+      );
+      vazia(
+        v,
+        'busca pelo nome do insumo de outro tenant',
+        await atk.admin.get(`/consumables?q=${encodeURIComponent(vic.insumos.insumoNome)}`),
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (consumables)',
+        atk,
+        vic,
+        'consumables',
+        vic.insumos.insumoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /consumables': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: '/consumables', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      // O nome é único POR tenant.
+      const res = await atk.admin.post(
+        '/consumables',
+        { name: vic.insumos.insumoNome, category: 'application', unit: 'unit' },
+        chave(),
+      );
+      v.status('insumo com o nome de outro tenant', res, 201);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /consumables/{id}': {
+    acesso: ESTOQUE_LER,
+    inocua: () => ({ caminho: `/consumables/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'GET /consumables/{id}', atk.admin, 'get', (id) => `/consumables/${id}`, vic.insumos.insumoId),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /consumables/{id}/note-hint': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/consumables/${rnd()}/note-hint`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /consumables/{id}/note-hint',
+        atk.admin,
+        'get',
+        (id) => `/consumables/${id}/note-hint`,
+        vic.insumos.insumoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /consumables/{id}': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/consumables/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(v, 'PATCH /consumables/{id}', atk.admin, 'patch', (id) => `/consumables/${id}`, vic.insumos.insumoId, {
+        version: 1,
+        name: 'Invasão',
+      }),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /consumables/{id}/deactivate': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/consumables/${rnd()}/deactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /consumables/{id}/deactivate',
+        atk.admin,
+        'post',
+        (id) => `/consumables/${id}/deactivate`,
+        vic.insumos.insumoId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /consumables/{id}/reactivate': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/consumables/${rnd()}/reactivate`, corpo: { version: 1 }, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /consumables/{id}/reactivate',
+        atk.admin,
+        'post',
+        (id) => `/consumables/${id}/reactivate`,
+        vic.insumos.insumoId,
         { version: 1 },
       ),
     contencao: na(SEM_ALVO),
@@ -1642,6 +1767,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     inocua: () => ({ caminho: `/suppliers/${rnd()}`, status: [404] }),
     tenant: (_m, v, atk, vic) =>
       semRastro(v, 'GET /suppliers/:id', atk.admin, 'get', (id) => `/suppliers/${id}`, vic.suprimentos.fornecedorId),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /suppliers/{id}/note-hint': {
+    acesso: FORNECEDORES_GERIR,
+    inocua: () => ({ caminho: `/suppliers/${rnd()}/note-hint`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /suppliers/:id/note-hint',
+        atk.admin,
+        'get',
+        (id) => `/suppliers/${id}/note-hint`,
+        vic.suprimentos.fornecedorId,
+      ),
     contencao: na(SEM_ALVO),
   },
   'PATCH /suppliers/{id}': {
@@ -3779,6 +3918,153 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic,
       );
     },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0054 §11: o saldo dos insumos.
+  'GET /stock/consumables': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/consumables?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(v, 'GET /stock/consumables', await atk.admin.get(`/stock/consumables?unitId=${atk.unitId}`), vic);
+      await unidadeAlheia(
+        v,
+        'GET /stock/consumables com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/consumables?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/consumables/movements': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/consumables/movements?unitId=${rnd()}`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await soDoProprio(
+        m,
+        v,
+        'GET /stock/consumables/movements',
+        await atk.admin.get(`/stock/consumables/movements?unitId=${atk.unitId}`),
+        atk,
+        vic,
+        'consumable_movements',
+      );
+      vazia(
+        v,
+        'movimentos do insumo de outro tenant',
+        await atk.admin.get(`/stock/consumables/movements?unitId=${atk.unitId}&consumableId=${vic.insumos.insumoId}`),
+      );
+      await unidadeAlheia(
+        v,
+        'GET /stock/consumables/movements com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/consumables/movements?unitId=${unitId}`),
+        vic,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (stock/consumables/movements)',
+        atk,
+        vic,
+        'consumable_movements',
+        vic.insumos.movimentoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/consumables/outputs': {
+    acesso: EST_PERDA,
+    inocua: () => ({ caminho: '/stock/consumables/outputs', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (unitId: string, consumableId: string) => ({
+        unitId,
+        kind: 'consumption' as const,
+        lines: [{ consumableId, quantity: 1 }],
+      });
+      const alvo = await comoInexistente(
+        v,
+        'outputs com o insumo de outro tenant',
+        (id) => atk.admin.post('/stock/consumables/outputs', corpo(atk.unitId, id), chave()),
+        vic.insumos.insumoId,
+      );
+      v.problema('outputs com o insumo de outro tenant', alvo, 'validation_failed', 'lines.0.consumableId');
+      await unidadeAlheia(
+        v,
+        'outputs na unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/consumables/outputs', corpo(unitId, atk.insumos.insumoId), chave()),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/consumables/openings': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: '/stock/consumables/openings', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (unitId: string, consumableId: string) => ({
+        unitId,
+        reason: 'Teste de isolamento',
+        lines: [{ consumableId, quantity: 1, unitCost: '1.00' }],
+      });
+      const alvo = await comoInexistente(
+        v,
+        'openings com o insumo de outro tenant',
+        (id) => atk.admin.post('/stock/consumables/openings', corpo(atk.unitId, id), chave()),
+        vic.insumos.insumoId,
+      );
+      v.problema('openings com o insumo de outro tenant', alvo, 'validation_failed', 'lines.0.consumableId');
+      await unidadeAlheia(
+        v,
+        'openings na unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/consumables/openings', corpo(unitId, atk.insumos.insumoId), chave()),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/consumables/counts': {
+    acesso: EST_CONTAR,
+    inocua: () => ({ caminho: '/stock/consumables/counts', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = (unitId: string, consumableId: string) => ({
+        unitId,
+        reason: 'Teste de isolamento',
+        lines: [{ consumableId, counted: 1, expected: 0 }],
+      });
+      const alvo = await comoInexistente(
+        v,
+        'counts com o insumo de outro tenant',
+        (id) => atk.admin.post('/stock/consumables/counts', corpo(atk.unitId, id), chave()),
+        vic.insumos.insumoId,
+      );
+      v.problema('counts com o insumo de outro tenant', alvo, 'validation_failed', 'lines.0.consumableId');
+      await unidadeAlheia(
+        v,
+        'counts na unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/consumables/counts', corpo(unitId, atk.insumos.insumoId), chave()),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/consumables/movements/{id}/reverse': {
+    acesso: EST_AJUSTE,
+    inocua: () => ({
+      caminho: `/stock/consumables/movements/${rnd()}/reverse`,
+      corpo: { reason: 'Teste de isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /stock/consumables/movements/{id}/reverse',
+        atk.admin,
+        'post',
+        (id) => `/stock/consumables/movements/${id}/reverse`,
+        vic.insumos.movimentoId,
+        { reason: 'Teste de isolamento' },
+        true,
+      ),
     contencao: na(SEM_ALVO),
   },
   'GET /stock/profitability': {

@@ -69,6 +69,14 @@ export const TENANT_TABLES = [
   'stock_cost_positions',
   'stock_cost_adjustments',
   'stock_movements',
+  // ADR-0054 §11: insumos
+  'consumable_movements',
+  'stock_transfer_consumables',
+  'consumable_balances',
+  'consumable_cost_positions',
+  'consumable_supplier_codes',
+  'consumable_receipt_items',
+  'consumables',
   'stock_inventories',
   'stock_inventory_counts',
   // ADR-0038

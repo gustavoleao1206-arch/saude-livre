@@ -145,7 +145,7 @@ export const navigation: NavigationGroup[] = [
     items: [
       {
         id: "catalog",
-        label: "Catálogo de vacinas",
+        label: "Catálogo de vacinas e insumos",
         href: "/catalogo",
         icon: BookOpen,
         permission: "stock.read",

@@ -24,6 +24,8 @@ export interface SuppliersData {
   list(query: C.SupplierListQuery): Promise<C.SupplierPage>;
   /** `GET /suppliers/:id`. */
   get(id: string): Promise<C.Supplier>;
+  /** (0.69.0, ADR-0054) `GET /suppliers/:id/note-hint` (`suppliers.manage`): UF, inscrição estadual e regime da última nota em XML. */
+  noteHint(id: string): Promise<C.SupplierNoteHint>;
   /** `POST /suppliers` → 201 (`Idempotency-Key` obrigatório; `supplier.cnpj_duplicate`). */
   create(input: C.SupplierCreateRequest): Promise<C.Supplier>;
   /** `PATCH /suppliers/:id` com `version` (o CNPJ não muda). */
@@ -55,6 +57,11 @@ export function createSuppliersData(session: C.SessionContext): SuppliersData {
       ),
     get: async (id) =>
       parseData(C.SupplierSchema, await browserApi.GET("/api/v1/suppliers/{id}", { params: byId(id) })),
+    noteHint: async (id) =>
+      parseData(
+        C.SupplierNoteHintSchema,
+        await browserApi.GET("/api/v1/suppliers/{id}/note-hint", { params: byId(id) }),
+      ),
     create: async (input) =>
       parseData(
         C.SupplierSchema,

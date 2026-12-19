@@ -8,6 +8,8 @@ import {
   VaccineListQuerySchema,
   type VaccinePage,
   VaccinePageSchema,
+  type ItemNoteHint,
+  ItemNoteHintSchema,
   type VaccineProduct,
   VaccineProductCreateRequestSchema,
   type VaccineProductListQueryParsed,
@@ -200,6 +202,19 @@ export class VaccineProductsController {
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
   get(@Param('id', { schema: UuidSchema }) id: string): Promise<VaccineProduct> {
     return this.catalog.getProduct(id);
+  }
+
+  @Get(':id/note-hint')
+  @RequirePermission('stock.catalog.manage', MANAGE)
+  @ApiOperation({
+    operationId: 'getVaccineProductNoteHint',
+    summary:
+      'O NCM, o CEST e a classificação da apresentação na última nota em XML, para preencher o cadastro (ADR-0054)',
+  })
+  @ResponseSchema(ItemNoteHintSchema, { description: 'Sugestão; nada é gravado' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  noteHint(@Param('id', { schema: UuidSchema }) id: string): Promise<ItemNoteHint> {
+    return this.catalog.productNoteHint(id);
   }
 
   @Patch(':id')

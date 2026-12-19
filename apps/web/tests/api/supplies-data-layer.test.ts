@@ -151,6 +151,12 @@ const CASES: readonly Case[] = [
     creation: true,
   },
   {
+    name: "catalog.productNoteHint",
+    call: (a) => a.catalog.productNoteHint(ID),
+    method: "GET",
+    path: `vaccine-products/${ID}/note-hint`,
+  },
+  {
     name: "catalog.updateProduct",
     call: (a) => a.catalog.updateProduct(ID, { version: 2, tradeName: "Hepatite B 20 doses" }),
     method: "PATCH",
@@ -168,6 +174,56 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: `vaccine-products/${ID}/reactivate`,
   },
+  {
+    name: "catalog.listConsumables",
+    call: (a) => a.catalog.listConsumables({ q: "seringa", category: "application", status: "active" }),
+    method: "GET",
+    path: "consumables",
+    query: { category: "application", status: "active", q: "seringa" },
+  },
+  { name: "catalog.getConsumable", call: (a) => a.catalog.getConsumable(ID), method: "GET", path: `consumables/${ID}` },
+  {
+    name: "catalog.createConsumable",
+    call: (a) => a.catalog.createConsumable({ name: "Seringa 3 mL", category: "application", unit: "unit", gtin: "" }),
+    method: "POST",
+    path: "consumables",
+    creation: true,
+    // O campo vazio do formulário vira nulo.
+    body: {
+      name: "Seringa 3 mL",
+      category: "application",
+      unit: "unit",
+      gtin: null,
+      ncm: null,
+      cest: null,
+      taxClassCode: null,
+    },
+  },
+  {
+    name: "catalog.consumableNoteHint",
+    call: (a) => a.catalog.consumableNoteHint(ID),
+    method: "GET",
+    path: `consumables/${ID}/note-hint`,
+  },
+  {
+    name: "catalog.updateConsumable",
+    call: (a) => a.catalog.updateConsumable(ID, { version: 1, name: "Seringa 5 mL" }),
+    method: "PATCH",
+    path: `consumables/${ID}`,
+    body: { version: 1, name: "Seringa 5 mL" },
+  },
+  {
+    name: "catalog.deactivateConsumable",
+    call: (a) => a.catalog.deactivateConsumable(ID, { version: 1 }),
+    method: "POST",
+    path: `consumables/${ID}/deactivate`,
+  },
+  {
+    name: "catalog.reactivateConsumable",
+    call: (a) => a.catalog.reactivateConsumable(ID, { version: 1 }),
+    method: "POST",
+    path: `consumables/${ID}/reactivate`,
+  },
   // --- fornecedores
   {
     name: "suppliers.list",
@@ -176,6 +232,12 @@ const CASES: readonly Case[] = [
     path: "suppliers",
   },
   { name: "suppliers.get", call: (a) => a.suppliers.get(ID), method: "GET", path: `suppliers/${ID}` },
+  {
+    name: "suppliers.noteHint",
+    call: (a) => a.suppliers.noteHint(ID),
+    method: "GET",
+    path: `suppliers/${ID}/note-hint`,
+  },
   {
     name: "suppliers.create",
     call: (a) => a.suppliers.create({ cnpj: SUPPLIER_CNPJ, corporateName: "Distribuidora Fictícia Ltda" }),
@@ -405,6 +467,50 @@ const CASES: readonly Case[] = [
     query: { months: "6" },
   },
   // --- custo médio por apresentação e CNPJ (0.67.0, ADR-0053)
+  {
+    name: "stock.consumableStock",
+    call: (a) => a.stock.consumableStock({ unitId }),
+    method: "GET",
+    path: "stock/consumables",
+    query: { unitId },
+  },
+  {
+    name: "stock.consumableMovements",
+    call: (a) => a.stock.consumableMovements({ unitId, kind: "loss" }),
+    method: "GET",
+    path: "stock/consumables/movements",
+    query: { unitId, kind: "loss" },
+  },
+  {
+    name: "stock.recordConsumableOutput",
+    call: (a) =>
+      a.stock.recordConsumableOutput({ unitId, kind: "consumption", lines: [{ consumableId: ID, quantity: 4 }] }),
+    method: "POST",
+    path: "stock/consumables/outputs",
+    creation: true,
+  },
+  {
+    name: "stock.openConsumables",
+    call: (a) =>
+      a.stock.openConsumables({ unitId, ...reason, lines: [{ consumableId: ID, quantity: 10, unitCost: "0.4525" }] }),
+    method: "POST",
+    path: "stock/consumables/openings",
+    creation: true,
+  },
+  {
+    name: "stock.countConsumables",
+    call: (a) => a.stock.countConsumables({ unitId, lines: [{ consumableId: ID, counted: 8, expected: 10 }] }),
+    method: "POST",
+    path: "stock/consumables/counts",
+    creation: true,
+  },
+  {
+    name: "stock.reverseConsumableMovement",
+    call: (a) => a.stock.reverseConsumableMovement(ID, reason),
+    method: "POST",
+    path: `stock/consumables/movements/${ID}/reverse`,
+    creation: true,
+  },
   {
     name: "stock.costs",
     call: (a) => a.stock.costs({ unitId }),

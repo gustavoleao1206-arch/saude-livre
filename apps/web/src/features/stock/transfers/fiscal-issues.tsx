@@ -6,9 +6,16 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { SupplyBadge } from "@/features/purchases/shared";
 import { Field, Modal, Section, Stamp } from "../shared";
-import { TransferForm, useTransfers } from "./shared";
+import { plural, TransferForm, useTransfers } from "./shared";
 
-const doses = (n: number) => `${n} ${n === 1 ? "dose" : "doses"}`;
+/** O tamanho da pendência: as doses e quantos insumos diferentes foram atingidos. */
+export const issueSize = (issue: Pick<C.StockTransferFiscalIssue, "doses" | "consumables">) =>
+  [
+    issue.doses > 0 && plural(issue.doses, "dose", "doses"),
+    issue.consumables > 0 && plural(issue.consumables, "insumo", "insumos"),
+  ]
+    .filter(Boolean)
+    .join(" e ");
 
 /** Pendências fiscais da transferência (ADR-0054): o que deixou a nota diferente da mercadoria e como foi ajustada. */
 export function FiscalIssues({
@@ -29,7 +36,7 @@ export function FiscalIssues({
           <li key={issue.id} className="space-y-2 py-3 [overflow-wrap:anywhere]">
             <div className="flex flex-wrap items-center gap-2">
               <p className="font-medium">
-                {C.STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS[issue.kind]}: {doses(issue.doses)}
+                {C.STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS[issue.kind]}: {issueSize(issue)}
               </p>
               <SupplyBadge warning={!issue.resolved}>{issue.resolved ? "Encerrada" : "Nota a ajustar"}</SupplyBadge>
             </div>
@@ -99,7 +106,7 @@ function ResolveIssue({
       }}
     >
       <p className="text-sm font-medium">
-        {C.STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS[issue.kind]}: {doses(issue.doses)}
+        {C.STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS[issue.kind]}: {issueSize(issue)}
       </p>
       <ResolveFields />
     </TransferForm>

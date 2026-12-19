@@ -48,6 +48,35 @@ export const balances: C.StockBalance[] = [1, 2].map((n) => ({
   daysToExpiry: n === 1 ? 20 : 50,
   recallActive: false,
 }));
+export const syringe: C.ConsumableRef = {
+  id: id(40),
+  name: "Seringa sintética",
+  category: "application",
+  unit: "unit",
+};
+/** O saldo dos insumos na origem. */
+export const supplies: C.ConsumableStock = {
+  items: [
+    {
+      consumable: { ...syringe, status: "active" },
+      onHand: 300,
+      averageCost: null,
+      value: null,
+      canOpen: false,
+      lastMovementAt: null,
+    },
+  ],
+  totalValue: null,
+};
+export const sentSyringe = (patch: Partial<C.StockTransferConsumable> = {}): C.StockTransferConsumable => ({
+  id: id(301),
+  consumable: syringe,
+  noteItemNumber: null,
+  quantitySent: 200,
+  quantityReceived: null,
+  resolution: null,
+  ...patch,
+});
 export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer =>
   C.StockTransferSchema.parse({
     id: id(10),
@@ -76,6 +105,7 @@ export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer 
       resolution: null,
       shortExpiry: false,
     })),
+    consumables: [],
     requested: null,
     rejected: null,
     dispatched: { at: "2026-11-29T12:00:00Z", userId: id(30), name: "Operador sintético" },

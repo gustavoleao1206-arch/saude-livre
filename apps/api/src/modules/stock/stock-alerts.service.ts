@@ -339,7 +339,11 @@ export class StockAlertsService {
               unitId: uid,
               reversedAt: null,
               receivedAt: { gte: since7 },
-              OR: [{ withoutOrder: true }, { items: { some: { isBonus: true } } }],
+              OR: [
+                { withoutOrder: true },
+                { items: { some: { isBonus: true } } },
+                { consumables: { some: { isBonus: true } } },
+              ],
             },
             select: { id: true, invoiceNumber: true, withoutOrder: true },
           });

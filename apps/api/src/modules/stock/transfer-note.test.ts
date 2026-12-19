@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { transferNoteProblems, type TransferNoteItem, type TransferSentLine } from './transfer-note.js';
+import {
+  transferNoteProblems,
+  type TransferNoteItem,
+  type TransferSentConsumable,
+  type TransferSentLine,
+} from './transfer-note.js';
 
 const GTIN = '7891000315507';
 const line = (over: Partial<TransferSentLine> = {}, product: Partial<TransferSentLine['product']> = {}) => ({
@@ -70,7 +75,7 @@ describe('NF-e de transferência contra o envio (ADR-0054)', () => {
       'Hexa: a nota tem 10 doses e o envio tem 20 doses.',
     ]);
     expect(check([item({ lots: [], gtin: null })], [line()])).toEqual([
-      'Item 1: a nota não traz o lote nem o GTIN de uma vacina do envio.',
+      'Item 1: não traz o lote nem o GTIN de uma vacina do envio, nem foi escolhido para um insumo.',
       'Lote L1: está no envio e não está na nota.',
     ]);
   });
@@ -94,5 +99,56 @@ describe('NF-e de transferência contra o envio (ADR-0054)', () => {
     ]);
     const half = item({ quantity: '1.9500', lots: [{ lotNumber: 'L1', quantity: '1.9500' }] });
     expect(check([half], [line()])).toEqual(['Lote L1: a nota tem 19,5 doses e o envio tem 20 doses.']);
+  });
+
+  describe('insumo: o item escolhido por quem envia (§12)', () => {
+    const syringe = (over: Partial<TransferSentConsumable> = {}): TransferSentConsumable => ({
+      name: 'Seringa 3 mL',
+      unit: 'unit',
+      gtin: null,
+      quantity: 500,
+      noteItemNumber: 2,
+      ...over,
+    });
+    const noted = (over: Partial<TransferNoteItem> = {}) =>
+      item({ itemNumber: 2, gtin: null, unit: 'UN', quantity: '500.0000', lots: [], ...over });
+    const withSyringe = (note: Partial<TransferNoteItem>, sent: Partial<TransferSentConsumable> = {}) =>
+      transferNoteProblems([item(), noted(note)], [line()], true, [syringe(sent)]);
+
+    it('na unidade de controle a quantidade é a mesma; em embalagem, um múltiplo inteiro', () => {
+      expect(withSyringe({})).toEqual([]);
+      expect(withSyringe({ unit: 'CX', quantity: '5.0000' })).toEqual([]);
+      expect(withSyringe({ quantity: '250.0000' })).toEqual([
+        'Seringa 3 mL: a nota tem 250 UN no item 2 e o envio tem 500 unidades.',
+      ]);
+      expect(withSyringe({ unit: 'CX', quantity: '3.0000' })).toEqual([
+        'Seringa 3 mL: a nota tem 3 CX no item 2 e o envio tem 500 unidades.',
+      ]);
+      expect(withSyringe({ unit: 'CX', quantity: '5.0000' }, { unit: 'box', quantity: 10 })).toEqual([
+        'Seringa 3 mL: a nota tem 5 CX no item 2 e o envio tem 10 caixas.',
+      ]);
+    });
+
+    it('sem o item, com o CFOP de venda ou com o código de barras de outro produto, recusa', () => {
+      expect(withSyringe({}, { noteItemNumber: null })).toEqual([
+        'Item 2: não traz o lote nem o GTIN de uma vacina do envio, nem foi escolhido para um insumo.',
+        'Seringa 3 mL: escolha o item da nota que traz este insumo.',
+      ]);
+      expect(withSyringe({ cfop: '5102' })).toEqual(['Item 2: o CFOP não é de transferência (5.152 ou 5.409).']);
+      expect(withSyringe({ gtin: GTIN }, { gtin: '7891000315514' })).toEqual([
+        'Seringa 3 mL: o código de barras do item 2 da nota é de outro produto.',
+      ]);
+    });
+
+    it('o item da vacina não serve para o insumo: o lote fica sem nota', () => {
+      expect(withSyringe({}, { noteItemNumber: 1, quantity: 20 })).toEqual([
+        'Item 2: não traz o lote nem o GTIN de uma vacina do envio, nem foi escolhido para um insumo.',
+        'Lote L1: está no envio e não está na nota.',
+      ]);
+    });
+
+    it('a nota só de insumos confere sem lote nenhum', () => {
+      expect(transferNoteProblems([noted()], [], true, [syringe()])).toEqual([]);
+    });
   });
 });

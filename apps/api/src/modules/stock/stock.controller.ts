@@ -192,6 +192,7 @@ export class StockController {
     'stock.receipt_own_note',
     'stock.receipt_branch_reason_required',
     'stock.receipt_xml_mismatch',
+    'consumable.inactive',
     'stock.invoice_total_mismatch',
     'stock.conversion_invalid',
     'stock.lot_mismatch',

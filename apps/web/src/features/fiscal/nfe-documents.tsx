@@ -8,6 +8,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { EmptyState } from "@/components/ds/empty-state";
 import { ResponsiveFinanceTable } from "@/features/finance/shared";
 import { SupplyBadge, useDebounced } from "@/features/purchases/shared";
+import { issueSize } from "@/features/stock/transfers/fiscal-issues";
 import { problemMessage } from "@/lib/api/problem";
 import { formatDate } from "@/lib/format";
 import { readNfeFile } from "@/lib/nfe/read-nfe-xml";
@@ -295,8 +296,7 @@ function PendingLists({ pending }: { pending: C.NfeDocumentPending }) {
                   Transferência {t.transferNumber}
                 </Link>
                 <p>
-                  {C.STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS[issue.kind]}: {issue.doses}{" "}
-                  {issue.doses === 1 ? "dose" : "doses"}
+                  {C.STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS[issue.kind]}: {issueSize(issue)}
                 </p>
                 <p className="text-muted-foreground">
                   {t.fromUnitName} → {t.toUnitName}

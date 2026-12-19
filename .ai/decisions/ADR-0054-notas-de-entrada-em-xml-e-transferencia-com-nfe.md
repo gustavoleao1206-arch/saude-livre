@@ -4,7 +4,7 @@
 - **Situação:** aceito
 - **Contexto:** Lucro Real, etapa 3 (ADR-0052). O proprietário validou a etapa 2 e autorizou a construção da etapa 3 em
   18/12/2026.
-- **Contratos:** 0.68.0 (parte 3.1)
+- **Contratos:** 0.68.0 (parte 3.1), 0.69.0 (catálogo fiscal), 0.70.0 (insumos) e 0.71.0 (transferência de insumo)
 
 ## 1. A etapa 3 sai em três partes
 
@@ -16,7 +16,7 @@ Cada parte é construída, testada e publicada sozinha.
 | **3.2** | Catálogo fiscal (NCM, CEST, classificação, dados do fornecedor) e insumos no estoque |
 | **3.3** | Crédito sugerido por vigência e nota recebida que vira conta a pagar a conferir |
 
-Este ADR decide a 3.1. As outras partes ganham a própria seção quando começarem.
+As seções 2 a 8 decidem a 3.1. A 3.2 começa na seção 9. A 3.3 ganha a própria seção quando começar.
 
 ## 2. O XML passa a ser lido no servidor
 
@@ -88,3 +88,73 @@ Emitir NF-e pelo CRM é módulo novo: pede decisão do proprietário, credenciam
 
 - CFOP e ICMS da transferência interna em Alagoas.
 - O documento de ajuste em cada caso da seção 5.
+
+## 9. Parte 3.2: três entregas
+
+1. **Catálogo fiscal** (seção 10): campos novos em cadastros que já existem.
+2. **Insumos no estoque** (seção 11): cadastro e movimentação próprios.
+3. **Transferência de insumo da Matriz para a Filial** (seção 12).
+
+## 10. Catálogo fiscal
+
+- **Apresentação da vacina:** NCM (8 dígitos), CEST (7) e classificação da CBS e do IBS (`cClassTrib`, 6). **Fornecedor:** UF,
+  inscrição estadual e regime tributário (o `CRT` da nota).
+- **Nada é obrigatório.** O cadastro sem NCM mostra o aviso "Falta o NCM" e continua funcionando. Os campos não travam depois
+  do primeiro uso, porque a classificação muda com a lei.
+- **A última nota sugere, a pessoa decide.** Ao alterar o cadastro, a tela mostra o que a nota mais recente traz e um botão
+  que preenche o formulário. Nada é gravado sem salvar, e o que a nota não informa fica como está. Na vacina, vale a nota com
+  o mesmo GTIN ou o item ligado a um recebimento dela. No fornecedor, a última nota do CNPJ.
+- **O CRM não traz a tabela oficial de NCM nem deduz classificação.** Ele confere só o número de dígitos.
+- O histórico não muda: cada item de nota guarda o NCM e os impostos com que chegou (seção 2).
+- As mudanças ficam na auditoria. Ver a sugestão pede a permissão de gerir o cadastro.
+
+## 11. Insumos no estoque
+
+O estoque só conhecia vacina: todo item precisava de apresentação, lote e dose. A nota com vacina e seringa juntas não entrava.
+
+- **Cadastro da rede, controle separado da vacina.** O insumo tem nome, categoria, unidade de controle (unidade, par, pacote,
+  caixa, rolo ou frasco), GTIN e classificação fiscal. O saldo é em número inteiro, por unidade da rede, sem lote e sem
+  reserva. O lote e a validade da nota ficam no recebimento, só para consulta.
+- **Razão próprio** (`consumable_movements`), só com INSERT. `consumable_post` é a única função que escreve saldo e razão, com a
+  mesma trava por CNPJ do custo da vacina, sempre a primeira.
+- **Custo médio móvel por insumo e CNPJ**, como na seção 2 do ADR-0053. Cada saída grava o custo do momento. O estorno devolve o
+  custo que saiu.
+- **Entrada só pela nota ou pelo saldo inicial.** O saldo inicial é um por insumo e unidade, antes do primeiro movimento, com
+  custo obrigatório: assim nenhum insumo nasce sem custo.
+- **Saída por uso, perda ou contagem.** O CRM não baixa seringa por dose aplicada: a equipe registra quando o insumo sai do
+  estoque ou conta de tempos em tempos. A falta na contagem conta como uso do período; a sobra entra pela média. A contagem
+  leva o saldo que a tela mostrou e é recusada se ele mudou.
+- **Na nota,** cada insumo tem a quantidade, quantas unidades vêm em cada embalagem e o valor da linha inteira. A parte recusada
+  na porta sai do custo na proporção. O código do fornecedor fica ligado ao insumo, com o fator da embalagem, e a próxima nota
+  já vem identificada. Se o mesmo código já foi de uma vacina, vale o uso mais recente.
+- **A nota com insumo pago passa pelo Financeiro.** O pedido de compra ainda é só de vacina, e sem pedido não há valor aprovado
+  para comparar.
+- **O estorno do recebimento tira os insumos junto,** e só é aceito se o saldo cobrir.
+- **Permissões:** as do estoque que já existem. O Aplicador recebe, registra uso e conta, sem ver custo nem estornar.
+
+Fica de fora desta entrega, e volta se o proprietário pedir: segunda aprovação para perda, contagem ou saldo inicial de insumo,
+mínimo e alerta de reposição, pedido de compra e cotação de insumo.
+
+**Correção que veio junto:** ao enviar o XML de uma nota com dois ou mais itens, a conferência mostrava só o primeiro. A lista
+era preenchida logo depois de o formulário ser reiniciado, e a biblioteca não redesenhava os itens novos.
+
+## 12. Transferência de insumo
+
+O insumo viaja na **mesma transferência da vacina**: um número, uma nota, uma conferência. O envio pode levar só vacina, só insumo
+ou os dois.
+
+- **Só entre unidades da mesma empresa.** Entre CNPJs de empresas diferentes o insumo é recusado, na API e no banco: o acerto
+  do ADR-0030 é por dose, e não há preço combinado para insumo.
+- **A nota traz cada insumo.** Entre Matriz e Filial, quem envia escolhe o item da NF-e que corresponde ao insumo. O CRM não adivinha
+  pelo nome. A API confere o CFOP, o GTIN quando os dois lados têm, e a quantidade: igual quando a nota usa a unidade de controle,
+  ou um múltiplo inteiro dela quando vem em outra embalagem (2 caixas na nota, 200 seringas no envio). Um item da nota atende um
+  insumo. Item que não é lote nem insumo do envio é recusado.
+- **O custo viaja junto.** A Filial recebe pelo custo que saiu da Matriz. Chegada em parcelas divide esse custo na proporção, e a
+  última parte leva o resto, para nenhum centavo sumir.
+- **Conferência cega, parcelas e diferença** funcionam como na vacina. A falta é resolvida por outra pessoa: perdida, devolvida ou
+  encontrada. A pendência fiscal da seção 5 passa a dizer quantos insumos foram atingidos.
+- **A temperatura só é pedida quando há vacina** na caixa.
+- **Estorno:** o lançamento de transferência não é estornado na tela Insumos. Quem desfaz é o cancelamento do envio.
+- **O pedido do destino continua só de vacina.** A Matriz inclui o insumo ao enviar.
+- **Banco:** `stock_transfer_consumables` guarda o enviado, o recebido, o item da nota e o destino da diferença. Os movimentos
+  `transfer_out` e `transfer_in` saem por `consumable_post`, com as travas na ordem da seção 11.

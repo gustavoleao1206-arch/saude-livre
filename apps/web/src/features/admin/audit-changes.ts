@@ -67,6 +67,17 @@ const KEY_LABELS: Record<string, string> = {
   outOfRange: "Temperatura fora da faixa",
   temperature: "Temperatura da caixa (°C)",
   nfeKey: "Chave da NF-e de transferência",
+  consumableId: "Insumo",
+  consumableCount: "Insumos",
+  consumables: "Insumos",
+  countedLines: "Insumos contados",
+  quantity: "Quantidade",
+  category: "Categoria",
+  unit: "Unidade de controle",
+  gtin: "GTIN",
+  ncm: "NCM",
+  cest: "CEST",
+  taxClassCode: "Classificação da CBS e do IBS",
   crossEntity: "Entre CNPJs",
   toUnitId: "Unidade de destino",
   fromUnitId: "Unidade de origem",
@@ -283,7 +294,10 @@ const VALUE_LABELS: Record<string, Record<string, string>> = {
   cardGroup: C.VACCINE_CARD_GROUP_LABELS,
   alsoCovers: C.VACCINE_CARD_GROUP_LABELS,
   action: C.AUDIT_ACTION_LABELS,
+  category: C.CONSUMABLE_CATEGORY_LABELS,
+  unit: C.CONSUMABLE_UNIT_LABELS,
   kind: {
+    ...C.CONSUMABLE_MOVEMENT_KIND_LABELS,
     ...C.SCHEDULE_EXCEPTION_KIND_LABELS,
     ...C.DATA_IMPORT_KIND_LABELS,
     ...C.FINANCE_TRANSFER_KIND_LABELS,
@@ -475,13 +489,15 @@ function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, 
     Array.isArray(value) &&
     value.some((item) => isRecord(item) && C.NotificationRoutineSchema.safeParse(item.routine).success)
       ? "Rotinas de avisos"
-      : key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
-        ? "Tipo de exceção"
-        : key === "via" &&
-            typeof value === "string" &&
-            ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
-          ? "Confirmação por"
-          : labelOf(key);
+      : key === "lines" && Array.isArray(value) && value.some((item) => isRecord(item) && "consumableId" in item)
+        ? "Insumos"
+        : key === "kind" && typeof value === "string" && value in C.SCHEDULE_EXCEPTION_KIND_LABELS
+          ? "Tipo de exceção"
+          : key === "via" &&
+              typeof value === "string" &&
+              ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
+            ? "Confirmação por"
+            : labelOf(key);
   const label = [...prefix, contextualLabel].join(" › ");
   if (isPair(value)) {
     const { before, after } = value;

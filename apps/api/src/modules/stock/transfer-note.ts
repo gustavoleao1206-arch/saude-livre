@@ -1,8 +1,17 @@
-import { commercialUnitFromText, dosesPerCommercialUnit, gtin14, NFE_TRANSFER_CFOPS } from '@sl/contracts';
+import {
+  commercialUnitFromText,
+  consumableQuantityText,
+  type ConsumableUnit,
+  dosesPerCommercialUnit,
+  gtin14,
+  NFE_TRANSFER_CFOPS,
+} from '@sl/contracts';
 
 /*
  * A NF-e de transferência contra o envio (ADR-0054): CFOP de transferência e, em cada lote, as mesmas doses. Regra pura: a
  * API já conferiu o emitente e o destinatário. Devolve o que não confere, uma frase por divergência.
+ *
+ * (§12) O insumo não tem lote: quem envia diz qual item da nota o traz, e a quantidade confere na unidade de controle.
  */
 
 export interface TransferNoteItem {
@@ -24,6 +33,25 @@ export interface TransferSentLine {
     readonly vialsPerPack: number;
   };
 }
+
+/** O insumo do envio e o item da nota que o traz. */
+export interface TransferSentConsumable {
+  readonly name: string;
+  readonly unit: ConsumableUnit;
+  readonly gtin: string | null;
+  readonly quantity: number;
+  readonly noteItemNumber: number | null;
+}
+
+/** Como a nota escreve a própria unidade de controle: aí a quantidade é a mesma, sem embalagem no meio. */
+const SAME_UNIT: Record<ConsumableUnit, RegExp> = {
+  unit: /^(un|und|uni|unid|unidade|pc|p[cç]|pe[cç]a)s?\.?$/i,
+  pair: /^(par|pr|pares)\.?$/i,
+  pack: /^(pct|pcte|pacote|pt)s?\.?$/i,
+  box: /^(cx|caixa)s?\.?$/i,
+  roll: /^(rl|rol|rolo)s?\.?$/i,
+  bottle: /^(fr|frs|fco|frasco)s?\.?$/i,
+};
 
 /** Quantidade com 4 casas em décimos de milésimo, para somar sem arredondar. */
 const ticks = (quantity: string): bigint => {
@@ -47,6 +75,7 @@ export function transferNoteProblems(
   items: readonly TransferNoteItem[],
   lines: readonly TransferSentLine[],
   sameState: boolean,
+  consumables: readonly TransferSentConsumable[] = [],
 ): string[] {
   const problems: string[] = [];
   const cfops = NFE_TRANSFER_CFOPS.filter((c) => c.startsWith(sameState ? '5' : '6'));
@@ -66,6 +95,8 @@ export function transferNoteProblems(
       const accepted = cfops.map((c) => `${c.slice(0, 1)}.${c.slice(1)}`).join(' ou ');
       problems.push(`${label}: o CFOP não é de transferência (${accepted}).`);
     }
+    // O item de um insumo é conferido abaixo, com a quantidade dele.
+    if (consumables.some((c) => c.noteItemNumber === item.itemNumber)) continue;
     const gtin = gtin14(item.gtin);
     if (item.lots.length > 0) {
       if (item.lots.reduce((sum, l) => sum + ticks(l.quantity), 0n) !== ticks(item.quantity))
@@ -81,7 +112,8 @@ export function transferNoteProblems(
     }
     const line = gtin === null ? undefined : lines.find((l) => gtin14(l.product.gtin) === gtin);
     if (line) add(byGtin, gtin!, item.unit, line.product, ticks(item.quantity));
-    else problems.push(`${label}: a nota não traz o lote nem o GTIN de uma vacina do envio.`);
+    else
+      problems.push(`${label}: não traz o lote nem o GTIN de uma vacina do envio, nem foi escolhido para um insumo.`);
   }
 
   const compare = (label: string, noted: Noted, doses: number, product: TransferSentLine['product']) => {
@@ -117,6 +149,30 @@ export function transferNoteProblems(
   for (const line of open) {
     const gtin = gtin14(line.product.gtin);
     if (gtin === null || !byGtin.has(gtin)) problems.push(`Lote ${line.lotNumber}: está no envio e não está na nota.`);
+  }
+  for (const sent of consumables) {
+    const item = items.find((i) => i.itemNumber === sent.noteItemNumber);
+    if (!item) {
+      problems.push(`${sent.name}: escolha o item da nota que traz este insumo.`);
+      continue;
+    }
+    const gtin = gtin14(sent.gtin);
+    if (gtin !== null && gtin14(item.gtin) !== null && gtin14(item.gtin) !== gtin) {
+      problems.push(`${sent.name}: o código de barras do item ${String(item.itemNumber)} da nota é de outro produto.`);
+      continue;
+    }
+    const noted = ticks(item.quantity);
+    const quantity = BigInt(sent.quantity) * 10_000n;
+    // Em embalagem, cada uma leva a mesma quantidade inteira da unidade de controle.
+    const matches = SAME_UNIT[sent.unit].test(item.unit.trim())
+      ? noted === quantity
+      : noted > 0n && quantity % noted === 0n;
+    if (!matches) {
+      const text = `${readable(noted)} ${item.unit.trim()}`.trim();
+      problems.push(
+        `${sent.name}: a nota tem ${text} no item ${String(item.itemNumber)} e o envio tem ${consumableQuantityText(sent.quantity, sent.unit)}.`,
+      );
+    }
   }
   return problems;
 }

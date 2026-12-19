@@ -16,6 +16,7 @@ export const FISCAL_ISSUE_SELECT = {
   id: true,
   kind: true,
   doses: true,
+  consumables: true,
   openedAt: true,
   openedBy: true,
   resolvedAt: true,
@@ -32,6 +33,7 @@ export const fiscalIssueView = (row: IssueRow, names: ReadonlyMap<string, string
     id: row.id,
     kind: row.kind as StockTransferFiscalIssueKind,
     doses: row.doses,
+    consumables: row.consumables,
     opened: stampOf(names, row.openedAt, row.openedBy)!,
     resolved: resolved && {
       ...resolved,
@@ -42,7 +44,7 @@ export const fiscalIssueView = (row: IssueRow, names: ReadonlyMap<string, string
   };
 };
 
-/** Abre a pendência, na transação do acontecimento. Sem doses, nada. */
+/** Abre a pendência, na transação do acontecimento. Sem dose e sem insumo atingido, nada. */
 export async function openFiscalIssue(
   tx: TenantTransactionClient,
   issue: {
@@ -50,17 +52,20 @@ export async function openFiscalIssue(
     transferId: string;
     kind: StockTransferFiscalIssueKind;
     doses: number;
+    /** Quantos insumos diferentes. */
+    consumables: number;
     now: Date;
     by: string;
   },
 ): Promise<void> {
-  if (issue.doses <= 0) return;
+  if (issue.doses + issue.consumables <= 0) return;
   await tx.stockTransferFiscalIssue.create({
     data: {
       tenantId: issue.tenantId,
       transferId: issue.transferId,
       kind: issue.kind,
       doses: issue.doses,
+      consumables: issue.consumables,
       openedAt: issue.now,
       openedBy: issue.by,
     },

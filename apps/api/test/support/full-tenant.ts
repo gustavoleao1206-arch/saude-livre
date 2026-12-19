@@ -1,6 +1,7 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
+import { addConsumableRows, type ConsumableFixture } from './consumables.js';
 import { addDocumentReadRows, type DocumentReadFixture } from './document-reads.js';
 import { addFiscalContentRows, type FiscalContentFixture } from './fiscal-content.js';
 import { createTenantFixture, type TenantFixture as BaseFixture } from './fixtures.js';
@@ -37,7 +38,8 @@ export type FullTenantFixture = BaseFixture &
   StockManagementFixture &
   StockPendingFixture &
   FiscalContentFixture &
-  NfeFixture;
+  NfeFixture &
+  ConsumableFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -68,5 +70,7 @@ export async function createFullTenantFixture(
     ...(await addFiscalContentRows(client, { ...base, ...applications })),
     // ADR-0054: uma nota de entrada em XML e a pendência fiscal de uma transferência.
     ...(await addNfeRows(client, { ...base, ...intercompany })),
+    // ADR-0054 §11 e §12: um insumo da nota, com a entrada no saldo, o código do fornecedor e um envio.
+    ...(await addConsumableRows(client, { ...base, ...transfers })),
   };
 }

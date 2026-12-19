@@ -9,6 +9,7 @@ import * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import { StatusBadge } from "@/components/ds/status-badge";
+import { NoteHint, type NoteField } from "@/features/catalog/note-hint";
 import {
   Field,
   Filter,
@@ -189,6 +190,9 @@ function SupplierDetail({ id }: { id: string }) {
             CNPJ: C.formatCnpj(s.cnpj),
             "Razão social": s.corporateName,
             "Nome fantasia": s.tradeName,
+            UF: s.uf,
+            "Inscrição estadual": s.stateRegistration,
+            "Regime tributário": s.taxRegime && C.NFE_TAX_REGIME_LABELS[s.taxRegime],
             "Contato comercial": s.contactName,
             "E-mail comercial": s.contactEmail,
             "Telefone comercial": s.contactPhone ? C.formatPhone(s.contactPhone) : null,
@@ -267,6 +271,28 @@ function SupplierDetail({ id }: { id: string }) {
     </>
   );
 }
+const supplierNoteFields = (hint: NonNullable<C.SupplierNoteHint["hint"]>): NoteField[] => {
+  // Só o que o cadastro aceita: uma UF ou um regime fora da lista não vira sugestão.
+  const uf = C.UfSchema.safeParse(hint.uf).data ?? null;
+  const regime = C.SupplierTaxRegimeSchema.safeParse(hint.taxRegime).data ?? null;
+  return [
+    { name: "uf", value: uf, text: `UF ${uf}` },
+    {
+      name: "stateRegistration",
+      value: hint.stateRegistration,
+      text: `inscrição estadual ${hint.stateRegistration}`,
+    },
+    { name: "taxRegime", value: regime, text: regime ? C.NFE_TAX_REGIME_LABELS[regime]! : "" },
+  ];
+};
+function SupplierNoteHint({ id }: { id: string }) {
+  const { suppliers } = useSupplies();
+  return <NoteHint load={useCallback(() => suppliers.noteHint(id), [suppliers, id])} fields={supplierNoteFields} />;
+}
+const ufOptions = Object.fromEntries(C.UF_CODES.map((uf) => [uf, uf]));
+const regimeOptions = Object.fromEntries(
+  C.SUPPLIER_TAX_REGIMES.map((regime) => [regime, C.NFE_TAX_REGIME_LABELS[regime]!]),
+);
 export function SupplierForm({
   supplier,
   initialCnpj = "",
@@ -300,6 +326,9 @@ export function SupplierForm({
               contactName: "",
               contactEmail: "",
               contactPhone: "",
+              uf: "",
+              stateRegistration: "",
+              taxRegime: "",
             }
       }
       onReload={onReload}
@@ -334,6 +363,15 @@ export function SupplierForm({
           </>
         )}
       </div>
+      <fieldset className="space-y-4 rounded-lg border p-4">
+        <legend className="px-2 font-medium">Dados fiscais</legend>
+        {supplier && <SupplierNoteHint id={supplier.id} />}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="uf" label="UF" options={ufOptions} />
+          <Field name="stateRegistration" label="Inscrição estadual" help="Escreva ISENTO se não houver." />
+          <Field name="taxRegime" label="Regime tributário" options={regimeOptions} />
+        </div>
+      </fieldset>
       <fieldset className="space-y-4 rounded-lg border p-4">
         <legend className="px-2 font-medium">Contato comercial</legend>
         <p className="text-sm text-muted-foreground">
@@ -386,6 +424,8 @@ function SupplierCnpjFields({ onBlocked }: { onBlocked: (blocked: boolean) => vo
             marks[name] = text;
           }
         }
+        const uf = C.UfSchema.safeParse(response.receita?.uf).data;
+        if (uf && !form.getValues("uf")) form.setValue("uf", uf);
         setFilled(marks);
       } catch (e) {
         setError({ cnpj: cnpjValue, value: e });

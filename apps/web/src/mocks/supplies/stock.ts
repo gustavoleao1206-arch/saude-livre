@@ -33,6 +33,7 @@ import { headOfficeUnitOf, mockReceiptDocumentDraft, receive, reversible } from 
 import { createColdChainMock } from "./cold-chain";
 import { createStockAutomationMock } from "./stock-automation";
 import { createStockCenterMock } from "./stock-center";
+import { createStockConsumablesMock, postConsumable } from "./stock-consumables";
 import { createStockCostsMock } from "./stock-costs";
 import { createStockIntelligenceMock } from "./stock-intelligence";
 import { createStockSanitaryMock } from "./stock-sanitary";
@@ -66,6 +67,7 @@ export function createStockMock(session: C.SessionContext): StockData {
         ...(financial ? {} : { acquisitionCost: null, unitCostPerDose: null, priceVariancePercent: null }),
         lots: i.lots.map((v) => ({ ...v, lot: currentLot(v.lot) })),
       })),
+      consumables: r.consumables.map((c) => (financial ? c : { ...c, acquisitionCost: null, unitCost: null })),
     });
   };
   function assertOpeningAllowed(unitId: string) {
@@ -450,6 +452,7 @@ export function createStockMock(session: C.SessionContext): StockData {
     ...createStockIntelligenceMock(session, db, supplies),
     // (ADR-0053; 0.67.0) O custo médio por apresentação e CNPJ, e o custo informado depois.
     ...createStockCostsMock(session, db),
+    ...createStockConsumablesMock(session, db, supplies, tx),
     // ADR-0045 etapa 4 (0.54.0): gestão sanitária (avaliação, descartes, central de perdas, rastreio e arquivos).
     ...createStockSanitaryMock(session, db, supplies, { blockView, loss }),
     // ADR-0045 etapa 5 (0.55.0): regras dos alertas, rotinas, resumo do dia, relatórios programados e histórico.
@@ -555,6 +558,7 @@ export function createStockMock(session: C.SessionContext): StockData {
               invoiceTotal: hasAt(session, r.unitId, "stock.costs.read") ? r.invoice.total : null,
               doses: r.items.reduce((n, i) => n + i.doses, 0),
               itemCount: r.items.length,
+              consumableCount: r.consumables.length,
             })),
           q,
         ),
@@ -650,7 +654,12 @@ export function createStockMock(session: C.SessionContext): StockData {
           r.unitId,
           data.reason,
           r.items.flatMap((i) => i.lots.map((v) => line(v.lot, v.doses))),
-          { receiptId: r.id },
+          {
+            receiptId: r.id,
+            consumables: r.consumables
+              .filter((c) => c.accepted > 0)
+              .map((c) => ({ consumable: c.consumable, quantity: c.accepted })),
+          },
         );
         r.pendingRequestId = req.id;
         return req;
@@ -809,6 +818,15 @@ export function createStockMock(session: C.SessionContext): StockData {
                 reason: r.reason,
               });
           }
+          for (const m of db.consumableMovements.filter((m) => m.kind === "entry" && m.receipt?.id === receipt.id))
+            postConsumable(db, supplies, session, {
+              unitId: r.unitId,
+              consumableId: m.consumableId,
+              kind: "reversal",
+              quantity: -m.quantity,
+              reason: r.reason,
+              reversesId: m.id,
+            });
           receipt.reversed = { ...stamp(session), reason: r.reason };
           for (const i of receipt.items)
             if (i.orderItemId) {
@@ -1697,7 +1715,7 @@ export function createStockMock(session: C.SessionContext): StockData {
           (r) => r.unitId === u.id && !r.reversed && hasAt(session, u.id, "stock.adjust"),
         )) {
           if (
-            (r.withoutOrder || r.items.some((i) => i.isBonus)) &&
+            (r.withoutOrder || [...r.items, ...r.consumables].some((i) => i.isBonus)) &&
             Date.parse(r.received.at) >= Date.parse(now()) - 7 * 86400000
           )
             add(

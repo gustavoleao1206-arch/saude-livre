@@ -2,6 +2,7 @@ import { expiredDosesByLot } from './lot-eligibility.js';
 import { Injectable } from '@nestjs/common';
 import {
   cnpjCompanyRoot,
+  type ConsumableUnit,
   isSameCompany,
   isTransferTemperatureInRange,
   STOCK_SHORT_EXPIRY_DAYS,
@@ -39,11 +40,13 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { reserveDueItems } from '../appointments/reservations.js';
 import { assertCrossEntityAllowed, postTransferRepasse } from '../finance/intercompany-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
+import { byConsumable, postConsumable } from './consumable-ledger.js';
+import { CONSUMABLE_REF_SELECT, toConsumableRef } from './consumable-stock.service.js';
 import { activeRecallOf, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateOf, daysBetween, LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from './stock-views.js';
 import { FISCAL_ISSUE_SELECT, fiscalIssueView, openFiscalIssue, reuseNote } from './transfer-fiscal-issues.js';
-import { transferNoteProblems } from './transfer-note.js';
+import { transferNoteProblems, type TransferSentConsumable } from './transfer-note.js';
 
 type RequestInput = z.output<typeof StockTransferRequestCreateSchema>;
 type ApproveInput = z.output<typeof StockTransferApproveSchema>;
@@ -118,12 +121,36 @@ const TRANSFER_SELECT = {
     },
     orderBy: { lotId: 'asc' },
   },
+  consumables: {
+    select: {
+      id: true,
+      consumableId: true,
+      noteItemNumber: true,
+      quantitySent: true,
+      quantityReceived: true,
+      resolution: true,
+      consumable: { select: CONSUMABLE_REF_SELECT },
+      movements: { where: { transferRole: 'receipt' }, select: { recordedBy: true } },
+    },
+    // A ordem das travas (ADR-0010): quem lança vários insumos segue a mesma.
+    orderBy: { consumableId: 'asc' },
+  },
 } as const satisfies Prisma.StockTransferSelect;
 type TransferRow = Prisma.StockTransferGetPayload<{ select: typeof TRANSFER_SELECT }>;
 
-const hasReceipts = (t: TransferRow) => t.lines.some((l) => (l.dosesReceived ?? 0) > 0);
+const hasReceipts = (t: TransferRow) =>
+  t.lines.some((l) => (l.dosesReceived ?? 0) > 0) || t.consumables.some((c) => (c.quantityReceived ?? 0) > 0);
 const receivedBy = (t: TransferRow, userId: string) =>
-  t.receivedBy === userId || t.lines.some((l) => l.movements.some((m) => m.movement.recordedBy === userId));
+  t.receivedBy === userId ||
+  t.lines.some((l) => l.movements.some((m) => m.movement.recordedBy === userId)) ||
+  t.consumables.some((c) => c.movements.some((m) => m.recordedBy === userId));
+
+/** Um insumo do envio, já conferido. */
+interface SentConsumable {
+  consumableId: string;
+  quantity: number;
+  noteItemNumber: number | null;
+}
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
@@ -336,7 +363,7 @@ export class StockTransfersService {
         },
         select: { id: true },
       });
-      await this.postDispatch(tx, auth, transfer.id, from.id, prepared.lines);
+      await this.postDispatch(tx, auth, transfer.id, from.id, prepared);
       await this.auditDispatch(tx, auth, client, { id: transfer.id, number, from, to, prepared, input });
       return this.viewById(tx, auth, transfer.id);
     });
@@ -359,7 +386,7 @@ export class StockTransfersService {
         where: { id },
         data: { status: 'in_transit', ...this.dispatchStamp(auth, input, prepared.nfeKey), version: { increment: 1 } },
       });
-      await this.postDispatch(tx, auth, id, from.id, prepared.lines);
+      await this.postDispatch(tx, auth, id, from.id, prepared);
       await this.auditDispatch(tx, auth, client, { id, number: t.number, from, to, prepared, input });
       return this.viewById(tx, auth, id);
     });
@@ -392,6 +419,17 @@ export class StockTransfersService {
         });
         await this.link(tx, auth, movementId, line.id, 'cancel_return');
       }
+      for (const c of t.consumables) {
+        await postConsumable(tx, {
+          unitId: t.fromUnitId,
+          consumableId: c.consumableId,
+          kind: 'transfer_in',
+          quantity: c.quantitySent,
+          reason: `Transferência nº ${String(t.number)} cancelada`,
+          recordedBy: auth.user.id,
+          transfer: { lineId: c.id, role: 'cancel_return' },
+        });
+      }
       // ADR-0054: a mercadoria voltou e a nota continua valendo até alguém a cancelar.
       if (t.nfeKey) {
         await openFiscalIssue(tx, {
@@ -399,6 +437,7 @@ export class StockTransfersService {
           transferId: id,
           kind: 'cancelled',
           doses: t.lines.reduce((sum, l) => sum + l.dosesSent, 0),
+          consumables: t.consumables.length,
           now: this.clock.now(),
           by: auth.user.id,
         });
@@ -441,15 +480,27 @@ export class StockTransfersService {
       if (counts.size !== t.lines.length || t.lines.some((l) => !counts.has(l.id))) {
         throw new ProblemException('stock.transfer_counts_incomplete');
       }
+      const arrived = new Map(input.consumables.map((c) => [c.lineId, c.quantity]));
+      if (arrived.size !== t.consumables.length || t.consumables.some((c) => !arrived.has(c.id))) {
+        throw new ProblemException('stock.transfer_counts_incomplete');
+      }
+      // Com vacina, a caixa tem temperatura. O envio só de insumos ignora a que vier.
+      if (t.lines.length > 0 && input.temperature === null) {
+        throw fieldError('temperature', 'Informe a temperatura da caixa na chegada');
+      }
+      const temperature = t.lines.length > 0 ? input.temperature : null;
       // Clientes anteriores enviavam o total da caixa. Após a primeira parcela só
       // aceitamos uma ação explícita para não somar a mesma conferência duas vezes.
       if (hasReceipts(t) && input.partial === undefined) {
         throw fieldError('partial', 'Atualize a tela e informe apenas a nova chegada');
       }
-      if (input.partial && !input.counts.some((c) => c.doses > 0)) {
-        throw fieldError('counts', 'Conte ao menos uma dose na parcela ou finalize a conferência');
+      if (input.partial && !input.counts.some((c) => c.doses > 0) && !input.consumables.some((c) => c.quantity > 0)) {
+        throw fieldError('counts', 'Conte ao menos uma dose ou um insumo na parcela ou finalize a conferência');
       }
-      if (t.lines.some((l) => (l.dosesCounted ?? 0) + counts.get(l.id)! > l.dosesSent)) {
+      if (
+        t.lines.some((l) => (l.dosesCounted ?? 0) + counts.get(l.id)! > l.dosesSent) ||
+        t.consumables.some((c) => (c.quantityReceived ?? 0) + arrived.get(c.id)! > c.quantitySent)
+      ) {
         throw new ProblemException('stock.transfer_count_above_sent');
       }
       await lockStockCosts(tx, [t.toUnitId]);
@@ -459,7 +510,7 @@ export class StockTransfersService {
         tx,
         t.lines.map((l) => l.lotId),
       );
-      const outOfRange = !isTransferTemperatureInRange(input.temperature);
+      const outOfRange = temperature !== null && !isTransferTemperatureInRange(temperature);
       const summary: { lotId: string; counted: number; received: number; expired: boolean }[] = [];
       for (const line of t.lines) {
         const counted = counts.get(line.id)!;
@@ -481,7 +532,7 @@ export class StockTransfersService {
             received,
             'receipt',
             outOfRange,
-            input.temperature,
+            temperature!,
           );
         }
         await tx.stockTransferLine.update({
@@ -494,7 +545,17 @@ export class StockTransfersService {
         });
         summary.push({ lotId: line.lotId, counted, received, expired });
       }
-      const remains = t.lines.some((l, index) => (l.dosesReceived ?? 0) + summary[index]!.received < l.dosesSent);
+      for (const c of t.consumables) {
+        const quantity = arrived.get(c.id)!;
+        if (quantity > 0) await this.consumableArrives(tx, auth, t, c, quantity, 'receipt');
+        await tx.stockTransferConsumable.update({
+          where: { id: c.id },
+          data: { quantityReceived: (c.quantityReceived ?? 0) + quantity },
+        });
+      }
+      const remains =
+        t.lines.some((l, index) => (l.dosesReceived ?? 0) + summary[index]!.received < l.dosesSent) ||
+        t.consumables.some((c) => (c.quantityReceived ?? 0) + arrived.get(c.id)! < c.quantitySent);
       const partial = input.partial === true && remains;
       const discrepancy = !partial && remains;
       await tx.stockTransfer.update({
@@ -505,7 +566,7 @@ export class StockTransfersService {
               status: discrepancy ? 'discrepancy' : 'received',
               receivedAt: this.clock.now(),
               receivedBy: auth.user.id,
-              arrivalTemperature: input.temperature,
+              arrivalTemperature: temperature,
               arrivalOutOfRange: outOfRange,
               version: { increment: 1 },
             },
@@ -519,9 +580,10 @@ export class StockTransfersService {
           entityLabel: `Transferência nº ${String(t.number)}`,
           changes: {
             number: t.number,
-            temperature: input.temperature,
+            temperature,
             outOfRange,
             lines: summary,
+            consumables: t.consumables.map((c) => ({ consumableId: c.consumableId, quantity: arrived.get(c.id)! })),
             discrepancy,
             partial,
           },
@@ -557,6 +619,11 @@ export class StockTransfersService {
         chosen.size !== pending.length ||
         pending.some((l) => !chosen.has(l.id) || (l.expiredInTransit && chosen.get(l.id) !== 'lost'))
       ) {
+        throw new ProblemException('stock.transfer_resolution_invalid');
+      }
+      const missing = t.consumables.filter((c) => (c.quantityReceived ?? 0) < c.quantitySent);
+      const fate = new Map(input.consumables.map((c) => [c.lineId, c.resolution]));
+      if (fate.size !== missing.length || missing.some((c) => !fate.has(c.id))) {
         throw new ProblemException('stock.transfer_resolution_invalid');
       }
       await lockStockCosts(tx, [t.fromUnitId, t.toUnitId]);
@@ -596,6 +663,15 @@ export class StockTransfersService {
         }
         summary.push({ lotId: line.lotId, doses, resolution });
       }
+      const items: { consumableId: string; quantity: number; resolution: StockTransferResolution }[] = [];
+      for (const c of missing) {
+        const resolution = fate.get(c.id)!;
+        const quantity = c.quantitySent - (c.quantityReceived ?? 0);
+        await tx.stockTransferConsumable.update({ where: { id: c.id }, data: { resolution } });
+        // A perda não lança nada: o insumo já saiu da origem e não chegou ao destino.
+        if (resolution !== 'lost') await this.consumableArrives(tx, auth, t, c, quantity, resolution);
+        items.push({ consumableId: c.consumableId, quantity, resolution });
+      }
       // ADR-0054: o que ficou na origem ou se perdeu está na nota e não chegou. A dose encontrada chegou.
       for (const kind of t.nfeKey ? (['returned', 'lost'] as const) : []) {
         await openFiscalIssue(tx, {
@@ -603,6 +679,7 @@ export class StockTransfersService {
           transferId: id,
           kind,
           doses: summary.reduce((sum, s) => sum + (s.resolution === kind ? s.doses : 0), 0),
+          consumables: items.filter((i) => i.resolution === kind).length,
           now: this.clock.now(),
           by: auth.user.id,
         });
@@ -624,7 +701,7 @@ export class StockTransfersService {
           entityType: 'stock_transfer',
           entityId: id,
           entityLabel: `Transferência nº ${String(t.number)}`,
-          changes: { number: t.number, lines: summary, reason: input.note },
+          changes: { number: t.number, lines: summary, consumables: items, reason: input.note },
         },
         tx,
       );
@@ -677,6 +754,7 @@ export class StockTransfersService {
             number: t.number,
             kind: issue.kind,
             doses: issue.doses,
+            consumables: issue.consumables,
             resolution: input.resolution,
             nfeKey: input.nfeKey,
           },
@@ -733,11 +811,18 @@ export class StockTransfersService {
     to: UnitRow,
     input: DispatchInput | DispatchCreateInput,
   ) {
-    if (!isTransferTemperatureInRange(input.temperature)) throw new ProblemException('stock.transfer_temperature');
+    // Com vacina, a caixa sai entre 2 °C e 8 °C. O envio só de insumos não tem temperatura.
+    if (input.lines.length > 0 && (input.temperature === null || !isTransferTemperatureInRange(input.temperature))) {
+      throw new ProblemException('stock.transfer_temperature');
+    }
     const tenantId = auth.session.tenantId;
     const from = { ...origin, cnpj: origin.legalEntityCnpj };
     const crossEntity = from.legalEntityId !== to.legalEntityId;
     const sameCompany = crossEntity && isSameCompany(from.cnpj, to.cnpj);
+    // §12: o repasse entre empresas (ADR-0030) é por dose. Insumo só viaja na mesma empresa.
+    if (crossEntity && !sameCompany && input.consumables.length > 0) {
+      throw new ProblemException('stock.transfer_consumables_other_company');
+    }
     if (crossEntity) {
       // M10c (ADR-0030): entre empresas, a chave da rede ligada (Q4). Sempre a nota emitida pela origem, usada uma vez só.
       if (!sameCompany) await assertCrossEntityAllowed(tx);
@@ -771,7 +856,8 @@ export class StockTransfersService {
       if (await activeRecallOf(tx, l.lotId)) throw new ProblemException('stock.lot_recalled');
     }
     const nfeKey = crossEntity ? (input.nfeKey ?? null) : null;
-    if (sameCompany) await this.checkNote(tx, nfeKey!, from, to, lines);
+    const consumables = await this.prepareConsumables(tx, from.id, input.consumables, sameCompany);
+    if (sameCompany) await this.checkNote(tx, nfeKey!, from, to, lines, consumables);
     if (nfeKey) {
       const spent = await reuseNote(tx, { nfeKey, now: this.clock.now(), by: auth.user.id });
       if (spent) {
@@ -783,7 +869,54 @@ export class StockTransfersService {
         });
       }
     }
-    return { crossEntity, nfeKey, lines };
+    return { crossEntity, nfeKey, lines, consumables };
+  }
+
+  /** Os insumos do envio: cadastrados, com saldo na origem e em ordem de insumo (a ordem das travas). */
+  private async prepareConsumables(
+    tx: TenantTransactionClient,
+    fromUnitId: string,
+    input: DispatchInput['consumables'],
+    withNote: boolean,
+  ): Promise<(SentConsumable & TransferSentConsumable)[]> {
+    if (input.length === 0) return [];
+    const ids = input.map((c) => c.consumableId);
+    const rows = await tx.consumable.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, name: true, unit: true, gtin: true },
+    });
+    const known = new Map(rows.map((r) => [r.id, r]));
+    const unknown = ids.findIndex((id) => !known.has(id));
+    if (unknown >= 0) throw fieldError(`consumables.${String(unknown)}.consumableId`, 'Selecione um insumo cadastrado');
+    const balances = await tx.consumableBalance.findMany({
+      where: { unitId: fromUnitId, consumableId: { in: ids } },
+      select: { consumableId: true, onHand: true },
+    });
+    const onHand = new Map(balances.map((b) => [b.consumableId, b.onHand]));
+    const short = input.flatMap((c, i) =>
+      c.quantity > (onHand.get(c.consumableId) ?? 0)
+        ? [
+            {
+              path: `consumables.${String(i)}.quantity`,
+              message: `${known.get(c.consumableId)!.name}: passa do saldo (${String(onHand.get(c.consumableId) ?? 0)})`,
+            },
+          ]
+        : [],
+    );
+    if (short.length > 0) throw new ProblemException('consumable.insufficient', { errors: short });
+    return input
+      .map((c) => {
+        const { name, unit, gtin } = known.get(c.consumableId)!;
+        return {
+          consumableId: c.consumableId,
+          quantity: c.quantity,
+          noteItemNumber: withNote ? c.noteItemNumber : null,
+          name,
+          unit: unit as ConsumableUnit,
+          gtin,
+        };
+      })
+      .sort(byConsumable);
   }
 
   /** ADR-0054: entre Matriz e Filial, o XML guardado diz de quem, para quem, com qual CFOP e quantas doses de cada lote. */
@@ -793,6 +926,7 @@ export class StockTransfersService {
     from: Pick<UnitRow, 'legalEntityId'>,
     to: UnitRow,
     lines: readonly { lotId: string; doses: number }[],
+    consumables: readonly TransferSentConsumable[],
   ): Promise<void> {
     const note = await tx.nfeDocument.findFirst({
       where: { accessKey: nfeKey },
@@ -841,6 +975,7 @@ export class StockTransfersService {
         return { lotNumber: lot.lotNumber, doses: l.doses, product: { name: tradeName, ...product } };
       }),
       stateOf(from.legalEntityId) === stateOf(to.legalEntityId),
+      consumables,
     );
     if (problems.length > 0) {
       throw new ProblemException('stock.transfer_nfe_mismatch', {
@@ -853,19 +988,25 @@ export class StockTransfersService {
     return {
       dispatchedAt: this.clock.now(),
       dispatchedBy: auth.user.id,
-      dispatchTemperature: input.temperature,
+      dispatchTemperature: input.lines.length > 0 ? input.temperature : null,
       nfeKey,
       dispatchNote: input.note ?? null,
     };
   }
 
-  /** Grava as linhas e lança a saída de cada lote na origem, em ordem de lote (ADR-0010). */
+  /** Grava as linhas e lança a saída de cada lote e de cada insumo na origem, em ordem (ADR-0010). */
   private async postDispatch(
     tx: TenantTransactionClient,
     auth: RequestAuth,
     transferId: string,
     fromUnitId: string,
-    lines: readonly { lotId: string; doses: number; shortExpiry: boolean }[],
+    {
+      lines,
+      consumables,
+    }: {
+      lines: readonly { lotId: string; doses: number; shortExpiry: boolean }[];
+      consumables: readonly SentConsumable[];
+    },
   ): Promise<void> {
     const number = (await tx.stockTransfer.findUnique({ where: { id: transferId }, select: { number: true } }))!.number;
     for (const l of lines) {
@@ -889,6 +1030,27 @@ export class StockTransfersService {
         recordedBy: auth.user.id,
       });
       await this.link(tx, auth, movementId, line.id, 'dispatch');
+    }
+    for (const c of consumables) {
+      const line = await tx.stockTransferConsumable.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          transferId,
+          consumableId: c.consumableId,
+          noteItemNumber: c.noteItemNumber,
+          quantitySent: c.quantity,
+        },
+        select: { id: true },
+      });
+      await postConsumable(tx, {
+        unitId: fromUnitId,
+        consumableId: c.consumableId,
+        kind: 'transfer_out',
+        quantity: -c.quantity,
+        reason: `Transferência nº ${String(number)}`,
+        recordedBy: auth.user.id,
+        transfer: { lineId: line.id, role: 'dispatch' },
+      });
     }
     // stock_post já serializou as linhas de saldo. Ainda na mesma transação, a sobra
     // vencida deve permanecer na origem para perda conferida ou inventário.
@@ -916,7 +1078,12 @@ export class StockTransfersService {
       number: number;
       from: { id: string; name: string };
       to: UnitRow;
-      prepared: { crossEntity: boolean; nfeKey: string | null; lines: { lotId: string; doses: number }[] };
+      prepared: {
+        crossEntity: boolean;
+        nfeKey: string | null;
+        lines: { lotId: string; doses: number }[];
+        consumables: SentConsumable[];
+      };
       input: DispatchInput | DispatchCreateInput;
     },
   ): Promise<void> {
@@ -933,7 +1100,8 @@ export class StockTransfersService {
           toUnitId: d.to.id,
           crossEntity: d.prepared.crossEntity,
           lines: d.prepared.lines.map((l) => ({ lotId: l.lotId, doses: l.doses })),
-          temperature: d.input.temperature,
+          consumables: d.prepared.consumables.map((c) => ({ consumableId: c.consumableId, quantity: c.quantity })),
+          temperature: d.prepared.lines.length > 0 ? d.input.temperature : null,
           nfeKey: d.prepared.nfeKey,
         },
       },
@@ -1013,6 +1181,27 @@ export class StockTransfersService {
       recordedBy: auth.user.id,
     });
     await this.link(tx, auth, blockMovementId, lineId, 'block');
+  }
+
+  /** O insumo entra no destino (contado ou encontrado) ou volta para a origem, pelo custo que saiu. Sem bloqueio. */
+  private async consumableArrives(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    t: TransferRow,
+    line: TransferRow['consumables'][number],
+    quantity: number,
+    role: 'receipt' | 'found' | 'returned',
+  ): Promise<void> {
+    const number = `Transferência nº ${String(t.number)}`;
+    await postConsumable(tx, {
+      unitId: role === 'returned' ? t.fromUnitId : t.toUnitId,
+      consumableId: line.consumableId,
+      kind: 'transfer_in',
+      quantity,
+      reason: role === 'returned' ? `${number}: ficou na origem` : number,
+      recordedBy: auth.user.id,
+      transfer: { lineId: line.id, role },
+    });
   }
 
   /** M07a (AG3): a entrada dá a reserva às doses agendadas que estavam sem. Fora da transação, como no recebimento. */
@@ -1232,6 +1421,14 @@ export class StockTransfersService {
         expiredInTransit: l.expiredInTransit,
         resolution: l.resolution as StockTransferResolution | null,
         shortExpiry: l.shortExpiry,
+      })),
+      consumables: t.consumables.map((c) => ({
+        id: c.id,
+        consumable: toConsumableRef(c.consumable),
+        noteItemNumber: c.noteItemNumber,
+        quantitySent: blind ? null : c.quantitySent,
+        quantityReceived: c.quantityReceived,
+        resolution: c.resolution as StockTransferResolution | null,
       })),
       requested: stampOf(names, t.requestedAt, t.requestedBy),
       approved: stampOf(names, t.approvedAt, t.approvedBy),

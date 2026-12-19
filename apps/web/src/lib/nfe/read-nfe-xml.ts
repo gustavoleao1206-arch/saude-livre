@@ -168,7 +168,9 @@ export function readNfeXml(xml: string): NfeDraft {
       expiresOn: dateOf(field(rastro, "dVal")) ?? "",
     }));
     if (lots.length === 0)
-      warnings.push(`Item ${String(itemNumber)}: a nota não traz o lote (grupo rastro); informe lote e validade.`);
+      warnings.push(
+        `Item ${String(itemNumber)}: a nota não traz o lote (grupo rastro). Se for vacina, informe lote e validade.`,
+      );
     const med = child(prod, "med");
     const unitPrice = field(prod, "vUnCom") ?? "";
     if (unitPrice && !/^\d{1,11}(?:\.\d{1,10})?$/.test(unitPrice))

@@ -6,7 +6,7 @@ import { useStockLocation, validId } from "../center/url";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { StockPage, useStock, useCursor, ListState, dateTime } from "../shared";
-import { useTransfers, TransferBadge, blindTransfer, hasArrivals } from "./shared";
+import { useTransfers, TransferBadge, blindTransfer, hasArrivals, plural } from "./shared";
 export function TransfersPage() {
   return (
     <StockPage title="Transferências entre unidades">
@@ -69,7 +69,7 @@ function TransfersList() {
         )}
         {!viewingOther && can("stock.transfer") && (
           <Button asChild variant="outline">
-            <Link href="/estoque/transferencias/enviar">Enviar vacinas</Link>
+            <Link href="/estoque/transferencias/enviar">Enviar vacinas e insumos</Link>
           </Button>
         )}
       </div>
@@ -85,7 +85,7 @@ function TransfersList() {
             <span>Número</span>
             <span>Origem → destino</span>
             <span>Situação</span>
-            <span>Lotes e doses</span>
+            <span>Conteúdo</span>
             <span>Data do envio</span>
           </div>
           {list.items.map((t) => (
@@ -104,14 +104,22 @@ function TransfersList() {
               </p>
               <TransferBadge transfer={t} />
               <p>
-                {t.lines.length === 1 ? "1 lote" : `${t.lines.length} lotes`}
+                {(t.lines.length > 0 || !t.consumables.length) && plural(t.lines.length, "lote", "lotes")}
                 {!blindTransfer(t) && t.lines.length > 0 && (
                   <>
                     {" "}
-                    · {new Intl.NumberFormat("pt-BR").format(t.lines.reduce((n, l) => n + (l.dosesSent ?? 0), 0))} doses
+                    ·{" "}
+                    {plural(
+                      t.lines.reduce((n, l) => n + (l.dosesSent ?? 0), 0),
+                      "dose",
+                      "doses",
+                    )}
                   </>
                 )}
-                {t.status === "in_transit" && hasArrivals(t) && (
+                {t.consumables.length > 0 && (
+                  <span className="block">{plural(t.consumables.length, "insumo", "insumos")}</span>
+                )}
+                {t.status === "in_transit" && t.lines.length > 0 && hasArrivals(t) && (
                   <span className="block font-medium text-info">
                     {blindTransfer(t)
                       ? `${t.lines.reduce((n, l) => n + (l.dosesReceived ?? 0), 0)} já recebidas`
@@ -128,7 +136,7 @@ function TransfersList() {
                   reason: { kind: "text" },
                   description:
                     t.status === "in_transit"
-                      ? "O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico."
+                      ? "O envio será cancelado com o motivo e tudo volta para o saldo da origem. O lançamento original fica no histórico."
                       : "O pedido será cancelado com o motivo e fica no histórico.",
                   disabledReason: viewingOther
                     ? "Mude para a unidade correspondente."

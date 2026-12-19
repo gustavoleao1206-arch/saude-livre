@@ -122,6 +122,7 @@ describe("pendências", () => {
         id: id(2),
         kind: "lost",
         doses: 1,
+        consumables: 2,
         opened: { userId: id(3), name: "Pessoa fictícia", at: "2026-12-10T12:00:00Z" },
         resolved: null,
       },
@@ -134,7 +135,7 @@ describe("pendências", () => {
       `/estoque/recebimentos/${second!.id}`,
     );
     const issues = within(screen.getByRole("region", { name: "Transferências com a nota a ajustar" }));
-    expect(issues.getByText("Perda em trânsito: 1 dose")).toBeVisible();
+    expect(issues.getByText("Perda em trânsito: 1 dose e 2 insumos")).toBeVisible();
     expect(issues.getByRole("link", { name: "Transferência 77" })).toHaveAttribute(
       "href",
       `/estoque/transferencias/${id(1)}`,

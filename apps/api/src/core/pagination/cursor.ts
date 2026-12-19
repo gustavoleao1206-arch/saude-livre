@@ -27,6 +27,9 @@ export type NameCursorList =
   | 'legal_entities'
   | 'vaccines'
   | 'vaccine_products'
+  // (ADR-0054 §11)
+  | 'consumables'
+  | 'consumable_movements'
   | 'suppliers'
   | 'purchase_orders'
   // (ADR-0045 etapa 3)

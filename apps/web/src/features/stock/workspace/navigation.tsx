@@ -48,7 +48,7 @@ export function UnitGuard() {
 }
 
 const tabs = [
-  ["Estoque", Boxes, ["", "/alertas", "/atual", "/lotes", "/cadastro-pendente"]],
+  ["Estoque", Boxes, ["", "/alertas", "/atual", "/lotes", "/insumos", "/cadastro-pendente"]],
   [
     "Movimentações",
     Activity,

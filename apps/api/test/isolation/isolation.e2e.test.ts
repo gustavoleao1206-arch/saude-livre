@@ -64,6 +64,7 @@ import { semearPacotes } from '../support/packages.js';
 import { semearExportacao } from '../support/tenant-exports.js';
 import { semearMarca } from '../support/brand.js';
 import { semearImportacao } from '../support/data-imports.js';
+import { semearInsumos } from '../support/consumables.js';
 import { semearNota } from '../support/nfe.js';
 import { semearSuprimentos } from '../support/supplies.js';
 import { semearSanitario } from '../support/sanitary-api.js';
@@ -827,6 +828,9 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // (ADR-0054) Uma nota de entrada em XML em cada rede, pela API.
   const notaA = await semearNota(admin, un.MCZ, leA.cnpj, suprimentosA.fornecedorCnpj);
   const notaB = await semearNota(adminB, redeB.unidades.BEL, redeB.cnpj, suprimentosB.fornecedorCnpj);
+  // (ADR-0054 §11) Um insumo com saldo em cada rede, pela API.
+  const insumosA = await semearInsumos(admin, 'A', un.MCZ);
+  const insumosB = await semearInsumos(adminB, 'B', redeB.unidades.BEL);
   // (ADR-0045 etapa 4) Quarentena avaliada, descarte com arquivo e ocorrência do equipamento, pela API (no fim: as
   // doses do lote não mudam o que as sementes anteriores usam).
   const sanitarioA = await semearSanitario(admin, un.MCZ, suprimentosA, t.clock.now());
@@ -866,6 +870,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     ...(await rastrosDe(owner, tenantA, net.admin.id)),
     familia: familiaA,
     suprimentos: suprimentosA,
+    insumos: insumosA,
     sanitario: sanitarioA,
     gestao: gestaoA,
     comercial: comercialA,
@@ -899,6 +904,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     ...(await rastrosDe(owner, redeB.tenantId, redeB.admin.id)),
     familia: familiaB,
     suprimentos: suprimentosB,
+    insumos: insumosB,
     sanitario: sanitarioB,
     gestao: gestaoB,
     comercial: comercialB,

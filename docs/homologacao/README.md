@@ -119,7 +119,7 @@ Como Administrador, em **Administração → Usuários**, clique em **Novo usuá
 
 Quase todos os roteiros precisam de vacinas com estoque, preços e as contas do financeiro na **Demo Maceió - Ponta Verde**. Faça esta base uma vez, logo depois da 2.3.
 
-1. **Apresentações** (Administrador). Em **Suprimentos → Catálogo de vacinas**, aba **Apresentações**, clique em **Nova apresentação** duas vezes:
+1. **Apresentações** (Administrador). Em **Suprimentos → Catálogo de vacinas e insumos**, aba **Apresentações**, clique em **Nova apresentação** duas vezes:
 
    | Vacina | Fabricante | Nome comercial | Registro ANVISA | GTIN | Doses por frasco | Frascos por embalagem |
    |---|---|---|---|---|---|---|
