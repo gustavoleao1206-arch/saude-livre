@@ -1,7 +1,7 @@
 # ADR-0056 — Contábil: partidas dobradas a partir dos fatos, DRE e fechamento do mês
 
 - **Situação:** aceita. O proprietário autorizou a construção da etapa 5 do Lucro Real em 19/12/2026 ("Pode começar"). No ar
-  desde as 19h26 do mesmo dia (publicação 129).
+  desde as 19h26 do mesmo dia (publicação 129), com as telas validadas pelo proprietário.
 - **Muda:** o fechamento do mês adiado no Financeiro (G14) e a nota "SPED fora do escopo" do M13, que continua valendo só para a
   transmissão: o CRM prepara, o contador transmite.
 - **Apoia-se em:** ADR-0011 (razão financeiro), ADR-0032 (exportação contábil), ADR-0045 (perdas e descarte), ADR-0052 (plano do Lucro

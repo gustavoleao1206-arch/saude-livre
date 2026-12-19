@@ -28,8 +28,8 @@ sobre dados da versão que estava no ar, sem divergência.
 
 producao `503b6771`, main `d5a51ee6`, develop `3390a464`, com o backup e o OK do proprietário. Não repetir. Conferida sem sessão: o
 contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as telas e as 124 rotas de leitura de contábil, financeiro,
-fiscal, estoque, vendas e painel pedem login. Falta o proprietário validar as telas e escolher o mês de início (recomendado: 01/2027, antes
-do primeiro fechamento). A etapa 6 só começa com novo OK.
+fiscal, estoque, vendas e painel pedem login. O proprietário validou as telas em 19/12/2026. Falta ele escolher o mês de início (recomendado:
+01/2027, antes do primeiro fechamento). A etapa 6 só começa com novo OK.
 
 ## Publicação 128 (19/12/2026, 13h41): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
 
