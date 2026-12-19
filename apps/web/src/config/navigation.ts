@@ -15,7 +15,6 @@ import {
   Handshake,
   Inbox,
   LayoutDashboard,
-  MessagesSquare,
   Package,
   PackageX,
   ReceiptText,
@@ -122,7 +121,6 @@ export const navigation: NavigationGroup[] = [
         permission: "sales.read",
         status: "available",
       },
-      { id: "crm", label: "CRM", href: "/crm", icon: MessagesSquare, permission: "crm.read", status: "available" },
       {
         id: "packages",
         label: "Pacotes e planos",

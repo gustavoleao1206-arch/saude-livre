@@ -88,9 +88,9 @@ describe("App Shell", () => {
     const menu = within(screen.getByRole("navigation", { name: "Navegação principal" }));
     expect(!!menu.queryByRole("link", { name: "Pacientes" })).toBe(patients);
     expect(!!menu.queryByRole("link", { name: "Estoque e lotes" })).toBe(stock);
-    // CRM e Relatórios (T-0040) estão disponíveis para o administrador.
+    // O CRM saiu do menu (pedido do proprietário, 19/12/2026): os retornos seguem em Pacotes e planos.
+    expect(menu.queryByRole("link", { name: "CRM" })).not.toBeInTheDocument();
     if (profile === "admin") {
-      expect(menu.getByRole("link", { name: "CRM" })).toHaveAttribute("href", "/crm");
       expect(menu.getByRole("link", { name: "Relatórios" })).toHaveAttribute("href", "/relatorios");
     }
   });
