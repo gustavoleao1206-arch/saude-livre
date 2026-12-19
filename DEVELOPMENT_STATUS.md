@@ -2,7 +2,7 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
-## Construída, sem publicar (19/12/2026): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
+## Publicação 128 (19/12/2026, 13h41): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
 
 - **A receita nasce na dose aplicada**, no mesmo dia do custo. O razão `sale_revenue_entries` só recebe inclusão, quem lança é o banco
   no fim da transação, e a conferência diária completa o que faltar.
@@ -16,9 +16,11 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Migrações** `20261219230000` (cria o razão e lança o ponto de partida das vendas já feitas) e `20261220000000`.
 
 **Conferido em 19/12/2026:** suíte da API (2.222 testes), telas (4.007), desempenho, revisão independente com oito correções e ensaio das
-duas migrações sobre a versão no ar, sem divergência.
+duas migrações sobre a versão que estava no ar, sem divergência.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+producao `55079c93`, main `8ce91396`, develop `f36045aa`, com o backup e o OK do proprietário. Não repetir. Conferida sem sessão: o
+contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as telas novas pedem login. Falta o proprietário validar as
+telas. A etapa 5 só começa com novo OK.
 
 ## Publicação 127 (19/12/2026, 11h21): CRM fora do menu
 
