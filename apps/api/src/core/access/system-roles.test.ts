@@ -117,6 +117,10 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'fiscal.settings.manage',
         // M13 (0.32.0, ADR-0032): a exportação contábil mensal de cada CNPJ.
         'fiscal.export',
+        // ADR-0056 (0.75.0): o Contábil da rede; fechar e reabrir o mês também é do Financeiro.
+        'accounting.read',
+        'accounting.manage',
+        'accounting.close',
       ]),
     );
     expect(byKey.reception).toEqual(
@@ -153,7 +157,8 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         ...STOCK_DAILY,
       ]),
     );
-    expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', ...READS_BY_UNIT]));
+    // ADR-0056: o Auditor lê o Contábil da rede, sem gravar nem exportar.
+    expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', 'accounting.read', ...READS_BY_UNIT]));
   });
 
   it('ADR-0052: cada papel tem, em cada módulo, só o nível decidido', () => {
@@ -190,6 +195,7 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
       companies: 'age lê age — — — lê',
       finance: 'age lê age — — — lê',
       fiscal: 'age age age — — — lê',
+      accounting: 'age — age — — — lê',
       reports: 'age age age — — — lê',
       admin: 'age age — — — — lê',
     });

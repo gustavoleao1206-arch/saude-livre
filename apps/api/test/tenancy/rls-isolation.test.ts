@@ -227,6 +227,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'fiscal_credits',
       'fiscal_credit_entries',
       'fiscal_credit_loss_reviews',
+      // ADR-0056: o fechamento e os lançamentos são das funções do banco; a conferência da perda é só de inclusão.
+      'accounting_closings',
+      'accounting_entries',
+      'accounting_lines',
+      'accounting_loss_reviews',
       // ADR-0049 etapa 2: a integração do IBPT muda a situação e o token; a tabela só ganha o encerramento do manual.
       'fiscal_ibpt_settings',
       'fiscal_ibpt_rates',
@@ -330,6 +335,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       ),
       // M13 (ADR-0015): a configuração fiscal não se apaga (desliga-se).
       'fiscal_settings',
+      // ADR-0056: o início não se apaga; a conta e o centro de custo se desativam; a dispensa só se revoga.
+      'accounting_settings',
+      'accounting_accounts',
+      'accounting_cost_centers',
+      'accounting_document_waivers',
       'client_companies',
       'company_contracts',
       'sale_services',
@@ -545,6 +555,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         // a confirmação e o estorno pela perda
         fiscal_credit_entries: 2,
         fiscal_credit_loss_reviews: 1,
+        accounting_settings: 1,
+        accounting_cost_centers: 1,
+        accounting_mappings: 1,
+        accounting_closings: 1,
+        accounting_entries: 1,
+        accounting_lines: 2,
+        accounting_document_waivers: 1,
+        accounting_loss_reviews: 1,
         fiscal_ibpt_settings: 1,
         fiscal_ibpt_rates: 1,
         crm_contacts: 1,
@@ -617,6 +635,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'consumable_cost_positions'
       | 'consumable_movements'
       | 'fiscal_credit_entries'
+      | 'accounting_settings'
+      | 'accounting_closings'
+      | 'accounting_entries'
+      | 'accounting_lines'
       | 'sale_revenue_entries'
       | 'finance_balances'
       | 'finance_movements'
@@ -675,6 +697,33 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.fiscalCreditId,
         t.userId,
+      ],
+      // ADR-0056: o início nasce com a accounting_seed; o fechamento e os lançamentos, com a accounting_close.
+      accounting_settings: (t) => [
+        `INSERT INTO accounting_settings (tenant_id, starts_on) VALUES ($1::uuid, '2026-12-01')`,
+        t.tenantId,
+      ],
+      accounting_closings: (t) => [
+        `INSERT INTO accounting_closings (tenant_id, month, closed_by, entries)
+         VALUES ($1::uuid, '2030-01-01', $2::uuid, 0)`,
+        t.tenantId,
+        t.userId,
+      ],
+      accounting_entries: (t) => [
+        `INSERT INTO accounting_entries (tenant_id, closing_id, legal_entity_id, number, kind, source_id, posted_on,
+           description)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 9, 'title', $4::uuid, '2030-01-01', 'Intruso')`,
+        t.tenantId,
+        t.accountingClosingId,
+        t.legalEntityId,
+        t.financeTitleId,
+      ],
+      accounting_lines: (t) => [
+        `INSERT INTO accounting_lines (tenant_id, entry_id, position, account_id, rule, amount, deductible)
+         VALUES ($1::uuid, $2::uuid, 9, $3::uuid, 'expense', 1, true)`,
+        t.tenantId,
+        t.accountingEntryId,
+        t.accountingAccountId,
       ],
       stock_movements: (t) => [
         `INSERT INTO stock_movements (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
@@ -1512,6 +1561,41 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'kept', 'Sem crédito a estornar', $3::uuid)`,
         t.tenantId,
         randomUUID(),
+        t.userId,
+      ],
+      // ADR-0056: cadastros e conferências do Contábil.
+      accounting_accounts: (t) => [
+        `INSERT INTO accounting_accounts (tenant_id, parent_id, code, name, section, postable, created_by)
+         VALUES ($1::uuid, $2::uuid, '9.9.99', 'Conta intrusa', 'expense', true, $3::uuid)`,
+        t.tenantId,
+        t.accountingGroupId,
+        t.userId,
+      ],
+      accounting_cost_centers: (t) => [
+        `INSERT INTO accounting_cost_centers (tenant_id, name, created_by) VALUES ($1::uuid, 'Centro intruso', $2::uuid)`,
+        t.tenantId,
+        t.userId,
+      ],
+      accounting_mappings: (t) => [
+        `INSERT INTO accounting_mappings (tenant_id, category_id, account_id, updated_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.incomeCategoryId,
+        t.accountingAccountId,
+        t.userId,
+      ],
+      accounting_document_waivers: (t) => [
+        `INSERT INTO accounting_document_waivers (tenant_id, title_id, reason, waived_by)
+         VALUES ($1::uuid, $2::uuid, 'Dispensa intrusa', $3::uuid)`,
+        t.tenantId,
+        t.financeTitleId,
+        t.userId,
+      ],
+      accounting_loss_reviews: (t) => [
+        `INSERT INTO accounting_loss_reviews (tenant_id, disposal_id, decision, note, reviewed_by)
+         VALUES ($1::uuid, $2::uuid, 'nondeductible', 'Conferência intrusa', $3::uuid)`,
+        t.tenantId,
+        t.disposalId,
         t.userId,
       ],
       crm_contacts: (t) => [

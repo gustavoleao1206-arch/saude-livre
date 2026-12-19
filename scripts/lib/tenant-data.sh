@@ -66,6 +66,8 @@ sl_wipe_tenant_data() {
       "fiscal_document_snapshots", "fiscal_document_snapshot_items", "fiscal_distribution_syncs",
       "fiscal_distribution_documents", "nfe_documents", "nfe_document_items", "fiscal_credits",
       "fiscal_credit_entries", "fiscal_credit_loss_reviews", "fiscal_ibpt_settings", "fiscal_ibpt_rates", "crm_contacts",
+      "accounting_settings", "accounting_accounts", "accounting_cost_centers", "accounting_mappings", "accounting_closings",
+      "accounting_entries", "accounting_lines", "accounting_document_waivers", "accounting_loss_reviews",
       "vaccine_packages", "vaccine_package_versions", "vaccine_package_items", "package_terms", "rnds_outbox",
       "unit_schedule_settings", "unit_opening_hours", "unit_schedule_exceptions", "appointments", "appointment_items",
       "appointment_reservations", "appointment_contacts", "outbound_messages", "outbound_message_events",

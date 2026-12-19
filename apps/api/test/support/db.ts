@@ -149,6 +149,16 @@ export const TENANT_TABLES = [
   'fiscal_credits',
   'fiscal_credit_entries',
   'fiscal_credit_loss_reviews',
+  // ADR-0056: o Contábil
+  'accounting_settings',
+  'accounting_accounts',
+  'accounting_cost_centers',
+  'accounting_mappings',
+  'accounting_closings',
+  'accounting_entries',
+  'accounting_lines',
+  'accounting_document_waivers',
+  'accounting_loss_reviews',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)

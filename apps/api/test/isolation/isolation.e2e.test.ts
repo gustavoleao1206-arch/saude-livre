@@ -20,6 +20,7 @@ import {
   dispositivoNovo,
   ehNa,
   PASSOS,
+  contabilDe,
   cotacaoDe,
   pendenteDe,
   ROTAS,
@@ -127,6 +128,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // (0.57.0) Um cadastro pendente do saldo inicial em cada rede.
     await pendenteDe(m, m.A);
     await pendenteDe(m, m.B);
+    // ADR-0056: o centro de custo, a dispensa e o fechamento reaberto de cada rede.
+    await contabilDe(m, m.A);
+    await contabilDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

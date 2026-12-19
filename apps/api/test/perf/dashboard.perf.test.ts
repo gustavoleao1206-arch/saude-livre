@@ -17,6 +17,7 @@ import { semearSuprimentos } from '../support/supplies.js';
  * a partir de uma aplicação e de uma venda feitas pela API.
  *
  * Meta (p95): o painel e o detalhamento em até 500 ms, por unidade e da rede, com 366 dias.
+ * (ADR-0056) A mesma massa mede o Contábil com o mês aberto, em que tudo é calculado na hora: até 2 s.
  * Fora da suíte padrão (lenta): `SL_PERF=1 pnpm --filter @sl/api exec vitest run test/perf/dashboard.perf.test.ts`.
  */
 const enabled = process.env.SL_PERF === '1';
@@ -25,6 +26,9 @@ const VENDAS = Number(process.env.SL_PERF_SALES ?? 20_000);
 const DIAS = 365;
 const RODADAS = 7;
 const META_MS = 500;
+const META_CONTABIL_MS = 2_000;
+/** A conferência do fechamento lê tudo o que está aberto: aqui, um ano inteiro sem fechar e 25 mil vendas. */
+const META_FECHAMENTO_MS = 4_000;
 
 async function colunas(tx: TenantTransactionClient, tabela: string): Promise<string[]> {
   const rows = await tx.$queryRaw<{ column_name: string }[]>`
@@ -336,4 +340,29 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
   ])('%s em até 500 ms (p95)', async (rotulo, url) => {
     expect(await medir(rotulo, url())).toBeLessThanOrEqual(META_MS);
   });
+
+  it('o Contábil com um ano aberto em até 2 s, e a conferência do fechamento em até 4 s (p95)', async () => {
+    const mes = hoje.slice(0, 7);
+    const [ano, numero] = mes.split('-').map(Number) as [number, number];
+    const inicio = new Date(Date.UTC(ano, numero - 12, 1)).toISOString().slice(0, 7);
+    const de = inicio < '2026-01' ? '2026-01' : inicio;
+    expectStatus(await admin.put('/accounting/settings', { startMonth: de }), 200);
+    const contexto = (await admin.get('/accounting/context')).body as { companies: { root: string }[] };
+    const empresa = `company=${contexto.companies[0]!.root}`;
+    const consultas: [string, string][] = [
+      ['contábil, DRE do mês', `/accounting/income-statement?${empresa}&from=${mes}&to=${mes}`],
+      ['contábil, DRE desde o início', `/accounting/income-statement?${empresa}&from=${de}&to=${mes}`],
+      ['contábil, diário do mês', `/accounting/entries?${empresa}&month=${mes}&limit=50`],
+      ['contábil, balancete do mês', `/accounting/trial-balance?${empresa}&month=${mes}`],
+      ['contábil, fechamento com as pendências', '/accounting/closings'],
+      ['contábil, perdas', `/accounting/losses?${empresa}`],
+    ];
+    const lentas: string[] = [];
+    for (const [rotulo, url] of consultas) {
+      const valor = await medir(rotulo, url);
+      const meta = url === '/accounting/closings' ? META_FECHAMENTO_MS : META_CONTABIL_MS;
+      if (valor > meta) lentas.push(`${rotulo}: ${String(valor)} ms`);
+    }
+    expect(lentas).toEqual([]);
+  }, 300_000);
 });

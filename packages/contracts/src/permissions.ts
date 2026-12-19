@@ -414,6 +414,29 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Fechar o acerto mensal entre os CNPJs da rede',
   },
+  // (0.75.0, ADR-0056) Contábil: só de rede e com MFA. Pela regra do papel, o Administrador e o Financeiro recebem as três;
+  // o Auditor, a leitura; o Gerente de unidade, nenhuma.
+  {
+    code: 'accounting.read',
+    module: 'accounting',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Consultar a DRE, o diário, o balancete e o fechamento contábil da rede',
+  },
+  {
+    code: 'accounting.manage',
+    module: 'accounting',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Alterar o plano de contas, os centros de custo e os vínculos, e conferir as perdas de vacina',
+  },
+  {
+    code: 'accounting.close',
+    module: 'accounting',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Fechar e reabrir o mês contábil da rede',
+  },
   {
     code: 'reports.read',
     module: 'reports',

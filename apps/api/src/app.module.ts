@@ -36,6 +36,7 @@ import { MeModule } from './modules/me/me.module.js';
 import { OrganizationModule } from './modules/organization/organization.module.js';
 import { CatalogModule } from './modules/catalog/catalog.module.js';
 import { DashboardModule } from './modules/dashboard/dashboard.module.js';
+import { AccountingModule } from './modules/accounting/accounting.module.js';
 import { FinanceModule } from './modules/finance/finance.module.js';
 import { SalesModule } from './modules/sales/sales.module.js';
 import { CashModule } from './modules/cash/cash.module.js';
@@ -114,6 +115,7 @@ import { PurchaseSuggestionsModule } from './modules/purchase-suggestions/purcha
     AppointmentsModule,
     CalendarFeedsModule,
     FinanceModule,
+    AccountingModule,
     DashboardModule,
     SalesModule,
     CashModule,

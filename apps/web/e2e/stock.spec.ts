@@ -605,6 +605,7 @@ for (const theme of ["light", "dark"])
         await dialog
           .getByLabel("Escolher comprovante ou documento", { exact: true })
           .setInputFiles({ name: "manifesto.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4 mtr") });
+        await dialog.getByLabel("O que este arquivo comprova", { exact: true }).selectOption("destruction_proof");
         await dialog.getByRole("button", { name: "Enviar arquivo", exact: true }).click();
         await expect(dialog.getByText("Arquivo enviado.", { exact: true })).toBeVisible();
         await expect(dialog.getByRole("cell", { name: "manifesto.pdf", exact: true })).toBeVisible();

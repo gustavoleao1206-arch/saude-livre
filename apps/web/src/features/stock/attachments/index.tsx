@@ -4,7 +4,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
-import { useStock, useLoad, Table, Stamp } from "../shared";
+import { useStock, useLoad, Table, Stamp, selectClass } from "../shared";
 import { SanitaryState, number } from "../sanitary/common";
 
 export type StockAttachmentsProps = {
@@ -50,18 +50,26 @@ const typeLabels: Record<C.StockAttachmentType, string> = {
   "image/png": "PNG",
   "image/webp": "WebP",
 };
+/** Escrito para quem envia: os dois primeiros são os que a lei pede para a perda ser dedutível (ADR-0056 §8). */
+const DISPOSAL_HINT =
+  "O laudo da autoridade sanitária e a prova da inutilização são os dois documentos que o Contábil pede para a perda ser dedutível.";
 function Attachments({ ownerType, ownerId, canUpload }: StockAttachmentsProps) {
   const { stock, can } = useStock();
   const id = useId();
   const state = useLoad(useCallback(() => stock.attachments({ ownerType, ownerId }), [stock, ownerType, ownerId]));
   const [file, setFile] = useState<File>();
+  const disposal = ownerType === "disposal";
+  const [proof, setProof] = useState<C.StockAttachmentDocument | "">("");
   const [error, setError] = useState("");
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
   const [cancelled, setCancelled] = useState(false);
   const latch = useRef(false);
   const input = useRef<HTMLInputElement>(null);
-  const limit = (state.data?.items.length ?? 0) >= C.STOCK_ATTACHMENTS_PER_OWNER;
+  // No descarte, os arquivos de antes do tipo do documento não contam: sobra lugar para o laudo e a prova.
+  const counted = C.stockAttachmentsCounted(state.data?.items ?? []).length;
+  const untyped = (state.data?.items.length ?? 0) - counted;
+  const limit = counted >= C.STOCK_ATTACHMENTS_PER_OWNER;
   function choose(next?: File) {
     setFile(undefined);
     setError("");
@@ -74,14 +82,25 @@ function Attachments({ ownerType, ownerId, canUpload }: StockAttachmentsProps) {
     else setFile(next);
   }
   async function upload() {
-    if (!file || !canUpload || limit || cancelled || latch.current || state.loading || state.error) return;
+    if (
+      !file ||
+      (disposal && !proof) ||
+      !canUpload ||
+      limit ||
+      cancelled ||
+      latch.current ||
+      state.loading ||
+      state.error
+    )
+      return;
     latch.current = true;
     setBusy(true);
     setError("");
     setStatus("Enviando arquivo…");
     try {
-      await stock.uploadAttachment({ ownerType, ownerId }, file);
+      await stock.uploadAttachment({ ownerType, ownerId, ...(proof ? { document: proof } : {}) }, file);
       setFile(undefined);
+      setProof("");
       if (input.current) input.current.value = "";
       setStatus("Arquivo enviado.");
       state.reload();
@@ -131,16 +150,25 @@ function Attachments({ ownerType, ownerId, canUpload }: StockAttachmentsProps) {
       {state.data && !state.error && (
         <>
           <p className="text-sm">
-            {number(state.data.items.length)} de {C.STOCK_ATTACHMENTS_PER_OWNER} arquivos
+            {number(counted)} de {C.STOCK_ATTACHMENTS_PER_OWNER} arquivos
+            {untyped > 0 && ` (e ${number(untyped)} sem o tipo do documento)`}
           </p>
           {state.data.items.length ? (
             <Table
               caption="Arquivos do registro"
-              labels={["Nome", "Tipo", "Tamanho", "Enviado por e quando", "Download"]}
+              labels={[
+                "Nome",
+                ...(disposal ? ["Documento"] : []),
+                "Tipo",
+                "Tamanho",
+                "Enviado por e quando",
+                "Download",
+              ]}
             >
               {state.data.items.map((a) => (
                 <tr key={a.id}>
                   <td className="max-w-64 break-words">{a.fileName}</td>
+                  {disposal && <td>{a.document ? C.STOCK_ATTACHMENT_DOCUMENT_LABELS[a.document] : "Não informado"}</td>}
                   <td>{typeLabels[a.contentType]}</td>
                   <td>{number(a.sizeBytes / 1024)} KB</td>
                   <td>
@@ -187,12 +215,40 @@ function Attachments({ ownerType, ownerId, canUpload }: StockAttachmentsProps) {
                 aria-describedby={`${id}-help`}
                 onChange={(e) => choose(e.target.files?.[0])}
               />
+              {disposal && (
+                <div className="grid gap-2 text-sm">
+                  <label htmlFor={`${id}-prova`} className="font-medium">
+                    O que este arquivo comprova
+                  </label>
+                  <select
+                    id={`${id}-prova`}
+                    className={selectClass}
+                    value={proof}
+                    disabled={busy}
+                    aria-describedby={`${id}-documento`}
+                    onChange={(e) => setProof(e.target.value as C.StockAttachmentDocument | "")}
+                  >
+                    <option value="">Selecione</option>
+                    {C.STOCK_ATTACHMENT_DOCUMENTS.map((value) => (
+                      <option key={value} value={value}>
+                        {C.STOCK_ATTACHMENT_DOCUMENT_LABELS[value]}
+                      </option>
+                    ))}
+                  </select>
+                  <p id={`${id}-documento`} className="text-muted-foreground">
+                    {DISPOSAL_HINT}
+                  </p>
+                </div>
+              )}
               {file && (
                 <p className="break-words text-sm">
                   {file.name} · {number(file.size / 1024)} KB
                 </p>
               )}
-              <Button disabled={!file || busy || state.loading || !!state.error} onClick={() => void upload()}>
+              <Button
+                disabled={!file || (disposal && !proof) || busy || state.loading || !!state.error}
+                onClick={() => void upload()}
+              >
                 Enviar arquivo
               </Button>
             </>

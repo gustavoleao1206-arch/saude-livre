@@ -356,7 +356,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 91: os créditos de CBS e IBS (ADR-0054 §14), três tabelas já nos passos acima.
     // 92: a receita por dose aplicada (ADR-0055), com o ponto de partida por rede ativa.
     // 93: a nota do pacote por dose (ADR-0055 §4), só colunas, índices, gatilhos e funções.
-    expect(names.length).toBe(93);
+    // 94 e 95: o Contábil (ADR-0056): tabelas novas, guardas, o plano de contas pela accounting_seed (só rede que opera),
+    // as visões do diário e as funções de fechar e reabrir.
+    expect(names.length).toBe(95);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));
@@ -834,11 +836,12 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // Para no meio (a conexão caiu, o prazo acabou): o que foi apagado fica apagado. Enquanto isso, as outras redes
     // leem e gravam nas mesmas tabelas sem esperar trava nenhuma (lock_timeout de 1 s): a eliminação não para o sistema.
     const half = Math.floor(PURGE_STEPS.length / 2);
+    const auditStep = PURGE_STEPS.findIndex((tables) => tables.includes('audit_events'));
     const others: string[] = [];
     await expect(
       purgeTenant(owner, { slug, operator: OPERATOR, confirm: slug }, at(31 * DAY), {
         afterStep: async (index, tables) => {
-          if (index === 3 || index === half - 1) {
+          if (index === auditStep || index === half - 1) {
             await runInTenantTransaction(app, { tenantId: c.tenantId, userId: c.userId }, async (tx) => {
               await tx.$executeRawUnsafe(`SET LOCAL lock_timeout = '1s'`);
               await tx.user.count();

@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
+import { getAccountingStore } from "@/mocks/accounting/data";
 import { getStockState } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import { recordSettlement } from "./settlements";
@@ -72,6 +73,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     category: null,
     expectedAccount: account ? { id: account.id, name: account.name } : null,
     issuedOn: day(s, t.unitId, created?.at ?? now()),
+    competence: day(s, t.unitId, created?.at ?? now()).slice(0, 7),
     dueOn: t.dueOn,
     feeAmount: t.origin === "card" ? t.fee : null,
     netAmount: t.origin === "card" ? t.net : null,
@@ -143,6 +145,8 @@ export function newTitle(
     category: null,
     expectedAccount: null,
     issuedOn: day(s, u.id),
+    // ADR-0056: sem competência informada, a do vencimento na despesa fixa e a da emissão nas demais.
+    competence: ((values.recurringPayableId && values.dueOn) || day(s, u.id)).slice(0, 7),
     dueOn: null,
     feeAmount: null,
     netAmount: null,
@@ -372,6 +376,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       if (direction === "payable" && balance(db(), a.id) < cents(v.amount)) fail("finance.insufficient_balance");
       const t = newTitle(db(), s, {
         ...v,
+        competence: v.competence ?? v.settledOn.slice(0, 7),
         amount: money(cents(v.amount)),
         direction,
         origin: "manual",
@@ -620,6 +625,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
               newTitle(db(), s, {
                 ...v,
                 ...p,
+                competence: v.competence ?? day(s, v.unitId).slice(0, 7),
                 origin: "manual",
                 counterparty,
                 category,
@@ -642,23 +648,28 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         const t = get(key, "finance.write"),
           m = metadata(t);
         version(m, v);
-        if (
-          !C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) ||
-          t.status === "cancelled" ||
-          settledCents(db(), t) > 0n
-        )
+        if (!C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) || t.status === "cancelled")
           fail("finance.invalid_transition");
         if (v.amount !== undefined && cents(v.amount) !== cents(t.gross) && t.status !== "to_review")
           fail("finance.invalid_transition", "amount", "O valor só muda na conferência.");
         const current = titleView(db(), s, t);
-        const changed = Object.entries(v).some(([key, value]) => {
+        const changes = Object.entries(v).filter(([key, value]) => {
           if (key === "version") return false;
           if (key === "categoryId") return value !== current.category?.id;
           if (key === "expectedAccountId") return value !== (current.expectedAccount?.id ?? null);
           if (key === "amount") return cents(String(value)) !== cents(current.amount);
           return value !== current[key as keyof C.FinanceTitle];
         });
-        if (!changed) fail("validation_failed", undefined, "Nenhuma alteração foi informada.");
+        if (!changes.length) fail("validation_failed", undefined, "Nenhuma alteração foi informada.");
+        // ADR-0056: depois da baixa, só a competência e o número do documento que faltava.
+        const late = ([key]: [string, unknown]) =>
+          key === "competence" || (key === "documentNumber" && current.documentNumber === null);
+        if (settledCents(db(), t) > 0n && !changes.every(late)) fail("finance.invalid_transition");
+        if (v.competence !== undefined && v.competence !== current.competence) {
+          const closed = getAccountingStore(s).closings.some((c) => !c.reopened && c.month >= current.competence);
+          if (closed) fail("accounting.month_closed");
+          m.competence = v.competence;
+        }
         if (v.categoryId) m.category = categoryFor(db(), v.categoryId, t.direction);
         if (v.expectedAccountId !== undefined) {
           m.expectedAccount = account(v.expectedAccountId, t.unitId);

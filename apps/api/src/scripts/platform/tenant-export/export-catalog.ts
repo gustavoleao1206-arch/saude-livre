@@ -49,6 +49,7 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
  * estoque (`2026-12-15`, `2026-W51`).
  */
 export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
+  'accounting_accounts.system_key',
   'card_acquirers.name_key',
   'consumables.name_key',
   // ADR-0037: a contagem de tokens da leitura por IA (o consumo e o custo), não credencial.

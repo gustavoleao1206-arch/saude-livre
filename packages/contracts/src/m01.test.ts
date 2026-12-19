@@ -337,6 +337,10 @@ describe('Permissões e papéis', () => {
 
   it('networkOnly: só as permissões que agem sobre o tenant inteiro', () => {
     expect([...NETWORK_ONLY_PERMISSION_CODES].sort()).toEqual([
+      // Contábil (0.75.0, ADR-0056): a DRE, o plano de contas e o fechamento são da rede inteira.
+      'accounting.close',
+      'accounting.manage',
+      'accounting.read',
       'admin.audit.read',
       // M15 (0.30.1, ADR-0027): a exportação completa é da rede inteira.
       'admin.data.export',
