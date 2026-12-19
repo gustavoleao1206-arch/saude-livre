@@ -5,8 +5,11 @@ import {
   type Supplier,
   type SupplierCreateRequestSchema,
   type SupplierListQueryParsed,
+  type SupplierNoteHint,
   type SupplierPage,
+  type SupplierTaxRegime,
   type SupplierUpdateRequestSchema,
+  type Uf,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -34,6 +37,9 @@ const SELECT = {
   contactName: true,
   contactEmail: true,
   contactPhone: true,
+  uf: true,
+  stateRegistration: true,
+  taxRegime: true,
   status: true,
   version: true,
   createdAt: true,
@@ -80,6 +86,9 @@ export class SuppliersService {
       contactName: row.contactName,
       contactEmail: row.contactEmail,
       contactPhone: row.contactPhone,
+      uf: row.uf as Uf | null,
+      stateRegistration: row.stateRegistration,
+      taxRegime: row.taxRegime as SupplierTaxRegime | null,
       status: row.status as ActiveStatus,
       version: row.version,
       createdAt: row.createdAt.toISOString(),
@@ -153,6 +162,36 @@ export class SuppliersService {
     });
   }
 
+  /** (0.69.0, ADR-0054) O que a última nota em XML diz do fornecedor. */
+  async noteHint(id: string): Promise<SupplierNoteHint> {
+    return this.db.run(async (tx) => {
+      const supplier = await tx.supplier.findUnique({ where: { id }, select: { cnpj: true } });
+      if (!supplier) throw new ProblemException('resource.not_found');
+      const note = await tx.nfeDocument.findFirst({
+        where: { issuerCnpj: supplier.cnpj },
+        select: {
+          number: true,
+          issuedOn: true,
+          issuerName: true,
+          issuerState: true,
+          issuerStateRegistration: true,
+          issuerTaxRegime: true,
+        },
+        orderBy: [{ issuedOn: 'desc' }, { id: 'desc' }],
+      });
+      return {
+        hint: note && {
+          noteNumber: note.number,
+          issuedOn: note.issuedOn.toISOString().slice(0, 10),
+          issuerName: note.issuerName,
+          uf: note.issuerState,
+          stateRegistration: note.issuerStateRegistration,
+          taxRegime: note.issuerTaxRegime,
+        },
+      };
+    });
+  }
+
   async create(auth: RequestAuth, client: ClientInfo, input: SupplierCreateInput): Promise<Supplier> {
     return this.db.run(async (tx) => {
       let row: Row;
@@ -197,6 +236,9 @@ export class SuppliersService {
           contactName: current.contactName,
           contactEmail: current.contactEmail,
           contactPhone: current.contactPhone,
+          uf: current.uf as Uf | null,
+          stateRegistration: current.stateRegistration,
+          taxRegime: current.taxRegime as SupplierTaxRegime | null,
         },
         changes,
       );

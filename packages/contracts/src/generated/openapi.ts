@@ -1489,6 +1489,23 @@ export interface paths {
     patch: operations['updateSupplier'];
     trace?: never;
   };
+  '/api/v1/suppliers/{id}/note-hint': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A UF, a inscrição estadual e o regime do fornecedor na última nota em XML, para o cadastro (ADR-0054) */
+    get: operations['getSupplierNoteHint'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/suppliers/{id}/deactivate': {
     parameters: {
       query?: never;
@@ -4910,6 +4927,23 @@ export interface paths {
      * @description Depois do primeiro uso (`locked`), fatores, faixa e validade depois de aberto não mudam.
      */
     patch: operations['updateVaccineProduct'];
+    trace?: never;
+  };
+  '/api/v1/vaccine-products/{id}/note-hint': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** O NCM, o CEST e a classificação da apresentação na última nota em XML, para preencher o cadastro (ADR-0054) */
+    get: operations['getVaccineProductNoteHint'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
     trace?: never;
   };
   '/api/v1/vaccine-products/{id}/deactivate': {
@@ -10227,6 +10261,46 @@ export interface components {
       cnpj: string;
       corporateName: string;
       tradeName: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      uf:
+        | 'AC'
+        | 'AL'
+        | 'AP'
+        | 'AM'
+        | 'BA'
+        | 'CE'
+        | 'DF'
+        | 'ES'
+        | 'GO'
+        | 'MA'
+        | 'MT'
+        | 'MS'
+        | 'MG'
+        | 'PA'
+        | 'PB'
+        | 'PR'
+        | 'PE'
+        | 'PI'
+        | 'RJ'
+        | 'RN'
+        | 'RS'
+        | 'RO'
+        | 'RR'
+        | 'SC'
+        | 'SP'
+        | 'SE'
+        | 'TO'
+        | null;
+      /** @default null */
+      stateRegistration: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      taxRegime: '1' | '2' | '3' | '4' | null;
       /** @enum {string} */
       status: 'active' | 'inactive';
       version: number;
@@ -10251,6 +10325,39 @@ export interface components {
        * @example (82) 98765-4321
        */
       contactPhone?: string | null;
+      /** @enum {string|null} */
+      uf?:
+        | 'AC'
+        | 'AL'
+        | 'AP'
+        | 'AM'
+        | 'BA'
+        | 'CE'
+        | 'DF'
+        | 'ES'
+        | 'GO'
+        | 'MA'
+        | 'MT'
+        | 'MS'
+        | 'MG'
+        | 'PA'
+        | 'PB'
+        | 'PR'
+        | 'PE'
+        | 'PI'
+        | 'RJ'
+        | 'RN'
+        | 'RS'
+        | 'RO'
+        | 'RR'
+        | 'SC'
+        | 'SP'
+        | 'SE'
+        | 'TO'
+        | null;
+      stateRegistration?: string | null;
+      /** @enum {string|null} */
+      taxRegime?: '1' | '2' | '3' | '4' | null;
     };
     Supplier: {
       /** Format: uuid */
@@ -10261,6 +10368,46 @@ export interface components {
       contactName: string | null;
       contactEmail: string | null;
       contactPhone: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      uf:
+        | 'AC'
+        | 'AL'
+        | 'AP'
+        | 'AM'
+        | 'BA'
+        | 'CE'
+        | 'DF'
+        | 'ES'
+        | 'GO'
+        | 'MA'
+        | 'MT'
+        | 'MS'
+        | 'MG'
+        | 'PA'
+        | 'PB'
+        | 'PR'
+        | 'PE'
+        | 'PI'
+        | 'RJ'
+        | 'RN'
+        | 'RS'
+        | 'RO'
+        | 'RR'
+        | 'SC'
+        | 'SP'
+        | 'SE'
+        | 'TO'
+        | null;
+      /** @default null */
+      stateRegistration: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      taxRegime: '1' | '2' | '3' | '4' | null;
       /** @enum {string} */
       status: 'active' | 'inactive';
       version: number;
@@ -10296,6 +10443,17 @@ export interface components {
         source: 'simulated' | 'brasilapi';
       } | null;
     };
+    SupplierNoteHint: {
+      hint: {
+        noteNumber: number;
+        /** Format: date */
+        issuedOn: string;
+        issuerName: string;
+        uf: string | null;
+        stateRegistration: string | null;
+        taxRegime: string | null;
+      } | null;
+    };
     SupplierUpdateRequest: {
       version: number;
       corporateName?: string;
@@ -10308,6 +10466,39 @@ export interface components {
        * @example (82) 98765-4321
        */
       contactPhone?: string | null;
+      /** @enum {string|null} */
+      uf?:
+        | 'AC'
+        | 'AL'
+        | 'AP'
+        | 'AM'
+        | 'BA'
+        | 'CE'
+        | 'DF'
+        | 'ES'
+        | 'GO'
+        | 'MA'
+        | 'MT'
+        | 'MS'
+        | 'MG'
+        | 'PA'
+        | 'PB'
+        | 'PR'
+        | 'PE'
+        | 'PI'
+        | 'RJ'
+        | 'RN'
+        | 'RS'
+        | 'RO'
+        | 'RR'
+        | 'SC'
+        | 'SP'
+        | 'SE'
+        | 'TO'
+        | null;
+      stateRegistration?: string | null;
+      /** @enum {string|null} */
+      taxRegime?: '1' | '2' | '3' | '4' | null;
     };
     VersionedRequest: {
       version: number;
@@ -16927,6 +17118,12 @@ export interface components {
       sipniCode: string | null;
       /** @default null */
       rndsManufacturerCode: string | null;
+      /** @default null */
+      ncm: string | null;
+      /** @default null */
+      cest: string | null;
+      /** @default null */
+      taxClassCode: string | null;
       dosesPerVial: number;
       vialsPerPack: number;
       openVialHours: number | null;
@@ -16958,6 +17155,9 @@ export interface components {
        * @example 27880
        */
       rndsManufacturerCode?: string | null;
+      ncm?: string | null;
+      cest?: string | null;
+      taxClassCode?: string | null;
       dosesPerVial: number;
       vialsPerPack: number;
       /** @default null */
@@ -16966,6 +17166,17 @@ export interface components {
       storageMinC: number;
       /** @default 8 */
       storageMaxC: number;
+    };
+    ItemNoteHint: {
+      hint: {
+        noteNumber: number;
+        /** Format: date */
+        issuedOn: string;
+        issuerName: string;
+        ncm: string;
+        cest: string | null;
+        taxClassCode: string | null;
+      } | null;
     };
     VaccineProductUpdateRequest: {
       version: number;
@@ -16983,6 +17194,9 @@ export interface components {
        * @example 27880
        */
       rndsManufacturerCode?: string | null;
+      ncm?: string | null;
+      cest?: string | null;
+      taxClassCode?: string | null;
       dosesPerVial?: number;
       vialsPerPack?: number;
       openVialHours?: number | null;
@@ -28801,6 +29015,71 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.version_conflict` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getSupplierNoteHint: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sugestão; nada é gravado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SupplierNoteHint'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };
@@ -45052,6 +45331,71 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.version_conflict`, `catalog.gtin_duplicate`, `catalog.locked_after_use` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getVaccineProductNoteHint: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sugestão; nada é gravado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['ItemNoteHint'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
         headers: {
           [name: string]: unknown;
         };

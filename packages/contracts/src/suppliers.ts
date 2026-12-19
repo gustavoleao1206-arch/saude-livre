@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { CnpjSchema, CnpjValueSchema, PhoneNumberSchema, PhoneNumberValueSchema } from './br.js';
+import { CnpjSchema, CnpjValueSchema, PhoneNumberSchema, PhoneNumberValueSchema, UfSchema } from './br.js';
 import {
   ActiveStatusSchema,
   cleanText,
@@ -23,6 +23,11 @@ import { CnpjLookupSourceSchema } from './organization.js';
  * (a decisão 5 do M03/M04 foi revogada).
  */
 
+/** (0.69.0) Regime do fornecedor, com o código da NF-e (`CRT`; rótulos em `NFE_TAX_REGIME_LABELS`). */
+export const SUPPLIER_TAX_REGIMES = ['3', '1', '2', '4'] as const;
+export const SupplierTaxRegimeSchema = z.enum(SUPPLIER_TAX_REGIMES, { error: 'Selecione o regime tributário' });
+export type SupplierTaxRegime = z.infer<typeof SupplierTaxRegimeSchema>;
+
 export const SupplierSchema = z
   .object({
     id: UuidSchema,
@@ -32,6 +37,10 @@ export const SupplierSchema = z
     contactName: z.string().nullable(),
     contactEmail: z.string().nullable(),
     contactPhone: PhoneNumberValueSchema.nullable(),
+    /** (0.69.0) Dados fiscais: nulos até alguém preencher. */
+    uf: UfSchema.nullable().default(null),
+    stateRegistration: z.string().nullable().default(null),
+    taxRegime: SupplierTaxRegimeSchema.nullable().default(null),
     status: ActiveStatusSchema,
     version: z.number().int().min(1),
     createdAt: IsoDateTimeSchema,
@@ -48,6 +57,10 @@ const supplierFields = {
   contactName: optionalText(2, 120),
   contactEmail: nullableFormField(EmailSchema),
   contactPhone: nullableFormField(PhoneNumberSchema),
+  uf: nullableFormField(UfSchema),
+  /** Inscrição estadual ("ISENTO" vale). */
+  stateRegistration: optionalText(2, 20),
+  taxRegime: nullableFormField(SupplierTaxRegimeSchema),
 };
 
 export const SupplierCreateRequestSchema = z
@@ -58,6 +71,9 @@ export const SupplierCreateRequestSchema = z
     contactName: supplierFields.contactName.default(null),
     contactEmail: supplierFields.contactEmail.default(null),
     contactPhone: supplierFields.contactPhone.default(null),
+    uf: supplierFields.uf.default(null),
+    stateRegistration: supplierFields.stateRegistration.default(null),
+    taxRegime: supplierFields.taxRegime.default(null),
   })
   .meta({ id: 'SupplierCreateRequest' });
 export type SupplierCreateRequest = z.input<typeof SupplierCreateRequestSchema>;
@@ -71,6 +87,9 @@ export const SupplierUpdateRequestSchema = z
     contactName: supplierFields.contactName.optional(),
     contactEmail: supplierFields.contactEmail.optional(),
     contactPhone: supplierFields.contactPhone.optional(),
+    uf: supplierFields.uf.optional(),
+    stateRegistration: supplierFields.stateRegistration.optional(),
+    taxRegime: supplierFields.taxRegime.optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'SupplierUpdateRequest' });

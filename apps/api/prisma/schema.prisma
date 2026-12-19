@@ -856,6 +856,11 @@ model VaccineProduct {
   sipniCode            String?   @map("sipni_code")
   /// Envio à RNDS (0.26.0): código do fabricante (BRFabricantePNI) que o RIA-R exige
   rndsManufacturerCode String?   @map("rnds_manufacturer_code")
+  /// Catálogo fiscal (0.69.0, ADR-0054): nulo até alguém preencher
+  ncm                  String?
+  cest                 String?
+  /// cClassTrib da CBS e do IBS
+  taxClassCode         String?   @map("tax_class_code")
   dosesPerVial         Int       @map("doses_per_vial")
   vialsPerPack         Int       @map("vials_per_pack")
   openVialHours        Int?      @map("open_vial_hours")
@@ -884,21 +889,26 @@ model VaccineProduct {
 
 /// Fornecedor (distribuidor). Da rede. O contato é dado de pessoa natural: fora do sl_readonly.
 model Supplier {
-  tenantId      String   @map("tenant_id") @db.Uuid
-  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  cnpj          String   @db.Char(14)
-  corporateName String   @map("corporate_name")
-  tradeName     String?  @map("trade_name")
-  contactName   String?  @map("contact_name")
-  contactEmail  String?  @map("contact_email")
-  contactPhone  String?  @map("contact_phone")
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  cnpj              String   @db.Char(14)
+  corporateName     String   @map("corporate_name")
+  tradeName         String?  @map("trade_name")
+  contactName       String?  @map("contact_name")
+  contactEmail      String?  @map("contact_email")
+  contactPhone      String?  @map("contact_phone")
+  /// Dados fiscais (0.69.0, ADR-0054): nulos até alguém preencher
+  uf                String?  @db.Char(2)
+  stateRegistration String?  @map("state_registration")
+  /// CRT da NF-e: 1 Simples | 2 Simples acima do sublimite | 3 regime normal | 4 MEI
+  taxRegime         String?  @map("tax_regime")
   /// active | inactive
-  status        String   @default("active")
-  version       Int      @default(1)
-  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy     String?  @map("created_by") @db.Uuid
-  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy     String?  @map("updated_by") @db.Uuid
+  status            String   @default("active")
+  version           Int      @default(1)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy         String?  @map("created_by") @db.Uuid
+  updatedAt         DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy         String?  @map("updated_by") @db.Uuid
 
   orders        PurchaseOrder[]
   receipts      StockReceipt[]

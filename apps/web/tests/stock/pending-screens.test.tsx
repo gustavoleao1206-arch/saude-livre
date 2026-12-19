@@ -157,7 +157,8 @@ it("lista usa vacina da URL e dados ausentes, custo de quatro casas e paginaçã
   const view = mount(<PendingItemsPage />, session(), api);
   expect(await screen.findByText("6 doses pendentes")).toBeVisible();
   expect(query).toHaveBeenCalledWith(expect.objectContaining({ vaccineId: supplyId(1), status: "open" }));
-  expect(screen.getByLabelText("Vacina")).toHaveValue(supplyId(1));
+  // As vacinas do filtro carregam à parte da lista.
+  await waitFor(() => expect(screen.getByLabelText("Vacina")).toHaveValue(supplyId(1)));
   expect(screen.getAllByText("Lote não informado").length).toBeGreaterThan(0);
   expect(screen.getAllByText("Validade não informada").length).toBeGreaterThan(0);
   expect(view.container.textContent).toContain("R$ 169,1234");

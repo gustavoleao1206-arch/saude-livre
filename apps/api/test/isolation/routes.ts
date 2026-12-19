@@ -1525,6 +1525,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  'GET /vaccine-products/{id}/note-hint': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/vaccine-products/${rnd()}/note-hint`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /vaccine-products/:id/note-hint',
+        atk.admin,
+        'get',
+        (id) => `/vaccine-products/${id}/note-hint`,
+        vic.suprimentos.apresentacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'PATCH /vaccine-products/{id}': {
     acesso: CATALOGO_GERIR,
     inocua: () => ({ caminho: `/vaccine-products/${rnd()}`, corpo: {}, status: [400] }),
@@ -1642,6 +1656,20 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     inocua: () => ({ caminho: `/suppliers/${rnd()}`, status: [404] }),
     tenant: (_m, v, atk, vic) =>
       semRastro(v, 'GET /suppliers/:id', atk.admin, 'get', (id) => `/suppliers/${id}`, vic.suprimentos.fornecedorId),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /suppliers/{id}/note-hint': {
+    acesso: FORNECEDORES_GERIR,
+    inocua: () => ({ caminho: `/suppliers/${rnd()}/note-hint`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /suppliers/:id/note-hint',
+        atk.admin,
+        'get',
+        (id) => `/suppliers/${id}/note-hint`,
+        vic.suprimentos.fornecedorId,
+      ),
     contencao: na(SEM_ALVO),
   },
   'PATCH /suppliers/{id}': {

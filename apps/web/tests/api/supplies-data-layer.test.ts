@@ -151,6 +151,12 @@ const CASES: readonly Case[] = [
     creation: true,
   },
   {
+    name: "catalog.productNoteHint",
+    call: (a) => a.catalog.productNoteHint(ID),
+    method: "GET",
+    path: `vaccine-products/${ID}/note-hint`,
+  },
+  {
     name: "catalog.updateProduct",
     call: (a) => a.catalog.updateProduct(ID, { version: 2, tradeName: "Hepatite B 20 doses" }),
     method: "PATCH",
@@ -176,6 +182,12 @@ const CASES: readonly Case[] = [
     path: "suppliers",
   },
   { name: "suppliers.get", call: (a) => a.suppliers.get(ID), method: "GET", path: `suppliers/${ID}` },
+  {
+    name: "suppliers.noteHint",
+    call: (a) => a.suppliers.noteHint(ID),
+    method: "GET",
+    path: `suppliers/${ID}/note-hint`,
+  },
   {
     name: "suppliers.create",
     call: (a) => a.suppliers.create({ cnpj: SUPPLIER_CNPJ, corporateName: "Distribuidora Fictícia Ltda" }),

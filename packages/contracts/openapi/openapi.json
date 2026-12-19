@@ -11645,6 +11645,109 @@
         ]
       }
     },
+    "/api/v1/suppliers/{id}/note-hint": {
+      "get": {
+        "operationId": "getSupplierNoteHint",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sugestão; nada é gravado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SupplierNoteHint"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A UF, a inscrição estadual e o regime do fornecedor na última nota em XML, para o cadastro (ADR-0054)",
+        "tags": [
+          "suprimentos: fornecedores"
+        ]
+      }
+    },
     "/api/v1/suppliers/{id}/deactivate": {
       "post": {
         "description": "Sem pedido nem recebimento novo dele; o histórico continua.",
@@ -39801,6 +39904,109 @@
         ]
       }
     },
+    "/api/v1/vaccine-products/{id}/note-hint": {
+      "get": {
+        "operationId": "getVaccineProductNoteHint",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Sugestão; nada é gravado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ItemNoteHint"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "O NCM, o CEST e a classificação da apresentação na última nota em XML, para preencher o cadastro (ADR-0054)",
+        "tags": [
+          "suprimentos: catálogo"
+        ]
+      }
+    },
     "/api/v1/vaccine-products/{id}/deactivate": {
       "post": {
         "description": "Não entra em pedido novo; o saldo dos lotes continua.",
@@ -67905,6 +68111,56 @@
             "nullable": true,
             "type": "string"
           },
+          "uf": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "taxRegime": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -67933,6 +68189,9 @@
           "cnpj",
           "corporateName",
           "tradeName",
+          "uf",
+          "stateRegistration",
+          "taxRegime",
           "status",
           "version",
           "createdAt",
@@ -67980,6 +68239,55 @@
             "pattern": "^\\+?[\\d\\s().-]+$",
             "description": "Telefone com DDD, ou internacional com +",
             "example": "(82) 98765-4321"
+          },
+          "uf": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20
+          },
+          "taxRegime": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
           }
         },
         "required": [
@@ -68019,6 +68327,56 @@
             "type": "string",
             "pattern": "^\\+[1-9]\\d{7,14}$"
           },
+          "uf": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "taxRegime": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -68050,6 +68408,9 @@
           "contactName",
           "contactEmail",
           "contactPhone",
+          "uf",
+          "stateRegistration",
+          "taxRegime",
           "status",
           "version",
           "createdAt",
@@ -68161,6 +68522,55 @@
         ],
         "additionalProperties": false
       },
+      "SupplierNoteHint": {
+        "type": "object",
+        "properties": {
+          "hint": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "noteNumber": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "issuedOn": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "issuerName": {
+                "type": "string"
+              },
+              "uf": {
+                "nullable": true,
+                "type": "string"
+              },
+              "stateRegistration": {
+                "nullable": true,
+                "type": "string"
+              },
+              "taxRegime": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "noteNumber",
+              "issuedOn",
+              "issuerName",
+              "uf",
+              "stateRegistration",
+              "taxRegime"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "hint"
+        ],
+        "additionalProperties": false
+      },
       "SupplierUpdateRequest": {
         "type": "object",
         "properties": {
@@ -68199,6 +68609,55 @@
             "pattern": "^\\+?[\\d\\s().-]+$",
             "description": "Telefone com DDD, ou internacional com +",
             "example": "(82) 98765-4321"
+          },
+          "uf": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "AC",
+              "AL",
+              "AP",
+              "AM",
+              "BA",
+              "CE",
+              "DF",
+              "ES",
+              "GO",
+              "MA",
+              "MT",
+              "MS",
+              "MG",
+              "PA",
+              "PB",
+              "PR",
+              "PE",
+              "PI",
+              "RJ",
+              "RN",
+              "RS",
+              "RO",
+              "RR",
+              "SC",
+              "SP",
+              "SE",
+              "TO"
+            ]
+          },
+          "stateRegistration": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 20
+          },
+          "taxRegime": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "1",
+              "2",
+              "3",
+              "4"
+            ]
           }
         },
         "required": [
@@ -92690,6 +93149,21 @@
             "type": "string",
             "pattern": "^\\d{1,6}$"
           },
+          "ncm": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "cest": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
+          "taxClassCode": {
+            "default": null,
+            "nullable": true,
+            "type": "string"
+          },
           "dosesPerVial": {
             "type": "integer",
             "minimum": 1,
@@ -92752,6 +93226,9 @@
           "gtin",
           "sipniCode",
           "rndsManufacturerCode",
+          "ncm",
+          "cest",
+          "taxClassCode",
           "dosesPerVial",
           "vialsPerPack",
           "openVialHours",
@@ -92806,6 +93283,24 @@
             "description": "Código do fabricante na RNDS (BRFabricantePNI)",
             "example": "27880"
           },
+          "ncm": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "cest": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "taxClassCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
           "dosesPerVial": {
             "type": "integer",
             "minimum": 1,
@@ -92844,6 +93339,54 @@
           "dosesPerVial",
           "vialsPerPack"
         ]
+      },
+      "ItemNoteHint": {
+        "type": "object",
+        "properties": {
+          "hint": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "noteNumber": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              },
+              "issuedOn": {
+                "type": "string",
+                "format": "date",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+              },
+              "issuerName": {
+                "type": "string"
+              },
+              "ncm": {
+                "type": "string"
+              },
+              "cest": {
+                "nullable": true,
+                "type": "string"
+              },
+              "taxClassCode": {
+                "nullable": true,
+                "type": "string"
+              }
+            },
+            "required": [
+              "noteNumber",
+              "issuedOn",
+              "issuerName",
+              "ncm",
+              "cest",
+              "taxClassCode"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "hint"
+        ],
+        "additionalProperties": false
       },
       "VaccineProductUpdateRequest": {
         "type": "object",
@@ -92885,6 +93428,24 @@
             "type": "string",
             "description": "Código do fabricante na RNDS (BRFabricantePNI)",
             "example": "27880"
+          },
+          "ncm": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "cest": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
+          },
+          "taxClassCode": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 20,
+            "pattern": "^\\d+$"
           },
           "dosesPerVial": {
             "type": "integer",

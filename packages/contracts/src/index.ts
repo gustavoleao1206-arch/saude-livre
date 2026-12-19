@@ -18,6 +18,7 @@ export * from './patients.js';
 export * from './consents.js';
 export * from './money.js';
 export * from './nfe.js';
+export * from './tax-catalog.js';
 export * from './catalog.js';
 export * from './suppliers.js';
 export * from './purchases.js';

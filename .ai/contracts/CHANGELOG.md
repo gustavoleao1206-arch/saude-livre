@@ -1,5 +1,19 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.69.0 — 2026-12-19 (Catálogo fiscal)
+
+ADR-0054 §10 (Lucro Real, etapa 3, parte 3.2). Migração `20261219090000_m04_catalogo_fiscal`, aditiva.
+
+### Novo (`tax-catalog.ts`)
+- `GET /vaccine-products/:id/note-hint` (`stock.catalog.manage`) → `ItemNoteHint`: NCM, CEST e classificação da última nota em
+  XML com a apresentação. Nada é gravado.
+- `GET /suppliers/:id/note-hint` (`suppliers.manage`) → `SupplierNoteHint`: UF, inscrição estadual e regime da última nota.
+- `NcmSchema`, `CestSchema`, `TaxClassCodeSchema`, `formatNcm` e `formatCest`.
+
+### Campos novos
+- `VaccineProduct` e os pedidos de criar e alterar: `ncm`, `cest` e `taxClassCode`, nulos por padrão.
+- `Supplier` e os pedidos de criar e alterar: `uf`, `stateRegistration` e `taxRegime`, nulos por padrão.
+
 ## 0.68.0 — 2026-12-18 (Notas de entrada em XML e transferência Matriz → Filial com NF-e)
 
 ADR-0054 (Lucro Real, etapa 3, parte 3.1). Migração `20261218230000_m13_notas_de_entrada_em_xml`, aditiva.

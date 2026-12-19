@@ -20,13 +20,16 @@ const PRODUCT_FIELDS = [
   'gtin',
   'sipniCode',
   'rndsManufacturerCode',
+  'ncm',
+  'cest',
+  'taxClassCode',
   'dosesPerVial',
   'vialsPerPack',
   'openVialHours',
   'storageMinC',
   'storageMaxC',
 ];
-const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName'];
+const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'uf', 'stateRegistration', 'taxRegime'];
 /** (ADR-0045 etapa 4) Cadastro do equipamento de conservação, sem o responsável técnico nem o plano (texto livre). */
 const COLD_EQUIPMENT_REGISTER_FIELDS = [
   'manufacturer',

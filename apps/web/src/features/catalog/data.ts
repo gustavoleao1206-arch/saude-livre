@@ -38,6 +38,8 @@ export interface CatalogData {
   listProducts(query: C.VaccineProductListQuery): Promise<C.VaccineProductPage>;
   /** `GET /vaccine-products/:id`. */
   getProduct(id: string): Promise<C.VaccineProduct>;
+  /** (0.69.0, ADR-0054) `GET /vaccine-products/:id/note-hint` (`stock.catalog.manage`): NCM, CEST e classificação da última nota em XML. */
+  productNoteHint(id: string): Promise<C.ItemNoteHint>;
   /** `POST /vaccine-products` → 201 (`catalog.gtin_duplicate`, `catalog.product_inactive`). */
   createProduct(input: C.VaccineProductCreateRequest): Promise<C.VaccineProduct>;
   /** `PATCH /vaccine-products/:id` com `version` (`catalog.locked_after_use`). */
@@ -104,6 +106,11 @@ export function createCatalogData(session: C.SessionContext): CatalogData {
       ),
     getProduct: async (id) =>
       parseData(C.VaccineProductSchema, await browserApi.GET("/api/v1/vaccine-products/{id}", { params: byId(id) })),
+    productNoteHint: async (id) =>
+      parseData(
+        C.ItemNoteHintSchema,
+        await browserApi.GET("/api/v1/vaccine-products/{id}/note-hint", { params: byId(id) }),
+      ),
     createProduct: async (input) =>
       parseData(
         C.VaccineProductSchema,

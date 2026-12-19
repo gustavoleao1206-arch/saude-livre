@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { CatalogData } from "@/features/catalog/data";
+import { getNfeStore } from "@/mocks/fiscal/nfe-store";
 import {
   assertChanges,
   authorize,
@@ -127,6 +128,27 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
     async getProduct(id) {
       await read();
       return viewProduct(product(id));
+    },
+    /** Só pelo GTIN: a ligação pelo recebimento fica nos testes da API. */
+    async productNoteHint(id) {
+      await manage();
+      const gtin = C.gtin14(product(id).gtin);
+      const [found] = getNfeStore(session)
+        .notes.flatMap(({ note }) => note.items.map((item) => ({ note, item })))
+        .filter(({ item }) => gtin !== null && item.ncm && C.gtin14(item.gtin) === gtin)
+        .sort((a, b) => b.note.issuedOn.localeCompare(a.note.issuedOn));
+      return C.ItemNoteHintSchema.parse({
+        hint: found
+          ? {
+              noteNumber: found.note.number,
+              issuedOn: found.note.issuedOn,
+              issuerName: found.note.issuer.name,
+              ncm: found.item.ncm,
+              cest: found.item.cest,
+              taxClassCode: found.item.ibsCbs?.classCode ?? null,
+            }
+          : null,
+      });
     },
     async createProduct(input) {
       await manage();

@@ -8,6 +8,8 @@ import {
   SupplierCreateRequestSchema,
   type SupplierListQueryParsed,
   SupplierListQuerySchema,
+  type SupplierNoteHint,
+  SupplierNoteHintSchema,
   type SupplierPage,
   SupplierPageSchema,
   SupplierSchema,
@@ -115,6 +117,18 @@ export class SuppliersController {
   ): Promise<Supplier> {
     // Decisão 19: a leitura do detalhe com o contato (pessoa natural) fica na auditoria.
     return this.suppliers.get(auth, id, meta.client);
+  }
+
+  @Get(':id/note-hint')
+  @RequirePermission('suppliers.manage', MANAGE)
+  @ApiOperation({
+    operationId: 'getSupplierNoteHint',
+    summary: 'A UF, a inscrição estadual e o regime do fornecedor na última nota em XML, para o cadastro (ADR-0054)',
+  })
+  @ResponseSchema(SupplierNoteHintSchema, { description: 'Sugestão; nada é gravado' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  noteHint(@Param('id', { schema: UuidSchema }) id: string): Promise<SupplierNoteHint> {
+    return this.suppliers.noteHint(id);
   }
 
   @Patch(':id')

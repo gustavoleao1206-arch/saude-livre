@@ -4,7 +4,7 @@
 - **Situação:** aceito
 - **Contexto:** Lucro Real, etapa 3 (ADR-0052). O proprietário validou a etapa 2 e autorizou a construção da etapa 3 em
   18/12/2026.
-- **Contratos:** 0.68.0 (parte 3.1)
+- **Contratos:** 0.68.0 (parte 3.1) e 0.69.0 (catálogo fiscal, parte 3.2)
 
 ## 1. A etapa 3 sai em três partes
 
@@ -16,7 +16,7 @@ Cada parte é construída, testada e publicada sozinha.
 | **3.2** | Catálogo fiscal (NCM, CEST, classificação, dados do fornecedor) e insumos no estoque |
 | **3.3** | Crédito sugerido por vigência e nota recebida que vira conta a pagar a conferir |
 
-Este ADR decide a 3.1. As outras partes ganham a própria seção quando começarem.
+As seções 2 a 8 decidem a 3.1. A 3.2 começa na seção 9. A 3.3 ganha a própria seção quando começar.
 
 ## 2. O XML passa a ser lido no servidor
 
@@ -88,3 +88,21 @@ Emitir NF-e pelo CRM é módulo novo: pede decisão do proprietário, credenciam
 
 - CFOP e ICMS da transferência interna em Alagoas.
 - O documento de ajuste em cada caso da seção 5.
+
+## 9. Parte 3.2: duas entregas
+
+1. **Catálogo fiscal** (seção 10): campos novos em cadastros que já existem.
+2. **Insumos no estoque:** cadastro e movimentação próprios. Ganham a própria seção quando começarem.
+
+## 10. Catálogo fiscal
+
+- **Apresentação da vacina:** NCM (8 dígitos), CEST (7) e classificação da CBS e do IBS (`cClassTrib`, 6). **Fornecedor:** UF,
+  inscrição estadual e regime tributário (o `CRT` da nota).
+- **Nada é obrigatório.** O cadastro sem NCM mostra o aviso "Falta o NCM" e continua funcionando. Os campos não travam depois
+  do primeiro uso, porque a classificação muda com a lei.
+- **A última nota sugere, a pessoa decide.** Ao alterar o cadastro, a tela mostra o que a nota mais recente traz e um botão
+  que preenche o formulário. Nada é gravado sem salvar, e o que a nota não informa fica como está. Na vacina, vale a nota com
+  o mesmo GTIN ou o item ligado a um recebimento dela. No fornecedor, a última nota do CNPJ.
+- **O CRM não traz a tabela oficial de NCM nem deduz classificação.** Ele confere só o número de dígitos.
+- O histórico não muda: cada item de nota guarda o NCM e os impostos com que chegou (seção 2).
+- As mudanças ficam na auditoria. Ver a sugestão pede a permissão de gerir o cadastro.

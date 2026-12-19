@@ -18,6 +18,7 @@ import {
   SipniCodeSchema,
   SipniCodeValueSchema,
 } from './rnds-terminology.js';
+import { itemTaxInputShape, itemTaxValueShape } from './tax-catalog.js';
 
 /*
  * Catálogo de vacinas da rede (M04 2.4.2, 0.4.0): a VACINA (o que se aplica) e a APRESENTAÇÃO
@@ -240,6 +241,8 @@ export const VaccineProductSchema = z
     sipniCode: SipniCodeValueSchema.nullable().default(null),
     /** Código do fabricante na RNDS (BRFabricantePNI, 0.26.0), que o envio exige; nulo até o cadastro. */
     rndsManufacturerCode: RndsManufacturerCodeValueSchema.nullable().default(null),
+    /** (0.69.0) Classificação fiscal: nula até alguém preencher. */
+    ...itemTaxValueShape,
     ...productConversionShape,
     /**
      * Já usada num pedido, recebimento ou lote: fatores de conversão, faixa e validade depois de
@@ -279,6 +282,9 @@ export const VaccineProductCreateRequestSchema = z
     gtin: nullableFormField(GtinSchema).default(null),
     sipniCode: nullableFormField(SipniCodeSchema).default(null),
     rndsManufacturerCode: nullableFormField(RndsManufacturerCodeSchema).default(null),
+    ncm: itemTaxInputShape.ncm.default(null),
+    cest: itemTaxInputShape.cest.default(null),
+    taxClassCode: itemTaxInputShape.taxClassCode.default(null),
     dosesPerVial: productConversionShape.dosesPerVial,
     vialsPerPack: productConversionShape.vialsPerPack,
     openVialHours: productConversionShape.openVialHours.default(null),
@@ -302,6 +308,9 @@ export const VaccineProductUpdateRequestSchema = z
     gtin: nullableFormField(GtinSchema).optional(),
     sipniCode: nullableFormField(SipniCodeSchema).optional(),
     rndsManufacturerCode: nullableFormField(RndsManufacturerCodeSchema).optional(),
+    ncm: itemTaxInputShape.ncm.optional(),
+    cest: itemTaxInputShape.cest.optional(),
+    taxClassCode: itemTaxInputShape.taxClassCode.optional(),
     dosesPerVial: productConversionShape.dosesPerVial.optional(),
     vialsPerPack: productConversionShape.vialsPerPack.optional(),
     openVialHours: productConversionShape.openVialHours.optional(),

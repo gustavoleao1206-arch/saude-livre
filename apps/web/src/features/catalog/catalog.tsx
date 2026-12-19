@@ -6,6 +6,7 @@ import { useController, useFormContext, useWatch } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
+import { NoteHint, type NoteField } from "./note-hint";
 import { RndsCodeField, RndsCodes } from "./rnds-codes";
 import { StatusBadge } from "@/components/ds/status-badge";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -139,7 +140,12 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
                   </p>
                 )}
               </div>
-              <StatusBadge status={row.status === "active" ? "Ativo" : "Desativado"} />
+              <div className="flex flex-wrap items-center gap-2">
+                {"tradeName" in row && row.status === "active" && !row.ncm && (
+                  <SupplyBadge warning>Falta o NCM</SupplyBadge>
+                )}
+                <StatusBadge status={row.status === "active" ? "Ativo" : "Desativado"} />
+              </div>
             </div>
             {!("tradeName" in row) && (
               <p className="text-sm">
@@ -161,6 +167,9 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
                   {Object.entries({
                     "Registro ANVISA": formatAnvisa(row.anvisaRegistration),
                     GTIN: row.gtin ?? "Não informado",
+                    NCM: row.ncm ? C.formatNcm(row.ncm) : "Não informado",
+                    CEST: row.cest ? C.formatCest(row.cest) : "Não informado",
+                    "Classificação da CBS e do IBS": row.taxClassCode ?? "Não informada",
                     "Doses por frasco": row.dosesPerVial,
                     "Frascos por embalagem": row.vialsPerPack,
                     "Validade depois de aberto": row.openVialHours ? `${row.openVialHours} horas` : "Não informada",
@@ -405,6 +414,18 @@ export function VaccineForm({
     </SupplyForm>
   );
 }
+const productNoteFields = (hint: NonNullable<C.ItemNoteHint["hint"]>): NoteField[] => {
+  const [ncm, cest] = [C.formatNcm(hint.ncm), hint.cest && C.formatCest(hint.cest)];
+  return [
+    { name: "ncm", value: ncm, text: `NCM ${ncm}` },
+    { name: "cest", value: cest, text: `CEST ${cest}` },
+    { name: "taxClassCode", value: hint.taxClassCode, text: `classificação ${hint.taxClassCode}` },
+  ];
+};
+function ProductNoteHint({ id }: { id: string }) {
+  const { catalog } = useSupplies();
+  return <NoteHint load={useCallback(() => catalog.productNoteHint(id), [catalog, id])} fields={productNoteFields} />;
+}
 export function ProductForm({
   product,
   vaccines,
@@ -422,8 +443,15 @@ export function ProductForm({
       preventUnchanged={!!product}
       schema={C.VaccineProductCreateRequestSchema}
       defaults={
-        product ?? {
+        (product && {
+          ...product,
+          ncm: product.ncm && C.formatNcm(product.ncm),
+          cest: product.cest && C.formatCest(product.cest),
+        }) ?? {
           vaccineId: "",
+          ncm: "",
+          cest: "",
+          taxClassCode: "",
           sipniCode: null,
           rndsManufacturerCode: null,
           manufacturer: "",
@@ -490,6 +518,19 @@ export function ProductForm({
         <Field name="storageMinC" label="Conservação mínima (°C)" type="number" disabled={product?.locked} required />
         <Field name="storageMaxC" label="Conservação máxima (°C)" type="number" disabled={product?.locked} required />
       </div>
+      <fieldset className="space-y-4 rounded-lg border p-4">
+        <legend className="px-2 font-medium">Classificação fiscal</legend>
+        {product && <ProductNoteHint id={product.id} />}
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field name="ncm" label="NCM" help="8 dígitos, como na nota do fornecedor." />
+          <Field name="cest" label="CEST" help="7 dígitos. Só para item com substituição tributária." />
+          <Field
+            name="taxClassCode"
+            label="Classificação da CBS e do IBS"
+            help="6 dígitos, o campo cClassTrib da nota."
+          />
+        </div>
+      </fieldset>
     </SupplyForm>
   );
 }
