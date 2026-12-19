@@ -17,6 +17,18 @@ const reasonOf = (xml: string): string => {
 };
 
 describe('Leitura da NF-e de entrada (ADR-0054)', () => {
+  it('lê as duplicatas com valor; a nota sem cobrança não tem nenhuma', () => {
+    expect(read(nfeXml(base)).installments).toEqual([]);
+    const installments = [
+      { number: '001', dueOn: '2027-01-10', amount: '60.00' },
+      { number: '002', amount: '40.00' },
+    ];
+    expect(read(nfeXml({ ...base, installments })).installments).toEqual([
+      { number: '001', dueOn: '2027-01-10', amount: '60.00' },
+      { number: '002', dueOn: null, amount: '40.00' },
+    ]);
+  });
+
   it('lê o cabeçalho, os impostos de cada item e os lotes', () => {
     const note = read(
       nfeXml({

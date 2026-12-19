@@ -29,6 +29,7 @@ const mount = (page: React.ReactNode) => render(<SessionProvider session={sessio
 function note(number: number, issuedOn: string, over: { gtin?: string; regime?: string | null } = {}) {
   getNfeStore(session()).notes.push({
     xml: "",
+    unitId: session().activeUnitId!,
     note: {
       number,
       issuedOn,

@@ -43,7 +43,7 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 const store = () => getFiscalStore(admin());
-const search = () => runFiscalDistributionMock(store());
+const search = () => runFiscalDistributionMock(admin(), store());
 const entityId = () => paidSale().legalEntityId;
 const problem = (code: C.ProblemCode) => new ProblemError(problemFromCode(code));
 const withNetwork = (...networkPermissions: C.PermissionCode[]): C.SessionContext => ({

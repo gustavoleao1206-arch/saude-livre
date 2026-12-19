@@ -196,6 +196,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // ADR-0054: nunca os valores nem os itens da nota.
   'fiscal.nfe_stored': ['kind', 'number', 'series', 'items'],
   'fiscal.nfe_xml_downloaded': ['kind', 'number', 'series'],
+  // ADR-0054 §14: a nota, a regra e os valores; nunca a descrição do item nem a observação.
+  'fiscal.credit_confirmed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs'],
+  'fiscal.credits_confirmed': ['count', 'cbs', 'ibs', 'creditIds'],
+  'fiscal.credit_refused': ['number', 'itemNumber', 'rule'],
+  'fiscal.credit_reversed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs', 'reversalReason'],
+  'fiscal.credit_loss_reviewed': ['outcome', 'quantity', 'cbs', 'ibs', 'creditIds'],
   // ADR-0049 etapa 2: nunca o token do IBPT, só se ele mudou.
   'fiscal.ibpt_settings_updated': ['enabled', 'accessChanged'],
   'fiscal.ibpt_checked': ['mode', 'result'],
@@ -791,6 +797,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'paymentCode',
     // 0.16.1: receita recebida ou despesa já paga
     'mode',
+    // 0.72.0 (ADR-0054 §13): a nota que gerou a conta
+    'distributionDocumentId',
+    'nfeDocumentId',
   ],
   'finance.title_updated': [
     ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [

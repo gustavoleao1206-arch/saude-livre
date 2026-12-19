@@ -23,7 +23,8 @@ import { RequirePermission } from '../../core/access/require-permission.decorato
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
 import { RequireCsrfOnRead } from '../../core/auth/csrf.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
-import { CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
+import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
+import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../core/serialization/response-schema.decorator.js';
 import { FiscalDistributionService } from './fiscal-distribution.service.js';
@@ -36,7 +37,10 @@ import { FiscalDistributionService } from './fiscal-distribution.service.js';
 @ApiUnitHeader()
 @Controller({ path: 'fiscal/distribution', version: '1' })
 export class FiscalDistributionController {
-  constructor(private readonly distribution: FiscalDistributionService) {}
+  constructor(
+    private readonly distribution: FiscalDistributionService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
 
   @Get()
   @RequirePermission('fiscal.read', { scope: 'network' })
@@ -84,8 +88,51 @@ export class FiscalDistributionController {
   @ApiOperation({ operationId: 'getFiscalDistributionNote', summary: 'Nota do Ambiente Nacional, com os eventos' })
   @ResponseSchema(FiscalDistributionNoteDetailSchema, { description: 'Nota' })
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found')
-  note(@Param('id', { schema: UuidSchema }) id: string): Promise<FiscalDistributionNoteDetail> {
-    return this.distribution.note(id);
+  note(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<FiscalDistributionNoteDetail> {
+    return this.distribution.note(auth, id);
+  }
+
+  @Post('notes/:id/payable')
+  @RequirePermission('finance.write', { scope: 'network' })
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createFiscalDistributionNotePayable',
+    summary: 'Lança a conta a pagar, a conferir, de uma nota recebida (pede também `fiscal.read` na rede)',
+  })
+  @ResponseSchema(FiscalDistributionNoteDetailSchema, {
+    status: HttpStatus.CREATED,
+    description: 'Nota, com a conta a pagar',
+  })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'fiscal.note_payable_exists',
+    'fiscal.note_not_payable',
+    'conflict.idempotency',
+  )
+  payable(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FiscalDistributionNoteDetail> {
+    // A nota pode trazer nomes: a idempotência guarda só o id.
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body: {},
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.distribution.createPayable(auth, meta.client, id),
+      { idOf: (note) => note.id, reload: (noteId) => this.distribution.note(auth, noteId) },
+    );
   }
 
   @Get('notes/:id/xml')

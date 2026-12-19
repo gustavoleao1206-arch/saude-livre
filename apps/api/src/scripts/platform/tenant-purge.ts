@@ -65,12 +65,14 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   // IBS/CBS e o CNPJ.
   ['fiscal_document_snapshot_items'],
   ['fiscal_documents'],
-  // ADR-0050: as notas buscadas no Ambiente Nacional e a busca de cada CNPJ só apontam o CNPJ e quem ligou.
-  ['fiscal_distribution_documents'],
+  // ADR-0050: a busca de cada CNPJ só aponta o CNPJ e quem ligou.
   ['fiscal_distribution_syncs'],
-  // ADR-0054: os itens apontam a nota; a nota aponta os CNPJs, a unidade e quem enviou.
+  // ADR-0054 §14: o razão aponta o crédito e a decisão sobre a perda; o crédito aponta a nota; a decisão, a perda.
+  ['fiscal_credit_entries'],
+  ['fiscal_credits'],
+  ['fiscal_credit_loss_reviews'],
+  // ADR-0054: os itens apontam a nota.
   ['nfe_document_items'],
-  ['nfe_documents'],
   // ADR-0054: a pendência fiscal aponta a transferência.
   ['stock_transfer_fiscal_issues'],
   ['fiscal_document_snapshots'],
@@ -170,6 +172,9 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['consent_terms'],
   ['finance_settlement_batches'],
   ['finance_titles', 'sale_payments', 'sale_refunds', 'sale_requests'],
+  // ADR-0054 §13: a conta a pagar aponta a nota recebida; as notas apontam os CNPJs, a unidade e quem enviou.
+  ['fiscal_distribution_documents'],
+  ['nfe_documents'],
   ['stock_transfer_lines'],
   // M05: a origem da venda aponta a dose da agenda, que aponta o direito e a aplicação.
   // O direito aponta o item da venda. As quatro tabelas formam um único ciclo de chaves.

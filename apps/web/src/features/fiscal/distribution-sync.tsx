@@ -98,6 +98,12 @@ export function DistributionSync({ sync, reload }: { sync: C.FiscalDistributionS
           {sync.enabled && sync.nextRunAt && !searching && (
             <p className="text-muted-foreground">Próxima busca: {stamp(sync.nextRunAt)}</p>
           )}
+          {sync.enabled && sync.payablesFrom && (
+            <p className="text-muted-foreground">
+              As notas recebidas com emissão a partir de {formatDate(sync.payablesFrom)} viram conta a pagar, a conferir
+              no Financeiro.
+            </p>
+          )}
         </div>
         {sync.enabled && (
           <Button
@@ -167,7 +173,7 @@ export function DistributionSync({ sync, reload }: { sync: C.FiscalDistributionS
           description={
             sync.enabled
               ? "As notas já recebidas continuam aqui. Ao religar, a busca continua do ponto em que parou."
-              : "O sistema consulta o Ambiente Nacional com o certificado A1 deste CNPJ, uma vez por hora, e guarda as notas emitidas e recebidas. Nada é emitido nem cancelado."
+              : "O sistema consulta o Ambiente Nacional com o certificado A1 deste CNPJ, uma vez por hora, e guarda as notas emitidas e recebidas. A nota recebida vira conta a pagar, a conferir no Financeiro. Nada é emitido nem cancelado."
           }
           onClose={() => {
             if (!busy) setConfirming(false);

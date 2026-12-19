@@ -483,6 +483,8 @@ export const FINANCE_TITLE_ORIGINS = [
   'legacy',
   // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs da rede (um a pagar no devedor e um a receber no credor).
   'intercompany',
+  // 0.72.0 (ADR-0054 §13): a nota recebida (NFS-e do Ambiente Nacional ou NF-e sem recebimento no estoque).
+  'received_note',
 ] as const;
 export const FinanceTitleOriginSchema = z.enum(FINANCE_TITLE_ORIGINS);
 export type FinanceTitleOrigin = z.infer<typeof FinanceTitleOriginSchema>;

@@ -144,6 +144,10 @@ export const TENANT_TABLES = [
   // M13 (ADR-0054): as notas de entrada em XML
   'nfe_documents',
   'nfe_document_items',
+  // ADR-0054 §14: os créditos de CBS e IBS
+  'fiscal_credits',
+  'fiscal_credit_entries',
+  'fiscal_credit_loss_reviews',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)

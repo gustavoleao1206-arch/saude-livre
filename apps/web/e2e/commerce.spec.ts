@@ -84,6 +84,7 @@ for (const theme of ["light", "dark"] as const)
         ["/fiscal/emitidas-e-recebidas", "Notas emitidas e recebidas"],
         // ADR-0054
         ["/fiscal/entradas", "Notas de entrada (XML)"],
+        ["/fiscal/creditos", "Créditos de CBS e IBS"],
         // ADR-0052
         ["/contabil/exportacao", "Exportação contábil"],
       ]) {

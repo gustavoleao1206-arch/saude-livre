@@ -50,7 +50,7 @@ const SALE_LINKED = new Set<string>(['sale_invoice', 'sale_credit', 'refund', 'c
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
 // M10c (ADR-0030): o título a pagar do acerto entre CNPJs também só é baixado depois da aprovação.
-const NEEDS_APPROVAL = new Set(['manual', 'stock_receipt', 'legacy', 'intercompany']);
+const NEEDS_APPROVAL = new Set(['manual', 'stock_receipt', 'legacy', 'intercompany', 'received_note']);
 
 /**
  * Baixas, transferências e extrato (M06 2.4.10 a 2.4.12, Etapa 4b). Ordem das travas (ADR-0011 §6):

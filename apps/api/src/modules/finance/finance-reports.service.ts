@@ -219,14 +219,14 @@ export class FinanceReportsService {
         find({
           direction: 'payable',
           status: 'open',
-          origin: { in: ['manual', 'stock_receipt', 'legacy'] },
+          origin: { in: ['manual', 'stock_receipt', 'legacy', 'received_note'] },
           NOT: { flags: { has: 'approval_waived' } },
         }),
         find({ status: { in: open }, dueOn: { lt: new Date(now.getTime() + DAY_MS) } }),
         find({ status: { in: open }, NOT: { flags: { isEmpty: true } } }),
         find({
           status: { in: ['partially_settled', 'settled'] },
-          flags: { hasSome: ['receipt_reversed_paid', 'supplier_return'] },
+          flags: { hasSome: ['receipt_reversed_paid', 'supplier_return', 'note_cancelled'] },
         }),
         find({ status: { in: open }, origin: 'refund', direction: 'payable' }),
         find({
@@ -248,7 +248,7 @@ export class FinanceReportsService {
         const isOpen = open.includes(t.status);
         for (const flag of t.flags as FinanceTitleFlag[]) {
           if (flag === 'approval_waived') continue;
-          if (!isOpen && flag !== 'receipt_reversed_paid' && flag !== 'supplier_return') continue;
+          if (!isOpen && !['receipt_reversed_paid', 'supplier_return', 'note_cancelled'].includes(flag)) continue;
           out.push({ ...base, kind: 'title_flagged', message: `${t.description}: ${FINANCE_TITLE_FLAG_LABELS[flag]}` });
         }
         if (!isOpen) continue;
@@ -258,7 +258,7 @@ export class FinanceReportsService {
         if (
           t.direction === 'payable' &&
           t.status === 'open' &&
-          ['manual', 'stock_receipt', 'legacy'].includes(t.origin) &&
+          ['manual', 'stock_receipt', 'legacy', 'received_note'].includes(t.origin) &&
           !t.flags.includes('approval_waived')
         ) {
           out.push({ ...base, kind: 'payable_to_approve', message: `${t.description}: esperando a aprovação` });

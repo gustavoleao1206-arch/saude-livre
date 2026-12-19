@@ -25,6 +25,8 @@ import type { ClientInfo } from '../../../core/http/client-info.js';
 import { CursorCodec, invalidCursor, pageFrom } from '../../../core/pagination/cursor.js';
 import { TenantDb } from '../../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../../core/tenancy/tenant-transaction.js';
+import { goodsNotePayables, issueGoodsNotePayables, notePayableView } from '../../finance/note-payables.js';
+import { suggestGoodsCredits } from '../credits/fiscal-credit-notes.js';
 import { hasAt, unitsWith } from '../../purchases/purchase-rules.js';
 import { dateColumn, dateOf, stampOf, unitOf, userNames } from '../../stock/stock-views.js';
 import { FISCAL_ISSUE_SELECT, fiscalIssueView } from '../../stock/transfer-fiscal-issues.js';
@@ -252,6 +254,18 @@ export class NfeDocumentsService {
           lots: i.lots.map((l) => ({ ...l })),
         })),
       });
+      // ADR-0054 §14: a compra já entra com a sugestão de crédito de CBS e IBS de cada item.
+      if (kind === 'purchase') {
+        await suggestGoodsCredits(tx, {
+          id,
+          tenantId,
+          legalEntityId: recipient.id,
+          number: note.number,
+          issuedOn: note.issuedOn,
+          issuer: note.issuer,
+          items: note.items,
+        });
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -352,39 +366,103 @@ export class NfeDocumentsService {
   }
 
   async get(auth: RequestAuth, id: string): Promise<NfeDocumentDetail> {
+    return this.db.run((tx) => this.detail(tx, auth, id));
+  }
+
+  /** As contas a pagar da compra que não entrou no estoque, "a conferir" (ADR-0054 §13): uma por duplicata. */
+  async createPayables(auth: RequestAuth, client: ClientInfo, id: string): Promise<NfeDocumentDetail> {
     return this.db.run(async (tx) => {
       const row = await this.visible(tx, auth, id);
-      const view = (await this.views(tx, auth, [row]))[0]!;
-      const full = await tx.nfeDocument.findUniqueOrThrow({
+      if (row.kind !== 'purchase') {
+        throw new ProblemException('fiscal.note_not_payable', {
+          detail: 'A transferência entre unidades não gera conta a pagar.',
+        });
+      }
+      const note = await tx.nfeDocument.findUniqueOrThrow({
         where: { id },
-        omit: { xmlSealed: true },
-        include: { items: { orderBy: { itemNumber: 'asc' } } },
+        select: { tenantId: true, unitId: true, xmlSealed: true },
       });
-      return {
-        ...view,
-        issuerState: full.issuerState,
-        issuerStateRegistration: full.issuerStateRegistration,
-        issuerTaxRegime: full.issuerTaxRegime,
-        authorizedAt: full.authorizedAt?.toISOString() ?? null,
-        totals: view.blind
-          ? null
-          : {
-              products: full.productsTotal.toFixed(2),
-              discount: money(full.discountTotal),
-              freight: money(full.freightTotal),
-              insurance: money(full.insuranceTotal),
-              other: money(full.otherTotal),
-              icms: money(full.icmsTotal),
-              icmsSt: money(full.icmsStTotal),
-              ipi: money(full.ipiTotal),
-              pis: money(full.pisTotal),
-              cofins: money(full.cofinsTotal),
-              ibs: money(full.ibsTotal),
-              cbs: money(full.cbsTotal),
-            },
-        items: view.blind ? [] : full.items.map(itemView),
-      };
+      // A conta é da unidade que guardou a nota: é nela que a pessoa precisa poder lançar.
+      if (!hasAt(auth.grants, note.unitId, 'finance.write')) throw new ProblemException('access.forbidden');
+      const owner = { tenantId: note.tenantId, legalEntityId: row.legalEntityId, documentId: id };
+      const read = readNfe(this.cipher.openInbound(owner, note.xmlSealed));
+      const outcome = await issueGoodsNotePayables(
+        tx,
+        this.audit,
+        {
+          id,
+          tenantId: note.tenantId,
+          legalEntityId: row.legalEntityId,
+          unitId: note.unitId,
+          number: row.number,
+          series: row.series,
+          accessKey: row.accessKey,
+          issuedOn: dateOf(row.issuedOn),
+          issuer: { cnpj: row.issuerCnpj, name: row.issuerName },
+          total: row.total.toFixed(2),
+          installments: read.installments,
+        },
+        { userId: auth.user.id, actor: actorOf(auth, client) },
+      );
+      if (outcome === 'exists') throw new ProblemException('fiscal.note_payable_exists');
+      if (outcome === 'received') {
+        throw new ProblemException('fiscal.note_not_payable', {
+          detail: 'Esta nota entrou no estoque sem valor a pagar, ou a conta dela foi cancelada no Financeiro.',
+        });
+      }
+      if (outcome === 'not_payable') {
+        throw new ProblemException('fiscal.note_not_payable', { detail: 'A nota está sem valor a pagar.' });
+      }
+      return this.detail(tx, auth, id);
     });
+  }
+
+  private async detail(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<NfeDocumentDetail> {
+    const row = await this.visible(tx, auth, id);
+    const view = (await this.views(tx, auth, [row]))[0]!;
+    const full = await tx.nfeDocument.findUniqueOrThrow({
+      where: { id },
+      omit: { xmlSealed: true },
+      include: { items: { orderBy: { itemNumber: 'asc' } } },
+    });
+    return {
+      ...view,
+      issuerState: full.issuerState,
+      issuerStateRegistration: full.issuerStateRegistration,
+      issuerTaxRegime: full.issuerTaxRegime,
+      authorizedAt: full.authorizedAt?.toISOString() ?? null,
+      totals: view.blind
+        ? null
+        : {
+            products: full.productsTotal.toFixed(2),
+            discount: money(full.discountTotal),
+            freight: money(full.freightTotal),
+            insurance: money(full.insuranceTotal),
+            other: money(full.otherTotal),
+            icms: money(full.icmsTotal),
+            icmsSt: money(full.icmsStTotal),
+            ipi: money(full.ipiTotal),
+            pis: money(full.pisTotal),
+            cofins: money(full.cofinsTotal),
+            ibs: money(full.ibsTotal),
+            cbs: money(full.cbsTotal),
+          },
+      items: view.blind ? [] : full.items.map(itemView),
+      payables: await this.payables(tx, auth, row),
+    };
+  }
+
+  /** As contas a pagar da compra, para quem tem `finance.read` em alguma unidade do CNPJ; nulo para os outros. */
+  private async payables(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    note: { id: string; kind: string; accessKey: string; legalEntityId: string },
+  ): Promise<NfeDocumentDetail['payables']> {
+    const readable = auth.units.filter(
+      (u) => u.legalEntityId === note.legalEntityId && hasAt(auth.grants, u.id, 'finance.read'),
+    );
+    if (readable.length === 0) return null;
+    return note.kind === 'purchase' ? (await goodsNotePayables(tx, note)).map(notePayableView) : [];
   }
 
   async xml(auth: RequestAuth, client: ClientInfo, id: string): Promise<{ xml: Buffer; fileName: string }> {

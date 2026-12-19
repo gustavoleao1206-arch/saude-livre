@@ -6131,6 +6131,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/distribution/notes/{id}/payable': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Lança a conta a pagar, a conferir, de uma nota recebida (pede também `fiscal.read` na rede) */
+    post: operations['createFiscalDistributionNotePayable'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/distribution/notes/{id}/xml': {
     parameters: {
       query?: never;
@@ -6234,6 +6251,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/nfe-documents/{id}/payable': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Lança as contas a pagar, a conferir, da compra que não entrou no estoque (pede também `fiscal.read`) */
+    post: operations['createNfeDocumentPayables'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/nfe-documents/{id}/xml': {
     parameters: {
       query?: never;
@@ -6245,6 +6279,159 @@ export interface paths {
     get: operations['downloadNfeDocumentXml'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Créditos de CBS e IBS, da nota mais recente (cursor) */
+    get: operations['listFiscalCredits'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/summary': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Totais dos créditos e o que espera decisão */
+    get: operations['getFiscalCreditSummary'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/losses': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Perdas de insumo com crédito confirmado que esperam a decisão, com o estorno proposto */
+    get: operations['listFiscalCreditLosses'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/losses/{source}/{id}/review': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Estorna o crédito do insumo perdido, ou registra por que ele fica (pede também `fiscal.read`) */
+    post: operations['reviewFiscalCreditLoss'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/confirm': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirma os créditos sugeridos da lista pelo valor destacado; ou todos, ou nenhum */
+    post: operations['confirmFiscalCredits'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Crédito, com o histórico das decisões */
+    get: operations['getFiscalCredit'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/{id}/confirm': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Confirma o crédito, até o valor destacado na nota */
+    post: operations['confirmFiscalCredit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/{id}/refuse': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Recusa o crédito, com o motivo */
+    post: operations['refuseFiscalCredit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/credits/{id}/reverse': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Estorna o crédito confirmado, no todo ou em parte */
+    post: operations['reverseFiscalCredit'];
     delete?: never;
     options?: never;
     head?: never;
@@ -7995,6 +8182,10 @@ export interface components {
         | 'fiscal.nfe_other_recipient'
         | 'fiscal.nfe_key_conflict'
         | 'fiscal.nfe_blind'
+        | 'fiscal.note_payable_exists'
+        | 'fiscal.note_not_payable'
+        | 'fiscal.credit_state'
+        | 'fiscal.credit_loss_changed'
         | 'fiscal.national_production_locked'
         | 'fiscal.document_without_xml'
         | 'fiscal.cancel_rejected'
@@ -9594,6 +9785,11 @@ export interface components {
         | 'fiscal.distribution_xml_downloaded'
         | 'fiscal.nfe_stored'
         | 'fiscal.nfe_xml_downloaded'
+        | 'fiscal.credit_confirmed'
+        | 'fiscal.credits_confirmed'
+        | 'fiscal.credit_refused'
+        | 'fiscal.credit_reversed'
+        | 'fiscal.credit_loss_reviewed'
         | 'fiscal.ibpt_settings_updated'
         | 'fiscal.ibpt_checked'
         | 'fiscal.ibpt_rate_saved'
@@ -9730,6 +9926,7 @@ export interface components {
         | 'fiscal_distribution'
         | 'fiscal_distribution_document'
         | 'nfe_document'
+        | 'fiscal_credit'
         | 'fiscal_ibpt_settings'
         | 'fiscal_ibpt_rate'
         | 'vaccine_package'
@@ -15117,7 +15314,8 @@ export interface components {
         | 'refund'
         | 'manual'
         | 'legacy'
-        | 'intercompany';
+        | 'intercompany'
+        | 'received_note';
       /** @enum {string} */
       status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
       /** Format: uuid */
@@ -15163,6 +15361,8 @@ export interface components {
         | 'receipt_reversed_paid'
         | 'not_received'
         | 'paid_upfront'
+        | 'possible_duplicate'
+        | 'note_cancelled'
       )[];
       overdue: boolean;
       approvalRequired: boolean;
@@ -15250,7 +15450,8 @@ export interface components {
         | 'refund'
         | 'manual'
         | 'legacy'
-        | 'intercompany';
+        | 'intercompany'
+        | 'received_note';
       /** @enum {string} */
       status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
       /** Format: uuid */
@@ -15296,6 +15497,8 @@ export interface components {
         | 'receipt_reversed_paid'
         | 'not_received'
         | 'paid_upfront'
+        | 'possible_duplicate'
+        | 'note_cancelled'
       )[];
       overdue: boolean;
       approvalRequired: boolean;
@@ -15366,6 +15569,12 @@ export interface components {
         name: string;
         reason: string;
         amount: string;
+      } | null;
+      note: {
+        /** @enum {string} */
+        kind: 'service' | 'goods';
+        /** Format: uuid */
+        id: string;
       } | null;
     };
     FinanceTitleSettlement: {
@@ -19664,6 +19873,8 @@ export interface components {
         other: number;
         unreadable: number;
       };
+      /** Format: date */
+      payablesFrom: string | null;
       version: number;
     };
     FiscalDistributionSummary: {
@@ -19751,6 +19962,18 @@ export interface components {
       }[];
       /** Format: date-time */
       receivedAt: string;
+      payables: components['schemas']['FinanceNotePayable'][] | null;
+    };
+    FinanceNotePayable: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
+      /** Format: date */
+      dueOn: string | null;
+      amount: string;
+      installment: number;
+      installments: number;
     };
     FiscalDistributionUpdateRequest: {
       enabled: boolean;
@@ -19898,6 +20121,7 @@ export interface components {
         cbs: string | null;
       } | null;
       items: components['schemas']['NfeDocumentItem'][];
+      payables: components['schemas']['FinanceNotePayable'][] | null;
     };
     NfeDocumentItem: {
       itemNumber: number;
@@ -19942,6 +20166,246 @@ export interface components {
       base: string | null;
       rate: string | null;
       amount: string | null;
+    };
+    FiscalCreditPage: {
+      items: components['schemas']['FiscalCredit'][];
+      nextCursor: string | null;
+    };
+    FiscalCredit: {
+      /** Format: uuid */
+      id: string;
+      legalEntity: {
+        /** Format: uuid */
+        id: string;
+        cnpj: string;
+        name: string;
+      };
+      note: {
+        /** @enum {string} */
+        type: 'goods' | 'service';
+        /** Format: uuid */
+        id: string;
+        number: string;
+        itemNumber: number | null;
+      };
+      /** Format: date */
+      referenceOn: string;
+      issuer: {
+        cnpj: string | null;
+        name: string | null;
+      };
+      description: string;
+      ncm: string | null;
+      serviceCode: string | null;
+      highlighted: {
+        cbs: string | null;
+        ibs: string | null;
+      };
+      /** @enum {string} */
+      suggestion: 'eligible' | 'review' | 'ineligible';
+      /** @enum {string} */
+      rule:
+        | 'test_year'
+        | 'vaccine_zero_rate'
+        | 'vaccine_taxed'
+        | 'zero_amount'
+        | 'lodging_leisure'
+        | 'health_plan'
+        | 'simples_supplier'
+        | 'personal_use'
+        | 'amount_missing'
+        | 'taxed';
+      /** @enum {string} */
+      status: 'suggested' | 'review' | 'ineligible' | 'confirmed' | 'refused' | 'reversed';
+      balance: {
+        cbs: string;
+        ibs: string;
+      };
+      noteCancelled: boolean;
+      version: number;
+    };
+    FiscalCreditSummary: {
+      confirmed: {
+        cbs: string;
+        ibs: string;
+      };
+      suggested: {
+        cbs: string;
+        ibs: string;
+        count: number;
+      };
+      review: number;
+      cancelledToReverse: number;
+      losses: number;
+    };
+    FiscalCreditLossList: {
+      items: components['schemas']['FiscalCreditLoss'][];
+      truncated: boolean;
+    };
+    FiscalCreditLoss: {
+      /** @enum {string} */
+      source: 'stock' | 'transfer';
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      occurredAt: string;
+      unitName: string;
+      consumable: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        /** @enum {string} */
+        unit: 'unit' | 'pair' | 'pack' | 'box' | 'roll' | 'bottle';
+      };
+      quantity: number;
+      reason: string | null;
+      proposal: {
+        cbs: string;
+        ibs: string;
+        credits: {
+          cbs: string;
+          ibs: string;
+          /** Format: uuid */
+          creditId: string;
+          noteNumber: string;
+          issuerName: string | null;
+          quantity: number;
+        }[];
+      };
+    };
+    FiscalCreditLossReviewRequest:
+      | {
+          /** @enum {string} */
+          outcome: 'reversed';
+          expected: {
+            cbs: string;
+            ibs: string;
+          };
+        }
+      | {
+          /** @enum {string} */
+          outcome: 'kept';
+          note: string;
+        };
+    FiscalCreditBatchRequest: {
+      credits: {
+        /** Format: uuid */
+        id: string;
+        version: number;
+      }[];
+    };
+    FiscalCreditBatchResult: {
+      cbs: string;
+      ibs: string;
+      count: number;
+    };
+    FiscalCreditDetail: {
+      /** Format: uuid */
+      id: string;
+      legalEntity: {
+        /** Format: uuid */
+        id: string;
+        cnpj: string;
+        name: string;
+      };
+      note: {
+        /** @enum {string} */
+        type: 'goods' | 'service';
+        /** Format: uuid */
+        id: string;
+        number: string;
+        itemNumber: number | null;
+      };
+      /** Format: date */
+      referenceOn: string;
+      issuer: {
+        cnpj: string | null;
+        name: string | null;
+      };
+      description: string;
+      ncm: string | null;
+      serviceCode: string | null;
+      highlighted: {
+        cbs: string | null;
+        ibs: string | null;
+      };
+      /** @enum {string} */
+      suggestion: 'eligible' | 'review' | 'ineligible';
+      /** @enum {string} */
+      rule:
+        | 'test_year'
+        | 'vaccine_zero_rate'
+        | 'vaccine_taxed'
+        | 'zero_amount'
+        | 'lodging_leisure'
+        | 'health_plan'
+        | 'simples_supplier'
+        | 'personal_use'
+        | 'amount_missing'
+        | 'taxed';
+      /** @enum {string} */
+      status: 'suggested' | 'review' | 'ineligible' | 'confirmed' | 'refused' | 'reversed';
+      balance: {
+        cbs: string;
+        ibs: string;
+      };
+      noteCancelled: boolean;
+      version: number;
+      entries: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind: 'confirmation' | 'refusal' | 'reversal';
+        amounts: {
+          cbs: string;
+          ibs: string;
+        };
+        /** @enum {string|null} */
+        reason: 'lost' | 'returned' | 'cancelled' | 'correction' | null;
+        note: string | null;
+        recorded: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      }[];
+    };
+    FiscalCreditConfirmRequest: {
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      cbs: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      ibs: string;
+      /** @default null */
+      note: string | null;
+      version: number;
+    };
+    FiscalCreditRefuseRequest: {
+      note: string;
+      version: number;
+    };
+    FiscalCreditReverseRequest: {
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      cbs: string;
+      /**
+       * @description Valor em reais, texto decimal com ponto
+       * @example 1234.50
+       */
+      ibs: string;
+      /** @enum {string} */
+      reason: 'lost' | 'returned' | 'cancelled' | 'correction';
+      note: string;
+      version: number;
     };
     /** @enum {string} */
     OfficialRecordKind: 'register' | 'cancel';
@@ -26489,6 +26953,11 @@ export interface operations {
           | 'fiscal.distribution_xml_downloaded'
           | 'fiscal.nfe_stored'
           | 'fiscal.nfe_xml_downloaded'
+          | 'fiscal.credit_confirmed'
+          | 'fiscal.credits_confirmed'
+          | 'fiscal.credit_refused'
+          | 'fiscal.credit_reversed'
+          | 'fiscal.credit_loss_reviewed'
           | 'fiscal.ibpt_settings_updated'
           | 'fiscal.ibpt_checked'
           | 'fiscal.ibpt_rate_saved'
@@ -26617,6 +27086,7 @@ export interface operations {
           | 'fiscal_distribution'
           | 'fiscal_distribution_document'
           | 'nfe_document'
+          | 'fiscal_credit'
           | 'fiscal_ibpt_settings'
           | 'fiscal_ibpt_rate'
           | 'vaccine_package'
@@ -39462,7 +39932,8 @@ export interface operations {
           | 'refund'
           | 'manual'
           | 'legacy'
-          | 'intercompany';
+          | 'intercompany'
+          | 'received_note';
         unitId?: string;
         dueFrom?: string;
         dueTo?: string;
@@ -51404,6 +51875,7 @@ export interface operations {
         role?: 'issued' | 'received' | 'intermediary' | 'other';
         status?: 'active' | 'cancelled' | 'substituted';
         number?: string;
+        withoutPayable?: 'true' | 'false';
         from?: string;
         to?: string;
       };
@@ -51512,6 +51984,93 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createFiscalDistributionNotePayable: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Nota, com a conta a pagar */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalDistributionNoteDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_payable_exists`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_not_payable` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -51989,6 +52548,93 @@ export interface operations {
       };
     };
   };
+  createNfeDocumentPayables: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Nota, com as contas a pagar */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NfeDocumentDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_payable_exists`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_not_payable` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   downloadNfeDocumentXml: {
     parameters: {
       query?: never;
@@ -52046,6 +52692,637 @@ export interface operations {
         };
         content: {
           'application/xml': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listFiscalCredits: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        from?: string;
+        to?: string;
+        status?: 'pending' | ('suggested' | 'review' | 'ineligible' | 'confirmed' | 'refused' | 'reversed');
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Créditos dos CNPJs que você acompanha */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalCreditSummary: {
+    parameters: {
+      query?: {
+        unitId?: string;
+        from?: string;
+        to?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Resumo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditSummary'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listFiscalCreditLosses: {
+    parameters: {
+      query?: {
+        unitId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Perdas sem decisão, da mais antiga */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditLossList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  reviewFiscalCreditLoss: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        source: 'stock' | 'transfer';
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalCreditLossReviewRequest'];
+      };
+    };
+    responses: {
+      /** @description As perdas que ainda esperam a decisão */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditLossList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `fiscal.credit_state`, `conflict.idempotency`, `fiscal.credit_loss_changed` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  confirmFiscalCredits: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalCreditBatchRequest'];
+      };
+    };
+    responses: {
+      /** @description Quantos foram confirmados e o total */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditBatchResult'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `fiscal.credit_state`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalCredit: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Crédito */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  confirmFiscalCredit: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalCreditConfirmRequest'];
+      };
+    };
+    responses: {
+      /** @description Crédito confirmado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `fiscal.credit_state`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  refuseFiscalCredit: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalCreditRefuseRequest'];
+      };
+    };
+    responses: {
+      /** @description Crédito recusado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `fiscal.credit_state`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  reverseFiscalCredit: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['FiscalCreditReverseRequest'];
+      };
+    };
+    responses: {
+      /** @description Crédito depois do estorno */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalCreditDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `fiscal.credit_state`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
         };
       };
     };

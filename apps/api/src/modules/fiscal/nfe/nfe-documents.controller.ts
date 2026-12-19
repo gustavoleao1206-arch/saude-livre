@@ -23,7 +23,8 @@ import { RequirePermission } from '../../../core/access/require-permission.decor
 import { ApiUnitHeader } from '../../../core/access/unit-scope.guard.js';
 import { RequireCsrfOnRead } from '../../../core/auth/csrf.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../../core/auth/request-auth.js';
-import { CurrentRequest, type RequestMeta } from '../../../core/http/request-meta.js';
+import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../../core/http/request-meta.js';
+import { IdempotencyService } from '../../../core/idempotency/idempotency.service.js';
 import { ADMIN_READ_PROBLEMS, ADMIN_WRITE_PROBLEMS } from '../../../core/serialization/admin-problems.js';
 import { ApiProblems, ResponseSchema } from '../../../core/serialization/response-schema.decorator.js';
 import { NFE_UPLOAD_PERMISSIONS, NfeDocumentsService } from './nfe-documents.service.js';
@@ -33,7 +34,10 @@ import { NFE_UPLOAD_PERMISSIONS, NfeDocumentsService } from './nfe-documents.ser
 @ApiUnitHeader()
 @Controller({ path: 'fiscal/nfe-documents', version: '1' })
 export class NfeDocumentsController {
-  constructor(private readonly documents: NfeDocumentsService) {}
+  constructor(
+    private readonly documents: NfeDocumentsService,
+    private readonly idempotency: IdempotencyService,
+  ) {}
 
   @Get()
   @RequirePermission('fiscal.read')
@@ -94,6 +98,42 @@ export class NfeDocumentsController {
   @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found')
   get(@Param('id', { schema: UuidSchema }) id: string, @CurrentAuth() auth: RequestAuth): Promise<NfeDocumentDetail> {
     return this.documents.get(auth, id);
+  }
+
+  @Post(':id/payable')
+  @RequirePermission('finance.write')
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'createNfeDocumentPayables',
+    summary: 'Lança as contas a pagar, a conferir, da compra que não entrou no estoque (pede também `fiscal.read`)',
+  })
+  @ResponseSchema(NfeDocumentDetailSchema, { status: 201, description: 'Nota, com as contas a pagar' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'fiscal.note_payable_exists',
+    'fiscal.note_not_payable',
+    'conflict.idempotency',
+  )
+  payables(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<NfeDocumentDetail> {
+    return this.idempotency.run(
+      {
+        auth,
+        key: meta.idempotencyKey,
+        method: 'POST',
+        path: meta.path,
+        body: {},
+        statusCode: 201,
+        storeResponse: false,
+        required: true,
+      },
+      () => this.documents.createPayables(auth, meta.client, id),
+      { idOf: (note) => note.id, reload: (noteId) => this.documents.get(auth, noteId) },
+    );
   }
 
   @Get(':id/xml')

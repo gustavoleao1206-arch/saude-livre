@@ -1,5 +1,44 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.73.0 — 2026-12-19 (Créditos de CBS e IBS)
+
+ADR-0054 §14 (Lucro Real, etapa 3, parte 3.3). Migração `20261219210000_m13_creditos_cbs_ibs`, aditiva.
+
+### Novo
+- `GET /fiscal/credits` (`fiscal.read`; cursor) → `FiscalCreditPage`. Filtros: unidade, situação (`pending` junta o que espera
+  decisão) e período da nota.
+- `GET /fiscal/credits/summary` → `FiscalCreditSummary`.
+- `GET /fiscal/credits/:id` → `FiscalCreditDetail`, com o histórico.
+- `POST /fiscal/credits/confirm` (`finance.write`; `Idempotency-Key`): até 100 sugeridos, ou todos, ou nenhum.
+- `POST /fiscal/credits/:id/confirm`, `/refuse` e `/reverse` (`finance.write`; `Idempotency-Key`) → `FiscalCreditDetail`.
+- `GET /fiscal/credits/losses` → `FiscalCreditLossList`: as perdas de insumo com crédito confirmado, sem decisão.
+- `POST /fiscal/credits/losses/:source/:id/review` (`finance.write`; `Idempotency-Key`): estorna o proposto ou mantém o crédito.
+- Problemas `fiscal.credit_state` (409) e `fiscal.credit_loss_changed` (409).
+- `fiscalCreditRule`, `FISCAL_CREDIT_RULE_INFO` e `creditReversalProposal`: a regra, a vigência, a base legal e a conta do estorno,
+  usadas pela API e pela tela.
+- Auditoria: cinco ações `fiscal.credit_*` e o tipo de entidade `fiscal_credit`.
+
+## 0.72.0 — 2026-12-19 (Nota recebida vira conta a pagar)
+
+ADR-0054 §13 (Lucro Real, etapa 3, parte 3.3). Migração `20261219180000_m13_nota_recebida_conta_a_pagar`, aditiva.
+
+### Novo
+- `POST /fiscal/distribution/notes/:id/payable` (`finance.write`, rede; `Idempotency-Key`) → 201 `FiscalDistributionNoteDetail`.
+- `POST /fiscal/nfe-documents/:id/payable` (`finance.write` na unidade da nota; `Idempotency-Key`) → 201 `NfeDocumentDetail`.
+- Problemas `fiscal.note_payable_exists` (409) e `fiscal.note_not_payable` (422).
+
+### Campos novos
+- `FiscalDistributionNoteDetail.payables` e `NfeDocumentDetail.payables` → `FinanceNotePayable[]`, nulo para quem não lê o
+  Financeiro.
+- `FiscalDistributionSync.payablesFrom`: o dia a partir do qual a nota recebida vira conta sozinha.
+- `GET /fiscal/distribution/notes?withoutPayable=true`: as recebidas e válidas sem conta.
+- `FinanceTitle.note`: a nota que deu origem à conta (só no detalhe).
+
+### Muda o formato
+- Origem de título `received_note` ("Nota recebida"), editável e cancelável, com aprovação.
+- Avisos de título `possible_duplicate` e `note_cancelled`.
+- Título criado ou cancelado pelo sistema tem `userId` nulo e nome vazio no carimbo.
+
 ## 0.71.0 — 2026-12-19 (Insumo na transferência)
 
 ADR-0054 §12 (Lucro Real, etapa 3, parte 3.2). Migração `20261219150000_m10_insumos_na_transferencia`, aditiva. Nenhuma rota nova.

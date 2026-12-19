@@ -62,11 +62,12 @@ export function DistributionNotes({
   period: DistributionPeriod;
   onPeriod: (period: DistributionPeriod) => void;
 }) {
-  const { api } = useFiscal();
+  const { api, session } = useFiscal();
   const legalEntityId = sync.legalEntity.id;
   const [role, setRole] = useState("");
   const [status, setStatus] = useState("");
   const [typed, setTyped] = useState("");
+  const [withoutPayable, setWithoutPayable] = useState(false);
   const [open, setOpen] = useState<C.FiscalDistributionNote>();
   const number = useDebounced(typed);
   const month = period.all ? null : period.month;
@@ -81,12 +82,13 @@ export function DistributionNotes({
               role: role ? C.FiscalDistributionRoleSchema.parse(role) : undefined,
               status: status ? C.FiscalDistributionNoteStatusSchema.parse(status) : undefined,
               number: number || undefined,
+              withoutPayable: withoutPayable ? "true" : undefined,
               ...(month ? C.fiscalMonthRange(month) : {}),
               cursor,
               limit: 30,
             })
           : Promise.resolve({ items: [], nextCursor: null }),
-      [api, legalEntityId, role, status, number, month, validMonth],
+      [api, legalEntityId, role, status, number, withoutPayable, month, validMonth],
     ),
   );
   const totals = useLoad(
@@ -154,6 +156,17 @@ export function DistributionNotes({
             onChange={(event) => setTyped(event.target.value.replace(/\D/g, "").slice(0, 13))}
           />
         </label>
+        {session.networkPermissions.includes("finance.read") && (
+          <label className="flex min-h-11 items-center gap-3 text-sm sm:col-span-3">
+            <input
+              type="checkbox"
+              checked={withoutPayable}
+              onChange={(event) => setWithoutPayable(event.target.checked)}
+              className="size-5 accent-primary focus-visible:outline-2 focus-visible:outline-ring"
+            />
+            Só as recebidas sem conta a pagar
+          </label>
+        )}
       </div>
 
       {!!list.items.length && (
@@ -196,7 +209,7 @@ export function DistributionNotes({
         </ResponsiveFinanceTable>
       )}
       <ListState list={list} empty={emptyMessage(sync)} />
-      {open && <DistributionNoteDialog note={open} onClose={() => setOpen(undefined)} />}
+      {open && <DistributionNoteDialog note={open} onClose={() => setOpen(undefined)} onChange={reloadList} />}
     </section>
   );
 }

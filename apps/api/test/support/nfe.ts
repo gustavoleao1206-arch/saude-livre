@@ -37,6 +37,8 @@ export interface FakeNfeItem {
 
 export interface FakeNfe {
   readonly issuer: string;
+  /** CRT do emitente; padrão 3 (regime normal). */
+  readonly taxRegime?: string;
   readonly recipient: string;
   readonly number: number;
   readonly series?: number;
@@ -45,6 +47,8 @@ export interface FakeNfe {
   readonly operation?: string;
   readonly items?: readonly FakeNfeItem[];
   readonly total?: string;
+  /** Duplicatas (`cobr/dup`). */
+  readonly installments?: readonly { number: string; dueOn?: string; amount: string }[];
   /** Nulo: sem protocolo. */
   readonly status?: string | null;
   readonly environment?: '1' | '2';
@@ -65,6 +69,13 @@ export const FULL_TAXES =
   '<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>100.00</vBC>' +
   '<gIBSUF><pIBSUF>0.1000</pIBSUF><vIBSUF>0.10</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun>' +
   '<vIBS>0.10</vIBS><gCBS><pCBS>0.9000</pCBS><vCBS>0.90</vCBS></gCBS></gIBSCBS></IBSCBS>';
+
+/** Um item tributado só pela CBS e pelo IBS, com estes valores destacados. */
+export const creditTaxes = (cbs: string, ibs: string): string =>
+  '<ICMS><ICMS40><orig>0</orig><CST>40</CST></ICMS40></ICMS>' +
+  '<IBSCBS><CST>000</CST><cClassTrib>000001</cClassTrib><gIBSCBS><vBC>100.00</vBC>' +
+  `<gIBSUF><pIBSUF>0.0000</pIBSUF><vIBSUF>${ibs}</vIBSUF></gIBSUF><gIBSMun><pIBSMun>0.0000</pIBSMun><vIBSMun>0.00</vIBSMun></gIBSMun>` +
+  `<vIBS>${ibs}</vIBS><gCBS><pCBS>0.0000</pCBS><vCBS>${cbs}</vCBS></gCBS></gIBSCBS></IBSCBS>`;
 
 export function nfeXml(n: FakeNfe): string {
   const series = n.series ?? 1;
@@ -89,6 +100,14 @@ export function nfeXml(n: FakeNfe): string {
       );
     })
     .join('');
+  const billing = n.installments
+    ? `<cobr><fat><nFat>${String(n.number)}</nFat></fat>${n.installments
+        .map(
+          (d) =>
+            `<dup><nDup>${d.number}</nDup>${d.dueOn ? `<dVenc>${d.dueOn}</dVenc>` : ''}<vDup>${d.amount}</vDup></dup>`,
+        )
+        .join('')}</cobr>`
+    : '';
   const protocol =
     n.status === null
       ? ''
@@ -102,9 +121,9 @@ export function nfeXml(n: FakeNfe): string {
     `<serie>${String(series)}</serie><nNF>${String(n.number)}</nNF><dhEmi>${n.issuedOn ?? '2026-12-01'}T10:00:00-03:00</dhEmi>` +
     `<tpAmb>${n.environment ?? '1'}</tpAmb></ide>` +
     `<emit><CNPJ>${n.issuer}</CNPJ><xNome>Emitente Sintético Ltda</xNome><enderEmit><UF>AL</UF></enderEmit>` +
-    `<IE>240000000</IE><CRT>3</CRT></emit><dest><CNPJ>${n.recipient}</CNPJ><xNome>Destinatário Sintético</xNome></dest>` +
+    `<IE>240000000</IE><CRT>${n.taxRegime ?? '3'}</CRT></emit><dest><CNPJ>${n.recipient}</CNPJ><xNome>Destinatário Sintético</xNome></dest>` +
     `${det}<total><ICMSTot><vBC>0.00</vBC><vICMS>0.00</vICMS><vProd>${total}</vProd><vFrete>0.00</vFrete>` +
-    `<vDesc>0.00</vDesc><vNF>${total}</vNF></ICMSTot></total></infNFe></NFe>${protocol}</nfeProc>`
+    `<vDesc>0.00</vDesc><vNF>${total}</vNF></ICMSTot></total>${billing}</infNFe></NFe>${protocol}</nfeProc>`
   );
 }
 
@@ -146,7 +165,8 @@ export const documentInsert = (t: TenantFixture, number: number): [string, ...un
 
 export const itemInsert = (tenantId: string, documentId: string): [string, ...unknown[]] => [
   `INSERT INTO nfe_document_items (tenant_id, document_id, item_number, description, unit, quantity, unit_price,
-     product_value) VALUES ($1::uuid, $2::uuid, 1, 'Vacina de teste', 'CX', 1, 10, 10)`,
+     product_value, cbs_amount, ibs_amount)
+   VALUES ($1::uuid, $2::uuid, 1, 'Seringa de teste', 'CX', 1, 10, 10, 0.90, 0.10)`,
   tenantId,
   documentId,
 ];
@@ -160,6 +180,25 @@ export async function addNfeRows(client: PrismaClient, f: TenantFixture & Interc
     await tx.$executeRawUnsafe(itemSql, ...itemParams);
     await tx.stockTransferFiscalIssue.create({
       data: { tenantId: f.tenantId, transferId: f.crossTransferId, kind: 'lost', doses: 1, openedBy: f.userId },
+    });
+    // ADR-0054 §13: a conta a pagar que nasceu da nota (a eliminação da rede apaga a conta antes da nota).
+    await tx.financeTitle.create({
+      data: {
+        tenantId: f.tenantId,
+        direction: 'payable',
+        unitId: f.unitId,
+        legalEntityId: f.legalEntityId,
+        origin: 'received_note',
+        nfeDocumentId: document!.id,
+        counterpartyKind: 'other',
+        counterpartyName: 'Emitente de teste',
+        documentNumber: '501',
+        description: 'Nota fiscal nº 501 (série 1)',
+        issuedOn: new Date('2026-12-01T00:00:00Z'),
+        amount: '10.00',
+        status: 'to_review',
+        createdBy: f.userId,
+      },
     });
     return { nfeDocumentId: document!.id };
   });

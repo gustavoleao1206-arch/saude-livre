@@ -9,12 +9,17 @@ import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
 import { JobTenantsService } from '../../core/maintenance/job-tenants.service.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { cancelServiceNotePayables, issueServiceNotePayable } from '../finance/note-payables.js';
+import { SERVICE_CREDIT_BATCH, suggestServiceCredits } from './credits/fiscal-credit-notes.js';
 import {
+  brasiliaDay,
   CANCELLING_EVENTS,
+  type DistributedNote,
   distributionPath,
   type DistributionItem,
   readDistributedDocument,
   readDistributionReply,
+  serviceNotePayable,
 } from './national/adn-distribution.js';
 import { NationalFiscalProvider, NationalNotReady } from './national/national-fiscal-provider.js';
 import { SefinTransportError } from './national/sefin-client.js';
@@ -164,7 +169,27 @@ export class FiscalDistributionSyncService implements OnApplicationBootstrap, On
     result.events += totals.events;
     result.unreadable += totals.unreadable;
     if (ending.kind === 'failed' || ending.kind === 'blocked') result.failed += 1;
+    await this.suggestCredits(sync);
     await this.finish(sync, ending, totals);
+  }
+
+  /**
+   * ADR-0054 §14: as notas recebidas viram sugestão de crédito de CBS e IBS. Fica fora da gravação das notas: uma falha aqui
+   * não desfaz a busca, e o que faltar entra na rodada seguinte.
+   */
+  private async suggestCredits(sync: Claimed): Promise<void> {
+    const { tenantId, legalEntityId, cnpj } = sync;
+    const owner = { tenantId, legalEntityId, cnpj, environment: distributionEnvironment(this.env) };
+    try {
+      let read = SERVICE_CREDIT_BATCH;
+      while (read === SERVICE_CREDIT_BATCH) {
+        read = await this.db.runAs({ tenantId, userId: null }, async (tx) =>
+          (await this.hold(tx, sync)) ? suggestServiceCredits(tx, this.cipher, owner) : 0,
+        );
+      }
+    } catch (error) {
+      this.logger.error({ err: error }, 'Falha ao sugerir os créditos das notas recebidas');
+    }
   }
 
   private fetchAll(sync: Claimed, totals: Totals): Promise<Ending> {
@@ -219,9 +244,11 @@ export class FiscalDistributionSyncService implements OnApplicationBootstrap, On
     const environment = distributionEnvironment(this.env);
     const { tenantId, legalEntityId } = sync;
     const now = this.clock.now();
+    const received = new Map<string, DistributedNote>();
     const rows = items.map((item) => {
       const id = randomUUID();
       const document = readDistributedDocument(item, sync.cnpj);
+      if (document.kind === 'note' && document.role === 'received') received.set(id, document);
       const base = {
         tenantId,
         id,
@@ -258,11 +285,19 @@ export class FiscalDistributionSyncService implements OnApplicationBootstrap, On
       const inserted = await tx.fiscalDistributionDocument.createManyAndReturn({
         data: rows,
         skipDuplicates: true,
-        select: { kind: true, role: true, accessKey: true },
+        select: { id: true, kind: true, role: true, accessKey: true },
       });
-      await this.applyCancellations(tx, legalEntityId, environment, [
+      await this.applyCancellations(tx, tenantId, legalEntityId, environment, [
         ...new Set(inserted.map((r) => r.accessKey).filter((k): k is string => k !== null)),
       ]);
+      await this.issuePayables(
+        tx,
+        { tenantId, legalEntityId, environment },
+        inserted.flatMap((r) => {
+          const note = received.get(r.id);
+          return note ? [{ id: r.id, note }] : [];
+        }),
+      );
       await tx.fiscalDistributionSync.update({
         where: { tenantId_legalEntityId_environment: { tenantId, legalEntityId, environment } },
         data: { lastNsu: last, runningSince: now, updatedAt: now },
@@ -283,6 +318,7 @@ export class FiscalDistributionSyncService implements OnApplicationBootstrap, On
   /** A situação das notas destas chaves pelos eventos guardados: o evento pode ter chegado antes ou depois da nota. */
   private async applyCancellations(
     tx: TenantTransactionClient,
+    tenantId: string,
     legalEntityId: string,
     environment: FiscalDistributionEnvironment,
     accessKeys: readonly string[],
@@ -306,6 +342,72 @@ export class FiscalDistributionSyncService implements OnApplicationBootstrap, On
         where: { legalEntityId, environment, kind: 'note', status: 'active', accessKey: { in: keys } },
         data: { status },
       });
+    }
+    // ADR-0054 §13: a conta a pagar da nota que perdeu a validade.
+    const voided = await tx.fiscalDistributionDocument.findMany({
+      where: {
+        legalEntityId,
+        environment,
+        kind: 'note',
+        role: 'received',
+        status: { in: ['cancelled', 'substituted'] },
+        accessKey: { in: events.map((e) => e.accessKey!) },
+      },
+      select: { id: true, status: true },
+    });
+    await cancelServiceNotePayables(
+      tx,
+      this.audit,
+      tenantId,
+      voided.map((n) => ({ id: n.id, status: n.status as 'cancelled' | 'substituted' })),
+      this.clock.now(),
+    );
+  }
+
+  /**
+   * ADR-0054 §13: a nota recebida vira conta a pagar "a conferir". Só a emitida a partir do dia em que a busca foi ligada
+   * (o histórico pode já estar pago) e a de fora da rede (entre CNPJs da rede existe o acerto mensal).
+   */
+  private async issuePayables(
+    tx: TenantTransactionClient,
+    owner: { tenantId: string; legalEntityId: string; environment: FiscalDistributionEnvironment },
+    notes: readonly { readonly id: string; readonly note: DistributedNote }[],
+  ): Promise<void> {
+    if (notes.length === 0) return;
+    const { payablesFrom } = await tx.fiscalDistributionSync.findUniqueOrThrow({
+      where: { tenantId_legalEntityId_environment: owner },
+      select: { payablesFrom: true },
+    });
+    const from = payablesFrom.toISOString().slice(0, 10);
+    const recent = notes.filter((n) => brasiliaDay(n.note.issuedAt) >= from);
+    if (recent.length === 0) return;
+    const [active, own] = await Promise.all([
+      tx.fiscalDistributionDocument.findMany({
+        where: { id: { in: recent.map((n) => n.id) }, status: 'active' },
+        select: { id: true },
+      }),
+      tx.legalEntity.findMany({ select: { cnpj: true } }),
+    ]);
+    const valid = new Set(active.map((d) => d.id));
+    const network = new Set(own.map((e) => e.cnpj));
+    for (const { id, note } of recent) {
+      const cnpj = note.counterparty.kind === 'company' ? note.counterparty.document : null;
+      if (!valid.has(id) || (cnpj && network.has(cnpj))) continue;
+      await issueServiceNotePayable(
+        tx,
+        this.audit,
+        {
+          id,
+          tenantId: owner.tenantId,
+          legalEntityId: owner.legalEntityId,
+          number: note.number,
+          accessKey: note.accessKey,
+          issuedOn: brasiliaDay(note.issuedAt),
+          issuer: { cnpj, name: note.counterparty.name },
+          payable: serviceNotePayable(note.xml, note),
+        },
+        null,
+      );
     }
   }
 

@@ -2,6 +2,36 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
+## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.3, créditos de CBS e IBS (ADR-0054 §14, contratos 0.73.0)
+
+- **Tela nova, Créditos de CBS e IBS** (`/fiscal/creditos`, grupo Fiscal): cada item de NF-e de compra e cada NFS-e recebida traz uma
+  sugestão (com direito, a conferir ou sem direito), com a regra, a vigência e a base legal.
+- **Só o Financeiro confirma.** Um a um ou vários de uma vez, nunca acima do destacado na nota. Recusa e estorno pedem o motivo, e o
+  histórico mostra quem decidiu.
+- **Nota de 2026 não dá crédito** (ano de teste), e vacina também não (alíquota zero). Na prática, os créditos começam com as compras
+  de insumos e serviços de 2027.
+- **Perda de insumo com crédito confirmado** aparece na aba **Perdas** com o estorno proposto.
+- **Nota de serviço cancelada** depois da confirmação pede o estorno.
+- **Fora desta parte:** a apuração do mês, o recolhimento do fornecedor e o cancelamento da NF-e de compra.
+- **Migração `20261219210000`**, aditiva.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a etapa 3 está construída.
+
+## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.3, nota recebida vira conta a pagar (ADR-0054 §13, contratos 0.72.0)
+
+- **NFS-e recebida do Ambiente Nacional:** a busca lança a conta a pagar sozinha, a conferir, para a nota emitida a partir do dia em que
+  esta versão entrar no ar. As anteriores, como as 13 da Serraria, entram pelo botão **Lançar conta a pagar** na nota, e o filtro
+  "Só as recebidas sem conta a pagar" mostra o que falta.
+- **NF-e de compra que não passou pelo estoque:** o mesmo botão em Notas de entrada (XML), com uma conta por duplicata.
+- **Nada em dobro:** a nota que já virou conta não gera outra no recebimento, nem o contrário. A conta parecida com uma lançada à mão
+  ganha o aviso.
+- **Nota cancelada:** a conta por pagar é cancelada junto; a já paga ganha o aviso e aparece nos alertas.
+- **No Financeiro:** origem **Nota recebida**, a conferência pede categoria e vencimento, outra pessoa aprova, e o título tem o
+  link da nota.
+- **Migração `20261219180000`**, aditiva.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+
 ## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.2, catálogo fiscal e insumos (ADR-0054 §10 a §12, contratos 0.71.0)
 
 - **Catálogo fiscal:** NCM, CEST e classificação da CBS e do IBS na apresentação da vacina e no insumo; UF, inscrição estadual e
@@ -17,7 +47,7 @@ _Atualizado em 19/12/2026 pelo Claude._
   bonificação sem pedido era pedido e não ficava gravado.
 - **Migrações `20261219090000`, `20261219120000` e `20261219150000`**, aditivas.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a parte 3.2 está construída; falta a 3.3.
+**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a parte 3.2 está construída.
 
 ## Na develop (18/12/2026): etapa 3 do Lucro Real, parte 3.1, notas de entrada e transferência com NF-e (ADR-0054, contratos 0.68.0)
 

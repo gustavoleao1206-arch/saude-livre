@@ -59,6 +59,7 @@ export * from './fiscal-ibpt.js';
 export * from './fiscal-export.js';
 export * from './fiscal-distribution.js';
 export * from './nfe-documents.js';
+export * from './fiscal-credits.js';
 export * from './crm.js';
 export * from './appointments.js';
 export * from './holidays.js';

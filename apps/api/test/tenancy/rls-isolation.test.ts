@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PERMISSION_CATALOG } from '@sl/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
@@ -17,6 +17,7 @@ import { createFullTenantFixture, type FullTenantFixture as TenantFixture } from
 import { entryInsert, newIntercompanyClosing, newIntercompanyEntry } from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
 import { criarInsumo } from '../support/consumables.js';
+import { perderInsumo } from '../support/fiscal-credits.js';
 import { documentInsert, itemInsert } from '../support/nfe.js';
 
 const withApplications = createFullTenantFixture;
@@ -219,6 +220,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // M13 (ADR-0054): a nota de entrada e os itens são só de inclusão.
       'nfe_documents',
       'nfe_document_items',
+      // M13 (ADR-0054 §14): o crédito nasce com a sugestão e só a função do banco muda a situação e o razão; a decisão sobre
+      // a perda é só de inclusão.
+      'fiscal_credits',
+      'fiscal_credit_entries',
+      'fiscal_credit_loss_reviews',
       // ADR-0049 etapa 2: a integração do IBPT muda a situação e o token; a tabela só ganha o encerramento do manual.
       'fiscal_ibpt_settings',
       'fiscal_ibpt_rates',
@@ -469,8 +475,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         consumable_supplier_codes: 1,
         consumable_balances: 1,
         consumable_cost_positions: 1,
-        // a entrada pela nota e a saída pela transferência
-        consumable_movements: 2,
+        // a entrada pela nota, a saída pela transferência e a perda que estornou o crédito
+        consumable_movements: 3,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -505,7 +511,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         card_acquirers: 1,
         card_fee_rules: 1,
         // recebível do cartão (baixado em parte) e o lançamento manual
-        finance_titles: 2,
+        finance_titles: 4,
         client_companies: 1,
         company_contracts: 1,
         company_contract_prices: 1,
@@ -532,6 +538,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         fiscal_distribution_documents: 2,
         nfe_documents: 1,
         nfe_document_items: 1,
+        fiscal_credits: 1,
+        // a confirmação e o estorno pela perda
+        fiscal_credit_entries: 2,
+        fiscal_credit_loss_reviews: 1,
         fiscal_ibpt_settings: 1,
         fiscal_ibpt_rates: 1,
         crm_contacts: 1,
@@ -603,6 +613,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'consumable_balances'
       | 'consumable_cost_positions'
       | 'consumable_movements'
+      | 'fiscal_credit_entries'
       | 'finance_balances'
       | 'finance_movements'
       | 'tenant_export_chunks'
@@ -652,6 +663,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
         t.legalEntityId,
         t.consumableId,
+        t.userId,
+      ],
+      fiscal_credit_entries: (t) => [
+        `INSERT INTO fiscal_credit_entries (tenant_id, credit_id, kind, cbs_amount, recorded_by)
+         VALUES ($1::uuid, $2::uuid, 'confirmation', 0.90, $3::uuid)`,
+        t.tenantId,
+        t.fiscalCreditId,
         t.userId,
       ],
       stock_movements: (t) => [
@@ -1465,6 +1483,23 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       ],
       nfe_documents: (t) => documentInsert(t, 502),
       nfe_document_items: (t) => itemInsert(t.tenantId, t.nfeDocumentId),
+      // ADR-0054 §14: o crédito da NFS-e recebida do fixture.
+      fiscal_credits: (t) => [
+        `INSERT INTO fiscal_credits (tenant_id, legal_entity_id, distribution_document_id, note_number, reference_on,
+           description, suggestion, rule, rule_from, status)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, '1', '2026-12-01', 'Serviço tomado', 'ineligible', 'test_year',
+           '2026-01-01', 'ineligible')`,
+        t.tenantId,
+        t.legalEntityId,
+        t.fiscalDistributionNoteId,
+      ],
+      fiscal_credit_loss_reviews: (t) => [
+        `INSERT INTO fiscal_credit_loss_reviews (tenant_id, movement_id, outcome, note, reviewed_by)
+         VALUES ($1::uuid, $2::uuid, 'kept', 'Sem crédito a estornar', $3::uuid)`,
+        t.tenantId,
+        randomUUID(),
+        t.userId,
+      ],
       crm_contacts: (t) => [
         `INSERT INTO crm_contacts (tenant_id, unit_id, patient_id, contacted_person_id, list, channel, outcome,
            card_groups, created_by)
@@ -1902,6 +1937,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               const [note] = await tx.$queryRawUnsafe<{ id: string }[]>(`${noteSql} RETURNING id`, ...noteParams);
               params[1] = note!.id;
             }
+            // ADR-0054 §14: a decisão é sobre uma perda que ainda não tem outra.
+            if (table === 'fiscal_credit_loss_reviews') params[1] = await perderInsumo(tx, b);
             // ADR-0054 §12: o envio do fixture já tem o insumo dele; aqui vai outro.
             if (table === 'stock_transfer_consumables') {
               params[2] = await criarInsumo(tx, b, 'Agulha de teste');
