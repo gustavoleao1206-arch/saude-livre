@@ -2,7 +2,7 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
-## Construída, falta publicar (18/12/2026): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)
+## No ar (18/12/2026, 22h42): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)
 
 **Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 1.
 
@@ -12,8 +12,11 @@ _Atualizado em 18/12/2026 pelo Claude._
 - **Tela nova, Custo médio** (`/estoque/custo-medio`, grupo Inteligência): o valor do estoque, a média por vacina e as doses
   sem custo, com **Informar custo**. Dose sem custo fica fora da média e do valor; o sistema avisa e não inventa.
 - **Uma só conta** para o painel, a rentabilidade, os relatórios e a central do estoque (`stock-costs.ts`).
-- **Migração `20261218190000`**, aditiva: duas tabelas e colunas novas no razão e no saldo. A publicação espera um backup
-  novo e o OK do proprietário.
+- **Migração `20261218190000`**, aditiva: duas tabelas e colunas novas no razão e no saldo.
+
+**Publicação 125** (producao `c716e1eb`, main `9bc0800c`, develop `adaa4d81`), com o backup e o OK do proprietário. Não repetir.
+Conferida sem sessão: as 49 rotas de leitura de estoque, vendas, pacotes e relatórios pedem login. O valor da tela Custo médio
+fica para o proprietário conferir. A etapa 3 (entrada de notas e transferência Matriz → Filial) espera a validação dele.
 
 ## No ar (18/12/2026, 18h09): etapa 1 do Lucro Real (ADR-0052, contratos 0.66.0)
 
