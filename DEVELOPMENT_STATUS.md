@@ -18,6 +18,8 @@ _Atualizado em 19/12/2026 pelo Claude._
   Custo e Chave/Número da NF.
 - **Contas a pagar e a receber** têm o mês de competência, e o painel gerencial segue a mesma data. **Descartes** pedem o que cada
   arquivo comprova.
+- **Revisão independente** com 11 achados: 10 corrigidos e 1 registrado para o contador (`.ai/reports/etapa5-revisao.md`). Junto saiu um
+  defeito antigo: adiar o vencimento de uma despesa fixa fazia o job criar outra conta para o mesmo mês.
 - **Migrações** `20261220100000` e `20261220110000`, aditivas. O início do Contábil é o mês da publicação e pode mudar até o primeiro
   fechamento.
 

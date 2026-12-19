@@ -20,8 +20,10 @@ para ter o resultado da Matriz, da Filial e da empresa, fechar o mês e entregar
 2. **O fechamento grava os lançamentos em definitivo** (`accounting_entries` e `accounting_lines`, só inclusão), com número sequencial
    por CNPJ.
 3. **O que muda depois do fechamento entra no primeiro mês aberto.** O cálculo compara o que o fato deveria ter com o que já foi gravado
-   nos meses fechados e lança só a diferença. Vale para a conta lançada com atraso, o título corrigido e a baixa com data antiga.
-4. **Trocar a conta de uma categoria não mexe em mês fechado.** O que já foi gravado fica na conta da época.
+   nos meses fechados e lança só a diferença. Vale para a conta lançada com atraso, o título corrigido e a baixa com data antiga. Se o
+   fato some, como na conta cancelada, a diferença entra como "Estorno".
+4. **Trocar a conta de uma categoria não mexe em mês fechado.** O que já foi gravado fica na conta da época, e o ajuste ou o estorno
+   posterior desse mesmo fato usa a mesma conta, o mesmo centro de custo e a mesma marca de dedutível.
 5. **Reabrir** só o último mês fechado, com motivo. O fechamento reaberto fica no histórico e deixa de contar; o mês volta a ser
    calculado e, ao fechar de novo, ganha lançamentos novos.
 6. **Data de início** (`accounting_settings.starts_on`): o primeiro dia de um mês, alterável até o primeiro fechamento. O que aconteceu
@@ -42,6 +44,8 @@ para ter o resultado da Matriz, da Filial e da empresa, fechar o mês e entregar
 | Entrada no estoque | Estoque | Compras a conciliar |
 | Conta a pagar | Conta da categoria | Fornecedores, Salários ou Tributos a recolher, pelo grupo da conta |
 | Baixa | Fornecedores, juros e multa | Banco, desconto obtido |
+| Devolução ao fornecedor | Devoluções a fornecedores a receber | Estoque |
+| Crédito da devolução (desconto ou abatimento na conta marcada) | Fornecedores | Devoluções a fornecedores a receber |
 | Conta a receber manual | Outras contas a receber | Conta da categoria |
 | Transferência Matriz → Filial | Transferências entre unidades, na origem; Estoque, no destino | Estoque, na origem; Transferências entre unidades, no destino |
 | Perda de vacina | Perdas sem laudo (indedutível) | Estoque |
@@ -54,9 +58,13 @@ para ter o resultado da Matriz, da Filial e da empresa, fechar o mês e entregar
   pendência do ADR-0053 §2.6.
 - **Centavos:** o custo tem quatro casas. A entrada e a transferência arredondam pelo documento, e a saída absorve a sobra. A conta de
   estoque fica igual ao valor do estoque.
-- **Título "a conferir" não entra** na contabilidade até a conferência, e o fechamento cobra.
+- **Nota recebida que também entrou no estoque:** a conta a pagar lançada pela nota vai para Compras a conciliar, qualquer que seja a
+  categoria dela. O custo vem das doses. Sem isso, a mesma compra contaria como despesa e como custo.
+- **Título "a conferir" não entra** na contabilidade até a conferência, e o fechamento cobra. **O cancelado também não entra**: cancelado
+  antes do fechamento, nunca aparece na DRE; depois, vira estorno no primeiro mês aberto.
 - **Competência:** a conta manual ganha o mês de competência (padrão: o da emissão). A despesa fixa usa o mês do vencimento, que já é o
-  mês escrito nela. O painel gerencial segue a mesma data, para não divergir da DRE.
+  mês escrito nela, e o guarda: adiar o vencimento não muda o mês do resultado. O painel gerencial segue a mesma data, para não divergir
+  da DRE.
 - **Histórico sem pessoa:** nenhum lançamento traz nome de paciente ou de cliente pessoa física.
 
 ## 4. Plano de contas, centros de custo e vínculos
@@ -92,6 +100,8 @@ Vale para a rede inteira, na ordem dos meses.
   lançamento em conta "a classificar"; sessão de caixa aberta; caixa e bancos diferentes do Financeiro.
 - **Avisa:** vendas sem nota autorizada, doses aplicadas sem custo, compras a conciliar paradas, perdas sem laudo e depósito em trânsito.
   A pessoa fecha ciente, e a lista fica gravada no fechamento.
+- **A conferência e a gravação leem a mesma fotografia dos dados** (REPEATABLE READ): o que entrar durante o fechamento fica para o mês
+  seguinte, e nada é gravado sem ter sido conferido. Duas pessoas fechando juntas: uma fecha, a outra recebe "confira de novo".
 
 ## 8. Acessos
 
@@ -109,12 +119,17 @@ contas é aberto em pares de mesmo valor. Mês aberto sai marcado como provisór
 2. A receita na unidade que vendeu e o custo na que aplicou, na visão por CNPJ.
 3. A data de início e os saldos de implantação.
 4. Retenções sofridas, hoje num valor só (etapa 8).
+5. A devolução ao fornecedor: o dinheiro de volta entra por uma categoria de receita ligada a "Devoluções a fornecedores a receber"
+   (Plano de contas, Vínculos); o crédito na própria conta, pelo desconto ou pelo abatimento. O CRM não cria essa categoria sozinho.
+6. O acerto entre CNPJs de **raízes diferentes** (outra empresa do grupo) usa a mesma conta de balanço da transferência interna e não
+   passa pelo resultado. Entre Matriz e Filial, que têm a mesma raiz, é o certo. Se um dia houver outra empresa na rede, rever.
 
 ## 11. Decisões da construção
 
 1. **Competência no que já nasce pago:** a despesa paga e a receita recebida usam o mês da baixa, quando a pessoa não escolhe outro.
 2. **Depois da baixa** só mudam a competência e o número do documento que faltava. É o que o fechamento cobra, e o valor, a categoria e o
-   vencimento continuam travados. Documento já gravado não se troca.
+   vencimento continuam travados. Documento já gravado não se troca. A competência da conta que já entrou num mês fechado também não
+   muda, com ou sem baixa: o lançamento ficaria num mês e o painel noutro. Reabrir o mês libera.
 3. **Folha e tributos** não pedem documento fiscal: o comprovante deles é o recibo ou a guia.
 4. **A marca dedutível vale a do fechamento.** Ela fica gravada em cada linha do mês fechado; mudar a conta depois não mexe no que já
    foi entregue ao contador.
@@ -125,4 +140,9 @@ contas é aberto em pares de mesmo valor. Mês aberto sai marcado como provisór
 7. **Perda na transferência** (a falta dada como perdida) entra na DRE como perda sem laudo, e não na tela Perdas de vacina: ela não tem
    descarte nem frasco para conferir.
 8. **Desempenho:** DRE, diário e balancete em até 2 s e a conferência do fechamento em até 4 s, com um ano inteiro aberto e 25 mil
-   vendas. Mês fechado não é recalculado, então a rotina mensal fica bem abaixo disso.
+   vendas. Mês fechado não é recalculado, então a rotina mensal fica bem abaixo disso. As visões cruzam a rede inteira de uma vez, e o
+   planejador do banco, com uma estatística velha, escolhia uma junção em laço que levava minutos. As leituras do diário e o fechamento
+   desligam essa junção (`enable_nestloop`) só na própria transação.
+9. **Despesa fixa e o mês do modelo:** cada título guarda o mês que cobre (`finance_titles.recurring_month`). O job não cria outro título
+   para o mesmo mês quando o vencimento é adiado, o que acontecia antes desta etapa.
+10. **Descarte antigo:** os arquivos sem o tipo do documento não contam no limite de cinco, para o laudo e a prova ainda caberem.
