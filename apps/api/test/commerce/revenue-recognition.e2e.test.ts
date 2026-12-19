@@ -1,7 +1,14 @@
 import {
   ApplicationOptionsSchema,
+  centsToMoney,
+  type CustomerAdvanceMovement,
+  CustomerAdvanceSalePageSchema,
+  CustomerAdvanceSummarySchema,
   type DoseEntitlement,
   DoseEntitlementPageSchema,
+  FiscalAdvanceTaxSalePageSchema,
+  FiscalAdvanceTaxSummarySchema,
+  moneyToCents,
   SaleRequestSchema,
   SaleSchema,
   VaccinePackageDetailSchema,
@@ -219,6 +226,220 @@ describe('Receita por dose aplicada e adiantamento de clientes (ADR-0055, sl_tes
     ]);
     return pagar(v.id, '333.33');
   };
+
+  // ---------------------------------------------------------------- as leituras (contratos 0.74.0)
+
+  const mes = () => hoje().slice(0, 7);
+  const adiantamento = async (quem = admin) => {
+    const res = await quem.get(`/finance/customer-advances?month=${mes()}&unitId=${unidade}`);
+    expectStatus(res, 200);
+    return CustomerAdvanceSummarySchema.parse(res.body);
+  };
+  const comAdiantamento = async (situation: string, quem = admin) => {
+    const res = await quem.get(
+      `/finance/customer-advances/sales?month=${mes()}&unitId=${unidade}&situation=${situation}&limit=100`,
+    );
+    expectStatus(res, 200);
+    return CustomerAdvanceSalePageSchema.parse(res.body).items;
+  };
+  const numero = (v: string) => (v.startsWith('-') ? -moneyToCents(v.slice(1)) : moneyToCents(v));
+  const fecha = (m: CustomerAdvanceMovement) =>
+    expect(
+      centsToMoney(
+        numero(m.opening) + numero(m.received) - numero(m.returned) - numero(m.recognized) + numero(m.receivableChange),
+      ),
+    ).toBe(m.closing);
+
+  it('a leitura do mês: o pacote pago é adiantamento, a dose o reduz, e a conta fecha; nenhuma pessoa na resposta', async () => {
+    const antes = await adiantamento();
+    const v = await pacotePago();
+    const d = await doses(v.id);
+    const pago = await adiantamento();
+    expect(numero(pago.total.closing) - numero(antes.total.closing)).toBe(33_333n);
+    expect((await comAdiantamento('advance')).find((s) => s.sale.id === v.id)).toMatchObject({
+      sale: { number: v.number },
+      customerKind: 'person',
+      confirmedOn: hoje(),
+      received: '333.33',
+      returned: '0.00',
+      recognized: '0.00',
+      balance: '333.33',
+      openDoses: 3,
+      usableUntil: null,
+      expired: false,
+    });
+
+    await aplicar(d[0]!.id);
+    const parte = d[0]!.package!.allocatedAmount!;
+    const depois = await adiantamento();
+    expect(numero(pago.total.closing) - numero(depois.total.closing)).toBe(numero(parte));
+    for (const leitura of [antes, pago, depois]) {
+      fecha(leitura.total);
+      for (const u of leitura.units) fecha(u);
+      expect(leitura.units.map((u) => u.unit.id)).toEqual([unidade]);
+      expect(leitura.until).toBe(hoje());
+    }
+
+    // Aplicada sem pagamento: é a receber, não adiantamento.
+    const fiado = await vender([
+      {
+        itemKind: 'vaccine',
+        itemId: sup.vacinaId,
+        beneficiaryPersonId: familia.filhoId,
+        quantity: 1,
+        intent: 'scheduled',
+      },
+    ]);
+    await aplicar((await doses(fiado.id))[0]!.id);
+    expect((await comAdiantamento('receivable')).find((s) => s.sale.id === fiado.id)).toMatchObject({
+      balance: fiado.total,
+      received: '0.00',
+      openDoses: 0,
+    });
+    fecha((await adiantamento()).total);
+
+    // Vencido com dose sem uso: continua adiantamento, marcado para alguém decidir.
+    await db(
+      (tx) => tx.$executeRaw`
+        UPDATE dose_entitlements SET usable_until = ${hoje()}::date - 1 WHERE id = ${d[1]!.id}::uuid`,
+    );
+    const vencido = await adiantamento();
+    expect(vencido.expired).toEqual({
+      sales: 1,
+      amount: centsToMoney(33_333n - numero(parte)),
+    });
+    expect(await comAdiantamento('expired')).toMatchObject([{ sale: { id: v.id }, expired: true, openDoses: 2 }]);
+    expect(await razao(v.id)).toHaveLength(1);
+
+    const json = JSON.stringify(
+      admin.responses.filter((r) => r.route.includes('customer-advances')).map((r) => r.res.body as unknown),
+    );
+    expect(json).not.toContain(familia.nomeMae);
+    // A gerente lê a unidade dela; mês futuro é recusado.
+    expect((await adiantamento(gerente)).total).toEqual(vencido.total);
+    const futuro = await admin.get('/finance/customer-advances?month=2099-01');
+    expect([futuro.status, (futuro.body as { errors: { path: string }[] }).errors[0]!.path]).toEqual([400, 'month']);
+  });
+
+  it('CBS e IBS: antecipa no pagamento, abate na dose e cancela na devolução; sem regra, mostra o que ficou fora', async () => {
+    const impostos = async (quem = admin) => {
+      const res = await quem.get(`/fiscal/advance-taxes?month=${mes()}&unitId=${unidade}`);
+      expectStatus(res, 200);
+      return FiscalAdvanceTaxSummarySchema.parse(res.body);
+    };
+    const daVenda = async (id: string) => {
+      const res = await admin.get(`/fiscal/advance-taxes/sales?month=${mes()}&unitId=${unidade}&limit=100`);
+      expectStatus(res, 200);
+      return FiscalAdvanceTaxSalePageSchema.parse(res.body).items.find((s) => s.sale.id === id)!;
+    };
+    const v = await pacotePago();
+    // Sem regra cadastrada: nada inventado.
+    expect(await daVenda(v.id)).toMatchObject({
+      withoutRule: '333.33',
+      advanced: { base: '333.33', cbs: '0.00', ibs: '0.00' },
+    });
+
+    const cnpj = (await db((tx) => tx.unit.findUniqueOrThrow({ where: { id: unidade } }))).legalEntityId;
+    expectStatus(
+      await admin.put(`/fiscal/settings/${cnpj}`, {
+        version: 0,
+        enabled: false,
+        municipalRegistration: '123456',
+        municipalityCode: '2704302',
+        taxRegime: 'lucro_real',
+        serviceCode: '040303',
+        serviceDescription: 'Serviços de vacinação e imunização humana',
+        issRate: '3.00',
+        national: {
+          environment: 'disabled',
+          productionChannelConfirmed: false,
+          nbsCode: '123019900',
+          dpsSeries: '10001',
+          dpsNextNumber: 1,
+          approximateTaxes: null,
+          ibsCbs: { cst: '200', classCode: '200029', operationIndicator: '030101' },
+        },
+      }),
+      200,
+    );
+    // Alíquotas de teste, fáceis de conferir: CBS 10% e IBS 5%, com redução de 60% → 4% e 2% sobre o valor sem o ISS.
+    expectStatus(
+      await admin.post(
+        '/fiscal/tax-rates',
+        {
+          validFrom: '2026-01-01',
+          validTo: null,
+          cbsRate: '10.00',
+          ibsStateRate: '3.00',
+          ibsMunicipalRate: '2.00',
+          legalBasis: 'Alíquota fictícia de teste',
+        },
+        chave(),
+      ),
+      201,
+    );
+    expectStatus(
+      await admin.post(
+        '/fiscal/tax-classifications',
+        {
+          cst: '200',
+          classCode: '200029',
+          description: 'Serviços de saúde humana, redução de 60%',
+          cbsReduction: '60.00',
+          ibsStateReduction: '60.00',
+          ibsMunicipalReduction: '60.00',
+          nbsCodes: ['123019900'],
+          validFrom: '2026-01-01',
+          legalBasis: 'LC 214/2025, art. 130 (teste)',
+        },
+        chave(),
+      ),
+      201,
+    );
+    // Base: 333,33 − ISS 10,00 = 323,33. CBS 4% = 12,93; IBS 1,2% + 0,8% = 3,88 + 2,59 = 6,47.
+    expect(await daVenda(v.id)).toMatchObject({
+      withoutRule: '0.00',
+      advanced: { base: '333.33', cbs: '12.93', ibs: '6.47' },
+      supplied: { base: '0.00', cbs: '0.00', ibs: '0.00' },
+      debit: { cbs: '12.93', ibs: '6.47' },
+      balance: { base: '333.33', cbs: '12.93', ibs: '6.47' },
+    });
+
+    // No dia seguinte, a dose: o imposto dela, com a antecipação abatida. O débito do mês quase não muda (centavos). Na
+    // virada do mês fica no mesmo dia, para os dois fatos caírem na mesma competência.
+    if (todayIn(fuso, new Date(t.clock.now().getTime() + DIA)).startsWith(mes())) {
+      t.clock.advance(DIA);
+      await entrar();
+    }
+    const d = await doses(v.id);
+    await aplicar(d[0]!.id);
+    const parte = d[0]!.package!.allocatedAmount!;
+    const depois = await daVenda(v.id);
+    expect(depois.supplied.base).toBe(parte);
+    expect(numero(depois.balance.base)).toBe(33_333n - numero(parte));
+    const perto = (a: string, b: bigint) => expect(Math.abs(Number(numero(a) - b))).toBeLessThanOrEqual(2);
+    perto(depois.debit.cbs, 1293n);
+    perto(depois.debit.ibs, 647n);
+
+    // As outras duas devolvidas: a antecipação delas é cancelada, e sobra o imposto da dose aplicada.
+    const atual = await venda(v.id);
+    await cancelar(
+      v.id,
+      [{ itemId: atual.items[0]!.id, quantity: 2, entitlementIds: [d[1]!.id, d[2]!.id] }],
+      [{ paymentId: atual.payments[0]!.id, method: 'cash', amount: '183.33' }],
+    );
+    const fim = await daVenda(v.id);
+    // R$ 150,00 − ISS 4,50 = 145,50: CBS 5,82 e IBS 2,91.
+    perto(fim.debit.cbs, 582n);
+    perto(fim.debit.ibs, 291n);
+    expect(fim.balance).toEqual({ base: '0.00', cbs: '0.00', ibs: '0.00' });
+
+    // O CNPJ soma as vendas dele; a gerente vê o CNPJ da unidade dela.
+    const resumo = await impostos();
+    expect(resumo.entities.map((e) => e.legalEntity.id)).toEqual([cnpj]);
+    expect(resumo.testYear).toBe(mes().startsWith('2026'));
+    expect((await impostos(gerente)).entities).toEqual(resumo.entities);
+  });
 
   it('pacote: o pago é adiantamento até a dose; aplicar, estornar e cancelar movem a receita no dia de cada fato', async () => {
     const v = await pacotePago();

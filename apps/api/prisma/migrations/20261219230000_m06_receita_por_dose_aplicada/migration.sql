@@ -25,6 +25,8 @@ CREATE TABLE "sale_revenue_entries" (
   "amount" NUMERIC(14, 2) NOT NULL,
   -- O dia do fato, no fuso da unidade da venda.
   "recognized_on" DATE NOT NULL,
+  -- O dia em que a receita nasceu: igual ao de cima, menos no estorno e no ajuste, que desfazem o imposto por ele.
+  "origin_on" DATE NOT NULL,
   -- Ponto de partida: fato anterior a este razão.
   "opening" BOOLEAN NOT NULL DEFAULT false,
   "recorded_at" TIMESTAMPTZ(6) NOT NULL DEFAULT now(),
@@ -35,6 +37,8 @@ CREATE TABLE "sale_revenue_entries" (
     OR ("kind" = 'dose_reversed' AND "doses" = -1 AND "amount" <= 0 AND "application_id" IS NOT NULL)
     OR ("kind" = 'service_sold' AND "doses" = 0 AND "amount" >= 0 AND "application_id" IS NULL)
     OR ("kind" = 'adjustment' AND "doses" = 0 AND "amount" <> 0)),
+  CONSTRAINT "sale_revenue_entries_origin_check" CHECK (
+    "origin_on" <= "recognized_on" AND ("kind" IN ('dose_reversed', 'adjustment') OR "origin_on" = "recognized_on")),
   CONSTRAINT "sale_revenue_entries_dose_check" CHECK (
     ("application_id" IS NULL) = ("entitlement_id" IS NULL) AND ("application_id" IS NULL) = ("applied_unit_id" IS NULL)),
   CONSTRAINT "sale_revenue_entries_tenant_fkey" FOREIGN KEY ("tenant_id")
@@ -141,9 +145,10 @@ BEGIN
 
   -- A dose aplicada, no dia da aplicação.
   INSERT INTO public.sale_revenue_entries (tenant_id, sale_id, sale_item_id, entitlement_id, application_id, unit_id,
-    legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, opening)
+    legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, origin_on, opening)
   SELECT p_tenant, p_sale, d.sale_item_id, d.entitlement_id, a.id, s.unit_id, s.legal_entity_id, a.unit_id,
-         'dose_applied', 1, d.amount, (a.applied_at AT TIME ZONE v_tz)::date, p_opening
+         'dose_applied', 1, d.amount, (a.applied_at AT TIME ZONE v_tz)::date, (a.applied_at AT TIME ZONE v_tz)::date,
+         p_opening
     FROM public.sale_dose_amounts(p_tenant, p_sale) d
     JOIN public.vaccine_applications a ON a.tenant_id = p_tenant AND a.entitlement_id = d.entitlement_id
    WHERE NOT EXISTS (SELECT 1 FROM public.sale_revenue_entries e
@@ -153,10 +158,10 @@ BEGIN
 
   -- A dose estornada: a linha contrária, no dia do estorno.
   INSERT INTO public.sale_revenue_entries (tenant_id, sale_id, sale_item_id, entitlement_id, application_id, unit_id,
-    legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, opening)
+    legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, origin_on, opening)
   SELECT p_tenant, p_sale, e.sale_item_id, e.entitlement_id, a.id, s.unit_id, s.legal_entity_id, a.unit_id,
          'dose_reversed', -1, -sum(e.amount),
-         greatest((a.reversed_at AT TIME ZONE v_tz)::date, max(e.recognized_on)), p_opening
+         greatest((a.reversed_at AT TIME ZONE v_tz)::date, max(e.recognized_on)), min(e.origin_on), p_opening
     FROM public.sale_revenue_entries e
     JOIN public.vaccine_applications a ON a.tenant_id = p_tenant AND a.id = e.application_id
    WHERE e.tenant_id = p_tenant AND e.sale_id = p_sale AND a.reversed_at IS NOT NULL
@@ -167,14 +172,14 @@ BEGIN
 
   -- O cancelamento de outras doses mudou o valor de uma já aplicada: o ajuste, no dia do cancelamento.
   INSERT INTO public.sale_revenue_entries (tenant_id, sale_id, sale_item_id, entitlement_id, application_id, unit_id,
-    legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, opening)
+    legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, origin_on, opening)
   SELECT p_tenant, p_sale, p.sale_item_id, p.entitlement_id, p.application_id, s.unit_id, s.legal_entity_id,
          p.applied_unit_id, 'adjustment', 0, d.amount - p.posted,
          greatest(coalesce((SELECT (max(c.cancelled_at) AT TIME ZONE v_tz)::date FROM public.dose_entitlements c
                              WHERE c.tenant_id = p_tenant AND c.sale_item_id = p.sale_item_id), v_today), p.last_on),
-         p_opening
+         p.origin_on, p_opening
     FROM (SELECT e.sale_item_id, e.entitlement_id, e.application_id, e.applied_unit_id, sum(e.amount) AS posted,
-                 max(e.recognized_on) AS last_on
+                 max(e.recognized_on) AS last_on, min(e.origin_on) AS origin_on
             FROM public.sale_revenue_entries e
            WHERE e.tenant_id = p_tenant AND e.sale_id = p_sale AND e.application_id IS NOT NULL
            GROUP BY e.sale_item_id, e.entitlement_id, e.application_id, e.applied_unit_id
@@ -186,8 +191,9 @@ BEGIN
 
   -- O serviço, no dia da confirmação (ou no da troca que o incluiu).
   INSERT INTO public.sale_revenue_entries (tenant_id, sale_id, sale_item_id, unit_id, legal_entity_id, kind, doses, amount,
-    recognized_on, opening)
+    recognized_on, origin_on, opening)
   SELECT p_tenant, p_sale, i.id, s.unit_id, s.legal_entity_id, 'service_sold', 0, i.total,
+         (greatest(s.confirmed_at, i.created_at) AT TIME ZONE v_tz)::date,
          (greatest(s.confirmed_at, i.created_at) AT TIME ZONE v_tz)::date, p_opening
     FROM public.sale_items i
    WHERE i.tenant_id = p_tenant AND i.sale_id = p_sale AND i.item_kind = 'service'
@@ -198,11 +204,11 @@ BEGIN
 
   -- O serviço cancelado ou com outro valor.
   INSERT INTO public.sale_revenue_entries (tenant_id, sale_id, sale_item_id, unit_id, legal_entity_id, kind, doses, amount,
-    recognized_on, opening)
+    recognized_on, origin_on, opening)
   SELECT p_tenant, p_sale, i.id, s.unit_id, s.legal_entity_id, 'adjustment', 0, i.total - p.posted,
-         greatest(coalesce((s.cancelled_at AT TIME ZONE v_tz)::date, v_today), p.last_on), p_opening
+         greatest(coalesce((s.cancelled_at AT TIME ZONE v_tz)::date, v_today), p.last_on), p.origin_on, p_opening
     FROM public.sale_items i
-    JOIN (SELECT e.sale_item_id, sum(e.amount) AS posted, max(e.recognized_on) AS last_on
+    JOIN (SELECT e.sale_item_id, sum(e.amount) AS posted, max(e.recognized_on) AS last_on, min(e.origin_on) AS origin_on
             FROM public.sale_revenue_entries e
            WHERE e.tenant_id = p_tenant AND e.sale_id = p_sale AND e.application_id IS NULL
            GROUP BY e.sale_item_id) p ON p.sale_item_id = i.id
@@ -294,13 +300,15 @@ CREATE VIEW "sale_customer_events" WITH (security_invoker = true) AS
   -- Balcão: o pagamento no dia em que entrou; corrigido, sai no dia da correção.
   SELECT p."tenant_id", p."sale_id", s."unit_id", s."legal_entity_id", 'payment'::text AS "kind", p."id" AS "ref_id",
          (p."received_at" AT TIME ZONE u."timezone")::date AS "occurred_on",
-         p."amount" AS "received", 0::numeric AS "returned", 0::numeric AS "recognized"
+         p."amount" AS "received", 0::numeric AS "returned", 0::numeric AS "recognized",
+         -- O dia que decide a alíquota da receita; vazio no que não é receita.
+         NULL::date AS "tax_on"
     FROM "sale_payments" p
     JOIN "sales" s ON s."tenant_id" = p."tenant_id" AND s."id" = p."sale_id" AND s."billing" = 'counter'
     JOIN "units" u ON u."tenant_id" = s."tenant_id" AND u."id" = s."unit_id"
   UNION ALL
   SELECT p."tenant_id", p."sale_id", s."unit_id", s."legal_entity_id", 'payment_undone', p."id",
-         (p."corrected_at" AT TIME ZONE u."timezone")::date, -p."amount", 0, 0
+         (p."corrected_at" AT TIME ZONE u."timezone")::date, -p."amount", 0, 0, NULL
     FROM "sale_payments" p
     JOIN "sales" s ON s."tenant_id" = p."tenant_id" AND s."id" = p."sale_id" AND s."billing" = 'counter'
     JOIN "units" u ON u."tenant_id" = s."tenant_id" AND u."id" = s."unit_id"
@@ -308,27 +316,27 @@ CREATE VIEW "sale_customer_events" WITH (security_invoker = true) AS
   UNION ALL
   -- A devolução conta desde que nasce (o valor já é do cliente); trocada ou cancelada, desfaz-se na data.
   SELECT r."tenant_id", r."sale_id", s."unit_id", s."legal_entity_id", 'refund', r."id",
-         (r."created_at" AT TIME ZONE u."timezone")::date, 0, r."amount", 0
+         (r."created_at" AT TIME ZONE u."timezone")::date, 0, r."amount", 0, NULL
     FROM "sale_refunds" r
     JOIN "sales" s ON s."tenant_id" = r."tenant_id" AND s."id" = r."sale_id" AND s."billing" = 'counter'
     JOIN "units" u ON u."tenant_id" = s."tenant_id" AND u."id" = s."unit_id"
   UNION ALL
   SELECT r."tenant_id", r."sale_id", s."unit_id", s."legal_entity_id", 'refund_undone', r."id",
-         (coalesce(r."cancelled_at", r."rerouted_at") AT TIME ZONE u."timezone")::date, 0, -r."amount", 0
+         (coalesce(r."cancelled_at", r."rerouted_at") AT TIME ZONE u."timezone")::date, 0, -r."amount", 0, NULL
     FROM "sale_refunds" r
     JOIN "sales" s ON s."tenant_id" = r."tenant_id" AND s."id" = r."sale_id" AND s."billing" = 'counter'
     JOIN "units" u ON u."tenant_id" = s."tenant_id" AND u."id" = s."unit_id"
    WHERE r."status" IN ('rerouted', 'cancelled')
   UNION ALL
   -- Faturada: a baixa da fatura, no dia da baixa; estornada, no dia do estorno.
-  SELECT b."tenant_id", t."sale_id", s."unit_id", s."legal_entity_id", 'payment', b."id", l."settled_on", b."principal", 0, 0
+  SELECT b."tenant_id", t."sale_id", s."unit_id", s."legal_entity_id", 'payment', b."id", l."settled_on", b."principal", 0, 0, NULL
     FROM "finance_settlements" b
     JOIN "finance_settlement_batches" l ON l."tenant_id" = b."tenant_id" AND l."id" = b."batch_id"
     JOIN "finance_titles" t ON t."tenant_id" = b."tenant_id" AND t."id" = b."title_id" AND t."origin" = 'sale_invoice'
     JOIN "sales" s ON s."tenant_id" = t."tenant_id" AND s."id" = t."sale_id" AND s."billing" = 'invoice'
   UNION ALL
   SELECT b."tenant_id", t."sale_id", s."unit_id", s."legal_entity_id", 'payment_undone', b."id",
-         greatest((b."reversed_at" AT TIME ZONE u."timezone")::date, l."settled_on"), -b."principal", 0, 0
+         greatest((b."reversed_at" AT TIME ZONE u."timezone")::date, l."settled_on"), -b."principal", 0, 0, NULL
     FROM "finance_settlements" b
     JOIN "finance_settlement_batches" l ON l."tenant_id" = b."tenant_id" AND l."id" = b."batch_id"
     JOIN "finance_titles" t ON t."tenant_id" = b."tenant_id" AND t."id" = b."title_id" AND t."origin" = 'sale_invoice'
@@ -337,19 +345,20 @@ CREATE VIEW "sale_customer_events" WITH (security_invoker = true) AS
    WHERE b."reversed_at" IS NOT NULL
   UNION ALL
   -- O crédito da empresa: só nasce do que ela já pagou.
-  SELECT t."tenant_id", t."sale_id", s."unit_id", s."legal_entity_id", 'refund', t."id", t."issued_on", 0, t."amount", 0
+  SELECT t."tenant_id", t."sale_id", s."unit_id", s."legal_entity_id", 'refund', t."id", t."issued_on", 0, t."amount", 0, NULL
     FROM "finance_titles" t
     JOIN "sales" s ON s."tenant_id" = t."tenant_id" AND s."id" = t."sale_id" AND s."billing" = 'invoice'
    WHERE t."origin" = 'sale_credit'
   UNION ALL
   SELECT t."tenant_id", t."sale_id", s."unit_id", s."legal_entity_id", 'refund_undone', t."id",
-         greatest((t."cancelled_at" AT TIME ZONE u."timezone")::date, t."issued_on"), 0, -t."amount", 0
+         greatest((t."cancelled_at" AT TIME ZONE u."timezone")::date, t."issued_on"), 0, -t."amount", 0, NULL
     FROM "finance_titles" t
     JOIN "sales" s ON s."tenant_id" = t."tenant_id" AND s."id" = t."sale_id" AND s."billing" = 'invoice'
     JOIN "units" u ON u."tenant_id" = s."tenant_id" AND u."id" = s."unit_id"
    WHERE t."origin" = 'sale_credit' AND t."status" = 'cancelled'
   UNION ALL
-  SELECT e."tenant_id", e."sale_id", e."unit_id", e."legal_entity_id", 'revenue', e."id", e."recognized_on", 0, 0, e."amount"
+  SELECT e."tenant_id", e."sale_id", e."unit_id", e."legal_entity_id", 'revenue', e."id", e."recognized_on", 0, 0, e."amount",
+         e."origin_on"
     FROM "sale_revenue_entries" e;
 
 -- =====================================================================

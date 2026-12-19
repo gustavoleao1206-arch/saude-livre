@@ -2374,6 +2374,8 @@ model SaleRevenueEntry {
   doses         Int
   amount        Decimal  @db.Decimal(14, 2)
   recognizedOn  DateTime @map("recognized_on") @db.Date
+  /// O dia em que a receita nasceu (o do estorno e do ajuste é o da dose ou do serviço).
+  originOn      DateTime @map("origin_on") @db.Date
   opening       Boolean  @default(false)
   recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
 

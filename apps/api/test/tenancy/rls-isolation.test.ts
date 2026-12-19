@@ -684,8 +684,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       ],
       sale_revenue_entries: (t) => [
         `INSERT INTO sale_revenue_entries (tenant_id, sale_id, sale_item_id, unit_id, legal_entity_id, kind, doses,
-           amount, recognized_on)
-         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'service_sold', 0, 1, '2026-12-01')`,
+           amount, recognized_on, origin_on)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'service_sold', 0, 1, '2026-12-01', '2026-12-01')`,
         t.tenantId,
         t.saleId,
         t.saleItemId,

@@ -19,6 +19,7 @@ import {
 } from '@sl/contracts';
 import type { PiiCipher } from '../../core/crypto/pii.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import type { FiscalTaxClassification, FiscalTaxRate } from '../../generated/prisma/client.js';
 import { todayIn } from '../patients/patient-rules.js';
 
 /*
@@ -295,40 +296,49 @@ export interface TaxRules {
 }
 
 /**
- * As regras do IBS e da CBS vigentes na competência: a alíquota do município (ou a geral, sem município) e a
- * classificação do CNPJ. Sem regra cadastrada, nulo (a nota segue com a alíquota fixa antiga e o diagnóstico avisa).
+ * As regras do IBS e da CBS de qualquer dia: a alíquota do município (ou a geral, sem município) e a classificação do CNPJ.
+ * Sem regra cadastrada, nulo (a nota segue com a alíquota fixa antiga e o diagnóstico avisa).
  */
+export async function taxRuleBook(
+  tx: TenantTransactionClient,
+  municipalityCode: string | null,
+  classCode: string | null,
+): Promise<(day: string) => TaxRules> {
+  const [rates, classifications] = [
+    await tx.fiscalTaxRate.findMany({
+      where: { revokedAt: null, OR: [{ municipalityCode: null }, ...(municipalityCode ? [{ municipalityCode }] : [])] },
+      orderBy: { validFrom: 'desc' },
+    }),
+    classCode
+      ? await tx.fiscalTaxClassification.findMany({
+          where: { revokedAt: null, classCode },
+          orderBy: { validFrom: 'desc' },
+        })
+      : [],
+  ];
+  return (day) => {
+    const at = (r: { validFrom: Date; validTo: Date | null }) =>
+      isoDate(r.validFrom) <= day && (r.validTo === null || isoDate(r.validTo) >= day);
+    const valid = rates.filter(at);
+    const rate =
+      (municipalityCode ? valid.find((r) => r.municipalityCode === municipalityCode) : undefined) ??
+      valid.find((r) => r.municipalityCode === null) ??
+      null;
+    return taxRulesOf(rate, classifications.find(at) ?? null);
+  };
+}
+
+/** As regras vigentes na competência. */
 export async function taxRulesFor(
   tx: TenantTransactionClient,
   competence: string,
   municipalityCode: string | null,
   classCode: string | null,
 ): Promise<TaxRules> {
-  const day = new Date(`${competence}T00:00:00Z`);
-  const period = { validFrom: { lte: day }, OR: [{ validTo: null }, { validTo: { gte: day } }] };
-  const rates = await tx.fiscalTaxRate.findMany({
-    where: {
-      revokedAt: null,
-      ...period,
-      municipalityCode: municipalityCode ? { in: [municipalityCode] } : null,
-    },
-    orderBy: { validFrom: 'desc' },
-    take: 1,
-  });
-  const fallback = municipalityCode
-    ? await tx.fiscalTaxRate.findMany({
-        where: { revokedAt: null, ...period, municipalityCode: null },
-        orderBy: { validFrom: 'desc' },
-        take: 1,
-      })
-    : [];
-  const rate = rates[0] ?? fallback[0] ?? null;
-  const classification = classCode
-    ? await tx.fiscalTaxClassification.findFirst({
-        where: { revokedAt: null, classCode, ...period },
-        orderBy: { validFrom: 'desc' },
-      })
-    : null;
+  return (await taxRuleBook(tx, municipalityCode, classCode))(competence);
+}
+
+function taxRulesOf(rate: FiscalTaxRate | null, classification: FiscalTaxClassification | null): TaxRules {
   return {
     rate: rate && {
       id: rate.id,

@@ -568,6 +568,9 @@ const cursorDe = (m: Mundo, dono: Lado, lista: NameCursorList, id: string): stri
     { name: 'Posição na outra rede', id },
   );
 
+/** O mês corrente do relógio do teste (`AAAA-MM`). */
+const mesDe = (m: Mundo): string => m.t.clock.now().toISOString().slice(0, 7);
+
 /** Cursor da outra rede: recusado como inválido, igual para um registro dela ou um id qualquer. */
 async function cursorAlheio(
   m: Mundo,
@@ -624,6 +627,9 @@ async function cursorAlheio(
     nfe_documents: '/fiscal/nfe-documents',
     // ADR-0054 §14: os créditos de CBS e IBS dos mesmos CNPJs.
     fiscal_credits: '/fiscal/credits',
+    // ADR-0055: o adiantamento de clientes e a antecipação de CBS e IBS, das unidades e CNPJs que o usuário acompanha.
+    customer_advances: `/finance/customer-advances/sales?month=${mesDe(m)}`,
+    fiscal_advance_taxes: `/fiscal/advance-taxes/sales?month=${mesDe(m)}`,
     vaccine_packages: '/vaccine-packages',
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
     crm_contacts: `/crm/contacts?unitId=${atk.unitId}`,
@@ -6572,6 +6578,49 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0055 §3: a antecipação de CBS e IBS dos CNPJs que o usuário acompanha.
+  'GET /fiscal/advance-taxes': {
+    acesso: FISCAL_LER,
+    inocua: (m) => ({ caminho: `/fiscal/advance-taxes?month=${mesDe(m)}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(v, 'GET /fiscal/advance-taxes', await atk.admin.get(`/fiscal/advance-taxes?month=${mesDe(m)}`), vic);
+      await unidadeAlheia(
+        v,
+        'antecipação de CBS e IBS da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/fiscal/advance-taxes?month=${mesDe(m)}&unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/advance-taxes/sales': {
+    acesso: FISCAL_LER,
+    inocua: (m) => ({ caminho: `/fiscal/advance-taxes/sales?month=${mesDe(m)}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /fiscal/advance-taxes/sales',
+        await atk.admin.get(`/fiscal/advance-taxes/sales?month=${mesDe(m)}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'vendas com antecipação da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/fiscal/advance-taxes/sales?month=${mesDe(m)}&unitId=${unitId}`),
+        vic,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (vendas com antecipação)',
+        atk,
+        vic,
+        'fiscal_advance_taxes',
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   // ADR-0054 §14: os créditos de CBS e IBS das compras; o de outra rede é inexistente.
   'GET /fiscal/credits': {
     acesso: FISCAL_LER,
@@ -11085,6 +11134,54 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'fluxo de caixa da unidade de outro tenant',
         (unitId) => atk.admin.get(`/finance/cash-flow?unitId=${unitId}&from=2026-01-01&to=2026-12-31`),
         vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0055: o adiantamento de clientes, sem pessoa; a unidade de outra rede é recusada.
+  'GET /finance/customer-advances': {
+    acesso: FIN_LER,
+    inocua: (m) => ({ caminho: `/finance/customer-advances?month=${mesDe(m)}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /finance/customer-advances',
+        await atk.admin.get(`/finance/customer-advances?month=${mesDe(m)}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'adiantamento de clientes da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/customer-advances?month=${mesDe(m)}&unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/customer-advances/sales': {
+    acesso: FIN_LER,
+    inocua: (m) => ({ caminho: `/finance/customer-advances/sales?month=${mesDe(m)}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /finance/customer-advances/sales',
+        await atk.admin.get(`/finance/customer-advances/sales?month=${mesDe(m)}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'vendas com adiantamento da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/customer-advances/sales?month=${mesDe(m)}&unitId=${unitId}`),
+        vic,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (vendas com adiantamento)',
+        atk,
+        vic,
+        'customer_advances',
+        vic.unitId,
       );
     },
     contencao: na(SEM_ALVO),

@@ -4034,6 +4034,40 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/customer-advances': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Adiantamento de clientes no mês: saldo inicial, movimento e saldo final, por unidade */
+    get: operations['getCustomerAdvances'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/customer-advances/sales': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Vendas com adiantamento, com pacote vencido ou a receber, da mais antiga (cursor) */
+    get: operations['listCustomerAdvanceSales'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/finance/recurring-payables': {
     parameters: {
       query?: never;
@@ -6432,6 +6466,40 @@ export interface paths {
     put?: never;
     /** Estorna o crédito confirmado, no todo ou em parte */
     post: operations['reverseFiscalCredit'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/advance-taxes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** CBS e IBS do mês por CNPJ: antecipado no pagamento, devido na dose, abatido e em aberto */
+    get: operations['getFiscalAdvanceTaxes'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/advance-taxes/sales': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A mesma conta, venda a venda (cursor) */
+    get: operations['listFiscalAdvanceTaxSales'];
+    put?: never;
+    post?: never;
     delete?: never;
     options?: never;
     head?: never;
@@ -15964,6 +16032,72 @@ export interface components {
       /** Format: date-time */
       createdAt: string;
     };
+    CustomerAdvanceSummary: {
+      month: string;
+      /** Format: date */
+      until: string;
+      total: {
+        opening: string;
+        received: string;
+        returned: string;
+        recognized: string;
+        receivableChange: string;
+        closing: string;
+        receivable: string;
+      };
+      units: {
+        opening: string;
+        received: string;
+        returned: string;
+        recognized: string;
+        receivableChange: string;
+        closing: string;
+        receivable: string;
+        unit: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        legalEntity: {
+          /** Format: uuid */
+          id: string;
+          cnpj: string;
+          name: string;
+        };
+      }[];
+      expired: {
+        sales: number;
+        amount: string;
+      };
+    };
+    CustomerAdvanceSalePage: {
+      items: components['schemas']['CustomerAdvanceSale'][];
+      nextCursor: string | null;
+    };
+    CustomerAdvanceSale: {
+      sale: {
+        /** Format: uuid */
+        id: string;
+        number: number;
+      };
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      /** @enum {string} */
+      customerKind: 'person' | 'company';
+      /** Format: date */
+      confirmedOn: string;
+      received: string;
+      returned: string;
+      recognized: string;
+      balance: string;
+      openDoses: number;
+      /** Format: date */
+      usableUntil: string | null;
+      expired: boolean;
+    };
     FinanceRecurringPayablePage: {
       items: components['schemas']['FinanceRecurringPayable'][];
       nextCursor: string | null;
@@ -20407,6 +20541,104 @@ export interface components {
       note: string;
       version: number;
     };
+    FiscalAdvanceTaxSummary: {
+      month: string;
+      /** Format: date */
+      until: string;
+      testYear: boolean;
+      entities: {
+        advanced: {
+          cbs: string;
+          ibs: string;
+          base: string;
+        };
+        supplied: {
+          cbs: string;
+          ibs: string;
+          base: string;
+        };
+        offset: {
+          cbs: string;
+          ibs: string;
+          base: string;
+        };
+        cancelled: {
+          cbs: string;
+          ibs: string;
+          base: string;
+        };
+        overpaid: {
+          cbs: string;
+          ibs: string;
+        };
+        debit: {
+          cbs: string;
+          ibs: string;
+        };
+        balance: {
+          base: string;
+          cbs: string;
+          ibs: string;
+        };
+        withoutRule: string;
+        legalEntity: {
+          /** Format: uuid */
+          id: string;
+          cnpj: string;
+          name: string;
+        };
+      }[];
+    };
+    FiscalAdvanceTaxSalePage: {
+      items: components['schemas']['FiscalAdvanceTaxSale'][];
+      nextCursor: string | null;
+    };
+    FiscalAdvanceTaxSale: {
+      advanced: {
+        cbs: string;
+        ibs: string;
+        base: string;
+      };
+      supplied: {
+        cbs: string;
+        ibs: string;
+        base: string;
+      };
+      offset: {
+        cbs: string;
+        ibs: string;
+        base: string;
+      };
+      cancelled: {
+        cbs: string;
+        ibs: string;
+        base: string;
+      };
+      overpaid: {
+        cbs: string;
+        ibs: string;
+      };
+      debit: {
+        cbs: string;
+        ibs: string;
+      };
+      balance: {
+        base: string;
+        cbs: string;
+        ibs: string;
+      };
+      withoutRule: string;
+      sale: {
+        /** Format: uuid */
+        id: string;
+        number: number;
+      };
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+    };
     /** @enum {string} */
     OfficialRecordKind: 'register' | 'cancel';
     OfficialRecordPage: {
@@ -22247,6 +22479,8 @@ export interface components {
           | 'expenses'
           | 'result'
           | 'margin'
+          | 'sales_total'
+          | 'customer_advances'
           | 'sales_count'
           | 'average_ticket'
           | 'doses_sold'
@@ -22297,6 +22531,8 @@ export interface components {
         | 'expenses'
         | 'result'
         | 'margin'
+        | 'sales_total'
+        | 'customer_advances'
         | 'sales_count'
         | 'average_ticket'
         | 'doses_sold'
@@ -41774,6 +42010,121 @@ export interface operations {
       };
     };
   };
+  getCustomerAdvances: {
+    parameters: {
+      query: {
+        unitId?: string;
+        month: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Movimento do mês */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CustomerAdvanceSummary'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listCustomerAdvanceSales: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        month: string;
+        situation?: 'advance' | 'expired' | 'receivable';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Vendas, sem dado de pessoa */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CustomerAdvanceSalePage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listFinanceRecurring: {
     parameters: {
       query?: {
@@ -53327,6 +53678,120 @@ export interface operations {
       };
     };
   };
+  getFiscalAdvanceTaxes: {
+    parameters: {
+      query: {
+        unitId?: string;
+        month: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description O mês de cada CNPJ que você acompanha */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalAdvanceTaxSummary'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listFiscalAdvanceTaxSales: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        unitId?: string;
+        month: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Vendas com movimento no mês, da mais nova */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalAdvanceTaxSalePage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   listOfficialRecords: {
     parameters: {
       query: {
@@ -58014,6 +58479,8 @@ export interface operations {
           | 'expenses'
           | 'result'
           | 'margin'
+          | 'sales_total'
+          | 'customer_advances'
           | 'sales_count'
           | 'average_ticket'
           | 'doses_sold'

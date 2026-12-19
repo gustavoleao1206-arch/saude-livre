@@ -7,6 +7,8 @@ import {
   FinanceOpeningsController,
   FinanceUnitSettingsController,
 } from './finance-config.controller.js';
+import { CustomerAdvancesController } from './customer-advances.controller.js';
+import { CustomerAdvancesService } from './customer-advances.service.js';
 import { FinanceConfigService } from './finance-config.service.js';
 import { FinanceDocumentReadingController } from './finance-document-reading.controller.js';
 import { FinanceDocumentReadingService } from './finance-document-reading.service.js';
@@ -47,6 +49,8 @@ import { IntercompanyService } from './intercompany.service.js';
     FinanceTransfersController,
     FinanceStatementsController,
     FinanceReportsController,
+    // ADR-0055: o que o cliente pagou antes da dose.
+    CustomerAdvancesController,
     FinanceRecurringController,
     // M10c (ADR-0030): o acerto entre CNPJs da rede.
     IntercompanyController,
@@ -58,6 +62,7 @@ import { IntercompanyService } from './intercompany.service.js';
     FinanceDocumentReadingService,
     FinanceSettlementsService,
     FinanceReportsService,
+    CustomerAdvancesService,
     FinanceRecurringService,
     IntercompanyService,
   ],

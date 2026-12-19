@@ -101,6 +101,10 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
       owner,
       { tenantId: net.tenantId },
       async (tx) => {
+        // ADR-0055: a massa entra por fora da aplicação; a receita dela é clonada embaixo, já na venda certa.
+        await tx.$executeRawUnsafe(
+          'ALTER TABLE vaccine_applications DISABLE TRIGGER vaccine_applications_revenue_applied',
+        );
         const base = await tx.vaccineApplication.findUniqueOrThrow({ where: { id: aplicacaoId } });
         await tx.$executeRawUnsafe(
           `CREATE TEMP TABLE semente ON COMMIT DROP AS
@@ -146,7 +150,38 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
           updated_at: 's.at',
           confirmed_at: 's.at',
         });
-        await tx.$executeRawUnsafe('ANALYZE vaccine_applications, stock_movements, dose_entitlements, sales');
+        // Cada venda com um pagamento e, em média, três doses aplicadas: o adiantamento e a receita por aplicação.
+        // Os gatilhos do pagamento (caixa, totais e recibo) não são o que se mede aqui.
+        await tx.$executeRawUnsafe('ALTER TABLE sale_payments DISABLE TRIGGER USER');
+        const pagamento = await tx.salePayment.findFirstOrThrow({ where: { method: 'cash' }, select: { id: true } });
+        await clonar(tx, 'sale_payments', pagamento.id, {
+          id: 'uuidv7()',
+          sale_id: 's.id',
+          received_at: 's.at',
+          amount: '30',
+          tendered: '30',
+          change_amount: '0',
+          receipt_number: '1000000 + s.g',
+        });
+        await tx.$executeRawUnsafe('ALTER TABLE sale_payments ENABLE TRIGGER USER');
+        await tx.$executeRawUnsafe(
+          `INSERT INTO sale_revenue_entries (tenant_id, sale_id, sale_item_id, entitlement_id, application_id, unit_id,
+             legal_entity_id, applied_unit_id, kind, doses, amount, recognized_on, origin_on)
+           SELECT a.tenant_id, s.id, e.sale_item_id, a.entitlement_id, a.id, a.unit_id, v.legal_entity_id, a.unit_id,
+                  'dose_applied', 1, 9, (a.applied_at AT TIME ZONE 'America/Maceio')::date,
+                  (a.applied_at AT TIME ZONE 'America/Maceio')::date
+             FROM (SELECT x.*, row_number() OVER (ORDER BY x.id) AS g FROM vaccine_applications x WHERE x.id <> $1::uuid) a
+             JOIN semente s ON s.g = 1 + a.g % ${String(VENDAS)}
+             JOIN sales v ON v.id = s.id
+             JOIN dose_entitlements e ON e.id = a.entitlement_id`,
+          aplicacaoId,
+        );
+        await tx.$executeRawUnsafe(
+          'ALTER TABLE vaccine_applications ENABLE TRIGGER vaccine_applications_revenue_applied',
+        );
+        await tx.$executeRawUnsafe(
+          'ANALYZE vaccine_applications, stock_movements, dose_entitlements, sales, sale_payments, sale_revenue_entries',
+        );
       },
       { timeout: 900_000, maxWait: 30_000 },
     );
@@ -194,9 +229,17 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
     ['rede, painel por dia, ano anterior', () => `/dashboard/management?${periodo()}&groupBy=day&compare=last_year`],
     ['unidade, painel por semana', () => `/dashboard/management?${periodo()}&groupBy=week&unitId=${mcz}`],
     [
-      'rede, receita por forma de pagamento',
-      () => `/dashboard/management/breakdown?${periodo()}&indicator=net_revenue&dimension=payment_method`,
+      'rede, total vendido por forma de pagamento',
+      () => `/dashboard/management/breakdown?${periodo()}&indicator=sales_total&dimension=payment_method`,
     ],
+    [
+      'rede, receita por vacina',
+      () => `/dashboard/management/breakdown?${periodo()}&indicator=net_revenue&dimension=vaccine`,
+    ],
+    ['rede, adiantamento de clientes', () => `/finance/customer-advances?month=${hoje.slice(0, 7)}`],
+    ['rede, vendas com adiantamento', () => `/finance/customer-advances/sales?month=${hoje.slice(0, 7)}`],
+    ['rede, antecipação de CBS e IBS', () => `/fiscal/advance-taxes?month=${hoje.slice(0, 7)}`],
+    ['rede, antecipação venda a venda', () => `/fiscal/advance-taxes/sales?month=${hoje.slice(0, 7)}`],
     [
       'rede, custo por vacina',
       () => `/dashboard/management/breakdown?${periodo()}&indicator=vaccine_cost&dimension=vaccine`,

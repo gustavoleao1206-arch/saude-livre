@@ -18,6 +18,7 @@ import { type Sql, sql } from '../../core/tenancy/sql.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
+import { saleBalances } from '../finance/customer-advances.service.js';
 import { CURRENT_COST_SQL } from '../stock/stock-costs.js';
 
 const CODE = 'dashboard.management.read';
@@ -28,7 +29,7 @@ const count = (v: number) => String(Math.round(v));
 const pct = (v: number) => (Math.round(v * 100) / 100).toFixed(2);
 
 /** Os fatos de cada indicador: uma linha por evento, com a data local da unidade, as dimensões e o valor. */
-type Fact = 'revenue' | 'expenses' | 'applied_cost' | 'losses_cost' | 'doses_applied' | 'doses_sold';
+type Fact = 'revenue' | 'sales_total' | 'expenses' | 'applied_cost' | 'losses_cost' | 'doses_applied' | 'doses_sold';
 const FACT_COLUMNS = sql`d, unit_id, vaccine_id, category_id, method, v, zero_cost`;
 /** Junta as consultas de fatos (o `sql` do núcleo não tem `join`). */
 const unionAll = (parts: Sql[]): Sql => parts.reduce((acc, part) => sql`${acc} UNION ALL ${part}`);
@@ -46,15 +47,24 @@ const inPeriod = (col: Sql, from: string, to: string) =>
 function facts(fact: Fact, units: string[], from: string, to: string): Sql {
   const U = sql`${units}::uuid[]`;
   switch (fact) {
-    case 'revenue':
-      // Competência (decisão 38): o valor vigente das vendas confirmadas no período, as receitas extras do caixa (fora as
-      // estornadas) e as receitas lançadas no Financeiro (fora as canceladas).
+    case 'sales_total':
+      // O total vendido (indicador comercial): o valor vigente das vendas confirmadas no período.
       return sql`
         SELECT ${localDay(sql`s.confirmed_at`)} AS d, s.unit_id, NULL::uuid AS vaccine_id,
                NULL::uuid AS category_id, 'sale'::text AS method, s.total AS v, false AS zero_cost
           FROM sales s JOIN units u ON u.tenant_id = s.tenant_id AND u.id = s.unit_id
          WHERE s.unit_id = ANY(${U}) AND s.status <> 'cancelled' AND s.confirmed_at IS NOT NULL
-           AND ${inPeriod(sql`s.confirmed_at`, from, to)}
+           AND ${inPeriod(sql`s.confirmed_at`, from, to)}`;
+    case 'revenue':
+      // Competência (ADR-0055): o razão da receita (dose aplicada, estorno, ajuste e serviço, no dia de cada fato), as
+      // receitas extras do caixa (fora as estornadas) e as lançadas no Financeiro (fora as canceladas).
+      return sql`
+        SELECT r.recognized_on AS d, r.unit_id, e.vaccine_id, NULL::uuid AS category_id,
+               CASE WHEN r.application_id IS NULL THEN 'service' ELSE 'dose' END AS method, r.amount AS v,
+               false AS zero_cost
+          FROM sale_revenue_entries r
+          LEFT JOIN dose_entitlements e ON e.tenant_id = r.tenant_id AND e.id = r.entitlement_id
+         WHERE r.unit_id = ANY(${U}) AND r.recognized_on BETWEEN ${from}::date AND ${to}::date
         UNION ALL
         SELECT ${localDay(sql`i.recorded_at`)}, i.unit_id, NULL, i.category_id, 'cash_income', i.amount, false
           FROM cash_incomes i JOIN units u ON u.tenant_id = i.tenant_id AND u.id = i.unit_id
@@ -87,11 +97,23 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
          WHERE t.unit_id = ANY(${U}) AND t.origin = 'card' AND t.status <> 'cancelled' AND t.fee_amount > 0
            AND t.issued_on BETWEEN ${from}::date AND ${to}::date`;
     case 'applied_cost':
-    case 'doses_applied':
+      // O custo da dose no dia da aplicação; estornada, ele sai no dia do estorno, como a receita (ADR-0055).
       return sql`
         SELECT ${localDay(sql`a.applied_at`)} AS d, a.unit_id, a.vaccine_id, NULL::uuid AS category_id,
-               NULL::text AS method, ${fact === 'doses_applied' ? sql`1::numeric` : RECORDED_COST} AS v,
-               ${WITHOUT_COST} AS zero_cost
+               NULL::text AS method, ${RECORDED_COST} AS v, ${WITHOUT_COST} AS zero_cost
+          FROM vaccine_applications a JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+          JOIN stock_movements m ON m.tenant_id = a.tenant_id AND m.id = a.stock_movement_id
+         WHERE a.unit_id = ANY(${U}) AND ${inPeriod(sql`a.applied_at`, from, to)}
+        UNION ALL
+        SELECT ${localDay(sql`a.reversed_at`)}, a.unit_id, a.vaccine_id, NULL, NULL, -${RECORDED_COST}, false
+          FROM vaccine_applications a JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
+          JOIN stock_movements m ON m.tenant_id = a.tenant_id AND m.id = a.stock_movement_id
+         WHERE a.unit_id = ANY(${U}) AND ${inPeriod(sql`a.reversed_at`, from, to)}`;
+    case 'doses_applied':
+      // As aplicações que valem: a estornada não conta em dia nenhum.
+      return sql`
+        SELECT ${localDay(sql`a.applied_at`)} AS d, a.unit_id, a.vaccine_id, NULL::uuid AS category_id,
+               NULL::text AS method, 1::numeric AS v, ${WITHOUT_COST} AS zero_cost
           FROM vaccine_applications a JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
           JOIN stock_movements m ON m.tenant_id = a.tenant_id AND m.id = a.stock_movement_id
          WHERE a.unit_id = ANY(${U}) AND a.reversed_at IS NULL AND ${inPeriod(sql`a.applied_at`, from, to)}`;
@@ -113,11 +135,20 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
   }
 }
 
-const ALL_FACTS: Fact[] = ['revenue', 'applied_cost', 'losses_cost', 'expenses', 'doses_sold', 'doses_applied'];
+const ALL_FACTS: Fact[] = [
+  'revenue',
+  'sales_total',
+  'applied_cost',
+  'losses_cost',
+  'expenses',
+  'doses_sold',
+  'doses_applied',
+];
 
 /** O indicador do contrato → os fatos que o compõem (o custo das vacinas soma as aplicações e as perdas). */
 const FACTS_OF: Partial<Record<DashboardIndicator, Fact[]>> = {
   net_revenue: ['revenue'],
+  sales_total: ['sales_total'],
   expenses: ['expenses'],
   vaccine_cost: ['applied_cost', 'losses_cost'],
   losses_cost: ['losses_cost'],
@@ -135,6 +166,8 @@ const minusYear = (iso: string) => {
 
 interface Totals {
   revenue: number;
+  salesTotal: number;
+  advances: number;
   appliedCost: number;
   lossesCost: number;
   expenses: number;
@@ -169,7 +202,7 @@ export class DashboardManagementService {
     return allowed;
   }
 
-  /** Os seis fatos marcados pelo tipo, numa consulta só (uma ida ao banco para o período). */
+  /** Os fatos marcados pelo tipo, numa consulta só (uma ida ao banco para o período). */
   private tagged(units: string[], from: string, to: string): Sql {
     return unionAll(
       ALL_FACTS.map((f) => sql`SELECT ${f}::text AS fact, x.d, x.v FROM (${facts(f, units, from, to)}) x`),
@@ -190,12 +223,29 @@ export class DashboardManagementService {
     };
   }
 
+  /** O adiantamento de clientes no fim do período e no do comparado (ADR-0055), numa leitura só dos fatos. */
+  private async advancesOf(tx: TenantTransactionClient, units: string[], until: string, compared: string) {
+    const last = until > compared ? until : compared;
+    const [row] = await tx.$queryRaw<{ current: Num; compared: Num }[]>`
+      SELECT sum(greatest(b.current, 0)) AS current, sum(greatest(b.compared, 0)) AS compared
+        FROM (SELECT sum(v.received - v.returned - v.recognized) FILTER (WHERE v.occurred_on <= ${until}::date) AS current,
+                     sum(v.received - v.returned - v.recognized) FILTER (WHERE v.occurred_on <= ${compared}::date)
+                       AS compared
+                FROM sale_customer_events v
+               WHERE v.unit_id = ANY(${units}::uuid[]) AND v.occurred_on <= ${last}::date
+               GROUP BY v.sale_id) b`;
+    return { current: n(row?.current ?? null), compared: n(row?.compared ?? null) };
+  }
+
   private static totalsOf(
     sum: (f: Fact) => number,
     sales: Pick<Totals, 'sales' | 'personSales' | 'personRevenue'>,
+    advances: number,
   ): Totals {
     return {
       revenue: sum('revenue'),
+      salesTotal: sum('sales_total'),
+      advances,
       appliedCost: sum('applied_cost'),
       lossesCost: sum('losses_cost'),
       expenses: sum('expenses'),
@@ -205,11 +255,21 @@ export class DashboardManagementService {
     };
   }
 
-  private async totals(tx: TenantTransactionClient, units: string[], from: string, to: string): Promise<Totals> {
+  private async totals(
+    tx: TenantTransactionClient,
+    units: string[],
+    from: string,
+    to: string,
+    advances: number,
+  ): Promise<Totals> {
     const rows = await tx.$queryRaw<{ fact: Fact; v: Num }[]>`
       SELECT f.fact, sum(f.v) AS v FROM (${this.tagged(units, from, to)}) f GROUP BY f.fact`;
     const of = new Map(rows.map((r) => [r.fact, n(r.v)]));
-    return DashboardManagementService.totalsOf((f) => of.get(f) ?? 0, await this.salesOf(tx, units, from, to));
+    return DashboardManagementService.totalsOf(
+      (f) => of.get(f) ?? 0,
+      await this.salesOf(tx, units, from, to),
+      advances,
+    );
   }
 
   private indicators(cur: Totals, cmp: Totals): DashboardIndicatorValue[] {
@@ -222,6 +282,8 @@ export class DashboardManagementService {
         expenses: t.expenses,
         result,
         margin: t.revenue === 0 ? null : (result / t.revenue) * 100,
+        sales_total: t.salesTotal,
+        customer_advances: t.advances,
         sales_count: t.sales,
         average_ticket: t.personSales === 0 ? null : t.personRevenue / t.personSales,
         doses_sold: t.dosesSold,
@@ -256,7 +318,8 @@ export class DashboardManagementService {
         : { from: minusYear(q.from), to: minusYear(q.to) };
     const now = this.clock.now();
     return this.db.run(async (tx) => {
-      const cmp = await this.totals(tx, units, compared.from, compared.to);
+      const advances = await this.advancesOf(tx, units, q.to, compared.to);
+      const cmp = await this.totals(tx, units, compared.from, compared.to, advances.compared);
       // As séries do período atual, por dia, semana ou mês, numa consulta só; os totais do período saem delas.
       const rows = await tx.$queryRaw<{ fact: Fact; p: Date; v: Num }[]>`
         SELECT f.fact, date_trunc(${q.groupBy}::text, f.d::timestamp)::date AS p, sum(f.v) AS v
@@ -279,6 +342,7 @@ export class DashboardManagementService {
       const cur = DashboardManagementService.totalsOf(
         (f) => rows.filter((r) => r.fact === f).reduce((acc, r) => acc + n(r.v), 0),
         await this.salesOf(tx, units, q.from, q.to),
+        advances.current,
       );
       const periods = [
         ...new Set([...rev.keys(), ...cost.keys(), ...exp.keys(), ...sold.keys(), ...applied.keys()]),
@@ -364,12 +428,18 @@ export class DashboardManagementService {
     const kind = DASHBOARD_INDICATOR_KINDS[q.indicator];
     const fmt = kind === 'count' ? count : money;
     return this.db.run(async (tx) => {
-      const all = unionAll(fs.map((fact) => sql`SELECT ${FACT_COLUMNS} FROM (${facts(fact, units, q.from, q.to)}) x`));
+      const all =
+        q.indicator === 'customer_advances'
+          ? sql`SELECT ${q.to}::date AS d, b.unit_id, NULL::uuid AS vaccine_id, NULL::uuid AS category_id,
+                       NULL::text AS method, b.net AS v, false AS zero_cost
+                  FROM (${saleBalances(units, q.to)}) b WHERE b.net > 0`
+          : unionAll(fs.map((fact) => sql`SELECT ${FACT_COLUMNS} FROM (${facts(fact, units, q.from, q.to)}) x`));
       const dim =
         q.dimension === 'unit'
           ? sql`f.unit_id::text`
           : q.dimension === 'vaccine'
-            ? sql`f.vaccine_id::text`
+            ? // A receita que não é de vacina aparece pela origem (serviço, caixa ou Financeiro).
+              sql`coalesce(f.vaccine_id::text, f.method)`
             : q.dimension === 'category'
               ? sql`coalesce(f.category_id::text, f.method)`
               : q.dimension === 'day'
@@ -418,6 +488,7 @@ export class DashboardManagementService {
         for (const c of cats) names.set(c.id, c.parentId ? `${parentName.get(c.parentId) ?? ''} › ${c.name}` : c.name);
       }
       const FIXED: Record<string, string> = {
+        service: 'Serviços',
         cash_income: 'Receitas extras do caixa',
         finance_income: 'Receitas lançadas no Financeiro',
         cash_expense: 'Despesas do caixa sem categoria',
