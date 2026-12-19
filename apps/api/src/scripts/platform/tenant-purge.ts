@@ -104,6 +104,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['rnds_outbox'],
   ['role_permissions'],
   ['sale_discount_limits'],
+  // ADR-0055: a receita aponta a venda, o item, o direito, a aplicação e as unidades.
+  ['sale_revenue_entries'],
   ['sale_prices'],
   ['service_message_opt_outs'],
   ['sessions'],

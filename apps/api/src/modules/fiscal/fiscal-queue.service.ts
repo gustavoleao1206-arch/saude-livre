@@ -178,6 +178,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
         freezeDocument(tx, {
           tenantId: doc.tenantId,
           documentId: doc.documentId,
+          consultOnly: doc.consultOnly === true,
           now: this.clock.now(),
           cipher: this.cipher,
           textCipher: this.xmlCipher,
@@ -204,7 +205,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       result.postponed += 1;
       return;
     }
-    if (frozen.kind !== 'frozen') {
+    if (frozen.kind === 'invalid' || frozen.kind === 'error') {
       await this.finish(
         doc,
         frozen.kind === 'invalid'
@@ -220,8 +221,11 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       return;
     }
     const provider = doc.nationalEnvironment !== 'disabled' ? this.national : this.provider;
+    // ADR-0055 §4: a venda mudou depois que a DPS foi reservada. Pergunta se a nota saiu, sem enviar outra.
+    const attempt = frozen.kind === 'consult' ? { ...doc, consultOnly: true } : doc;
+    const serviceDescription = frozen.kind === 'frozen' ? frozen.note.description : doc.serviceDescription;
     const outcome = await provider
-      .emit({ ...doc, claimAttempt: doc.attempts, serviceDescription: frozen.note.description }, this.clock.now())
+      .emit({ ...attempt, claimAttempt: doc.attempts, serviceDescription }, this.clock.now())
       .catch((error: unknown) =>
         error instanceof TenantInactiveError
           ? SUSPENDED
@@ -238,7 +242,7 @@ export class FiscalQueueService implements OnApplicationBootstrap, OnModuleDestr
       await this.db.runAs({ tenantId: doc.tenantId, userId: null }, (tx) => this.release(tx, doc));
       return;
     }
-    await this.finish(doc, outcome, result);
+    await this.finish(attempt, outcome, result);
   }
 
   /** Grava o resultado da emissão: autorizada, de volta à fila (erro passageiro) ou rejeitada. */

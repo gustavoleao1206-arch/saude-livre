@@ -65,12 +65,13 @@ describe('painel gerencial (sl_test)', () => {
     expectStatus(res, 200);
     const painel = DashboardManagementSchema.parse(res.body);
     const valor = (key: string) => painel.indicators.find((i) => i.key === key)!;
-    expect(painel.indicators).toHaveLength(10);
+    expect(painel.indicators).toHaveLength(12);
     expect(painel.comparedPeriod.from).toBe(
       `${String(Number(dia(hoje, -200).slice(0, 4)) - 1)}${dia(hoje, -200).slice(4)}`,
     );
 
-    // A receita: o valor vigente das vendas confirmadas, as receitas extras não estornadas e as receitas do Financeiro.
+    // A receita (ADR-0055): o razão das doses aplicadas e dos serviços, as receitas extras não estornadas e as do
+    // Financeiro. O total vendido fica à parte, pelo valor vigente das vendas confirmadas.
     const banco = await inTenant(owner, net.tenantId, async (tx) => {
       const vendas = await tx.sale.findMany({
         where: { status: { not: 'cancelled' }, confirmedAt: { not: null } },
@@ -88,9 +89,15 @@ describe('painel gerencial (sl_test)', () => {
       });
       const direitos = await tx.doseEntitlement.count({ where: { cancelledAt: null } });
       const soma = (xs: { toString(): string }[]) => xs.reduce<number>((acc, x) => acc + centavos(x.toString()), 0);
+      const razao = await tx.saleRevenueEntry.findMany({ select: { amount: true } });
+      const [saldo] = await tx.$queryRaw<{ v: string | null }[]>`
+        SELECT sum(b.net) FILTER (WHERE b.net > 0)::text AS v
+          FROM (SELECT sum(received - returned - recognized) AS net FROM sale_customer_events GROUP BY sale_id) b`;
       return {
+        vendido: soma(vendas.map((v) => v.total)),
+        adiantado: centavos(saldo?.v ?? null),
         receita:
-          soma(vendas.map((v) => v.total)) +
+          soma(razao.map((r) => r.amount)) +
           soma(receitas.filter((r) => !estornadas.has(r.id)).map((r) => r.amount)) +
           soma(titulos.map((x) => x.amount)),
         vendas: vendas.length,
@@ -98,6 +105,8 @@ describe('painel gerencial (sl_test)', () => {
       };
     });
     expect(centavos(valor('net_revenue').current)).toBe(banco.receita);
+    expect(centavos(valor('sales_total').current)).toBe(banco.vendido);
+    expect(centavos(valor('customer_advances').current)).toBe(banco.adiantado);
     expect(Number(valor('sales_count').current)).toBe(banco.vendas);
     expect(Number(valor('doses_sold').current)).toBe(banco.direitos);
     // O resultado é a receita menos o custo e as despesas; a margem, o resultado sobre a receita.
@@ -120,7 +129,10 @@ describe('painel gerencial (sl_test)', () => {
     // O detalhamento fecha com o total do indicador, em cada dimensão.
     for (const [indicator, dimension] of [
       ['net_revenue', 'unit'],
-      ['net_revenue', 'payment_method'],
+      ['net_revenue', 'vaccine'],
+      ['sales_total', 'unit'],
+      ['sales_total', 'payment_method'],
+      ['customer_advances', 'unit'],
       ['net_revenue', 'day'],
       ['expenses', 'category'],
       ['doses_sold', 'vaccine'],
@@ -134,7 +146,7 @@ describe('painel gerencial (sl_test)', () => {
       expect(quebra.rows.reduce((acc, r) => acc + centavos(r.value), 0)).toBe(centavos(quebra.total));
     }
     expectProblem(
-      await admin.get(`/dashboard/management/breakdown?${periodo}&indicator=net_revenue&dimension=vaccine`),
+      await admin.get(`/dashboard/management/breakdown?${periodo}&indicator=net_revenue&dimension=payment_method`),
       400,
       'validation_failed',
     );

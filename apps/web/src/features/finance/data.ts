@@ -147,6 +147,12 @@ export interface FinanceData {
   cashFlow(query: C.CashFlowQuery): Promise<C.CashFlow>;
   /** `GET /finance/alerts`. */
   alerts(query: C.FinanceAlertQuery): Promise<C.FinanceAlertList>;
+
+  // --- Adiantamento de clientes (0.74.0, ADR-0055) ---
+  /** `GET /finance/customer-advances` (`finance.read`): o movimento do mês, por unidade. */
+  customerAdvances(query: C.CustomerAdvanceQuery): Promise<C.CustomerAdvanceSummary>;
+  /** `GET /finance/customer-advances/sales` (`finance.read`; cursor): venda a venda, da mais antiga. */
+  customerAdvanceSales(query: C.CustomerAdvanceSaleQuery): Promise<C.CustomerAdvanceSalePage>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -547,6 +553,20 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
         C.FinanceAlertListSchema,
         await browserApi.GET("/api/v1/finance/alerts", {
           params: { query: queryOf(C.FinanceAlertQuerySchema, query), header },
+        }),
+      ),
+    customerAdvances: async (query) =>
+      parseData(
+        C.CustomerAdvanceSummarySchema,
+        await browserApi.GET("/api/v1/finance/customer-advances", {
+          params: { query: queryOf(C.CustomerAdvanceQuerySchema, query), header },
+        }),
+      ),
+    customerAdvanceSales: async (query) =>
+      parseData(
+        C.CustomerAdvanceSalePageSchema,
+        await browserApi.GET("/api/v1/finance/customer-advances/sales", {
+          params: { query: queryOf(C.CustomerAdvanceSaleQuerySchema, query), header },
         }),
       ),
   };

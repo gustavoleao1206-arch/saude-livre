@@ -12,6 +12,7 @@ import {
 } from './common.js';
 import { PercentSchema, PercentValueSchema } from './finance.js';
 import { MoneyValueSchema } from './money.js';
+import { IsoDateSchema } from './patients.js';
 
 /*
  * M13 — Fiscal (0.11.0, ADR-0015): NFS-e de serviço (F1) pelo emissor nacional (F2), emitida no pagamento da
@@ -235,6 +236,20 @@ export const FISCAL_ISSUER_CHANNEL_LABELS: Record<FiscalIssuerChannel, string> =
 /** Espera máxima pela aplicação antes de emitir a nota da venda com aplicação imediata (minutos; 0 = não espera). */
 export const FISCAL_APPLICATION_WAIT_MAX_MINUTES = 24 * 60;
 
+/**
+ * Quando sai a nota do pacote (0.74.0, ADR-0055 §4). `payment`: uma nota da venda, na quitação. `application`: uma nota
+ * por dose aplicada, e o que não é pacote sai na quitação. A escolha é gravada na venda quando ela é quitada.
+ */
+export const FISCAL_PACKAGE_NOTE_TIMINGS = ['payment', 'application'] as const;
+export const FiscalPackageNoteTimingSchema = z.enum(FISCAL_PACKAGE_NOTE_TIMINGS, {
+  error: 'Selecione quando sai a nota do pacote',
+});
+export type FiscalPackageNoteTiming = z.infer<typeof FiscalPackageNoteTimingSchema>;
+export const FISCAL_PACKAGE_NOTE_TIMING_LABELS: Record<FiscalPackageNoteTiming, string> = {
+  payment: 'No pagamento da venda',
+  application: 'Em cada dose aplicada',
+};
+
 export const FiscalEstablishmentSchema = z
   .object({
     /** CNAE (7 dígitos, sem máscara: 8630506 para 8630-5/06). */
@@ -248,6 +263,8 @@ export const FiscalEstablishmentSchema = z
     incidenceMunicipalityCode: z.string().nullable(),
     issuerChannel: FiscalIssuerChannelSchema,
     applicationWaitMinutes: z.number().int().min(0).max(FISCAL_APPLICATION_WAIT_MAX_MINUTES),
+    /** 0.74.0. A API sempre envia; opcional para não quebrar clientes e mocks anteriores. */
+    packageNoteTiming: FiscalPackageNoteTimingSchema.optional(),
   })
   .meta({ id: 'FiscalEstablishment' });
 export type FiscalEstablishment = z.infer<typeof FiscalEstablishmentSchema>;
@@ -266,6 +283,8 @@ export const FiscalEstablishmentUpdateSchema = z
       .min(0, 'De 0 a 1.440 minutos')
       .max(FISCAL_APPLICATION_WAIT_MAX_MINUTES, 'De 0 a 1.440 minutos')
       .default(0),
+    /** 0.74.0. Ausente: mantém o que está gravado. Vale para as vendas quitadas a partir da mudança. */
+    packageNoteTiming: FiscalPackageNoteTimingSchema.optional(),
   })
   .meta({ id: 'FiscalEstablishmentUpdate' });
 export type FiscalEstablishmentUpdate = z.input<typeof FiscalEstablishmentUpdateSchema>;
@@ -452,6 +471,26 @@ export const FISCAL_DOCUMENT_STATUS_LABELS: Record<FiscalDocumentStatus, string>
   cancelled: 'Cancelada',
 };
 
+/**
+ * A nota autorizada que não bate mais com a venda (0.74.0). Nada é cancelado sozinho: quem cuida do fiscal decide se
+ * cancela e emite outra.
+ */
+export const FISCAL_NOTE_REVIEWS = ['dose_reversed', 'application_changed', 'amount_changed'] as const;
+export const FiscalNoteReviewSchema = z.enum(FISCAL_NOTE_REVIEWS);
+export type FiscalNoteReview = z.infer<typeof FiscalNoteReviewSchema>;
+export const FISCAL_NOTE_REVIEW_LABELS: Record<FiscalNoteReview, string> = {
+  dose_reversed: 'A dose desta nota foi estornada',
+  application_changed: 'A dose foi estornada e aplicada de novo depois da nota',
+  amount_changed: 'O valor mudou depois da nota',
+};
+
+/** A dose de pacote de uma nota (0.74.0): a vacina e o dia da aplicação que vale hoje (nulo se foi estornada). */
+export const FiscalNoteDoseSchema = z.object({
+  entitlementId: UuidSchema,
+  vaccine: z.string(),
+  appliedOn: IsoDateSchema.nullable(),
+});
+
 export const FiscalDocumentSchema = z
   .object({
     id: UuidSchema,
@@ -479,6 +518,10 @@ export const FiscalDocumentSchema = z
     attempts: z.number().int().min(0),
     rejection: z.object({ code: z.string(), message: z.string() }).nullable(),
     cancelled: PersonStampSchema.extend({ reason: z.string() }).nullable(),
+    /** A dose de pacote da nota; nula na nota da venda (0.74.0). */
+    dose: FiscalNoteDoseSchema.nullable().optional(),
+    /** O que conferir na nota autorizada; nulo quando ela bate com a venda (0.74.0). */
+    review: FiscalNoteReviewSchema.nullable().optional(),
     createdAt: IsoDateTimeSchema,
   })
   .meta({ id: 'FiscalDocument' });
@@ -493,11 +536,52 @@ export type FiscalDocumentListQuery = z.input<typeof FiscalDocumentListQuerySche
 export const FiscalDocumentPageSchema = pageOf(FiscalDocumentSchema).meta({ id: 'FiscalDocumentPage' });
 export type FiscalDocumentPage = z.infer<typeof FiscalDocumentPageSchema>;
 
-/** `POST /fiscal/documents` (`fiscal.write`): põe na fila a nota de uma venda paga sem nota válida. */
+/**
+ * `POST /fiscal/documents` (`fiscal.write`): põe na fila a nota de uma venda paga sem nota válida ou, com
+ * `entitlementId` (0.74.0), a de uma dose de pacote aplicada, na venda em que a nota do pacote sai por dose.
+ */
 export const FiscalDocumentCreateRequestSchema = z
-  .object({ saleId: UuidSchema })
+  .object({ saleId: UuidSchema, entitlementId: UuidSchema.optional() })
   .meta({ id: 'FiscalDocumentCreateRequest' });
 export type FiscalDocumentCreateRequest = z.input<typeof FiscalDocumentCreateRequestSchema>;
+
+const FiscalNoteRefSchema = z.object({
+  id: UuidSchema,
+  status: FiscalDocumentStatusSchema,
+  number: z.string().nullable(),
+});
+
+/**
+ * `GET /fiscal/sales/:saleId/notes` (`fiscal.read` na unidade da venda, 0.74.0): as notas que a venda deveria ter e as
+ * que tem. `note` nula: esta venda não tem nota própria (só pacote, com a nota por dose). `doses` só com a nota por dose:
+ * as de pacote já aplicadas ou que já tiveram nota. `missing`: falta pôr na fila.
+ */
+export const FiscalSaleNotesSchema = z
+  .object({
+    sale: z.object({ id: UuidSchema, number: z.number().int().min(1).nullable() }),
+    /** Nulo: a venda ainda não foi quitada. */
+    timing: FiscalPackageNoteTimingSchema.nullable(),
+    note: z
+      .object({
+        amount: MoneyValueSchema,
+        document: FiscalNoteRefSchema.nullable(),
+        review: FiscalNoteReviewSchema.nullable(),
+        missing: z.boolean(),
+      })
+      .nullable(),
+    doses: z.array(
+      FiscalNoteDoseSchema.extend({
+        amount: MoneyValueSchema,
+        document: FiscalNoteRefSchema.nullable(),
+        review: FiscalNoteReviewSchema.nullable(),
+        missing: z.boolean(),
+      }),
+    ),
+    /** Doses de pacote ainda sem aplicação: a nota sai quando forem aplicadas. */
+    waitingDoses: z.number().int().min(0),
+  })
+  .meta({ id: 'FiscalSaleNotes' });
+export type FiscalSaleNotes = z.infer<typeof FiscalSaleNotesSchema>;
 
 /** Código da justificativa do cancelamento no padrão nacional (cMotivo do evento 101101). */
 export const FISCAL_CANCEL_REASON_CODES = ['1', '2', '9'] as const;

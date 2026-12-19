@@ -465,7 +465,7 @@ export class FiscalConfigService {
   // ================================================================ prévia e conteúdo da nota
 
   /** A prévia da nota de uma venda: não reserva número, não grava nada e não tem valor fiscal. */
-  async preview(auth: RequestAuth, saleId: string): Promise<FiscalPreview> {
+  async preview(auth: RequestAuth, saleId: string, entitlementId: string | null = null): Promise<FiscalPreview> {
     return this.db.run(async (tx) => {
       const sale = await tx.sale.findUnique({
         where: { id: saleId },
@@ -480,6 +480,7 @@ export class FiscalConfigService {
           customerKind: true,
           payerPersonId: true,
           companyId: true,
+          packageNoteTiming: true,
         },
       });
       if (!sale || !hasAt(auth.grants, sale.unitId, 'fiscal.read')) throw new ProblemException('resource.not_found');
@@ -496,22 +497,35 @@ export class FiscalConfigService {
         }),
         tx.fiscalSettings.findFirst({ where: { legalEntityId: sale.legalEntityId } }),
         tx.fiscalDocument.findFirst({
-          where: { saleId: sale.id, status: { not: 'cancelled' } },
+          where: { saleId: sale.id, entitlementId, status: { not: 'cancelled' } },
           orderBy: { createdAt: 'desc' },
           select: { id: true, status: true, amount: true, createdAt: true },
         }),
       ]);
       const issues: FiscalIssue[] = [];
       const descSettings = await descriptionSettingsOf(tx, sale.legalEntityId, settings?.serviceDescription ?? null);
+      const settled = saleAcceptsFiscalDocument({
+        status: sale.status,
+        paymentStatus: sale.paymentStatus,
+        total: sale.total.toFixed(2),
+      });
+      // ADR-0055 §4: a escolha gravada na quitação; antes dela, a do CNPJ hoje.
+      const byDose = (sale.packageNoteTiming ?? (settled ? 'payment' : settings?.packageNoteTiming)) === 'application';
       const content = await loadSaleContent(tx, auth.session.tenantId, sale.id, {
+        scope: { entitlementId, withoutPackages: byDose },
         fields: descSettings.fields,
         timezone: unit.timezone,
         cipher: this.cipher,
       });
-      const amountCents = moneyToCents(m2(existing?.amount ?? sale.total));
-      const competence = existing
-        ? competenceOf(unit.timezone, existing.createdAt)
-        : todayIn(unit.timezone, this.clock.now());
+      const partial = byDose || entitlementId !== null;
+      const amountCents = existing
+        ? moneyToCents(m2(existing.amount))
+        : partial
+          ? content.totalCents
+          : moneyToCents(m2(sale.total));
+      const competence =
+        (entitlementId ? content.entries[0]?.appliedOn : null) ??
+        (existing ? competenceOf(unit.timezone, existing.createdAt) : todayIn(unit.timezone, this.clock.now()));
       const approximate = settings ? await approximateRatesFor(tx, settings, competence) : null;
       const described = describe(descSettings, content, amountCents, approximate, true);
       if (!settings?.enabled) {
@@ -521,18 +535,32 @@ export class FiscalConfigService {
           message: 'A emissão automática está desligada neste CNPJ',
         });
       }
-      const settled = saleAcceptsFiscalDocument({
-        status: sale.status,
-        paymentStatus: sale.paymentStatus,
-        total: sale.total.toFixed(2),
-      });
       if (!settled) {
         issues.push({ level: 'warning', code: 'not_paid', message: 'A nota sai quando a venda estiver paga' });
       }
       if (existing) {
         issues.push({ level: 'warning', code: 'document_exists', message: 'A venda já tem nota fiscal' });
       }
-      if (described.ok) {
+      if (content.entries.length === 0 && partial) {
+        issues.push({
+          level: 'error',
+          code: 'package_by_dose',
+          message: entitlementId
+            ? 'A dose não é de um pacote ativo desta venda'
+            : 'Esta venda só tem pacote: a nota sai em cada dose aplicada',
+        });
+      } else if (entitlementId && !byDose) {
+        issues.push({
+          level: 'error',
+          code: 'package_by_dose',
+          message: 'Nesta venda, o pacote sai na nota do pagamento',
+        });
+      } else if (entitlementId && content.pendingApplications > 0) {
+        issues.push({ level: 'error', code: 'dose_not_applied', message: 'A nota sai depois que a dose é aplicada' });
+      }
+      if (content.entries.length === 0 && partial) {
+        // Sem linhas, não há o que descrever; o motivo já está na lista.
+      } else if (described.ok) {
         for (const w of described.warnings) issues.push({ level: 'warning', code: 'description', message: w });
       } else {
         for (const e of described.errors) issues.push({ level: 'error', code: e.code, message: e.message });

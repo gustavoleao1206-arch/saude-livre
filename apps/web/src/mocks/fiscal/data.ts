@@ -25,14 +25,15 @@ import {
   emptyDistribution,
   type FiscalDistributionStore,
 } from "@/mocks/fiscal/distribution";
+import { createFiscalAdvanceTaxesMock } from "@/mocks/fiscal/advance-taxes";
+import { currentApplication } from "@/mocks/commerce/advances";
+import { doseToNote, freezePackageTimings, noteView, saleNoteAmount, saleNotesOf } from "@/mocks/fiscal/sale-notes";
 import { createFiscalCreditsMock, resetCreditStore } from "@/mocks/fiscal/credits";
 import { createFiscalIbptMock, type FiscalIbptStore } from "@/mocks/fiscal/ibpt";
 import { createNfeDocumentsMock } from "@/mocks/fiscal/nfe";
 import { resetNfeStore } from "@/mocks/fiscal/nfe-store";
 interface FiscalStore extends FiscalDescriptionStore, FiscalIbptStore {
   distribution: FiscalDistributionStore["distribution"];
-  settings: C.FiscalSettings[];
-  documents: C.FiscalDocument[];
   sequences: Record<string, number>;
   certificates: Record<string, C.FiscalCertificate>;
   cancelRejections: Record<string, string>;
@@ -78,6 +79,8 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
       distribution: emptyDistribution(),
       ibpt: {},
       ibptAnswers: {},
+      packageTimings: {},
+      noteApplications: {},
     };
     stores.set(session.tenant.id, store);
   }
@@ -211,6 +214,7 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     ...createFiscalIbptMock(session, db),
     ...createNfeDocumentsMock(session),
     ...createFiscalCreditsMock(session, db),
+    ...createFiscalAdvanceTaxesMock(session, db),
     settings: async () => {
       allow("fiscal.settings.manage", true);
       return parse(C.FiscalSettingsListSchema, clone({ items: db().settings }));
@@ -233,6 +237,7 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
             value.national.approximateTaxes[tax] = Number(value.national.approximateTaxes[tax]).toFixed(2);
         }
       }
+      freezePackageTimings(session, db(), legalEntityId);
       const enabledAt = value.enabled ? (row.enabledAt ?? now()) : null;
       Object.assign(row, value, {
         national: value.national ?? row.national,
@@ -256,17 +261,36 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
             d.unit.id === q.unitId && (!q.status || d.status === q.status) && (!q.saleId || d.sale.id === q.saleId),
         )
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
-      return parse(C.FiscalDocumentPageSchema, page(rows, q));
+      const found = page(rows, q);
+      return parse(C.FiscalDocumentPageSchema, { ...found, items: found.items.map((d) => noteView(session, db(), d)) });
     },
-    document: async (id) => parse(C.FiscalDocumentSchema, clone(document(id, "fiscal.read"))),
+    saleNotes: async (saleId) => {
+      allow("fiscal.read");
+      const sale = find(getCommerceStore(session).sales, saleId);
+      unit(session, sale.unitId, "fiscal.read", false);
+      return parse(C.FiscalSaleNotesSchema, clone(saleNotesOf(session, db(), sale)));
+    },
+    document: async (id) => parse(C.FiscalDocumentSchema, noteView(session, db(), clone(document(id, "fiscal.read")))),
     enqueue: async (input) => {
       allow("fiscal.write");
-      const { saleId } = parse(C.FiscalDocumentCreateRequestSchema, input);
+      const { saleId, entitlementId } = parse(C.FiscalDocumentCreateRequestSchema, input);
       const sale = find(getCommerceStore(session).sales, saleId);
       unit(session, sale.unitId, "fiscal.write", false);
       if (!C.saleAcceptsFiscalDocument(sale)) fail("fiscal.sale_not_paid");
       const settings = settingsFor(sale.legalEntityId);
-      if (db().documents.some((d) => d.sale.id === saleId && d.status !== "cancelled")) fail("fiscal.document_exists");
+      const dose = entitlementId ? doseToNote(session, db(), sale, entitlementId) : null;
+      const amount = dose?.amount ?? saleNoteAmount(db(), sale);
+      if (C.moneyToCents(amount) <= 0n)
+        fail("validation_failed", "saleId", "Esta venda só tem pacote, e a nota dele sai em cada dose aplicada");
+      if (
+        db().documents.some(
+          (d) =>
+            d.sale.id === saleId &&
+            d.status !== "cancelled" &&
+            (d.dose?.entitlementId ?? null) === (entitlementId ?? null),
+        )
+      )
+        fail("fiscal.document_exists");
       const d = parse(C.FiscalDocumentSchema, {
         id: id(),
         kind: "nfse",
@@ -279,8 +303,9 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
           kind: sale.customerKind,
           name: sale.company?.corporateName ?? sale.payer?.name ?? "Consumidor fictício",
         },
-        amount: sale.total,
-        ...taxSnapshot(sale.total, settings),
+        amount,
+        ...taxSnapshot(amount, settings),
+        dose: dose && { entitlementId: dose.entitlementId, vaccine: dose.vaccine, appliedOn: dose.appliedOn },
         number: null,
         accessKey: null,
         issuedAt: null,
@@ -295,7 +320,9 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     retry: async (id) => {
       const d = document(id, "fiscal.write");
       if (d.status !== "rejected") fail("fiscal.invalid_status");
-      Object.assign(d, taxSnapshot(d.amount, settingsFor(d.legalEntity.id)), { status: "queued" });
+      const sale = find(getCommerceStore(session).sales, d.sale.id);
+      const amount = d.dose ? doseToNote(session, db(), sale, d.dose.entitlementId).amount : saleNoteAmount(db(), sale);
+      Object.assign(d, taxSnapshot(amount, settingsFor(d.legalEntity.id)), { amount, status: "queued" });
       return parse(C.FiscalDocumentSchema, clone(d));
     },
     cancel: async (id, input) => {
@@ -406,6 +433,16 @@ export function processFiscalQueue(session: C.SessionContext) {
     const national = db.settings.find((s) => s.legalEntityId === d.legalEntity.id)?.national;
     const reserved = db.dps[d.id];
     if (reserved && (!national || national.environment === "disabled")) continue;
+    const application = d.dose && currentApplication(d.dose.entitlementId);
+    if (d.dose && !application) {
+      d.status = "rejected";
+      d.rejection = {
+        code: "DOSE-ESTORNADA",
+        message: "A dose desta nota foi estornada antes da emissão. Se for aplicada de novo, a nota volta para a fila.",
+      };
+      continue;
+    }
+    if (application) db.noteApplications[d.id] = application.id;
     d.attempts += 1;
     // ADR-0049: o retrato da nota e a DPS (série e número) são gravados uma vez, quando ela sai da fila.
     freezeFiscalContent(session, db, d);

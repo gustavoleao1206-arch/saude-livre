@@ -120,6 +120,7 @@ export const TENANT_TABLES = [
   'professional_registries',
   'screening_questionnaires',
   'screening_questions',
+  'sale_revenue_entries',
   'vaccine_applications',
   'application_screening_answers',
   // ADR-0014

@@ -10,6 +10,7 @@ import {
   noteTaxes,
   taxRulesFor,
 } from './fiscal-content.js';
+import { noteFacts } from './fiscal-notes.js';
 import { approximateRatesFor } from './ibpt/ibpt-rates.js';
 
 /*
@@ -32,8 +33,24 @@ export type FreezeOutcome =
   | { readonly kind: 'wait'; readonly until: Date }
   /** A descrição não fecha (total, lote sem validade, texto longo demais): a nota é rejeitada com o motivo. */
   | { readonly kind: 'invalid'; readonly code: string; readonly message: string }
+  /** A DPS já foi reservada com um retrato que não vale mais: só consulta, nunca envia de novo. */
+  | { readonly kind: 'consult' }
   /** Falha inesperada ao montar o retrato: a nota volta à fila com espera (nada foi ao emissor). */
   | { readonly kind: 'error' };
+
+/** Dose de pacote estornada antes da emissão (ADR-0055 §4); o gatilho da aplicação procura por este código. */
+export const DOSE_REVERSED_CODE = 'DOSE-ESTORNADA';
+
+const DOSE_REVERSED: FreezeOutcome = {
+  kind: 'invalid',
+  code: DOSE_REVERSED_CODE,
+  message: 'A dose foi estornada antes da emissão. Se ela for aplicada de novo, a nota volta para a fila.',
+};
+const NOTE_OUTDATED: FreezeOutcome = {
+  kind: 'invalid',
+  code: 'NOTA-DESATUALIZADA',
+  message: 'A venda mudou depois que a nota foi preparada. Reenvie a nota: ela é refeita com os dados de agora.',
+};
 
 /** Espera curta entre as conferências da aplicação (a nota volta à fila sem contar tentativa). */
 const WAIT_STEP_MS = 5 * 60_000;
@@ -45,6 +62,8 @@ export async function freezeDocument(
   input: {
     readonly tenantId: string;
     readonly documentId: string;
+    /** A tentativa só consulta a DPS reservada: o retrato é o que foi transmitido. */
+    readonly consultOnly: boolean;
     readonly now: Date;
     readonly cipher: PiiCipher;
     readonly textCipher: FiscalDocumentCipher;
@@ -62,10 +81,26 @@ export async function freezeDocument(
       issRate: true,
       takerKind: true,
       createdAt: true,
+      entitlementId: true,
       snapshotId: true,
+      dpsId: true,
     },
   });
   if (doc.snapshotId) {
+    // Entre uma tentativa e outra, a dose pode ter sido estornada ou o valor pode ter mudado (ADR-0055 §4). Com a DPS já
+    // reservada, a nota pode ter sido aceita: a fila só consulta. Sem ela, nada saiu, e o retrato velho não é emitido.
+    if (!input.consultOnly) {
+      const facts = (await noteFacts(tx, [doc.id])).get(doc.id);
+      const reversed = !!facts?.entitlementId && !facts.applicationId;
+      const changed =
+        !!facts &&
+        ((facts.notedApplicationId !== null && facts.notedApplicationId !== facts.applicationId) ||
+          (facts.amount !== null && !facts.amount.equals(doc.amount)));
+      if (reversed || changed) {
+        if (doc.dpsId) return { kind: 'consult' };
+        return reversed ? DOSE_REVERSED : NOTE_OUTDATED;
+      }
+    }
     const snap = await tx.fiscalDocumentSnapshot.findUniqueOrThrow({ where: { id: doc.snapshotId } });
     const text = snapshotText(snap, input.textCipher, { tenantId: input.tenantId, legalEntityId: doc.legalEntityId });
     return {
@@ -76,11 +111,27 @@ export async function freezeDocument(
   const settings = await tx.fiscalSettings.findFirstOrThrow({ where: { legalEntityId: doc.legalEntityId } });
   const unit = await tx.unit.findUniqueOrThrow({ where: { id: doc.unitId }, select: { timezone: true } });
   const descSettings = await descriptionSettingsOf(tx, doc.legalEntityId, settings.serviceDescription);
+  const sale = await tx.sale.findUniqueOrThrow({ where: { id: doc.saleId }, select: { packageNoteTiming: true } });
   const content = await loadSaleContent(tx, input.tenantId, doc.saleId, {
+    scope: { entitlementId: doc.entitlementId, withoutPackages: sale.packageNoteTiming === 'application' },
     fields: descSettings.fields,
     timezone: unit.timezone,
     cipher: input.cipher,
   });
+
+  // A nota da dose (ADR-0055 §4) só sai com a aplicação valendo, e o dia dela é a competência. Estornada antes de emitir,
+  // a nota é rejeitada com este código e volta à fila sozinha se a dose for aplicada de novo.
+  let dose: { appliedAt: Date } | null = null;
+  if (doc.entitlementId) {
+    const applicationId = content.refs[0]?.applicationId;
+    if (!applicationId) {
+      return DOSE_REVERSED;
+    }
+    dose = await tx.vaccineApplication.findUniqueOrThrow({
+      where: { id: applicationId },
+      select: { appliedAt: true },
+    });
+  }
 
   // Espera pela aplicação (padrão 0 = não espera): só as doses de aplicação imediata, nunca as de pacote ou futuras.
   if (settings.applicationWaitMinutes > 0 && content.pendingApplications > 0) {
@@ -103,7 +154,7 @@ export async function freezeDocument(
   }
 
   const amountCents = moneyToCents(m2(doc.amount));
-  const competence = competenceOf(unit.timezone, doc.createdAt);
+  const competence = competenceOf(unit.timezone, dose?.appliedAt ?? doc.createdAt);
   const approximate = await approximateRatesFor(tx, settings, competence);
   const described = describe(descSettings, content, amountCents, approximate, false);
   if (!described.ok) {
@@ -208,6 +259,7 @@ export async function freezeDocument(
     where: { id: doc.id },
     data: {
       snapshotId: snapshot.id,
+      ...(dose ? { competenceAt: dose.appliedAt } : {}),
       issAmount: taxes.iss.amount,
       ...(taxes.ibsCbs
         ? {

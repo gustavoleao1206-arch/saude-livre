@@ -201,18 +201,30 @@ describe("Painel gerencial", () => {
       currency: "BRL",
     });
     expect(within(table).getByRole("row", { name: /Total/ })).toHaveTextContent(total.replace(/\s/g, " "));
-    await user.selectOptions(within(dialog).getByLabelText("Dimensão"), "payment_method");
-    expect(await within(dialog).findByText("Pix")).toBeVisible();
+    await user.selectOptions(within(dialog).getByLabelText("Dimensão"), "vaccine");
+    expect(await within(dialog).findByText("Vacina exemplo A")).toBeVisible();
     expect(calls.breakdown).toHaveBeenLastCalledWith({
       from: "2026-11-01",
       to: "2026-11-30",
       unitId: undefined,
       indicator: "net_revenue",
-      dimension: "payment_method",
+      dimension: "vaccine",
     });
     await user.keyboard("{Escape}");
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(trigger).toHaveFocus();
+  });
+  it("em Vendas, o total vendido e o adiantamento ficam separados da receita", async () => {
+    const user = userEvent.setup();
+    mount();
+    await ready();
+    expect(screen.getByText("Doses aplicadas e serviços do período")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Total vendido" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "Vendas" }));
+    expect(await screen.findByRole("heading", { name: "Total vendido" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Adiantamento de clientes" })).toBeVisible();
+    expect(screen.getByText("Pago e ainda não aplicado, no fim do período")).toBeVisible();
+    expect(screen.queryByRole("heading", { name: "Receita líquida" })).not.toBeInTheDocument();
   });
   it("cada gráfico tem tabela com caption e o estoque marca custo zero", async () => {
     const user = userEvent.setup();
@@ -222,7 +234,10 @@ describe("Painel gerencial", () => {
       ["Visão geral", ["Receita, custo, despesas e resultado: valores por período"]],
       [
         "Vendas",
-        ["Doses vendidas × aplicadas: valores por período", "Receita por forma de pagamento: valores e participação"],
+        [
+          "Doses vendidas × aplicadas: valores por período",
+          "Total vendido por forma de pagamento: valores e participação",
+        ],
       ],
       ["Financeiro", ["Despesas por categoria: valores e participação", "A receber vencido hoje por faixa de atraso"]],
       ["Vacinas e estoque", ["Custo por vacina: valores e participação"]],

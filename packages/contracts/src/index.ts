@@ -60,6 +60,8 @@ export * from './fiscal-export.js';
 export * from './fiscal-distribution.js';
 export * from './nfe-documents.js';
 export * from './fiscal-credits.js';
+export * from './customer-advances.js';
+export * from './fiscal-advance-taxes.js';
 export * from './crm.js';
 export * from './appointments.js';
 export * from './holidays.js';

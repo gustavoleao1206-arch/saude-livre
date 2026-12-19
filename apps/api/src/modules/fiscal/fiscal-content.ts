@@ -19,6 +19,7 @@ import {
 } from '@sl/contracts';
 import type { PiiCipher } from '../../core/crypto/pii.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import type { FiscalTaxClassification, FiscalTaxRate } from '../../generated/prisma/client.js';
 import { todayIn } from '../patients/patient-rules.js';
 
 /*
@@ -51,20 +52,33 @@ export interface SaleContent {
   readonly pendingApplications: number;
 }
 
+/** O que a nota cobre (ADR-0055 §4): a venda, a venda sem os pacotes ou uma dose de pacote. */
+export interface NoteScope {
+  readonly entitlementId: string | null;
+  readonly withoutPackages: boolean;
+}
+export const WHOLE_SALE: NoteScope = { entitlementId: null, withoutPackages: false };
+
 interface LoadOptions {
+  /** Padrão: a venda inteira. */
+  readonly scope?: NoteScope;
   /** Campos ligados: os dados pessoais só são lidos se o campo estiver ligado. */
   readonly fields: readonly FiscalDescriptionField[];
   readonly timezone: string;
   readonly cipher: PiiCipher;
 }
 
-/** As entradas da venda, com o lote de cada dose aplicada (aplicação estornada não conta). */
+/**
+ * As entradas da nota, com o lote de cada dose aplicada (aplicação estornada não conta). Na nota de uma dose, o valor é
+ * a parte dela no item, com todas as doses do item no rateio (o mesmo da função `sale_dose_amounts` do banco).
+ */
 export async function loadSaleContent(
   tx: TenantTransactionClient,
   tenantId: string,
   saleId: string,
   opts: LoadOptions,
 ): Promise<SaleContent> {
+  const scope = opts.scope ?? WHOLE_SALE;
   const items = await tx.saleItem.findMany({
     where: { saleId },
     orderBy: { position: 'asc' },
@@ -141,6 +155,10 @@ export async function loadSaleContent(
 
   for (const item of items) {
     if (item.quantity === item.cancelledQuantity) continue;
+    if (
+      scope.entitlementId === null ? scope.withoutPackages && item.itemKind === 'package' : item.itemKind !== 'package'
+    )
+      continue;
     const itemTotal = cents(item.total);
     if (item.itemKind === 'service') {
       const quantity = item.quantity - item.cancelledQuantity;
@@ -184,6 +202,7 @@ export async function loadSaleContent(
       weights.every((w) => w === 0n) ? itemDoses.map(() => 1n) : weights,
     );
     itemDoses.forEach((dose, index) => {
+      if (scope.entitlementId !== null && dose.id !== scope.entitlementId) return;
       const application = appByDose.get(dose.id);
       const product = application ? productById.get(application.productId) : undefined;
       const lot = application ? lotById.get(application.lotId) : undefined;
@@ -295,40 +314,49 @@ export interface TaxRules {
 }
 
 /**
- * As regras do IBS e da CBS vigentes na competência: a alíquota do município (ou a geral, sem município) e a
- * classificação do CNPJ. Sem regra cadastrada, nulo (a nota segue com a alíquota fixa antiga e o diagnóstico avisa).
+ * As regras do IBS e da CBS de qualquer dia: a alíquota do município (ou a geral, sem município) e a classificação do CNPJ.
+ * Sem regra cadastrada, nulo (a nota segue com a alíquota fixa antiga e o diagnóstico avisa).
  */
+export async function taxRuleBook(
+  tx: TenantTransactionClient,
+  municipalityCode: string | null,
+  classCode: string | null,
+): Promise<(day: string) => TaxRules> {
+  const [rates, classifications] = [
+    await tx.fiscalTaxRate.findMany({
+      where: { revokedAt: null, OR: [{ municipalityCode: null }, ...(municipalityCode ? [{ municipalityCode }] : [])] },
+      orderBy: { validFrom: 'desc' },
+    }),
+    classCode
+      ? await tx.fiscalTaxClassification.findMany({
+          where: { revokedAt: null, classCode },
+          orderBy: { validFrom: 'desc' },
+        })
+      : [],
+  ];
+  return (day) => {
+    const at = (r: { validFrom: Date; validTo: Date | null }) =>
+      isoDate(r.validFrom) <= day && (r.validTo === null || isoDate(r.validTo) >= day);
+    const valid = rates.filter(at);
+    const rate =
+      (municipalityCode ? valid.find((r) => r.municipalityCode === municipalityCode) : undefined) ??
+      valid.find((r) => r.municipalityCode === null) ??
+      null;
+    return taxRulesOf(rate, classifications.find(at) ?? null);
+  };
+}
+
+/** As regras vigentes na competência. */
 export async function taxRulesFor(
   tx: TenantTransactionClient,
   competence: string,
   municipalityCode: string | null,
   classCode: string | null,
 ): Promise<TaxRules> {
-  const day = new Date(`${competence}T00:00:00Z`);
-  const period = { validFrom: { lte: day }, OR: [{ validTo: null }, { validTo: { gte: day } }] };
-  const rates = await tx.fiscalTaxRate.findMany({
-    where: {
-      revokedAt: null,
-      ...period,
-      municipalityCode: municipalityCode ? { in: [municipalityCode] } : null,
-    },
-    orderBy: { validFrom: 'desc' },
-    take: 1,
-  });
-  const fallback = municipalityCode
-    ? await tx.fiscalTaxRate.findMany({
-        where: { revokedAt: null, ...period, municipalityCode: null },
-        orderBy: { validFrom: 'desc' },
-        take: 1,
-      })
-    : [];
-  const rate = rates[0] ?? fallback[0] ?? null;
-  const classification = classCode
-    ? await tx.fiscalTaxClassification.findFirst({
-        where: { revokedAt: null, classCode, ...period },
-        orderBy: { validFrom: 'desc' },
-      })
-    : null;
+  return (await taxRuleBook(tx, municipalityCode, classCode))(competence);
+}
+
+function taxRulesOf(rate: FiscalTaxRate | null, classification: FiscalTaxClassification | null): TaxRules {
   return {
     rate: rate && {
       id: rate.id,
@@ -467,5 +495,5 @@ export function describe(
   });
 }
 
-/** A competência da nota: o dia em que ela entrou na fila (a venda ficou paga), no fuso da unidade. */
-export const competenceOf = (timezone: string, queuedAt: Date): string => todayIn(timezone, queuedAt);
+/** A competência da nota, no fuso da unidade: o dia em que a venda ficou paga (entrou na fila) ou o da dose aplicada. */
+export const competenceOf = (timezone: string, at: Date): string => todayIn(timezone, at);

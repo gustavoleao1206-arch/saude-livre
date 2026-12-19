@@ -67,6 +67,9 @@ export type NameCursorList =
   | 'nfe_documents'
   // ADR-0054 §14: os créditos de CBS e IBS.
   | 'fiscal_credits'
+  // ADR-0055: o adiantamento de clientes e a antecipação de CBS e IBS, venda a venda.
+  | 'customer_advances'
+  | 'fiscal_advance_taxes'
   | 'vaccine_packages'
   | 'crm_contact_list'
   | 'crm_contacts'

@@ -461,6 +461,20 @@ const CASES: readonly Case[] = [
 
   // --- configuração do financeiro
   {
+    name: "finance.customerAdvances",
+    call: (a) => a.finance.customerAdvances({ month: "2026-11" }),
+    method: "GET",
+    path: "finance/customer-advances",
+    query: { month: "2026-11" },
+  },
+  {
+    name: "finance.customerAdvanceSales",
+    call: (a) => a.finance.customerAdvanceSales({ month: "2026-11", situation: "expired" }),
+    method: "GET",
+    path: "finance/customer-advances/sales",
+    query: { month: "2026-11", situation: "expired" },
+  },
+  {
     name: "finance.accounts",
     call: (a) => a.finance.accounts({ unitId, kind: "cash_register" }),
     method: "GET",

@@ -6,6 +6,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { FormField } from "@/components/ds/form-field";
+import { formatDate } from "@/lib/format";
 import { SupplyForm } from "@/features/sales/form-errors";
 import { DocumentContent } from "./note-content";
 import { FiscalDownloads } from "./downloads";
@@ -59,6 +60,8 @@ function FiscalDetail({ id }: { id: string }) {
   const [reviewedId, setReviewedId] = useState<string | null>(null);
   const review = d?.rejection?.code === "NFSE-FILA-ANTIGA";
   const consult = d?.rejection?.code === "NFSE-CONFERIR";
+  // A dose foi estornada antes de emitir: a nota só volta, sozinha, se ela for aplicada de novo.
+  const reversed = d?.status === "rejected" && !!d.dose && !d.dose.appliedOn;
   async function retry() {
     if (latch.current) return;
     latch.current = true;
@@ -92,6 +95,12 @@ function FiscalDetail({ id }: { id: string }) {
           <DocumentContent id={id} revision={`${d.status}:${d.attempts}`} />
           <Section title={`Nota ${d.number ?? "sem número"}`}>
             <FiscalBadges document={d} />
+            {d.review && (
+              <p className="rounded-lg border border-warning/40 bg-warning-soft p-4 text-sm text-warning">
+                {C.FISCAL_NOTE_REVIEW_LABELS[d.review]}. Nada é cancelado sozinho: se a nota não vale mais, cancele-a e
+                emita outra pela venda.
+              </p>
+            )}
             <dl className="grid min-w-0 gap-4 text-sm sm:grid-cols-2 [&_dt]:text-muted-foreground [&_dd]:mt-1 [&_dd]:font-medium">
               <div>
                 <dt>CNPJ</dt>
@@ -115,6 +124,15 @@ function FiscalDetail({ id }: { id: string }) {
                   </Link>
                 </dd>
               </div>
+              {d.dose && (
+                <div>
+                  <dt>Dose do pacote</dt>
+                  <dd>
+                    {d.dose.vaccine} ·{" "}
+                    {d.dose.appliedOn ? `aplicada em ${formatDate(d.dose.appliedOn)}` : "aplicação estornada"}
+                  </dd>
+                </div>
+              )}
               <div>
                 <dt>Valor</dt>
                 <dd>{formatMoney(d.amount)}</dd>
@@ -163,7 +181,7 @@ function FiscalDetail({ id }: { id: string }) {
           )}
           {canWrite && (
             <div className="space-y-3">
-              {d.status === "rejected" && (
+              {d.status === "rejected" && !reversed && (
                 <>
                   {review ? (
                     <label className="flex items-start gap-2 text-sm">
@@ -179,7 +197,7 @@ function FiscalDetail({ id }: { id: string }) {
                     <p className="text-sm text-muted-foreground">
                       {consult
                         ? "A consulta preserva a DPS e não emite uma nova nota."
-                        : "A nota volta para a fila com a configuração fiscal atual do CNPJ"}
+                        : "A nota volta para a fila com a configuração fiscal do CNPJ e o valor que a venda tem agora"}
                     </p>
                   )}
                   <Button

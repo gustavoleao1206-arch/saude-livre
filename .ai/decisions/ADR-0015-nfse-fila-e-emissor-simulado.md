@@ -24,7 +24,7 @@
 - **Gatilho:** um gatilho no banco (`sales_fiscal_enqueue`) põe a nota na fila (`fiscal_documents`, situação `queued`) quando a venda passa a `paid`.
   - Assim, nenhum caminho de pagamento fica de fora: caixa, baixa ou correção.
   - O gatilho age só quando o CNPJ da venda tem a emissão ligada e o total é maior que zero.
-- **Uma nota válida por venda:** um índice único parcial garante isso; a cancelada não conta.
+- **Uma nota válida por venda** (desde o ADR-0055, também uma por dose de pacote, quando o CNPJ escolhe a nota em cada dose)**:** um índice único parcial garante isso; a cancelada não conta.
 - **O que a nota já guarda:** o valor, as alíquotas e os tributos calculados, o código do serviço e o tomador. O tomador é a pessoa pagadora (nome civil) ou a empresa (razão social), com a referência ao cadastro. O CPF não é copiado: o emissor real o lê do cadastro cifrado na hora de emitir.
 - **Vendas antigas ou cancelada:** para uma venda paga antes de ligar a emissão, ou depois de uma nota cancelada (substituição), `POST /fiscal/documents` põe a nota na fila à mão (`fiscal.write`).
 

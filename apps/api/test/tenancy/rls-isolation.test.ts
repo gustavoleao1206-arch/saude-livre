@@ -197,6 +197,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'screening_questionnaires',
       'screening_questions',
       'vaccine_applications',
+      // ADR-0055: a receita da dose aplicada, gravada só pelo banco.
+      'sale_revenue_entries',
       'application_screening_answers',
       // ADR-0014: a dose de outro local só ganha as colunas da anulação.
       'external_doses',
@@ -521,6 +523,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         screening_questionnaires: 1,
         screening_questions: 2,
         vaccine_applications: 1,
+        sale_revenue_entries: 1,
         application_screening_answers: 1,
         external_doses: 1,
         fiscal_settings: 1,
@@ -614,6 +617,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'consumable_cost_positions'
       | 'consumable_movements'
       | 'fiscal_credit_entries'
+      | 'sale_revenue_entries'
       | 'finance_balances'
       | 'finance_movements'
       | 'tenant_export_chunks'
@@ -677,6 +681,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.unitId,
         t.lotId,
+      ],
+      sale_revenue_entries: (t) => [
+        `INSERT INTO sale_revenue_entries (tenant_id, sale_id, sale_item_id, unit_id, legal_entity_id, kind, doses,
+           amount, recognized_on, origin_on)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, 'service_sold', 0, 1, '2026-12-01', '2026-12-01')`,
+        t.tenantId,
+        t.saleId,
+        t.saleItemId,
+        t.unitId,
+        t.legalEntityId,
       ],
       finance_balances: (t) => [
         `INSERT INTO finance_balances (tenant_id, account_id, non_negative) VALUES ($1::uuid, $2::uuid, false)`,

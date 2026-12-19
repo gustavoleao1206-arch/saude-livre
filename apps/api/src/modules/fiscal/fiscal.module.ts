@@ -4,6 +4,8 @@ import type { Env } from '../../core/config/env.js';
 import { MaintenanceModule } from '../../core/maintenance/maintenance.module.js';
 import { FiscalAccountingExportController } from './accounting-export/accounting-export.controller.js';
 import { FiscalAccountingExportService } from './accounting-export/accounting-export.service.js';
+import { FiscalAdvanceTaxesController } from './advance-taxes/fiscal-advance-taxes.controller.js';
+import { FiscalAdvanceTaxesService } from './advance-taxes/fiscal-advance-taxes.service.js';
 import {
   DisabledFiscalProvider,
   FISCAL_PROVIDER,
@@ -43,6 +45,7 @@ import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
     FiscalDistributionController,
     NfeDocumentsController,
     FiscalCreditsController,
+    FiscalAdvanceTaxesController,
   ],
   providers: [
     FiscalService,
@@ -67,6 +70,8 @@ import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
     NfeDocumentsService,
     // ADR-0054 §14: os créditos de CBS e IBS das compras.
     FiscalCreditsService,
+    // ADR-0055 §3: CBS e IBS do pagamento antecipado.
+    FiscalAdvanceTaxesService,
     // ADR-0020: o emissor nacional atende os CNPJs com ele ligado na configuração fiscal.
     NationalFiscalProvider,
     {

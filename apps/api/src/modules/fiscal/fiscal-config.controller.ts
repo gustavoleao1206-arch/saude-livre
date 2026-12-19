@@ -192,16 +192,16 @@ export class FiscalConfigController {
   @RequirePermission('fiscal.read')
   @ApiOperation({
     operationId: 'previewFiscalDocument',
-    summary: 'Prévia da nota de uma venda confirmada (sem valor fiscal; não reserva número nem grava)',
+    summary: 'Prévia da nota de uma venda ou de uma dose de pacote (sem valor fiscal; não reserva número nem grava)',
   })
   @ResponseSchema(FiscalPreviewSchema, { description: 'Prévia da nota' })
   // POST: passa pelo anti-CSRF como qualquer escrita, embora não grave nada.
   @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'fiscal.preview_unavailable')
   preview(
-    @Body({ schema: FiscalPreviewRequestSchema }) body: { saleId: string },
+    @Body({ schema: FiscalPreviewRequestSchema }) body: { saleId: string; entitlementId?: string },
     @CurrentAuth() auth: RequestAuth,
   ): Promise<FiscalPreview> {
-    return this.config.preview(auth, body.saleId);
+    return this.config.preview(auth, body.saleId, body.entitlementId ?? null);
   }
 
   @Get('documents/:id/content')

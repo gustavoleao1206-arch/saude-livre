@@ -11,32 +11,64 @@ const environmentLabels = {
   homologation: "Produção Restrita (testes, sem valor fiscal)",
   production: "Produção",
 };
-export function SalePreview({ sale, onEmitted }: { sale: C.Sale; onEmitted: () => void }) {
+/** A prévia da nota da venda ou, com `dose`, a da nota de uma dose de pacote (ADR-0055 §4). */
+export function SalePreview({
+  sale,
+  dose,
+  onEmitted,
+}: {
+  sale: C.Sale;
+  dose?: { entitlementId: string; label: string };
+  onEmitted: () => void;
+}) {
   const [open, setOpen] = useState(false);
   if (sale.status !== "confirmed") return null;
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button variant="outline">Visualizar prévia da nota</Button>
+        {dose ? (
+          <Button variant="outline" aria-label={`Visualizar prévia da nota da dose: ${dose.label}`}>
+            Visualizar prévia
+          </Button>
+        ) : (
+          <Button variant="outline">Visualizar prévia da nota</Button>
+        )}
       </DialogTrigger>
       <DialogContent className="h-dvh max-h-dvh w-full max-w-full overflow-y-auto rounded-none sm:h-auto sm:max-h-[92dvh] sm:max-w-6xl sm:rounded-xl">
-        <DialogTitle>Prévia da nota</DialogTitle>
+        <DialogTitle>{dose ? "Prévia da nota da dose" : "Prévia da nota"}</DialogTitle>
         <DialogDescription>
           Confira os dados antes de colocar a nota na fila. A prévia não reserva numeração.
         </DialogDescription>
-        {open && <PreviewBody sale={sale} onClose={() => setOpen(false)} onEmitted={onEmitted} />}
+        {open && (
+          <PreviewBody
+            sale={sale}
+            entitlementId={dose?.entitlementId}
+            onClose={() => setOpen(false)}
+            onEmitted={onEmitted}
+          />
+        )}
       </DialogContent>
     </Dialog>
   );
 }
-function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () => void; onEmitted: () => void }) {
+function PreviewBody({
+  sale,
+  entitlementId,
+  onClose,
+  onEmitted,
+}: {
+  sale: C.Sale;
+  entitlementId?: string;
+  onClose: () => void;
+  onEmitted: () => void;
+}) {
   const { api, canWriteAt, session } = useFiscal();
   const [revision, setRevision] = useState(0);
   const state = useLoad(
     useCallback(() => {
       void revision;
-      return api.preview({ saleId: sale.id });
-    }, [api, sale.id, revision]),
+      return api.preview({ saleId: sale.id, entitlementId });
+    }, [api, sale.id, entitlementId, revision]),
   );
   const p = state.data;
   const [confirm, setConfirm] = useState(false),
@@ -131,7 +163,8 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
           </section>
           {p.existingDocument && (
             <p>
-              Esta venda já tem nota ({C.FISCAL_DOCUMENT_STATUS_LABELS[p.existingDocument.status]}) ·{" "}
+              {entitlementId ? "Esta dose" : "Esta venda"} já tem nota (
+              {C.FISCAL_DOCUMENT_STATUS_LABELS[p.existingDocument.status]}) ·{" "}
               <Link className="underline" href={`/fiscal/${p.existingDocument.id}`}>
                 Ver detalhe da nota
               </Link>
@@ -147,7 +180,7 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
             setBusy(true);
             setError(undefined);
             try {
-              const next = await api.preview({ saleId: sale.id });
+              const next = await api.preview({ saleId: sale.id, entitlementId });
               setMessage(
                 `Validação concluída: ${next.issues.filter((i) => i.level === "error").length} erros e ${next.issues.filter((i) => i.level === "warning").length} avisos.`,
               );
@@ -184,7 +217,7 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
       {confirm && (
         <Modal
           title="Confirmar emissão"
-          description={`Pôr a nota desta venda na fila de emissão? No ambiente ${environment}.`}
+          description={`Pôr a nota ${entitlementId ? "desta dose" : "desta venda"} na fila de emissão? No ambiente ${environment}.`}
           onClose={() => {
             if (!busy) setConfirm(false);
           }}
@@ -198,7 +231,7 @@ function PreviewBody({ sale, onClose, onEmitted }: { sale: C.Sale; onClose: () =
               setBusy(true);
               setError(undefined);
               try {
-                await api.enqueue({ saleId: sale.id });
+                await api.enqueue({ saleId: sale.id, entitlementId });
                 setMessage("Nota adicionada à fila de emissão.");
                 setConfirm(false);
                 state.reload();
