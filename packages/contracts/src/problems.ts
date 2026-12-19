@@ -495,7 +495,7 @@ export const PROBLEM_CODES = [
   {
     code: 'accounting.month_closed',
     status: 409,
-    message: 'O Contábil já tem mês fechado. Reabra os meses antes de mudar o início.',
+    message: 'O Contábil já fechou este mês. Reabra o mês antes de fazer a mudança.',
   },
   {
     code: 'accounting.closing_blocked',

@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
+import { getAccountingStore } from "@/mocks/accounting/data";
 import { getStockState } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import { recordSettlement } from "./settlements";
@@ -664,7 +665,11 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         const late = ([key]: [string, unknown]) =>
           key === "competence" || (key === "documentNumber" && current.documentNumber === null);
         if (settledCents(db(), t) > 0n && !changes.every(late)) fail("finance.invalid_transition");
-        if (v.competence !== undefined) m.competence = v.competence;
+        if (v.competence !== undefined && v.competence !== current.competence) {
+          const closed = getAccountingStore(s).closings.some((c) => !c.reopened && c.month >= current.competence);
+          if (closed) fail("accounting.month_closed");
+          m.competence = v.competence;
+        }
         if (v.categoryId) m.category = categoryFor(db(), v.categoryId, t.direction);
         if (v.expectedAccountId !== undefined) {
           m.expectedAccount = account(v.expectedAccountId, t.unitId);

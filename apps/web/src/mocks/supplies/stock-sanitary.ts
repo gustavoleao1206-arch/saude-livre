@@ -763,7 +763,8 @@ export function createStockSanitaryMock(
         if (!hasAt(session, unitId, ATTACHMENT_PERMISSION[q.ownerType])) fail("access.forbidden");
         if (q.ownerType === "disposal" && db.disposals.find((d) => d.id === q.ownerId)?.cancelled)
           fail("stock.disposal_cancelled");
-        if (attachmentsOf(db, q.ownerType, q.ownerId).length >= C.STOCK_ATTACHMENTS_PER_OWNER)
+        const files = attachmentsOf(db, q.ownerType, q.ownerId);
+        if ((q.document ? C.stockAttachmentsCounted(files) : files).length >= C.STOCK_ATTACHMENTS_PER_OWNER)
           fail("stock.attachment_limit");
         const id = stockId(db);
         db.attachments.push({

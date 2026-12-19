@@ -633,7 +633,14 @@ export class StockSanitaryService {
         if (d.cancelledAt) throw new ProblemException('stock.disposal_cancelled');
       }
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-attachment:${auth.session.tenantId}:${query.ownerId}`}))`;
-      const count = await tx.stockAttachment.count({ where: { ownerType: query.ownerType, ownerId: query.ownerId } });
+      // Os arquivos do descarte de antes do tipo não impedem o laudo e a prova (`stockAttachmentsCounted`).
+      const count = await tx.stockAttachment.count({
+        where: {
+          ownerType: query.ownerType,
+          ownerId: query.ownerId,
+          ...(query.document ? { documentType: { not: null } } : {}),
+        },
+      });
       if (count >= STOCK_ATTACHMENTS_PER_OWNER) throw new ProblemException('stock.attachment_limit');
       const sha256 = sha256Of(data);
       const row = await tx.stockAttachment.create({

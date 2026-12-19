@@ -134,8 +134,8 @@ CREATE VIEW "accounting_sale_facts" WITH (security_invoker = true) AS
    WHERE l.rule IS NOT NULL AND l.amount <> 0;
 
 -- =====================================================================
--- 3. Títulos: a taxa do cartão, a conta a pagar ou a receber, o cancelamento e o abatimento. O título "a conferir" fica de
---    fora, e o que foi cancelado sem conferência nunca existiu para a contabilidade.
+-- 3. Títulos: a taxa do cartão, a conta a pagar ou a receber e o abatimento. O título "a conferir" e o cancelado ficam de
+--    fora; o cancelado depois do fechamento some dos fatos, e a diferença entra como estorno no primeiro mês aberto.
 -- =====================================================================
 CREATE VIEW "accounting_title_facts" WITH (security_invoker = true) AS
   WITH fee AS (
@@ -149,7 +149,8 @@ CREATE VIEW "accounting_title_facts" WITH (security_invoker = true) AS
            (t."written_off_at" AT TIME ZONE u."timezone")::date AS written_off_on,
            CASE
              WHEN t."origin" = 'legacy' THEN 'opening_equity'
-             WHEN t."origin" = 'stock_receipt' THEN 'goods_received'
+             -- A nota recebida que também entrou no estoque: o custo vem da entrada, e a conta só fecha a compra.
+             WHEN t."origin" = 'stock_receipt' OR nr."id" IS NOT NULL THEN 'goods_received'
              WHEN t."category_id" IS NOT NULL THEN 'category:' || t."category_id"
              WHEN t."direction" = 'receivable' THEN 'income_unclassified'
              ELSE 'expense_unclassified' END AS result_rule,
@@ -157,13 +158,19 @@ CREATE VIEW "accounting_title_facts" WITH (security_invoker = true) AS
              WHEN t."direction" = 'receivable' THEN 'other_receivables'
              WHEN t."origin" IN ('legacy', 'stock_receipt') OR t."category_id" IS NULL THEN 'suppliers'
              ELSE 'payable:' || t."category_id" END AS balance_rule,
+           CASE
+             WHEN t."direction" = 'receivable' THEN 'bad_debt'
+             -- O abatimento da conta com devolução ao fornecedor é o crédito da devolução.
+             WHEN 'supplier_return' = ANY (t."flags") THEN 'supplier_returns'
+             ELSE 'discount_obtained' END AS write_off_rule,
            t."origin" IN ('manual', 'received_note', 'stock_receipt', 'legacy')
-             AND t."status" <> 'to_review'
-             AND (t."status" <> 'cancelled' OR t."origin" = 'manual' OR t."reviewed_at" IS NOT NULL) AS counts
+             AND t."status" NOT IN ('to_review', 'cancelled') AS counts
       FROM "finance_titles" t
       JOIN "units" u ON u."tenant_id" = t."tenant_id" AND u."id" = t."unit_id"
       LEFT JOIN "stock_receipts" r ON r."tenant_id" = t."tenant_id" AND r."id" = t."stock_receipt_id"
       LEFT JOIN "nfe_documents" n ON n."tenant_id" = t."tenant_id" AND n."id" = t."nfe_document_id"
+      LEFT JOIN "stock_receipts" nr ON nr."tenant_id" = n."tenant_id" AND nr."invoice_key" = n."access_key"
+       AND nr."reversed_at" IS NULL
       LEFT JOIN "fiscal_distribution_documents" d ON d."tenant_id" = t."tenant_id" AND d."id" = t."distribution_document_id"
      WHERE t."origin" IN ('manual', 'received_note', 'stock_receipt', 'legacy') OR t."fee_amount" > 0
   ), fact AS (
@@ -174,17 +181,10 @@ CREATE VIEW "accounting_title_facts" WITH (security_invoker = true) AS
        (t.balance_rule, CASE t."direction" WHEN 'payable' THEN -t.total ELSE t.total END)) AS l(rule, amount)
      WHERE t.counts
     UNION ALL
-    SELECT t.*, 'title_cancelled', greatest(t.cancelled_on, t.posted_on), 'Cancelada: ', l.rule, l.amount
-      FROM title t
-     CROSS JOIN LATERAL (VALUES
-       (t.result_rule, CASE t."direction" WHEN 'payable' THEN -t.total ELSE t.total END),
-       (t.balance_rule, CASE t."direction" WHEN 'payable' THEN t.total ELSE -t.total END)) AS l(rule, amount)
-     WHERE t.counts AND t."status" = 'cancelled'
-    UNION ALL
     SELECT t.*, 'title_written_off', greatest(t.written_off_on, t.posted_on), 'Abatimento: ', l.rule, l.amount
       FROM title t
      CROSS JOIN LATERAL (VALUES
-       (CASE t."direction" WHEN 'payable' THEN 'discount_obtained' ELSE 'bad_debt' END,
+       (t.write_off_rule,
         CASE t."direction" WHEN 'payable' THEN -t."written_off_amount" ELSE t."written_off_amount" END),
        (t.balance_rule, CASE t."direction" WHEN 'payable' THEN t."written_off_amount" ELSE -t."written_off_amount" END)
      ) AS l(rule, amount)
@@ -231,6 +231,10 @@ CREATE VIEW "accounting_settlement_facts" WITH (security_invoker = true) AS
                WHEN t."origin" IN ('legacy', 'stock_receipt') OR t."category_id" IS NULL THEN 'suppliers'
                ELSE 'payable:' || t."category_id" END
            END AS principal_rule,
+           CASE
+             WHEN t."direction" = 'receivable' THEN 'discount_granted'
+             WHEN 'supplier_return' = ANY (t."flags") THEN 'supplier_returns'
+             ELSE 'discount_obtained' END AS discount_rule,
            t."document_number" AS document
       FROM "finance_settlements" s
       JOIN "finance_settlement_batches" b ON b."tenant_id" = s."tenant_id" AND b."id" = s."batch_id"
@@ -246,7 +250,7 @@ CREATE VIEW "accounting_settlement_facts" WITH (security_invoker = true) AS
         CASE n."direction" WHEN 'receivable' THEN -n."interest" ELSE n."interest" END),
        (CASE n."direction" WHEN 'receivable' THEN 'interest_income' ELSE 'fines' END,
         CASE n."direction" WHEN 'receivable' THEN -n."fine" ELSE n."fine" END),
-       (CASE n."direction" WHEN 'receivable' THEN 'discount_granted' ELSE 'discount_obtained' END,
+       (n.discount_rule,
         CASE n."direction" WHEN 'receivable' THEN n."discount" ELSE -n."discount" END),
        ('withheld_recoverable', n."withheld")) AS l(rule, amount)
      WHERE l.rule IS NOT NULL AND l.amount <> 0
@@ -584,7 +588,7 @@ CREATE VIEW "accounting_periods" WITH (security_invoker = true) AS
     FROM "accounting_settings" s;
 
 -- O mês aberto: o que os fatos pedem menos o que os fechamentos valendo já gravaram, por (tipo, origem, CNPJ, unidade,
--- regra). A conta é a de hoje; o que já foi gravado fica na conta da época.
+-- regra). A conta é a de hoje; o ajuste do que já foi gravado segue a conta, o centro e a marca da época.
 CREATE VIEW "accounting_open_lines" WITH (security_invoker = true) AS
   WITH expected AS (
     SELECT f."tenant_id", CASE WHEN x.early THEN 'opening' ELSE f.kind END AS kind,
@@ -624,8 +628,11 @@ CREATE VIEW "accounting_open_lines" WITH (security_invoker = true) AS
       FROM gap g
     WINDOW w AS (PARTITION BY g."tenant_id", g.kind, g.source_id, g."legal_entity_id")
   )
-  SELECT e."tenant_id", e.kind, e.source_id, e."legal_entity_id", e."unit_id", e.rule, r."account_id",
-         CASE WHEN r."section" IN ('asset', 'liability', 'equity') THEN NULL ELSE r."cost_center_id" END AS cost_center_id,
+  SELECT e."tenant_id", e.kind, e.source_id, e."legal_entity_id", e."unit_id", e.rule,
+         coalesce(was."account_id", r."account_id") AS account_id, was."deductible",
+         CASE
+           WHEN was."account_id" IS NOT NULL THEN was."cost_center_id"
+           WHEN r."section" NOT IN ('asset', 'liability', 'equity') THEN r."cost_center_id" END AS cost_center_id,
          e.amount::numeric(14, 2) AS amount, greatest(coalesce(e.entry_fact_on, p.open_from), p.open_from) AS posted_on,
          CASE WHEN e.entry_fact_on < p.open_from THEN e.entry_fact_on END AS fact_on,
          CASE
@@ -637,6 +644,15 @@ CREATE VIEW "accounting_open_lines" WITH (security_invoker = true) AS
     FROM entry e
     JOIN "accounting_periods" p ON p."tenant_id" = e."tenant_id"
     JOIN "accounting_rules" r ON r."tenant_id" = e."tenant_id" AND r.rule = e.rule
+    LEFT JOIN LATERAL (
+      SELECT l."account_id", l."deductible", l."cost_center_id"
+        FROM "accounting_entries" x
+        JOIN "accounting_closings" c ON c."tenant_id" = x."tenant_id" AND c."id" = x."closing_id" AND c."reopened_at" IS NULL
+        JOIN "accounting_lines" l ON l."tenant_id" = x."tenant_id" AND l."entry_id" = x."id"
+       WHERE x."tenant_id" = e."tenant_id" AND x."source_id" = e.source_id AND x."kind" = e.kind
+         AND x."legal_entity_id" = e."legal_entity_id" AND l."rule" = e.rule AND l."unit_id" IS NOT DISTINCT FROM e."unit_id"
+       ORDER BY c."month" DESC
+       LIMIT 1) was ON e.closed
    WHERE e.amount <> 0;
 
 -- O diário inteiro: o que os fechamentos valendo gravaram e o que está em aberto.
@@ -649,17 +665,20 @@ CREATE VIEW "accounting_ledger" WITH (security_invoker = true) AS
     JOIN "accounting_closings" c ON c."tenant_id" = e."tenant_id" AND c."id" = e."closing_id" AND c."reopened_at" IS NULL
   UNION ALL
   SELECT o."tenant_id", NULL, NULL, o.kind, o.source_id, o."legal_entity_id", o."unit_id", o.rule, o."account_id",
-         a."deductible", o."cost_center_id", o.amount, o.posted_on, o.fact_on, o.description, o.document, false
+         coalesce(o."deductible", a."deductible"), o."cost_center_id", o.amount, o.posted_on, o.fact_on, o.description, o.document, false
     FROM "accounting_open_lines" o
     JOIN "accounting_accounts" a ON a."tenant_id" = o."tenant_id" AND a."id" = o."account_id";
 
 -- =====================================================================
--- 9. Fechar e reabrir. A API confere as pendências e se o mês terminou; o banco garante a ordem, as contas definidas e o
---    equilíbrio. O que for lançado durante o fechamento entra no mês seguinte.
+-- 9. Fechar e reabrir. A API confere as pendências e se o mês terminou, na mesma fotografia dos dados (REPEATABLE READ) que
+--    a gravação usa; o banco garante a ordem, as contas definidas e o equilíbrio. O que for lançado durante o fechamento
+--    entra no mês seguinte.
 -- =====================================================================
 CREATE FUNCTION "accounting_close"(p_month date, p_note text, p_warnings jsonb, p_closed_by uuid) RETURNS uuid
   LANGUAGE plpgsql VOLATILE SECURITY DEFINER
   SET search_path = pg_catalog, public, pg_temp
+  -- As visões cruzam a rede inteira de uma vez: sem isto, uma estatística velha troca a junção por hash por um laço de horas.
+  SET enable_nestloop = off
 AS $$
 DECLARE
   v_tenant uuid := NULLIF(current_setting('app.tenant_id', true), '')::uuid;
@@ -670,6 +689,8 @@ BEGIN
     RAISE EXCEPTION 'accounting_close: a rede não está operando' USING ERRCODE = 'insufficient_privilege';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('sl:accounting:' || v_tenant::text, 0));
+  -- Na fotografia antiga, o início trocado enquanto o fechamento esperava a trava vira erro de concorrência.
+  PERFORM 1 FROM public.accounting_settings s WHERE s.tenant_id = v_tenant FOR UPDATE;
   SELECT p.open_from INTO v_open FROM public.accounting_periods p WHERE p.tenant_id = v_tenant;
   IF v_open IS NULL OR v_open <> p_month THEN
     RAISE EXCEPTION 'accounting_month_order: só o primeiro mês aberto pode ser fechado'
@@ -704,7 +725,7 @@ BEGIN
   INSERT INTO public.accounting_lines (tenant_id, entry_id, position, account_id, deductible, cost_center_id, unit_id, rule,
     amount)
   SELECT v_tenant, h.id, row_number() OVER (PARTITION BY h.id ORDER BY (l.amount > 0) DESC, l.rule, l.unit_id),
-         l.account_id, a.deductible, l.cost_center_id, l.unit_id, l.rule, l.amount
+         l.account_id, coalesce(l.deductible, a.deductible), l.cost_center_id, l.unit_id, l.rule, l.amount
     FROM line l
     JOIN public.accounting_accounts a ON a.tenant_id = v_tenant AND a.id = l.account_id
     JOIN head h ON h.legal_entity_id = l.legal_entity_id AND h.kind = l.kind AND h.source_id = l.source_id;

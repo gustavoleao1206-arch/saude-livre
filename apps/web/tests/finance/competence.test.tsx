@@ -4,6 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { TitleDetailPage } from "@/features/finance/titles";
 import * as financeData from "@/features/finance/data";
+import { createAccountingMock, getAccountingStore, resetAccountingStore } from "@/mocks/accounting/data";
 import { createFinanceMock } from "@/mocks/commerce/finance";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, cid, reset } from "../commerce/fixtures";
@@ -74,4 +75,28 @@ it("a API fictícia recusa trocar o documento ou a categoria depois da baixa", a
   await expect(api.updateTitle(id, { version: version + 1, description: "Outra" })).rejects.toMatchObject({
     code: "finance.invalid_transition",
   });
+});
+
+it("mês fechado no Contábil: a competência da conta só muda depois de reabrir", async () => {
+  resetAccountingStore();
+  const { id } = await paid();
+  getAccountingStore(admin()).closings.push({
+    id: cid(990),
+    month: "2026-11",
+    closed: { at: "2026-12-01T12:00:00Z", userId: admin().user.id, name: admin().user.name },
+    note: null,
+    entries: 1,
+    warnings: [],
+    reopened: null,
+  });
+  expect((await createAccountingMock(admin()).closings()).closings).toHaveLength(1);
+  mount(id);
+  await userEvent.click(await screen.findByRole("button", { name: "Informar documento ou competência" }));
+  const dialog = within(screen.getByRole("dialog"));
+  expect(dialog.getByText(/a competência só muda depois de reabrir o mês/)).toBeVisible();
+  fireEvent.change(dialog.getByLabelText("Mês de competência"), { target: { value: "2026-12" } });
+  await userEvent.click(dialog.getByRole("checkbox"));
+  await userEvent.click(dialog.getByRole("button", { name: "Salvar" }));
+  expect((await dialog.findAllByText(/O Contábil já fechou este mês/))[0]).toBeVisible();
+  resetAccountingStore();
 });

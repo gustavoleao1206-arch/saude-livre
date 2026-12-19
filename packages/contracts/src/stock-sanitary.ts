@@ -50,6 +50,13 @@ export const STOCK_ATTACHMENT_TYPES = ['application/pdf', 'image/jpeg', 'image/p
 export type StockAttachmentType = (typeof STOCK_ATTACHMENT_TYPES)[number];
 export const STOCK_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const STOCK_ATTACHMENTS_PER_OWNER = 5;
+/**
+ * (0.75.0) Os arquivos que contam no limite. No descarte, os de antes do tipo do documento ficam de fora: cinco arquivos
+ * antigos não impedem o laudo e a prova da inutilização.
+ */
+export const stockAttachmentsCounted = <T extends Pick<StockAttachment, 'ownerType' | 'document'>>(
+  files: readonly T[],
+): T[] => files.filter((f) => f.ownerType !== 'disposal' || f.document !== null);
 
 /**
  * (0.75.0, ADR-0056) O que o arquivo do descarte comprova. O laudo e a prova da inutilização são os dois documentos que

@@ -87,13 +87,21 @@ it("recusa tipo e tamanho antes de enviar; anuncia envio e atualiza a lista", as
 });
 it("limite de cinco impede escolher e não mostra envio para leitor", async () => {
   const s = await setup();
-  vi.spyOn(s.api, "attachments").mockResolvedValue({
+  const five = (document: C.StockAttachmentDocument | null) => ({
     items: Array.from({ length: 5 }, (_, i) => ({
       ...s.attachment,
       id: `90000000-0000-4000-8000-00000000000${i}`,
       fileName: `${i}.pdf`,
+      document,
     })),
   });
+  // Os arquivos de antes do tipo do documento não contam: ainda cabem o laudo e a prova.
+  const list = vi.spyOn(s.api, "attachments").mockResolvedValue(five(null));
+  const old = s.mount();
+  expect(await screen.findByText(/0 de 5 arquivos \(e 5 sem o tipo do documento\)/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Enviar arquivo" })).toBeInTheDocument();
+  old.unmount();
+  list.mockResolvedValue(five("other"));
   const view = s.mount();
   expect(await screen.findByText("Limite de 5 arquivos atingido.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Enviar arquivo" })).not.toBeInTheDocument();

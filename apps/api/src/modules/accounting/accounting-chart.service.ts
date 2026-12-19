@@ -36,6 +36,7 @@ import {
   companyRoot,
   currentMonth,
   legalEntityView,
+  lockAccounting,
   monthStart,
   nextMonth,
 } from './accounting-scope.js';
@@ -152,6 +153,8 @@ export class AccountingChartService {
     input: AccountingSettingsUpdateRequest,
   ): Promise<AccountingContext> {
     return this.db.run(async (tx) => {
+      // Espera o fechamento que estiver correndo: o início não muda com mês fechado.
+      await lockAccounting(tx, auth.session.tenantId);
       const period = await accountingPeriod(tx, auth.session.tenantId);
       let latest = currentMonth(auth.units, this.clock.now());
       for (let i = 0; i < 12; i += 1) latest = nextMonth(latest);
@@ -549,12 +552,15 @@ export class AccountingChartService {
 
 /**
  * A categoria não aponta as contas de controle do ativo e do passivo (estoque, clientes, fornecedores…): o saldo delas é
- * conferido com o módulo de origem. A conta do Financeiro só aponta caixa, banco ou uma conta da rede.
+ * conferido com o módulo de origem. A exceção é a devolução ao fornecedor: o reembolso em dinheiro entra por uma receita do
+ * Financeiro. A conta do Financeiro só aponta caixa, banco ou uma conta da rede.
  */
 const usable = (target: 'category' | 'finance_account', account: AccountRow): boolean => {
   if (!account.postable || account.status !== 'active') return false;
   const control = account.automatic && ['asset', 'liability'].includes(account.section);
-  if (target === 'category') return !control && !UNCLASSIFIED.includes(account.systemKey ?? '');
+  if (target === 'category') {
+    return account.systemKey === 'supplier_returns' || (!control && !UNCLASSIFIED.includes(account.systemKey ?? ''));
+  }
   return (
     ['asset', 'liability'].includes(account.section) && (!control || FINANCE_KEYS.includes(account.systemKey ?? ''))
   );

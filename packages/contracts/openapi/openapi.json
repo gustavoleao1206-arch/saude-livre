@@ -29696,7 +29696,7 @@
             }
           },
           "409": {
-            "description": "Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition`",
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition`, `accounting.month_closed`",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -61126,7 +61126,6 @@
                 "finance_opening",
                 "finance_transfer",
                 "title",
-                "title_cancelled",
                 "title_written_off",
                 "settlement",
                 "settlement_reversed",
@@ -118693,7 +118692,6 @@
               "finance_opening",
               "finance_transfer",
               "title",
-              "title_cancelled",
               "title_written_off",
               "settlement",
               "settlement_reversed",

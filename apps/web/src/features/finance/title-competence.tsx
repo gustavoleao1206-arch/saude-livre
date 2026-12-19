@@ -46,8 +46,8 @@ export function LateTitleForm({
       onSave={onSave}
     >
       <Notice>
-        Este título já tem baixa. O valor, a categoria e o vencimento não mudam mais. Se o mês já foi fechado no
-        Contábil, a mudança entra como ajuste no próximo mês aberto.
+        Este título já tem baixa. O valor, a categoria e o vencimento não mudam mais. Se a conta já entrou num mês
+        fechado no Contábil, a competência só muda depois de reabrir o mês.
       </Notice>
       {title.documentNumber === null && (
         <Field name="documentNumber" label="Número do documento" help="O número da nota ou do recibo que faltava." />

@@ -517,7 +517,13 @@ export class FinanceTitlesService {
     try {
       await tx.financeTitle.update({ where: { id }, data });
     } catch (error) {
-      const problem = DATABASE_PROBLEMS[databaseCodeOf(error) ?? ''];
+      const code = databaseCodeOf(error) ?? '';
+      if (code === 'finance_title_month_closed') {
+        throw new ProblemException('accounting.month_closed', {
+          detail: 'Esta conta já entrou num mês fechado do Contábil. Para mudar a competência, reabra o mês.',
+        });
+      }
+      const problem = DATABASE_PROBLEMS[code];
       if (problem) throw new ProblemException(problem);
       throw error;
     }

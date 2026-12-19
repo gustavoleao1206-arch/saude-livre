@@ -29,8 +29,15 @@ export interface AccountingPeriod {
   readonly lastClosedMonth: string | null;
 }
 
+/** Uma mudança por vez no que o fechamento grava: fechar, reabrir e trocar o início. O banco usa a mesma chave. */
+export const lockAccounting = (tx: TenantTransactionClient, tenantId: string): Promise<number> =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`sl:accounting:${tenantId}`}, 0))`;
+
 /** O início e o primeiro mês aberto; a rede sem o plano de contas ganha o padrão na primeira leitura. */
 export async function accountingPeriod(tx: TenantTransactionClient, tenantId: string): Promise<AccountingPeriod> {
+  // Toda leitura do diário começa aqui, e as visões cruzam a rede inteira: com uma estatística velha do banco, a junção em
+  // laço levava minutos (medido em `dashboard.perf.test.ts`). Vale só nesta transação.
+  await tx.$executeRaw`SET LOCAL enable_nestloop = off`;
   const read = () =>
     tx.$queryRaw<{ starts_on: Date; open_from: Date }[]>`
       SELECT p.starts_on, p.open_from FROM accounting_periods p WHERE p.tenant_id = ${tenantId}::uuid`;

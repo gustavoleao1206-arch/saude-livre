@@ -66,7 +66,10 @@ function Attachments({ ownerType, ownerId, canUpload }: StockAttachmentsProps) {
   const [cancelled, setCancelled] = useState(false);
   const latch = useRef(false);
   const input = useRef<HTMLInputElement>(null);
-  const limit = (state.data?.items.length ?? 0) >= C.STOCK_ATTACHMENTS_PER_OWNER;
+  // No descarte, os arquivos de antes do tipo do documento não contam: sobra lugar para o laudo e a prova.
+  const counted = C.stockAttachmentsCounted(state.data?.items ?? []).length;
+  const untyped = (state.data?.items.length ?? 0) - counted;
+  const limit = counted >= C.STOCK_ATTACHMENTS_PER_OWNER;
   function choose(next?: File) {
     setFile(undefined);
     setError("");
@@ -147,7 +150,8 @@ function Attachments({ ownerType, ownerId, canUpload }: StockAttachmentsProps) {
       {state.data && !state.error && (
         <>
           <p className="text-sm">
-            {number(state.data.items.length)} de {C.STOCK_ATTACHMENTS_PER_OWNER} arquivos
+            {number(counted)} de {C.STOCK_ATTACHMENTS_PER_OWNER} arquivos
+            {untyped > 0 && ` (e ${number(untyped)} sem o tipo do documento)`}
           </p>
           {state.data.items.length ? (
             <Table

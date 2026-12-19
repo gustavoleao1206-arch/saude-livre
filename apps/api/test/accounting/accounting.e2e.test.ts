@@ -31,6 +31,7 @@ import { createTestApp, expectProblem, expectStatus, signIn, type TestApp, TestB
 import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { type Comercial, semearComercial } from '../support/commerce.js';
 import { createOwnerClient } from '../support/db.js';
+import { nfeKey, nfeXml } from '../support/nfe.js';
 import { chave, type Familia, semearFamilia } from '../support/patients.js';
 import { PDF_SINTETICO } from '../support/sanitary-api.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
@@ -163,6 +164,17 @@ describe('Contábil: DRE, diário, fechamento, perdas e exportação (ADR-0056, 
     reportOn: '2026-12-01',
     authority: 'Vigilância Sanitária Municipal',
   };
+  /** Outra pessoa do Financeiro: quem lança não aprova. */
+  const outroFinanceiro = async () =>
+    (
+      await createUser(
+        t,
+        admin,
+        { memberships: [{ roleId: (await systemRoleIds(owner, net.tenantId)).finance, unitId: null }] },
+        { login: true },
+      )
+    ).browser!;
+  const titulo = (id: string) => db((tx) => tx.financeTitle.findUniqueOrThrow({ where: { id } }));
   const conferirPerda = (descarteId: string, corpo: object) =>
     admin.post(`/accounting/losses/disposals/${descarteId}/review`, corpo, chave());
   /** Uma dose da venda semeada, aplicada pela gerente (registro no conselho). */
@@ -592,32 +604,50 @@ describe('Contábil: DRE, diário, fechamento, perdas e exportação (ADR-0056, 
     );
     expect(await dre(mes)).toEqual(definitiva);
 
-    // Uma despesa do mês fechado, lançada depois, entra no primeiro mês aberto com a data do fato.
-    const atrasada = await aPagar('Frete do mês fechado', '33.00', { documentNumber: 'CT-1', competence: mes });
+    // A competência da conta já gravada não muda: o lançamento ficaria num mês e o painel noutro.
+    const mudar = async (id: string, competence: string) =>
+      admin.patch(`/finance/titles/${id}`, { version: (await titulo(id)).version, competence });
+    expectProblem(await mudar(comNota, seguinte), 409, 'accounting.month_closed');
+
+    // Uma despesa do mês fechado, lançada depois, entra no primeiro mês aberto com a data do fato; a competência dela, que
+    // ainda não foi gravada, muda.
+    const atrasada = await aPagar('Frete do mês fechado', '33.00', { documentNumber: 'CT-1', competence: seguinte });
+    expect((await diario(seguinte)).find((l) => l.kind === 'title')!.factOn).toBeNull();
+    expectStatus(await mudar(atrasada, mes), 200);
     const tarde = (await diario(seguinte)).find((l) => l.kind === 'title');
     expect(tarde).toMatchObject({ postedOn: `${seguinte}-01`, total: '33.00', number: null });
     expect(tarde!.factOn!.slice(0, 7)).toBe(mes);
     expect(await dre(mes)).toEqual(definitiva);
 
-    // Cancelar a despesa fechada estorna no mês aberto, sem tocar no mês fechado.
-    const papeis = await systemRoleIds(owner, net.tenantId);
-    const { browser: financeiro } = await createUser(
-      t,
-      admin,
-      { memberships: [{ roleId: papeis.finance, unitId: null }] },
-      { login: true },
-    );
-    const [titulo] = await db((tx) => tx.financeTitle.findMany({ where: { id: comNota } }));
+    // Cancelar a despesa fechada estorna no mês aberto, sem tocar no mês fechado e na conta em que ela foi gravada, mesmo
+    // com o vínculo trocado.
+    const aluguel = contas.find((c) => c.name.startsWith('Aluguel'))!;
     expectStatus(
-      await financeiro!.post(
-        `/finance/titles/${comNota}/cancel`,
-        { version: titulo!.version, reason: 'Nota cancelada' },
-        chave(),
-      ),
+      await admin.put('/accounting/mappings', {
+        items: [{ target: 'category', id: com.categoriaId, accountId: aluguel.id }],
+      }),
       200,
     );
-    const cancelada = (await diario(seguinte)).find((l) => l.kind === 'title_cancelled');
-    expect(cancelada).toMatchObject({ total: '90.00', description: 'Cancelada: Contabilidade' });
+    const financeiro = await outroFinanceiro();
+    const cancelar = async (id: string) =>
+      expectStatus(
+        await financeiro.post(
+          `/finance/titles/${id}/cancel`,
+          { version: (await titulo(id)).version, reason: 'Nota cancelada' },
+          chave(),
+        ),
+        200,
+      );
+    await cancelar(comNota);
+    const estorno = (await diario(seguinte)).find((l) => l.description === 'Estorno: Contabilidade')!;
+    expect(estorno).toMatchObject({ kind: 'title', total: '90.00', postedOn: `${seguinte}-01`, document: 'NF-12' });
+    expect(estorno.lines.map((l) => l.account.code)).toContain(CONTA_ENERGIA);
+    expect(estorno.lines.map((l) => l.account.code)).not.toContain(aluguel.code);
+    // A cancelada antes do fechamento nunca entrou no resultado.
+    const desistiu = await aPagar('Serviço que não aconteceu', '15.00', { documentNumber: 'NF-13' });
+    expect((await diario(seguinte)).map((l) => l.description)).toContain('Serviço que não aconteceu');
+    await cancelar(desistiu);
+    expect((await diario(seguinte)).filter((l) => l.description.includes('Serviço que não aconteceu'))).toEqual([]);
 
     // Só o último fechado se reabre; reaberto, o mês volta a ser calculado, com o que mudou.
     const { closings } = await fechamento();
@@ -635,10 +665,14 @@ describe('Contábil: DRE, diário, fechamento, perdas e exportação (ADR-0056, 
     expect(recalculada.provisional).toBe(true);
     const doTitulo = (await diario(mes)).filter((l) => l.kind === 'title').map((l) => l.description);
     expect(doTitulo).toContain('Frete do mês fechado');
-    const numeros = await agir('closings', {
-      month: mes,
-      acknowledged: (await fechamento()).issues.map((i) => i.key),
-    });
+    // Reaberto o mês, a competência volta a mudar.
+    expectStatus(await mudar(atrasada, seguinte), 200);
+    expectStatus(await mudar(atrasada, mes), 200);
+    // Duas pessoas fecham ao mesmo tempo: só um fechamento vale.
+    const acknowledged = (await fechamento()).issues.map((i) => i.key);
+    const juntas = await Promise.all([fechar(acknowledged), fechar(acknowledged)]);
+    expect(juntas.map((r) => r.status).sort()).toEqual([200, 409]);
+    const numeros = await fechamento();
     expect(numeros.closings.map((c) => [c.month, c.reopened !== null, c.canReopen])).toEqual([
       [mes, false, true],
       [mes, true, false],
@@ -669,6 +703,16 @@ describe('Contábil: DRE, diário, fechamento, perdas e exportação (ADR-0056, 
     const descarte = await descartar([quebrada]);
     expect(await situacao(quebrada)).toBe('missing_documents');
     expectProblem(await conferirPerda(descarte, LAUDO), 409, 'accounting.loss_documents_missing');
+    // O descarte antigo, com cinco arquivos sem tipo, ainda recebe o laudo e a prova.
+    const semTipo = (n: number) =>
+      admin.send(
+        'post',
+        `/stock/attachments?ownerType=disposal&ownerId=${descarte}&fileName=antigo${String(n)}.pdf`,
+        PDF_SINTETICO,
+        { headers: { 'Content-Type': 'application/pdf', ...chave().headers } },
+      );
+    for (let n = 1; n <= 5; n += 1) expectStatus(await semTipo(n), 201);
+    expectProblem(await semTipo(6), 409, 'stock.attachment_limit');
     await anexar(descarte, 'sanitary_report');
     expect(await situacao(quebrada)).toBe('missing_documents');
     await anexar(descarte, 'destruction_proof');
@@ -708,6 +752,122 @@ describe('Contábil: DRE, diário, fechamento, perdas e exportação (ADR-0056, 
     expect([...paginas.items, ...resto.items].map((p) => p.movementId).sort()).toEqual(
       [quebrada, sumida, cancelado].sort(),
     );
+  });
+
+  it('a nota de compra lançada antes da entrada no estoque não dobra o custo, e a conferência casa as duas', async () => {
+    const mes = hoje().slice(0, 7);
+    const numero = 777;
+    const chaveNota = nfeKey(sup.fornecedorCnpj, numero);
+    const guardada = await admin.post(
+      `/fiscal/nfe-documents?unitId=${unidade}`,
+      Buffer.from(
+        nfeXml({ issuer: sup.fornecedorCnpj, recipient: cnpj, number: numero, issuedOn: hoje(), total: '100.00' }),
+        'utf8',
+      ),
+      { headers: { 'Content-Type': 'application/xml' } },
+    );
+    expectStatus(guardada, 201);
+    const { id: notaId } = guardada.body as { id: string };
+    expectStatus(await admin.post(`/fiscal/nfe-documents/${notaId}/payable`, {}, chave()), 201);
+    const conta = await db((tx) => tx.financeTitle.findFirstOrThrow({ where: { nfeDocumentId: notaId } }));
+    // O Financeiro classifica como despesa comum: sem a entrada no estoque, é o que a nota é.
+    expectStatus(
+      await admin.patch(`/finance/titles/${conta.id}`, {
+        version: conta.version,
+        categoryId: com.categoriaId,
+        dueOn: hoje(),
+      }),
+      200,
+    );
+    expectStatus(await admin.post(`/finance/titles/${conta.id}/review`, { version: conta.version + 1 }, chave()), 200);
+    const debito = async () =>
+      (await diario(mes, '&kind=title'))
+        .find((l) => l.document === chaveNota)!
+        .lines.find((l) => l.debit !== null && l.debit !== '0.00')!.account;
+    expect((await debito()).code).not.toBe(await porChave('goods_received'));
+
+    expectStatus(
+      await admin.post(
+        '/stock/receipts',
+        {
+          unitId: unidade,
+          supplierId: sup.fornecedorId,
+          invoice: {
+            accessKey: chaveNota,
+            number: numero,
+            series: 1,
+            issuedOn: hoje(),
+            issuerCnpj: sup.fornecedorCnpj,
+            recipientCnpj: cnpj,
+            total: '100.00',
+          },
+          arrivalTemperatureC: 5,
+          withoutOrderReason: 'Urgência sintética',
+          items: [
+            {
+              productId: sup.apresentacaoId,
+              commercialUnit: 'dose',
+              quantity: 10,
+              costs: { product: '100.00' },
+              lots: [{ lotNumber: 'N777', expiresOn: '2027-12-31', doses: 10 }],
+            },
+          ],
+        },
+        chave(),
+      ),
+      201,
+    );
+    // Agora o custo vem das doses: a conta só fecha a compra, e a nota não aparece como compra a conciliar.
+    expect((await debito()).code).toBe(await porChave('goods_received'));
+    expect(
+      pendencia(await fechamento(), 'purchases_to_match')?.items.filter((i) => i.label.includes('777')) ?? [],
+    ).toEqual([]);
+  });
+
+  it('devolução ao fornecedor: o reembolso entra por uma receita, e o crédito na conta, pelo desconto', async () => {
+    const mes = hoje().slice(0, 7);
+    const devolucoes = await porChave('supplier_returns');
+    const { items: contas } = await ler(AccountingAccountListSchema, 'accounts');
+    const receita = await admin.post(
+      '/finance/categories',
+      { direction: 'income', name: 'Reembolso de fornecedor' },
+      chave(),
+    );
+    expectStatus(receita, 201);
+    const vincular = (codigo: string) =>
+      admin.put('/accounting/mappings', {
+        items: [
+          {
+            target: 'category',
+            id: (receita.body as { id: string }).id,
+            accountId: contas.find((c) => c.code === codigo)!.id,
+          },
+        ],
+      });
+    expectProblem(await vincular(await porChave('suppliers')), 400, 'validation_failed');
+    expectStatus(await vincular(devolucoes), 200);
+
+    const conta = await aPagar('Vacina com devolução', '20.00', { documentNumber: 'NF-55' });
+    await db((tx) =>
+      tx.financeTitle.update({ where: { id: conta }, data: { flags: ['supplier_return'], version: { increment: 1 } } }),
+    );
+    const financeiro = await outroFinanceiro();
+    expectStatus(
+      await financeiro.post(`/finance/titles/${conta}/approve`, { version: (await titulo(conta)).version }, chave()),
+      200,
+    );
+    const baixa = await admin.post(
+      '/finance/settlement-batches',
+      {
+        accountId: com.contaBancoId,
+        settledOn: hoje(),
+        lines: [{ titleId: conta, principal: '20.00', discount: '1.00' }],
+      },
+      chave(),
+    );
+    expectStatus(baixa, 201);
+    const pagamento = (await diario(mes, '&kind=settlement')).find((l) => l.description.endsWith('com devolução'))!;
+    expect(pagamento.lines.find((l) => l.account.code === devolucoes)).toMatchObject({ credit: '1.00' });
   });
 
   it('exporta o diário em CSV e em Excel, um débito e um crédito por linha, com o registro da auditoria', async () => {

@@ -1,7 +1,7 @@
 -- ADR-0056 (Lucro Real, etapa 5): Contábil. Plano de contas, vínculos, fechamento do mês e os lançamentos gravados nele.
 --
 -- O mês aberto não é gravado: as visões da próxima migração traduzem os fatos dos outros módulos em débito e crédito na
--- hora. Aqui ficam as tabelas. Só acrescenta; as duas colunas novas em tabelas existentes aceitam nulo.
+-- hora. Aqui ficam as tabelas. Só acrescenta; as três colunas novas em tabelas existentes aceitam nulo.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -14,6 +14,16 @@ ALTER TABLE "finance_titles" ADD CONSTRAINT "finance_titles_competence_check" CH
   OR (extract(day FROM "competence_on") = 1 AND "competence_on" BETWEEN DATE '2020-01-01' AND DATE '2099-12-01'));
 COMMENT ON COLUMN "finance_titles"."competence_on" IS
   'ADR-0056: o mês em que a conta entra no resultado (dia 1). Nulo: o mês do vencimento na despesa fixa, o da emissão nas outras.';
+
+-- O mês da despesa fixa que o título cobre. Adiar o vencimento não muda o mês, e o job não cria outro título para ele.
+ALTER TABLE "finance_titles" ADD COLUMN "recurring_month" DATE;
+ALTER TABLE "finance_titles" ADD CONSTRAINT "finance_titles_recurring_month_check" CHECK (
+  "recurring_month" IS NULL OR ("recurring_id" IS NOT NULL AND extract(day FROM "recurring_month") = 1));
+COMMENT ON COLUMN "finance_titles"."recurring_month" IS
+  'ADR-0056: o mês do modelo que o título cobre (dia 1). Nulo no título antigo com o vencimento de origem: o mês dele.';
+DROP INDEX "finance_titles_recurring_once";
+CREATE UNIQUE INDEX "finance_titles_recurring_once" ON "finance_titles" ("tenant_id", "recurring_id", "recurring_month")
+  WHERE "recurring_id" IS NOT NULL;
 
 ALTER TABLE "stock_attachments" ADD COLUMN "document_type" TEXT;
 ALTER TABLE "stock_attachments" ADD CONSTRAINT "stock_attachments_document_type_check" CHECK (
@@ -32,21 +42,39 @@ AS $$
     FROM (SELECT coalesce(p_competence, CASE WHEN p_recurring THEN date_trunc('month', p_due)::date END) AS month) m
 $$;
 
--- A competência muda depois da baixa, mas nunca no título que vem de outra origem nem no cancelado.
+-- A competência muda depois da baixa, mas nunca no título que vem de outra origem, no cancelado nem no que já entrou num
+-- mês fechado: o lançamento gravado ficaria num mês e o painel noutro. Adiar a despesa fixa não muda o mês dela.
 CREATE FUNCTION "finance_titles_competence_guard"() RETURNS trigger
   LANGUAGE plpgsql
   SET search_path = pg_catalog, public, pg_temp
 AS $$
 BEGIN
-  IF NEW.competence_on IS DISTINCT FROM OLD.competence_on
-     AND (OLD.origin NOT IN ('manual', 'stock_receipt', 'legacy', 'received_note') OR OLD.status = 'cancelled') THEN
-    RAISE EXCEPTION 'finance_title_locked: a competência deste título segue a origem'
-      USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
+  IF OLD.recurring_month IS NOT NULL AND NEW.recurring_month IS DISTINCT FROM OLD.recurring_month THEN
+    RAISE EXCEPTION 'commerce_identity_immutable: o mês da despesa fixa não muda'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'commerce_identity_immutable';
+  END IF;
+  IF NEW.competence_on IS DISTINCT FROM OLD.competence_on THEN
+    IF OLD.origin NOT IN ('manual', 'stock_receipt', 'legacy', 'received_note') OR OLD.status = 'cancelled' THEN
+      RAISE EXCEPTION 'finance_title_locked: a competência deste título segue a origem'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
+    END IF;
+    -- Espera o fechamento que estiver correndo.
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended('sl:accounting:' || NEW.tenant_id::text, 0));
+    IF EXISTS (SELECT 1 FROM public.accounting_entries e
+                 JOIN public.accounting_closings c ON c.tenant_id = e.tenant_id AND c.id = e.closing_id AND c.reopened_at IS NULL
+                WHERE e.tenant_id = NEW.tenant_id AND e.source_id = NEW.id AND e.kind = 'title') THEN
+      RAISE EXCEPTION 'finance_title_month_closed: o título já entrou num mês fechado'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_month_closed';
+    END IF;
+  END IF;
+  IF NEW.recurring_id IS NOT NULL AND NEW.due_on IS DISTINCT FROM OLD.due_on THEN
+    NEW.recurring_month := coalesce(NEW.recurring_month, date_trunc('month', OLD.due_on)::date);
+    NEW.competence_on := coalesce(NEW.competence_on, date_trunc('month', OLD.due_on)::date);
   END IF;
   RETURN NEW;
 END
 $$;
-CREATE TRIGGER "finance_titles_competence_guard" BEFORE UPDATE OF "competence_on" ON "finance_titles"
+CREATE TRIGGER "finance_titles_competence_guard" BEFORE UPDATE OF "competence_on", "due_on", "recurring_month" ON "finance_titles"
   FOR EACH ROW EXECUTE FUNCTION "finance_titles_competence_guard"();
 
 -- A mesma guarda de antes, com o documento fora da trava da baixa.
@@ -381,6 +409,7 @@ CREATE TABLE "accounting_entries" (
     REFERENCES "legal_entities" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
 );
 CREATE INDEX "accounting_entries_day_idx" ON "accounting_entries" ("tenant_id", "legal_entity_id", "posted_on");
+CREATE INDEX "accounting_entries_fact_idx" ON "accounting_entries" ("tenant_id", "source_id");
 
 CREATE TABLE "accounting_lines" (
   "tenant_id" UUID NOT NULL,
@@ -917,6 +946,8 @@ CREATE POLICY tenant_purge_delete ON "accounting_loss_reviews" FOR DELETE TO sl_
 REVOKE ALL ON "accounting_loss_reviews" FROM sl_app, sl_readonly;
 GRANT SELECT, INSERT ON "accounting_loss_reviews" TO sl_app;
 
+-- A aplicação muda a competência; o mês da despesa fixa só o gatilho grava.
+GRANT UPDATE ("competence_on") ON "finance_titles" TO sl_app;
 REVOKE ALL ON FUNCTION "accounting_title_date"(date, boolean, date, date) FROM PUBLIC, sl_readonly;
 GRANT EXECUTE ON FUNCTION "accounting_title_date"(date, boolean, date, date) TO sl_app;
 REVOKE ALL ON FUNCTION "accounting_seed"(uuid) FROM PUBLIC, sl_readonly;

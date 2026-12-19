@@ -15,13 +15,21 @@ import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
-import { databaseCodeOf, isUniqueViolation } from '../../core/db/db-errors.js';
+import { databaseCodeOf, isUniqueViolation, sqlStateOf } from '../../core/db/db-errors.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { dateOf, stampOf, userNames } from '../stock/stock-views.js';
-import { accountingPeriod, currentMonth, money, monthOf, monthStart, nextMonth } from './accounting-scope.js';
+import {
+  accountingPeriod,
+  currentMonth,
+  lockAccounting,
+  money,
+  monthOf,
+  monthStart,
+  nextMonth,
+} from './accounting-scope.js';
 
 type Num = { toFixed(d: number): string };
 type CreateInput = z.output<typeof AccountingClosingCreateRequestSchema>;
@@ -149,12 +157,14 @@ export class AccountingClosingService {
            AND t.status <> 'cancelled'
           LEFT JOIN accounting_document_waivers w ON w.title_id = t.id AND w.revoked_at IS NULL
       ), receipt_line AS (
-        SELECT x.*, coalesce(t.stock_receipt_id, m.receipt_id, undone.receipt_id, ri.receipt_id, undone_item.receipt_id) AS receipt_id
+        SELECT x.*, coalesce(t.stock_receipt_id, noted.id, m.receipt_id, undone.receipt_id, ri.receipt_id, undone_item.receipt_id) AS receipt_id
           FROM (SELECT l.kind, l.source_id, l.amount, l.posted_on, l.description FROM line l WHERE l.system_key = 'goods_received'
                 UNION ALL
                 SELECT c.kind, c.source_id, c.amount, NULL, NULL FROM closed c
                   JOIN accounting_accounts a ON a.id = c.account_id AND a.system_key = 'goods_received') x
           LEFT JOIN finance_titles t ON t.id = x.source_id AND x.kind LIKE 'title%'
+          LEFT JOIN nfe_documents n ON n.id = t.nfe_document_id
+          LEFT JOIN stock_receipts noted ON noted.invoice_key = n.access_key AND noted.reversed_at IS NULL
           LEFT JOIN stock_movements m ON m.id = x.source_id AND x.kind = 'stock_movement'
           LEFT JOIN stock_movements undone ON undone.id = m.reverses_id
           LEFT JOIN consumable_movements s ON s.id = x.source_id AND x.kind = 'consumable_movement'
@@ -278,52 +288,50 @@ export class AccountingClosingService {
 
   // ================================================================ fechar e reabrir
 
-  /** Trava a rede antes de conferir: a lista que a pessoa aceitou precisa ser a de agora. */
-  private lock(tx: TenantTransactionClient, tenantId: string): Promise<number> {
-    return tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`sl:accounting:${tenantId}`}, 0))`;
-  }
-
+  /**
+   * A conferência e a gravação leem a mesma fotografia (REPEATABLE READ): o que entrar no meio fica para o mês seguinte, e a
+   * mudança que disputar com o fechamento devolve "confira de novo".
+   */
   close(auth: RequestAuth, client: ClientInfo, input: CreateInput): Promise<AccountingClosingOverview> {
-    return this.db.run(
-      async (tx) => {
-        await this.lock(tx, auth.session.tenantId);
-        const before = await this.read(tx, auth);
-        if (input.month !== before.month || before.state !== 'ready') {
-          throw new ProblemException('accounting.closing_blocked');
-        }
-        const warnings = before.issues.map((i) => ({ key: i.key, count: i.count }));
-        const seen = new Set(input.acknowledged);
-        if (seen.size !== warnings.length || warnings.some((w) => !seen.has(w.key))) {
-          throw new ProblemException('accounting.closing_changed');
-        }
-        const [row] = await this.refusing(
-          () =>
-            tx.$queryRaw<{ id: string }[]>`
-            SELECT accounting_close(${monthStart(input.month)}::date, ${input.note}::text, ${JSON.stringify(warnings)}::jsonb,
-                                    ${auth.user.id}::uuid) AS id`,
-        );
-        const closing = await tx.accountingClosing.findUniqueOrThrow({ where: { id: row!.id } });
-        await this.audit.record(
-          {
-            ...actorOf(auth, client),
-            action: 'accounting.month_closed',
-            entityType: 'accounting_closing',
-            entityId: closing.id,
-            entityLabel: input.month,
-            changes: { month: input.month, entries: closing.entries, warnings },
-          },
-          tx,
-        );
-        return this.read(tx, auth);
-      },
-      { timeout: CLOSE_TIMEOUT_MS },
+    return this.refusing(() =>
+      this.db.run(
+        async (tx) => {
+          await lockAccounting(tx, auth.session.tenantId);
+          const before = await this.read(tx, auth);
+          if (input.month !== before.month || before.state !== 'ready') {
+            throw new ProblemException('accounting.closing_blocked');
+          }
+          const warnings = before.issues.map((i) => ({ key: i.key, count: i.count }));
+          const seen = new Set(input.acknowledged);
+          if (seen.size !== warnings.length || warnings.some((w) => !seen.has(w.key))) {
+            throw new ProblemException('accounting.closing_changed');
+          }
+          const [row] = await tx.$queryRaw<{ id: string }[]>`
+          SELECT accounting_close(${monthStart(input.month)}::date, ${input.note}::text, ${JSON.stringify(warnings)}::jsonb,
+                                  ${auth.user.id}::uuid) AS id`;
+          const closing = await tx.accountingClosing.findUniqueOrThrow({ where: { id: row!.id } });
+          await this.audit.record(
+            {
+              ...actorOf(auth, client),
+              action: 'accounting.month_closed',
+              entityType: 'accounting_closing',
+              entityId: closing.id,
+              entityLabel: input.month,
+              changes: { month: input.month, entries: closing.entries, warnings },
+            },
+            tx,
+          );
+          return this.read(tx, auth);
+        },
+        { timeout: CLOSE_TIMEOUT_MS, isolationLevel: 'RepeatableRead' },
+      ),
     );
   }
 
   reopen(auth: RequestAuth, client: ClientInfo, id: string, reason: string): Promise<AccountingClosingOverview> {
     return this.db.run(
       async (tx) => {
-        await this.lock(tx, auth.session.tenantId);
+        await lockAccounting(tx, auth.session.tenantId);
         const closing = await tx.accountingClosing.findUnique({ where: { id } });
         if (!closing) throw new ProblemException('resource.not_found');
         await this.refusing(
@@ -354,6 +362,13 @@ export class AccountingClosingService {
       if (code === 'accounting_not_last') throw new ProblemException('accounting.closing_not_last');
       if (code === 'accounting_month_order' || code === 'accounting_unclassified') {
         throw new ProblemException('accounting.closing_blocked');
+      }
+      // Outra pessoa fechou o mês ou trocou o início enquanto este fechamento esperava.
+      if (
+        ['40001', '40P01'].includes(sqlStateOf(error) ?? '') ||
+        isUniqueViolation(error, 'accounting_closings_month_key')
+      ) {
+        throw new ProblemException('accounting.closing_changed');
       }
       throw error;
     }
@@ -412,7 +427,7 @@ export class AccountingClosingService {
   /** Só enquanto o mês da despesa está aberto: o mês fechado guarda a dispensa que valeu nele. */
   revoke(auth: RequestAuth, client: ClientInfo, id: string): Promise<AccountingClosingOverview> {
     return this.db.run(async (tx) => {
-      await this.lock(tx, auth.session.tenantId);
+      await lockAccounting(tx, auth.session.tenantId);
       const waiver = await tx.accountingDocumentWaiver.findFirst({ where: { id, revokedAt: null } });
       const [closed] = waiver
         ? await tx.$queryRaw<{ one: number }[]>`

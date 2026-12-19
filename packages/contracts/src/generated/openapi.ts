@@ -23106,7 +23106,6 @@ export interface components {
         | 'finance_opening'
         | 'finance_transfer'
         | 'title'
-        | 'title_cancelled'
         | 'title_written_off'
         | 'settlement'
         | 'settlement_reversed'
@@ -41614,7 +41613,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `finance.invalid_transition`, `accounting.month_closed` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -60091,7 +60090,6 @@ export interface operations {
           | 'finance_opening'
           | 'finance_transfer'
           | 'title'
-          | 'title_cancelled'
           | 'title_written_off'
           | 'settlement'
           | 'settlement_reversed'

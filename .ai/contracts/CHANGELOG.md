@@ -32,12 +32,14 @@ ADR-0056 (Lucro Real, etapa 5). Migrações `20261220100000_m06_contabil` e `202
 - `FinanceTitle.competence` (o mês em que a conta entra no resultado), e `competence` opcional em `POST /finance/titles`,
   `PATCH /finance/titles/:id` e `POST /finance/titles/paid`.
 - `StockAttachment.document` (`sanitary_report`, `destruction_proof` ou `other`; nulo nos arquivos de antes) e `document`, opcional, em
-  `POST /stock/attachments`, só no descarte.
+  `POST /stock/attachments`, só no descarte. Os arquivos de antes, sem tipo, não contam no limite de cinco (`stockAttachmentsCounted`).
 
 ### Muda o significado
 - No painel, as despesas do Financeiro entram no **mês de competência**, não mais no da emissão. Sem competência informada, vale a data da
   emissão, e a despesa fixa usa o mês do vencimento.
-- `PATCH /finance/titles/:id` aceita a competência e o número do documento que faltava também depois da baixa.
+- `PATCH /finance/titles/:id` aceita a competência e o número do documento que faltava também depois da baixa. A competência da conta que
+  já entrou num mês fechado não muda: `accounting.month_closed`.
+- A despesa fixa guarda o mês do modelo: adiar o vencimento não muda a competência nem gera outro título para o mesmo mês.
 
 ## 0.74.0 — 2026-12-19 (Pacotes: caixa x competência)
 

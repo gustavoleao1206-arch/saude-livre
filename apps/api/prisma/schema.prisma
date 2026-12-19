@@ -2816,6 +2816,8 @@ model FinanceTitle {
   amountChangedBy            String?   @map("amount_changed_by") @db.Uuid
   /// 0.16.1 (decisão 37): título gerado pela despesa fixa e a conferência posterior da despesa já paga.
   recurringId                String?   @map("recurring_id") @db.Uuid
+  /// ADR-0056: o mês do modelo que o título cobre (dia 1); nulo no título antigo com o vencimento de origem.
+  recurringMonth             DateTime? @map("recurring_month") @db.Date
   postReviewedAt             DateTime? @map("post_reviewed_at") @db.Timestamptz(6)
   postReviewedBy             String?   @map("post_reviewed_by") @db.Uuid
   /// M10c (ADR-0030): o fechamento do acerto entre CNPJs e o outro CNPJ (contraparte `legal_entity`). Sem UPDATE.
@@ -4713,6 +4715,7 @@ model AccountingEntry {
   @@unique([tenantId, closingId, kind, sourceId, legalEntityId], map: "accounting_entries_source_key")
   @@unique([tenantId, closingId, legalEntityId, number], map: "accounting_entries_number_key")
   @@index([tenantId, legalEntityId, postedOn], map: "accounting_entries_day_idx")
+  @@index([tenantId, sourceId], map: "accounting_entries_fact_idx")
   @@map("accounting_entries")
 }
 
