@@ -2,6 +2,27 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
+## Em construção (19/12/2026): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
+
+- **Seis telas novas no grupo Contábil**, só para Administrador, Financeiro e Auditor (o Gerente de unidade não vê):
+  - **DRE** (`/contabil/dre`): por CNPJ ou consolidada, mês a mês, com os indedutíveis à parte. A transferência Matriz → Filial não
+    vira receita nem custo.
+  - **Lançamentos** (`/contabil/lancamentos`) e **Balancete** (`/contabil/balancete`): débito e crédito gerados das vendas, aplicações,
+    perdas, compras, contas e pagamentos. Ninguém digita lançamento.
+  - **Perdas de vacina** (`/contabil/perdas`): a perda nasce indedutível e só muda com o laudo, a prova da inutilização e a conferência.
+  - **Fechamento do mês** (`/contabil/fechamento`): cobra despesa sem documento, conta a conferir, categoria sem conta, caixa aberto e
+    diferença com o Financeiro. O que muda depois entra no próximo mês aberto.
+  - **Plano de contas** (`/contabil/plano-de-contas`): já preenchido para clínica de vacinas, com vínculos, centros de custo e o mês de
+    início.
+- **Exportação contábil** ganhou o diário em CSV e Excel, com Data, Conta Débito, Conta Crédito, Valor, Histórico, CNPJ, Centro de
+  Custo e Chave/Número da NF.
+- **Contas a pagar e a receber** têm o mês de competência, e o painel gerencial segue a mesma data. **Descartes** pedem o que cada
+  arquivo comprova.
+- **Migrações** `20261220100000` e `20261220110000`, aditivas. O início do Contábil é o mês da publicação e pode mudar até o primeiro
+  fechamento.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+
 ## Publicação 128 (19/12/2026, 13h41): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
 
 - **A receita nasce na dose aplicada**, no mesmo dia do custo. O razão `sale_revenue_entries` só recebe inclusão, quem lança é o banco

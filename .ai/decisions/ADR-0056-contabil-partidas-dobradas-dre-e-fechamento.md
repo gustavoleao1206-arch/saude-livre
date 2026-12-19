@@ -109,3 +109,20 @@ contas é aberto em pares de mesmo valor. Mês aberto sai marcado como provisór
 2. A receita na unidade que vendeu e o custo na que aplicou, na visão por CNPJ.
 3. A data de início e os saldos de implantação.
 4. Retenções sofridas, hoje num valor só (etapa 8).
+
+## 11. Decisões da construção
+
+1. **Competência no que já nasce pago:** a despesa paga e a receita recebida usam o mês da baixa, quando a pessoa não escolhe outro.
+2. **Depois da baixa** só mudam a competência e o número do documento que faltava. É o que o fechamento cobra, e o valor, a categoria e o
+   vencimento continuam travados. Documento já gravado não se troca.
+3. **Folha e tributos** não pedem documento fiscal: o comprovante deles é o recibo ou a guia.
+4. **A marca dedutível vale a do fechamento.** Ela fica gravada em cada linha do mês fechado; mudar a conta depois não mexe no que já
+   foi entregue ao contador.
+5. **Caixa e bancos** são conferidos pelo saldo total, sem corte de mês. O pagamento depois da meia-noite fica no dia do caixa no
+   Financeiro e no dia do pagamento aqui, e um corte acusaria diferença onde não há.
+6. **Categoria que muda de conta entre o fechamento e a baixa:** a baixa usa o passivo de hoje. Se a categoria passou de Fornecedores
+   para Salários no meio, sobra um saldo em cada conta até o próximo ajuste do contador.
+7. **Perda na transferência** (a falta dada como perdida) entra na DRE como perda sem laudo, e não na tela Perdas de vacina: ela não tem
+   descarte nem frasco para conferir.
+8. **Desempenho:** DRE, diário e balancete em até 2 s e a conferência do fechamento em até 4 s, com um ano inteiro aberto e 25 mil
+   vendas. Mês fechado não é recalculado, então a rotina mensal fica bem abaixo disso.
