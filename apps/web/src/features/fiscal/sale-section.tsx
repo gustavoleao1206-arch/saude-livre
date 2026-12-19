@@ -36,6 +36,8 @@ function SaleNotes({ sale }: { sale: C.Sale }) {
   const notes = useLoad(
     useCallback(() => (withPackage ? api.saleNotes(sale.id) : Promise.resolve(null)), [api, sale.id, withPackage]),
   );
+  // Até saber qual é o caso, a prévia da venda inteira não aparece.
+  const ready = !withPackage || !!notes.data;
   const byDose = notes.data?.timing === "application" ? notes.data : null;
   const reload = () => {
     state.reload();
@@ -46,7 +48,7 @@ function SaleNotes({ sale }: { sale: C.Sale }) {
     <Section title="Nota fiscal">
       <LoadState state={state} />
       {withPackage && <LoadState state={notes} />}
-      {!byDose && <SalePreview sale={sale} onEmitted={reload} />}
+      {ready && !byDose && <SalePreview sale={sale} onEmitted={reload} />}
       {byDose ? (
         <DoseNotes sale={sale} notes={byDose} onEmitted={reload} />
       ) : valid ? (

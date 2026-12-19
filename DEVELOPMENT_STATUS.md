@@ -17,10 +17,12 @@ _Atualizado em 19/12/2026 pelo Claude._
 
 **Não publicada.** Antes: CI verde, ensaio das migrações, backup e OK do proprietário.
 
-## CRM fora do menu (19/12/2026)
+## Publicação 127 (19/12/2026, 11h21): CRM fora do menu
 
 - O proprietário pediu para tirar o CRM de Comercial e marketing. Saiu só o item do menu: a lista de contatos e o histórico
   continuam em `/crm`, pelos atalhos de Pacotes e planos ("Retornos no CRM"), e nenhum registro de contato foi apagado.
+- producao `7df2c6ec`, main `ca185c74`, sem migração. Não repetir. Conferida sem sessão: contêiner saudável na versão nova e
+  `/crm` e `/vendas` pedem login.
 
 ## Publicação 126 (19/12/2026, 07h58): etapa 3 do Lucro Real inteira
 
