@@ -50,7 +50,7 @@
 | 0 | Estoque em uma data | **Cancelada** e retirada do código (contratos 0.66.0); nunca publicada |
 | 1 | Menu em oito grupos, Matriz ou Filial no menu, Frente de caixa separada de Vendas, acessos do Gerente e nota substituta | **No ar** (contratos 0.66.0, publicação 124) |
 | 2 | Custo médio por produto e CNPJ, congelado em cada saída | **No ar** desde 18/12, validada (ADR-0053, contratos 0.67.0, publicação 125) |
-| 3 | Entradas, catálogo fiscal, insumos e transferência da matriz para a filial com NF-e | Em três partes (ADR-0054): a 3.1, notas em XML e transferência com NF-e, está na develop (contratos 0.68.0); a 3.2 e a 3.3 esperam |
+| 3 | Entradas, catálogo fiscal, insumos e transferência da matriz para a filial com NF-e | **No ar** desde 19/12, validada (ADR-0054, em três partes, contratos 0.73.0, publicação 126) |
 | 4 | Pacotes: adiantamento, competência, antecipação e gatilho da NFS-e | Espera |
 | 5 | Plano de contas, lançamentos, DRE, fechamento, perdas com laudo e exportação | Espera |
 | 6 a 9 | Imobilizado, conciliação, apuração e retenções, comercial | Esperam |
@@ -63,7 +63,7 @@
 |---|---|
 | Visão geral | Dashboard |
 | Atendimento | Pacientes, Agendamentos, Aplicações, Envios ao DataSUS |
-| Comercial e marketing | Vendas, CRM, Pacotes e planos, Empresas e convênios |
+| Comercial e marketing | Vendas, Pacotes e planos, Empresas e convênios (o CRM saiu em 19/12/2026, a pedido do proprietário) |
 | Suprimentos e estoque | Catálogo de vacinas, Estoque e lotes, Transferências entre unidades, Perdas e avarias, Compras, Fornecedores |
 | Financeiro | Frente de caixa, Fluxo de caixa, Contas a pagar, Contas a receber |
 | Fiscal | Notas emitidas, Emitidas e recebidas, Notas de entrada (XML) (etapa 3), Configuração fiscal |
