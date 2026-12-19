@@ -10,6 +10,8 @@ import type {
   FiscalIssuerChannel,
   FiscalNationalEnvironment,
   FiscalOperationNature,
+  FiscalPackageNoteTiming,
+  FiscalSaleNotes,
   FiscalSettings,
   FiscalSpecialTaxRegime,
   FiscalSettingsList,
@@ -35,6 +37,7 @@ import { NationalFiscalProvider, NationalNotReady, type NfseDocumentRef } from '
 import { SefinTransportError } from './national/sefin-client.js';
 import { FiscalDocumentCipher } from '../../core/crypto/fiscal-document.js';
 import { dpsSequenceNext, raiseDpsFloor } from './fiscal-dps-sequence.js';
+import { noteFacts, type NoteFacts, reviewOf, saleNotes } from './fiscal-notes.js';
 
 export type FiscalSettingsInput = z.output<typeof FiscalSettingsUpdateRequestSchema>;
 type FiscalSettingsRow = Prisma.FiscalSettingsGetPayload<object>;
@@ -84,6 +87,7 @@ const DEFAULT_ESTABLISHMENT = {
   incidenceMunicipalityCode: null,
   issuerChannel: 'national_api' as FiscalIssuerChannel,
   applicationWaitMinutes: 0,
+  packageNoteTiming: 'payment' as FiscalPackageNoteTiming,
 };
 
 /** Os dados do estabelecimento gravados (ADR-0049). */
@@ -96,6 +100,7 @@ function establishmentOf(row: FiscalSettingsRow) {
     incidenceMunicipalityCode: row.incidenceMunicipalityCode,
     issuerChannel: row.issuerChannel as FiscalIssuerChannel,
     applicationWaitMinutes: row.applicationWaitMinutes,
+    packageNoteTiming: row.packageNoteTiming as FiscalPackageNoteTiming,
   };
 }
 
@@ -194,6 +199,7 @@ export class FiscalService {
       incidenceMunicipalityCode: input.incidenceMunicipalityCode,
       issuerChannel: input.issuerChannel,
       applicationWaitMinutes: input.applicationWaitMinutes,
+      ...(input.packageNoteTiming ? { packageNoteTiming: input.packageNoteTiming } : {}),
     };
   }
 
@@ -329,6 +335,7 @@ export class FiscalService {
                   incidenceMunicipalityCode: input.establishment.incidenceMunicipalityCode,
                   issuerChannel: input.establishment.issuerChannel,
                   applicationWaitMinutes: input.establishment.applicationWaitMinutes,
+                  packageNoteTiming: row.packageNoteTiming,
                 }
               : {}),
             ...(national
@@ -491,8 +498,50 @@ export class FiscalService {
     );
   }
 
-  /** Põe na fila a nota de uma venda paga sem nota válida (venda antiga ou depois de uma cancelada). */
-  async enqueue(auth: RequestAuth, client: ClientInfo, saleId: string): Promise<FiscalDocument> {
+  /** As notas que a venda deveria ter e as que tem (ADR-0055 §4). */
+  async saleNotes(auth: RequestAuth, saleId: string): Promise<FiscalSaleNotes> {
+    return this.db.run(async (tx) => {
+      const sale = await tx.sale.findUnique({
+        where: { id: saleId },
+        select: {
+          id: true,
+          number: true,
+          unitId: true,
+          status: true,
+          paymentStatus: true,
+          total: true,
+          packageNoteTiming: true,
+        },
+      });
+      if (!sale || !hasAt(auth.grants, sale.unitId, 'fiscal.read')) throw new ProblemException('resource.not_found');
+      const unit = await tx.unit.findUniqueOrThrow({ where: { id: sale.unitId }, select: { timezone: true } });
+      const settled = ['paid', 'partially_refunded'].includes(sale.paymentStatus);
+      return saleNotes(tx, {
+        id: sale.id,
+        tenantId: auth.session.tenantId,
+        number: sale.number,
+        // A venda quitada antes desta escolha existir tem a nota no pagamento.
+        packageNoteTiming: sale.packageNoteTiming ?? (settled ? 'payment' : null),
+        timezone: unit.timezone,
+        settled: saleAcceptsFiscalDocument({
+          status: sale.status,
+          paymentStatus: sale.paymentStatus,
+          total: money(sale.total),
+        }),
+      });
+    });
+  }
+
+  /**
+   * Põe na fila a nota de uma venda paga sem nota válida (venda antiga ou depois de uma cancelada) ou, com a dose, a
+   * nota de uma dose de pacote aplicada, na venda em que ela sai por dose (ADR-0055 §4).
+   */
+  async enqueue(
+    auth: RequestAuth,
+    client: ClientInfo,
+    saleId: string,
+    entitlementId: string | null = null,
+  ): Promise<FiscalDocument> {
     return this.db.run(async (tx) => {
       const [sale] = await tx.$queryRaw<
         {
@@ -502,12 +551,15 @@ export class FiscalService {
           status: string;
           payment_status: string;
           total: Prisma.Decimal;
+          note_amount: Prisma.Decimal;
+          timing: string | null;
           customer_kind: string;
           payer_person_id: string | null;
           company_id: string | null;
           taker_name: string | null;
         }[]
       >`SELECT s.id, s.unit_id, s.legal_entity_id, s.status, s.payment_status, s.total, s.customer_kind,
+               sale_note_amount(s.tenant_id, s.id) AS note_amount, s.package_note_timing AS timing,
                s.payer_person_id, s.company_id, coalesce(c.corporate_name, p.full_name) AS taker_name
           FROM sales s
           LEFT JOIN client_companies c ON c.tenant_id = s.tenant_id AND c.id = s.company_id AND s.customer_kind = 'company'
@@ -532,17 +584,30 @@ export class FiscalService {
       const company = sale.customer_kind === 'company';
       const takerId = company ? sale.company_id : sale.payer_person_id;
       if (!takerId) throw new ProblemException('fiscal.sale_not_paid');
+      const dose = entitlementId
+        ? await this.appliedDose(tx, auth.session.tenantId, { id: sale.id, timing: sale.timing }, entitlementId)
+        : null;
+      const total = dose?.amount ?? sale.note_amount;
+      if (total.lte(0)) {
+        throw fieldError(
+          dose ? 'entitlementId' : 'saleId',
+          dose
+            ? 'Esta dose ficou sem valor no pacote: não há nota a emitir'
+            : 'Esta venda só tem pacote, e a nota dele sai em cada dose aplicada',
+        );
+      }
       const active = await tx.fiscalDocument.findFirst({
-        where: { saleId: sale.id, status: { not: 'cancelled' } },
+        where: { saleId: sale.id, entitlementId, status: { not: 'cancelled' } },
         select: { id: true },
       });
       if (active) throw new ProblemException('fiscal.document_exists');
-      const total = sale.total;
       const tax = (rate: Prisma.Decimal) => total.mul(rate).div(100).toDecimalPlaces(2);
       const row = await tx.fiscalDocument.create({
         data: {
           tenantId: auth.session.tenantId,
           saleId: sale.id,
+          entitlementId,
+          competenceAt: dose?.appliedAt ?? null,
           unitId: sale.unit_id,
           legalEntityId: sale.legal_entity_id,
           takerKind: company ? 'company' : 'person',
@@ -568,7 +633,7 @@ export class FiscalService {
           entityType: 'fiscal_document',
           entityId: row.id,
           entityLabel: null,
-          changes: { amount: money(row.amount) },
+          changes: { amount: money(row.amount), ...(entitlementId ? { entitlementId } : {}) },
         },
         tx,
       );
@@ -576,9 +641,33 @@ export class FiscalService {
     });
   }
 
+  /** A dose de pacote da venda, com a aplicação que vale e a parte dela no pacote. */
+  private async appliedDose(
+    tx: TenantTransactionClient,
+    tenantId: string,
+    sale: { id: string; timing: string | null },
+    entitlementId: string,
+  ): Promise<{ amount: Prisma.Decimal; appliedAt: Date }> {
+    const [dose] = await tx.$queryRaw<{ amount: Prisma.Decimal | null; applied_at: Date | null }[]>`
+      SELECT x.amount, a.applied_at
+        FROM dose_entitlements e
+        LEFT JOIN vaccine_applications a ON a.entitlement_id = e.id AND a.reversed_at IS NULL
+        LEFT JOIN sale_dose_amounts(${tenantId}::uuid, ${sale.id}::uuid) x ON x.entitlement_id = e.id
+       WHERE e.id = ${entitlementId}::uuid AND e.sale_id = ${sale.id}::uuid AND e.package_item_position IS NOT NULL`;
+    if (!dose) throw fieldError('entitlementId', 'A dose não é de um pacote desta venda');
+    if (sale.timing !== 'application') {
+      throw fieldError('entitlementId', 'Nesta venda, o pacote sai na nota do pagamento');
+    }
+    if (!dose.applied_at || !dose.amount) {
+      throw fieldError('entitlementId', 'A nota da dose sai depois que ela é aplicada');
+    }
+    return { amount: dose.amount, appliedAt: dose.applied_at };
+  }
+
   /**
    * A rejeitada volta para a fila com o código de serviço e as alíquotas da configuração ATUAL do CNPJ (a rejeição
-   * costuma ser de configuração); valor e tomador não mudam.
+   * costuma ser de configuração) e com o valor que a venda ou a dose tem agora (ADR-0055 §4). O tomador não muda. A nota
+   * em consulta conserva tudo o que foi transmitido.
    */
   async retry(auth: RequestAuth, client: ClientInfo, id: string, channelReviewed = false): Promise<FiscalDocument> {
     return this.db.run(async (tx) => {
@@ -591,7 +680,16 @@ export class FiscalService {
         where: { tenantId_legalEntityId: { tenantId: auth.session.tenantId, legalEntityId: row.legalEntityId } },
       });
       if (!settings?.enabled || !settings.serviceCode) throw new ProblemException('fiscal.not_configured');
-      const tax = (rate: Prisma.Decimal) => row.amount.mul(rate).div(100).toDecimalPlaces(2);
+      const facts = consultOnly ? undefined : (await noteFacts(tx, [id])).get(id);
+      if (facts?.entitlementId && !facts.applicationId) {
+        throw new ProblemException('fiscal.invalid_status', {
+          detail: 'A dose desta nota foi estornada. Se ela for aplicada de novo, a nota volta para a fila sozinha.',
+        });
+      }
+      const amount = facts?.amount ?? row.amount;
+      // Nada ficou a faturar (a venda foi cancelada ou a dose perdeu o valor).
+      if (amount.lte(0)) throw new ProblemException('fiscal.sale_not_paid');
+      const tax = (rate: Prisma.Decimal) => amount.mul(rate).div(100).toDecimalPlaces(2);
       const updated = await tx.fiscalDocument.update({
         where: { id },
         data: {
@@ -604,6 +702,8 @@ export class FiscalService {
             : {
                 // ADR-0049: o reenvio monta outro retrato (a venda pode ter ganho a aplicação, ou a configuração mudou).
                 snapshotId: null,
+                amount,
+                competenceAt: facts?.appliedAt ?? null,
                 serviceCode: settings.serviceCode,
                 issRate: settings.issRate,
                 issAmount: tax(settings.issRate),
@@ -771,9 +871,22 @@ export class FiscalService {
     };
   }
 
+  private doseOf(row: DocumentRow, facts: NoteFacts | undefined): Pick<FiscalDocument, 'dose' | 'review'> {
+    return {
+      dose: facts?.entitlementId
+        ? { entitlementId: facts.entitlementId, vaccine: facts.vaccine ?? '', appliedOn: facts.appliedOn }
+        : null,
+      review: reviewOf({ status: row.status, amount: money(row.amount) }, facts),
+    };
+  }
+
   private async views(tx: TenantTransactionClient, rows: DocumentRow[]): Promise<FiscalDocument[]> {
     if (rows.length === 0) return [];
-    const [sales, units, entities, users] = await Promise.all([
+    const [facts, sales, units, entities, users] = await Promise.all([
+      noteFacts(
+        tx,
+        rows.map((r) => r.id),
+      ),
       tx.sale.findMany({ where: { id: { in: rows.map((r) => r.saleId) } }, select: { id: true, number: true } }),
       tx.unit.findMany({ where: { id: { in: rows.map((r) => r.unitId) } }, select: { id: true, name: true } }),
       tx.legalEntity.findMany({
@@ -823,6 +936,7 @@ export class FiscalService {
               reason: r.cancelReason,
             }
           : null,
+      ...this.doseOf(r, facts.get(r.id)),
       createdAt: r.createdAt.toISOString(),
     }));
   }

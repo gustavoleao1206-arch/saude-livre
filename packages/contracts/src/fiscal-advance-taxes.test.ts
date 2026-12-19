@@ -60,7 +60,10 @@ describe('CBS e IBS do pagamento antecipado (ADR-0055 §3)', () => {
   });
 
   it('a alíquota subiu: a diferença entra no débito do dia da dose', () => {
-    const rising = (cents: bigint, on: string) => ({ cbsCents: cents / (on < '2027-07-01' ? 100n : 10n), ibsCents: 0n });
+    const rising = (cents: bigint, on: string) => ({
+      cbsCents: cents / (on < '2027-07-01' ? 100n : 10n),
+      ibsCents: 0n,
+    });
     const { movements } = advanceTaxMovements([day('2027-06-30', 10_000n), day('2027-07-01', 0n, 10_000n)], rising);
     expect(advanceTaxDebit(movements[1]!)).toEqual({ cbsCents: 900n, ibsCents: 0n });
   });

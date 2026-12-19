@@ -355,7 +355,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 90: a nota recebida que vira conta a pagar (ADR-0054 §13), só colunas, índices e gatilhos.
     // 91: os créditos de CBS e IBS (ADR-0054 §14), três tabelas já nos passos acima.
     // 92: a receita por dose aplicada (ADR-0055), com o ponto de partida por rede ativa.
-    expect(names.length).toBe(92);
+    // 93: a nota do pacote por dose (ADR-0055 §4), só colunas, índices, gatilhos e funções.
+    expect(names.length).toBe(93);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

@@ -14,6 +14,7 @@ import {
   FiscalDocumentPageSchema,
   FiscalDocumentRetryRequestSchema,
   FiscalDocumentSchema,
+  FiscalSaleNotesSchema,
   type FiscalSettings,
   type FiscalSettingsList,
   FiscalSettingsListSchema,
@@ -227,12 +228,24 @@ export class FiscalController {
     res.send(file.pdf);
   }
 
+  @Get('sales/:saleId/notes')
+  @RequirePermission('fiscal.read')
+  @ApiOperation({
+    operationId: 'getFiscalSaleNotes',
+    summary: 'As notas que a venda deveria ter (a da venda e, com a nota por dose, as das doses) e as que tem',
+  })
+  @ResponseSchema(FiscalSaleNotesSchema, { description: 'Notas da venda' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'resource.not_found')
+  saleNotes(@Param('saleId', { schema: UuidSchema }) saleId: string, @CurrentAuth() auth: RequestAuth) {
+    return this.fiscal.saleNotes(auth, saleId);
+  }
+
   @Post('documents')
   @RequirePermission('fiscal.write')
   @ApiIdempotencyKey({ required: true })
   @ApiOperation({
     operationId: 'createFiscalDocument',
-    summary: 'Põe na fila a nota de uma venda paga sem nota válida (venda antiga ou substituição)',
+    summary: 'Põe na fila a nota de uma venda paga ou de uma dose de pacote aplicada, sem nota válida',
   })
   @ResponseSchema(FiscalDocumentSchema, { status: HttpStatus.CREATED, description: 'Nota na fila' })
   @ApiProblems(
@@ -244,7 +257,7 @@ export class FiscalController {
     'fiscal.document_exists',
   )
   create(
-    @Body({ schema: FiscalDocumentCreateRequestSchema }) body: { saleId: string },
+    @Body({ schema: FiscalDocumentCreateRequestSchema }) body: { saleId: string; entitlementId?: string },
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ) {
@@ -259,7 +272,7 @@ export class FiscalController {
         storeResponse: true,
         required: true,
       },
-      () => this.fiscal.enqueue(auth, meta.client, body.saleId),
+      () => this.fiscal.enqueue(auth, meta.client, body.saleId, body.entitlementId ?? null),
     );
   }
 

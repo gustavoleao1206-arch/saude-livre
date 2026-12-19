@@ -28,12 +28,12 @@ type TaxOf = (cents: bigint, on: string) => AdvanceTax | null;
 interface EventRow {
   readonly sale_id: string;
   readonly legal_entity_id: string;
-  readonly occurred_on: Date;
-  readonly tax_on: Date | null;
-  readonly net_received: { toFixed(d: number): string };
-  readonly recognized: { toFixed(d: number): string };
+  /** Os dias em texto (AAAA-MM-DD) e os valores em centavos: são dezenas de milhares de linhas. */
+  readonly occurred_on: string;
+  readonly tax_on: string | null;
+  readonly net_cents: bigint;
+  readonly recognized_cents: bigint;
 }
-const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const NONE: AdvanceTax = { cbsCents: 0n, ibsCents: 0n };
 
 /** O mês de uma venda ou a soma das vendas de um CNPJ, em centavos. */
@@ -120,7 +120,9 @@ export class FiscalAdvanceTaxesService {
             FROM sale_customer_events v
            WHERE v.legal_entity_id = ANY(${[...entities.keys()]}::uuid[]) AND v.occurred_on <= ${until}::date
            GROUP BY 1, 2, 3, 4)
-        SELECT d.* FROM d
+        SELECT d.sale_id, d.legal_entity_id, d.occurred_on::text, d.tax_on::text,
+               (d.net_received * 100)::bigint AS net_cents, (d.recognized * 100)::bigint AS recognized_cents
+          FROM d
          WHERE d.sale_id IN (SELECT x.sale_id FROM d x GROUP BY x.sale_id
                              HAVING max(x.occurred_on) >= ${from}::date OR sum(x.net_received - x.recognized) > 0)`;
       const taxOf = await this.rules(tx, [...entities.keys()]);
@@ -165,11 +167,12 @@ export class FiscalAdvanceTaxesService {
         this.cursors.encodeName('fiscal_advance_taxes', owner, { name: String(last.number), id: last.id }),
       );
       const rows = await tx.$queryRaw<EventRow[]>`
-        SELECT v.sale_id, v.legal_entity_id, v.occurred_on, v.tax_on, sum(v.received - v.returned) AS net_received,
-               sum(v.recognized) AS recognized
+        SELECT v.sale_id, v.legal_entity_id, v.occurred_on::text, v.tax_on::text,
+               (sum(v.received - v.returned) * 100)::bigint AS net_cents,
+               (sum(v.recognized) * 100)::bigint AS recognized_cents
           FROM sale_customer_events v
          WHERE v.sale_id = ANY(${page.items.map((s) => s.id)}::uuid[]) AND v.occurred_on <= ${until}::date
-         GROUP BY 1, 2, 3, 4`;
+         GROUP BY v.sale_id, v.legal_entity_id, v.occurred_on, v.tax_on`;
       const taxOf = await this.rules(tx, entities);
       const events = bySale(rows);
       return {
@@ -239,11 +242,10 @@ function bySale(rows: readonly EventRow[]): Map<string, EventRow[]> {
 function daysOf(rows: readonly EventRow[]): AdvanceTaxDay[] {
   const days = new Map<string, { netReceivedCents: bigint; revenue: { taxOn: string; cents: bigint }[] }>();
   for (const r of rows) {
-    const on = iso(r.occurred_on);
+    const on = r.occurred_on;
     const day = days.get(on) ?? { netReceivedCents: 0n, revenue: [] };
-    day.netReceivedCents += moneyToCents(r.net_received.toFixed(2));
-    const cents = moneyToCents(r.recognized.toFixed(2));
-    if (cents !== 0n) day.revenue.push({ taxOn: r.tax_on ? iso(r.tax_on) : on, cents });
+    day.netReceivedCents += r.net_cents;
+    if (r.recognized_cents !== 0n) day.revenue.push({ taxOn: r.tax_on ?? on, cents: r.recognized_cents });
     days.set(on, day);
   }
   return [...days].map(([on, day]) => ({ on, ...day }));

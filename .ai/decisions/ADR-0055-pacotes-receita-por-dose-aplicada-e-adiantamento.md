@@ -17,7 +17,8 @@ infla dezembro e deixa o ano seguinte só com custo. No Lucro Real, a receita e 
 2. **O serviço** (consulta, aplicação avulsa sem dose nossa) nasce na confirmação da venda, porque o CRM não registra quando ele é
    prestado. Fica como ponto a revisar se esse registro passar a existir.
 3. **O razão da receita (`sale_revenue_entries`) só recebe inclusão.** Cada linha tem o dia do fato, a venda, o item, a dose, a
-   aplicação, a unidade da venda, a unidade que aplicou e o valor com sinal:
+   aplicação, a unidade da venda, a unidade que aplicou, o valor com sinal e o dia em que a receita nasceu (`origin_on`, que dá a
+   alíquota do imposto no estorno):
    - dose aplicada: o valor dela, no dia da aplicação;
    - dose estornada: a linha contrária, no dia do estorno;
    - cancelamento que muda o valor das doses já aplicadas: um ajuste no dia do cancelamento;
@@ -87,6 +88,21 @@ Não confirmado em fonte oficial: o tipo de documento do pagamento antecipado. B
     - dose estornada depois de emitir: **a nota autorizada não é cancelada sozinha**; aparece como pendência;
     - cancelamento que muda o valor da dose já faturada: a nota aparece como "valor diferente", para cancelar e emitir outra.
 19. O momento da nota muda a data da nota, não a do tributo (§3).
+20. **A competência da nota da dose é o dia da aplicação** (`fiscal_documents.competence_at`), mesmo que ela saia depois. A da nota da venda
+    segue como antes.
+21. **O que conferir é calculado na leitura**, só para a nota autorizada: dose estornada, dose aplicada de novo depois da nota ou valor
+    diferente. A frente de Vendas mostra "Conferir nota", e o Fiscal mostra "Conferir com a venda".
+22. A nota rejeitada, ao ser reenviada, recalcula o valor pelo que a venda ou a dose tem agora. A nota em consulta conserva o que foi
+    transmitido. A da dose estornada antes da emissão fica rejeitada (`DOSE-ESTORNADA`), sem reenvio manual.
+23. Uma nota válida por venda **e por dose**: o índice único do ADR-0015 passa a considerar as duas.
+
+### 4.1 Telas
+
+- **Adiantamento de clientes** (`/financeiro/adiantamentos`, `finance.read`): o movimento do mês, por unidade e venda a venda.
+- **Antecipação de CBS e IBS** (`/fiscal/antecipacao`, `fiscal.read`): o mês de cada CNPJ, com o aviso do ano de teste e a base legal.
+- **Configuração fiscal › Estabelecimento**: a escolha "Nota do pacote".
+- **Venda › Nota fiscal**: no modo "em cada dose", a nota dos itens fora do pacote, a de cada dose aplicada e as que faltam.
+- **Painel gerencial**: receita e custo pela aplicação na Visão geral; total vendido e adiantamento em Vendas.
 
 ## 5. O que fica para depois
 

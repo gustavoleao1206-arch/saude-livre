@@ -2160,6 +2160,8 @@ model Sale {
   status             String    @default("draft")
   /// unpaid | partial | paid | partially_refunded | refunded
   paymentStatus      String    @default("unpaid") @map("payment_status")
+  /// payment | application: gravado quando a venda é quitada (ADR-0055 §4)
+  packageNoteTiming  String?   @map("package_note_timing")
   grossTotal         Decimal   @default(0) @map("gross_total") @db.Decimal(14, 2)
   discountTotal      Decimal   @default(0) @map("discount_total") @db.Decimal(14, 2)
   total              Decimal   @default(0) @db.Decimal(14, 2)
@@ -3314,6 +3316,8 @@ model FiscalSettings {
   /// national_api | municipal_system
   issuerChannel             String    @default("national_api") @map("issuer_channel")
   applicationWaitMinutes    Int       @default(0) @map("application_wait_minutes")
+  /// payment | application: quando sai a nota do pacote (ADR-0055 §4)
+  packageNoteTiming         String    @default("payment") @map("package_note_timing")
   version                   Int       @default(1)
   updatedAt                 DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   updatedBy                 String    @map("updated_by") @db.Uuid
@@ -3806,6 +3810,10 @@ model FiscalDocument {
   /// simulated | homologation | production
   environment         String?
   saleId              String    @map("sale_id") @db.Uuid
+  /// A dose de pacote da nota (ADR-0055 §4); nula na nota da venda.
+  entitlementId       String?   @map("entitlement_id") @db.Uuid
+  /// O dia do serviço da nota da dose; nulo: o da entrada na fila.
+  competenceAt        DateTime? @map("competence_at") @db.Timestamptz(6)
   unitId              String    @map("unit_id") @db.Uuid
   legalEntityId       String    @map("legal_entity_id") @db.Uuid
   takerKind           String    @map("taker_kind")

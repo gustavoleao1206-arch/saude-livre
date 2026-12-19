@@ -231,6 +231,7 @@ export class NationalFiscalProvider implements FiscalProvider {
         issRate: true,
         serviceCode: true,
         createdAt: true,
+        competenceAt: true,
         snapshotId: true,
       },
     });
@@ -337,7 +338,7 @@ export class NationalFiscalProvider implements FiscalProvider {
     const input: DpsInput = {
       environment,
       issuedAt: new Date(now.getTime() - CLOCK_MARGIN_MS),
-      competenceAt: row.createdAt,
+      competenceAt: row.competenceAt ?? row.createdAt,
       appVersion: NFSE_APP_VERSION,
       series,
       number,

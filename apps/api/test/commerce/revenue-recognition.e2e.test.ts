@@ -270,7 +270,7 @@ describe('Receita por dose aplicada e adiantamento de clientes (ADR-0055, sl_tes
     });
 
     await aplicar(d[0]!.id);
-    const parte = d[0]!.package!.allocatedAmount!;
+    const parte = d[0]!.package!.allocatedAmount;
     const depois = await adiantamento();
     expect(numero(pago.total.closing) - numero(depois.total.closing)).toBe(numero(parte));
     for (const leitura of [antes, pago, depois]) {
@@ -413,7 +413,7 @@ describe('Receita por dose aplicada e adiantamento de clientes (ADR-0055, sl_tes
     }
     const d = await doses(v.id);
     await aplicar(d[0]!.id);
-    const parte = d[0]!.package!.allocatedAmount!;
+    const parte = d[0]!.package!.allocatedAmount;
     const depois = await daVenda(v.id);
     expect(depois.supplied.base).toBe(parte);
     expect(numero(depois.balance.base)).toBe(33_333n - numero(parte));

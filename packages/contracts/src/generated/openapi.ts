@@ -5704,7 +5704,7 @@ export interface paths {
     /** Notas fiscais da unidade (cursor) */
     get: operations['listFiscalDocuments'];
     put?: never;
-    /** Põe na fila a nota de uma venda paga sem nota válida (venda antiga ou substituição) */
+    /** Põe na fila a nota de uma venda paga ou de uma dose de pacote aplicada, sem nota válida */
     post: operations['createFiscalDocument'];
     delete?: never;
     options?: never;
@@ -5755,6 +5755,23 @@ export interface paths {
     };
     /** DANFSe (PDF) da NFS-e, pedido ao ADN na hora e não guardado (auditado) */
     get: operations['downloadFiscalDocumentDanfse'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/sales/{saleId}/notes': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** As notas que a venda deveria ter (a da venda e, com a nota por dose, as das doses) e as que tem */
+    get: operations['getFiscalSaleNotes'];
     put?: never;
     post?: never;
     delete?: never;
@@ -5926,7 +5943,7 @@ export interface paths {
     };
     get?: never;
     put?: never;
-    /** Prévia da nota de uma venda confirmada (sem valor fiscal; não reserva número nem grava) */
+    /** Prévia da nota de uma venda ou de uma dose de pacote (sem valor fiscal; não reserva número nem grava) */
     post: operations['previewFiscalDocument'];
     delete?: never;
     options?: never;
@@ -19058,6 +19075,8 @@ export interface components {
       /** @enum {string} */
       issuerChannel: 'national_api' | 'municipal_system';
       applicationWaitMinutes: number;
+      /** @enum {string} */
+      packageNoteTiming?: 'payment' | 'application';
     };
     FiscalSettingsUpdateRequest: {
       version: number;
@@ -19168,6 +19187,8 @@ export interface components {
       issuerChannel: 'national_api' | 'municipal_system';
       /** @default 0 */
       applicationWaitMinutes: number;
+      /** @enum {string} */
+      packageNoteTiming?: 'payment' | 'application';
     };
     FiscalCertificateState: {
       certificate: components['schemas']['FiscalCertificate'] | null;
@@ -19267,12 +19288,64 @@ export interface components {
         name: string;
         reason: string;
       } | null;
+      dose?: {
+        /** Format: uuid */
+        entitlementId: string;
+        vaccine: string;
+        /** Format: date */
+        appliedOn: string | null;
+      } | null;
+      /** @enum {string|null} */
+      review?: 'dose_reversed' | 'application_changed' | 'amount_changed' | null;
       /** Format: date-time */
       createdAt: string;
+    };
+    FiscalSaleNotes: {
+      sale: {
+        /** Format: uuid */
+        id: string;
+        number: number | null;
+      };
+      /** @enum {string|null} */
+      timing: 'payment' | 'application' | null;
+      note: {
+        amount: string;
+        document: {
+          /** Format: uuid */
+          id: string;
+          /** @enum {string} */
+          status: 'queued' | 'processing' | 'authorized' | 'rejected' | 'cancelled';
+          number: string | null;
+        } | null;
+        /** @enum {string|null} */
+        review: 'dose_reversed' | 'application_changed' | 'amount_changed' | null;
+        missing: boolean;
+      } | null;
+      doses: {
+        /** Format: uuid */
+        entitlementId: string;
+        vaccine: string;
+        /** Format: date */
+        appliedOn: string | null;
+        amount: string;
+        document: {
+          /** Format: uuid */
+          id: string;
+          /** @enum {string} */
+          status: 'queued' | 'processing' | 'authorized' | 'rejected' | 'cancelled';
+          number: string | null;
+        } | null;
+        /** @enum {string|null} */
+        review: 'dose_reversed' | 'application_changed' | 'amount_changed' | null;
+        missing: boolean;
+      }[];
+      waitingDoses: number;
     };
     FiscalDocumentCreateRequest: {
       /** Format: uuid */
       saleId: string;
+      /** Format: uuid */
+      entitlementId?: string;
     };
     FiscalDocumentRetryRequest: {
       version?: number;
@@ -19513,6 +19586,8 @@ export interface components {
     FiscalPreviewRequest: {
       /** Format: uuid */
       saleId: string;
+      /** Format: uuid */
+      entitlementId?: string;
     };
     FiscalPreview: {
       /** @enum {boolean} */
@@ -50585,6 +50660,61 @@ export interface operations {
         };
         content: {
           'application/pdf': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getFiscalSaleNotes: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        saleId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Notas da venda */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalSaleNotes'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
         };
       };
     };

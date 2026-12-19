@@ -2,6 +2,21 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
+## Construída, sem publicar (19/12/2026): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
+
+- **A receita nasce na dose aplicada**, no mesmo dia do custo. O razão `sale_revenue_entries` só recebe inclusão, quem lança é o banco
+  no fim da transação, e a conferência diária completa o que faltar.
+- **Tela nova, Adiantamento de clientes** (`/financeiro/adiantamentos`): o que foi pago e ainda não virou dose, por mês, unidade e venda.
+  O pacote vencido com dose sem uso fica como pendência e não vira receita sozinho.
+- **Tela nova, Antecipação de CBS e IBS** (`/fiscal/antecipacao`): o imposto do pagamento antecipado e o acerto em cada dose, por CNPJ.
+  Em 2026 os valores são para conferência (ano de teste).
+- **Nota do pacote por CNPJ**: no pagamento (padrão, como hoje) ou em cada dose aplicada. Vale para as vendas quitadas a partir da
+  mudança. A nota autorizada nunca é cancelada sozinha: se a dose for estornada, ela aparece para conferir.
+- **Painel gerencial**: receita, resultado e margem pela aplicação. O total vendido e o adiantamento ficam em Vendas.
+- **Migrações** `20261219230000` (cria o razão e lança o ponto de partida das vendas já feitas) e `20261220000000`.
+
+**Não publicada.** Antes: CI verde, ensaio das migrações, backup e OK do proprietário.
+
 ## CRM fora do menu (19/12/2026)
 
 - O proprietário pediu para tirar o CRM de Comercial e marketing. Saiu só o item do menu: a lista de contatos e o histórico

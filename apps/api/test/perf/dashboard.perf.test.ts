@@ -97,6 +97,49 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
     expectStatus(aplicada, 201);
     const aplicacaoId = (aplicada.body as { id: string }).id;
     const unidades = net.units.map((u) => u.id);
+    // ADR-0055 §4: vendas de pacote com a nota por dose, para o balcão.
+    const vacina = (await admin.get(`/vaccines/${sup.vacinaId}`)).body as { version: number };
+    expectStatus(
+      await admin.patch(`/vaccines/${sup.vacinaId}`, { version: vacina.version, cardGroup: 'influenza' }),
+      200,
+    );
+    const criado = await admin.post(
+      '/vaccine-packages',
+      { name: 'Pacote da massa', items: [{ vaccineId: sup.vacinaId, doses: 3 }] },
+      chave(),
+    );
+    expectStatus(criado, 201);
+    const pacoteId = (criado.body as { id: string }).id;
+    expectStatus(
+      await admin.post(
+        '/sale-prices',
+        { itemKind: 'package', itemId: pacoteId, unitId: null, price: '300.00' },
+        chave(),
+      ),
+      201,
+    );
+    const termo = await admin.post('/package-terms', { body: 'Termo de adesão ao pacote de vacinação (teste).' });
+    expectStatus(await admin.post(`/package-terms/${(termo.body as { id: string }).id}/publish`), 200);
+    const outra = await semearFamilia(admin, 'B', t.clock.now());
+    const rascunho = await admin.post(
+      '/sales',
+      {
+        unitId: mcz,
+        payerPersonId: outra.maeId,
+        items: [{ itemKind: 'package', itemId: pacoteId, beneficiaryPersonId: outra.filhoId, quantity: 1 }],
+      },
+      { headers: { ...chave().headers, 'X-Unit-Id': mcz } },
+    );
+    expectStatus(rascunho, 201);
+    const vendaPacote = rascunho.body as { id: string; version: number };
+    expectStatus(
+      await admin.post(
+        `/sales/${vendaPacote.id}/confirm`,
+        { version: vendaPacote.version },
+        { headers: { ...chave().headers, 'X-Unit-Id': mcz } },
+      ),
+      200,
+    );
     await runInTenantTransaction(
       owner,
       { tenantId: net.tenantId },
@@ -182,6 +225,48 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
         await tx.$executeRawUnsafe(
           'ANALYZE vaccine_applications, stock_movements, dose_entitlements, sales, sale_payments, sale_revenue_entries',
         );
+      },
+      { timeout: 900_000, maxWait: 30_000 },
+    );
+    await runInTenantTransaction(
+      owner,
+      { tenantId: net.tenantId },
+      async (tx) => {
+        // Um quarto das vendas a mais: pacote quitado com a nota em cada dose, tudo na unidade do balcão.
+        await tx.$executeRawUnsafe(
+          `CREATE TEMP TABLE semente ON COMMIT DROP AS
+             SELECT g, uuidv7() AS id, uuidv7() AS item_id,
+                    now() - (g % ${String(DIAS)}) * interval '1 day' - (g % 600) * interval '1 minute' AS at
+               FROM generate_series(1, ${String(Math.floor(VENDAS / 4))}) AS g`,
+        );
+        const item = await tx.saleItem.findFirstOrThrow({ where: { saleId: vendaPacote.id }, select: { id: true } });
+        const direitos = await tx.doseEntitlement.findMany({
+          where: { saleId: vendaPacote.id },
+          select: { id: true },
+        });
+        const tabelas = ['sales', 'sale_items', 'dose_entitlements'];
+        for (const tabela of tabelas) await tx.$executeRawUnsafe(`ALTER TABLE ${tabela} DISABLE TRIGGER USER`);
+        await clonar(tx, 'sales', vendaPacote.id, {
+          id: 's.id',
+          number: '2000000 + s.g',
+          created_at: 's.at',
+          updated_at: 's.at',
+          confirmed_at: 's.at',
+          paid_total: '300',
+          payment_status: "'paid'",
+          package_note_timing: "'application'",
+        });
+        await clonar(tx, 'sale_items', item.id, { id: 's.item_id', sale_id: 's.id' });
+        for (const direito of direitos) {
+          await clonar(tx, 'dose_entitlements', direito.id, {
+            id: 'uuidv7()',
+            sale_id: 's.id',
+            sale_item_id: 's.item_id',
+            created_at: 's.at',
+          });
+        }
+        for (const tabela of tabelas) await tx.$executeRawUnsafe(`ALTER TABLE ${tabela} ENABLE TRIGGER USER`);
+        await tx.$executeRawUnsafe('ANALYZE sales, sale_items, dose_entitlements');
       },
       { timeout: 900_000, maxWait: 30_000 },
     );

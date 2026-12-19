@@ -6291,6 +6291,19 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  'GET /fiscal/sales/{saleId}/notes': {
+    acesso: FISCAL_LER,
+    inocua: () => ({ caminho: `/fiscal/sales/${rnd()}/notes`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'notas da venda de outro tenant',
+        (id) => atk.admin.get(`/fiscal/sales/${id}/notes`),
+        vic.comercial.vendaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'POST /fiscal/documents': {
     acesso: FISCAL_ESCREVER,
     inocua: () => ({ caminho: '/fiscal/documents', corpo: {}, status: [400], idempotente: true }),

@@ -35,6 +35,9 @@ export type FreezeOutcome =
   /** Falha inesperada ao montar o retrato: a nota volta à fila com espera (nada foi ao emissor). */
   | { readonly kind: 'error' };
 
+/** Dose de pacote estornada antes da emissão (ADR-0055 §4); o gatilho da aplicação procura por este código. */
+export const DOSE_REVERSED_CODE = 'DOSE-ESTORNADA';
+
 /** Espera curta entre as conferências da aplicação (a nota volta à fila sem contar tentativa). */
 const WAIT_STEP_MS = 5 * 60_000;
 
@@ -62,6 +65,7 @@ export async function freezeDocument(
       issRate: true,
       takerKind: true,
       createdAt: true,
+      entitlementId: true,
       snapshotId: true,
     },
   });
@@ -76,11 +80,31 @@ export async function freezeDocument(
   const settings = await tx.fiscalSettings.findFirstOrThrow({ where: { legalEntityId: doc.legalEntityId } });
   const unit = await tx.unit.findUniqueOrThrow({ where: { id: doc.unitId }, select: { timezone: true } });
   const descSettings = await descriptionSettingsOf(tx, doc.legalEntityId, settings.serviceDescription);
+  const sale = await tx.sale.findUniqueOrThrow({ where: { id: doc.saleId }, select: { packageNoteTiming: true } });
   const content = await loadSaleContent(tx, input.tenantId, doc.saleId, {
+    scope: { entitlementId: doc.entitlementId, withoutPackages: sale.packageNoteTiming === 'application' },
     fields: descSettings.fields,
     timezone: unit.timezone,
     cipher: input.cipher,
   });
+
+  // A nota da dose (ADR-0055 §4) só sai com a aplicação valendo, e o dia dela é a competência. Estornada antes de emitir,
+  // a nota é rejeitada com este código e volta à fila sozinha se a dose for aplicada de novo.
+  let dose: { appliedAt: Date } | null = null;
+  if (doc.entitlementId) {
+    const applicationId = content.refs[0]?.applicationId;
+    if (!applicationId) {
+      return {
+        kind: 'invalid',
+        code: DOSE_REVERSED_CODE,
+        message: 'A dose foi estornada antes da emissão. Se ela for aplicada de novo, a nota volta para a fila.',
+      };
+    }
+    dose = await tx.vaccineApplication.findUniqueOrThrow({
+      where: { id: applicationId },
+      select: { appliedAt: true },
+    });
+  }
 
   // Espera pela aplicação (padrão 0 = não espera): só as doses de aplicação imediata, nunca as de pacote ou futuras.
   if (settings.applicationWaitMinutes > 0 && content.pendingApplications > 0) {
@@ -103,7 +127,7 @@ export async function freezeDocument(
   }
 
   const amountCents = moneyToCents(m2(doc.amount));
-  const competence = competenceOf(unit.timezone, doc.createdAt);
+  const competence = competenceOf(unit.timezone, dose?.appliedAt ?? doc.createdAt);
   const approximate = await approximateRatesFor(tx, settings, competence);
   const described = describe(descSettings, content, amountCents, approximate, false);
   if (!described.ok) {
@@ -208,6 +232,7 @@ export async function freezeDocument(
     where: { id: doc.id },
     data: {
       snapshotId: snapshot.id,
+      ...(dose ? { competenceAt: dose.appliedAt } : {}),
       issAmount: taxes.iss.amount,
       ...(taxes.ibsCbs
         ? {
