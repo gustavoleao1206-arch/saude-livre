@@ -2,7 +2,7 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
-## Em construção (19/12/2026): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
+## Publicação 129 (19/12/2026, 19h26): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
 
 - **Seis telas novas no grupo Contábil**, só para Administrador, Financeiro e Auditor (o Gerente de unidade não vê):
   - **DRE** (`/contabil/dre`): por CNPJ ou consolidada, mês a mês, com os indedutíveis à parte. A transferência Matriz → Filial não
@@ -23,8 +23,13 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Migrações** `20261220100000` e `20261220110000`, aditivas. O início do Contábil é o mês da publicação e pode mudar até o primeiro
   fechamento.
 
-**Não publicada.** Na develop desde 19/12 às 18h07 (`3390a464`, CI verde) e na main (`d5a51ee6`). Faltam a CI da main, o backup e o
-OK do proprietário.
+**Conferido em 19/12/2026:** API (2.272 testes), telas (4.064), navegador com a API fictícia (144), desempenho e ensaio das duas migrações
+sobre dados da versão que estava no ar, sem divergência.
+
+producao `503b6771`, main `d5a51ee6`, develop `3390a464`, com o backup e o OK do proprietário. Não repetir. Conferida sem sessão: o
+contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as telas e as 124 rotas de leitura de contábil, financeiro,
+fiscal, estoque, vendas e painel pedem login. Falta o proprietário validar as telas e escolher o mês de início (recomendado: 01/2027, antes
+do primeiro fechamento). A etapa 6 só começa com novo OK.
 
 ## Publicação 128 (19/12/2026, 13h41): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
 
