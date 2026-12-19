@@ -491,6 +491,65 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Esta perda já foi decidida ou o valor do estorno mudou. Atualize a lista.',
   },
+  // (0.75.0, ADR-0056) Contábil.
+  {
+    code: 'accounting.month_closed',
+    status: 409,
+    message: 'O Contábil já tem mês fechado. Reabra os meses antes de mudar o início.',
+  },
+  {
+    code: 'accounting.closing_blocked',
+    status: 409,
+    message: 'O mês tem pendências que impedem o fechamento. Atualize a tela e resolva o que falta.',
+  },
+  {
+    code: 'accounting.closing_changed',
+    status: 409,
+    message: 'Os avisos do fechamento mudaram. Confira a lista e confirme de novo.',
+  },
+  {
+    code: 'accounting.closing_not_last',
+    status: 409,
+    message: 'Só o último mês fechado pode ser reaberto.',
+  },
+  {
+    code: 'accounting.code_taken',
+    status: 409,
+    message: 'Já existe uma conta com este código.',
+    field: 'code',
+  },
+  {
+    code: 'accounting.account_in_use',
+    status: 409,
+    message: 'Esta conta é usada pelos lançamentos automáticos ou por um vínculo. Troque o vínculo antes de inativar.',
+  },
+  {
+    code: 'accounting.cost_center_in_use',
+    status: 409,
+    message: 'Este centro de custo é de uma unidade ou está num vínculo. Troque o vínculo antes de inativar.',
+  },
+  {
+    code: 'accounting.name_taken',
+    status: 409,
+    message: 'Já existe um centro de custo com este nome.',
+    field: 'name',
+  },
+  {
+    code: 'accounting.document_present',
+    status: 409,
+    message: 'Esta conta já tem documento ou já foi dispensada. Atualize a lista.',
+  },
+  {
+    code: 'accounting.loss_documents_missing',
+    status: 409,
+    message:
+      'Anexe o laudo da autoridade sanitária e a prova da inutilização ao descarte antes de marcar como dedutível.',
+  },
+  {
+    code: 'accounting.export_too_large',
+    status: 422,
+    message: 'O diário deste mês é grande demais para um arquivo só. Exporte por CNPJ.',
+  },
   {
     code: 'fiscal.national_production_locked',
     status: 422,

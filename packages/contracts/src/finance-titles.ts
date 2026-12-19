@@ -20,6 +20,7 @@ import {
   type FinanceTitleOrigin,
   type FinanceTitleStatus,
 } from './finance.js';
+import { FISCAL_EXPORT_MONTH_PATTERN } from './fiscal-export.js';
 import {
   centsToMoney,
   MoneySchema,
@@ -248,6 +249,13 @@ export const suggestLateCharges = (input: {
   };
 };
 
+/** (0.75.0, ADR-0056) Mês de competência da conta, `AAAA-MM`. */
+export const CompetenceMonthSchema = z
+  .string({ error: 'Informe o mês de competência' })
+  .trim()
+  .regex(FISCAL_EXPORT_MONTH_PATTERN, 'Use o mês no formato AAAA-MM')
+  .refine((month) => month >= '2020-01' && month <= '2099-12', 'Mês de competência inválido');
+
 export const FinanceTitleSchema = z
   .object({
     ...titleCore,
@@ -280,6 +288,11 @@ export const FinanceTitleSchema = z
      * XML. Nulo nas outras origens.
      */
     note: z.object({ kind: z.enum(['service', 'goods']), id: UuidSchema }).nullable(),
+    /**
+     * (0.75.0, ADR-0056) O mês em que a conta entra no resultado (`AAAA-MM`): o informado, o do vencimento na despesa fixa
+     * ou o da emissão.
+     */
+    competence: z.string(),
   })
   .meta({ id: 'FinanceTitle' });
 
@@ -441,6 +454,8 @@ export const FinanceTitleCreateRequestSchema = z
     expectedAccountId: z.uuid({ error: 'Selecione a conta' }).nullable().default(null),
     /** (0.39.0, ADR-0037) Só na conta a pagar de uma parcela (cada boleto tem o seu código). */
     paymentCode: nullableFormField(PaymentCodeInputSchema).default(null),
+    /** (0.75.0, ADR-0056) O mês de competência de todas as parcelas; sem ele, o da emissão. */
+    competence: CompetenceMonthSchema.nullable().default(null),
   })
   .superRefine((v, ctx) => {
     if (v.paymentCode === null) return;
@@ -472,6 +487,8 @@ export const FinanceTitleUpdateRequestSchema = z
     amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero').optional(),
     /** (0.39.0, ADR-0037) Só na conta a pagar, enquanto nada foi baixado; `null` apaga. */
     paymentCode: nullableFormField(PaymentCodeInputSchema).optional(),
+    /** (0.75.0, ADR-0056) O mês de competência. */
+    competence: CompetenceMonthSchema.optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'FinanceTitleUpdateRequest' });
@@ -494,6 +511,8 @@ export const FinanceTitleSettledCreateRequestSchema = z
     amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero'),
     accountId: z.uuid({ error: 'Selecione a conta' }),
     settledOn: IsoDateSchema,
+    /** (0.75.0, ADR-0056) O mês de competência; sem ele, o da emissão. */
+    competence: CompetenceMonthSchema.nullable().default(null),
   })
   .meta({ id: 'FinanceTitleSettledCreateRequest' });
 export type FinanceTitleSettledCreateRequest = z.input<typeof FinanceTitleSettledCreateRequestSchema>;

@@ -51,6 +51,19 @@ export type StockAttachmentType = (typeof STOCK_ATTACHMENT_TYPES)[number];
 export const STOCK_ATTACHMENT_MAX_BYTES = 5 * 1024 * 1024;
 export const STOCK_ATTACHMENTS_PER_OWNER = 5;
 
+/**
+ * (0.75.0, ADR-0056) O que o arquivo do descarte comprova. O laudo e a prova da inutilização são os dois documentos que
+ * tornam a perda de vacina dedutível no IRPJ (RIR/2018, art. 303, II, "a").
+ */
+export const STOCK_ATTACHMENT_DOCUMENTS = ['sanitary_report', 'destruction_proof', 'other'] as const;
+export const StockAttachmentDocumentSchema = z.enum(STOCK_ATTACHMENT_DOCUMENTS, { error: 'Selecione o documento' });
+export type StockAttachmentDocument = z.infer<typeof StockAttachmentDocumentSchema>;
+export const STOCK_ATTACHMENT_DOCUMENT_LABELS: Record<StockAttachmentDocument, string> = {
+  sanitary_report: 'Laudo da autoridade sanitária',
+  destruction_proof: 'Prova da inutilização',
+  other: 'Outro documento',
+};
+
 export const StockAttachmentSchema = z
   .object({
     id: UuidSchema,
@@ -59,6 +72,8 @@ export const StockAttachmentSchema = z
     fileName: z.string(),
     contentType: z.enum(STOCK_ATTACHMENT_TYPES),
     sizeBytes: z.number().int().min(1),
+    /** (0.75.0) Só no descarte; nulo nos arquivos de antes e nos outros registros. */
+    document: StockAttachmentDocumentSchema.nullable(),
     created: PersonStampSchema,
   })
   .meta({ id: 'StockAttachment' });
@@ -68,11 +83,18 @@ export type StockAttachment = z.infer<typeof StockAttachmentSchema>;
  * `POST /stock/attachments?ownerType&ownerId&fileName` com o arquivo no corpo (`Content-Type` do arquivo, até 5 MB).
  * O nome vai na consulta (sem caminho, até 120 caracteres); o conteúdo nunca vai na URL.
  */
-export const StockAttachmentUploadQuerySchema = z.object({
-  ownerType: StockAttachmentOwnerSchema,
-  ownerId: z.uuid({ error: 'Registro inválido' }),
-  fileName: cleanText(1, 120).refine((v) => !/[\\/]/.test(v), 'Nome de arquivo inválido'),
-});
+export const StockAttachmentUploadQuerySchema = z
+  .object({
+    ownerType: StockAttachmentOwnerSchema,
+    ownerId: z.uuid({ error: 'Registro inválido' }),
+    fileName: cleanText(1, 120).refine((v) => !/[\\/]/.test(v), 'Nome de arquivo inválido'),
+    /** (0.75.0) Só no descarte: o que o arquivo comprova. */
+    document: StockAttachmentDocumentSchema.optional(),
+  })
+  .refine((q) => q.document === undefined || q.ownerType === 'disposal', {
+    path: ['document'],
+    message: 'O tipo do documento é só do descarte',
+  });
 export type StockAttachmentUploadQuery = z.input<typeof StockAttachmentUploadQuerySchema>;
 export const StockAttachmentListQuerySchema = z.object({
   ownerType: StockAttachmentOwnerSchema,
