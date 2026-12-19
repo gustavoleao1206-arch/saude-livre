@@ -2358,6 +2358,36 @@ model SalePayment {
   @@map("sale_payments")
 }
 
+/// ADR-0055: o razão da receita da venda (só inclusão, gravado pelo banco: `sale_revenue_sync`).
+model SaleRevenueEntry {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId        String   @map("sale_id") @db.Uuid
+  saleItemId    String   @map("sale_item_id") @db.Uuid
+  entitlementId String?  @map("entitlement_id") @db.Uuid
+  applicationId String?  @map("application_id") @db.Uuid
+  unitId        String   @map("unit_id") @db.Uuid
+  legalEntityId String   @map("legal_entity_id") @db.Uuid
+  appliedUnitId String?  @map("applied_unit_id") @db.Uuid
+  /// dose_applied | dose_reversed | service_sold | adjustment
+  kind          String
+  doses         Int
+  amount        Decimal  @db.Decimal(14, 2)
+  recognizedOn  DateTime @map("recognized_on") @db.Date
+  opening       Boolean  @default(false)
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, unitId, recognizedOn], map: "sale_revenue_entries_unit_day_idx")
+  @@index([tenantId, saleId], map: "sale_revenue_entries_sale_idx")
+  @@index([tenantId, saleItemId], map: "sale_revenue_entries_item_idx")
+  @@index([tenantId, entitlementId], map: "sale_revenue_entries_entitlement_idx")
+  @@index([tenantId, applicationId], map: "sale_revenue_entries_application_idx")
+  @@index([tenantId, appliedUnitId], map: "sale_revenue_entries_applied_unit_idx")
+  @@index([tenantId, legalEntityId, recognizedOn], map: "sale_revenue_entries_legal_entity_idx")
+  @@map("sale_revenue_entries")
+}
+
 /// Devolução ao cliente: pendente → feita | com o Financeiro (PIX) | trocada por outra forma.
 model SaleRefund {
   tenantId             String    @map("tenant_id") @db.Uuid

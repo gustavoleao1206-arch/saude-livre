@@ -26,7 +26,8 @@ export interface FinanceReconciliationResult {
  * - totais da venda × pagamentos e devoluções;
  * - dinheiro do balcão e transferências × movimentos;
  * - diferença da sessão fechada × razão;
- * - direitos de dose e recebíveis do balcão.
+ * - direitos de dose e recebíveis do balcão;
+ * - receita lançada × doses aplicadas e serviços (ADR-0055), que a própria conferência completa.
  *
  * Com divergência, grava um evento `finance.ledger_divergence` por dia (resultado `failure`, só os
  * nomes das conferências e a contagem, sem valores nem dado pessoal) e um aviso no log com os ids.
@@ -71,7 +72,9 @@ export class FinanceReconciliationService implements OnApplicationBootstrap, OnM
         result.tenants += 1;
         await this.db.runAs({ tenantId, userId: null }, async (tx) => {
           const rows = await tx.$queryRaw<{ check_name: string; ref_id: string }[]>`
-            SELECT check_name, ref_id::text FROM finance_ledger_divergences() ORDER BY check_name, ref_id`;
+            SELECT check_name, ref_id::text FROM finance_ledger_divergences()
+            UNION ALL SELECT 'sale_revenue', sale_id::text FROM sale_revenue_divergences()
+            ORDER BY check_name, ref_id`;
           if (rows.length === 0) return;
           result.tenantsWithDivergence += 1;
           const checks = [...new Set(rows.map((r) => r.check_name))];
@@ -86,6 +89,13 @@ export class FinanceReconciliationService implements OnApplicationBootstrap, OnM
             },
             select: { id: true },
           });
+          // ADR-0055: a receita que faltou lançar é completada aqui (a rede suspensa no meio da rodada fica para depois).
+          const missing = rows.filter((r) => r.check_name === 'sale_revenue');
+          if (missing.length > 0 && (await this.jobTenants.stillActive(tx, tenantId))) {
+            for (const r of missing) {
+              await tx.$queryRaw`SELECT sale_revenue_sync(${tenantId}::uuid, ${r.ref_id}::uuid)`;
+            }
+          }
           if (recent) return;
           // A conferência só lê; a rede suspensa no meio da rodada não ganha o registro (a trava da linha da rede vale
           // só para esta gravação, não para a leitura pesada).
