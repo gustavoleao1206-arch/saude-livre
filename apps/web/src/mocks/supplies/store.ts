@@ -1,3 +1,4 @@
+import { resetNfeStore } from "@/mocks/fiscal/nfe-store";
 import * as C from "@sl/contracts";
 import type { z } from "zod";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
@@ -79,6 +80,8 @@ export interface SuppliesStore {
   stock?: import("./stock-state").StockState;
   vaccines: C.Vaccine[];
   products: C.VaccineProduct[];
+  /** (ADR-0054 §11) Insumos da rede. */
+  consumables: C.Consumable[];
   suppliers: C.Supplier[];
   orders: C.PurchaseOrder[];
   limits: C.PurchaseApprovalLimit[];
@@ -86,6 +89,7 @@ export interface SuppliesStore {
 const stores = new Map<string, SuppliesStore>();
 export function resetSuppliesStore() {
   stores.clear();
+  resetNfeStore();
   suppliesMockControls.memberships = {};
   suppliesMockControls.now = undefined;
 }
@@ -134,13 +138,35 @@ function seed(session: C.SessionContext): SuppliesStore {
       status: i === 5 ? "inactive" : "active",
     }),
   );
+  const consumables = (
+    [
+      ["Seringa descartável 3 mL sintética", "application", "unit", "7890000000017"],
+      ["Luva de procedimento M sintética", "ppe", "pair", null],
+      ["Caixa de descarte 13 L sintética", "waste", "unit", null],
+    ] as const
+  ).map(([name, category, unit, gtin], i) =>
+    C.ConsumableSchema.parse({
+      id: supplyId(701 + i),
+      name,
+      category,
+      unit,
+      gtin,
+      ncm: i === 0 ? "90183119" : null,
+      cest: null,
+      taxClassCode: null,
+      status: "active",
+      // A caixa de descarte ainda não tem movimento.
+      locked: i < 2,
+      version: 1,
+    }),
+  );
   const date = (days: number) =>
     new Date(Date.parse(`${today(session)}T12:00:00Z`) + days * 86400000).toISOString().slice(0, 10);
   const suppliers = Array.from({ length: 4 }, (_, i) =>
     C.SupplierSchema.parse({
       ...base,
       id: supplyId(201 + i),
-      cnpj: ["11222333000181", "12ABC34501DE35", "11444777000161", "45723174000110"][i],
+      cnpj: ["55667788000186", "98XYZ76501DE04", "11444777000161", "45723174000110"][i],
       corporateName: `Distribuidora Sintética ${i + 1}`,
       tradeName: `Fornecedor Exemplo ${i + 1}`,
       contactName: "Contato fictício",
@@ -200,6 +226,7 @@ function seed(session: C.SessionContext): SuppliesStore {
   return {
     vaccines,
     products,
+    consumables,
     suppliers,
     orders,
     limits: [

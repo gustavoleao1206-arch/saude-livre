@@ -39,6 +39,8 @@ export interface StockTransfersData {
   receive(id: string, input: C.StockTransferReceive): Promise<C.StockTransfer>;
   /** `POST /stock/transfers/:id/resolve`: o destino de cada lote com diferença (perda, encontrada, ficou na origem). */
   resolve(id: string, input: C.StockTransferResolve): Promise<C.StockTransfer>;
+  /** `POST /stock/transfers/:id/fiscal-issues/:issueId/resolve` (`fiscal.write`; ADR-0054): como a nota foi ajustada. */
+  resolveFiscalIssue(id: string, issueId: string, input: C.StockTransferFiscalIssueResolve): Promise<C.StockTransfer>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -125,6 +127,14 @@ export function createStockTransfersData(session: C.SessionContext): StockTransf
         await browserApi.POST("/api/v1/stock/transfers/{id}/resolve", {
           params: byId(id),
           body: parseInput(C.StockTransferResolveSchema, input),
+        }),
+      ),
+    resolveFiscalIssue: async (id, issueId, input) =>
+      parseData(
+        C.StockTransferSchema,
+        await browserApi.POST("/api/v1/stock/transfers/{id}/fiscal-issues/{issueId}/resolve", {
+          params: { path: { id: pathId(id), issueId: pathId(issueId) }, header },
+          body: parseInput(C.StockTransferFiscalIssueResolveSchema, input),
         }),
       ),
   };

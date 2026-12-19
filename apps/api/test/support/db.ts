@@ -69,6 +69,14 @@ export const TENANT_TABLES = [
   'stock_cost_positions',
   'stock_cost_adjustments',
   'stock_movements',
+  // ADR-0054 §11: insumos
+  'consumable_movements',
+  'stock_transfer_consumables',
+  'consumable_balances',
+  'consumable_cost_positions',
+  'consumable_supplier_codes',
+  'consumable_receipt_items',
+  'consumables',
   'stock_inventories',
   'stock_inventory_counts',
   // ADR-0038
@@ -133,6 +141,13 @@ export const TENANT_TABLES = [
   // M13 (ADR-0050): a busca das notas no Ambiente Nacional
   'fiscal_distribution_syncs',
   'fiscal_distribution_documents',
+  // M13 (ADR-0054): as notas de entrada em XML
+  'nfe_documents',
+  'nfe_document_items',
+  // ADR-0054 §14: os créditos de CBS e IBS
+  'fiscal_credits',
+  'fiscal_credit_entries',
+  'fiscal_credit_loss_reviews',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)
@@ -163,6 +178,7 @@ export const TENANT_TABLES = [
   'stock_transfers',
   'stock_transfer_items',
   'stock_transfer_lines',
+  'stock_transfer_fiscal_issues',
   'stock_transfer_movements',
   // M14 (ADR-0025): a central de avisos
   'notification_seen',

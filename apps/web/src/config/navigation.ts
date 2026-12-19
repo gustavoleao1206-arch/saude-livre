@@ -2,6 +2,7 @@ import {
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowUpFromLine,
+  BadgePercent,
   Banknote,
   BookOpen,
   Boxes,
@@ -9,6 +10,7 @@ import {
   CalendarDays,
   ChartNoAxesCombined,
   FileArchive,
+  FileDown,
   FileUp,
   Handshake,
   Inbox,
@@ -144,7 +146,7 @@ export const navigation: NavigationGroup[] = [
     items: [
       {
         id: "catalog",
-        label: "Catálogo de vacinas",
+        label: "Catálogo de vacinas e insumos",
         href: "/catalogo",
         icon: BookOpen,
         permission: "stock.read",
@@ -247,6 +249,22 @@ export const navigation: NavigationGroup[] = [
         icon: Inbox,
         permission: "fiscal.read",
         network: true,
+        status: "available",
+      },
+      {
+        id: "fiscal-inbound",
+        label: "Notas de entrada (XML)",
+        href: "/fiscal/entradas",
+        icon: FileDown,
+        permission: "fiscal.read",
+        status: "available",
+      },
+      {
+        id: "fiscal-credits",
+        label: "Créditos de CBS e IBS",
+        href: "/fiscal/creditos",
+        icon: BadgePercent,
+        permission: "fiscal.read",
         status: "available",
       },
       {

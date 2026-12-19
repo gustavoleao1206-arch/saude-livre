@@ -22,13 +22,17 @@ import type { PurchasesData } from "../../src/features/purchases/data";
 import type { PurchaseQuotesData } from "../../src/features/purchases/quotes-data";
 import type { ColdChainData } from "../../src/features/stock/cold-chain-data";
 import type { StockData } from "../../src/features/stock/data";
+import type { StockTransfersData } from "../../src/features/stock/transfers-data";
 import type { SuppliersData } from "../../src/features/suppliers/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCatalogMock } from "../../src/mocks/supplies/catalog";
 import { createColdChainMock } from "../../src/mocks/supplies/cold-chain";
+import { createNfeDocumentsMock } from "../../src/mocks/fiscal/nfe";
+import type { NfeDocumentsData } from "../../src/features/fiscal/data";
 import { createPurchaseQuotesMock } from "../../src/mocks/supplies/purchase-quotes";
 import { createPurchasesMock } from "../../src/mocks/supplies/purchases";
 import { createStockMock } from "../../src/mocks/supplies/stock";
+import { createStockTransfersMock } from "../../src/mocks/supplies/stock-transfers";
 import { suppliesMockControls } from "../../src/mocks/supplies/store";
 import { createSuppliersMock } from "../../src/mocks/supplies/suppliers";
 
@@ -39,6 +43,8 @@ interface Apis {
   quotes: PurchaseQuotesData;
   stock: StockData;
   cold: ColdChainData;
+  nfe: NfeDocumentsData;
+  transfers: Pick<StockTransfersData, "units" | "list" | "get" | "dispatchDirect" | "receive" | "resolve" | "cancel">;
   /**
    * (0.57.0) Só destes testes: outra pessoa sintética, com as mesmas permissões, para aprovar o que o perfil pediu
    * numa unidade em que só o administrador tem o ajuste (POST /api/v1/e2e/stock-requests/:id/approve-as-other).
@@ -102,14 +108,24 @@ const ROUTES = [
   route("GET", "vaccine-products", 200, (a, _i, q) => a.catalog.listProducts(q)),
   route("POST", "vaccine-products", 201, (a, _i, _q, b) => a.catalog.createProduct(b), true),
   route("GET", "vaccine-products/:id", 200, (a, [id]) => a.catalog.getProduct(id!)),
+  route("GET", "vaccine-products/:id/note-hint", 200, (a, [id]) => a.catalog.productNoteHint(id!)),
   route("PATCH", "vaccine-products/:id", 200, (a, [id], _q, b) => a.catalog.updateProduct(id!, b)),
   route("POST", "vaccine-products/:id/deactivate", 200, (a, [id], _q, b) => a.catalog.deactivateProduct(id!, b)),
   route("POST", "vaccine-products/:id/reactivate", 200, (a, [id], _q, b) => a.catalog.reactivateProduct(id!, b)),
+  // ADR-0054 §11 (0.70.0): os insumos da rede.
+  route("GET", "consumables", 200, (a, _i, q) => a.catalog.listConsumables(q)),
+  route("POST", "consumables", 201, (a, _i, _q, b) => a.catalog.createConsumable(b), true),
+  route("GET", "consumables/:id", 200, (a, [id]) => a.catalog.getConsumable(id!)),
+  route("GET", "consumables/:id/note-hint", 200, (a, [id]) => a.catalog.consumableNoteHint(id!)),
+  route("PATCH", "consumables/:id", 200, (a, [id], _q, b) => a.catalog.updateConsumable(id!, b)),
+  route("POST", "consumables/:id/deactivate", 200, (a, [id], _q, b) => a.catalog.deactivateConsumable(id!, b)),
+  route("POST", "consumables/:id/reactivate", 200, (a, [id], _q, b) => a.catalog.reactivateConsumable(id!, b)),
   // --- fornecedores (4.1)
   route("GET", "suppliers", 200, (a, _i, q) => a.suppliers.list(q)),
   route("POST", "suppliers", 201, (a, _i, _q, b) => a.suppliers.create(b), true),
   route("POST", "suppliers/cnpj-lookup", 200, (a, _i, _q, b) => a.suppliers.lookupCnpj((b as { cnpj: string }).cnpj)),
   route("GET", "suppliers/:id", 200, (a, [id]) => a.suppliers.get(id!)),
+  route("GET", "suppliers/:id/note-hint", 200, (a, [id]) => a.suppliers.noteHint(id!)),
   route("PATCH", "suppliers/:id", 200, (a, [id], _q, b) => a.suppliers.update(id!, b)),
   route("POST", "suppliers/:id/deactivate", 200, (a, [id], _q, b) => a.suppliers.deactivate(id!, b)),
   route("POST", "suppliers/:id/reactivate", 200, (a, [id], _q, b) => a.suppliers.reactivate(id!, b)),
@@ -153,11 +169,30 @@ const ROUTES = [
   route("GET", "stock/outflows", 200, (a, _i, q) => a.stock.outflows(q)),
   // ADR-0045 etapa 3 (0.53.0): inteligência comercial e financeira.
   route("GET", "stock/minimums/suggestions", 200, (a, _i, q) => a.stock.minimumSuggestions(q as never)),
-  // A lista abre pelo menu (ADR-0052); o fluxo completo fica no E2E contra a API real.
-  route("GET", "stock/transfers", 200, async () => ({ items: [], nextCursor: null })),
+  // Transferências: o pedido do destino e a pendência fiscal ficam no E2E contra a API real.
+  route("GET", "stock/transfers/units", 200, (a) => a.transfers.units()),
+  route("GET", "stock/transfers", 200, (a, _i, q) => a.transfers.list(q as never)),
+  route("POST", "stock/transfers", 201, (a, _i, _q, b) => a.transfers.dispatchDirect(b), true),
+  route("GET", "stock/transfers/:id", 200, (a, [id]) => a.transfers.get(id!)),
+  route("POST", "stock/transfers/:id/receive", 200, (a, [id], _q, b) => a.transfers.receive(id!, b), true),
+  route("POST", "stock/transfers/:id/resolve", 200, (a, [id], _q, b) => a.transfers.resolve(id!, b)),
+  route("POST", "stock/transfers/:id/cancel", 200, (a, [id], _q, b) => a.transfers.cancel(id!, b)),
   route("GET", "stock/transfer-suggestions", 200, (a, _i, q) => a.stock.transferSuggestions(q)),
   route("GET", "stock/supplier-comparison", 200, (a, _i, q) => a.stock.supplierComparison(q)),
   // (ADR-0053; 0.67.0) O custo médio e o custo informado depois.
+  // ADR-0054 §11 (0.70.0): saldo, saídas, contagem e histórico dos insumos.
+  route("GET", "stock/consumables", 200, (a, _i, q) => a.stock.consumableStock(q as never)),
+  route("GET", "stock/consumables/movements", 200, (a, _i, q) => a.stock.consumableMovements(q as never)),
+  route("POST", "stock/consumables/outputs", 201, (a, _i, _q, b) => a.stock.recordConsumableOutput(b), true),
+  route("POST", "stock/consumables/openings", 201, (a, _i, _q, b) => a.stock.openConsumables(b), true),
+  route("POST", "stock/consumables/counts", 201, (a, _i, _q, b) => a.stock.countConsumables(b), true),
+  route(
+    "POST",
+    "stock/consumables/movements/:id/reverse",
+    201,
+    (a, [id], _q, b) => a.stock.reverseConsumableMovement(id!, b),
+    true,
+  ),
   route("GET", "stock/costs", 200, (a, _i, q) => a.stock.costs(q)),
   route("POST", "stock/costs/inform", 201, (a, _i, _q, b) => a.stock.informCost(b), true),
   route("GET", "stock/margin-settings", 200, (a) => a.stock.marginSettings()),
@@ -230,6 +265,15 @@ const ROUTES = [
   route("GET", "stock/attachments/:id/file", 200, (a, [id]) => a.stock.downloadAttachment(id!), false, {
     binary: true,
   }),
+  // --- notas de entrada em XML (ADR-0054, 0.68.0). O corpo é o próprio arquivo (`RAW_BODY_PATHS` em fake-api.ts).
+  route("POST", "fiscal/nfe-documents", 201, (a, _i, q, b: RawBody) =>
+    a.nfe.storeNfe(q.unitId ?? "", new File([b.bytes], "nota.xml", { type: b.type })),
+  ),
+  route("GET", "fiscal/nfe-documents", 200, (a, _i, q) => a.nfe.nfeDocuments(q as never)),
+  route("GET", "fiscal/nfe-documents/pending", 200, (a, _i, q) => a.nfe.nfePending(q)),
+  route("GET", "fiscal/nfe-documents/:id", 200, (a, [id]) => a.nfe.nfeDocument(id!)),
+  route("POST", "fiscal/nfe-documents/:id/payable", 201, (a, [id]) => a.nfe.createNfePayables(id!), true),
+  route("GET", "fiscal/nfe-documents/:id/xml", 200, (a, [id]) => a.nfe.downloadNfeXml(id!), false, { binary: true }),
   // --- inteligência gerencial (ADR-0045 etapa 5, 0.55.0); o tipo e a rotina vão no caminho.
   route("GET", "stock/alert-rules", 200, (a) => a.stock.alertRules()),
   route("PUT", "stock/alert-rules/([a-z_]+)", 200, (a, [kind], _q, b) => a.stock.updateAlertRule(kind as never, b)),
@@ -348,6 +392,8 @@ export function createFakeSuppliesApi() {
       quotes: createPurchaseQuotesMock(scoped),
       stock: createStockMock(scoped),
       cold: createColdChainMock(scoped),
+      nfe: createNfeDocumentsMock(scoped),
+      transfers: createStockTransfersMock(scoped),
       stockAsOther: createStockMock({
         ...scoped,
         user: { ...scoped.user, id: OTHER_PERSON_ID, name: "Segunda pessoa sintética" },

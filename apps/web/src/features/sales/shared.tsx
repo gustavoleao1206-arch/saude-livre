@@ -189,7 +189,7 @@ export function Stamp({ value, unitId }: { value: C.PersonStamp; unitId?: string
   const timezone = session.units.find((u) => u.id === unitId)?.timezone ?? activeTimezone;
   return (
     <span>
-      {value.name} · {dateTime(value.at, timezone)}
+      {value.name || "Sistema"} · {dateTime(value.at, timezone)}
     </span>
   );
 }

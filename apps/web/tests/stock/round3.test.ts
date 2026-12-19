@@ -4,7 +4,7 @@ import { createStockMock } from "@/mocks/supplies/stock";
 import { balance, getStockState, post } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore, resetSuppliesStore, suppliesMockControls } from "@/mocks/supplies/store";
 import { getMockSession } from "@/mocks/session";
-import { admin, manager, unitId, receipt, key } from "./fixtures";
+import { admin, manager, unitId, receipt, key, supplierCnpj } from "./fixtures";
 let api: ReturnType<typeof createStockMock>;
 beforeEach(() => {
   resetSuppliesStore();
@@ -84,7 +84,7 @@ const actions: [
       }),
   ],
   ["inventário", "stock.count", (a, u) => a.openInventory({ unitId: u })],
-  ["opções", "stock.receive", (a, u) => a.receiptOptions({ unitId: u, issuerCnpj: "11222333000181" })],
+  ["opções", "stock.receive", (a, u) => a.receiptOptions({ unitId: u, issuerCnpj: supplierCnpj })],
 ];
 it.each(actions)(
   "%s: permissão só em networkPermissions não autoriza a sessão ativa",

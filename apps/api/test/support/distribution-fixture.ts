@@ -49,6 +49,12 @@ export interface FakeNote {
   readonly description?: string;
   readonly issuedAt?: string;
   readonly competence?: string;
+  /** O IBS e a CBS calculados pelo Ambiente Nacional, e o total da nota com eles. */
+  readonly ibsCbs?: { readonly cbs: string; readonly ibs: string; readonly total: string };
+  /** 1 não optante (padrão), 2 MEI, 3 ME ou EPP do Simples. */
+  readonly simples?: 1 | 2 | 3;
+  /** Código de tributação nacional; padrão, 040303. */
+  readonly serviceCode?: string;
   /** Prefixo de namespace na nota inteira (alguns municípios geram assim). */
   readonly prefix?: string;
 }
@@ -72,15 +78,24 @@ export function noteXml(n: FakeNote): { accessKey: string; xml: string } {
     `<nro>1</nro><xBairro>Centro</xBairro><cMun>2704302</cMun><UF>AL</UF><CEP>57000000</CEP></enderNac></emit>` +
     `<valores><vBC>${amount}</vBC><pAliqAplic>2.00</pAliqAplic><vISSQN>${n.iss ?? '6.00'}</vISSQN>` +
     `<vLiq>${n.net ?? amount}</vLiq></valores>` +
+    (n.ibsCbs
+      ? `<IBSCBS><cLocalidadeIncid>2704302</cLocalidadeIncid><valores><vBC>${amount}</vBC>` +
+        `<uf><pIBSUF>0.05</pIBSUF><pAliqEfetUF>0.05</pAliqEfetUF></uf>` +
+        `<mun><pIBSMun>0.05</pIBSMun><pAliqEfetMun>0.05</pAliqEfetMun></mun>` +
+        `<fed><pCBS>1.00</pCBS><pAliqEfetCBS>1.00</pAliqEfetCBS></fed></valores>` +
+        `<totCIBS><vTotNF>${n.ibsCbs.total}</vTotNF><gIBS><vIBSTot>${n.ibsCbs.ibs}</vIBSTot>` +
+        `<gIBSUFTot><vIBSUF>${n.ibsCbs.ibs}</vIBSUF></gIBSUFTot><gIBSMunTot><vIBSMun>0.00</vIBSMun></gIBSMunTot></gIBS>` +
+        `<gCBS><vCBS>${n.ibsCbs.cbs}</vCBS></gCBS></totCIBS></IBSCBS>`
+      : '') +
     `<DPS versao="1.01"><infDPS Id="DPS27043022${emitter.cnpj}00001${String(n.number).padStart(15, '0')}">` +
     `<tpAmb>2</tpAmb><dhEmi>${issuedAt}</dhEmi><verAplic>TESTE</verAplic><serie>1</serie><nDPS>${n.number}</nDPS>` +
     `<dCompet>${n.competence ?? issuedAt.slice(0, 10)}</dCompet><tpEmit>${ownNote ? 1 : 2}</tpEmit>` +
     `<finNFSe>0</finNFSe><cLocEmi>2704302</cLocEmi>` +
-    party('prest', provider, '<regTrib><opSimpNac>1</opSimpNac><regEspTrib>0</regEspTrib></regTrib>') +
+    party('prest', provider, `<regTrib><opSimpNac>${n.simples ?? 1}</opSimpNac><regEspTrib>0</regEspTrib></regTrib>`) +
     (n.taker ? party('toma', n.taker) : '') +
     '<indDest>0</indDest>' +
     (n.intermediary ? party('interm', n.intermediary) : '') +
-    `<serv><locPrest><cLocPrestacao>2704302</cLocPrestacao></locPrest><cServ><cTribNac>040303</cTribNac>` +
+    `<serv><locPrest><cLocPrestacao>2704302</cLocPrestacao></locPrest><cServ><cTribNac>${n.serviceCode ?? '040303'}</cTribNac>` +
     `<xDescServ>${escape(n.description ?? 'Serviço de teste')}</xDescServ></cServ></serv>` +
     `<valores><vServPrest><vServ>${amount}</vServ></vServPrest><trib><tribMun><tribISSQN>1</tribISSQN>` +
     `<tpRetISSQN>${n.retention ?? 1}</tpRetISSQN></tribMun><totTrib><indTotTrib>0</indTotTrib></totTrib></trib>` +

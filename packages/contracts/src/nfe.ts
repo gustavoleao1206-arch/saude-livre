@@ -147,6 +147,15 @@ export const dosesPerCommercialUnit = (
 ): number =>
   unit === 'dose' ? 1 : unit === 'vial' ? product.dosesPerVial : product.dosesPerVial * product.vialsPerPack;
 
+/** A unidade comercial pelo texto da nota (`uCom`); nula quando o texto não diz ("UN", por exemplo). */
+export function commercialUnitFromText(text: string): CommercialUnit | null {
+  const unit = text.trim().toUpperCase();
+  if (/^(CX|CAIXA|EMB|PACK)$/.test(unit)) return 'pack';
+  if (/^(FR|FRASCO|VIAL)$/.test(unit)) return 'vial';
+  if (/^(DOSE|DOS|DOSES)$/.test(unit)) return 'dose';
+  return null;
+}
+
 // ---------------------------------------------------------------- rascunho lido do XML
 
 /**

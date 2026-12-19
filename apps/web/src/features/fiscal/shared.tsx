@@ -41,12 +41,18 @@ export function FiscalPage({
   title,
   settings = false,
   distribution = false,
+  inbound = false,
+  credits = false,
   children,
 }: {
   title: string;
   settings?: boolean;
   /** Notas do Ambiente Nacional: são do CNPJ, e não da unidade, por isso pedem `fiscal.read` num vínculo de rede. */
   distribution?: boolean;
+  /** Notas de entrada em XML (ADR-0054): as NF-e que chegam aos CNPJs que o usuário acompanha. */
+  inbound?: boolean;
+  /** Créditos de CBS e IBS das compras (ADR-0054 §14), dos CNPJs que o usuário acompanha. */
+  credits?: boolean;
   children: ReactNode;
 }) {
   const session = useSession();
@@ -60,7 +66,11 @@ export function FiscalPage({
         description={
           distribution
             ? "Notas de cada CNPJ no Ambiente Nacional da NFS-e"
-            : "Notas de serviço emitidas no pagamento da venda"
+            : inbound
+              ? "NF-e de compra e de transferência, com os impostos de cada item"
+              : credits
+                ? "O que as notas de compra sugerem, e o que o Financeiro confirmou"
+                : "Notas de serviço emitidas no pagamento da venda"
         }
         breadcrumb={[{ label: GROUPS.fiscal }, { label: title }]}
       />
@@ -73,6 +83,22 @@ export function FiscalPage({
                 href="/fiscal"
               >
                 Notas emitidas
+              </Link>
+            )}
+            {read && (
+              <Link
+                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                href="/fiscal/entradas"
+              >
+                Notas de entrada (XML)
+              </Link>
+            )}
+            {read && (
+              <Link
+                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                href="/fiscal/creditos"
+              >
+                Créditos de CBS e IBS
               </Link>
             )}
             {networkRead && (

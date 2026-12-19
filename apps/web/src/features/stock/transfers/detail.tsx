@@ -24,10 +24,13 @@ import {
   TransferBadge,
   LotLabel,
   blindTransfer,
+  cargo,
   hasArrivals,
+  plural,
   withTemperature,
 } from "./shared";
 import { TransferCreate, temperatureInputValue } from "./create";
+import { FiscalIssues } from "./fiscal-issues";
 export function TransferPage({ id }: { id: string }) {
   return (
     <StockPage title="Detalhe da transferência">
@@ -38,7 +41,7 @@ export function TransferPage({ id }: { id: string }) {
 function TransferDetail({ id }: { id: string }) {
   const data = useTransfers();
   const state = useLoad(useCallback(() => data.get(id), [data, id]));
-  const [action, setAction] = useState<keyof C.StockTransfer["can"]>();
+  const [action, setAction] = useState<Exclude<keyof C.StockTransfer["can"], "adjustNote">>();
   const [message, setMessage] = useState("");
   const t = state.data;
   const reload = () => {
@@ -51,8 +54,8 @@ function TransferDetail({ id }: { id: string }) {
   };
   const labels = {
     approve: "Aprovar pedido",
-    dispatch: "Enviar vacinas",
-    receive: "Receber vacinas",
+    dispatch: "Enviar vacinas e insumos",
+    receive: `Receber ${t ? cargo(t) : "vacinas"}`,
     resolve: "Resolver a diferença",
     reject: "Recusar pedido",
     cancel: t?.status === "requested" ? "Desistir do pedido" : "Cancelar envio",
@@ -81,11 +84,18 @@ function TransferDetail({ id }: { id: string }) {
               </div>
             </div>
             <p>
-              {t.crossEntity
-                ? "Origem e destino pertencem a CNPJs diferentes."
-                : "Origem e destino pertencem ao mesmo CNPJ."}
+              {t.sameCompany
+                ? "Origem e destino são Matriz e Filial da mesma empresa. Não há cobrança entre elas."
+                : t.crossEntity
+                  ? "Origem e destino pertencem a CNPJs diferentes."
+                  : "Origem e destino pertencem ao mesmo CNPJ."}
             </p>
             {t.nfeKey && <p className="break-all">Chave da NF-e: {t.nfeKey}</p>}
+            {t.nfeDocumentId && (
+              <Link className="underline" href={`/fiscal/entradas/${t.nfeDocumentId}`}>
+                Abrir a nota
+              </Link>
+            )}
             {t.dispatchTemperature !== null && (
               <p className="flex items-center gap-2 text-sm">
                 <Thermometer className="size-4 text-muted-foreground" aria-hidden="true" />
@@ -124,7 +134,7 @@ function TransferDetail({ id }: { id: string }) {
                 reason: { kind: "text" },
                 description:
                   t.status === "in_transit"
-                    ? "O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico."
+                    ? `O envio será cancelado com o motivo e tudo volta para o saldo da origem. O lançamento original fica no histórico.${t.nfeKey ? " A NF-e continua valendo: a pendência fiscal fica aberta até a nota ser ajustada." : ""}`
                     : "O pedido será cancelado com o motivo e fica no histórico.",
                 disabledReason: !t.can.cancel
                   ? "A situação ou sua permissão nesta unidade não permite cancelar esta transferência."
@@ -147,63 +157,95 @@ function TransferDetail({ id }: { id: string }) {
               )}
             </div>
           </Section>
+          <FiscalIssues transfer={t} onSaved={saved} onReload={reload} />
           {!blind && t.items.length > 0 && (
             <Section title="Itens do pedido">
               <ul className="space-y-3">
                 {t.items.map((item) => (
                   <li key={item.productId}>
-                    {item.vaccineName} · {item.tradeName} · {item.doses} doses
+                    {item.vaccineName} · {item.tradeName} · {plural(item.doses, "dose", "doses")}
                   </li>
                 ))}
               </ul>
             </Section>
           )}
-          <Section title="Lotes da transferência">
-            {!t.lines.length && <p>Os lotes serão definidos no envio.</p>}
-            {t.lines.map((l) => (
-              <article key={l.id} className="space-y-2 rounded-lg border p-4 text-sm">
-                <LotLabel lot={l.lot} />
-                {!blind && l.dosesSent !== null && <p>Enviado: {l.dosesSent} doses</p>}
-                {l.dosesCounted !== null && <p>Contado: {l.dosesCounted} doses</p>}
-                {l.dosesReceived !== null && <p>Recebido: {l.dosesReceived} doses</p>}
-                {!blind && t.status === "in_transit" && l.dosesSent !== null && (
-                  <p className="font-semibold text-info">Em trânsito: {l.dosesSent - (l.dosesReceived ?? 0)} doses</p>
-                )}
-                {t.status === "discrepancy" && l.dosesSent !== null && l.dosesSent > (l.dosesReceived ?? 0) && (
-                  <p className="font-semibold text-warning">
-                    Em apuração: {l.dosesSent - (l.dosesReceived ?? 0)} doses
-                  </p>
-                )}
-                {!!l.receipts?.length && (
-                  <ol className="divide-y border-t" aria-label={`Chegadas do lote ${l.lot.lotNumber}`}>
-                    {l.receipts.map((r) => (
-                      <li key={r.version} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2">
-                        <div>
-                          <p className="font-medium">
-                            Chegada de {r.doses} {r.doses === 1 ? "dose" : "doses"} · {temperatureLabel(r.temperature)}{" "}
-                            °C
-                          </p>
-                          <span className="text-muted-foreground">
-                            <Stamp value={r.received} />
-                          </span>
-                        </div>
-                        {!C.isTransferTemperatureInRange(r.temperature) && (
-                          <span className="rounded-md bg-warning-soft px-2 py-1 font-medium text-warning">
-                            Bloqueio na chegada
-                          </span>
-                        )}
-                      </li>
-                    ))}
-                  </ol>
-                )}
-                {l.expiredInTransit && (
-                  <Notice>{l.dosesReceived ? "O restante do lote venceu na viagem" : "Venceu na viagem"}</Notice>
-                )}
-                {l.shortExpiry && <Notice>Validade curta no envio.</Notice>}
-                {l.resolution && <p>Destino da diferença: {C.STOCK_TRANSFER_RESOLUTION_LABELS[l.resolution]}</p>}
-              </article>
-            ))}
-          </Section>
+          {(t.lines.length > 0 || !t.consumables.length) && (
+            <Section title="Lotes da transferência">
+              {!t.lines.length && <p>Os lotes serão definidos no envio.</p>}
+              {t.lines.map((l) => (
+                <article key={l.id} className="space-y-2 rounded-lg border p-4 text-sm">
+                  <LotLabel lot={l.lot} />
+                  {!blind && l.dosesSent !== null && <p>Enviado: {plural(l.dosesSent, "dose", "doses")}</p>}
+                  {l.dosesCounted !== null && <p>Contado: {plural(l.dosesCounted, "dose", "doses")}</p>}
+                  {l.dosesReceived !== null && <p>Recebido: {plural(l.dosesReceived, "dose", "doses")}</p>}
+                  {!blind && t.status === "in_transit" && l.dosesSent !== null && (
+                    <p className="font-semibold text-info">
+                      Em trânsito: {plural(l.dosesSent - (l.dosesReceived ?? 0), "dose", "doses")}
+                    </p>
+                  )}
+                  {t.status === "discrepancy" && l.dosesSent !== null && l.dosesSent > (l.dosesReceived ?? 0) && (
+                    <p className="font-semibold text-warning">
+                      Em apuração: {plural(l.dosesSent - (l.dosesReceived ?? 0), "dose", "doses")}
+                    </p>
+                  )}
+                  {!!l.receipts?.length && (
+                    <ol className="divide-y border-t" aria-label={`Chegadas do lote ${l.lot.lotNumber}`}>
+                      {l.receipts.map((r) => (
+                        <li
+                          key={r.version}
+                          className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-2"
+                        >
+                          <div>
+                            <p className="font-medium">
+                              Chegada de {plural(r.doses, "dose", "doses")} · {temperatureLabel(r.temperature)} °C
+                            </p>
+                            <span className="text-muted-foreground">
+                              <Stamp value={r.received} />
+                            </span>
+                          </div>
+                          {!C.isTransferTemperatureInRange(r.temperature) && (
+                            <span className="rounded-md bg-warning-soft px-2 py-1 font-medium text-warning">
+                              Bloqueio na chegada
+                            </span>
+                          )}
+                        </li>
+                      ))}
+                    </ol>
+                  )}
+                  {l.expiredInTransit && (
+                    <Notice>{l.dosesReceived ? "O restante do lote venceu na viagem" : "Venceu na viagem"}</Notice>
+                  )}
+                  {l.shortExpiry && <Notice>Validade curta no envio.</Notice>}
+                  {l.resolution && <p>Destino da diferença: {C.STOCK_TRANSFER_RESOLUTION_LABELS[l.resolution]}</p>}
+                </article>
+              ))}
+            </Section>
+          )}
+          {t.consumables.length > 0 && (
+            <Section title="Insumos da transferência">
+              {t.consumables.map((c) => {
+                const text = (quantity: number) => C.consumableQuantityText(quantity, c.consumable.unit);
+                const missing = c.quantitySent === null ? 0 : c.quantitySent - (c.quantityReceived ?? 0);
+                return (
+                  <article key={c.id} className="space-y-2 rounded-lg border p-4 text-sm [overflow-wrap:anywhere]">
+                    <strong>{c.consumable.name}</strong>
+                    {!blind && c.quantitySent !== null && <p>Enviado: {text(c.quantitySent)}</p>}
+                    {c.quantityReceived !== null && <p>Recebido: {text(c.quantityReceived)}</p>}
+                    {!blind && t.status === "in_transit" && c.quantitySent !== null && (
+                      <p className="font-semibold text-info">Em trânsito: {text(missing)}</p>
+                    )}
+                    {t.status === "discrepancy" && missing > 0 && (
+                      <p className="font-semibold text-warning">Em apuração: {text(missing)}</p>
+                    )}
+                    {c.resolution && <p>Destino da diferença: {C.STOCK_TRANSFER_RESOLUTION_LABELS[c.resolution]}</p>}
+                    {!blind && c.noteItemNumber !== null && (
+                      <p className="text-muted-foreground">Item {c.noteItemNumber} da nota</p>
+                    )}
+                  </article>
+                );
+              })}
+            </Section>
+          )}
           <Section title="Histórico">
             {(
               [
@@ -248,7 +290,7 @@ function TransferDetail({ id }: { id: string }) {
                   <ul className="divide-y text-sm">
                     {t.items.map((item) => (
                       <li key={item.productId} className="py-2">
-                        {item.vaccineName} · {item.tradeName} · {item.doses} doses
+                        {item.vaccineName} · {item.tradeName} · {plural(item.doses, "dose", "doses")}
                       </li>
                     ))}
                   </ul>
@@ -275,7 +317,7 @@ function TransferDetail({ id }: { id: string }) {
                 >
                   <Notice>
                     {t.status === "in_transit"
-                      ? "As doses voltam para a origem"
+                      ? "Tudo volta para o saldo da origem"
                       : action === "cancel"
                         ? "Desistir do pedido"
                         : "O pedido será recusado."}
@@ -304,8 +346,13 @@ export function ReceiveForm({
   const previous = hasArrivals(t);
   return (
     <TransferForm
-      schema={withTemperature(C.StockTransferReceiveSchema)}
-      defaults={{ version: t.version, temperature: "", counts: t.lines.map((l) => ({ lineId: l.id, doses: null })) }}
+      schema={withTemperature(C.StockTransferReceiveSchema, () => t.lines.length > 0)}
+      defaults={{
+        version: t.version,
+        temperature: "",
+        counts: t.lines.map((l) => ({ lineId: l.id, doses: null })),
+        consumables: t.consumables.map((c) => ({ lineId: c.id, quantity: null })),
+      }}
       label={partial ? "Confirmar parcela" : previous ? "Concluir recebimento" : "Confirmar recebimento"}
       onReload={onReload}
       onSave={async (v) => {
@@ -317,13 +364,13 @@ export function ReceiveForm({
         {t.fromUnit.name} → {t.toUnit.name}
       </p>
       <Notice>Conte sem olhar a nota. A diferença vai para outra pessoa resolver.</Notice>
-      {previous && <p className="font-medium">Conte somente as doses desta chegada.</p>}
+      {previous && <p className="font-medium">Conte somente o que veio nesta chegada.</p>}
       {t.lines.map((l, i) => (
         <div key={l.id} className="space-y-3 rounded-lg border p-3">
           <LotLabel lot={l.lot} />
           {previous && (
             <p className="text-sm text-muted-foreground">
-              Já registradas em chegadas anteriores: {l.dosesReceived ?? 0} doses
+              Já registradas em chegadas anteriores: {plural(l.dosesReceived ?? 0, "dose", "doses")}
             </p>
           )}
           <Field
@@ -335,13 +382,35 @@ export function ReceiveForm({
           />
         </div>
       ))}
-      <Field
-        name="temperature"
-        label="Temperatura da caixa na chegada (°C)"
-        help="Informe com até 1 casa decimal, por exemplo 4,5."
-        required
-      />
-      <ArrivalNotice />
+      {t.consumables.map((c, i) => (
+        <div key={c.id} className="space-y-3 rounded-lg border p-3 [overflow-wrap:anywhere]">
+          <strong>{c.consumable.name}</strong>
+          {previous && (
+            <p className="text-sm text-muted-foreground">
+              Já registrado em chegadas anteriores:{" "}
+              {C.consumableQuantityText(c.quantityReceived ?? 0, c.consumable.unit)}
+            </p>
+          )}
+          <Field
+            name={`consumables.${i}.quantity`}
+            label={`Contagem de ${c.consumable.name}`}
+            type="number"
+            required
+            help={`Conte em ${C.consumableQuantityText(2, c.consumable.unit).replace(/^2 /, "")}. Informe zero se não chegou.`}
+          />
+        </div>
+      ))}
+      {t.lines.length > 0 && (
+        <>
+          <Field
+            name="temperature"
+            label="Temperatura da caixa na chegada (°C)"
+            help="Informe com até 1 casa decimal, por exemplo 4,5."
+            required
+          />
+          <ArrivalNotice />
+        </>
+      )}
       <div className="rounded-lg border p-3 text-sm">
         <label className="flex min-h-9 cursor-pointer items-center gap-3 font-medium">
           <input
@@ -355,7 +424,7 @@ export function ReceiveForm({
         </label>
         <p id="partial-help" className="text-muted-foreground" aria-live="polite">
           {partial
-            ? "Registre esta chegada. Se faltar alguma dose, o restante continuará em trânsito."
+            ? "Registre esta chegada. Se faltar algo, o restante continuará em trânsito."
             : "Ao concluir, qualquer diferença seguirá para apuração. Se espera outra chegada, marque recebimento parcial."}
         </p>
       </div>
@@ -382,6 +451,9 @@ export function ResolveForm({
   const lines = t.lines.filter(
     (l) => l.dosesSent !== null && l.dosesReceived !== null && l.dosesReceived < l.dosesSent,
   );
+  const consumables = t.consumables.filter(
+    (c) => c.quantitySent !== null && c.quantityReceived !== null && c.quantityReceived < c.quantitySent,
+  );
   return (
     <TransferForm
       schema={C.StockTransferResolveSchema}
@@ -389,6 +461,7 @@ export function ResolveForm({
         version: t.version,
         note: "",
         lines: lines.map((l) => ({ lineId: l.id, resolution: l.expiredInTransit ? "lost" : "" })),
+        consumables: consumables.map((c) => ({ lineId: c.id, resolution: "" })),
       }}
       label="Confirmar resolução"
       onReload={onReload}
@@ -401,7 +474,7 @@ export function ResolveForm({
       {lines.map((l, i) => (
         <div className="space-y-3 rounded-lg border p-3" key={l.id}>
           <LotLabel lot={l.lot} />
-          <p>Diferença: {l.dosesSent! - l.dosesReceived!} doses</p>
+          <p>Diferença: {plural(l.dosesSent! - l.dosesReceived!, "dose", "doses")}</p>
           {l.expiredInTransit && <Notice>Venceu na viagem. Só é possível registrar perda em trânsito.</Notice>}
           <Field
             name={`lines.${i}.resolution`}
@@ -412,6 +485,18 @@ export function ResolveForm({
                 ? { lost: C.STOCK_TRANSFER_RESOLUTION_LABELS.lost }
                 : C.STOCK_TRANSFER_RESOLUTION_LABELS
             }
+          />
+        </div>
+      ))}
+      {consumables.map((c, i) => (
+        <div className="space-y-3 rounded-lg border p-3 [overflow-wrap:anywhere]" key={c.id}>
+          <strong>{c.consumable.name}</strong>
+          <p>Diferença: {C.consumableQuantityText(c.quantitySent! - c.quantityReceived!, c.consumable.unit)}</p>
+          <Field
+            name={`consumables.${i}.resolution`}
+            label={`Destino da diferença de ${c.consumable.name}`}
+            required
+            options={C.STOCK_TRANSFER_RESOLUTION_LABELS}
           />
         </div>
       ))}

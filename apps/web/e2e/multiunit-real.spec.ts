@@ -340,7 +340,7 @@ test("envio pela tela: o Aplicador da MCZ manda 3 doses para a REC com a caixa a
   await p.goto("/estoque/transferencias");
   await settled(p);
   await visual(p, "lista de transferências");
-  await p.getByRole("link", { name: "Enviar vacinas" }).click();
+  await p.getByRole("link", { name: "Enviar vacinas e insumos" }).click();
   await expect(p).toHaveURL(/\/estoque\/transferencias\/enviar$/);
   await settled(p);
   await p.getByLabel("Destino", { exact: true }).selectOption({ label: recName });

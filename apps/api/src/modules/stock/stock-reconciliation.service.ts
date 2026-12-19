@@ -124,12 +124,19 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
             result.recorded += 1;
           }
           // (ADR-0053) A posição de custo de cada CNPJ contra a soma dos lançamentos e contra o físico com custo.
-          const costs = await tx.$queryRaw<{ legal_entity_id: string; n: number }[]>`
-            SELECT legal_entity_id::text, count(*)::int AS n FROM stock_cost_divergences()
-             GROUP BY legal_entity_id ORDER BY legal_entity_id`;
-          for (const { legal_entity_id: legalEntityId, n } of costs) {
+          // (ADR-0054 §11) E o saldo e o custo dos insumos contra o razão deles.
+          const costs = await tx.$queryRaw<{ legal_entity_id: string; n: number; consumables: number }[]>`
+            SELECT d.legal_entity_id::text, count(*)::int AS n, sum(d.consumable)::int AS consumables
+              FROM (SELECT legal_entity_id, 0 AS consumable FROM stock_cost_divergences()
+                    UNION ALL
+                    SELECT legal_entity_id, 1 FROM consumable_divergences()) d
+             GROUP BY d.legal_entity_id ORDER BY d.legal_entity_id`;
+          for (const { legal_entity_id: legalEntityId, n, consumables } of costs) {
             result.entitiesWithCostDivergence += 1;
-            this.logger.warn({ tenantId, legalEntityId, products: n }, 'Custo médio divergente dos lançamentos');
+            this.logger.warn(
+              { tenantId, legalEntityId, items: n, consumables },
+              'Custo médio divergente dos lançamentos',
+            );
             const recent = await tx.auditEvent.findFirst({
               where: {
                 action: 'stock.cost_divergence',
@@ -148,7 +155,7 @@ export class StockReconciliationService implements OnApplicationBootstrap, OnMod
                 actorUserId: null,
                 entityType: 'legal_entity',
                 entityId: legalEntityId,
-                changes: { legalEntityId, count: n },
+                changes: { legalEntityId, count: n, ...(consumables > 0 ? { consumables } : {}) },
               },
               tx,
             );

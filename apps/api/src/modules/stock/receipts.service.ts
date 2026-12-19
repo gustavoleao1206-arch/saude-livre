@@ -3,6 +3,7 @@ import {
   acquisitionCostCents,
   type ActiveStatus,
   centsToMoney,
+  cnpjCompanyRoot,
   type CommercialUnit,
   costPerDoseTicks,
   dosesPerCommercialUnit,
@@ -28,7 +29,7 @@ import {
 import type { Prisma } from '../../generated/prisma/client.js';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
-import type { RequestAuth } from '../../core/auth/request-auth.js';
+import type { AccessibleUnit, RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { isUniqueViolation } from '../../core/db/db-errors.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
@@ -39,6 +40,12 @@ import { issueReceiptPayables } from '../finance/receipt-payables.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { reserveDueItems } from '../appointments/reservations.js';
+import {
+  planReceiptConsumables,
+  RECEIPT_CONSUMABLE_SELECT,
+  receiptConsumableView,
+  recordReceiptConsumables,
+} from './receipt-consumables.js';
 import { byLotThenUnit, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import {
@@ -72,6 +79,7 @@ const RECEIPT_SELECT = {
   quarantine: true,
   withoutOrder: true,
   withoutOrderReason: true,
+  branchReason: true,
   receivedAt: true,
   receivedBy: true,
   reversedAt: true,
@@ -112,6 +120,7 @@ const RECEIPT_SELECT = {
     },
     orderBy: { id: 'asc' },
   },
+  consumables: { select: RECEIPT_CONSUMABLE_SELECT, orderBy: { id: 'asc' } },
 } as const satisfies Prisma.StockReceiptSelect;
 type ReceiptRow = Prisma.StockReceiptGetPayload<{ select: typeof RECEIPT_SELECT }>;
 
@@ -179,6 +188,7 @@ export class ReceiptsService {
           reversalReason: true,
           supplier: { select: { id: true, corporateName: true, tradeName: true, cnpj: true } },
           items: { select: { doses: true } },
+          _count: { select: { consumables: true } },
         },
         orderBy: [{ id: 'desc' }],
         take: query.limit + 1,
@@ -211,6 +221,7 @@ export class ReceiptsService {
           invoiceTotal: hasAt(auth.grants, r.unitId, 'stock.costs.read') ? r.invoiceTotal.toFixed(2) : null,
           doses: r.items.reduce((s, i) => s + i.doses, 0),
           itemCount: r.items.length,
+          consumableCount: r._count.consumables,
         })),
         nextCursor: page.nextCursor,
       };
@@ -225,18 +236,23 @@ export class ReceiptsService {
   async options(auth: RequestAuth, query: StockReceiptOptionsQueryParsed): Promise<StockReceiptOptions> {
     const unit = requireUnit(auth, query.unitId, 'stock.receive', 'receber vacinas');
     return this.db.run(async (tx) => {
+      const headOfficeUnit = await this.headOfficeUnitOf(tx, unit);
+      const origin = {
+        branchPurchase: headOfficeUnit === null ? null : { headOfficeUnit },
+        ownNote: await this.isOwnCnpj(tx, query.issuerCnpj),
+      };
       const supplier = await tx.supplier.findFirst({
         where: { cnpj: query.issuerCnpj },
         select: { id: true, corporateName: true, tradeName: true, cnpj: true, status: true },
       });
-      if (!supplier) return { supplier: null, orderItems: [] };
+      if (!supplier) return { supplier: null, orderItems: [], ...origin };
       const view = {
         id: supplier.id,
         name: supplier.tradeName ?? supplier.corporateName,
         cnpj: supplier.cnpj,
         status: supplier.status as ActiveStatus,
       };
-      if (supplier.status !== 'active') return { supplier: view, orderItems: [] };
+      if (supplier.status !== 'active') return { supplier: view, orderItems: [], ...origin };
       const orders = await tx.purchaseOrder.findMany({
         where: { unitId: unit.id, supplierId: supplier.id, status: { in: [...RECEIVABLE_PURCHASE_ORDER_STATUSES] } },
         select: {
@@ -285,8 +301,93 @@ export class ReceiptsService {
           })
           .filter((i) => i.pendingDoses > 0),
       );
-      return { supplier: view, orderItems };
+      return { supplier: view, orderItems, ...origin };
     });
+  }
+
+  /**
+   * ADR-0054: as compras entram pela Matriz. Para a unidade de uma Filial (CNPJ que não é o 0001) com a Matriz da mesma
+   * empresa ativa na rede, o nome da unidade da Matriz; senão, nulo.
+   */
+  private async headOfficeUnitOf(tx: TenantTransactionClient, unit: AccessibleUnit): Promise<string | null> {
+    const headOffice = `${cnpjCompanyRoot(unit.legalEntityCnpj)}0001`;
+    if (unit.legalEntityCnpj.startsWith(headOffice)) return null;
+    const found = await tx.unit.findFirst({
+      where: { status: 'active', legalEntity: { cnpj: { startsWith: headOffice } } },
+      select: { name: true },
+      orderBy: [{ name: 'asc' }, { id: 'asc' }],
+    });
+    return found?.name ?? null;
+  }
+
+  /** O emitente é um CNPJ da própria rede: a mercadoria chega por transferência, não por compra. */
+  private async isOwnCnpj(tx: TenantTransactionClient, cnpj: string): Promise<boolean> {
+    return (await tx.legalEntity.findFirst({ where: { cnpj }, select: { id: true } })) !== null;
+  }
+
+  /**
+   * ADR-0054: com o XML guardado, a entrada é a da nota: a mesma data, o mesmo total e, em cada item ligado a ela, o mesmo
+   * custo. Com recusa, ou com entrada sem o número do item (parte de um item dividido), o custo é no máximo o da nota. O
+   * insumo traz sempre o valor da linha inteira, mesmo com parte recusada. Sem o XML, nada a conferir aqui.
+   */
+  private async checkStoredNote(tx: TenantTransactionClient, input: StockReceiptCreateRequestParsed): Promise<void> {
+    const note = await tx.nfeDocument.findFirst({
+      where: { accessKey: input.invoice.accessKey },
+      select: {
+        issuedOn: true,
+        total: true,
+        items: {
+          select: {
+            itemNumber: true,
+            productValue: true,
+            discount: true,
+            freight: true,
+            insurance: true,
+            otherExpenses: true,
+            ipiAmount: true,
+            icmsStAmount: true,
+          },
+        },
+      },
+    });
+    if (!note) return;
+    const errors: { path: string; message: string }[] = [];
+    if (dateOf(note.issuedOn) !== input.invoice.issuedOn)
+      errors.push({ path: 'invoice.issuedOn', message: 'A data de emissão não é a do XML da nota' });
+    if (moneyToCents(note.total.toFixed(2)) !== moneyToCents(input.invoice.total))
+      errors.push({ path: 'invoice.total', message: 'O total não é o do XML da nota' });
+    const lines = [
+      ...input.items.map((item, i) => ({ item, path: `items.${String(i)}.costs.product` })),
+      ...input.consumables.map((item, i) => ({ item, path: `consumables.${String(i)}.costs.product` })),
+    ];
+    const complete = input.refusals.length === 0 && lines.every(({ item }) => item.invoiceItemNumber !== null);
+    const received = new Map<number, { path: string; cents: bigint }>();
+    for (const { item, path } of lines) {
+      if (item.invoiceItemNumber === null) continue;
+      const before = received.get(item.invoiceItemNumber);
+      const cents = (before?.cents ?? 0n) + acquisitionCostCents(item.costs);
+      received.set(item.invoiceItemNumber, { path: before?.path ?? path, cents });
+    }
+    for (const [number, { path, cents }] of received) {
+      const item = note.items.find((i) => i.itemNumber === number);
+      if (!item) {
+        errors.push({ path, message: `A nota não tem o item ${String(number)}` });
+        continue;
+      }
+      const noted = acquisitionCostCents({
+        product: item.productValue.toFixed(2),
+        discount: item.discount.toFixed(2),
+        freight: item.freight.toFixed(2),
+        insurance: item.insurance.toFixed(2),
+        other: item.otherExpenses.toFixed(2),
+        ipi: item.ipiAmount?.toFixed(2) ?? '0.00',
+        icmsSt: item.icmsStAmount?.toFixed(2) ?? '0.00',
+      });
+      const diff = cents - noted;
+      if (diff > INVOICE_TOTAL_TOLERANCE_CENTS || (complete && diff < -INVOICE_TOTAL_TOLERANCE_CENTS))
+        errors.push({ path, message: `O custo não é o do item ${String(number)} do XML da nota` });
+    }
+    if (errors.length > 0) throw new ProblemException('stock.receipt_xml_mismatch', { errors });
   }
 
   async get(auth: RequestAuth, id: string): Promise<StockReceipt> {
@@ -311,6 +412,11 @@ export class ReceiptsService {
         throw new ProblemException('stock.receipt_recipient_mismatch');
       if (input.invoice.issuerCnpj !== supplier.cnpj) throw new ProblemException('stock.receipt_issuer_mismatch');
       await this.assertNotDuplicate(tx, auth, input.invoice.accessKey);
+      if (await this.isOwnCnpj(tx, input.invoice.issuerCnpj)) throw new ProblemException('stock.receipt_own_note');
+      const branchPurchase = (await this.headOfficeUnitOf(tx, unit)) !== null;
+      if (branchPurchase && input.branchReason === null)
+        throw new ProblemException('stock.receipt_branch_reason_required');
+      await this.checkStoredNote(tx, input);
 
       // ---- apresentações e equipamento
       const productIds = [...new Set([...input.items, ...input.refusals].map((i) => i.productId))];
@@ -473,9 +579,11 @@ export class ReceiptsService {
         }
         return { item, p, dosesPerUnit, doses, invoiceCents, costCents, perDose, approvedPackPrice, variance };
       });
+      // ---- (ADR-0054 §11) os insumos da mesma nota
+      const consumables = await planReceiptConsumables(tx, input.consumables);
       // Sem recusas, a soma dos itens bate com o total da nota (tolerância de R$ 0,05). Com recusas
       // (o valor do que foi recusado não é informado), a soma do que entrou não passa do total.
-      const sum = planned.reduce((s, x) => s + x.invoiceCents, 0n);
+      const sum = [...planned, ...consumables].reduce((s, x) => s + x.invoiceCents, 0n);
       const diff = sum - moneyToCents(input.invoice.total);
       if (
         diff > INVOICE_TOTAL_TOLERANCE_CENTS ||
@@ -487,10 +595,12 @@ export class ReceiptsService {
       }
 
       // ---- lotes (trava por número; validade igual à do lote existente)
-      const arrivalOutOfRange = planned.some(
-        (x) =>
-          input.arrivalTemperatureC < Number(x.p.storageMinC) || input.arrivalTemperatureC > Number(x.p.storageMaxC),
-      );
+      // O contrato exige a temperatura quando há vacina; a nota só de insumos não tem.
+      const arrival = input.arrivalTemperatureC;
+      const outOfRange = (p: { storageMinC: Prisma.Decimal; storageMaxC: Prisma.Decimal }) =>
+        arrival !== null && (arrival < Number(p.storageMinC) || arrival > Number(p.storageMaxC));
+      const arrivalOutOfRange = planned.some((x) => outOfRange(x.p));
+      const bonus = input.items.some((i) => i.isBonus) || input.consumables.some((c) => c.isBonus);
       const withoutOrder = planned.some((x) => !x.item.isBonus && x.item.orderItemId === null);
       const lotNumbers = [...new Set(planned.flatMap((x) => x.item.lots.map((l) => l.lotNumber)))].sort();
       for (const n of lotNumbers) await lockLotNumber(tx, tenantId, n);
@@ -519,7 +629,9 @@ export class ReceiptsService {
             quarantine: false,
             storageEquipmentId: input.storageEquipmentId,
             withoutOrder,
-            withoutOrderReason: withoutOrder ? input.withoutOrderReason : null,
+            // O motivo também vale para a bonificação, que o contrato exige justificar.
+            withoutOrderReason: withoutOrder || bonus ? input.withoutOrderReason : null,
+            branchReason: branchPurchase ? input.branchReason : null,
             receivedAt: now,
             receivedBy: auth.user.id,
           },
@@ -540,8 +652,6 @@ export class ReceiptsService {
         holdReason: string | null;
       }[] = [];
       for (const [i, x] of planned.entries()) {
-        const outOfRange =
-          input.arrivalTemperatureC < Number(x.p.storageMinC) || input.arrivalTemperatureC > Number(x.p.storageMaxC);
         const created = await tx.stockReceiptItem.create({
           data: {
             tenantId,
@@ -568,6 +678,7 @@ export class ReceiptsService {
             gtin: gtin14(x.item.gtin),
             ncm: x.item.ncm,
             cfop: x.item.cfop,
+            invoiceItemNumber: x.item.invoiceItemNumber,
           },
           select: { id: true },
         });
@@ -594,7 +705,7 @@ export class ReceiptsService {
             unitId: unit.id,
             doses: lotInput.doses,
             itemLotId: itemLot.id,
-            origin: entryBlockOrigin(recall !== undefined, outOfRange, lotInput.holdReason !== null),
+            origin: entryBlockOrigin(recall !== undefined, outOfRange(x.p), lotInput.holdReason !== null),
             recallId: recall?.id ?? null,
             holdReason: lotInput.holdReason,
           });
@@ -655,18 +766,32 @@ export class ReceiptsService {
       // ---- (ADR-0045 etapa 2) o código do produto no fornecedor → apresentação, vinculado por quem recebeu
       await this.learnSupplierCodes(tx, auth, client, unit, supplier.id, receipt.id, planned);
 
+      // ---- (ADR-0054 §11) os insumos: linhas da nota, entrada no saldo e o código do fornecedor
+      await recordReceiptConsumables(tx, {
+        tenantId,
+        unitId: unit.id,
+        supplierId: supplier.id,
+        receiptId: receipt.id,
+        planned: consumables,
+        by: auth.user.id,
+        now,
+      });
+
       // ---- situação dos pedidos (recebido em parte / recebido)
       await this.refreshOrders(tx, orderIds);
 
       // ---- (4b) contas a pagar da nota, "a conferir" pelo Financeiro (a resposta não as traz; S20)
       const paid = planned.filter((x) => !x.item.isBonus);
-      const approvedCents = paid.every((x) => x.item.orderItemId !== null)
-        ? paid.reduce((sum, x) => {
-            const oi = orderItemOf.get(x.item.orderItemId!)!;
-            const ticks = (unitPriceToTicks(oi.packPrice.toFixed(4)) * BigInt(x.doses)) / BigInt(oi.dosesPerPack);
-            return sum + (ticks + 50n) / 100n;
-          }, 0n)
-        : null;
+      // O insumo não tem pedido de compra: a nota com insumo pago passa pela aprovação do Financeiro.
+      const paidConsumables = consumables.some((x) => x.costCents > 0n);
+      const approvedCents =
+        !paidConsumables && paid.every((x) => x.item.orderItemId !== null)
+          ? paid.reduce((sum, x) => {
+              const oi = orderItemOf.get(x.item.orderItemId!)!;
+              const ticks = (unitPriceToTicks(oi.packPrice.toFixed(4)) * BigInt(x.doses)) / BigInt(oi.dosesPerPack);
+              return sum + (ticks + 50n) / 100n;
+            }, 0n)
+          : null;
       await issueReceiptPayables(tx, {
         tenantId,
         unitId: unit.id,
@@ -674,15 +799,18 @@ export class ReceiptsService {
         supplierId: supplier.id,
         supplierName: supplier.corporateName,
         receiptId: receipt.id,
+        invoiceKey: input.invoice.accessKey,
         invoiceNumber: input.invoice.number,
         invoiceSeries: input.invoice.series,
         invoiceTotal: input.invoice.total,
         issuedOn: dateColumn(input.invoice.issuedOn),
         installments: input.installments,
-        acceptedCents: paid.reduce((sum, x) => sum + x.costCents, 0n),
+        acceptedCents: [...paid, ...consumables].reduce((sum, x) => sum + x.costCents, 0n),
         approvedCents: paid.length ? approvedCents : null,
         flags: [
-          ...(input.refusals.length ? (['door_refusal'] as const) : []),
+          ...(input.refusals.length || input.consumables.some((c) => c.refusedQuantity > 0)
+            ? (['door_refusal'] as const)
+            : []),
           ...(entries.some((e) => e.origin !== null) ? (['quarantine'] as const) : []),
         ],
         by: auth.user.id,
@@ -702,7 +830,9 @@ export class ReceiptsService {
             supplierId: supplier.id,
             doses: planned.reduce((s, x) => s + x.doses, 0),
             itemCount: planned.length,
+            consumableCount: consumables.length,
             withoutOrder,
+            branchPurchase,
             arrivalOutOfRange,
             priceAboveOrder: planned.some((x) => x.variance !== null && x.variance > PRICE_VARIANCE_ALERT_PERCENT),
           },
@@ -749,6 +879,7 @@ export class ReceiptsService {
         unitCostPerDose: null,
         priceVariancePercent: null,
       })),
+      consumables: receipt.consumables.map((c) => ({ ...c, acquisitionCost: null, unitCost: null })),
     };
   }
 
@@ -765,6 +896,7 @@ export class ReceiptsService {
       where: { receiptId: r.id, status: 'pending' },
       select: { id: true },
     });
+    const xml = await tx.nfeDocument.findFirst({ where: { accessKey: r.invoiceKey }, select: { id: true } });
     return this.protect(auth, {
       id: r.id,
       unitId: r.unitId,
@@ -779,11 +911,13 @@ export class ReceiptsService {
         recipientCnpj: r.recipientCnpj,
         total: r.invoiceTotal.toFixed(2),
       },
-      arrivalTemperatureC: Number(r.arrivalTemperatureC),
+      arrivalTemperatureC: r.arrivalTemperatureC === null ? null : Number(r.arrivalTemperatureC),
       arrivalOutOfRange: r.arrivalOutOfRange,
       quarantine: r.quarantine,
       withoutOrder: r.withoutOrder,
       withoutOrderReason: r.withoutOrderReason,
+      branchReason: r.branchReason,
+      xmlStored: xml !== null,
       items: r.items.map((item) => ({
         id: item.id,
         productId: item.productId,
@@ -817,6 +951,7 @@ export class ReceiptsService {
         reason: f.reason as StockRefusalReason,
         note: f.note,
       })),
+      consumables: r.consumables.map(receiptConsumableView),
       received: stampOf(names, r.receivedAt, r.receivedBy)!,
       reversed: r.reversedAt
         ? { ...stampOf(names, r.reversedAt, r.reversedBy)!, reason: r.reversalReason ?? '' }

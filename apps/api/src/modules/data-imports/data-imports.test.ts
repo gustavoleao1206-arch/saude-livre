@@ -85,6 +85,10 @@ describe('planilha de fornecedores (ADR-0033)', () => {
         contactName: 'Ana Contato',
         contactEmail: 'ana@exemplo.test',
         contactPhone: '+558233221100',
+        // A planilha não traz os dados fiscais: eles vêm do XML da nota ou da tela (ADR-0054).
+        uf: null,
+        stateRegistration: null,
+        taxRegime: null,
       },
     });
     const ruins = mapSupplierRow(3, ['A', '123', 'sem-arroba', '', 'Outra Ltda', '11.222.333/0001-81'], columns);

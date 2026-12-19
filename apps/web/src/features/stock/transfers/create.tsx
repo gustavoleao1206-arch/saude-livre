@@ -19,10 +19,42 @@ import {
   dateLabel,
   temperatureLabel,
 } from "../shared";
+import { ProblemError } from "@/lib/api/problem";
+import { readNfeFile } from "@/lib/nfe/read-nfe-xml";
+import { NfeXmlButton } from "../nfe-xml-button";
 import { CodeReader, readLotNumber } from "../scan/code-reader";
-import { AutomationState } from "../automation/common";
+import { AutomationState, number } from "../automation/common";
+import type { StockItem } from "../consumables/forms";
 import { transferPrefill } from "../replenishment/prefill";
 import { TransferForm, useTransfers, withTemperature } from "./shared";
+/** Matriz e Filial: CNPJs diferentes da mesma empresa. A mercadoria só sai com o XML da nota (ADR-0054). */
+const isBranchTransfer = (from?: C.StockTransferUnitOption, to?: C.StockTransferUnitOption) =>
+  !!from && !!to && from.legalEntityId !== to.legalEntityId && from.companyRoot === to.companyRoot;
+/** Empresas diferentes: o repasse é por dose, e insumo não vai (ADR-0054 §12). */
+const isOtherCompany = (from?: C.StockTransferUnitOption, to?: C.StockTransferUnitOption) =>
+  !!from && !!to && from.companyRoot !== to.companyRoot;
+
+interface LotInput {
+  lotId: string;
+  doses: number | null;
+}
+interface ConsumableInput {
+  consumableId: string;
+  quantity: number | null;
+  noteItemNumber: string | number | null;
+}
+interface DispatchInput {
+  toUnitId?: string;
+  nfeKey?: string | null;
+  lines?: LotInput[];
+  consumables?: ConsumableInput[];
+}
+/** O que vai no envio: o insumo fora da empresa não vai, e o lote deixado em branco sai quando há insumo. */
+function cargoOf(values: DispatchInput, otherCompany: boolean) {
+  const consumables = otherCompany ? [] : (values.consumables ?? []);
+  const filled = (values.lines ?? []).some((l) => l.lotId || l.doses !== null);
+  return { lines: consumables.length && !filled ? [] : (values.lines ?? []), consumables };
+}
 export function TransferCreatePage({
   request = false,
   initialSearch = "",
@@ -32,7 +64,7 @@ export function TransferCreatePage({
 }) {
   return (
     <StockPage
-      title={request ? "Pedir vacinas" : "Enviar vacinas"}
+      title={request ? "Pedir vacinas" : "Enviar vacinas e insumos"}
       permission={request ? "stock.transfer.request" : "stock.transfer"}
     >
       <TransferCreate request={request} initialSearch={initialSearch} />
@@ -66,11 +98,13 @@ export function TransferCreate({
           : (await allPages((cursor) => stock.balances({ unitId, cursor })))
               .filter((b) => b.available > 0 && !b.expired && !b.recallActive)
               .sort((a, b) => a.lot.expiresOn.localeCompare(b.lot.expiresOn)),
+        consumables: request ? [] : (await stock.consumableStock({ unitId })).items.filter((i) => i.onHand > 0),
       }),
       [data, catalog, stock, unitId, request],
     ),
   );
   const [draft, setDraft] = useState<C.StockTransferDispatchCreate>();
+  const [noteProblems, setNoteProblems] = useState<string[]>([]);
   const done = (t: C.StockTransfer) => {
     if (onSaved) onSaved(t);
     else router.push(`/estoque/transferencias/${t.id}`);
@@ -78,15 +112,28 @@ export function TransferCreate({
   const units = state.data?.units ?? [];
   const [initialQuery] = useState(initialSearch);
   const prefill = state.data && !transfer ? transferPrefill(initialQuery, request, unitId, state.data) : null;
-  const dispatchSchema = z.preprocess((value) => {
-    if (!value || typeof value !== "object") return value;
-    const v = value as Record<string, unknown>;
-    const from = units.find((u) => u.id === unitId),
-      to = units.find((u) => u.id === v.toUnitId);
-    return { ...v, nfeKey: from && to && from.legalEntityId === to.legalEntityId ? null : v.nfeKey || null };
-  }, C.StockTransferDispatchCreateSchema);
-  const schema = withTemperature(dispatchSchema).superRefine((v, ctx) => {
-    if (!C.isTransferTemperatureInRange(v.temperature))
+  const consumableOf = (id: string) => state.data?.consumables.find((i) => i.consumable.id === id);
+  const dispatchSchema = z.preprocess(
+    (value) => {
+      if (!value || typeof value !== "object") return value;
+      const v = value as DispatchInput;
+      const from = units.find((u) => u.id === unitId),
+        to = units.find((u) => u.id === v.toUnitId);
+      const { lines, consumables } = cargoOf(v, isOtherCompany(from, to));
+      return {
+        ...v,
+        nfeKey: from && to && from.legalEntityId === to.legalEntityId ? null : v.nfeKey || null,
+        lines,
+        consumables: consumables.map((c) => ({
+          ...c,
+          noteItemNumber: isBranchTransfer(from, to) && c.noteItemNumber ? Number(c.noteItemNumber) : null,
+        })),
+      };
+    },
+    withTemperature(C.StockTransferDispatchCreateSchema, (v) => (v as DispatchInput).lines!.length > 0),
+  );
+  const schema = dispatchSchema.superRefine((v, ctx) => {
+    if (v.temperature !== null && !C.isTransferTemperatureInRange(v.temperature))
       ctx.addIssue({
         code: "custom",
         path: ["temperature"],
@@ -95,7 +142,13 @@ export function TransferCreate({
     const from = units.find((u) => u.id === unitId),
       to = units.find((u) => u.id === v.toUnitId);
     if (from && to && from.legalEntityId !== to.legalEntityId && !v.nfeKey)
-      ctx.addIssue({ code: "custom", path: ["nfeKey"], message: "Informe a chave da NF-e de transferência" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["nfeKey"],
+        message: isBranchTransfer(from, to)
+          ? "Envie o XML da NF-e de transferência"
+          : "Informe a chave da NF-e de transferência",
+      });
     v.lines.forEach((line, i) => {
       const b = state.data?.balances.find((b) => b.lot.id === line.lotId);
       if (b && line.doses > b.available)
@@ -105,6 +158,21 @@ export function TransferCreate({
           code: "custom",
           path: ["lines", i, "lotId"],
           message: `O lote precisa de pelo menos ${C.STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY} dias de validade`,
+        });
+    });
+    v.consumables.forEach((line, i) => {
+      const item = consumableOf(line.consumableId);
+      if (item && line.quantity > item.onHand)
+        ctx.addIssue({
+          code: "custom",
+          path: ["consumables", i, "quantity"],
+          message: `Passa do saldo: ${C.consumableQuantityText(item.onHand, item.consumable.unit)}`,
+        });
+      if (isBranchTransfer(from, to) && line.noteItemNumber === null)
+        ctx.addIssue({
+          code: "custom",
+          path: ["consumables", i, "noteItemNumber"],
+          message: "Escolha o item da nota que traz este insumo",
         });
     });
   });
@@ -152,12 +220,17 @@ export function TransferCreate({
                 !transfer && prefill?.lines.length
                   ? prefill.lines.map((l) => ({ lotId: l.id, doses: l.doses }))
                   : initialLines(transfer, state.data.balances),
+              consumables: [],
               temperature: "",
               nfeKey: null,
               note: "",
             }}
             label="Revisar envio"
-            onSave={async (v) => setDraft(v)}
+            savedMessage=""
+            onSave={async (v) => {
+              setNoteProblems([]);
+              setDraft(v);
+            }}
           >
             <p>Origem: {units.find((u) => u.id === unitId)?.name}</p>
             {transfer && (
@@ -169,6 +242,7 @@ export function TransferCreate({
             <DispatchFields
               units={units}
               balances={state.data.balances}
+              consumables={state.data.consumables}
               products={state.data.products}
               unitId={unitId}
               fixedDestination={transfer?.toUnit.id}
@@ -181,30 +255,59 @@ export function TransferCreate({
             Destino: <strong>{units.find((u) => u.id === draft.toUnitId)?.name}</strong>
           </p>
           <ul className="space-y-2">
-            {draft.lines.map((l) => {
+            {draft.lines?.map((l) => {
               const b = state.data?.balances.find((b) => b.lot.id === l.lotId);
               return (
                 <li key={l.lotId}>
-                  {b?.lot.product.tradeName} · Lote {b?.lot.lotNumber} · {l.doses} doses
+                  {b?.lot.product.tradeName} · Lote {b?.lot.lotNumber} · {l.doses} {l.doses === 1 ? "dose" : "doses"}
+                </li>
+              );
+            })}
+            {draft.consumables?.map((c) => {
+              const item = consumableOf(c.consumableId)?.consumable;
+              return (
+                <li key={c.consumableId}>
+                  {item?.name} · {item && C.consumableQuantityText(c.quantity, item.unit)}
+                  {c.noteItemNumber && ` · item ${c.noteItemNumber} da nota`}
                 </li>
               );
             })}
           </ul>
-          <p>Temperatura: {temperatureLabel(draft.temperature)} °C</p>
+          {draft.temperature != null && <p>Temperatura: {temperatureLabel(draft.temperature)} °C</p>}
           <TransferForm
             schema={z.object({})}
             defaults={{}}
             label="Confirmar envio"
             onReload={onReload}
-            onSave={async () =>
-              done(
-                transfer
-                  ? await data.dispatch(transfer.id, { ...draft, version: transfer.version })
-                  : await data.dispatchDirect(draft),
-              )
-            }
+            onSave={async () => {
+              setNoteProblems([]);
+              try {
+                done(
+                  transfer
+                    ? await data.dispatch(transfer.id, { ...draft, version: transfer.version })
+                    : await data.dispatchDirect(draft),
+                );
+              } catch (error) {
+                // A nota que não confere traz uma divergência por linha: lista própria, e não o erro de um campo só.
+                if (!(error instanceof ProblemError) || error.code !== "stock.transfer_nfe_mismatch") throw error;
+                const { errors, ...problem } = error.problem;
+                setNoteProblems((errors ?? []).map((e) => e.message));
+                throw new ProblemError(problem);
+              }
+            }}
           >
-            <p>Confirme os lotes, as doses e a temperatura acima.</p>
+            {noteProblems.length ? (
+              <div className="text-sm">
+                <p className="font-medium">O que não confere:</p>
+                <ul aria-label="O que não confere na nota" className="list-disc space-y-1 pl-5">
+                  {noteProblems.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p>Confira os itens e as quantidades acima. Ao confirmar, tudo sai do saldo desta unidade.</p>
+            )}
           </TransferForm>
         </Modal>
       )}
@@ -212,7 +315,7 @@ export function TransferCreate({
   );
 }
 function initialLines(t: C.StockTransfer | undefined, balances: C.StockBalance[]) {
-  const lines: { lotId: string; doses: number | null }[] = [];
+  const lines: LotInput[] = [];
   for (const item of t?.items ?? []) {
     let left = item.doses;
     for (const b of balances.filter(
@@ -260,16 +363,18 @@ function DispatchFields({
   products,
   units,
   balances,
+  consumables,
   unitId,
   fixedDestination,
 }: {
   products: C.VaccineProduct[];
   units: C.StockTransferUnitOption[];
   balances: C.StockBalance[];
+  consumables: StockItem[];
   unitId: string;
   fixedDestination?: string;
 }) {
-  const { control, setValue } = useFormContext();
+  const { control, setValue, getValues } = useFormContext();
   const { stock } = useStock();
   const [scanWarnings, setScanWarnings] = useState<string[]>([]);
   const [scanError, setScanError] = useState<unknown>();
@@ -301,6 +406,9 @@ function DispatchFields({
   const from = units.find((u) => u.id === unitId),
     to = units.find((u) => u.id === values.toUnitId);
   const temperature = temperatureInputValue(values.temperature);
+  const branch = isBranchTransfer(from, to);
+  const cargo = cargoOf(values, isOtherCompany(from, to));
+  const [note, setNote] = useState<TransferNoteFile>();
   return (
     <>
       <Field
@@ -312,6 +420,28 @@ function DispatchFields({
             .map((u) => [u.id, u.name]),
         )}
       />
+      {branch && (
+        <TransferNote
+          destination={to!.name}
+          note={note}
+          onNote={(next) => {
+            setNote(next);
+            // O número do item é o da nota anterior.
+            (getValues("consumables") as ConsumableInput[]).forEach((_, i) =>
+              setValue(`consumables.${i}.noteItemNumber`, null),
+            );
+          }}
+        />
+      )}
+      {isOtherCompany(from, to) && (
+        <Field
+          name="nfeKey"
+          label="Chave da NF-e de transferência"
+          required
+          format={(s) => s.replace(/\s/g, "")}
+          help="A NF-e de transferência é emitida fora do sistema, pelo ERP ou pelo contador."
+        />
+      )}
       <Section title="Lotes em ordem de validade (FEFO)">
         <CodeReader
           onRead={(value) => {
@@ -382,7 +512,12 @@ function DispatchFields({
                 </Notice>
               )}
               <Field name={`lines.${i}.doses`} label={`Doses do lote ${i + 1}`} type="number" />
-              <Button type="button" variant="ghost" disabled={fields.length === 1} onClick={() => remove(i)}>
+              <Button
+                type="button"
+                variant="ghost"
+                disabled={fields.length === 1 && !cargo.consumables.length}
+                onClick={() => remove(i)}
+              >
                 Remover lote {i + 1}
               </Button>
             </fieldset>
@@ -397,25 +532,167 @@ function DispatchFields({
           Adicionar lote
         </Button>
       </Section>
-      <Field
-        name="temperature"
-        label="Temperatura da caixa na saída (°C)"
-        help="Informe com até 1 casa decimal, por exemplo 4,5."
+      <DispatchConsumables
+        items={consumables}
+        refusedBy={isOtherCompany(from, to) ? to!.name : undefined}
+        note={branch ? { items: note && note.stored.accessKey === values.nfeKey ? note.items : undefined } : undefined}
       />
-      {temperature !== null && !C.isTransferTemperatureInRange(temperature) && (
-        <Notice>A temperatura está fora da faixa de 2 °C a 8 °C. Ajuste antes de enviar.</Notice>
-      )}
-      {from && to && from.legalEntityId !== to.legalEntityId && (
+      {cargo.lines.length > 0 ? (
         <Field
-          name="nfeKey"
-          label="Chave da NF-e de transferência"
-          required
-          format={(s) => s.replace(/\s/g, "")}
-          help="A NF-e de transferência é emitida fora do sistema, pelo ERP ou pelo contador."
+          name="temperature"
+          label="Temperatura da caixa na saída (°C)"
+          help="Informe com até 1 casa decimal, por exemplo 4,5."
         />
+      ) : (
+        <p className="text-sm text-muted-foreground">
+          Sem lote de vacina, o envio leva só os insumos e não pede temperatura.
+        </p>
+      )}
+      {cargo.lines.length > 0 && temperature !== null && !C.isTransferTemperatureInRange(temperature) && (
+        <Notice>A temperatura está fora da faixa de 2 °C a 8 °C. Ajuste antes de enviar.</Notice>
       )}
       <Field name="note" label="Observação" type="textarea" />
     </>
+  );
+}
+/** (ADR-0054 §12) Os insumos que vão junto. Entre Matriz e Filial, cada um aponta o item da nota que o traz. */
+function DispatchConsumables({
+  items,
+  refusedBy,
+  note,
+}: {
+  items: StockItem[];
+  /** O destino de outra empresa, que não recebe insumo. */
+  refusedBy?: string;
+  /** Só entre Matriz e Filial. Sem `items`, a nota ainda não foi enviada. */
+  note?: { items?: C.NfeDraft["items"] };
+}) {
+  const { control } = useFormContext();
+  const { fields, append, remove } = useFieldArray({ control, name: "consumables" });
+  const values = useWatch({ control, name: "consumables" }) as ConsumableInput[] | undefined;
+  if (refusedBy)
+    return (
+      <Section title="Insumos">
+        <p className="text-sm text-muted-foreground">
+          Insumo só é transferido entre unidades da mesma empresa. Para {refusedBy}, vão só as vacinas.
+        </p>
+      </Section>
+    );
+  return (
+    <Section title="Insumos">
+      <p className="text-sm text-muted-foreground">
+        {items.length
+          ? "Opcional: seringas, agulhas, luvas e o que mais vai para a outra unidade."
+          : "Nenhum insumo com saldo nesta unidade."}
+      </p>
+      {fields.map((f, i) => {
+        const item = items.find((c) => c.consumable.id === values?.[i]?.consumableId);
+        return (
+          <fieldset key={f.id} className="min-w-0 space-y-3 rounded-lg border p-3">
+            <legend>Insumo {i + 1}</legend>
+            <Field
+              name={`consumables.${i}.consumableId`}
+              label={`Insumo ${i + 1}`}
+              options={Object.fromEntries(items.map((c) => [c.consumable.id, c.consumable.name]))}
+              required
+            />
+            <Field
+              name={`consumables.${i}.quantity`}
+              label={`Quantidade do insumo ${i + 1}`}
+              type="number"
+              help={item && `Saldo: ${C.consumableQuantityText(item.onHand, item.consumable.unit)}.`}
+              required
+            />
+            {note &&
+              (note.items?.length === 0 ? (
+                <Field
+                  name={`consumables.${i}.noteItemNumber`}
+                  label={`Número do item na nota do insumo ${i + 1}`}
+                  type="number"
+                  required
+                />
+              ) : (
+                <Field
+                  name={`consumables.${i}.noteItemNumber`}
+                  label={`Item da nota do insumo ${i + 1}`}
+                  options={Object.fromEntries(
+                    (note.items ?? []).map((n) => [
+                      String(n.itemNumber),
+                      `${n.itemNumber} · ${n.description} · ${number(Number(n.quantity))} ${n.commercialUnitText}`,
+                    ]),
+                  )}
+                  help={note.items ? undefined : "Envie o XML da nota para escolher o item."}
+                  disabled={!note.items}
+                  required
+                />
+              ))}
+            <Button type="button" variant="ghost" onClick={() => remove(i)}>
+              Remover insumo {i + 1}
+            </Button>
+          </fieldset>
+        );
+      })}
+      {items.length > 0 && (
+        <Button
+          type="button"
+          variant="outline"
+          disabled={fields.length >= C.STOCK_TRANSFER_MAX_LINES}
+          onClick={() => append({ consumableId: "", quantity: null, noteItemNumber: null })}
+        >
+          Adicionar insumo
+        </Button>
+      )}
+    </Section>
+  );
+}
+interface TransferNoteFile {
+  stored: C.NfeDocumentStored;
+  /** Os itens lidos do arquivo, para apontar o de cada insumo. Vazio quando a leitura falhou. */
+  items: C.NfeDraft["items"];
+}
+/** O XML da NF-e da Matriz para a Filial. Lotes, doses e insumos são conferidos na API, ao enviar. */
+function TransferNote({
+  destination,
+  note,
+  onNote,
+}: {
+  destination: string;
+  note?: TransferNoteFile;
+  onNote: (note: TransferNoteFile) => void;
+}) {
+  const { control, setValue, clearErrors, getFieldState, formState } = useFormContext();
+  const nfeKey = useWatch({ control, name: "nfeKey" }) as string | null;
+  const error = getFieldState("nfeKey", formState).error;
+  return (
+    <Section title="NF-e de transferência">
+      <p className="text-sm text-muted-foreground">
+        Emita a nota de transferência para {destination} no seu emissor e envie o XML autorizado. Entre Matriz e Filial
+        não há cobrança.
+      </p>
+      {note && note.stored.accessKey === nfeKey && (
+        <p role="status" className="text-sm font-medium">
+          Nota {note.stored.number} de {note.stored.issuerName}, emitida em {dateLabel(note.stored.issuedOn)}.
+        </p>
+      )}
+      <NfeXmlButton
+        label={nfeKey ? "Trocar o XML da nota" : "Enviar o XML da nota"}
+        onStored={async (stored, file) => {
+          if (stored.kind !== "transfer") return `Esta não é uma nota de transferência para ${destination}.`;
+          const items = await readNfeFile(file).then(
+            (draft) => draft.items,
+            () => [],
+          );
+          onNote({ stored, items });
+          clearErrors("nfeKey");
+          setValue("nfeKey", stored.accessKey, { shouldDirty: true });
+        }}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {String(error.message)}
+        </p>
+      )}
+    </Section>
   );
 }
 export function temperatureInputValue(value: unknown) {

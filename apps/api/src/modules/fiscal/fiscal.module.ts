@@ -13,6 +13,8 @@ import {
 import { FiscalCertificatesService } from './fiscal-certificates.service.js';
 import { FiscalConfigController } from './fiscal-config.controller.js';
 import { FiscalConfigService } from './fiscal-config.service.js';
+import { FiscalCreditsController } from './credits/fiscal-credits.controller.js';
+import { FiscalCreditsService } from './credits/fiscal-credits.service.js';
 import { FiscalDistributionController } from './fiscal-distribution.controller.js';
 import { FiscalDistributionService } from './fiscal-distribution.service.js';
 import { FiscalDistributionSyncService } from './fiscal-distribution-sync.service.js';
@@ -24,10 +26,12 @@ import { FiscalIbptService } from './ibpt/fiscal-ibpt.service.js';
 import { DisabledIbptProvider, HttpIbptProvider, IBPT_PROVIDER, type IbptProvider } from './ibpt/ibpt-provider.js';
 import { IbptSyncJobService } from './ibpt/ibpt-sync-job.service.js';
 import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
+import { NfeDocumentsController } from './nfe/nfe-documents.controller.js';
+import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
 
 /**
- * M13 — Fiscal (ADR-0015, ADR-0020, ADR-0032 e ADR-0050): NFS-e na venda paga, o certificado A1 de cada CNPJ, a
- * exportação contábil mensal e a busca das notas emitidas e recebidas no Ambiente Nacional.
+ * M13 — Fiscal (ADR-0015, ADR-0020, ADR-0032, ADR-0050 e ADR-0054): NFS-e na venda paga, o certificado A1 de cada CNPJ,
+ * a exportação contábil mensal, a busca das notas emitidas e recebidas no Ambiente Nacional e as NF-e de entrada em XML.
  */
 @Module({
   imports: [MaintenanceModule],
@@ -37,6 +41,8 @@ import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
     FiscalIbptController,
     FiscalAccountingExportController,
     FiscalDistributionController,
+    NfeDocumentsController,
+    FiscalCreditsController,
   ],
   providers: [
     FiscalService,
@@ -57,6 +63,10 @@ import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
     // ADR-0050: as notas emitidas e recebidas de cada CNPJ, buscadas no Ambiente Nacional.
     FiscalDistributionSyncService,
     FiscalDistributionService,
+    // ADR-0054: as NF-e de entrada, lidas do XML.
+    NfeDocumentsService,
+    // ADR-0054 §14: os créditos de CBS e IBS das compras.
+    FiscalCreditsService,
     // ADR-0020: o emissor nacional atende os CNPJs com ele ligado na configuração fiscal.
     NationalFiscalProvider,
     {

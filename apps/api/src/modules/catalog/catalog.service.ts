@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import {
   type ActiveStatus,
+  gtin14,
+  type ItemNoteHint,
   normalizeCatalogName,
   onlyDigits,
   type Vaccine,
@@ -61,6 +63,9 @@ const PRODUCT_SELECT = {
   gtin: true,
   sipniCode: true,
   rndsManufacturerCode: true,
+  ncm: true,
+  cest: true,
+  taxClassCode: true,
   dosesPerVial: true,
   vialsPerPack: true,
   openVialHours: true,
@@ -100,6 +105,9 @@ const toProduct = (row: ProductRow): VaccineProduct => ({
   gtin: row.gtin,
   sipniCode: row.sipniCode,
   rndsManufacturerCode: row.rndsManufacturerCode,
+  ncm: row.ncm,
+  cest: row.cest,
+  taxClassCode: row.taxClassCode,
   dosesPerVial: row.dosesPerVial,
   vialsPerPack: row.vialsPerPack,
   openVialHours: row.openVialHours,
@@ -124,6 +132,9 @@ const productFields = (row: ProductRow) => ({
   gtin: row.gtin,
   sipniCode: row.sipniCode,
   rndsManufacturerCode: row.rndsManufacturerCode,
+  ncm: row.ncm,
+  cest: row.cest,
+  taxClassCode: row.taxClassCode,
   dosesPerVial: row.dosesPerVial,
   vialsPerPack: row.vialsPerPack,
   openVialHours: row.openVialHours,
@@ -356,6 +367,49 @@ export class CatalogService {
     const row = await this.db.run((tx) => tx.vaccineProduct.findUnique({ where: { id }, select: PRODUCT_SELECT }));
     if (!row) throw new ProblemException('resource.not_found');
     return toProduct(row);
+  }
+
+  /**
+   * (0.69.0, ADR-0054) O que a última nota em XML diz da apresentação: a nota com o mesmo GTIN ou a que entrou no estoque
+   * por um recebimento dela.
+   */
+  async productNoteHint(id: string): Promise<ItemNoteHint> {
+    return this.db.run(async (tx) => {
+      const product = await tx.vaccineProduct.findUnique({ where: { id }, select: { gtin: true } });
+      if (!product) throw new ProblemException('resource.not_found');
+      const [found] = await tx.$queryRaw<
+        {
+          number: number;
+          issued_on: string;
+          issuer_name: string;
+          ncm: string;
+          cest: string | null;
+          tax_class_code: string | null;
+        }[]
+      >`
+        SELECT d.number, d.issued_on::text AS issued_on, d.issuer_name, i.ncm, i.cest, i.tax_class_code
+          FROM nfe_document_items i
+          JOIN nfe_documents d ON d.tenant_id = i.tenant_id AND d.id = i.document_id
+         WHERE i.ncm IS NOT NULL
+           AND (lpad(i.gtin, 14, '0') = ${gtin14(product.gtin)}::text
+                OR EXISTS (SELECT 1 FROM stock_receipts r
+                             JOIN stock_receipt_items x ON x.tenant_id = r.tenant_id AND x.receipt_id = r.id
+                            WHERE r.tenant_id = d.tenant_id AND r.invoice_key = d.access_key AND r.reversed_at IS NULL
+                              AND x.product_id = ${id}::uuid AND x.invoice_item_number = i.item_number))
+         ORDER BY d.issued_on DESC, d.id DESC, i.item_number LIMIT 1`;
+      return {
+        hint: found
+          ? {
+              noteNumber: found.number,
+              issuedOn: found.issued_on,
+              issuerName: found.issuer_name,
+              ncm: found.ncm,
+              cest: found.cest,
+              taxClassCode: found.tax_class_code,
+            }
+          : null,
+      };
+    });
   }
 
   async createProduct(

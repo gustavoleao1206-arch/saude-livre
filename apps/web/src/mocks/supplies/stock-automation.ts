@@ -10,6 +10,7 @@
 // Diferenças assumidas: sem transferências nem aplicações ligadas ao razão fictício (a origem dessas saídas fica nula).
 import * as C from "@sl/contracts";
 import type { StockData } from "@/features/stock/data";
+import { matchConsumable } from "./stock-consumables";
 import { balances, dateInUnit, hasAt, type StockState } from "./stock-state";
 import { authorize, fail, now, paginate, parse, today, type SuppliesStore } from "./store";
 
@@ -187,6 +188,23 @@ export function createStockAutomationMock(
         if (byGtin.length === 1) votes.push(["gtin", byGtin[0]!.id]);
         if (byAnvisa.length === 1) votes.push(["anvisa", byAnvisa[0]!.id]);
         const distinct = [...new Set(votes.map(([, id]) => id))];
+        const consumable = matchConsumable(
+          db,
+          supplies,
+          supplier.id,
+          item,
+          byCode ? link!.lastUsedAt : null,
+          distinct.length > 0,
+        );
+        if (consumable)
+          return {
+            productId: null,
+            matchedBy: consumable.unitsPerPackage === null ? "gtin" : "supplier_code",
+            commercialUnit: null,
+            conflict: false,
+            suggestions: [],
+            consumable,
+          };
         if (distinct.length === 1) {
           const method = votes[0]![0];
           return {

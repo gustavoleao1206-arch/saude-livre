@@ -28,7 +28,7 @@ for (const theme of ["light", "dark"])
       await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
       await page.emulateMedia({ reducedMotion: "reduce" });
       for (const [url, title] of [
-        ["/catalogo", "Catálogo de vacinas"],
+        ["/catalogo", "Catálogo de vacinas e insumos"],
         ["/fornecedores", "Fornecedores"],
         [`/fornecedores/${supplyId(203)}`, "Detalhes do fornecedor"],
         ["/compras", "Pedidos de compra"],

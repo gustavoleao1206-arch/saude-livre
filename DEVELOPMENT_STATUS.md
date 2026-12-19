@@ -1,8 +1,74 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 18/12/2026 pelo Claude._
+_Atualizado em 19/12/2026 pelo Claude._
 
-## Construída, falta publicar (18/12/2026): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)
+## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.3, créditos de CBS e IBS (ADR-0054 §14, contratos 0.73.0)
+
+- **Tela nova, Créditos de CBS e IBS** (`/fiscal/creditos`, grupo Fiscal): cada item de NF-e de compra e cada NFS-e recebida traz uma
+  sugestão (com direito, a conferir ou sem direito), com a regra, a vigência e a base legal.
+- **Só o Financeiro confirma.** Um a um ou vários de uma vez, nunca acima do destacado na nota. Recusa e estorno pedem o motivo, e o
+  histórico mostra quem decidiu.
+- **Nota de 2026 não dá crédito** (ano de teste), e vacina também não (alíquota zero). Na prática, os créditos começam com as compras
+  de insumos e serviços de 2027.
+- **Perda de insumo com crédito confirmado** aparece na aba **Perdas** com o estorno proposto.
+- **Nota de serviço cancelada** depois da confirmação pede o estorno.
+- **Fora desta parte:** a apuração do mês, o recolhimento do fornecedor e o cancelamento da NF-e de compra.
+- **Migração `20261219210000`**, aditiva.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a etapa 3 está construída.
+
+## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.3, nota recebida vira conta a pagar (ADR-0054 §13, contratos 0.72.0)
+
+- **NFS-e recebida do Ambiente Nacional:** a busca lança a conta a pagar sozinha, a conferir, para a nota emitida a partir do dia em que
+  esta versão entrar no ar. As anteriores, como as 13 da Serraria, entram pelo botão **Lançar conta a pagar** na nota, e o filtro
+  "Só as recebidas sem conta a pagar" mostra o que falta.
+- **NF-e de compra que não passou pelo estoque:** o mesmo botão em Notas de entrada (XML), com uma conta por duplicata.
+- **Nada em dobro:** a nota que já virou conta não gera outra no recebimento, nem o contrário. A conta parecida com uma lançada à mão
+  ganha o aviso.
+- **Nota cancelada:** a conta por pagar é cancelada junto; a já paga ganha o aviso e aparece nos alertas.
+- **No Financeiro:** origem **Nota recebida**, a conferência pede categoria e vencimento, outra pessoa aprova, e o título tem o
+  link da nota.
+- **Migração `20261219180000`**, aditiva.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+
+## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.2, catálogo fiscal e insumos (ADR-0054 §10 a §12, contratos 0.71.0)
+
+- **Catálogo fiscal:** NCM, CEST e classificação da CBS e do IBS na apresentação da vacina e no insumo; UF, inscrição estadual e
+  regime no fornecedor. A última nota em XML sugere, e a pessoa confere e salva. Nada é obrigatório.
+- **Insumos:** cadastro na aba **Insumos** de `/catalogo`, que passou a se chamar **Catálogo de vacinas e insumos**, e tela nova
+  **Insumos** (`/estoque/insumos`) com saldo, custo médio, uso, perda, contagem, saldo inicial, histórico e estorno.
+- **Nota com vacina e insumo juntos:** a conferência separa as duas listas. Na primeira vez, a pessoa diz que o item é insumo; nas
+  próximas, o código do fornecedor já identifica, com o fator da embalagem. A nota só de insumos dispensa a temperatura.
+- **O uso é registrado quando o insumo sai do estoque ou pela contagem.** O CRM não baixa seringa por dose aplicada.
+- **Insumo na transferência:** a Matriz envia insumo junto com a vacina, ou sozinho, na mesma transferência e com a mesma NF-e. Quem
+  envia aponta o item da nota de cada insumo. A contagem no destino é cega, e o custo da Matriz vai junto.
+- **Correções:** a nota em XML com dois ou mais itens mostrava só o primeiro na conferência (defeito que está no ar); o motivo da
+  bonificação sem pedido era pedido e não ficava gravado.
+- **Migrações `20261219090000`, `20261219120000` e `20261219150000`**, aditivas.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a parte 3.2 está construída.
+
+## Na develop (18/12/2026): etapa 3 do Lucro Real, parte 3.1, notas de entrada e transferência com NF-e (ADR-0054, contratos 0.68.0)
+
+**Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 2. A etapa 3 sai em três partes: **3.1** (esta),
+**3.2** (catálogo fiscal e insumos no estoque) e **3.3** (crédito sugerido e nota que vira conta a pagar a conferir).
+
+- **XML guardado cifrado**, com os impostos de cada item (ICMS, ICMS-ST, IPI, PIS, COFINS, IBS e CBS) lidos pela API. O que a
+  nota não informa fica vazio, nunca zero. Só entra NF-e autorizada, destinada a um CNPJ da rede.
+- **Tela nova, Notas de entrada (XML)** (`/fiscal/entradas`, grupo Fiscal): enviar, filtrar, ver os impostos por item, baixar o
+  arquivo e acompanhar as pendências. O recebimento no estoque guarda o XML junto; sem ele, o recebimento segue e vira
+  pendência.
+- **Matriz → Filial:** o envio só sai com o XML da NF-e. A API confere emitente, destinatário, CFOP, lotes e doses. Não há
+  cobrança entre os dois CNPJs e a contagem no destino continua cega.
+- **Nota a ajustar:** cancelamento, devolução ou perda depois da nota abre uma pendência fiscal na transferência.
+- **Compra na Filial:** aviso e motivo obrigatório. Nota emitida por um CNPJ da rede não entra como compra.
+- **Migração `20261218230000`**, aditiva: três tabelas novas e duas colunas.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário. A NF-e de transferência é emitida fora do CRM, e o XML é
+enviado a ele; emitir pelo CRM seria módulo novo e pede a decisão do proprietário.
+
+## No ar (18/12/2026, 22h42): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)
 
 **Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 1.
 
@@ -12,8 +78,11 @@ _Atualizado em 18/12/2026 pelo Claude._
 - **Tela nova, Custo médio** (`/estoque/custo-medio`, grupo Inteligência): o valor do estoque, a média por vacina e as doses
   sem custo, com **Informar custo**. Dose sem custo fica fora da média e do valor; o sistema avisa e não inventa.
 - **Uma só conta** para o painel, a rentabilidade, os relatórios e a central do estoque (`stock-costs.ts`).
-- **Migração `20261218190000`**, aditiva: duas tabelas e colunas novas no razão e no saldo. A publicação espera um backup
-  novo e o OK do proprietário.
+- **Migração `20261218190000`**, aditiva: duas tabelas e colunas novas no razão e no saldo.
+
+**Publicação 125** (producao `c716e1eb`, main `9bc0800c`, develop `adaa4d81`), com o backup e o OK do proprietário. Não repetir.
+Conferida sem sessão: as 49 rotas de leitura de estoque, vendas, pacotes e relatórios pedem login. O valor da tela Custo médio
+foi conferido pelo proprietário, que validou a etapa no mesmo dia.
 
 ## No ar (18/12/2026, 18h09): etapa 1 do Lucro Real (ADR-0052, contratos 0.66.0)
 
@@ -26,8 +95,7 @@ decisões estão no ADR-0052, e o que ele pode mudar vira configuração. O prop
 
 - **Matriz ou Filial no menu lateral**, com o CNPJ e a troca de unidade ali mesmo. No celular ou com o menu recolhido, o
   seletor fica no cabeçalho.
-- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial espera a etapa 3:
-  hoje a chave entre CNPJs está desligada.
+- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial vem com a etapa 3.
 - **Menu em oito grupos.** Frente de caixa em `/caixa`, separada de Vendas; `/vendas/caixa` redireciona. Exportação
   contábil em tela própria, no grupo Contábil.
 - **Acessos:** o Gerente vê o Financeiro e o Fiscal da unidade e não vê o Contábil. Leitura de módulo novo não entra mais

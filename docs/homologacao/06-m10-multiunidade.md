@@ -37,11 +37,11 @@ Conferir que as unidades da rede trabalham juntas sem perder de vista quem vende
 ### Parte A — Pedido, recusa e desistência
 
 1. Como **Gerente Teste Recife**, abra **Suprimentos → Estoque de vacinas** e clique em **Transferências**.
-   - **Esperado:** a página **Transferências**, com os botões **Pedir vacinas** e **Enviar vacinas** e as abas **A receber**, **Enviadas** e **Todas**.
+   - **Esperado:** a página **Transferências**, com os botões **Pedir vacinas** e **Enviar vacinas e insumos** e as abas **A receber**, **Enviadas** e **Todas**.
 2. Clique em **Pedir vacinas**. Em **Origem**, escolha **Demo Maceió - Ponta Verde**; em **Apresentação 1**, **Influenza 4V Fictícia**; em **Doses 1**, `5`; em **Observação**, "Pedido de teste para recusar". Clique em **Confirmar pedido**.
    - **Esperado:** abre o **Detalhe da transferência**: "Transferência" e o número (anote), o selo **Pedida**, "Demo Maceió - Ponta Verde → Demo Recife - Boa Viagem" e "Origem e destino pertencem ao mesmo CNPJ.". Em **Itens do pedido**, a Influenza com 5 doses; em **Lotes da transferência**, "Os lotes serão definidos no envio."; em **Histórico**, "Pedido:" com o seu nome, a data e a hora. O único botão de ação é **Excluir**.
 3. Como **Gerente Teste Maceió**, abra **Transferências**, aba **Enviadas**, e clique no número da transferência do passo 2. Clique em **Recusar pedido**, escreva no **Motivo** "Sem doses sobrando nesta semana" e clique em **Recusar pedido**.
-   - **Esperado:** antes de recusar, a página mostra **Enviar vacinas** e **Recusar pedido**, e o **Excluir** aparece travado, com o texto "A situação ou sua permissão nesta unidade não permite cancelar esta transferência." (só quem pediu desiste do pedido). Depois: "Transferência atualizada.", o selo **Recusada** e, no histórico, "Recusa:" com o seu nome e "Motivo: Sem doses sobrando nesta semana". Nenhuma dose saiu da Maceió.
+   - **Esperado:** antes de recusar, a página mostra **Enviar vacinas e insumos** e **Recusar pedido**, e o **Excluir** aparece travado, com o texto "A situação ou sua permissão nesta unidade não permite cancelar esta transferência." (só quem pediu desiste do pedido). Depois: "Transferência atualizada.", o selo **Recusada** e, no histórico, "Recusa:" com o seu nome e "Motivo: Sem doses sobrando nesta semana". Nenhuma dose saiu da Maceió.
 4. Como **Gerente Teste Recife**, peça de novo (**Pedir vacinas**), agora `10` doses da **Hepatite B adulto 10 doses**, e clique em **Confirmar pedido**. No detalhe, clique em **Excluir**, escreva no **Motivo** "Pedido feito por engano" e clique em **Confirmar exclusão**.
    - **Esperado:** a janela "Excluir esta transferência?" explica "O pedido será cancelado com o motivo e fica no histórico." e tem os botões **Voltar** e **Confirmar exclusão**. Depois: o selo **Cancelada** e, no histórico, "Cancelamento:" com o motivo. Nada é apagado.
 
@@ -49,8 +49,8 @@ Conferir que as unidades da rede trabalham juntas sem perder de vista quem vende
 
 5. Ainda como **Gerente Teste Recife**, clique em **Pedir vacinas**: origem **Demo Maceió - Ponta Verde**, **Influenza 4V Fictícia**, `10` doses, **Observação** "Para a campanha de dezembro". Clique em **Confirmar pedido** e anote o número.
    - **Esperado:** o detalhe com o selo **Pedida**.
-6. Como **Gerente Teste Maceió**, abra essa transferência pela aba **Enviadas** e clique em **Enviar vacinas**.
-   - **Esperado:** a janela **Enviar vacinas** traz o aviso "Pedido para Demo Recife - Boa Viagem. Ajuste os lotes e as doses conforme o disponível. Influenza 4V Fictícia: 10 doses". Em **Lotes em ordem de validade (FEFO)**, o **Lote 1** já vem com o `HOMOL-FLU1` e as **Doses do lote 1** com 10. Como é o mesmo CNPJ, não aparece o campo da chave da NF-e.
+6. Como **Gerente Teste Maceió**, abra essa transferência pela aba **Enviadas** e clique em **Enviar vacinas e insumos**.
+   - **Esperado:** a janela **Enviar vacinas e insumos** traz o aviso "Pedido para Demo Recife - Boa Viagem. Ajuste os lotes e as doses conforme o disponível. Influenza 4V Fictícia: 10 doses". Em **Lotes em ordem de validade (FEFO)**, o **Lote 1** já vem com o `HOMOL-FLU1` e as **Doses do lote 1** com 10. Como é o mesmo CNPJ, não aparece o campo da chave da NF-e.
 7. Em **Temperatura da caixa na saída (°C)**, digite `9` e clique em **Revisar envio**.
    - **Esperado:** abaixo do campo, o aviso "A temperatura está fora da faixa de 2 °C a 8 °C. Ajuste antes de enviar." e, ao revisar, a mensagem "A caixa deve sair entre 2 °C e 8 °C". Nada é enviado.
 8. Troque a temperatura para `5`, escreva em **Observação** "Seguem 10 doses" e clique em **Revisar envio**. Na janela **Confirmar envio**, confira e clique em **Confirmar envio**.
@@ -68,8 +68,8 @@ Conferir que as unidades da rede trabalham juntas sem perder de vista quem vende
 
 ### Parte C — Cancelamento do envio e chegada fora da faixa
 
-14. Como **Gerente Teste Maceió**, em **Transferências**, clique em **Enviar vacinas**: **Destino** **Demo Recife - Boa Viagem**, **Lote 1** com o `HOMOL-HB1`, `10` doses, temperatura `5`. Clique em **Revisar envio** e em **Confirmar envio**. Volte a **Transferências**, aba **Enviadas**, e, na linha dessa transferência, clique em **Ações** → **Excluir**. Escreva no **Motivo** "Caixa térmica com defeito" e clique em **Confirmar exclusão**.
-    - **Esperado:** o envio abre **Em trânsito** e o `HOMOL-HB1` da Maceió cai 10 doses. A janela "Excluir esta transferência?" explica "O envio será cancelado com o motivo e as doses voltam para a origem. O lançamento original fica no histórico.". Depois: o selo **Cancelada**, e o `HOMOL-HB1` volta ao saldo de antes. Na Recife, a aba **A receber** não mostra essa transferência.
+14. Como **Gerente Teste Maceió**, em **Transferências**, clique em **Enviar vacinas e insumos**: **Destino** **Demo Recife - Boa Viagem**, **Lote 1** com o `HOMOL-HB1`, `10` doses, temperatura `5`. Clique em **Revisar envio** e em **Confirmar envio**. Volte a **Transferências**, aba **Enviadas**, e, na linha dessa transferência, clique em **Ações** → **Excluir**. Escreva no **Motivo** "Caixa térmica com defeito" e clique em **Confirmar exclusão**.
+    - **Esperado:** o envio abre **Em trânsito** e o `HOMOL-HB1` da Maceió cai 10 doses. A janela "Excluir esta transferência?" explica "O envio será cancelado com o motivo e tudo volta para o saldo da origem. O lançamento original fica no histórico.". Depois: o selo **Cancelada**, e o `HOMOL-HB1` volta ao saldo de antes. Na Recife, a aba **A receber** não mostra essa transferência.
 15. Ainda como **Gerente Teste Maceió**, envie `2` doses do `HOMOL-HB1` para a Recife, com a caixa a `5` °C.
     - **Esperado:** o selo **Em trânsito**.
 16. Como **Gerente Teste Recife**, abra essa transferência e clique em **Receber vacinas**. Conte `2` e digite `9` na temperatura da chegada. Clique em **Confirmar recebimento**.
@@ -108,7 +108,7 @@ Conferir que as unidades da rede trabalham juntas sem perder de vista quem vende
     - **Esperado:** a venda **Confirmada**, de R$ 150,00.
 30. Como **Administrador**, troque a unidade ativa para **Demo Salvador - Pituba** e abra **Agendamentos** (se faltar a grade, crie como no passo 24). Clique em **Novo agendamento** e busque **Ricardo Albuquerque Lins**.
     - **Esperado:** a dose da venda do passo 29 **não** aparece em **Doses compradas na unidade** (sem outras doses, a tela diz "Nenhuma dose comprada pendente."). Com a chave desligada, a dose vendida pelo CNPJ da Maceió não vale em Salvador, que é de outro CNPJ. Não confirme nada.
-31. Como **Gerente Teste Maceió**, em **Transferências**, clique em **Enviar vacinas** e escolha o **Destino** **Demo Salvador - Pituba**. Preencha o **Lote 1** com o `HOMOL-FLU1`, `5` doses, temperatura `5` e, em **Chave da NF-e de transferência**, `27261211222333000181550010000007771202612027`. Clique em **Revisar envio** e em **Confirmar envio**.
+31. Como **Gerente Teste Maceió**, em **Transferências**, clique em **Enviar vacinas e insumos** e escolha o **Destino** **Demo Salvador - Pituba**. Preencha o **Lote 1** com o `HOMOL-FLU1`, `5` doses, temperatura `5` e, em **Chave da NF-e de transferência**, `27261211222333000181550010000007771202612027`. Clique em **Revisar envio** e em **Confirmar envio**.
     - **Esperado:** ao escolher Salvador, aparece o campo **Chave da NF-e de transferência**, com "A NF-e de transferência é emitida fora do sistema, pelo ERP ou pelo contador.". Ao confirmar: "A transferência entre CNPJs diferentes da rede está desligada. O Administrador liga depois da palavra do contador." Nada sai da Maceió.
 32. Como **Administrador**, em **Financeiro → Configurações**, ligue a chave **Doses e transferências entre CNPJs** e clique em **Salvar chave da rede**.
     - **Esperado:** "Configurações do acerto salvas." e "Doses e transferências entre CNPJs estão ligadas na rede.".

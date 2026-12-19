@@ -322,6 +322,50 @@ export function serviceDescriptionOf(xml: string): string | null {
   }
 }
 
+/** Dia de Brasília (`AAAA-MM-DD`), o do leiaute nacional. */
+export const brasiliaDay = (at: Date): string => new Date(at.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/**
+ * O que se paga ao prestador (ADR-0054 §13): o valor líquido da nota, já sem as retenções. A partir da competência de 2027
+ * a CBS e o IBS são cobrados por fora, e o total a pagar é o `vTotNF`, que os soma ao líquido.
+ */
+export function serviceNotePayable(
+  xml: string,
+  note: { readonly competence: string; readonly amount: string; readonly netAmount: string | null },
+): string {
+  const net = note.netAmount ?? note.amount;
+  if (Number(note.competence.slice(0, 4)) < 2027) return net;
+  try {
+    const total = moneyOf(xmlText(readXml(xml), 'infNFSe/IBSCBS/totCIBS/vTotNF'));
+    return total !== null && Number(total) >= Number(net) ? total : net;
+  } catch {
+    return net;
+  }
+}
+
+/**
+ * A CBS e o IBS destacados na nota e se o prestador é do Simples Nacional ou MEI (ADR-0054 §14). Nulo é o que a nota não traz;
+ * nunca lança.
+ */
+export function serviceNoteTaxes(xml: string): {
+  readonly cbs: string | null;
+  readonly ibs: string | null;
+  readonly simples: boolean;
+} {
+  try {
+    const inf = xmlAt(readXml(xml), 'infNFSe');
+    const totals = xmlAt(inf, 'IBSCBS/totCIBS');
+    const regime = xmlText(inf, 'DPS/infDPS/prest/regTrib/opSimpNac');
+    return {
+      cbs: moneyOf(xmlText(totals, 'gCBS/vCBS')),
+      ibs: moneyOf(xmlText(totals, 'gIBS/vIBSTot')),
+      simples: regime === '2' || regime === '3',
+    };
+  } catch {
+    return { cbs: null, ibs: null, simples: false };
+  }
+}
+
 /** Eventos que tiram a validade da nota, e a situação que deixam. */
 export const CANCELLING_EVENTS: Readonly<Record<string, 'cancelled' | 'substituted'>> = {
   '101101': 'cancelled',

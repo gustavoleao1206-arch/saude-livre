@@ -47,6 +47,8 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { releaseForBlock, reReserve } from '../appointments/reservations.js';
 import { closeVialByLoss, vialForLoss } from './open-vials.js';
+import { CONSUMABLE_REF_SELECT, toConsumableRef } from './consumable-stock.service.js';
+import { assertConsumablesReversible, reverseReceiptConsumables } from './receipt-consumables.js';
 import { ReceiptsService } from './receipts.service.js';
 import {
   activeRecallOf,
@@ -1184,6 +1186,8 @@ export class StockOpsService {
           }
           if (block && fromBlock > 0) block.dosesRemaining -= fromBlock;
         }
+        // (ADR-0054 §11) Os insumos da nota saem junto, pelo custo que a entrada deixou na média.
+        await reverseReceiptConsumables(tx, { receiptId: req.receiptId!, reason: req.reason, by: me });
         await tx.stockReceipt.update({
           where: { id: req.receiptId! },
           data: { reversedAt: this.clock.now(), reversedBy: me, reversalReason: req.reason, reversalRequestId: req.id },
@@ -1621,7 +1625,7 @@ export class StockOpsService {
     return this.requestView(tx, auth, created);
   }
 
-  /** Cada lote do recebimento ainda tem as doses que entraram (disponível + os bloqueios dele). */
+  /** Cada lote do recebimento ainda tem as doses que entraram (disponível + os bloqueios dele), e cada insumo, o saldo. */
   private async assertReversible(
     tx: TenantTransactionClient,
     auth: RequestAuth,
@@ -1641,6 +1645,7 @@ export class StockOpsService {
       const free = balance ? balance.onHand - balance.reserved - balance.blocked : 0;
       if (free + (own._sum.dosesRemaining ?? 0) < l.doses) throw new ProblemException('stock.receipt_not_reversible');
     }
+    await assertConsumablesReversible(tx, unitId, receiptId);
   }
 
   /** Linhas de devolução: lote com saldo na unidade; do bloqueio indicado, ele precisa ser do lote. */
@@ -1771,6 +1776,15 @@ export class StockOpsService {
             orderBy: { id: 'asc' },
           })
         : [];
+    // (ADR-0054 §11) Os insumos que saem junto com o estorno do recebimento.
+    const consumables =
+      r.kind === 'receipt_reversal' && r.receiptId
+        ? await tx.consumableReceiptItem.findMany({
+            where: { receiptId: r.receiptId, accepted: { gt: 0 } },
+            select: { accepted: true, consumable: { select: CONSUMABLE_REF_SELECT } },
+            orderBy: { id: 'asc' },
+          })
+        : [];
     const pendingItem = r.pendingItemId
       ? await tx.stockPendingItem.findUnique({
           where: { id: r.pendingItemId },
@@ -1797,6 +1811,7 @@ export class StockOpsService {
           ? { documentedCost: { unitCostPerDose: l.unitCostPerDose, reference: l.costReference } }
           : {}),
       })),
+      consumables: consumables.map((c) => ({ consumable: toConsumableRef(c.consumable), quantity: c.accepted })),
       reason: r.reason,
       lossReason: (r.lossReason as StockLossReason | null) ?? null,
       receiptId: r.receiptId,

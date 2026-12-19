@@ -348,7 +348,13 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 83: as duas tabelas da busca das notas no Ambiente Nacional (ADR-0050), sem DML.
     // 84: tributos aproximados do IBPT (ADR-0049 etapa 2), duas tabelas novas, sem DML.
     // 85: o custo médio por CNPJ (ADR-0053); o ponto de partida só nas redes que operam.
-    expect(names.length).toBe(85);
+    // 86: as notas de entrada em XML e a pendência fiscal da transferência (ADR-0054), três tabelas novas, sem DML.
+    // 87: o catálogo fiscal (ADR-0054 §10), seis colunas vazias no produto e no fornecedor, sem DML.
+    // 88: os insumos (ADR-0054 §11), seis tabelas novas e a temperatura opcional no recebimento, sem DML na rede.
+    // 89: os insumos na transferência (ADR-0054 §12), uma tabela nova e colunas nulas, sem DML na rede.
+    // 90: a nota recebida que vira conta a pagar (ADR-0054 §13), só colunas, índices e gatilhos.
+    // 91: os créditos de CBS e IBS (ADR-0054 §14), três tabelas já nos passos acima.
+    expect(names.length).toBe(91);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

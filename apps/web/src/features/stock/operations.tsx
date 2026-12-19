@@ -337,6 +337,11 @@ function RequestDetails({ request: r }: { request: C.StockRequest }) {
               </li>
             );
           })}
+          {r.consumables.map(({ consumable, quantity }) => (
+            <li key={consumable.id}>
+              {consumable.name} · {C.consumableQuantityText(quantity, consumable.unit)}
+            </li>
+          ))}
         </ul>
       )}
     </div>

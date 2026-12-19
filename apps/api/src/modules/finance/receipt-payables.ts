@@ -8,6 +8,7 @@ import {
 } from '@sl/contracts';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { joinNotePayables } from './note-payables.js';
 
 const dateColumn = (v: string): Date => new Date(`${v}T00:00:00Z`);
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(v.toFixed(2));
@@ -19,6 +20,8 @@ export interface ReceiptPayablesInput {
   readonly supplierId: string;
   readonly supplierName: string;
   readonly receiptId: string;
+  /** Chave da NF-e: a nota que já virou conta a pagar sozinha (ADR-0054 §13) não vira outra aqui. */
+  readonly invoiceKey: string;
   readonly invoiceNumber: number;
   readonly invoiceSeries: number;
   readonly invoiceTotal: string;
@@ -40,6 +43,7 @@ export interface ReceiptPayablesInput {
  * - só bonificação (custo zero): nenhum título.
  * Aprovação dispensada (decisão 12) quando todos os itens pagos têm pedido aprovado e o total não passa do
  * preço do pedido mais 5 %: marca `approval_waived` (a conferência leva direto a "aprovado").
+ * A nota lançada antes pela tela dela (ADR-0054 §13) fica com as contas que já tem.
  * A resposta do recebimento não traz os títulos (S20).
  */
 export async function issueReceiptPayables(tx: TenantTransactionClient, input: ReceiptPayablesInput): Promise<number> {
@@ -60,6 +64,15 @@ export async function issueReceiptPayables(tx: TenantTransactionClient, input: R
     flags.add('duplicates_mismatch');
   }
   if (input.approvedCents !== null && sum * 100n <= input.approvedCents * 105n) flags.add('approval_waived');
+  if (
+    await joinNotePayables(
+      tx,
+      input.tenantId,
+      input.invoiceKey,
+      [...flags].filter((f) => f !== 'approval_waived'),
+    )
+  )
+    return 0;
   const groupId = parts.length > 1 ? randomUUID() : null;
   await tx.financeTitle.createMany({
     data: parts.map((p, i) => ({

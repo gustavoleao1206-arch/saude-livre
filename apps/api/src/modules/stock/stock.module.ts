@@ -1,6 +1,8 @@
 import { Module } from '@nestjs/common';
 import { MaintenanceModule } from '../../core/maintenance/maintenance.module.js';
 import { ColdChainService } from './cold-chain.service.js';
+import { ConsumableStockController } from './consumable-stock.controller.js';
+import { ConsumableStockService } from './consumable-stock.service.js';
 import { InventoriesService } from './inventories.service.js';
 import { ReceiptDocumentReadingController } from './receipt-document-reading.controller.js';
 import { ReceiptDocumentReadingService } from './receipt-document-reading.service.js';
@@ -51,6 +53,8 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockCenterController,
     // ADR-0053: custo médio por CNPJ.
     StockCostsController,
+    // ADR-0054 §11: insumos.
+    ConsumableStockController,
     // ADR-0045 (etapa 3): inteligência comercial e financeira.
     StockIntelligenceController,
     // ADR-0045 (etapa 4): gestão sanitária.
@@ -73,6 +77,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
     StockTransfersService,
     StockCenterService,
     StockCostsService,
+    ConsumableStockService,
     StockAutomationService,
     StockIntelligenceService,
     StockSanitaryService,

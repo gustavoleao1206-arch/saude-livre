@@ -17,9 +17,10 @@ export const session = () => {
 };
 export const unitId = session().activeUnitId!;
 export const units: C.StockTransferUnitOption[] = [
-  { id: unitId, name: "Serraria", code: "SER", legalEntityId: id(80) },
-  { id: id(2), name: "Ponta Verde", code: "PV", legalEntityId: id(80) },
-  { id: id(3), name: "Unidade de outro CNPJ", code: "OUT", legalEntityId: id(81) },
+  { id: unitId, name: "Serraria", code: "SER", legalEntityId: id(80), companyRoot: "11222333" },
+  { id: id(2), name: "Ponta Verde", code: "PV", legalEntityId: id(80), companyRoot: "11222333" },
+  { id: id(3), name: "Unidade de outro CNPJ", code: "OUT", legalEntityId: id(81), companyRoot: "44555666" },
+  { id: id(4), name: "Filial da mesma empresa", code: "FIL", legalEntityId: id(82), companyRoot: "11222333" },
 ];
 export const lot = (n = 1): C.StockLotRef => ({
   id: id(100 + n),
@@ -47,6 +48,35 @@ export const balances: C.StockBalance[] = [1, 2].map((n) => ({
   daysToExpiry: n === 1 ? 20 : 50,
   recallActive: false,
 }));
+export const syringe: C.ConsumableRef = {
+  id: id(40),
+  name: "Seringa sintética",
+  category: "application",
+  unit: "unit",
+};
+/** O saldo dos insumos na origem. */
+export const supplies: C.ConsumableStock = {
+  items: [
+    {
+      consumable: { ...syringe, status: "active" },
+      onHand: 300,
+      averageCost: null,
+      value: null,
+      canOpen: false,
+      lastMovementAt: null,
+    },
+  ],
+  totalValue: null,
+};
+export const sentSyringe = (patch: Partial<C.StockTransferConsumable> = {}): C.StockTransferConsumable => ({
+  id: id(301),
+  consumable: syringe,
+  noteItemNumber: null,
+  quantitySent: 200,
+  quantityReceived: null,
+  resolution: null,
+  ...patch,
+});
 export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer =>
   C.StockTransferSchema.parse({
     id: id(10),
@@ -55,7 +85,10 @@ export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer 
     fromUnit: units[0],
     toUnit: units[1],
     crossEntity: false,
+    sameCompany: false,
     nfeKey: null,
+    nfeDocumentId: null,
+    fiscalIssues: [],
     dispatchTemperature: 4.5,
     arrivalTemperature: null,
     arrivalOutOfRange: false,
@@ -72,6 +105,7 @@ export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer 
       resolution: null,
       shortExpiry: false,
     })),
+    consumables: [],
     requested: null,
     rejected: null,
     dispatched: { at: "2026-11-29T12:00:00Z", userId: id(30), name: "Operador sintético" },
@@ -79,6 +113,6 @@ export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer 
     resolved: null,
     cancelled: null,
     version: 1,
-    can: { dispatch: false, reject: false, receive: false, cancel: false, resolve: false },
+    can: { dispatch: false, reject: false, receive: false, cancel: false, resolve: false, adjustNote: false },
     ...patch,
   });

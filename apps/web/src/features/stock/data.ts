@@ -44,6 +44,7 @@ import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
+import { uploadNfe } from "@/features/fiscal/nfe-upload";
 import { receiptDocumentFileProblem, receiptDocumentFileType } from "./receipt-files";
 
 export interface StockData {
@@ -140,6 +141,19 @@ export interface StockData {
    * doses sem custo de um lote. `doses` é o que a pessoa viu; se mudou, `stock.cost_changed`.
    */
   informCost(input: C.StockCostInformRequest): Promise<C.StockCostPosition>;
+  // --- Insumos (0.70.0, ADR-0054 §11) ---
+  /** `GET /stock/consumables?unitId=` (`stock.read`): o saldo da unidade; valores nulos sem `stock.costs.read`. */
+  consumableStock(query: C.ConsumableStockQuery): Promise<C.ConsumableStock>;
+  /** `GET /stock/consumables/movements` (cursor): do mais recente ao mais antigo. */
+  consumableMovements(query: C.ConsumableMovementListQuery): Promise<C.ConsumableMovementPage>;
+  /** `POST /stock/consumables/outputs` (`stock.loss`): uso ou perda (`consumable.insufficient`). */
+  recordConsumableOutput(input: C.ConsumableOutputRequest): Promise<C.ConsumableMovements>;
+  /** `POST /stock/consumables/openings` (`stock.receive`): o que já estava na unidade, com o custo, uma vez por insumo. */
+  openConsumables(input: C.ConsumableOpeningRequest): Promise<C.ConsumableMovements>;
+  /** `POST /stock/consumables/counts` (`stock.count`): `expected` é o saldo da tela (`consumable.count_changed`). */
+  countConsumables(input: C.ConsumableCountRequest): Promise<C.ConsumableMovements>;
+  /** `POST /stock/consumables/movements/:id/reverse` (`stock.adjust`): a entrada por nota sai pelo recebimento. */
+  reverseConsumableMovement(id: string, input: C.ConsumableReverseRequest): Promise<C.ConsumableMovements>;
   /**
    * `GET /stock/margin-settings` (`stock.costs.read` ou `sales.prices.manage`): os parâmetros de cada CNPJ (`settings`
    * nulo = ainda não cadastrados) e a configuração fiscal como referência. Editar só com `canManage`.
@@ -187,6 +201,11 @@ export interface StockData {
    * `validation_failed` (a unidade ativa sem `stock.receive`), 413 (grande demais).
    */
   readReceiptDocument(file: File): Promise<C.StockReceiptDocumentDraft>;
+  /**
+   * `POST /fiscal/nfe-documents?unitId=` (ADR-0054): guarda o XML da nota pela unidade ativa, para a conferência do
+   * recebimento e da transferência. Recusas: `fiscal.nfe_*`.
+   */
+  storeNfe(file: File): Promise<C.NfeDocumentStored>;
   /** `GET /stock/receipts/read-document/status` (`stock.receive`): se a leitura por IA está ligada e o uso no mês. */
   receiptDocumentStatus(): Promise<C.DocumentReadingStatus>;
 
@@ -545,6 +564,52 @@ export function createStockData(session: C.SessionContext): StockData {
           body: parseInput(C.StockCostInformRequestSchema, input),
         }),
       ),
+    consumableStock: async (query) =>
+      parseData(
+        C.ConsumableStockSchema,
+        await browserApi.GET("/api/v1/stock/consumables", {
+          params: { query: queryOf(C.ConsumableStockQuerySchema, query), header },
+        }),
+      ),
+    consumableMovements: async (query) =>
+      parseData(
+        C.ConsumableMovementPageSchema,
+        await browserApi.GET("/api/v1/stock/consumables/movements", {
+          params: { query: queryOf(C.ConsumableMovementListQuerySchema, query), header },
+        }),
+      ),
+    recordConsumableOutput: async (input) =>
+      parseData(
+        C.ConsumableMovementsSchema,
+        await browserApi.POST("/api/v1/stock/consumables/outputs", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.ConsumableOutputRequestSchema, input),
+        }),
+      ),
+    openConsumables: async (input) =>
+      parseData(
+        C.ConsumableMovementsSchema,
+        await browserApi.POST("/api/v1/stock/consumables/openings", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.ConsumableOpeningRequestSchema, input),
+        }),
+      ),
+    countConsumables: async (input) =>
+      parseData(
+        C.ConsumableMovementsSchema,
+        await browserApi.POST("/api/v1/stock/consumables/counts", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.ConsumableCountRequestSchema, input),
+        }),
+      ),
+    reverseConsumableMovement: async (id, input) =>
+      parseData(
+        C.ConsumableMovementsSchema,
+        await browserApi.POST("/api/v1/stock/consumables/movements/{id}/reverse", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.ConsumableReverseRequestSchema, input),
+        }),
+      ),
     marginSettings: async () =>
       parseData(
         C.StockMarginSettingsListSchema,
@@ -616,6 +681,7 @@ export function createStockData(session: C.SessionContext): StockData {
       ]);
       return key ? withAccessKey(draft, key) : draft;
     },
+    storeNfe: (file) => uploadNfe(session, session.activeUnitId, file),
     receiptDocumentStatus: async () =>
       parseData(
         C.DocumentReadingStatusSchema,

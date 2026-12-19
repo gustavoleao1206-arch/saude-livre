@@ -82,6 +82,9 @@ for (const theme of ["light", "dark"] as const)
         ["/fiscal/configuracao", "Configuração fiscal"],
         // ADR-0050 (T-0092)
         ["/fiscal/emitidas-e-recebidas", "Notas emitidas e recebidas"],
+        // ADR-0054
+        ["/fiscal/entradas", "Notas de entrada (XML)"],
+        ["/fiscal/creditos", "Créditos de CBS e IBS"],
         // ADR-0052
         ["/contabil/exportacao", "Exportação contábil"],
       ]) {

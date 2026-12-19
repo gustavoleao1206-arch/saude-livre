@@ -27,7 +27,7 @@ it("nasce desligada e só liga com o certificado A1", async () => {
 it("a busca roda em segundo plano, traz emitidas e recebidas e fica em dia", async () => {
   const { api, legalEntityId, sync } = await ligada();
   expect(sync).toMatchObject({ enabled: true, status: "waiting", version: 1 });
-  runFiscalDistributionMock(getFiscalStore(admin()));
+  runFiscalDistributionMock(admin(), getFiscalStore(admin()));
   const atual = (await api.distribution()).items.find((s) => s.legalEntity.id === legalEntityId)!;
   expect(atual).toMatchObject({ status: "up_to_date", counts: { issued: 3, received: 1 } });
   expect((await api.requestDistribution(legalEntityId)).status).toBe("running");
@@ -44,7 +44,7 @@ it("a busca roda em segundo plano, traz emitidas e recebidas e fica em dia", asy
 
 it("a descrição da nota de uma pessoa não sai, e o CPF vem mascarado", async () => {
   const { api, legalEntityId } = await ligada();
-  runFiscalDistributionMock(getFiscalStore(admin()));
+  runFiscalDistributionMock(admin(), getFiscalStore(admin()));
   const { items } = await api.distributionNotes({ legalEntityId, number: "101" });
   const nota = await api.distributionNote(items[0]!.id);
   expect(nota).toMatchObject({ serviceDescription: null, serviceDescriptionHidden: true });

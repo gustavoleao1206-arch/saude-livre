@@ -443,6 +443,54 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'A busca das notas está desligada nesta empresa. Ligue a busca primeiro.',
   },
+  // (0.68.0, ADR-0054) Notas de entrada em XML.
+  {
+    code: 'fiscal.nfe_file_invalid',
+    status: 422,
+    message: 'O arquivo não é o XML de uma NF-e. Envie o arquivo original recebido do emitente.',
+  },
+  {
+    code: 'fiscal.nfe_not_authorized',
+    status: 422,
+    message: 'O XML não traz a autorização da SEFAZ. Peça ao emitente o XML autorizado da nota.',
+  },
+  {
+    code: 'fiscal.nfe_other_recipient',
+    status: 422,
+    message: 'Esta nota não é do CNPJ da unidade escolhida. Confira o destinatário da nota e a unidade.',
+  },
+  {
+    code: 'fiscal.nfe_key_conflict',
+    status: 409,
+    message: 'Já existe outro arquivo guardado com a chave desta nota. Confira qual é o original.',
+  },
+  {
+    code: 'fiscal.nfe_blind',
+    status: 409,
+    message: 'A nota fica disponível depois da contagem no destino.',
+  },
+  // (0.72.0, ADR-0054 §13) A nota recebida que vira conta a pagar.
+  {
+    code: 'fiscal.note_payable_exists',
+    status: 409,
+    message: 'Esta nota já tem conta a pagar. Abra a conta para conferir.',
+  },
+  {
+    code: 'fiscal.note_not_payable',
+    status: 422,
+    message: 'Esta nota não gera conta a pagar.',
+  },
+  // (0.73.0, ADR-0054 §14) Os créditos de CBS e IBS.
+  {
+    code: 'fiscal.credit_state',
+    status: 409,
+    message: 'A situação deste crédito não permite essa ação. Atualize a tela.',
+  },
+  {
+    code: 'fiscal.credit_loss_changed',
+    status: 409,
+    message: 'Esta perda já foi decidida ou o valor do estorno mudou. Atualize a lista.',
+  },
   {
     code: 'fiscal.national_production_locked',
     status: 422,
@@ -802,6 +850,25 @@ export const PROBLEM_CODES = [
     message: 'O emitente da nota não é o CNPJ do fornecedor escolhido.',
     field: 'invoice.issuerCnpj',
   },
+  // (0.68.0, ADR-0054) Compra na Filial, nota da própria rede e divergência com o XML guardado.
+  {
+    code: 'stock.receipt_branch_reason_required',
+    status: 422,
+    message: 'As compras entram pela Matriz. Explique por que esta nota entra na Filial.',
+    field: 'branchReason',
+  },
+  {
+    code: 'stock.receipt_own_note',
+    status: 422,
+    message: 'Esta nota foi emitida por um CNPJ da rede. Receba as doses em Transferências.',
+    field: 'invoice.issuerCnpj',
+  },
+  {
+    code: 'stock.receipt_xml_mismatch',
+    status: 422,
+    message: 'Os dados da nota não conferem com o XML guardado. Confira a data, o total e os itens.',
+    field: 'invoice.total',
+  },
   {
     code: 'stock.invoice_total_mismatch',
     status: 422,
@@ -894,6 +961,29 @@ export const PROBLEM_CODES = [
     status: 409,
     message:
       'A transferência entre CNPJs diferentes da rede está desligada. O Administrador liga depois da palavra do contador.',
+  },
+  // (0.68.0, ADR-0054) Entre Matriz e Filial, a nota é conferida pelo XML.
+  {
+    code: 'stock.transfer_nfe_xml_required',
+    status: 422,
+    message: 'Envie o XML da NF-e de transferência. Entre Matriz e Filial, as doses só saem com a nota conferida.',
+    field: 'nfeKey',
+  },
+  {
+    code: 'stock.transfer_nfe_mismatch',
+    status: 422,
+    message: 'A NF-e de transferência não confere com o envio. Corrija os lotes e as doses ou peça o ajuste da nota.',
+  },
+  {
+    code: 'stock.transfer_consumables_other_company',
+    status: 422,
+    message: 'Insumo só é transferido entre unidades da mesma empresa.',
+    field: 'consumables',
+  },
+  {
+    code: 'stock.transfer_issue_resolved',
+    status: 409,
+    message: 'Esta pendência fiscal já foi encerrada. Recarregue a página.',
   },
   {
     code: 'stock.transfer_lot_short_expiry',
@@ -998,6 +1088,41 @@ export const PROBLEM_CODES = [
     code: 'stock.cost_changed',
     status: 409,
     message: 'O número de doses sem custo deste lote mudou. Recarregue a página e confira antes de informar.',
+  },
+  // (0.70.0, ADR-0054 §11) Insumos.
+  { code: 'consumable.name_duplicate', status: 409, message: 'Já existe um insumo com este nome.', field: 'name' },
+  { code: 'consumable.gtin_duplicate', status: 409, message: 'Já existe um insumo com este GTIN.', field: 'gtin' },
+  {
+    code: 'consumable.unit_locked',
+    status: 409,
+    message: 'A unidade de controle não muda depois do primeiro movimento. Cadastre outro insumo.',
+    field: 'unit',
+  },
+  { code: 'consumable.inactive', status: 409, message: 'Este insumo está desativado.' },
+  {
+    code: 'consumable.insufficient',
+    status: 409,
+    message: 'A quantidade passa do saldo do insumo nesta unidade. Confira o saldo ou registre a contagem.',
+  },
+  {
+    code: 'consumable.opening_exists',
+    status: 409,
+    message: 'Este insumo já tem movimento nesta unidade. Registre a diferença pela contagem.',
+  },
+  {
+    code: 'consumable.cost_unknown',
+    status: 409,
+    message: 'Este insumo ainda não tem custo neste CNPJ. Registre o saldo inicial com o custo.',
+  },
+  {
+    code: 'consumable.count_changed',
+    status: 409,
+    message: 'O saldo mudou depois que a tela abriu. Confira o saldo atual e registre a contagem de novo.',
+  },
+  {
+    code: 'consumable.not_reversible',
+    status: 409,
+    message: 'Este movimento já foi estornado ou não pode ser estornado por aqui.',
   },
   {
     code: 'stock.alert_rule_locked',

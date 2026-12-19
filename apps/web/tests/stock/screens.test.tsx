@@ -21,7 +21,7 @@ import { InventoriesPage, InventoryPage } from "@/features/stock/inventories";
 import { ColdChainPage, ReadingsPage } from "@/features/stock/cold-chain";
 import { LotActions } from "@/features/stock/lot-actions";
 import { installBrowserMocks } from "../browser-mocks";
-import { admin, unitId, xml, key } from "./fixtures";
+import { admin, unitId, xml, key, supplierCnpj } from "./fixtures";
 const routing = vi.hoisted(() => ({ push: vi.fn(), refresh: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => routing }));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
@@ -108,7 +108,7 @@ it("Aplicador importa XML, escolhe pedido e recebe dois lotes sem fornecedores/c
   await waitFor(() => expect(routing.push).toHaveBeenCalledWith(expect.stringMatching(/^\/estoque\/recebimentos\//)));
   expect(receive).toHaveBeenCalledOnce();
   expect(receive.mock.calls[0]![0].items[0]!.orderItemId).toBeTruthy();
-  expect(options).toHaveBeenCalledWith({ unitId, issuerCnpj: "11222333000181" });
+  expect(options).toHaveBeenCalledWith({ unitId, issuerCnpj: supplierCnpj });
   expect(suppliers).not.toHaveBeenCalled();
   expect(purchases).not.toHaveBeenCalled();
   expect(JSON.stringify(receive.mock.calls)).not.toContain("<nfeProc");
@@ -119,7 +119,7 @@ it.each(["missing", "inactive"])("recebimento manual avisa fornecedor %s", async
   if (state === "inactive") store.suppliers[0]!.status = "inactive";
   mount(<ReceiptFormPage />, getMockSession("aplicador"));
   await screen.findByLabelText("CNPJ do emitente");
-  change("CNPJ do emitente", state === "missing" ? "60701190000104" : "11222333000181");
+  change("CNPJ do emitente", state === "missing" ? "60701190000104" : supplierCnpj);
   expect(
     await screen.findByText(
       state === "missing"
@@ -365,7 +365,7 @@ it("CNPJ incompleto ou inválido não consulta nem alerta; válido espera digita
   change("CNPJ do emitente", "11222333000180");
   await act(() => new Promise((resolve) => setTimeout(resolve, 350)));
   expect(options).not.toHaveBeenCalled();
-  change("CNPJ do emitente", "11222333000181");
+  change("CNPJ do emitente", supplierCnpj);
   expect(options).not.toHaveBeenCalled();
   await waitFor(() => expect(screen.getByLabelText("Fornecedor identificado pelo CNPJ")).not.toHaveValue(""));
   expect(options).toHaveBeenCalledOnce();

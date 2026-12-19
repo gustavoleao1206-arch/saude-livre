@@ -56,9 +56,9 @@ async function nav(page: Page, name: string) {
   await settled(page);
 }
 function xml() {
-  const prefix = "2726111122233300018155001000001234100001234",
+  const prefix = "2726115566778800018655001000001234100001234",
     accessKey = prefix + nfeAccessKeyCheckDigit(prefix);
-  return `<?xml version="1.0"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${accessKey}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>1234</nNF><dhEmi>2026-11-13T09:00:00-03:00</dhEmi></ide><emit><CNPJ>11222333000181</CNPJ></emit><dest><CNPJ>11222333000181</CNPJ></dest><det nItem="1"><prod><cEAN>7891234567895</cEAN><xProd>Vacina sintética</xProd><uCom>CX</uCom><qCom>2.0000</qCom><vProd>300.00</vProd><rastro><nLote>E2E-A</nLote><qLote>1.000</qLote><dVal>2099-06-30</dVal></rastro><rastro><nLote>E2E-B</nLote><qLote>1.000</qLote><dVal>2099-08-31</dVal></rastro></prod></det><total><ICMSTot><vNF>300.00</vNF></ICMSTot></total></infNFe></NFe></nfeProc>`;
+  return `<?xml version="1.0"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe><infNFe Id="NFe${accessKey}" versao="4.00"><ide><mod>55</mod><serie>1</serie><nNF>1234</nNF><dhEmi>2026-11-13T09:00:00-03:00</dhEmi></ide><emit><CNPJ>55667788000186</CNPJ></emit><dest><CNPJ>11222333000181</CNPJ></dest><det nItem="1"><prod><cEAN>7891234567895</cEAN><xProd>Vacina sintética</xProd><uCom>CX</uCom><qCom>2.0000</qCom><vProd>300.00</vProd><rastro><nLote>E2E-A</nLote><qLote>1.000</qLote><dVal>2099-06-30</dVal></rastro><rastro><nLote>E2E-B</nLote><qLote>1.000</qLote><dVal>2099-08-31</dVal></rastro></prod></det><total><ICMSTot><vNF>300.00</vNF></ICMSTot></total></infNFe></NFe><protNFe versao="4.00"><infProt><chNFe>${accessKey}</chNFe><cStat>100</cStat></infProt></protNFe></nfeProc>`;
 }
 for (const theme of ["light", "dark"])
   for (const width of [375, 768, 1440]) {

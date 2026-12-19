@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { SuppliersData } from "@/features/suppliers/data";
+import { getNfeStore } from "@/mocks/fiscal/nfe-store";
 import {
   assertChanges,
   authorize,
@@ -51,6 +52,26 @@ export function createSuppliersMock(session: C.SessionContext): SuppliersData {
     async get(id) {
       await read();
       return view(find(id));
+    },
+    async noteHint(id) {
+      await manage();
+      const { cnpj } = find(id);
+      const [note] = getNfeStore(session)
+        .notes.map((n) => n.note)
+        .filter((n) => n.issuer.cnpj === cnpj)
+        .sort((a, b) => b.issuedOn.localeCompare(a.issuedOn));
+      return C.SupplierNoteHintSchema.parse({
+        hint: note
+          ? {
+              noteNumber: note.number,
+              issuedOn: note.issuedOn,
+              issuerName: note.issuer.name,
+              uf: note.issuerState,
+              stateRegistration: note.issuerStateRegistration,
+              taxRegime: note.issuerTaxRegime,
+            }
+          : null,
+      });
     },
     async create(input) {
       await manage();

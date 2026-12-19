@@ -106,6 +106,7 @@ describe("casamento da nota e códigos do fornecedor", () => {
       commercialUnit: "pack",
       conflict: false,
       suggestions: [],
+      consumable: null,
     });
     // O código é do fornecedor: em outro, não vale.
     expect((await match([{ supplierCode: "VAC-101" }], supplyId(202))).items[0]!.productId).toBeNull();

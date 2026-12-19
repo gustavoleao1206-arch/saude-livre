@@ -10,7 +10,15 @@ import { Button } from "@/components/ui/button";
 import { ReceiptQueue, type ReceiptQueueOutcome } from "./automation/receipt-queue";
 import { CodeReader, readLotNumber } from "./scan/code-reader";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
-import { costsSchema, lotDoses, ReceiptReview } from "./receipt-review";
+import {
+  blankConsumable,
+  ConsumableFields,
+  consumableFromDraft,
+  consumableLineSchema,
+  draftCosts,
+  type ConsumableLine,
+} from "./receipt-consumables";
+import { blankCosts, costLabels, costsSchema, lotDoses, ReceiptReview, SourceLine } from "./receipt-review";
 import {
   StockPage,
   useStock,
@@ -32,15 +40,6 @@ import {
   dateLabel,
   SupplyBadge,
 } from "./shared";
-const costLabels = {
-  product: "Produto",
-  discount: "Desconto",
-  freight: "Frete",
-  insurance: "Seguro",
-  other: "Outras despesas",
-  ipi: "IPI",
-  icmsSt: "ICMS-ST",
-};
 const expiry = z.string().transform((v) => C.expiryFromMonthYear(v) ?? v);
 export const receiptFormSchema = z
   .object({
@@ -55,15 +54,17 @@ export const receiptFormSchema = z
       recipientCnpj: z.string(),
       total: brazilianMoneySchema(),
     }),
-    arrivalTemperatureC: z.number(),
+    arrivalTemperatureC: z.number().nullable(),
     storageEquipmentId: z
       .string()
       .nullable()
       .transform((v) => v || null),
     withoutOrderReason: z.string(),
+    branchReason: z.string().default(""),
     items: z.array(
       z.object({
         productId: z.string(),
+        invoiceItemNumber: z.number().nullable().default(null),
         supplierCode: z.string().nullable().default(null),
         gtin: z.string().nullable().default(null),
         ncm: z.string().nullable().default(null),
@@ -102,14 +103,19 @@ export const receiptFormSchema = z
         ),
       }),
     ),
+    consumables: z.array(consumableLineSchema).default([]),
     refusals: z.array(C.StockReceiptRefusalRequestSchema),
     installments: C.StockReceiptCreateRequestSchema.shape.installments,
   })
-  .transform((v): C.StockReceiptCreateRequest => v)
+  // Sem vacina na nota, a temperatura e o equipamento não se aplicam e os campos não aparecem.
+  .transform((v): C.StockReceiptCreateRequest =>
+    v.items.length ? v : { ...v, arrivalTemperatureC: null, storageEquipmentId: null },
+  )
   .pipe(C.StockReceiptCreateRequestSchema);
 const blankLot = { lotNumber: "", expiresOn: "", manufacturedOn: "", doses: 1, held: false, holdReason: "" };
 const blankItem = {
   productId: "",
+  invoiceItemNumber: null,
   supplierCode: null,
   gtin: null,
   ncm: null,
@@ -118,15 +124,7 @@ const blankItem = {
   commercialUnit: "dose",
   quantity: 1,
   isBonus: false,
-  costs: {
-    product: "0,00",
-    discount: "0,00",
-    freight: "0,00",
-    insurance: "0,00",
-    other: "0,00",
-    ipi: "0,00",
-    icmsSt: "0,00",
-  },
+  costs: blankCosts,
   lots: [blankLot],
   confirmShortExpiry: false,
 };
@@ -149,46 +147,38 @@ export function draftFields(
       recipientCnpj: draft.recipientCnpj,
       total: moneyInput(draft.total),
     },
-    items: draft.items.map((i) => {
-      const gtin = C.gtin14(i.gtin);
-      const matches = gtin ? products.filter((p) => C.gtin14(p.gtin) === gtin) : [];
-      const p = matches.length === 1 ? matches[0] : undefined;
-      const commercialUnit: C.CommercialUnit | "" = /^(CX|CAIXA|EMB|PACK)$/i.test(i.commercialUnitText)
-        ? "pack"
-        : /^(FR|FRASCO|VIAL)$/i.test(i.commercialUnitText)
-          ? "vial"
-          : /^(DOSE|DOS|DOSES)$/i.test(i.commercialUnitText)
-            ? "dose"
-            : "";
-      const factor = p && commercialUnit ? C.dosesPerCommercialUnit(commercialUnit, p) : null;
-      const doses = (value: string) => (!fromXml && !factor ? Number(value) : lotDoses(value, factor));
-      return {
-        ...blankItem,
-        supplierCode: i.supplierCode ?? null,
-        gtin: i.gtin,
-        ncm: i.ncm ?? null,
-        cfop: i.cfop ?? null,
-        _sourceNumber: i.itemNumber,
-        productId: p?.id ?? "",
-        commercialUnit,
-        quantity: i.quantity ? Number(i.quantity) : null,
-        costs: Object.fromEntries(
-          Object.keys(costLabels).map((k) => [
-            k,
-            moneyInput(k === "product" ? i.productValue : i[k as Exclude<keyof C.AcquisitionCostParts, "product">]),
-          ]),
-        ),
-        lots: i.lots.length
-          ? i.lots.map((l) => ({
-              ...blankLot,
-              lotNumber: l.lotNumber,
-              expiresOn: l.expiresOn,
-              manufacturedOn: l.manufacturedOn ?? "",
-              doses: doses(l.quantity),
-            }))
-          : [{ ...blankLot, doses: doses(i.quantity) }],
-      };
-    }),
+    items: draft.items.map((item) => vaccineFromDraft(item, products, fromXml)),
+  };
+}
+function vaccineFromDraft(i: C.NfeDraft["items"][number], products: C.VaccineProduct[], fromXml: boolean) {
+  const gtin = C.gtin14(i.gtin);
+  const matches = gtin ? products.filter((p) => C.gtin14(p.gtin) === gtin) : [];
+  const p = matches.length === 1 ? matches[0] : undefined;
+  const commercialUnit: C.CommercialUnit | "" = C.commercialUnitFromText(i.commercialUnitText) ?? "";
+  const factor = p && commercialUnit ? C.dosesPerCommercialUnit(commercialUnit, p) : null;
+  const doses = (value: string) => (!fromXml && !factor ? Number(value) : lotDoses(value, factor));
+  return {
+    ...blankItem,
+    supplierCode: i.supplierCode ?? null,
+    gtin: i.gtin,
+    ncm: i.ncm ?? null,
+    cfop: i.cfop ?? null,
+    _sourceNumber: i.itemNumber,
+    // Só o XML numera os itens com certeza: a leitura da foto ou do PDF não liga a entrada aos impostos.
+    invoiceItemNumber: fromXml ? i.itemNumber : null,
+    productId: p?.id ?? "",
+    commercialUnit,
+    quantity: i.quantity ? Number(i.quantity) : null,
+    costs: draftCosts(i),
+    lots: i.lots.length
+      ? i.lots.map((l) => ({
+          ...blankLot,
+          lotNumber: l.lotNumber,
+          expiresOn: l.expiresOn,
+          manufacturedOn: l.manufacturedOn ?? "",
+          doses: doses(l.quantity),
+        }))
+      : [{ ...blankLot, doses: doses(i.quantity) }],
   };
 }
 export function ReceiptFormPage() {
@@ -217,6 +207,7 @@ function ReceiptForm() {
     useCallback(
       async () => ({
         products: await allPages((cursor) => catalog.listProducts({ cursor, status: "active" })),
+        consumables: await allPages((cursor) => catalog.listConsumables({ cursor, status: "active" })),
         equipment: (await cold.equipments({ unitId, status: "active" })).items,
       }),
       [catalog, cold, unitId],
@@ -236,7 +227,7 @@ function ReceiptForm() {
       </Section>
     );
   return (
-    <Section title="Conferência da nota e das vacinas">
+    <Section title="Conferência da nota">
       <LoadState state={data} />
       <p role="status" className="text-sm text-muted-foreground">
         {matching ? "Identificando apresentações da nota…" : ""}
@@ -260,7 +251,9 @@ function ReceiptForm() {
             arrivalTemperatureC: null,
             storageEquipmentId: null,
             withoutOrderReason: "",
+            branchReason: "",
             items: [blankItem],
+            consumables: [],
             refusals: [],
             installments: [],
           }}
@@ -319,6 +312,7 @@ function ReceiptForm() {
             outcome={outcome}
             onQueued={setQueued}
             products={data.data.products}
+            consumables={data.data.consumables}
             equipment={data.data.equipment}
             recipient={unit.legalEntityCnpj}
           />
@@ -333,10 +327,12 @@ function ReceiptFields({
   outcome,
   onQueued,
   products,
+  consumables: registered,
   equipment,
   recipient,
 }: {
   products: C.VaccineProduct[];
+  consumables: C.Consumable[];
   equipment: C.ColdEquipment[];
   recipient: string;
   outcome?: ReceiptQueueOutcome;
@@ -346,6 +342,9 @@ function ReceiptFields({
 }) {
   const { control, setValue, getValues } = useFormContext();
   const [sourceDraft, setSourceDraft] = useState<C.NfeDraft>();
+  // Os insumos cadastrados durante a conferência entram na lista sem recarregar a nota.
+  const [created, setCreated] = useState<C.Consumable[]>([]);
+  const consumables = useMemo(() => [...registered, ...created], [registered, created]);
   const { unitId, stock, session } = useStock();
   const unitName = session.units.find((u) => u.id === unitId)!.name;
   const refused = useWatch({ control, name: "refusals" }) as C.StockReceiptCreateRequestParsed["refusals"];
@@ -355,6 +354,7 @@ function ReceiptFields({
   const importedInvoice = useRef<{ accessKey: string; number: number } | null>(null);
   const invoice = useWatch({ control, name: "invoice" }),
     items = useWatch({ control, name: "items" }) as z.input<typeof receiptFormSchema>["items"],
+    supplies = useWatch({ control, name: "consumables" }) as ConsumableLine[],
     temperature = useWatch({ control, name: "arrivalTemperatureC" });
   useEffect(() => {
     const source = importedInvoice.current;
@@ -435,6 +435,13 @@ function ReceiptFields({
       lots: (typeof blankLot)[];
       _sourceNumber?: number;
     }>;
+    const known = structuredClone(getValues("consumables")) as ConsumableLine[];
+    known.forEach((line, index) => {
+      if (!line._matchSupplierId || line._matchSupplierId === supplierId) return;
+      if (line.consumableId && line.consumableId === line._match?.consumable?.id)
+        setValue(`consumables.${index}.consumableId`, "");
+      setValue(`consumables.${index}._match`, undefined);
+    });
     void stock
       .matchReceiptItems({
         unitId,
@@ -456,9 +463,27 @@ function ReceiptFields({
             onKnown(sourceDraft.accessKey, result.existingReceiptId);
             return;
           }
+          const recognized: ConsumableLine[] = [];
           result.items.forEach((match, index) => {
             const source = sourceDraft.items[index]!;
-            const current = getValues("items") as Array<{ productId: string; _sourceNumber?: number }>;
+            const learned = match.consumable && {
+              consumableId: match.consumable.id,
+              ...(match.consumable.unitsPerPackage ? { unitsPerPackage: match.consumable.unitsPerPackage } : {}),
+            };
+            const lines = getValues("consumables") as ConsumableLine[];
+            const s = lines.findIndex((line) => line._sourceNumber === source.itemNumber);
+            if (s >= 0) {
+              setValue(`consumables.${s}._match`, match);
+              setValue(`consumables.${s}._matchSupplierId`, supplierId);
+              if (learned && !lines[s]!.consumableId)
+                for (const [field, value] of Object.entries(learned)) setValue(`consumables.${s}.${field}`, value);
+              return;
+            }
+            const current = getValues("items") as Array<{
+              productId: string;
+              invoiceItemNumber: number | null;
+              _sourceNumber?: number;
+            }>;
             const i = current.findIndex((item) => item._sourceNumber === source.itemNumber);
             if (i < 0) return;
             setValue(`items.${i}._match`, match);
@@ -467,6 +492,15 @@ function ReceiptFields({
             const resumed =
               existing.find((line) => line._sourceNumber === source.itemNumber)?._matchSupplierId === supplierId;
             if (resumed || current[i]?.productId !== previous?.productId) return;
+            if (learned) {
+              recognized.push({
+                ...consumableFromDraft(source, current[i]!.invoiceItemNumber !== null),
+                ...learned,
+                _match: match,
+                _matchSupplierId: supplierId,
+              });
+              return;
+            }
             setValue(`items.${i}.productId`, match.conflict ? "" : (match.productId ?? ""));
             if (!match.conflict && match.productId) {
               const stated = previous?.commercialUnit;
@@ -490,6 +524,15 @@ function ReceiptFields({
               }
             }
           });
+          // Só no fim: tirar um item da lista no meio do caminho mudaria a posição dos outros.
+          if (recognized.length) {
+            const moved = new Set(recognized.map((line) => line._sourceNumber));
+            setValue(
+              "items",
+              (getValues("items") as { _sourceNumber?: number }[]).filter((item) => !moved.has(item._sourceNumber)),
+            );
+            setValue("consumables", [...(getValues("consumables") as ConsumableLine[]), ...recognized]);
+          }
         },
         () => {
           if (live) {
@@ -513,7 +556,34 @@ function ReceiptFields({
   useEffect(() => {
     if (outcome) reloadOrders();
   }, [outcome, reloadOrders]);
-  const { fields, append, remove } = useFieldArray({ control, name: "items" });
+  const { fields, append, remove, replace } = useFieldArray({ control, name: "items" });
+  const supplyFields = useFieldArray({ control, name: "consumables" });
+  const lineCount = fields.length + supplyFields.fields.length;
+  const sourceOf = (number?: number) => sourceDraft?.items.find((line) => line.itemNumber === number);
+  const changed = () => setValue("confirmation", false);
+  function toConsumable(i: number) {
+    const item = getValues(`items.${i}`) as { _sourceNumber?: number; invoiceItemNumber: number | null };
+    const source = sourceOf(item._sourceNumber);
+    if (!source) return;
+    supplyFields.append(consumableFromDraft(source, item.invoiceItemNumber !== null));
+    remove(i);
+    changed();
+  }
+  function toVaccine(i: number) {
+    const line = getValues(`consumables.${i}`) as ConsumableLine;
+    const source = sourceOf(line._sourceNumber);
+    if (!source) return;
+    append(vaccineFromDraft(source, products, line.invoiceItemNumber !== null));
+    supplyFields.remove(i);
+    changed();
+  }
+  function addConsumable() {
+    // A nota só de insumos: a vacina em branco que abre o formulário dá lugar ao primeiro insumo.
+    const first = getValues("items") as { productId: string; _sourceNumber?: number; lots: { lotNumber: string }[] }[];
+    if (first.length === 1 && !first[0]!.productId && !first[0]!._sourceNumber && !first[0]!.lots[0]?.lotNumber)
+      remove(0);
+    supplyFields.append(blankConsumable);
+  }
   const outOfRange =
     typeof temperature === "number" &&
     items.some((i) => {
@@ -522,7 +592,7 @@ function ReceiptFields({
     });
   const withoutOrder = items.some((i) => !i.isBonus && !i.orderItemId);
   // Decisão 16 (integração, Claude): bonificação ou doação também exige a justificativa.
-  const bonus = items.some((i) => i.isBonus);
+  const bonus = [...items, ...supplies].some((i) => i.isBonus);
   const mismatch = C.nfeKeyMismatch(invoice.accessKey ?? "", { ...invoice, issuerCnpj });
   return (
     <div className="space-y-6">
@@ -551,7 +621,9 @@ function ReceiptFields({
             if (C.normalizeCnpj(getValues("invoice.issuerCnpj") ?? "") !== C.normalizeCnpj(values.invoice.issuerCnpj))
               setValue("supplierId", "");
             setValue("invoice", values.invoice);
-            setValue("items", values.items);
+            // `setValue` logo depois do `reset` da fila não redesenha a lista: a nota com dois itens mostrava só o primeiro.
+            replace(values.items);
+            supplyFields.replace([]);
             const nextWarnings = [...messages];
             if (draft.items.some((i) => /^UN$/i.test(i.commercialUnitText)))
               nextWarnings.push("A nota usa 'UN': escolha se é frasco, embalagem ou dose");
@@ -574,8 +646,26 @@ function ReceiptFields({
           options={supplier ? { [supplier.id]: supplier.name } : {}}
           disabled
         />
-        {orders.data && !supplier && (
+        {orders.data && !supplier && !orders.data.ownNote && (
           <Notice>Fornecedor não cadastrado: peça o cadastro a quem gere fornecedores</Notice>
+        )}
+        {orders.data?.ownNote && (
+          <Notice>
+            Esta nota foi emitida por um CNPJ da rede: é transferência, não compra.{" "}
+            <Link className="font-medium underline" href="/estoque/transferencias">
+              Receba as doses em Transferências
+            </Link>
+            .
+          </Notice>
+        )}
+        {orders.data?.branchPurchase && !orders.data.ownNote && (
+          <>
+            <Notice>
+              As compras entram pela Matriz ({orders.data.branchPurchase.headOfficeUnit}). Para lançar nesta Filial,
+              explique o motivo.
+            </Notice>
+            <Field name="branchReason" label="Motivo da compra na Filial" type="textarea" required />
+          </>
         )}
         {supplier?.status === "inactive" && <Notice>Fornecedor desativado: a nota não pode ser recebida</Notice>}
         <Field name="invoice.accessKey" label="Chave de acesso" format={C.normalizeNfeAccessKey} />
@@ -615,7 +705,8 @@ function ReceiptFields({
         </Notice>
       )}
       <fieldset className="space-y-4">
-        <legend className="text-lg font-semibold">Itens recebidos</legend>
+        <legend className="text-lg font-semibold">Vacinas da nota</legend>
+        {fields.length === 0 && <p className="text-sm text-muted-foreground">Nenhuma vacina nesta nota.</p>}
         {fields.map((f, i) => (
           <fieldset key={f.id} className="min-w-0 rounded-lg border p-4 space-y-4">
             <legend className="font-semibold">
@@ -630,15 +721,60 @@ function ReceiptFields({
               checkingOrders={orders.loading || !lookupCnpj}
               sourceDraft={sourceDraft}
             />
-            {fields.length > 1 && (
-              <Button type="button" variant="ghost" onClick={() => remove(i)}>
-                Remover item {i + 1}
-              </Button>
-            )}
+            <div className="flex flex-wrap gap-2">
+              {sourceOf((items[i] as { _sourceNumber?: number } | undefined)?._sourceNumber) && (
+                <Button type="button" variant="outline" onClick={() => toConsumable(i)}>
+                  O item {i + 1} é insumo
+                </Button>
+              )}
+              {lineCount > 1 && (
+                <Button type="button" variant="ghost" onClick={() => remove(i)}>
+                  Remover item {i + 1}
+                </Button>
+              )}
+            </div>
           </fieldset>
         ))}
         <Button type="button" variant="outline" onClick={() => append(blankItem)}>
           Adicionar item
+        </Button>
+      </fieldset>
+      <fieldset className="space-y-4">
+        <legend className="text-lg font-semibold">Insumos da nota</legend>
+        <p className="text-sm text-muted-foreground">
+          Seringa, agulha, luva e o que mais veio na nota e não é vacina. O fornecedor fica vinculado ao insumo, e a
+          próxima nota já vem identificada.
+        </p>
+        {supplyFields.fields.map((f, i) => (
+          <fieldset key={f.id} className="min-w-0 rounded-lg border p-4 space-y-4">
+            <legend className="font-semibold">
+              Insumo {i + 1} —{" "}
+              {consumables.find((c) => c.id === supplies[i]?.consumableId)?.name ?? "Selecione o insumo"}
+            </legend>
+            {supplies[i] && (
+              <ConsumableFields
+                index={i}
+                consumables={consumables}
+                source={sourceOf(supplies[i]!._sourceNumber)}
+                onCreated={(saved) => setCreated((old) => [...old, saved])}
+              />
+            )}
+            <div className="flex flex-wrap gap-2">
+              {sourceOf(supplies[i]?._sourceNumber) && (
+                <Button type="button" variant="outline" onClick={() => toVaccine(i)}>
+                  O insumo {i + 1} é vacina
+                </Button>
+              )}
+              {lineCount > 1 && (
+                <Button type="button" variant="ghost" onClick={() => supplyFields.remove(i)}>
+                  Remover insumo {i + 1}
+                </Button>
+              )}
+            </div>
+          </fieldset>
+        ))}
+        <Button type="button" variant="outline" onClick={addConsumable}>
+          Adicionar insumo
         </Button>
       </fieldset>
       {items.some((item) => item.lots.some((lot) => lot.held)) && (
@@ -659,25 +795,28 @@ function ReceiptFields({
       <ReceiptReview
         unit={unitName}
         items={items}
+        consumables={supplies}
         products={products}
         orders={orders.data?.orderItems ?? []}
         refused={!!refused.length}
         installments={installments}
         total={invoice.total}
       />
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field
-          name="arrivalTemperatureC"
-          label="Temperatura de chegada (°C)"
-          type="number"
-          help="Obrigatória, com até uma casa decimal."
-        />
-        <Field
-          name="storageEquipmentId"
-          label="Equipamento de armazenamento (opcional)"
-          options={optionsFor(equipment)}
-        />
-      </div>
+      {items.length > 0 && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field
+            name="arrivalTemperatureC"
+            label="Temperatura de chegada (°C)"
+            type="number"
+            help="Obrigatória, com até uma casa decimal."
+          />
+          <Field
+            name="storageEquipmentId"
+            label="Equipamento de armazenamento (opcional)"
+            options={optionsFor(equipment)}
+          />
+        </div>
+      )}
       {outOfRange && <Notice>As doses entram bloqueadas até a liberação pela qualidade.</Notice>}
       {(withoutOrder || bonus) && (
         <>
@@ -752,22 +891,9 @@ function ItemFields({
   return (
     <>
       {source && (
-        <div className="space-y-1 rounded-xl bg-muted p-3 text-sm [overflow-wrap:anywhere]">
-          <p className="font-medium">
-            Item {source.itemNumber} da nota · {source.description || "Descrição não informada"}
-          </p>
-          <p>
-            {source.quantity || "Quantidade pendente"} {source.commercialUnitText || "Unidade pendente"} · Código{" "}
-            {source.supplierCode ?? "ausente"} · GTIN {source.gtin ?? "ausente"}
-          </p>
-          {!!source.taxDetails?.length && (
-            <p>
-              Tributos destacados ·{" "}
-              {source.taxDetails.map((tax) => `${tax.label} ${formatMoney(tax.amount)}`).join(" · ")}
-            </p>
-          )}
+        <SourceLine source={source}>
           {!p && <p>Apresentação pendente. Confira os códigos antes de calcular as doses.</p>}
-        </div>
+        </SourceLine>
       )}
       <Field name={`items.${i}.productId`} label="Apresentação" options={optionsFor(products)} />
       {match?.matchedBy && match.productId === item.productId && !match.conflict && (

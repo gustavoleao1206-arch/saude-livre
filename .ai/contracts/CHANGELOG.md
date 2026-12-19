@@ -1,5 +1,136 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.73.0 — 2026-12-19 (Créditos de CBS e IBS)
+
+ADR-0054 §14 (Lucro Real, etapa 3, parte 3.3). Migração `20261219210000_m13_creditos_cbs_ibs`, aditiva.
+
+### Novo
+- `GET /fiscal/credits` (`fiscal.read`; cursor) → `FiscalCreditPage`. Filtros: unidade, situação (`pending` junta o que espera
+  decisão) e período da nota.
+- `GET /fiscal/credits/summary` → `FiscalCreditSummary`.
+- `GET /fiscal/credits/:id` → `FiscalCreditDetail`, com o histórico.
+- `POST /fiscal/credits/confirm` (`finance.write`; `Idempotency-Key`): até 100 sugeridos, ou todos, ou nenhum.
+- `POST /fiscal/credits/:id/confirm`, `/refuse` e `/reverse` (`finance.write`; `Idempotency-Key`) → `FiscalCreditDetail`.
+- `GET /fiscal/credits/losses` → `FiscalCreditLossList`: as perdas de insumo com crédito confirmado, sem decisão.
+- `POST /fiscal/credits/losses/:source/:id/review` (`finance.write`; `Idempotency-Key`): estorna o proposto ou mantém o crédito.
+- Problemas `fiscal.credit_state` (409) e `fiscal.credit_loss_changed` (409).
+- `fiscalCreditRule`, `FISCAL_CREDIT_RULE_INFO` e `creditReversalProposal`: a regra, a vigência, a base legal e a conta do estorno,
+  usadas pela API e pela tela.
+- Auditoria: cinco ações `fiscal.credit_*` e o tipo de entidade `fiscal_credit`.
+
+## 0.72.0 — 2026-12-19 (Nota recebida vira conta a pagar)
+
+ADR-0054 §13 (Lucro Real, etapa 3, parte 3.3). Migração `20261219180000_m13_nota_recebida_conta_a_pagar`, aditiva.
+
+### Novo
+- `POST /fiscal/distribution/notes/:id/payable` (`finance.write`, rede; `Idempotency-Key`) → 201 `FiscalDistributionNoteDetail`.
+- `POST /fiscal/nfe-documents/:id/payable` (`finance.write` na unidade da nota; `Idempotency-Key`) → 201 `NfeDocumentDetail`.
+- Problemas `fiscal.note_payable_exists` (409) e `fiscal.note_not_payable` (422).
+
+### Campos novos
+- `FiscalDistributionNoteDetail.payables` e `NfeDocumentDetail.payables` → `FinanceNotePayable[]`, nulo para quem não lê o
+  Financeiro.
+- `FiscalDistributionSync.payablesFrom`: o dia a partir do qual a nota recebida vira conta sozinha.
+- `GET /fiscal/distribution/notes?withoutPayable=true`: as recebidas e válidas sem conta.
+- `FinanceTitle.note`: a nota que deu origem à conta (só no detalhe).
+
+### Muda o formato
+- Origem de título `received_note` ("Nota recebida"), editável e cancelável, com aprovação.
+- Avisos de título `possible_duplicate` e `note_cancelled`.
+- Título criado ou cancelado pelo sistema tem `userId` nulo e nome vazio no carimbo.
+
+## 0.71.0 — 2026-12-19 (Insumo na transferência)
+
+ADR-0054 §12 (Lucro Real, etapa 3, parte 3.2). Migração `20261219150000_m10_insumos_na_transferencia`, aditiva. Nenhuma rota nova.
+
+### Campos novos
+- `StockTransferDispatchCreateRequest.consumables` e `StockTransferDispatchRequest.consumables`: insumo, quantidade na unidade de
+  controle e `noteItemNumber`, o item da NF-e. Vazio por padrão.
+- `StockTransferReceiveRequest.consumables` (contagem) e `StockTransferResolveRequest.consumables` (destino da diferença). Vazios por
+  padrão.
+- `StockTransfer.consumables` → `StockTransferConsumable`. `quantitySent` vem nulo na conferência cega.
+- `StockTransferFiscalIssue.consumables`: quantos insumos diferentes foram atingidos.
+- `ConsumableMovement.transfer` e os tipos `transfer_out` e `transfer_in`.
+- Problema `stock.transfer_consumables_other_company` (422).
+
+### Muda o formato
+- `temperature` do envio e do recebimento aceita nulo. Continua obrigatória quando há vacina.
+- `lines` do envio, `counts` do recebimento e `lines` da resolução podem vir vazios quando há insumo.
+- `StockTransferFiscalIssue.doses` pode ser zero.
+
+## 0.70.0 — 2026-12-19 (Insumos no estoque)
+
+ADR-0054 §11 (Lucro Real, etapa 3, parte 3.2). Migração `20261219120000_m04_insumos`, aditiva.
+
+### Novo (`consumables.ts`)
+- `GET`/`POST /consumables`, `GET`/`PATCH /consumables/:id`, `POST /consumables/:id/deactivate` e `/reactivate`: o cadastro da
+  rede. Ler pede `stock.read`; gerir pede `stock.catalog.manage`. A unidade de controle trava no primeiro movimento.
+- `GET /consumables/:id/note-hint` (`stock.catalog.manage`) → `ItemNoteHint`: a classificação da última nota com o insumo.
+- `GET /stock/consumables?unitId=` (`stock.read`) → `ConsumableStock`: saldo, custo médio e valor por insumo.
+- `GET /stock/consumables/movements` (`stock.read`) → `ConsumableMovementPage`: o histórico da unidade.
+- `POST /stock/consumables/outputs` (`stock.loss`), `/openings` (`stock.receive`) e `/counts` (`stock.count`), e
+  `POST /stock/consumables/movements/:id/reverse` (`stock.adjust`), todos com `Idempotency-Key` → `ConsumableMovements`.
+- Problemas `consumable.name_duplicate`, `consumable.gtin_duplicate`, `consumable.unit_locked`, `consumable.inactive`,
+  `consumable.insufficient`, `consumable.opening_exists`, `consumable.cost_unknown`, `consumable.count_changed` e
+  `consumable.not_reversible` (409).
+- Ações da trilha `consumable.*` e `stock.consumable_*`.
+
+### Campos novos
+- `StockReceiptCreateRequest.consumables`: os insumos da mesma nota, vazio por padrão. `StockReceipt.consumables`,
+  `StockReceiptListItem.consumableCount` e `StockRequest.consumables` (pedido de estorno).
+- `StockReceiptMatch.items[].consumable`: o insumo identificado pelo código do fornecedor ou pelo GTIN.
+
+### Muda o formato
+- `arrivalTemperatureC` do recebimento aceita nulo, no pedido e na resposta: só a nota com vacina exige a temperatura.
+- `items` do recebimento pode vir vazio quando a nota traz insumo.
+
+### Muda sem mudar o formato
+- `withoutOrderReason` também é gravado quando a nota só tem bonificação. Antes, a tela pedia o motivo e ele se perdia.
+- O alerta "recebida com bonificação ou doação" vale também para insumo.
+
+## 0.69.0 — 2026-12-19 (Catálogo fiscal)
+
+ADR-0054 §10 (Lucro Real, etapa 3, parte 3.2). Migração `20261219090000_m04_catalogo_fiscal`, aditiva.
+
+### Novo (`tax-catalog.ts`)
+- `GET /vaccine-products/:id/note-hint` (`stock.catalog.manage`) → `ItemNoteHint`: NCM, CEST e classificação da última nota em
+  XML com a apresentação. Nada é gravado.
+- `GET /suppliers/:id/note-hint` (`suppliers.manage`) → `SupplierNoteHint`: UF, inscrição estadual e regime da última nota.
+- `NcmSchema`, `CestSchema`, `TaxClassCodeSchema`, `formatNcm` e `formatCest`.
+
+### Campos novos
+- `VaccineProduct` e os pedidos de criar e alterar: `ncm`, `cest` e `taxClassCode`, nulos por padrão.
+- `Supplier` e os pedidos de criar e alterar: `uf`, `stateRegistration` e `taxRegime`, nulos por padrão.
+
+## 0.68.0 — 2026-12-18 (Notas de entrada em XML e transferência Matriz → Filial com NF-e)
+
+ADR-0054 (Lucro Real, etapa 3, parte 3.1). Migração `20261218230000_m13_notas_de_entrada_em_xml`, aditiva.
+
+### Novo (`nfe-documents.ts`)
+- `POST /fiscal/nfe-documents?unitId=` (`stock.receive`, `stock.transfer` ou `fiscal.write`; corpo `application/xml`, até 2 MB)
+  → `NfeDocumentStored`: lê a NF-e, guarda o XML cifrado e os impostos de cada item. O mesmo arquivo de novo devolve a nota
+  já guardada (`created: false`).
+- `GET /fiscal/nfe-documents`, `GET /fiscal/nfe-documents/:id` e `GET /fiscal/nfe-documents/:id/xml` (`fiscal.read` numa unidade
+  do CNPJ; o XML pede o CSRF e fica na auditoria).
+- `GET /fiscal/nfe-documents/pending`: recebimentos sem o XML e transferências com a nota a ajustar.
+- `POST /stock/transfers/:id/fiscal-issues/:issueId/resolve` (`fiscal.write`) → `StockTransfer`: diz como a nota foi ajustada.
+- `cnpjCompanyRoot`, `isSameCompany` e `commercialUnitFromText`.
+- Problemas: `fiscal.nfe_file_invalid`, `fiscal.nfe_not_authorized`, `fiscal.nfe_other_recipient` (422), `fiscal.nfe_key_conflict`,
+  `fiscal.nfe_blind` (409), `stock.receipt_branch_reason_required`, `stock.receipt_own_note`, `stock.receipt_xml_mismatch`,
+  `stock.transfer_nfe_xml_required`, `stock.transfer_nfe_mismatch` (422) e `stock.transfer_issue_resolved` (409).
+- Ações da trilha `fiscal.nfe_stored`, `fiscal.nfe_xml_downloaded` e `stock.transfer_note_adjusted`.
+
+### Campos novos
+- `StockTransfer`: `sameCompany`, `nfeDocumentId`, `fiscalIssues` e `can.adjustNote`. `StockTransferUnitOption`: `companyRoot`.
+- `StockReceiptCreateRequest`: `branchReason` e `items[].invoiceItemNumber`, opcionais. `StockReceipt`: `branchReason` e
+  `xmlStored`. `StockReceiptOptions`: `branchPurchase` e `ownNote`.
+
+### Muda sem mudar o formato
+- **Transferência entre CNPJs da mesma empresa** (mesma raiz): não depende mais da chave de rede do ADR-0030, exige o XML da nota
+  já enviado e não lança acerto. Entre empresas diferentes, nada muda.
+- **Recebimento com o XML guardado:** data, total e custo de cada item ligado são conferidos contra a nota.
+- **Recebimento na Filial:** com Matriz ativa na rede, `branchReason` é obrigatório. Nota emitida pela própria rede é recusada.
+
 ## 0.67.0 — 2026-12-18 (Estoque: custo médio por produto e CNPJ, gravado em cada saída)
 
 ADR-0053 (Lucro Real, etapa 2). Migração `20261218190000_estoque_custo_medio_por_cnpj`, aditiva.

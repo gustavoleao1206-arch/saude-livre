@@ -25,7 +25,10 @@ import {
   emptyDistribution,
   type FiscalDistributionStore,
 } from "@/mocks/fiscal/distribution";
+import { createFiscalCreditsMock, resetCreditStore } from "@/mocks/fiscal/credits";
 import { createFiscalIbptMock, type FiscalIbptStore } from "@/mocks/fiscal/ibpt";
+import { createNfeDocumentsMock } from "@/mocks/fiscal/nfe";
+import { resetNfeStore } from "@/mocks/fiscal/nfe-store";
 interface FiscalStore extends FiscalDescriptionStore, FiscalIbptStore {
   distribution: FiscalDistributionStore["distribution"];
   settings: C.FiscalSettings[];
@@ -51,6 +54,8 @@ interface FiscalStore extends FiscalDescriptionStore, FiscalIbptStore {
 const stores = new Map<string, FiscalStore>();
 export function resetFiscalStore() {
   stores.clear();
+  resetNfeStore();
+  resetCreditStore();
 }
 export function getFiscalStore(session: C.SessionContext): FiscalStore {
   let store = stores.get(session.tenant.id);
@@ -204,6 +209,8 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     ...createFiscalDescriptionMock(session, db),
     ...createFiscalDistributionMock(session, db),
     ...createFiscalIbptMock(session, db),
+    ...createNfeDocumentsMock(session),
+    ...createFiscalCreditsMock(session, db),
     settings: async () => {
       allow("fiscal.settings.manage", true);
       return parse(C.FiscalSettingsListSchema, clone({ items: db().settings }));

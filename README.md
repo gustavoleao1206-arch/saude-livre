@@ -322,7 +322,7 @@ Toda operação do estoque pede, antes do botão, a caixa **Conferi os dados e c
 > - O comando não repete vacina já cadastrada e registra cada uma na auditoria.
 > - As apresentações (fabricante e GTIN) continuam pelas telas.
 
-1. **Suprimentos → Catálogo de vacinas**:
+1. **Suprimentos → Catálogo de vacinas e insumos**:
    - **Nova vacina:** "Hepatite B adulto", via intramuscular;
    - aba **Apresentações**, **Nova apresentação:** essa vacina, fabricante "Laboratório Fictício", nome comercial "Hepatite B adulto 10 doses", registro ANVISA `1234567890123`, **GTIN `7891234567895`**, 10 doses por frasco, 1 frasco por embalagem, validade depois de aberto de 6 horas.
 2. **Suprimentos → Fornecedores**, **Novo fornecedor:**
@@ -431,7 +431,7 @@ Toda operação pede, antes do botão, a caixa **Conferi os dados e confirmo est
    - crédito à vista 3,00 %, em 30 dias;
    - parcelado da loja de 2 a 12 vezes, 4,00 %, em 30 dias e depois a cada 30.
 4. **Vendas e caixa → Preços e serviços:**
-   - preço de rede para duas vacinas do catálogo (cadastre-as em **Suprimentos → Catálogo de vacinas** se faltarem), R$ 150,00 cada;
+   - preço de rede para duas vacinas do catálogo (cadastre-as em **Suprimentos → Catálogo de vacinas e insumos** se faltarem), R$ 150,00 cada;
    - um serviço "Taxa domiciliar" de R$ 50,00.
 5. Na aba **Alçadas**, confira os padrões: Administrador 100 %, Gerente 15 %, Recepção 5 % e Caixa 5 %.
 
@@ -568,7 +568,7 @@ Ele **continua a Etapa 4a**: use a mesma rede, com as contas, a maquininha, os p
 ### 7. Nota de vacina com duplicatas (Administrador, Gerente e Financeiro)
 
 1. Administrador, se ainda não existirem (a 4a começa com o banco zerado), cadastre como no passo 2 da Etapa 3:
-   - em **Suprimentos → Catálogo de vacinas**, a apresentação com o GTIN `7891234567895`;
+   - em **Suprimentos → Catálogo de vacinas e insumos**, a apresentação com o GTIN `7891234567895`;
    - em **Suprimentos → Fornecedores**, o fornecedor `11.444.777/0001-61`.
 2. Gerente: **Estoque → Recebimentos → Novo recebimento**, importe `docs/homologacao/nfe-sintetica-etapa4b-duplicatas.xml`. Quem recebe a nota fica como quem lançou a conta a pagar dela e não aprova o pagamento, por isso o Gerente recebe e o Administrador aprova:
    - lote `HOMOL04`, 2 caixas;
@@ -662,7 +662,7 @@ Roteiro para homologar o registro de aplicações (M08, ADR-0013). Ele **continu
 
 1. Em **Pacientes**, abra a pessoa e clique na aba **Cartão de vacinas** (essa leitura fica na auditoria).
    - O cartão segue o modelo impresso da rede. A dose aparece no espaço da linha da vacina, com Lab., Lote, Dose, Data e Ass.; a capa traz o CPF mascarado.
-   - A linha de cada vacina vem do **Catálogo de vacinas** (campo "Linha no cartão de vacinas"). Vacina sem linha aparece em "Outras vacinas".
+   - A linha de cada vacina vem do **Catálogo de vacinas e insumos** (campo "Linha no cartão de vacinas"). Vacina sem linha aparece em "Outras vacinas".
    - Teste o **Imprimir cartão** (A4 paisagem, com cores).
    - Abaixo do cartão fica o **Histórico de aplicações**, com o estorno.
    - **Dose de outro local:** clique em **Registrar dose de outro local** e lance, por exemplo, uma febre amarela de 2020 da rede pública. Ela aparece no espaço dela com o selo "Outro local" e na lista "Doses de outro local", onde pode ser **anulada** com motivo.

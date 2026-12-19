@@ -17,6 +17,7 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
+import { ConsumableRefSchema } from './consumables.js';
 import { MoneySchema, MoneyValueSchema, UnitPriceSchema, UnitPriceValueSchema } from './money.js';
 import {
   CommercialUnitSchema,
@@ -401,6 +402,8 @@ export const SupplierProductCodeSchema = z
 
 export const StockReceiptItemRequestSchema = z.object({
   productId: z.uuid({ error: 'Selecione a apresentação' }),
+  /** (0.68.0, ADR-0054) O item da nota (`nItem`), para ligar a entrada aos impostos dele. Nulo sem o XML. */
+  invoiceItemNumber: z.number({ error: 'Item da nota inválido' }).int().min(1).max(9999).nullable().default(null),
   /**
    * (0.51.0, ADR-0045 etapa 2) Da nota: o código do produto no fornecedor (`cProd`), o GTIN (`cEAN`), o NCM e o CFOP.
    * Com o código, o recebimento ensina o vínculo código → apresentação daquele fornecedor (decisão 3 da etapa 2).
@@ -435,6 +438,42 @@ export const StockReceiptRefusalRequestSchema = z.object({
 });
 
 /**
+ * (0.70.0, ADR-0054 §11) Insumo da nota. A embalagem da nota vira a unidade de controle do insumo (`quantity` ×
+ * `unitsPerPackage`). O custo é o da linha inteira: o que foi recusado na porta sai na proporção. Sem pedido de compra.
+ */
+export const StockReceiptConsumableRequestSchema = z
+  .object({
+    consumableId: z.uuid({ error: 'Selecione o insumo' }),
+    invoiceItemNumber: z.number({ error: 'Item da nota inválido' }).int().min(1).max(9999).nullable().default(null),
+    supplierCode: nullableFormField(SupplierProductCodeSchema).default(null),
+    gtin: nullableFormField(GtinSchema).default(null),
+    ncm: nullableFormField(z.string().regex(/^\d{8}$/, 'O NCM tem 8 dígitos')).default(null),
+    cfop: nullableFormField(z.string().regex(/^\d{4}$/, 'O CFOP tem 4 dígitos')).default(null),
+    /** Como está na nota (2 caixas). */
+    quantity: z.number({ error: 'Informe a quantidade' }).int('Use um número inteiro').min(1).max(1_000_000),
+    /** Quantas unidades de controle vêm em cada uma (caixa com 100). */
+    unitsPerPackage: z.number({ error: 'Informe quantas vêm em cada uma' }).int().min(1).max(100_000).default(1),
+    /** Na unidade de controle. */
+    refusedQuantity: z.number({ error: 'Informe a quantidade recusada' }).int().min(0).default(0),
+    refusalReason: StockRefusalReasonSchema.nullable().default(null),
+    refusalNote: nullableFormField(cleanMultilineText(3, 500)).default(null),
+    isBonus: z.boolean().default(false),
+    costs: AcquisitionCostPartsSchema,
+    /** Só para consulta: o saldo do insumo não é separado por lote. */
+    lotNumber: nullableFormField(LotNumberSchema).default(null),
+    expiresOn: nullableFormField(IsoDateSchema).default(null),
+  })
+  .superRefine((v, ctx) => {
+    const total = v.quantity * v.unitsPerPackage;
+    if (total > 10_000_000)
+      ctx.addIssue({ code: 'custom', path: ['quantity'], message: 'A quantidade passa do limite' });
+    if (v.refusedQuantity > total)
+      ctx.addIssue({ code: 'custom', path: ['refusedQuantity'], message: 'Passa da quantidade da nota' });
+    if (v.refusedQuantity > 0 && v.refusalReason === null)
+      ctx.addIssue({ code: 'custom', path: ['refusalReason'], message: 'Selecione o motivo da recusa' });
+  });
+
+/**
  * Duplicata da nota (`cobr/dup` do XML; 4b): número, vencimento e valor. Viram as contas a pagar da nota,
  * "a conferir" pelo Financeiro; a resposta do recebimento não traz títulos nem valores financeiros (S20).
  */
@@ -467,11 +506,20 @@ export const StockReceiptCreateRequestSchema = z
       recipientCnpj: CnpjSchema,
       total: MoneySchema,
     }),
-    arrivalTemperatureC: TemperatureSchema,
+    /** Obrigatória com vacina na nota; nula quando a nota só tem insumos (0.70.0). */
+    arrivalTemperatureC: TemperatureSchema.nullable().default(null),
     storageEquipmentId: UuidSchema.nullable().default(null),
     withoutOrderReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
-    items: z.array(StockReceiptItemRequestSchema).min(1, 'Inclua ao menos um item').max(50),
+    /**
+     * (0.68.0, ADR-0054) Por que a compra entrou na Filial: obrigatório quando a empresa tem Matriz ativa na rede
+     * (`branchPurchase` das opções do recebimento).
+     */
+    branchReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
+    /** As vacinas da nota. Vazio só quando ela traz apenas insumos (0.70.0). */
+    items: z.array(StockReceiptItemRequestSchema).max(50),
     refusals: z.array(StockReceiptRefusalRequestSchema).max(50).default([]),
+    /** (0.70.0, ADR-0054 §11) Os insumos da mesma nota. */
+    consumables: z.array(StockReceiptConsumableRequestSchema).max(50).default([]),
     /**
      * (4b) Duplicatas da nota: uma conta a pagar por duplicata; sem duplicatas, uma com o total dos itens
      * aceitos e sem vencimento. A soma não passa do total da nota (tolerância de R$ 0,05).
@@ -491,6 +539,10 @@ export const StockReceiptCreateRequestSchema = z
         message: 'Não confere com a chave de acesso da nota',
       });
     }
+    if (v.items.length + v.consumables.length === 0)
+      ctx.addIssue({ code: 'custom', path: ['items'], message: 'Inclua ao menos um item' });
+    if (v.items.length > 0 && v.arrivalTemperatureC === null)
+      ctx.addIssue({ code: 'custom', path: ['arrivalTemperatureC'], message: 'Informe a temperatura de chegada' });
     v.items.forEach((item, i) => {
       if (item.isBonus && item.orderItemId !== null) {
         ctx.addIssue({ code: 'custom', path: ['items', i, 'orderItemId'], message: 'Bonificação não usa pedido' });
@@ -498,7 +550,7 @@ export const StockReceiptCreateRequestSchema = z
     });
     const withoutOrder = v.items.some((item) => !item.isBonus && item.orderItemId === null);
     // Decisão 16 (13/11/2026): bonificação ou doação também exige a justificativa.
-    const bonus = v.items.some((item) => item.isBonus);
+    const bonus = [...v.items, ...v.consumables].some((item) => item.isBonus);
     if ((withoutOrder || bonus) && v.withoutOrderReason === null) {
       ctx.addIssue({
         code: 'custom',
@@ -563,6 +615,10 @@ export const StockReceiptOptionsSchema = z
       .nullable(),
     /** Vazio quando o fornecedor não existe, está inativo ou não tem pedido a receber na unidade. */
     orderItems: z.array(StockReceiptOrderItemOptionSchema),
+    /** (0.68.0) A unidade é de uma Filial com Matriz ativa na rede: avise e peça o motivo da compra. */
+    branchPurchase: z.object({ headOfficeUnit: z.string() }).nullable(),
+    /** (0.68.0) O emitente é um CNPJ da própria rede: a nota é de transferência, não de compra. */
+    ownNote: z.boolean(),
   })
   .meta({ id: 'StockReceiptOptions' });
 export type StockReceiptOptions = z.infer<typeof StockReceiptOptionsSchema>;
@@ -585,7 +641,8 @@ export const StockReceiptSchema = z
       recipientCnpj: CnpjValueSchema,
       total: MoneyValueSchema.nullable(),
     }),
-    arrivalTemperatureC: z.number(),
+    /** Nula quando a nota só trouxe insumos (0.70.0). */
+    arrivalTemperatureC: z.number().nullable(),
     arrivalOutOfRange: z.boolean(),
     /**
      * Histórico: o fornecedor estava com a licença vencida no recebimento (decisão 5, revogada em
@@ -594,6 +651,10 @@ export const StockReceiptSchema = z
     quarantine: z.boolean(),
     withoutOrder: z.boolean(),
     withoutOrderReason: z.string().nullable(),
+    /** (0.68.0) Motivo da compra lançada na Filial. */
+    branchReason: z.string().nullable(),
+    /** (0.68.0) O XML da nota está guardado. */
+    xmlStored: z.boolean(),
     items: z.array(
       z.object({
         id: UuidSchema,
@@ -629,6 +690,30 @@ export const StockReceiptSchema = z
         note: z.string().nullable(),
       }),
     ),
+    /** (0.70.0, ADR-0054 §11) Os insumos da nota. */
+    consumables: z
+      .array(
+        z.object({
+          id: UuidSchema,
+          consumable: ConsumableRefSchema,
+          supplierCode: z.string().nullable(),
+          ncm: z.string().nullable(),
+          cfop: z.string().nullable(),
+          quantity: z.number().int(),
+          unitsPerPackage: z.number().int(),
+          /** Na unidade de controle: o que entrou no saldo e o que foi recusado na porta. */
+          accepted: z.number().int(),
+          refused: z.number().int(),
+          refusalReason: StockRefusalReasonSchema.nullable(),
+          refusalNote: z.string().nullable(),
+          isBonus: z.boolean(),
+          acquisitionCost: MoneyValueSchema.nullable(),
+          unitCost: UnitPriceValueSchema.nullable(),
+          lotNumber: z.string().nullable(),
+          expiresOn: IsoDateSchema.nullable(),
+        }),
+      )
+      .default([]),
     received: PersonStampSchema,
     /** Estorno aprovado (o recebimento não é apagado). */
     reversed: ReasonStampSchema.nullable(),
@@ -654,6 +739,8 @@ export const StockReceiptListItemSchema = StockReceiptSchema.pick({
     invoiceTotal: MoneyValueSchema.nullable(),
     doses: z.number().int(),
     itemCount: z.number().int(),
+    /** (0.70.0) Linhas de insumo da nota. */
+    consumableCount: z.number().int().default(0),
   })
   .meta({ id: 'StockReceiptListItem' });
 export type StockReceiptListItem = z.infer<typeof StockReceiptListItemSchema>;
@@ -742,6 +829,8 @@ export const StockRequestSchema = z
     unitId: UuidSchema,
     unitName: z.string(),
     lines: z.array(StockRequestLineSchema),
+    /** (0.70.0) Estorno de recebimento: os insumos da nota que saem junto. */
+    consumables: z.array(z.object({ consumable: ConsumableRefSchema, quantity: z.number().int() })).default([]),
     reason: z.string(),
     lossReason: StockLossReasonSchema.nullable(),
     receiptId: UuidSchema.nullable(),

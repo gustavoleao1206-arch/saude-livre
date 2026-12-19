@@ -6,6 +6,8 @@ import {
   readDistributionReply,
   retryAfterSeconds,
   serviceDescriptionOf,
+  serviceNotePayable,
+  serviceNoteTaxes,
 } from './adn-distribution.js';
 import { gzipBase64 } from './sefin-api.js';
 
@@ -20,6 +22,45 @@ const ler = (xml: string, accessKey: string | null, cnpj = NOSSO) =>
     { nsu: 1n, accessKey, type: 'NFSE', payload: gzipBase64(xml), generatedAt: new Date('2026-12-12T00:00:00Z') },
     cnpj,
   );
+
+describe('o que se paga da NFS-e recebida (ADR-0054 §13)', () => {
+  const recebida = (competence: string, ibsCbs?: { cbs: string; ibs: string; total: string }) => {
+    const nota = noteXml({
+      number: 30,
+      provider: { cnpj: FORNECEDOR, name: 'Limpeza de Teste' },
+      taker: { cnpj: NOSSO },
+      amount: '1000.00',
+      net: '950.00',
+      competence,
+      ...(ibsCbs ? { ibsCbs } : {}),
+    });
+    expect(distributionXsdErrors(nota.xml, 'NFSe_v1.01.xsd')).toBe('');
+    return serviceNotePayable(nota.xml, { competence, amount: '1000.00', netAmount: '950.00' });
+  };
+
+  it('até 2026, o líquido; de 2027 em diante, o total com a CBS e o IBS por fora', () => {
+    const total = { cbs: '10.00', ibs: '1.00', total: '961.00' };
+    expect(recebida('2026-12-10', { ...total, total: '950.00' })).toBe('950.00');
+    expect(recebida('2027-01-10', total)).toBe('961.00');
+    // Sem o grupo novo, ou com um total menor que o líquido, vale o líquido.
+    expect(recebida('2027-01-10')).toBe('950.00');
+    expect(recebida('2027-01-10', { ...total, total: '10.00' })).toBe('950.00');
+    expect(serviceNotePayable('<quebrado', { competence: '2027-01-10', amount: '7.00', netAmount: null })).toBe('7.00');
+  });
+});
+
+describe('a CBS e o IBS da NFS-e recebida (ADR-0054 §14)', () => {
+  const impostos = (input: Partial<Parameters<typeof noteXml>[0]>) =>
+    serviceNoteTaxes(noteXml({ number: 31, provider: { cnpj: FORNECEDOR }, taker: { cnpj: NOSSO }, ...input }).xml);
+
+  it('lê o destacado na nota e o regime do prestador; o que falta é nulo, nunca zero', () => {
+    const ibsCbs = { cbs: '10.00', ibs: '1.00', total: '961.00' };
+    expect(impostos({ ibsCbs })).toEqual({ cbs: '10.00', ibs: '1.00', simples: false });
+    expect(impostos({ simples: 2 })).toEqual({ cbs: null, ibs: null, simples: true });
+    expect(impostos({ simples: 3 })).toEqual({ cbs: null, ibs: null, simples: true });
+    expect(serviceNoteTaxes('<quebrado')).toEqual({ cbs: null, ibs: null, simples: false });
+  });
+});
 
 describe('distribuição do ADN: o documento (ADR-0050)', () => {
   it('nota emitida para uma pessoa: o CPF sai mascarado, e o documento segue o XSD oficial', () => {

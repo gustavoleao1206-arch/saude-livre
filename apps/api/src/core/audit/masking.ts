@@ -20,13 +20,18 @@ const PRODUCT_FIELDS = [
   'gtin',
   'sipniCode',
   'rndsManufacturerCode',
+  'ncm',
+  'cest',
+  'taxClassCode',
   'dosesPerVial',
   'vialsPerPack',
   'openVialHours',
   'storageMinC',
   'storageMaxC',
 ];
-const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName'];
+const CONSUMABLE_FIELDS = ['name', 'category', 'unit', 'gtin', 'ncm', 'cest', 'taxClassCode'];
+const CONSUMABLE_MOVEMENT_FIELDS = ['lines.consumableId', 'lines.quantity', 'lines.kind', 'reason'];
+const SUPPLIER_FIELDS = ['cnpj', 'corporateName', 'tradeName', 'uf', 'stateRegistration', 'taxRegime'];
 /** (ADR-0045 etapa 4) Cadastro do equipamento de conservação, sem o responsável técnico nem o plano (texto livre). */
 const COLD_EQUIPMENT_REGISTER_FIELDS = [
   'manufacturer',
@@ -188,6 +193,15 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.distribution_requested': ['environment'],
   'fiscal.distribution_fetched': ['environment', 'issued', 'received', 'other', 'events', 'unreadable', 'lastNsu'],
   'fiscal.distribution_xml_downloaded': ['role', 'number'],
+  // ADR-0054: nunca os valores nem os itens da nota.
+  'fiscal.nfe_stored': ['kind', 'number', 'series', 'items'],
+  'fiscal.nfe_xml_downloaded': ['kind', 'number', 'series'],
+  // ADR-0054 §14: a nota, a regra e os valores; nunca a descrição do item nem a observação.
+  'fiscal.credit_confirmed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs'],
+  'fiscal.credits_confirmed': ['count', 'cbs', 'ibs', 'creditIds'],
+  'fiscal.credit_refused': ['number', 'itemNumber', 'rule'],
+  'fiscal.credit_reversed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs', 'reversalReason'],
+  'fiscal.credit_loss_reviewed': ['outcome', 'quantity', 'cbs', 'ibs', 'creditIds'],
   // ADR-0049 etapa 2: nunca o token do IBPT, só se ele mudou.
   'fiscal.ibpt_settings_updated': ['enabled', 'accessChanged'],
   'fiscal.ibpt_checked': ['mode', 'result'],
@@ -474,6 +488,16 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'vaccine_product.updated': PRODUCT_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
   'vaccine_product.deactivated': [],
   'vaccine_product.reactivated': [],
+  // (ADR-0054 §11) Insumos.
+  'consumable.created': CONSUMABLE_FIELDS,
+  'consumable.updated': CONSUMABLE_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'consumable.deactivated': [],
+  'consumable.reactivated': [],
+  'stock.consumable_used': CONSUMABLE_MOVEMENT_FIELDS,
+  'stock.consumable_lost': CONSUMABLE_MOVEMENT_FIELDS,
+  'stock.consumable_opened': CONSUMABLE_MOVEMENT_FIELDS,
+  'stock.consumable_counted': [...CONSUMABLE_MOVEMENT_FIELDS, 'countedLines'],
+  'stock.consumable_reversed': CONSUMABLE_MOVEMENT_FIELDS,
   // O contato do fornecedor (pessoa natural) nunca entra: só a lista dos campos alterados.
   'supplier.created': [...SUPPLIER_FIELDS, 'contactFieldsChanged'],
   'supplier.updated': [...SUPPLIER_FIELDS, 'contactFieldsChanged'].flatMap((f) => [`before.${f}`, `after.${f}`]),
@@ -500,7 +524,10 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'supplierId',
     'doses',
     'itemCount',
+    'consumableCount',
     'withoutOrder',
+    // ADR-0054: a compra entrou na Filial (o motivo fica no recebimento).
+    'branchPurchase',
     'quarantine',
     'arrivalOutOfRange',
     'priceAboveOrder',
@@ -529,10 +556,20 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.transfer_requested': ['number', 'fromUnitId', 'toUnitId', 'items', 'note'],
   'stock.transfer_rejected': ['number', 'reason'],
   'stock.transfer_approved': ['number', 'fromUnitId', 'toUnitId'],
-  'stock.transfer_dispatched': ['number', 'fromUnitId', 'toUnitId', 'crossEntity', 'lines', 'temperature', 'nfeKey'],
+  'stock.transfer_dispatched': [
+    'number',
+    'fromUnitId',
+    'toUnitId',
+    'crossEntity',
+    'lines',
+    'consumables',
+    'temperature',
+    'nfeKey',
+  ],
   'stock.transfer_cancelled': ['number', 'status', 'reason'],
-  'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy', 'partial'],
-  'stock.transfer_resolved': ['number', 'lines', 'reason'],
+  'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'consumables', 'discrepancy', 'partial'],
+  'stock.transfer_resolved': ['number', 'lines', 'consumables', 'reason'],
+  'stock.transfer_note_adjusted': ['number', 'kind', 'doses', 'consumables', 'resolution', 'nfeKey'],
   // M10c (ADR-0030): a chave da rede e a taxa; o fechamento e o estorno, com os CNPJs, os valores e os títulos.
   'intercompany.settings_changed': ['crossEntityEnabled', 'feePerDose'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'intercompany.closed': ['number', 'competence', 'dueOn', 'entries', 'pairs', 'titleIds'],
@@ -551,7 +588,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.ledger_divergence': ['count'],
   // (ADR-0053) O motivo é texto livre: fica só no lançamento de custo.
   'stock.cost_informed': ['lotId', 'productId', 'doses', 'unitCost', 'averageBefore', 'averageAfter'],
-  'stock.cost_divergence': ['legalEntityId', 'count'],
+  'stock.cost_divergence': ['legalEntityId', 'count', 'consumables'],
   // (ADR-0045 etapa 2) O código do produto no fornecedor é do fornecedor (não é dado pessoal).
   'stock.supplier_code_learned': ['supplierId', 'code', 'receiptId', 'productId', 'commercialUnit'],
   'stock.supplier_code_changed': [
@@ -760,6 +797,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'paymentCode',
     // 0.16.1: receita recebida ou despesa já paga
     'mode',
+    // 0.72.0 (ADR-0054 §13): a nota que gerou a conta
+    'distributionDocumentId',
+    'nfeDocumentId',
   ],
   'finance.title_updated': [
     ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [

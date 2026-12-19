@@ -300,13 +300,14 @@ export class StockAutomationService {
       const links = wanted.length
         ? await tx.stockSupplierCode.findMany({
             where: { supplierId: supplier.id, code: { in: wanted } },
-            select: { code: true, productId: true, commercialUnit: true },
+            select: { code: true, productId: true, commercialUnit: true, lastUsedAt: true },
           })
         : [];
       const linkOf = new Map(links.map((l) => [l.code, l]));
+      const consumableOf = await this.consumableMatcher(tx, supplier.id, body.items);
       const named = products.map((p) => ({ product: p, words: new Set(words(`${p.tradeName} ${p.vaccine.name}`)) }));
 
-      const items = body.items.map((item) => {
+      const items = body.items.map((item): StockReceiptMatch['items'][number] => {
         const link = item.supplierCode ? linkOf.get(item.supplierCode) : undefined;
         const byCode = link && productOf.has(link.productId) ? link.productId : null;
         const gtin = gtin14(item.gtin);
@@ -320,6 +321,19 @@ export class StockAutomationService {
         if (byGtin.length === 1) votes.push(['gtin', byGtin[0]!.id]);
         if (byAnvisa.length === 1) votes.push(['anvisa', byAnvisa[0]!.id]);
         const distinct = [...new Set(votes.map(([, id]) => id))];
+        // (ADR-0054 §11) O insumo conhecido pelo código (o vínculo usado por último vale) ou, sem nenhuma vacina, pelo GTIN.
+        const consumable = consumableOf(item, byCode ? link!.lastUsedAt : null, distinct.length > 0);
+        if (consumable) {
+          return {
+            productId: null,
+            // Só o código do fornecedor lembra quantas vêm em cada embalagem.
+            matchedBy: consumable.unitsPerPackage === null ? 'gtin' : 'supplier_code',
+            commercialUnit: null,
+            conflict: false,
+            suggestions: [],
+            consumable,
+          };
+        }
         if (distinct.length === 1) {
           const [method] = votes[0]!;
           return {
@@ -328,6 +342,7 @@ export class StockAutomationService {
             commercialUnit: method === 'supplier_code' ? (link!.commercialUnit as CommercialUnit) : null,
             conflict: false,
             suggestions: [],
+            consumable: null,
           };
         }
         if (distinct.length > 1) {
@@ -337,6 +352,7 @@ export class StockAutomationService {
             commercialUnit: null,
             conflict: true,
             suggestions: distinct.map((id) => matchProduct(productOf.get(id)!)),
+            consumable: null,
           };
         }
         // GTIN ou registro repetido em mais de uma apresentação: as candidatas viram sugestão.
@@ -348,6 +364,7 @@ export class StockAutomationService {
             commercialUnit: null,
             conflict: false,
             suggestions: [...new Map(ambiguous.map((p) => [p.id, matchProduct(p)])).values()],
+            consumable: null,
           };
         }
         // O nome só sugere: as apresentações com pelo menos metade das palavras na descrição, as mais parecidas antes.
@@ -366,6 +383,7 @@ export class StockAutomationService {
           commercialUnit: null,
           conflict: false,
           suggestions: scored.map((s) => matchProduct(s.product)),
+          consumable: null,
         };
       });
       // A prévia não substitui a unicidade da chave nem a conferência na transação. Nada é gravado.
@@ -383,6 +401,41 @@ export class StockAutomationService {
           : null;
       return { items, ...checks, ...(existing ? { existingReceiptId: existing.id } : {}) };
     });
+  }
+
+  /** (ADR-0054 §11) O insumo de cada item da nota: pelo código memorizado do fornecedor ou pelo GTIN do cadastro. */
+  private async consumableMatcher(
+    tx: TenantTransactionClient,
+    supplierId: string,
+    items: StockReceiptMatchRequestParsed['items'],
+  ) {
+    const codes = [...new Set(items.map((i) => i.supplierCode).filter((c): c is string => !!c))];
+    const links = codes.length
+      ? await tx.consumableSupplierCode.findMany({
+          where: { supplierId, code: { in: codes }, consumable: { status: 'active' } },
+          select: { code: true, consumableId: true, unitsPerPackage: true, confirmedAt: true },
+        })
+      : [];
+    const linkOf = new Map(links.map((l) => [l.code, l]));
+    const withGtin = items.some((i) => gtin14(i.gtin))
+      ? await tx.consumable.findMany({
+          where: { status: 'active', gtin: { not: null } },
+          select: { id: true, gtin: true },
+        })
+      : [];
+    const idOfGtin = new Map(withGtin.map((c) => [gtin14(c.gtin), c.id]));
+    return (
+      item: { supplierCode: string | null; gtin: string | null },
+      vaccineLinkUsedAt: Date | null,
+      isVaccine: boolean,
+    ): { id: string; unitsPerPackage: number | null } | null => {
+      const link = item.supplierCode ? linkOf.get(item.supplierCode) : undefined;
+      if (link && (!isVaccine || (vaccineLinkUsedAt !== null && link.confirmedAt > vaccineLinkUsedAt)))
+        return { id: link.consumableId, unitsPerPackage: link.unitsPerPackage };
+      const gtin = gtin14(item.gtin);
+      const id = gtin && !isVaccine ? idOfGtin.get(gtin) : undefined;
+      return id ? { id, unitsPerPackage: null } : null;
+    };
   }
 
   // ------------------------------------------------------------------ códigos do produto no fornecedor

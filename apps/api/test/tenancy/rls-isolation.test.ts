@@ -1,4 +1,4 @@
-import { randomBytes } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { PERMISSION_CATALOG } from '@sl/contracts';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
@@ -16,6 +16,9 @@ import { FAKE_PASSWORD_HASH } from '../support/fixtures.js';
 import { createFullTenantFixture, type FullTenantFixture as TenantFixture } from '../support/full-tenant.js';
 import { entryInsert, newIntercompanyClosing, newIntercompanyEntry } from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
+import { criarInsumo } from '../support/consumables.js';
+import { perderInsumo } from '../support/fiscal-credits.js';
+import { documentInsert, itemInsert } from '../support/nfe.js';
 
 const withApplications = createFullTenantFixture;
 
@@ -145,6 +148,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_cost_positions',
       'stock_cost_adjustments',
       'stock_movements',
+      // ADR-0054 §11: o saldo, o custo e o razão dos insumos (só a função do banco grava) e a linha da nota
+      'consumable_balances',
+      'consumable_cost_positions',
+      'consumable_movements',
+      'consumable_receipt_items',
       'stock_receipt_items',
       'stock_receipt_item_lots',
       'stock_receipt_refusals',
@@ -209,6 +217,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // (privilégio por coluna); nada se apaga.
       'fiscal_distribution_syncs',
       'fiscal_distribution_documents',
+      // M13 (ADR-0054): a nota de entrada e os itens são só de inclusão.
+      'nfe_documents',
+      'nfe_document_items',
+      // M13 (ADR-0054 §14): o crédito nasce com a sugestão e só a função do banco muda a situação e o razão; a decisão sobre
+      // a perda é só de inclusão.
+      'fiscal_credits',
+      'fiscal_credit_entries',
+      'fiscal_credit_loss_reviews',
       // ADR-0049 etapa 2: a integração do IBPT muda a situação e o token; a tabela só ganha o encerramento do manual.
       'fiscal_ibpt_settings',
       'fiscal_ibpt_rates',
@@ -241,6 +257,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_transfers',
       'stock_transfer_items',
       'stock_transfer_lines',
+      'stock_transfer_consumables',
+      'stock_transfer_fiscal_issues',
       'stock_transfer_movements',
       // M14 (ADR-0025): o "visto" é só de inclusão; a rotina só muda as colunas dela.
       'notification_seen',
@@ -267,6 +285,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_open_vials',
       // ADR-0045 etapa 2: o código do fornecedor muda só o vínculo (privilégio por coluna); quem gere o catálogo apaga.
       'stock_supplier_codes',
+      // ADR-0054 §11: o insumo e o código dele no fornecedor mudam só as colunas deles (privilégio por coluna).
+      'consumables',
+      'consumable_supplier_codes',
       // ADR-0045 etapa 3: a cotação, os itens, as propostas e os parâmetros de rentabilidade mudam só as colunas deles
       // (privilégio por coluna) e não se apagam; os preços da proposta são trocados (exclusão e inclusão).
       'purchase_quotes',
@@ -449,6 +470,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         // do M07a; o saldo inicial e a saída da transferência do M10a; a saída e a entrada da transferência do M10c;
         // a liberação da avaliação técnica (ADR-0045 etapa 4)
         stock_movements: 12,
+        consumables: 1,
+        consumable_receipt_items: 1,
+        consumable_supplier_codes: 1,
+        consumable_balances: 1,
+        consumable_cost_positions: 1,
+        // a entrada pela nota, a saída pela transferência e a perda que estornou o crédito
+        consumable_movements: 3,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -483,7 +511,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         card_acquirers: 1,
         card_fee_rules: 1,
         // recebível do cartão (baixado em parte) e o lançamento manual
-        finance_titles: 2,
+        finance_titles: 4,
         client_companies: 1,
         company_contracts: 1,
         company_contract_prices: 1,
@@ -508,6 +536,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         // a nota recebida e o evento dela (ADR-0050)
         fiscal_distribution_syncs: 1,
         fiscal_distribution_documents: 2,
+        nfe_documents: 1,
+        nfe_document_items: 1,
+        fiscal_credits: 1,
+        // a confirmação e o estorno pela perda
+        fiscal_credit_entries: 2,
+        fiscal_credit_loss_reviews: 1,
         fiscal_ibpt_settings: 1,
         fiscal_ibpt_rates: 1,
         crm_contacts: 1,
@@ -533,6 +567,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_transfers: 3,
         stock_transfer_items: 1,
         stock_transfer_lines: 2,
+        stock_transfer_consumables: 1,
+        stock_transfer_fiscal_issues: 1,
         // a saída do M10a; a saída e a entrada no destino do M10c
         stock_transfer_movements: 3,
         notification_seen: 1,
@@ -574,6 +610,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'stock_cost_positions'
       | 'stock_cost_adjustments'
       | 'stock_movements'
+      | 'consumable_balances'
+      | 'consumable_cost_positions'
+      | 'consumable_movements'
+      | 'fiscal_credit_entries'
       | 'finance_balances'
       | 'finance_movements'
       | 'tenant_export_chunks'
@@ -601,6 +641,36 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.productId,
         t.unitId,
         t.lotId,
+      ],
+      consumable_balances: (t) => [
+        `INSERT INTO consumable_balances (tenant_id, unit_id, consumable_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.consumableId,
+      ],
+      consumable_cost_positions: (t) => [
+        `INSERT INTO consumable_cost_positions (tenant_id, legal_entity_id, consumable_id)
+         VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.legalEntityId,
+        t.consumableId,
+      ],
+      consumable_movements: (t) => [
+        `INSERT INTO consumable_movements (tenant_id, unit_id, legal_entity_id, consumable_id, kind, quantity, unit_cost,
+           total_cost, cost_seq, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'consumption', -1, 1, 1, 99, $5::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.consumableId,
+        t.userId,
+      ],
+      fiscal_credit_entries: (t) => [
+        `INSERT INTO fiscal_credit_entries (tenant_id, credit_id, kind, cbs_amount, recorded_by)
+         VALUES ($1::uuid, $2::uuid, 'confirmation', 0.90, $3::uuid)`,
+        t.tenantId,
+        t.fiscalCreditId,
+        t.userId,
       ],
       stock_movements: (t) => [
         `INSERT INTO stock_movements (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
@@ -825,6 +895,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.receiptId,
         t.productId,
+      ],
+      consumables: (t) => [
+        `INSERT INTO consumables (tenant_id, name, name_key, category, unit)
+         VALUES ($1::uuid, 'Intruso', 'intruso', 'other', 'unit')`,
+        t.tenantId,
+      ],
+      consumable_receipt_items: (t) => [
+        `INSERT INTO consumable_receipt_items (tenant_id, receipt_id, consumable_id, quantity, units_per_package,
+           accepted, product_value, acquisition_cost)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, 1, 1, 1, 1)`,
+        t.tenantId,
+        t.receiptId,
+        t.consumableId,
+      ],
+      consumable_supplier_codes: (t) => [
+        `INSERT INTO consumable_supplier_codes (tenant_id, supplier_id, code, consumable_id, units_per_package,
+           confirmed_by, last_receipt_id)
+         VALUES ($1::uuid, $2::uuid, 'INTRUSO', $3::uuid, 1, $4::uuid, $5::uuid)`,
+        t.tenantId,
+        t.supplierId,
+        t.consumableId,
+        t.userId,
+        t.receiptId,
       ],
       stock_supplier_codes: (t) => [
         `INSERT INTO stock_supplier_codes (tenant_id, supplier_id, code, product_id, commercial_unit, confirmed_by)
@@ -1388,6 +1481,25 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.legalEntityId,
       ],
+      nfe_documents: (t) => documentInsert(t, 502),
+      nfe_document_items: (t) => itemInsert(t.tenantId, t.nfeDocumentId),
+      // ADR-0054 §14: o crédito da NFS-e recebida do fixture.
+      fiscal_credits: (t) => [
+        `INSERT INTO fiscal_credits (tenant_id, legal_entity_id, distribution_document_id, note_number, reference_on,
+           description, suggestion, rule, rule_from, status)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, '1', '2026-12-01', 'Serviço tomado', 'ineligible', 'test_year',
+           '2026-01-01', 'ineligible')`,
+        t.tenantId,
+        t.legalEntityId,
+        t.fiscalDistributionNoteId,
+      ],
+      fiscal_credit_loss_reviews: (t) => [
+        `INSERT INTO fiscal_credit_loss_reviews (tenant_id, movement_id, outcome, note, reviewed_by)
+         VALUES ($1::uuid, $2::uuid, 'kept', 'Sem crédito a estornar', $3::uuid)`,
+        t.tenantId,
+        randomUUID(),
+        t.userId,
+      ],
       crm_contacts: (t) => [
         `INSERT INTO crm_contacts (tenant_id, unit_id, patient_id, contacted_person_id, list, channel, outcome,
            card_groups, created_by)
@@ -1498,6 +1610,20 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.transferId,
         t.lotId,
+      ],
+      stock_transfer_consumables: (t) => [
+        `INSERT INTO stock_transfer_consumables (tenant_id, transfer_id, consumable_id, quantity_sent)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1)`,
+        t.tenantId,
+        t.transferId,
+        t.consumableId,
+      ],
+      stock_transfer_fiscal_issues: (t) => [
+        `INSERT INTO stock_transfer_fiscal_issues (tenant_id, transfer_id, kind, doses, opened_by)
+         VALUES ($1::uuid, $2::uuid, 'returned', 1, $3::uuid)`,
+        t.tenantId,
+        t.crossTransferId,
+        t.userId,
       ],
       stock_transfer_movements: (t) => [
         `INSERT INTO stock_transfer_movements (tenant_id, movement_id, line_id, role) VALUES ($1::uuid, $2::uuid, $3::uuid, 'dispatch')`,
@@ -1804,6 +1930,18 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 reserved: 1,
                 recordedBy: b.userId,
               });
+            }
+            // ADR-0054: os itens entram na mesma transação da nota deles.
+            if (table === 'nfe_document_items') {
+              const [noteSql, ...noteParams] = documentInsert(b, 503);
+              const [note] = await tx.$queryRawUnsafe<{ id: string }[]>(`${noteSql} RETURNING id`, ...noteParams);
+              params[1] = note!.id;
+            }
+            // ADR-0054 §14: a decisão é sobre uma perda que ainda não tem outra.
+            if (table === 'fiscal_credit_loss_reviews') params[1] = await perderInsumo(tx, b);
+            // ADR-0054 §12: o envio do fixture já tem o insumo dele; aqui vai outro.
+            if (table === 'stock_transfer_consumables') {
+              params[2] = await criarInsumo(tx, b, 'Agulha de teste');
             }
             // M10a: o item entra num pedido novo (o do fixture já tem a apresentação); a ligação aponta uma saída nova.
             if (table === 'stock_transfer_items') {

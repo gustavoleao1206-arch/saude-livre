@@ -6,6 +6,7 @@ export const stockLinks = [
       ["/alertas", "Alertas"],
       ["/atual", "Estoque atual"],
       ["/lotes", "Lotes e vencimentos"],
+      ["/insumos", "Insumos"],
     ],
   },
   {
