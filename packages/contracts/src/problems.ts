@@ -953,6 +953,12 @@ export const PROBLEM_CODES = [
     message: 'A NF-e de transferência não confere com o envio. Corrija os lotes e as doses ou peça o ajuste da nota.',
   },
   {
+    code: 'stock.transfer_consumables_other_company',
+    status: 422,
+    message: 'Insumo só é transferido entre unidades da mesma empresa.',
+    field: 'consumables',
+  },
+  {
     code: 'stock.transfer_issue_resolved',
     status: 409,
     message: 'Esta pendência fiscal já foi encerrada. Recarregue a página.',

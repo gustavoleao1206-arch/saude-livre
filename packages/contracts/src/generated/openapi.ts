@@ -8079,6 +8079,7 @@ export interface components {
         | 'stock.transfer_other_entity'
         | 'stock.transfer_nfe_xml_required'
         | 'stock.transfer_nfe_mismatch'
+        | 'stock.transfer_consumables_other_company'
         | 'stock.transfer_issue_resolved'
         | 'stock.transfer_lot_short_expiry'
         | 'stock.transfer_counts_incomplete'
@@ -12714,6 +12715,7 @@ export interface components {
       dispatchNote: string | null;
       items: components['schemas']['StockTransferItem'][];
       lines: components['schemas']['StockTransferLine'][];
+      consumables: components['schemas']['StockTransferConsumable'][];
       requested: {
         /** Format: date-time */
         at: string;
@@ -12783,6 +12785,7 @@ export interface components {
       /** @enum {string} */
       kind: 'cancelled' | 'returned' | 'lost';
       doses: number;
+      consumables: number;
       opened: {
         /** Format: date-time */
         at: string;
@@ -12833,6 +12836,24 @@ export interface components {
       resolution: 'lost' | 'found' | 'returned' | null;
       shortExpiry: boolean;
     };
+    StockTransferConsumable: {
+      /** Format: uuid */
+      id: string;
+      consumable: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        /** @enum {string} */
+        category: 'application' | 'ppe' | 'cold_chain' | 'waste' | 'cleaning' | 'other';
+        /** @enum {string} */
+        unit: 'unit' | 'pair' | 'pack' | 'box' | 'roll' | 'bottle';
+      };
+      noteItemNumber: number | null;
+      quantitySent: number | null;
+      quantityReceived: number | null;
+      /** @enum {string|null} */
+      resolution: 'lost' | 'found' | 'returned' | null;
+    };
     StockTransferUnitOptionList: {
       items: components['schemas']['StockTransferUnitOption'][];
     };
@@ -12862,12 +12883,22 @@ export interface components {
       fromUnitId: string;
       /** Format: uuid */
       toUnitId: string;
+      /** @default [] */
       lines: {
         /** Format: uuid */
         lotId: string;
         doses: number;
       }[];
-      temperature: number;
+      /** @default [] */
+      consumables: {
+        /** Format: uuid */
+        consumableId: string;
+        quantity: number;
+        /** @default null */
+        noteItemNumber: number | null;
+      }[];
+      /** @default null */
+      temperature: number | null;
       /**
        * @description Chave de acesso da NF-e (44 posições)
        * @example 27261111222333000181550010000012341000012342
@@ -12880,12 +12911,22 @@ export interface components {
     };
     StockTransferDispatch: {
       version: number;
+      /** @default [] */
       lines: {
         /** Format: uuid */
         lotId: string;
         doses: number;
       }[];
-      temperature: number;
+      /** @default [] */
+      consumables: {
+        /** Format: uuid */
+        consumableId: string;
+        quantity: number;
+        /** @default null */
+        noteItemNumber: number | null;
+      }[];
+      /** @default null */
+      temperature: number | null;
       /**
        * @description Chave de acesso da NF-e (44 posições)
        * @example 27261111222333000181550010000012341000012342
@@ -12899,18 +12940,34 @@ export interface components {
     };
     StockTransferReceive: {
       version: number;
-      temperature: number;
+      /** @default null */
+      temperature: number | null;
       partial?: boolean;
+      /** @default [] */
       counts: {
         /** Format: uuid */
         lineId: string;
         doses: number;
       }[];
+      /** @default [] */
+      consumables: {
+        /** Format: uuid */
+        lineId: string;
+        quantity: number;
+      }[];
     };
     StockTransferResolve: {
       version: number;
       note: string;
+      /** @default [] */
       lines: {
+        /** Format: uuid */
+        lineId: string;
+        /** @enum {string} */
+        resolution: 'lost' | 'found' | 'returned';
+      }[];
+      /** @default [] */
+      consumables: {
         /** Format: uuid */
         lineId: string;
         /** @enum {string} */
@@ -13300,7 +13357,16 @@ export interface components {
         unit: 'unit' | 'pair' | 'pack' | 'box' | 'roll' | 'bottle';
       };
       /** @enum {string} */
-      kind: 'entry' | 'opening' | 'consumption' | 'loss' | 'count_in' | 'count_out' | 'reversal';
+      kind:
+        | 'entry'
+        | 'opening'
+        | 'consumption'
+        | 'loss'
+        | 'count_in'
+        | 'count_out'
+        | 'transfer_out'
+        | 'transfer_in'
+        | 'reversal';
       quantity: number;
       unitCost: string | null;
       totalCost: string | null;
@@ -13309,6 +13375,11 @@ export interface components {
         /** Format: uuid */
         id: string;
         invoiceNumber: number;
+      } | null;
+      transfer: {
+        /** Format: uuid */
+        id: string;
+        number: number;
       } | null;
       recorded: {
         /** Format: date-time */
@@ -34828,7 +34899,16 @@ export interface operations {
         limit?: number;
         unitId: string;
         consumableId?: string;
-        kind?: 'entry' | 'opening' | 'consumption' | 'loss' | 'count_in' | 'count_out' | 'reversal';
+        kind?:
+          | 'entry'
+          | 'opening'
+          | 'consumption'
+          | 'loss'
+          | 'count_in'
+          | 'count_out'
+          | 'transfer_out'
+          | 'transfer_in'
+          | 'reversal';
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */

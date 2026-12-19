@@ -282,7 +282,15 @@ function History({
                   </Link>
                 </p>
               )}
-              {m.reason && <p className="whitespace-pre-line">{m.reason}</p>}
+              {m.transfer ? (
+                <p>
+                  <Link href={`/estoque/transferencias/${m.transfer.id}`} className="text-link hover:underline">
+                    {m.reason ?? `Transferência nº ${number(m.transfer.number)}`}
+                  </Link>
+                </p>
+              ) : (
+                m.reason && <p className="whitespace-pre-line">{m.reason}</p>
+              )}
               <p className="text-xs text-muted-foreground">
                 <Stamp value={m.recorded} />
               </p>

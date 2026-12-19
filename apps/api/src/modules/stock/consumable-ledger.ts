@@ -15,6 +15,8 @@ export interface ConsumablePost {
   /** Só no saldo inicial. */
   unitCost?: string | null;
   recordedBy: string;
+  /** Só na transferência (§12): a linha do envio e o papel do lançamento nela. */
+  transfer?: { lineId: string; role: 'dispatch' | 'receipt' | 'found' | 'returned' | 'cancel_return' };
 }
 
 const REFUSALS: Readonly<Record<string, ProblemCode>> = {
@@ -34,7 +36,7 @@ export async function postConsumable(tx: TenantTransactionClient, a: ConsumableP
       SELECT consumable_post(
         ${a.unitId}::uuid, ${a.consumableId}::uuid, ${a.kind}::text, ${a.quantity}::int, ${a.reason ?? null}::text,
         ${a.receiptItemId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${a.unitCost ?? null}::numeric,
-        ${a.recordedBy}::uuid
+        ${a.recordedBy}::uuid, ${a.transfer?.lineId ?? null}::uuid, ${a.transfer?.role ?? null}::text
       )::text AS id`;
     return row!.id;
   } catch (error) {

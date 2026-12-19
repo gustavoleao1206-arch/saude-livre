@@ -54,8 +54,9 @@ export interface MockConsumablePost {
   quantity: number;
   reason?: string | null;
   receipt?: { id: string; invoiceNumber: number } | null;
+  transfer?: { id: string; number: number } | null;
   reversesId?: string | null;
-  /** O custo total (décimos de milésimo) da entrada por nota e do saldo inicial. */
+  /** O custo total (décimos de milésimo) da entrada por nota, do saldo inicial e do que chega por transferência. */
   totalTicks?: bigint;
 }
 
@@ -86,6 +87,7 @@ export function postConsumable(db: StockState, supplies: SuppliesStore, s: C.Ses
     totalTicks: total!,
     reason: p.reason ?? null,
     receipt: p.receipt ?? null,
+    transfer: p.transfer ?? null,
     reversesId: p.reversesId ?? null,
     recorded: stamp(s),
   };
@@ -156,9 +158,11 @@ export function createStockConsumablesMock(
       totalCost: costs ? C.centsToMoney((m.totalTicks + 50n) / 100n) : null,
       reason: m.reason,
       receipt: m.receipt,
+      transfer: m.transfer,
       recorded: m.recorded,
       reversed,
-      canReverse: !reversed && m.kind !== "entry" && m.kind !== "reversal" && hasAt(session, m.unitId, "stock.adjust"),
+      canReverse:
+        !reversed && !m.receipt && !m.transfer && m.kind !== "reversal" && hasAt(session, m.unitId, "stock.adjust"),
     });
   }
   async function write(permission: C.PermissionCode) {

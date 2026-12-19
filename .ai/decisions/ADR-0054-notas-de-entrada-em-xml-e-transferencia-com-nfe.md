@@ -4,7 +4,7 @@
 - **Situação:** aceito
 - **Contexto:** Lucro Real, etapa 3 (ADR-0052). O proprietário validou a etapa 2 e autorizou a construção da etapa 3 em
   18/12/2026.
-- **Contratos:** 0.68.0 (parte 3.1) e 0.69.0 (catálogo fiscal, parte 3.2)
+- **Contratos:** 0.68.0 (parte 3.1), 0.69.0 (catálogo fiscal), 0.70.0 (insumos) e 0.71.0 (transferência de insumo)
 
 ## 1. A etapa 3 sai em três partes
 
@@ -89,11 +89,11 @@ Emitir NF-e pelo CRM é módulo novo: pede decisão do proprietário, credenciam
 - CFOP e ICMS da transferência interna em Alagoas.
 - O documento de ajuste em cada caso da seção 5.
 
-## 9. Parte 3.2: duas entregas
+## 9. Parte 3.2: três entregas
 
 1. **Catálogo fiscal** (seção 10): campos novos em cadastros que já existem.
-2. **Insumos no estoque** (seção 11): cadastro e movimentação próprios. A transferência de insumo da Matriz para a Filial vem
-   logo depois, numa fatia à parte.
+2. **Insumos no estoque** (seção 11): cadastro e movimentação próprios.
+3. **Transferência de insumo da Matriz para a Filial** (seção 12).
 
 ## 10. Catálogo fiscal
 
@@ -137,3 +137,24 @@ mínimo e alerta de reposição, pedido de compra e cotação de insumo.
 
 **Correção que veio junto:** ao enviar o XML de uma nota com dois ou mais itens, a conferência mostrava só o primeiro. A lista
 era preenchida logo depois de o formulário ser reiniciado, e a biblioteca não redesenhava os itens novos.
+
+## 12. Transferência de insumo
+
+O insumo viaja na **mesma transferência da vacina**: um número, uma nota, uma conferência. O envio pode levar só vacina, só insumo
+ou os dois.
+
+- **Só entre unidades da mesma empresa.** Entre CNPJs de empresas diferentes o insumo é recusado, na API e no banco: o acerto
+  do ADR-0030 é por dose, e não há preço combinado para insumo.
+- **A nota traz cada insumo.** Entre Matriz e Filial, quem envia escolhe o item da NF-e que corresponde ao insumo. O CRM não adivinha
+  pelo nome. A API confere o CFOP, o GTIN quando os dois lados têm, e a quantidade: igual quando a nota usa a unidade de controle,
+  ou um múltiplo inteiro dela quando vem em outra embalagem (2 caixas na nota, 200 seringas no envio). Um item da nota atende um
+  insumo. Item que não é lote nem insumo do envio é recusado.
+- **O custo viaja junto.** A Filial recebe pelo custo que saiu da Matriz. Chegada em parcelas divide esse custo na proporção, e a
+  última parte leva o resto, para nenhum centavo sumir.
+- **Conferência cega, parcelas e diferença** funcionam como na vacina. A falta é resolvida por outra pessoa: perdida, devolvida ou
+  encontrada. A pendência fiscal da seção 5 passa a dizer quantos insumos foram atingidos.
+- **A temperatura só é pedida quando há vacina** na caixa.
+- **Estorno:** o lançamento de transferência não é estornado na tela Insumos. Quem desfaz é o cancelamento do envio.
+- **O pedido do destino continua só de vacina.** A Matriz inclui o insumo ao enviar.
+- **Banco:** `stock_transfer_consumables` guarda o enviado, o recebido, o item da nota e o destino da diferença. Os movimentos
+  `transfer_out` e `transfer_in` saem por `consumable_post`, com as travas na ordem da seção 11.

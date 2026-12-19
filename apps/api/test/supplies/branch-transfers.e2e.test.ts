@@ -1,4 +1,5 @@
 import {
+  ConsumableMovementPageSchema,
   NfeDocumentDetailSchema,
   NfeDocumentPageSchema,
   NfeDocumentPendingSchema,
@@ -24,6 +25,7 @@ import {
 import { createAppClient, createOwnerClient, dbError } from '../support/db.js';
 import { type FakeNfe, FULL_TAXES, nfeKey, nfeXml } from '../support/nfe.js';
 import { chave } from '../support/patients.js';
+import { semearInsumo } from '../support/consumables.js';
 import { semearSuprimentos, type Suprimentos } from '../support/supplies.js';
 import { runInTenantTransaction } from '../../src/core/tenancy/tenant-transaction.js';
 
@@ -131,7 +133,8 @@ describe('Notas de entrada em XML e transferência Matriz → Filial (ADR-0054)'
         SELECT kind::text FROM intercompany_divergences()
         UNION ALL SELECT 'transfer' FROM stock_transfer_divergences()
         UNION ALL SELECT 'ledger' FROM stock_ledger_divergences()
-        UNION ALL SELECT 'cost' FROM stock_cost_divergences()`,
+        UNION ALL SELECT 'cost' FROM stock_cost_divergences()
+        UNION ALL SELECT 'consumable' FROM consumable_divergences()`,
     );
   const custoMedio = (unitId: string) =>
     inTenant(owner, net.tenantId, async (tx) => {
@@ -357,6 +360,207 @@ describe('Notas de entrada em XML e transferência Matriz → Filial (ADR-0054)'
     );
     expect(auditoria.changes).toMatchObject({ number: enviada.number, kind: 'lost', doses: 2 });
     expect(await divergencias()).toEqual([]);
+  });
+
+  // ---------------------------------------------------------------- insumos no envio (ADR-0054 §12)
+
+  const SERINGA = { cfop: '6152', gtin: 'SEM GTIN', unit: 'CX', quantity: '2.0000', value: '20.00', lots: [] };
+  /** A seringa da Matriz: 300 unidades a R$ 0,10. */
+  const comSeringa = () => semearInsumo(admin, matriz, 'Seringa da Matriz', 300, '0.10');
+  const enviarInsumo = (nfeKeyValue: string, corpo: object) =>
+    admin.post('/stock/transfers', { fromUnitId: matriz, toUnitId: filial, nfeKey: nfeKeyValue, ...corpo }, na(matriz));
+  const insumoEm = (unitId: string) =>
+    inTenant(owner, net.tenantId, async (tx) => {
+      const unit = await tx.unit.findUniqueOrThrow({ where: { id: unitId }, select: { legalEntityId: true } });
+      const saldo = await tx.consumableBalance.findFirst({ where: { unitId }, select: { onHand: true } });
+      const custo = await tx.consumableCostPosition.findFirst({
+        where: { legalEntityId: unit.legalEntityId },
+        select: { quantity: true, value: true },
+      });
+      return [saldo?.onHand ?? 0, custo?.quantity ?? 0, custo?.value.toFixed(2) ?? '0.00'];
+    });
+
+  it('vacina e seringa na mesma nota: confere, chega em duas parcelas e leva o custo', async () => {
+    const seringa = await comSeringa();
+    const base = notaDeTransferencia(371, 5);
+    expectStatus(await guardar(admin, matriz, nfeXml({ ...base, items: [...base.items!, SERINGA] })), 201);
+    const key = nfeKey(cnpjMatriz, 371);
+    const corpo = (quantity: number, noteItemNumber: number | null) => ({
+      lines: [{ lotId: sup.loteId, doses: 5 }],
+      temperature: 5,
+      consumables: [{ consumableId: seringa, quantity, noteItemNumber }],
+    });
+    const mensagens = (res: Parameters<typeof expectProblem>[0]) =>
+      (res.body as { errors: { message: string }[] }).errors.map((e) => e.message);
+    const semItem = await enviarInsumo(key, corpo(200, null));
+    expectProblem(semItem, 422, 'stock.transfer_nfe_mismatch');
+    expect(mensagens(semItem)).toContain('Seringa da Matriz: escolha o item da nota que traz este insumo.');
+    const errada = await enviarInsumo(key, corpo(199, 2));
+    expectProblem(errada, 422, 'stock.transfer_nfe_mismatch');
+    expect(mensagens(errada)).toEqual(['Seringa da Matriz: a nota tem 2 CX no item 2 e o envio tem 199 unidades.']);
+    const semSaldo = await enviarInsumo(key, corpo(400, 2));
+    expectProblem(semSaldo, 409, 'consumable.insufficient');
+    expect(mensagens(semSaldo)).toEqual(['Seringa da Matriz: passa do saldo (300)']);
+    expect(await insumoEm(matriz)).toEqual([300, 300, '30.00']);
+
+    const enviada = transferencia(await enviarInsumo(key, corpo(200, 2)), 201);
+    expect(enviada.consumables).toMatchObject([
+      { consumable: { name: 'Seringa da Matriz', unit: 'unit' }, quantitySent: 200, quantityReceived: null },
+    ]);
+    expect(await insumoEm(matriz)).toEqual([100, 100, '10.00']);
+
+    const url = `/stock/transfers/${enviada.id}`;
+    const cega = transferencia(await aplFilial.get(url, na(filial)));
+    expect(cega.consumables[0]?.quantitySent).toBeNull();
+    const contar = (version: number, doses: number, quantity: number, over: object = {}) =>
+      aplFilial.post(
+        `${url}/receive`,
+        {
+          version,
+          temperature: 5,
+          counts: [{ lineId: cega.lines[0]!.id, doses }],
+          consumables: [{ lineId: cega.consumables[0]!.id, quantity }],
+          ...over,
+        },
+        na(filial),
+      );
+    expectProblem(await contar(cega.version, 5, 200, { consumables: [] }), 422, 'stock.transfer_counts_incomplete');
+    expectProblem(await contar(cega.version, 5, 201), 422, 'stock.transfer_count_above_sent');
+    expectProblem(await contar(cega.version, 5, 200, { temperature: null }), 400, 'validation_failed');
+    const parcial = transferencia(await contar(cega.version, 0, 120, { partial: true }));
+    expect(parcial).toMatchObject({ status: 'in_transit', consumables: [{ quantityReceived: 120 }] });
+    expect(parcial.can.cancel).toBe(false);
+    const final = transferencia(await contar(parcial.version, 5, 80, { partial: false }));
+    expect(final).toMatchObject({
+      status: 'received',
+      fiscalIssues: [],
+      consumables: [{ quantitySent: 200, quantityReceived: 200 }],
+    });
+    expect(await insumoEm(filial)).toEqual([200, 200, '20.00']);
+    expect(await divergencias()).toEqual([]);
+
+    // No razão da Matriz, a saída aponta a transferência e não se estorna avulsa.
+    const movimentos = ConsumableMovementPageSchema.parse(
+      (await admin.get(`/stock/consumables/movements?unitId=${matriz}`, na(matriz))).body,
+    );
+    const saida = movimentos.items[0]!;
+    expect(saida).toMatchObject({
+      kind: 'transfer_out',
+      quantity: -200,
+      totalCost: '20.00',
+      transfer: { id: enviada.id, number: enviada.number },
+      canReverse: false,
+    });
+    expectProblem(
+      await admin.post(`/stock/consumables/movements/${saida.id}/reverse`, { reason: 'Teste' }, na(matriz)),
+      409,
+      'consumable.not_reversible',
+    );
+  });
+
+  it('só insumos: sem temperatura, com a diferença resolvida e a pendência da nota', async () => {
+    const seringa = await comSeringa();
+    const nota = notaDeTransferencia(381, 0, { items: [{ ...SERINGA, unit: 'UN', quantity: '50.0000' }] });
+    expectStatus(await guardar(admin, matriz, nfeXml(nota)), 201);
+    const enviada = transferencia(
+      await enviarInsumo(nfeKey(cnpjMatriz, 381), {
+        consumables: [{ consumableId: seringa, quantity: 50, noteItemNumber: 1 }],
+      }),
+      201,
+    );
+    expect(enviada).toMatchObject({ dispatchTemperature: null, lines: [] });
+    const url = `/stock/transfers/${enviada.id}`;
+    const linha = enviada.consumables[0]!.id;
+    const contada = transferencia(
+      await aplFilial.post(
+        `${url}/receive`,
+        { version: enviada.version, consumables: [{ lineId: linha, quantity: 45 }] },
+        na(filial),
+      ),
+    );
+    expect(contada).toMatchObject({ status: 'discrepancy', arrivalTemperature: null, arrivalOutOfRange: false });
+    const resolver = (corpo: object) =>
+      gerente.post(`${url}/resolve`, { version: contada.version, note: 'Caixa aberta', ...corpo }, na(matriz));
+    expectProblem(
+      await resolver({ lines: [{ lineId: linha, resolution: 'lost' }] }),
+      422,
+      'stock.transfer_resolution_invalid',
+    );
+    const resolvida = transferencia(await resolver({ consumables: [{ lineId: linha, resolution: 'lost' }] }));
+    expect(resolvida).toMatchObject({
+      status: 'resolved',
+      consumables: [{ quantityReceived: 45, resolution: 'lost' }],
+      fiscalIssues: [{ kind: 'lost', doses: 0, consumables: 1, resolved: null }],
+    });
+    expect(await insumoEm(matriz)).toEqual([250, 250, '25.00']);
+    expect(await insumoEm(filial)).toEqual([45, 45, '4.50']);
+    expect(await divergencias()).toEqual([]);
+  });
+
+  it('a falta encontrada entra no destino, a que ficou volta à origem e o cancelamento devolve tudo', async () => {
+    const seringa = await comSeringa();
+    const enviarCom = async (number: number) => {
+      const nota = notaDeTransferencia(number, 0, { items: [{ ...SERINGA, unit: 'UN', quantity: '50.0000' }] });
+      expectStatus(await guardar(admin, matriz, nfeXml(nota)), 201);
+      return transferencia(
+        await enviarInsumo(nfeKey(cnpjMatriz, number), {
+          consumables: [{ consumableId: seringa, quantity: 50, noteItemNumber: 1 }],
+        }),
+        201,
+      );
+    };
+    const comFalta = async (number: number, resolution: 'found' | 'returned') => {
+      const enviada = await enviarCom(number);
+      const [url, lineId] = [`/stock/transfers/${enviada.id}`, enviada.consumables[0]!.id];
+      const contada = transferencia(
+        await aplFilial.post(
+          `${url}/receive`,
+          { version: enviada.version, consumables: [{ lineId, quantity: 40 }] },
+          na(filial),
+        ),
+      );
+      return transferencia(
+        await gerente.post(
+          `${url}/resolve`,
+          { version: contada.version, note: 'Conferido de novo', consumables: [{ lineId, resolution }] },
+          na(matriz),
+        ),
+      );
+    };
+    expect((await comFalta(391, 'found')).fiscalIssues).toEqual([]);
+    expect((await comFalta(392, 'returned')).fiscalIssues).toMatchObject([
+      { kind: 'returned', doses: 0, consumables: 1 },
+    ]);
+    expect(await insumoEm(matriz)).toEqual([210, 210, '21.00']);
+    expect(await insumoEm(filial)).toEqual([90, 90, '9.00']);
+
+    const terceira = await enviarCom(393);
+    expect(await insumoEm(matriz)).toEqual([160, 160, '16.00']);
+    const cancelada = transferencia(
+      await admin.post(
+        `/stock/transfers/${terceira.id}/cancel`,
+        { version: terceira.version, reason: 'Motorista não veio' },
+        na(matriz),
+      ),
+    );
+    expect(cancelada.fiscalIssues).toMatchObject([{ kind: 'cancelled', doses: 0, consumables: 1 }]);
+    expect(await insumoEm(matriz)).toEqual([210, 210, '21.00']);
+    expect(await divergencias()).toEqual([]);
+  });
+
+  it('entre empresas diferentes, o envio com insumo é recusado antes de olhar a nota', async () => {
+    const seringa = await comSeringa();
+    await inTenant(owner, net.tenantId, async (tx) => {
+      const { legalEntityId } = await tx.unit.findUniqueOrThrow({
+        where: { id: filial },
+        select: { legalEntityId: true },
+      });
+      await tx.legalEntity.update({ where: { id: legalEntityId }, data: { cnpj: cnpjFrom('452317890001') } });
+    });
+    const recusa = await enviarInsumo(nfeKey(cnpjMatriz, 399), {
+      consumables: [{ consumableId: seringa, quantity: 1 }],
+    });
+    expectProblem(recusa, 422, 'stock.transfer_consumables_other_company');
   });
 
   it('guarda uma vez só, cifrado, e recusa o que não é da unidade', async () => {

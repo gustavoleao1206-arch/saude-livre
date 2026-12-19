@@ -351,7 +351,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 86: as notas de entrada em XML e a pendência fiscal da transferência (ADR-0054), três tabelas novas, sem DML.
     // 87: o catálogo fiscal (ADR-0054 §10), seis colunas vazias no produto e no fornecedor, sem DML.
     // 88: os insumos (ADR-0054 §11), seis tabelas novas e a temperatura opcional no recebimento, sem DML na rede.
-    expect(names.length).toBe(88);
+    // 89: os insumos na transferência (ADR-0054 §12), uma tabela nova e colunas nulas, sem DML na rede.
+    expect(names.length).toBe(89);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

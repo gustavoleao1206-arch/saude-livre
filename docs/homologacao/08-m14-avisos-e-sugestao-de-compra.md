@@ -51,7 +51,7 @@ Os avisos não são gravados: são calculados na hora, a partir dos alertas que 
 
 2. Ainda como **Gerente Teste Maceió**, abra **Suprimentos → Estoque de vacinas** e clique em **Mínimos**. Em **Hepatite B — mínimo em doses**, digite `100`, marque a confirmação e clique em **Confirmar**. Volte à **Visão geral**.
    - **Esperado:** a página **Estoque mínimo** mostra "Tabela de mínimos salva". Em **Alertas** da visão geral, com o selo "Atenção", "Hepatite B: … doses disponíveis (mínimo 100)".
-3. Como **Gerente Teste Recife**, em **Estoque de vacinas → Transferências**, clique em **Enviar vacinas**: **Destino** **Demo Maceió - Ponta Verde**, **Lote 1** com o `HOMOL-FLU2`, `2` doses, temperatura `5`. Clique em **Revisar envio** e em **Confirmar envio** e anote o número da transferência.
+3. Como **Gerente Teste Recife**, em **Estoque de vacinas → Transferências**, clique em **Enviar vacinas e insumos**: **Destino** **Demo Maceió - Ponta Verde**, **Lote 1** com o `HOMOL-FLU2`, `2` doses, temperatura `5`. Clique em **Revisar envio** e em **Confirmar envio** e anote o número da transferência.
    - **Esperado:** o selo **Em trânsito**.
 4. Como **Administrador**, abra **Gestão → Financeiro → A pagar** e clique em **Lançamento manual**. Preencha: **Unidade do título** **Demo Maceió - Ponta Verde**; **Tipo de contraparte** **Fornecedor** e, em **Fornecedor**, a "Distribuidora Fictícia de Vacinas Ltda"; **Descrição** "Conta de teste dos avisos"; **Categoria** "Compra de vacinas"; **Vencimento** daqui a 10 dias; **Valor** `180,00`. Marque a confirmação e clique em **Lançar títulos**.
    - **Esperado:** "Títulos lançados. Contas a pagar aguardam aprovação de outra pessoa."

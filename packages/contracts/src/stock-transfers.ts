@@ -13,6 +13,7 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
+import { ConsumableRefSchema } from './consumables.js';
 import { NfeAccessKeySchema, NfeAccessKeyValueSchema } from './nfe.js';
 import { StockLotRefSchema } from './stock.js';
 
@@ -68,7 +69,7 @@ export const StockTransferFiscalIssueKindSchema = z.enum(STOCK_TRANSFER_FISCAL_I
 export type StockTransferFiscalIssueKind = z.infer<typeof StockTransferFiscalIssueKindSchema>;
 export const STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS: Record<StockTransferFiscalIssueKind, string> = {
   cancelled: 'Envio cancelado depois da nota',
-  returned: 'Doses que ficaram na origem',
+  returned: 'Itens que ficaram na origem',
   lost: 'Perda em trânsito',
 };
 
@@ -95,6 +96,11 @@ export const isTransferTemperatureInRange = (celsius: number): boolean =>
 const NoteSchema = nullableFormField(cleanMultilineText(1, 500)).optional();
 const ReasonSchema = cleanMultilineText(3, 500);
 const DosesSchema = z.number({ error: 'Informe as doses' }).int().min(1, 'Informe ao menos 1 dose').max(100_000);
+/** Quantidade de insumo, na unidade de controle. */
+const ConsumableQuantitySchema = z
+  .number({ error: 'Informe a quantidade' })
+  .int('Use um número inteiro')
+  .max(1_000_000);
 
 // ---------------------------------------------------------------- respostas
 
@@ -139,12 +145,31 @@ export const StockTransferLineSchema = z
   .meta({ id: 'StockTransferLine' });
 export type StockTransferLine = z.infer<typeof StockTransferLineSchema>;
 
+/** (0.71.0, ADR-0054 §12) Um insumo que viaja na transferência, na unidade de controle dele. */
+export const StockTransferConsumableSchema = z
+  .object({
+    id: UuidSchema,
+    consumable: ConsumableRefSchema,
+    /** O item da NF-e de transferência que traz este insumo. */
+    noteItemNumber: z.number().int().min(1).nullable(),
+    /** Nulo enquanto em trânsito para quem pode receber e não enviou (conferência cega). */
+    quantitySent: z.number().int().min(1).nullable(),
+    /** O que o destino contou e entrou no saldo dele (nulo até o recebimento). */
+    quantityReceived: z.number().int().min(0).nullable(),
+    resolution: StockTransferResolutionSchema.nullable(),
+  })
+  .meta({ id: 'StockTransferConsumable' });
+export type StockTransferConsumable = z.infer<typeof StockTransferConsumableSchema>;
+
 /** (0.68.0, ADR-0054) Pendência fiscal de uma transferência: aberta até alguém dizer como a nota foi ajustada. */
 export const StockTransferFiscalIssueSchema = z
   .object({
     id: UuidSchema,
     kind: StockTransferFiscalIssueKindSchema,
-    doses: z.number().int().min(1),
+    /** Doses fora da nota. Zero quando só houve insumo. */
+    doses: z.number().int().min(0),
+    /** (0.71.0) Quantos insumos diferentes foram atingidos. */
+    consumables: z.number().int().min(0),
     opened: PersonStampSchema,
     resolved: PersonStampSchema.extend({
       resolution: z.enum([...STOCK_TRANSFER_FISCAL_RESOLUTIONS, 'reused']),
@@ -181,6 +206,8 @@ export const StockTransferSchema = z
     dispatchNote: z.string().nullable(),
     items: z.array(StockTransferItemSchema),
     lines: z.array(StockTransferLineSchema),
+    /** (0.71.0) Os insumos que viajam junto. */
+    consumables: z.array(StockTransferConsumableSchema),
     requested: PersonStampSchema.nullable(),
     approved: PersonStampSchema.nullable().optional(),
     rejected: ReasonStampSchema.nullable(),
@@ -246,13 +273,43 @@ const LinesSchema = z
   .array(z.object({ lotId: z.uuid({ error: 'Selecione o lote' }), doses: DosesSchema }), {
     error: 'Informe os lotes',
   })
-  .min(1, 'Informe ao menos um lote')
   .max(STOCK_TRANSFER_MAX_LINES)
-  .refine((lines) => hasNoDuplicates(lines.map((l) => l.lotId)), 'O mesmo lote aparece duas vezes');
+  .refine((lines) => hasNoDuplicates(lines.map((l) => l.lotId)), 'O mesmo lote aparece duas vezes')
+  .default([]);
+/** (0.71.0) Os insumos do envio. Só entre unidades da mesma empresa. */
+const ConsumablesSchema = z
+  .array(
+    z.object({
+      consumableId: z.uuid({ error: 'Selecione o insumo' }),
+      quantity: ConsumableQuantitySchema.min(1, 'Informe ao menos 1'),
+      /** Entre Matriz e Filial: o item da NF-e que traz este insumo. */
+      noteItemNumber: z.number({ error: 'Selecione o item da nota' }).int().min(1).max(9999).nullable().default(null),
+    }),
+  )
+  .max(STOCK_TRANSFER_MAX_LINES)
+  .refine((lines) => hasNoDuplicates(lines.map((l) => l.consumableId)), 'O mesmo insumo aparece duas vezes')
+  .refine(
+    (lines) => hasNoDuplicates(lines.flatMap((l) => l.noteItemNumber ?? [])),
+    'O mesmo item da nota aparece em dois insumos',
+  )
+  .default([]);
+
+/** Um envio leva vacina ou insumo; com vacina, a temperatura da caixa é obrigatória. */
+const dispatchRules = (
+  v: { lines: readonly unknown[]; consumables: readonly unknown[]; temperature: number | null },
+  ctx: z.RefinementCtx,
+): void => {
+  if (v.lines.length + v.consumables.length === 0)
+    ctx.addIssue({ code: 'custom', path: ['lines'], message: 'Informe ao menos um lote ou um insumo' });
+  if (v.lines.length > 0 && v.temperature === null)
+    ctx.addIssue({ code: 'custom', path: ['temperature'], message: 'Informe a temperatura da caixa' });
+};
 
 const DispatchShape = {
   lines: LinesSchema,
-  temperature: TemperatureSchema,
+  consumables: ConsumablesSchema,
+  /** A da caixa térmica. Nula no envio só de insumos (0.71.0). */
+  temperature: TemperatureSchema.nullable().default(null),
   /**
    * Obrigatória entre CNPJs diferentes; ignorada no mesmo CNPJ. Entre Matriz e Filial (0.68.0), o XML da nota já foi
    * enviado (`POST /fiscal/nfe-documents`) e a API confere emitente, destinatário, CFOP, lotes e doses.
@@ -285,6 +342,7 @@ export const StockTransferDispatchCreateSchema = z
     toUnitId: z.uuid({ error: 'Selecione a unidade de destino' }),
     ...DispatchShape,
   })
+  .superRefine(dispatchRules)
   .meta({ id: 'StockTransferDispatchCreate' });
 export type StockTransferDispatchCreate = z.input<typeof StockTransferDispatchCreateSchema>;
 
@@ -295,6 +353,7 @@ export type StockTransferApprove = z.input<typeof StockTransferApproveSchema>;
 /** `POST /stock/transfers/:id/dispatch` (`stock.transfer` na origem): envia o que foi pedido (pode ajustar). */
 export const StockTransferDispatchSchema = z
   .object({ version: VersionSchema, ...DispatchShape })
+  .superRefine(dispatchRules)
   .meta({ id: 'StockTransferDispatch' });
 export type StockTransferDispatch = z.input<typeof StockTransferDispatchSchema>;
 
@@ -308,7 +367,8 @@ export type StockTransferReasonRequest = z.input<typeof StockTransferReasonReque
 export const StockTransferReceiveSchema = z
   .object({
     version: VersionSchema,
-    temperature: TemperatureSchema,
+    /** Obrigatória quando o envio traz vacina (a API confere); nula no envio só de insumos (0.71.0). */
+    temperature: TemperatureSchema.nullable().default(null),
     /** Conte só esta chegada. Após a primeira parcela, declare se ainda aguarda mais. */
     partial: z.boolean().optional(),
     counts: z
@@ -323,10 +383,22 @@ export const StockTransferReceiveSchema = z
         }),
         { error: 'Informe a contagem' },
       )
-      .min(1, 'Informe a contagem')
       .max(STOCK_TRANSFER_MAX_LINES)
-      .refine((counts) => hasNoDuplicates(counts.map((c) => c.lineId)), 'O mesmo lote aparece duas vezes'),
+      .refine((counts) => hasNoDuplicates(counts.map((c) => c.lineId)), 'O mesmo lote aparece duas vezes')
+      .default([]),
+    /** (0.71.0) A contagem dos insumos. */
+    consumables: z
+      .array(
+        z.object({
+          lineId: z.uuid({ error: 'Selecione o insumo' }),
+          quantity: ConsumableQuantitySchema.min(0, 'A contagem não pode ser negativa'),
+        }),
+      )
+      .max(STOCK_TRANSFER_MAX_LINES)
+      .refine((counts) => hasNoDuplicates(counts.map((c) => c.lineId)), 'O mesmo insumo aparece duas vezes')
+      .default([]),
   })
+  .refine((v) => v.counts.length + v.consumables.length > 0, { path: ['counts'], message: 'Informe a contagem' })
   .meta({ id: 'StockTransferReceive' });
 export type StockTransferReceive = z.input<typeof StockTransferReceiveSchema>;
 
@@ -339,9 +411,19 @@ export const StockTransferResolveSchema = z
       .array(z.object({ lineId: z.uuid({ error: 'Selecione o lote' }), resolution: StockTransferResolutionSchema }), {
         error: 'Informe o que aconteceu em cada lote',
       })
-      .min(1, 'Informe o que aconteceu em cada lote')
       .max(STOCK_TRANSFER_MAX_LINES)
-      .refine((lines) => hasNoDuplicates(lines.map((l) => l.lineId)), 'O mesmo lote aparece duas vezes'),
+      .refine((lines) => hasNoDuplicates(lines.map((l) => l.lineId)), 'O mesmo lote aparece duas vezes')
+      .default([]),
+    /** (0.71.0) O destino da diferença de cada insumo. */
+    consumables: z
+      .array(z.object({ lineId: z.uuid({ error: 'Selecione o insumo' }), resolution: StockTransferResolutionSchema }))
+      .max(STOCK_TRANSFER_MAX_LINES)
+      .refine((lines) => hasNoDuplicates(lines.map((l) => l.lineId)), 'O mesmo insumo aparece duas vezes')
+      .default([]),
+  })
+  .refine((v) => v.lines.length + v.consumables.length > 0, {
+    path: ['lines'],
+    message: 'Informe o que aconteceu em cada item',
   })
   .meta({ id: 'StockTransferResolve' });
 export type StockTransferResolve = z.input<typeof StockTransferResolveSchema>;

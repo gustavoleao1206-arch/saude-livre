@@ -14,7 +14,7 @@ export function NfeXmlButton({
   label: string;
   help?: string;
   /** Devolve o que mostrar como erro quando o arquivo guardado não é o esperado. */
-  onStored: (note: C.NfeDocumentStored) => string | void;
+  onStored: (note: C.NfeDocumentStored, file: File) => string | void | Promise<string | void>;
 }) {
   const { stock } = useStock();
   const input = useRef<HTMLInputElement>(null);
@@ -36,7 +36,9 @@ export function NfeXmlButton({
     setError("");
     try {
       const note = await stock.storeNfe(file);
-      if (live.current) setError(onStored(note) ?? "");
+      if (!live.current) return;
+      const refusal = await onStored(note, file);
+      if (live.current) setError(refusal ?? "");
     } catch (cause) {
       if (live.current) setError(problemMessage(cause));
     } finally {

@@ -4,7 +4,8 @@ import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { type ConsumablePost, postConsumable } from '../../src/modules/stock/consumable-ledger.js';
 import { criarInsumo } from '../support/consumables.js';
 import { createAppClient, createOwnerClient, dbError, resetTenantData } from '../support/db.js';
-import { createTenantFixture, type TenantFixture } from '../support/fixtures.js';
+import { nfeKey } from '../support/nfe.js';
+import { createTenantFixture, FAKE_PASSWORD_HASH, type TenantFixture } from '../support/fixtures.js';
 
 /**
  * ADR-0054 §11: o saldo e o custo médio dos insumos, no BANCO. A `consumable_post` é a única que grava; a posição é sempre
@@ -19,6 +20,7 @@ describe('Insumos: saldo e custo médio por CNPJ (ADR-0054 §11, sl_test)', () =
   let outroCnpj: string;
   let outraEntidade: string;
   let insumo: string;
+  let outraPessoa: string;
   let numero = 0;
 
   const run = <T>(fn: (tx: TenantTransactionClient) => Promise<T>) =>
@@ -112,6 +114,17 @@ describe('Insumos: saldo e custo médio por CNPJ (ADR-0054 §11, sl_test)', () =
       outraEntidade = entidade.id;
       filial = (await unidade('INS-02', f.legalEntityId)).id;
       outroCnpj = (await unidade('INS-03', entidade.id)).id;
+      const conferente = await tx.user.create({
+        data: {
+          tenantId: f.tenantId,
+          email: 'conferente@exemplo.test',
+          name: 'Conferente',
+          passwordHash: FAKE_PASSWORD_HASH,
+          mustChangePassword: false,
+        },
+        select: { id: true },
+      });
+      outraPessoa = conferente.id;
     });
   }, 120_000);
   beforeEach(async () => {
@@ -296,6 +309,161 @@ describe('Insumos: saldo e custo médio por CNPJ (ADR-0054 §11, sl_test)', () =
     expect(await divergencias()).toEqual([]);
     expect((await posicao())![0]).toBe((await saldo(f.unitId)) + (await saldo(filial)));
   }, 60_000);
+
+  // ---------------------------------------------------------------- ADR-0054 §12: transferência entre unidades
+
+  /** Uma transferência em trânsito, com o insumo do teste, como a API grava. */
+  const enviar = (para: string, quantidade: number) =>
+    run(async (tx) => {
+      const unidades = await tx.unit.findMany({
+        where: { id: { in: [f.unitId, para] } },
+        select: { id: true, legalEntityId: true },
+      });
+      const entidade = (id: string) => unidades.find((u) => u.id === id)!.legalEntityId;
+      numero += 1;
+      const t = await tx.stockTransfer.create({
+        data: {
+          tenantId: f.tenantId,
+          number: 1000 + numero,
+          fromUnitId: f.unitId,
+          toUnitId: para,
+          fromLegalEntityId: entidade(f.unitId),
+          toLegalEntityId: entidade(para),
+          status: 'in_transit',
+          dispatchedAt: new Date(),
+          dispatchedBy: f.userId,
+        },
+        select: { id: true },
+      });
+      const linhaDoEnvio = await tx.stockTransferConsumable.create({
+        data: { tenantId: f.tenantId, transferId: t.id, consumableId: insumo, quantitySent: quantidade },
+        select: { id: true },
+      });
+      const saida = await postConsumable(tx, {
+        unitId: f.unitId,
+        consumableId: insumo,
+        kind: 'transfer_out',
+        quantity: -quantidade,
+        recordedBy: f.userId,
+        transfer: { lineId: linhaDoEnvio.id, role: 'dispatch' },
+      });
+      return { transferId: t.id, lineId: linhaDoEnvio.id, saida };
+    });
+  const chegar = (
+    envio: { transferId: string; lineId: string },
+    quantidade: number,
+    a: Partial<ConsumablePost> = {},
+    total = quantidade,
+  ) =>
+    run(async (tx) => {
+      const id = await postConsumable(tx, {
+        unitId: filial,
+        consumableId: insumo,
+        kind: 'transfer_in',
+        quantity: quantidade,
+        recordedBy: outraPessoa,
+        transfer: { lineId: envio.lineId, role: 'receipt' },
+        ...a,
+      });
+      await tx.stockTransferConsumable.update({ where: { id: envio.lineId }, data: { quantityReceived: total } });
+      return id;
+    });
+  const transferencias = () => run((tx) => tx.$queryRaw<unknown[]>`SELECT * FROM stock_transfer_divergences()`);
+
+  it('a transferência sai pela média e chega pelo custo que saiu, sem perder centavo entre as parcelas', async () => {
+    await entrada(3, '10.00');
+    const envio = await enviar(filial, 3);
+    expect(await custo(envio.saida)).toEqual(['3.3333', '10.0000']);
+    expect(await posicao()).toEqual([0, '0.0000']);
+    const primeira = await chegar(envio, 1);
+    await run((tx) =>
+      tx.stockTransfer.update({ where: { id: envio.transferId }, data: { version: { increment: 1 } } }),
+    );
+    const segunda = await chegar(envio, 2, {}, 3);
+    expect([(await custo(primeira))[1], (await custo(segunda))[1]]).toEqual(['3.3333', '6.6667']);
+    await run((tx) =>
+      tx.stockTransfer.update({
+        where: { id: envio.transferId },
+        data: { status: 'received', receivedAt: new Date(), receivedBy: outraPessoa, version: { increment: 1 } },
+      }),
+    );
+    expect(await posicao()).toEqual([3, '10.0000']);
+    expect(await Promise.all([saldo(f.unitId), saldo(filial)])).toEqual([0, 3]);
+    expect([...(await divergencias()), ...(await transferencias())]).toEqual([]);
+    // O que chegou não se estorna avulso.
+    expect(await dbError(estornar(segunda))).toMatch(/consumable_reversal_mismatch/);
+    expect(await dbError(estornar(envio.saida))).toMatch(/consumable_reversal_mismatch/);
+  });
+
+  it('a chegada confere com a linha: quantidade, unidade, pessoa e papel', async () => {
+    await entrada(10, '10.00');
+    const envio = await enviar(filial, 4);
+    const errada = (quantidade: number, a: Partial<ConsumablePost>) => dbError(chegar(envio, quantidade, a));
+    for (const [quantidade, a] of [
+      [5, {}],
+      [4, { unitId: f.unitId }],
+      [4, { recordedBy: f.userId }],
+      [4, { transfer: { lineId: envio.lineId, role: 'found' } }],
+      [3, { unitId: f.unitId, transfer: { lineId: envio.lineId, role: 'cancel_return' } }],
+      [4, { transfer: undefined }],
+    ] as const)
+      expect(await errada(quantidade, a), JSON.stringify(a)).toMatch(/consumable_transfer_mismatch/);
+    // Contar sem lançar, ou fechar sem contar, o banco recusa.
+    const linha = (data: object) =>
+      dbError(run((tx) => tx.stockTransferConsumable.update({ where: { id: envio.lineId }, data })));
+    expect(await linha({ quantityReceived: 2 })).toMatch(/stock_transfer_state/);
+    expect(await linha({ resolution: 'lost' })).toMatch(/stock_transfer/);
+    const fechar = dbError(
+      run((tx) =>
+        tx.stockTransfer.update({
+          where: { id: envio.transferId },
+          data: { status: 'received', receivedAt: new Date(), receivedBy: outraPessoa, version: { increment: 1 } },
+        }),
+      ),
+    );
+    expect(await fechar).toMatch(/stock_transfer_state/);
+  });
+
+  it('entre empresas diferentes o insumo não viaja', async () => {
+    await entrada(10, '10.00');
+    // A chave entre CNPJs desligada já recusa o cabeçalho; por isso a linha vai numa transferência do dono.
+    const transferId = await runInTenantTransaction(owner, { tenantId: f.tenantId, userId: f.userId }, async (tx) => {
+      numero += 1;
+      const t = await tx.stockTransfer.create({
+        data: {
+          tenantId: f.tenantId,
+          number: 1000 + numero,
+          fromUnitId: f.unitId,
+          toUnitId: outroCnpj,
+          fromLegalEntityId: f.legalEntityId,
+          toLegalEntityId: outraEntidade,
+          status: 'in_transit',
+          dispatchedAt: new Date(),
+          dispatchedBy: f.userId,
+          nfeKey: nfeKey('11222333000181', 1000 + numero),
+        },
+        select: { id: true },
+      });
+      return t.id;
+    });
+    const linhaDeFora = run((tx) =>
+      tx.stockTransferConsumable.create({
+        data: { tenantId: f.tenantId, transferId, consumableId: insumo, quantitySent: 1, noteItemNumber: 1 },
+      }),
+    );
+    expect(await dbError(linhaDeFora)).toMatch(/stock_transfer_consumable_company/);
+  });
+
+  it('o estorno da entrada refaz a média também do que foi e voltou por transferência', async () => {
+    await entrada(10, '10.00');
+    const cara = await entrada(10, '50.00');
+    const envio = await enviar(filial, 5);
+    await chegar(envio, 5);
+    expect(await posicao()).toEqual([20, '60.0000']);
+    await estornar(cara);
+    expect(await posicao()).toEqual([10, '10.0000']);
+    expect(await divergencias()).toEqual([]);
+  });
 
   it('o sl_app não escreve por fora da função, e o razão e a linha da nota não mudam', async () => {
     const rows = await app.$queryRaw<{ nome: string; ok: boolean }[]>`

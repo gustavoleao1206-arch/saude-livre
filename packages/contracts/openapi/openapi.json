@@ -20921,6 +20921,8 @@
                 "loss",
                 "count_in",
                 "count_out",
+                "transfer_out",
+                "transfer_in",
                 "reversal"
               ]
             }
@@ -63352,6 +63354,7 @@
               "stock.transfer_other_entity",
               "stock.transfer_nfe_xml_required",
               "stock.transfer_nfe_mismatch",
+              "stock.transfer_consumables_other_company",
               "stock.transfer_issue_resolved",
               "stock.transfer_lot_short_expiry",
               "stock.transfer_counts_incomplete",
@@ -77460,6 +77463,12 @@
               "$ref": "#/components/schemas/StockTransferLine"
             }
           },
+          "consumables": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StockTransferConsumable"
+            }
+          },
           "requested": {
             "nullable": true,
             "type": "object",
@@ -77713,6 +77722,7 @@
           "dispatchNote",
           "items",
           "lines",
+          "consumables",
           "requested",
           "rejected",
           "dispatched",
@@ -77742,7 +77752,12 @@
           },
           "doses": {
             "type": "integer",
-            "minimum": 1,
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "consumables": {
+            "type": "integer",
+            "minimum": 0,
             "maximum": 9007199254740991
           },
           "opened": {
@@ -77823,6 +77838,7 @@
           "id",
           "kind",
           "doses",
+          "consumables",
           "opened",
           "resolved"
         ],
@@ -77968,6 +77984,94 @@
         ],
         "additionalProperties": false
       },
+      "StockTransferConsumable": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "consumable": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "category": {
+                "type": "string",
+                "enum": [
+                  "application",
+                  "ppe",
+                  "cold_chain",
+                  "waste",
+                  "cleaning",
+                  "other"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "unit",
+                  "pair",
+                  "pack",
+                  "box",
+                  "roll",
+                  "bottle"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "category",
+              "unit"
+            ],
+            "additionalProperties": false
+          },
+          "noteItemNumber": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "quantitySent": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "quantityReceived": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "resolution": {
+            "nullable": true,
+            "type": "string",
+            "enum": [
+              "lost",
+              "found",
+              "returned"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "consumable",
+          "noteItemNumber",
+          "quantitySent",
+          "quantityReceived",
+          "resolution"
+        ],
+        "additionalProperties": false
+      },
       "StockTransferUnitOptionList": {
         "type": "object",
         "properties": {
@@ -78081,7 +78185,7 @@
             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
           },
           "lines": {
-            "minItems": 1,
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -78104,7 +78208,40 @@
               ]
             }
           },
+          "consumables": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "noteItemNumber": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
+                }
+              },
+              "required": [
+                "consumableId",
+                "quantity"
+              ]
+            }
+          },
           "temperature": {
+            "default": null,
+            "nullable": true,
             "type": "number",
             "minimum": -90,
             "maximum": 60
@@ -78125,9 +78262,7 @@
         },
         "required": [
           "fromUnitId",
-          "toUnitId",
-          "lines",
-          "temperature"
+          "toUnitId"
         ]
       },
       "StockTransferApprove": {
@@ -78152,7 +78287,7 @@
             "maximum": 9007199254740991
           },
           "lines": {
-            "minItems": 1,
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -78175,7 +78310,40 @@
               ]
             }
           },
+          "consumables": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "consumableId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 1000000
+                },
+                "noteItemNumber": {
+                  "default": null,
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9999
+                }
+              },
+              "required": [
+                "consumableId",
+                "quantity"
+              ]
+            }
+          },
           "temperature": {
+            "default": null,
+            "nullable": true,
             "type": "number",
             "minimum": -90,
             "maximum": 60
@@ -78195,9 +78363,7 @@
           }
         },
         "required": [
-          "version",
-          "lines",
-          "temperature"
+          "version"
         ]
       },
       "StockTransferReasonRequest": {
@@ -78228,6 +78394,8 @@
             "maximum": 9007199254740991
           },
           "temperature": {
+            "default": null,
+            "nullable": true,
             "type": "number",
             "minimum": -90,
             "maximum": 60
@@ -78236,7 +78404,7 @@
             "type": "boolean"
           },
           "counts": {
-            "minItems": 1,
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -78258,12 +78426,34 @@
                 "doses"
               ]
             }
+          },
+          "consumables": {
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lineId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "quantity": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000000
+                }
+              },
+              "required": [
+                "lineId",
+                "quantity"
+              ]
+            }
           }
         },
         "required": [
-          "version",
-          "temperature",
-          "counts"
+          "version"
         ]
       },
       "StockTransferResolve": {
@@ -78280,7 +78470,34 @@
             "maxLength": 500
           },
           "lines": {
-            "minItems": 1,
+            "default": [],
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "lineId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "resolution": {
+                  "type": "string",
+                  "enum": [
+                    "lost",
+                    "found",
+                    "returned"
+                  ]
+                }
+              },
+              "required": [
+                "lineId",
+                "resolution"
+              ]
+            }
+          },
+          "consumables": {
+            "default": [],
             "maxItems": 50,
             "type": "array",
             "items": {
@@ -78309,8 +78526,7 @@
         },
         "required": [
           "version",
-          "note",
-          "lines"
+          "note"
         ]
       },
       "StockTransferFiscalIssueResolve": {
@@ -80111,6 +80327,8 @@
               "loss",
               "count_in",
               "count_out",
+              "transfer_out",
+              "transfer_in",
               "reversal"
             ]
           },
@@ -80151,6 +80369,27 @@
             "required": [
               "id",
               "invoiceNumber"
+            ],
+            "additionalProperties": false
+          },
+          "transfer": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "number": {
+                "type": "integer",
+                "minimum": -9007199254740991,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "id",
+              "number"
             ],
             "additionalProperties": false
           },
@@ -80196,6 +80435,7 @@
           "totalCost",
           "reason",
           "receipt",
+          "transfer",
           "recorded",
           "reversed",
           "canReverse"

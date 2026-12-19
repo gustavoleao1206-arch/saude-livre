@@ -22,6 +22,7 @@ import type { PurchasesData } from "../../src/features/purchases/data";
 import type { PurchaseQuotesData } from "../../src/features/purchases/quotes-data";
 import type { ColdChainData } from "../../src/features/stock/cold-chain-data";
 import type { StockData } from "../../src/features/stock/data";
+import type { StockTransfersData } from "../../src/features/stock/transfers-data";
 import type { SuppliersData } from "../../src/features/suppliers/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCatalogMock } from "../../src/mocks/supplies/catalog";
@@ -31,6 +32,7 @@ import type { NfeDocumentsData } from "../../src/features/fiscal/data";
 import { createPurchaseQuotesMock } from "../../src/mocks/supplies/purchase-quotes";
 import { createPurchasesMock } from "../../src/mocks/supplies/purchases";
 import { createStockMock } from "../../src/mocks/supplies/stock";
+import { createStockTransfersMock } from "../../src/mocks/supplies/stock-transfers";
 import { suppliesMockControls } from "../../src/mocks/supplies/store";
 import { createSuppliersMock } from "../../src/mocks/supplies/suppliers";
 
@@ -42,6 +44,7 @@ interface Apis {
   stock: StockData;
   cold: ColdChainData;
   nfe: NfeDocumentsData;
+  transfers: Pick<StockTransfersData, "units" | "list" | "get" | "dispatchDirect" | "receive" | "resolve" | "cancel">;
   /**
    * (0.57.0) Só destes testes: outra pessoa sintética, com as mesmas permissões, para aprovar o que o perfil pediu
    * numa unidade em que só o administrador tem o ajuste (POST /api/v1/e2e/stock-requests/:id/approve-as-other).
@@ -166,8 +169,14 @@ const ROUTES = [
   route("GET", "stock/outflows", 200, (a, _i, q) => a.stock.outflows(q)),
   // ADR-0045 etapa 3 (0.53.0): inteligência comercial e financeira.
   route("GET", "stock/minimums/suggestions", 200, (a, _i, q) => a.stock.minimumSuggestions(q as never)),
-  // A lista abre pelo menu (ADR-0052); o fluxo completo fica no E2E contra a API real.
-  route("GET", "stock/transfers", 200, async () => ({ items: [], nextCursor: null })),
+  // Transferências: o pedido do destino e a pendência fiscal ficam no E2E contra a API real.
+  route("GET", "stock/transfers/units", 200, (a) => a.transfers.units()),
+  route("GET", "stock/transfers", 200, (a, _i, q) => a.transfers.list(q as never)),
+  route("POST", "stock/transfers", 201, (a, _i, _q, b) => a.transfers.dispatchDirect(b), true),
+  route("GET", "stock/transfers/:id", 200, (a, [id]) => a.transfers.get(id!)),
+  route("POST", "stock/transfers/:id/receive", 200, (a, [id], _q, b) => a.transfers.receive(id!, b), true),
+  route("POST", "stock/transfers/:id/resolve", 200, (a, [id], _q, b) => a.transfers.resolve(id!, b)),
+  route("POST", "stock/transfers/:id/cancel", 200, (a, [id], _q, b) => a.transfers.cancel(id!, b)),
   route("GET", "stock/transfer-suggestions", 200, (a, _i, q) => a.stock.transferSuggestions(q)),
   route("GET", "stock/supplier-comparison", 200, (a, _i, q) => a.stock.supplierComparison(q)),
   // (ADR-0053; 0.67.0) O custo médio e o custo informado depois.
@@ -383,6 +392,7 @@ export function createFakeSuppliesApi() {
       stock: createStockMock(scoped),
       cold: createColdChainMock(scoped),
       nfe: createNfeDocumentsMock(scoped),
+      transfers: createStockTransfersMock(scoped),
       stockAsOther: createStockMock({
         ...scoped,
         user: { ...scoped.user, id: OTHER_PERSON_ID, name: "Segunda pessoa sintética" },

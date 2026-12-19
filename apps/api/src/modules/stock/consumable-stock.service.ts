@@ -58,11 +58,21 @@ const MOVEMENT_SELECT = {
   recordedBy: true,
   consumable: { select: CONSUMABLE_REF_SELECT },
   receiptItem: { select: { receipt: { select: { id: true, invoiceNumber: true } } } },
+  transferLine: { select: { transfer: { select: { id: true, number: true } } } },
   reversedBy: { select: { id: true } },
 } as const satisfies Prisma.ConsumableMovementSelect;
 type MovementRow = Prisma.ConsumableMovementGetPayload<{ select: typeof MOVEMENT_SELECT }>;
 
 type Line = { consumableId: string };
+
+/** O que se estorna sozinho. */
+const REVERSIBLE: ReadonlySet<string> = new Set<ConsumableMovementKind>([
+  'opening',
+  'consumption',
+  'loss',
+  'count_in',
+  'count_out',
+]);
 
 /**
  * (ADR-0054 §11) O saldo dos insumos na unidade e as operações dele: uso, perda, saldo inicial, contagem e estorno. Quem
@@ -269,7 +279,7 @@ export class ConsumableStockService {
     });
   }
 
-  /** O estorno de um lançamento. A entrada por nota só sai no estorno do recebimento, com a segunda pessoa. */
+  /** O estorno de um lançamento. A nota e a transferência são desfeitas pelo próprio documento, com a segunda pessoa. */
   async reverse(auth: RequestAuth, client: ClientInfo, id: string, reason: string): Promise<ConsumableMovements> {
     return this.db.run(async (tx) => {
       const found = await tx.consumableMovement.findUnique({ where: { id }, select: { unitId: true } });
@@ -281,8 +291,7 @@ export class ConsumableStockService {
         where: { id },
         select: { kind: true, quantity: true, consumableId: true, reversedBy: { select: { id: true } } },
       });
-      if (source.kind === 'entry' || source.kind === 'reversal' || source.reversedBy)
-        throw new ProblemException('consumable.not_reversible');
+      if (!REVERSIBLE.has(source.kind) || source.reversedBy) throw new ProblemException('consumable.not_reversible');
       const posted = await postConsumable(tx, {
         unitId: unit.id,
         consumableId: source.consumableId,
@@ -390,10 +399,10 @@ export class ConsumableStockService {
         receipt: r.receiptItem
           ? { id: r.receiptItem.receipt.id, invoiceNumber: r.receiptItem.receipt.invoiceNumber }
           : null,
+        transfer: r.transferLine?.transfer ?? null,
         recorded: stampOf(names, r.recordedAt, r.recordedBy)!,
         reversed,
-        canReverse:
-          !reversed && r.kind !== 'entry' && r.kind !== 'reversal' && hasAt(auth.grants, r.unitId, 'stock.adjust'),
+        canReverse: !reversed && REVERSIBLE.has(r.kind) && hasAt(auth.grants, r.unitId, 'stock.adjust'),
       };
     });
   }

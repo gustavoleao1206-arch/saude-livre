@@ -69,6 +69,7 @@ const KEY_LABELS: Record<string, string> = {
   nfeKey: "Chave da NF-e de transferência",
   consumableId: "Insumo",
   consumableCount: "Insumos",
+  consumables: "Insumos",
   countedLines: "Insumos contados",
   quantity: "Quantidade",
   category: "Categoria",

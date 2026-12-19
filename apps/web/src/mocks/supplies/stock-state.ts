@@ -45,6 +45,8 @@ export interface StockState {
   // (ADR-0054 §11) Insumos: o razão (só inclusão) e o código do fornecedor aprendido no recebimento.
   consumableMovements: MockConsumableMovement[];
   consumableCodes: MockConsumableCode[];
+  /** (M10a; ADR-0054 §12) As transferências, com as quantidades enviadas (quem recebe não as vê). */
+  transfers: C.StockTransfer[];
 }
 export interface MockConsumableMovement {
   id: string;
@@ -57,6 +59,7 @@ export interface MockConsumableMovement {
   totalTicks: bigint;
   reason: string | null;
   receipt: { id: string; invoiceNumber: number } | null;
+  transfer: { id: string; number: number } | null;
   reversesId: string | null;
   recorded: C.PersonStamp;
 }
@@ -526,10 +529,12 @@ export function getStockState(s: C.SessionContext): StockState {
       totalTicks: ticks * BigInt(quantity),
       reason: "Implantação sintética",
       receipt: null,
+      transfer: null,
       reversesId: null,
       recorded: stamp(s),
     })),
     consumableCodes: [],
+    transfers: [],
   };
   supplies.stock = db;
   const date = (days: number) => new Date(Date.parse(today(s)) + days * 86400000).toISOString().slice(0, 10);

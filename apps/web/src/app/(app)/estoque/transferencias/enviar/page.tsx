@@ -1,7 +1,7 @@
 import { requireSession } from "@/lib/session/server";
 import { SessionSync } from "@/lib/session/session-provider";
 import { TransferCreatePage } from "@/features/stock/transfers/create";
-export const metadata = { title: "Enviar vacinas" };
+export const metadata = { title: "Enviar vacinas e insumos" };
 export default async function Page({
   searchParams,
 }: {

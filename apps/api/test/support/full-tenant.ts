@@ -70,7 +70,7 @@ export async function createFullTenantFixture(
     ...(await addFiscalContentRows(client, { ...base, ...applications })),
     // ADR-0054: uma nota de entrada em XML e a pendência fiscal de uma transferência.
     ...(await addNfeRows(client, { ...base, ...intercompany })),
-    // ADR-0054 §11: um insumo da nota, com a entrada no saldo e o código do fornecedor.
-    ...(await addConsumableRows(client, base)),
+    // ADR-0054 §11 e §12: um insumo da nota, com a entrada no saldo, o código do fornecedor e um envio.
+    ...(await addConsumableRows(client, { ...base, ...transfers })),
   };
 }

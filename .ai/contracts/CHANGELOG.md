@@ -1,5 +1,24 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.71.0 — 2026-12-19 (Insumo na transferência)
+
+ADR-0054 §12 (Lucro Real, etapa 3, parte 3.2). Migração `20261219150000_m10_insumos_na_transferencia`, aditiva. Nenhuma rota nova.
+
+### Campos novos
+- `StockTransferDispatchCreateRequest.consumables` e `StockTransferDispatchRequest.consumables`: insumo, quantidade na unidade de
+  controle e `noteItemNumber`, o item da NF-e. Vazio por padrão.
+- `StockTransferReceiveRequest.consumables` (contagem) e `StockTransferResolveRequest.consumables` (destino da diferença). Vazios por
+  padrão.
+- `StockTransfer.consumables` → `StockTransferConsumable`. `quantitySent` vem nulo na conferência cega.
+- `StockTransferFiscalIssue.consumables`: quantos insumos diferentes foram atingidos.
+- `ConsumableMovement.transfer` e os tipos `transfer_out` e `transfer_in`.
+- Problema `stock.transfer_consumables_other_company` (422).
+
+### Muda o formato
+- `temperature` do envio e do recebimento aceita nulo. Continua obrigatória quando há vacina.
+- `lines` do envio, `counts` do recebimento e `lines` da resolução podem vir vazios quando há insumo.
+- `StockTransferFiscalIssue.doses` pode ser zero.
+
 ## 0.70.0 — 2026-12-19 (Insumos no estoque)
 
 ADR-0054 §11 (Lucro Real, etapa 3, parte 3.2). Migração `20261219120000_m04_insumos`, aditiva.

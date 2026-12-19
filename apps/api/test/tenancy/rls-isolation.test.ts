@@ -16,6 +16,7 @@ import { FAKE_PASSWORD_HASH } from '../support/fixtures.js';
 import { createFullTenantFixture, type FullTenantFixture as TenantFixture } from '../support/full-tenant.js';
 import { entryInsert, newIntercompanyClosing, newIntercompanyEntry } from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
+import { criarInsumo } from '../support/consumables.js';
 import { documentInsert, itemInsert } from '../support/nfe.js';
 
 const withApplications = createFullTenantFixture;
@@ -250,6 +251,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_transfers',
       'stock_transfer_items',
       'stock_transfer_lines',
+      'stock_transfer_consumables',
       'stock_transfer_fiscal_issues',
       'stock_transfer_movements',
       // M14 (ADR-0025): o "visto" é só de inclusão; a rotina só muda as colunas dela.
@@ -467,7 +469,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         consumable_supplier_codes: 1,
         consumable_balances: 1,
         consumable_cost_positions: 1,
-        consumable_movements: 1,
+        // a entrada pela nota e a saída pela transferência
+        consumable_movements: 2,
         stock_inventories: 1,
         stock_inventory_counts: 1,
         stock_minimums: 1,
@@ -554,6 +557,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_transfers: 3,
         stock_transfer_items: 1,
         stock_transfer_lines: 2,
+        stock_transfer_consumables: 1,
         stock_transfer_fiscal_issues: 1,
         // a saída do M10a; a saída e a entrada no destino do M10c
         stock_transfer_movements: 3,
@@ -1572,6 +1576,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.transferId,
         t.lotId,
       ],
+      stock_transfer_consumables: (t) => [
+        `INSERT INTO stock_transfer_consumables (tenant_id, transfer_id, consumable_id, quantity_sent)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1)`,
+        t.tenantId,
+        t.transferId,
+        t.consumableId,
+      ],
       stock_transfer_fiscal_issues: (t) => [
         `INSERT INTO stock_transfer_fiscal_issues (tenant_id, transfer_id, kind, doses, opened_by)
          VALUES ($1::uuid, $2::uuid, 'returned', 1, $3::uuid)`,
@@ -1890,6 +1901,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               const [noteSql, ...noteParams] = documentInsert(b, 503);
               const [note] = await tx.$queryRawUnsafe<{ id: string }[]>(`${noteSql} RETURNING id`, ...noteParams);
               params[1] = note!.id;
+            }
+            // ADR-0054 §12: o envio do fixture já tem o insumo dele; aqui vai outro.
+            if (table === 'stock_transfer_consumables') {
+              params[2] = await criarInsumo(tx, b, 'Agulha de teste');
             }
             // M10a: o item entra num pedido novo (o do fixture já tem a apresentação); a ligação aponta uma saída nova.
             if (table === 'stock_transfer_items') {

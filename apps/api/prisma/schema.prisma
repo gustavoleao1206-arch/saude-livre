@@ -1560,6 +1560,7 @@ model Consumable {
   receiptItems  ConsumableReceiptItem[]
   supplierCodes ConsumableSupplierCode[]
   movements     ConsumableMovement[]
+  transferLines StockTransferConsumable[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, nameKey], map: "consumables_name_key_key")
@@ -1661,32 +1662,38 @@ model ConsumableCostPosition {
 
 /// Razão dos insumos, só inclusão, com o custo gravado na hora. Escrito só pela `consumable_post`.
 model ConsumableMovement {
-  tenantId      String   @map("tenant_id") @db.Uuid
-  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  unitId        String   @map("unit_id") @db.Uuid
-  legalEntityId String   @map("legal_entity_id") @db.Uuid
-  consumableId  String   @map("consumable_id") @db.Uuid
-  /// entry | opening | consumption | loss | count_in | count_out | reversal
-  kind          String
-  quantity      Int
-  unitCost      Decimal  @map("unit_cost") @db.Decimal(14, 4)
-  totalCost     Decimal  @map("total_cost") @db.Decimal(18, 4)
-  costSeq       BigInt   @map("cost_seq")
-  reason        String?
-  receiptItemId String?  @map("receipt_item_id") @db.Uuid
-  reversesId    String?  @map("reverses_id") @db.Uuid
-  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
-  recordedBy    String   @map("recorded_by") @db.Uuid
+  tenantId        String   @map("tenant_id") @db.Uuid
+  id              String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId          String   @map("unit_id") @db.Uuid
+  legalEntityId   String   @map("legal_entity_id") @db.Uuid
+  consumableId    String   @map("consumable_id") @db.Uuid
+  /// entry | opening | consumption | loss | count_in | count_out | transfer_out | transfer_in | reversal
+  kind            String
+  quantity        Int
+  unitCost        Decimal  @map("unit_cost") @db.Decimal(14, 4)
+  totalCost       Decimal  @map("total_cost") @db.Decimal(18, 4)
+  costSeq         BigInt   @map("cost_seq")
+  reason          String?
+  receiptItemId   String?  @map("receipt_item_id") @db.Uuid
+  reversesId      String?  @map("reverses_id") @db.Uuid
+  recordedAt      DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy      String   @map("recorded_by") @db.Uuid
+  transferLineId  String?  @map("transfer_line_id") @db.Uuid
+  /// dispatch | receipt | found | returned | cancel_return
+  transferRole    String?  @map("transfer_role")
+  transferVersion Int?     @map("transfer_version")
 
-  consumable  Consumable             @relation(fields: [tenantId, consumableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_consumable_fkey")
-  receiptItem ConsumableReceiptItem? @relation(fields: [tenantId, receiptItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_receipt_item_fkey")
-  reverses    ConsumableMovement?    @relation("ConsumableReversal", fields: [tenantId, reversesId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_reverses_fkey")
-  reversedBy  ConsumableMovement?    @relation("ConsumableReversal")
+  transferLine StockTransferConsumable? @relation(fields: [tenantId, transferLineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_transfer_line_fkey")
+  consumable   Consumable               @relation(fields: [tenantId, consumableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_consumable_fkey")
+  receiptItem  ConsumableReceiptItem?   @relation(fields: [tenantId, receiptItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_receipt_item_fkey")
+  reverses     ConsumableMovement?      @relation("ConsumableReversal", fields: [tenantId, reversesId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "consumable_movements_reverses_fkey")
+  reversedBy   ConsumableMovement?      @relation("ConsumableReversal")
 
   @@unique([tenantId, id])
   @@unique([tenantId, legalEntityId, consumableId, costSeq], map: "consumable_movements_seq_key")
   @@unique([tenantId, reversesId], map: "consumable_movements_reverses_key")
   @@index([tenantId, receiptItemId], map: "consumable_movements_receipt_item_idx")
+  @@index([tenantId, transferLineId], map: "consumable_movements_transfer_line_idx")
   @@index([tenantId, unitId, id(sort: Desc)], map: "consumable_movements_unit_idx")
   @@index([tenantId, consumableId, unitId, id(sort: Desc)], map: "consumable_movements_consumable_idx")
   @@index([tenantId, recordedBy], map: "consumable_movements_recorded_by_idx")
@@ -4090,6 +4097,7 @@ model StockTransfer {
 
   items        StockTransferItem[]
   lines        StockTransferLine[]
+  consumables  StockTransferConsumable[]
   fiscalIssues StockTransferFiscalIssue[]
 
   @@unique([tenantId, id])
@@ -4107,6 +4115,8 @@ model StockTransferFiscalIssue {
   /// cancelled | returned | lost
   kind           String
   doses          Int
+  /// quantos insumos diferentes
+  consumables    Int       @default(0)
   openedAt       DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
   openedBy       String    @map("opened_by") @db.Uuid
   resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
@@ -4157,6 +4167,29 @@ model StockTransferLine {
   @@unique([tenantId, transferId, lotId])
   @@index([tenantId, lotId])
   @@map("stock_transfer_lines")
+}
+
+/// Insumo que viaja na transferência (ADR-0054 §12), na unidade de controle: enviado, chegado e o destino da diferença.
+model StockTransferConsumable {
+  tenantId         String  @map("tenant_id") @db.Uuid
+  id               String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  transferId       String  @map("transfer_id") @db.Uuid
+  consumableId     String  @map("consumable_id") @db.Uuid
+  noteItemNumber   Int?    @map("note_item_number")
+  quantitySent     Int     @map("quantity_sent")
+  quantityReceived Int?    @map("quantity_received")
+  /// lost | found | returned
+  resolution       String?
+
+  transfer   StockTransfer        @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "stock_transfer_consumables_transfer_fkey")
+  consumable Consumable           @relation(fields: [tenantId, consumableId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "stock_transfer_consumables_consumable_fkey")
+  movements  ConsumableMovement[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferId, consumableId], map: "stock_transfer_consumables_consumable_key")
+  @@unique([tenantId, transferId, noteItemNumber], map: "stock_transfer_consumables_note_item_key")
+  @@index([tenantId, consumableId], map: "stock_transfer_consumables_consumable_idx")
+  @@map("stock_transfer_consumables")
 }
 
 /// Liga cada movimento do razão a uma linha da transferência (só inclusão).

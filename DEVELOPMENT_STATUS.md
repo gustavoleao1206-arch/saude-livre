@@ -2,7 +2,7 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
-## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.2, catálogo fiscal e insumos no estoque (ADR-0054 §10 e §11, contratos 0.70.0)
+## Na develop (19/12/2026): etapa 3 do Lucro Real, parte 3.2, catálogo fiscal e insumos (ADR-0054 §10 a §12, contratos 0.71.0)
 
 - **Catálogo fiscal:** NCM, CEST e classificação da CBS e do IBS na apresentação da vacina e no insumo; UF, inscrição estadual e
   regime no fornecedor. A última nota em XML sugere, e a pessoa confere e salva. Nada é obrigatório.
@@ -11,12 +11,13 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Nota com vacina e insumo juntos:** a conferência separa as duas listas. Na primeira vez, a pessoa diz que o item é insumo; nas
   próximas, o código do fornecedor já identifica, com o fator da embalagem. A nota só de insumos dispensa a temperatura.
 - **O uso é registrado quando o insumo sai do estoque ou pela contagem.** O CRM não baixa seringa por dose aplicada.
+- **Insumo na transferência:** a Matriz envia insumo junto com a vacina, ou sozinho, na mesma transferência e com a mesma NF-e. Quem
+  envia aponta o item da nota de cada insumo. A contagem no destino é cega, e o custo da Matriz vai junto.
 - **Correções:** a nota em XML com dois ou mais itens mostrava só o primeiro na conferência (defeito que está no ar); o motivo da
   bonificação sem pedido era pedido e não ficava gravado.
-- **Migrações `20261219090000` e `20261219120000`**, aditivas.
+- **Migrações `20261219090000`, `20261219120000` e `20261219150000`**, aditivas.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário. Falta nesta parte a transferência de insumo da Matriz para a
-Filial.
+**Não publicada.** Antes: CI verde, backup e OK do proprietário. Com isto a parte 3.2 está construída; falta a 3.3.
 
 ## Na develop (18/12/2026): etapa 3 do Lucro Real, parte 3.1, notas de entrada e transferência com NF-e (ADR-0054, contratos 0.68.0)
 

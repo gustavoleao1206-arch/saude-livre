@@ -67,6 +67,9 @@ export const CONSUMABLE_MOVEMENT_KINDS = [
   'loss',
   'count_in',
   'count_out',
+  // (0.71.0, ADR-0054 §12) Transferência entre unidades.
+  'transfer_out',
+  'transfer_in',
   'reversal',
 ] as const;
 export const ConsumableMovementKindSchema = z.enum(CONSUMABLE_MOVEMENT_KINDS, { error: 'Selecione o tipo' });
@@ -78,6 +81,8 @@ export const CONSUMABLE_MOVEMENT_KIND_LABELS: Record<ConsumableMovementKind, str
   loss: 'Perda',
   count_in: 'Contagem (sobra)',
   count_out: 'Contagem (falta, conta como uso)',
+  transfer_out: 'Saída por transferência',
+  transfer_in: 'Entrada por transferência',
   reversal: 'Estorno',
 };
 
@@ -183,10 +188,12 @@ export const ConsumableMovementSchema = z
     reason: z.string().nullable(),
     /** A entrada por nota: o recebimento. */
     receipt: z.object({ id: UuidSchema, invoiceNumber: z.number().int() }).nullable(),
+    /** (0.71.0) A transferência que levou, trouxe ou devolveu o insumo. */
+    transfer: z.object({ id: UuidSchema, number: z.number().int() }).nullable(),
     recorded: PersonStampSchema,
     /** Já foi estornado. */
     reversed: z.boolean(),
-    /** A pessoa pode estornar este lançamento. A entrada por nota só sai no estorno do recebimento. */
+    /** A pessoa pode estornar este lançamento. Nota e transferência são desfeitas pelo próprio documento. */
     canReverse: z.boolean(),
   })
   .meta({ id: 'ConsumableMovement' });
