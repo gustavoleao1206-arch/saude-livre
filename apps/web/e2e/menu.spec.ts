@@ -121,7 +121,9 @@ test("a Exportação contábil abre pelo menu com os CNPJs da rede", async ({ pa
     .click();
   await expect(page).toHaveURL(/\/contabil\/exportacao$/);
   const main = page.getByRole("main");
-  await expect(main.getByLabel("CNPJ")).toBeVisible();
+  // Um CNPJ no pacote do mês e outro no diário em débito e crédito.
+  await expect(main.getByLabel("CNPJ")).toHaveCount(2);
+  await expect(main.getByLabel("CNPJ").first()).toBeVisible();
   await expect(main.getByRole("region", { name: "O que vai no pacote" })).toContainText("notas-fiscais.csv");
 });
 
@@ -132,7 +134,7 @@ test("o Gerente vê o Financeiro e o Fiscal da unidade, e o Contábil não", asy
   const menu = page.getByRole("navigation", { name: "Navegação principal" });
   for (const name of ["Frente de caixa", "Contas a pagar", "Contas a receber", "Notas emitidas"])
     await expect(menu.getByRole("link", { name, exact: true })).toBeVisible();
-  for (const name of ["Emitidas e recebidas", "Configuração fiscal", "Exportação contábil"])
+  for (const name of ["Emitidas e recebidas", "Configuração fiscal", "DRE", "Exportação contábil"])
     await expect(menu.getByRole("link", { name, exact: true })).toHaveCount(0);
   // Pelo endereço direto: sem acesso, e nada é buscado.
   const calls: string[] = [];

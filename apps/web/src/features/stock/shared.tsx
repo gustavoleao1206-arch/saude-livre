@@ -250,7 +250,18 @@ export function LoadState({ state }: { state: { loading: boolean; error?: unknow
   );
 }
 import { SupplyError as LoadError } from "@/features/purchases/shared";
-export function Table({ caption, labels, children }: { caption: string; labels: string[]; children: ReactNode }) {
+export function Table({
+  caption,
+  labels,
+  amounts = false,
+  children,
+}: {
+  caption: string;
+  labels: string[];
+  /** Da segunda coluna em diante só há valores: o título acompanha o alinhamento deles, à direita. */
+  amounts?: boolean;
+  children: ReactNode;
+}) {
   return (
     <div
       role="region"
@@ -264,8 +275,12 @@ export function Table({ caption, labels, children }: { caption: string; labels: 
         <caption className="sr-only">{caption}</caption>
         <thead>
           <tr>
-            {labels.map((l) => (
-              <th scope="col" key={l} className="border-b p-3 font-medium text-muted-foreground">
+            {labels.map((l, i) => (
+              <th
+                scope="col"
+                key={l}
+                className={`border-b p-3 font-medium text-muted-foreground ${amounts && i > 0 ? "text-right" : ""}`}
+              >
                 {l}
               </th>
             ))}

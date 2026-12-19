@@ -20,12 +20,14 @@ import {
   SaleContextSchema,
   type SessionContext,
 } from "@sl/contracts";
+import type { AccountingData } from "../../src/features/accounting/data";
 import type { CashData } from "../../src/features/cash/data";
 import type { CompaniesData } from "../../src/features/companies/data";
 import type { FinanceData } from "../../src/features/finance/data";
 import type { FiscalData } from "../../src/features/fiscal/data";
 import type { SalesData } from "../../src/features/sales/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
+import { createAccountingMock } from "../../src/mocks/accounting/data";
 import { createCashMock } from "../../src/mocks/commerce/cash";
 import { createCompaniesMock } from "../../src/mocks/commerce/companies";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
@@ -43,6 +45,7 @@ import { balances, getStockState, pendingByVaccine } from "../../src/mocks/suppl
 
 interface Apis {
   session: SessionContext;
+  accounting: AccountingData;
   sales: SalesData;
   cash: CashData;
   finance: FinanceData;
@@ -526,6 +529,33 @@ const ROUTES = [
     (a, [source, id], _q, b) => a.fiscal.reviewCreditLoss(source as never, id!, b as never),
     IDEM,
   ),
+  // --- contábil (0.75.0, ADR-0056); o arquivo do diário fica no E2E contra a API real.
+  route("GET", "accounting/context", 200, (a) => a.accounting.context()),
+  route("PUT", "accounting/settings", 200, (a, _i, _q, b) => a.accounting.updateSettings(b)),
+  route("GET", "accounting/accounts", 200, (a) => a.accounting.accounts()),
+  route("POST", "accounting/accounts", 201, (a, _i, _q, b) => a.accounting.createAccount(b)),
+  route("PATCH", "accounting/accounts/:id", 200, (a, [id], _q, b) => a.accounting.updateAccount(id!, b)),
+  route("GET", "accounting/cost-centers", 200, (a) => a.accounting.costCenters()),
+  route("POST", "accounting/cost-centers", 201, (a, _i, _q, b) => a.accounting.createCostCenter(b)),
+  route("PATCH", "accounting/cost-centers/:id", 200, (a, [id], _q, b) => a.accounting.updateCostCenter(id!, b)),
+  route("GET", "accounting/mappings", 200, (a) => a.accounting.mappings()),
+  route("PUT", "accounting/mappings", 200, (a, _i, _q, b) => a.accounting.updateMappings(b)),
+  route("GET", "accounting/income-statement", 200, (a, _i, q) => a.accounting.statement(q as never)),
+  route("GET", "accounting/entries", 200, (a, _i, q) => a.accounting.entries(q as never)),
+  route("GET", "accounting/trial-balance", 200, (a, _i, q) => a.accounting.trialBalance(q as never)),
+  route("GET", "accounting/closings", 200, (a) => a.accounting.closings()),
+  route("POST", "accounting/closings", 200, (a, _i, _q, b) => a.accounting.close(b), IDEM),
+  route("POST", "accounting/closings/:id/reopen", 200, (a, [id], _q, b) => a.accounting.reopen(id!, b), IDEM),
+  route("POST", "accounting/document-waivers", 200, (a, _i, _q, b) => a.accounting.waiveDocument(b), IDEM),
+  route("POST", "accounting/document-waivers/:id/revoke", 200, (a, [id]) => a.accounting.revokeWaiver(id!), IDEM),
+  route("GET", "accounting/losses", 200, (a, _i, q) => a.accounting.losses(q as never)),
+  route(
+    "POST",
+    "accounting/losses/disposals/:id/review",
+    200,
+    (a, [id], _q, b) => a.accounting.reviewDisposal(id!, b),
+    IDEM,
+  ),
   // ADR-0052: a tela Exportação contábil abre pelo menu; o arquivo fica no E2E contra a API real.
   route("GET", "fiscal/accounting-export/options", 200, (a) => a.fiscal.accountingExportOptions()),
   // 0.63.0 (ADR-0049 etapa 2): a tabela do IBPT. O CSV chega como arquivo (`fake-api.ts`).
@@ -598,6 +628,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       cash: createCashMock(scoped),
       finance: createFinanceMock(scoped),
       companies: createCompaniesMock(scoped),
+      accounting: createAccountingMock(scoped),
       fiscal: createFiscalMock(scoped),
       packages: createPackagesMock(scoped),
       crm: createCrmMock(scoped),

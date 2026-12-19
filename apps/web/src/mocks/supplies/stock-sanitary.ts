@@ -773,6 +773,7 @@ export function createStockSanitaryMock(
           fileName: q.fileName,
           contentType: type,
           sizeBytes: bytes.length,
+          document: q.document ?? null,
           created: stamp(session),
           unitId,
           bytes,

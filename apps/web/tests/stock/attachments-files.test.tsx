@@ -36,6 +36,7 @@ async function setup(canUpload = true) {
     fileName: "Comprovante sintético.pdf",
     contentType: "application/pdf",
     sizeBytes: 1024,
+    document: null,
     created: d.created,
   };
   return {
@@ -71,7 +72,12 @@ it("recusa tipo e tamanho antes de enviar; anuncia envio e atualiza a lista", as
       }),
   );
   fireEvent.change(input, { target: { files: [pdf()] } });
+  // Sem dizer o que o arquivo comprova, ele não é enviado: o Contábil precisa do laudo e da prova da inutilização.
   await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
+  expect(s.upload).not.toHaveBeenCalled();
+  await userEvent.selectOptions(screen.getByLabelText("O que este arquivo comprova"), "destruction_proof");
+  await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
+  expect(s.upload).toHaveBeenCalledWith(expect.objectContaining({ document: "destruction_proof" }), expect.any(File));
   expect(screen.getByText("Enviando arquivo…")).toHaveAttribute("aria-live", "polite");
   expect(screen.getByRole("button", { name: "Enviar arquivo" })).toBeDisabled();
   vi.spyOn(s.api, "attachments").mockResolvedValue({ items: [s.attachment] });
@@ -126,6 +132,7 @@ it("descarte cancelado durante o envio bloqueia novos uploads e mantém o erro e
   s.mount();
   await screen.findByText("Nenhum arquivo anexado.");
   fireEvent.change(screen.getByLabelText("Escolher comprovante ou documento"), { target: { files: [pdf()] } });
+  await userEvent.selectOptions(screen.getByLabelText("O que este arquivo comprova"), "destruction_proof");
   await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
   expect(await screen.findByText("Descarte cancelado: não é possível enviar arquivos.")).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent(C.problemCodeInfo("stock.disposal_cancelled").message);
@@ -137,6 +144,7 @@ it("erro de conteúdo e limite concorrente da API aparecem em texto", async () =
   s.mount();
   await screen.findByText("Nenhum arquivo anexado.");
   fireEvent.change(screen.getByLabelText("Escolher comprovante ou documento"), { target: { files: [pdf()] } });
+  await userEvent.selectOptions(screen.getByLabelText("O que este arquivo comprova"), "destruction_proof");
   await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(C.problemCodeInfo("stock.attachment_invalid").message);
   s.upload.mockRejectedValueOnce(new ProblemError(problemFromCode("stock.attachment_limit")));

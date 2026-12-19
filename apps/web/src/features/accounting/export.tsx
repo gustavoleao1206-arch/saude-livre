@@ -7,17 +7,29 @@ import { ProblemError } from "@/lib/api/problem";
 import { saveFiscalFile } from "@/features/fiscal/data";
 import { useFiscal, useLoad, Section } from "@/features/fiscal/shared";
 import { selectClass } from "@/features/purchases/shared";
-import { AccountingPage } from "./shared";
+import {
+  AccountingPage,
+  initialFilters,
+  monthsOf,
+  MonthSelect,
+  type Scope,
+  scopeQuery,
+  ScopeSelect,
+  Select,
+  useAccounting,
+} from "./shared";
+import { WithContext } from "./with-context";
 
 /** Pacote mensal do contador (ADR-0032), em tela própria desde o ADR-0052. */
 export function AccountingExportPage() {
   return (
     <AccountingPage
       title="Exportação contábil"
-      description="Pacote mensal de cada CNPJ para o escritório de contabilidade"
+      description="Pacote mensal e diário em débito e crédito para o escritório de contabilidade"
       permission="fiscal.export"
     >
       <AccountingExport />
+      <JournalExport />
     </AccountingPage>
   );
 }
@@ -192,6 +204,88 @@ function ExportForm({ options }: { options: C.FiscalExportOptions }) {
       <ExportError id={`${id}-error`} error={error} />
       <p role="status" className="text-sm">
         {saved ? "Pacote baixado." : busy ? "Gerando o pacote…" : ""}
+      </p>
+    </form>
+  );
+}
+
+/** ADR-0056: o diário em débito e crédito, no formato que os programas contábeis importam. */
+function JournalExport() {
+  const { can } = useAccounting();
+  if (!can("accounting.read")) return null;
+  return (
+    <Section title="Diário em débito e crédito">
+      <WithContext>{(context) => <JournalForm context={context} />}</WithContext>
+    </Section>
+  );
+}
+const FORMATS = { xlsx: "Excel (.xlsx)", csv: "CSV (.csv)" } as const;
+function JournalForm({ context }: { context: C.AccountingContext }) {
+  const { api } = useAccounting();
+  const [scope, setScope] = useState<Scope>(initialFilters(context).scope);
+  // O último mês fechado é o que o contador espera; sem nenhum, o mês aberto.
+  const [month, setMonth] = useState(context.lastClosedMonth ?? context.firstOpenMonth);
+  const [format, setFormat] = useState<keyof typeof FORMATS>("xlsx");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const [saved, setSaved] = useState(false);
+  const latch = useRef(false);
+  const changed =
+    <T,>(set: (value: T) => void) =>
+    (value: T) => {
+      set(value);
+      setError(undefined);
+      setSaved(false);
+    };
+  async function download() {
+    if (latch.current) return;
+    latch.current = true;
+    setBusy(true);
+    setError(undefined);
+    setSaved(false);
+    try {
+      saveFiscalFile(await api.downloadJournal({ ...scopeQuery(scope), month, format }));
+      setSaved(true);
+    } catch (error) {
+      setError(error);
+    } finally {
+      latch.current = false;
+      setBusy(false);
+    }
+  }
+  return (
+    <form
+      method="post"
+      className="min-w-0 max-w-3xl space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void download();
+      }}
+    >
+      <p className="text-sm text-muted-foreground">
+        Colunas: {C.ACCOUNTING_EXPORT_COLUMNS.join(", ")}. Cada linha tem um débito e um crédito de mesmo valor.
+      </p>
+      <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-3">
+        <legend className="sr-only">O que exportar</legend>
+        <ScopeSelect context={context} value={scope} onChange={changed(setScope)} />
+        <MonthSelect value={month} months={monthsOf(context)} onChange={changed(setMonth)} />
+        <Select label="Formato" value={format} onChange={(value) => changed(setFormat)(value as keyof typeof FORMATS)}>
+          {Object.entries(FORMATS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </Select>
+      </fieldset>
+      {month >= context.firstOpenMonth && (
+        <p className="text-sm">Mês em aberto: o arquivo sai marcado como provisório.</p>
+      )}
+      <Button type="submit" loading={busy} disabled={busy}>
+        Baixar diário
+      </Button>
+      <ExportError error={error} />
+      <p role="status" className="text-sm">
+        {saved ? "Diário baixado." : busy ? "Gerando o diário…" : ""}
       </p>
     </form>
   );

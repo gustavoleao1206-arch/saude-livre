@@ -768,12 +768,15 @@ test("gestão sanitária: quarentena, avaliação técnica com o laudo, descarte
     mimeType: "application/pdf",
     buffer: syntheticPdf([`Manifesto MTR-${tag}`]),
   });
+  await dialog.getByLabel("O que este arquivo comprova", { exact: true }).selectOption("destruction_proof");
   await dialog.getByRole("button", { name: "Enviar arquivo", exact: true }).click();
   await expect(dialog.getByText("Arquivo enviado.", { exact: true })).toBeVisible();
   const disposals = await a.get<StockDisposalPage>(`/stock/disposals?unitId=${unitId}`);
   const disposal = disposals.items.find((d) => d.manifestNumber === `MTR-${tag}`)!;
   expect(disposal).toMatchObject({ destination: "healthcare_waste_collection", doses: 3, cancelled: null });
-  expect(disposal.attachments.map((f) => [f.fileName, f.contentType])).toEqual([["manifesto.pdf", "application/pdf"]]);
+  expect(disposal.attachments.map((f) => [f.fileName, f.contentType, f.document])).toEqual([
+    ["manifesto.pdf", "application/pdf", "destruction_proof"],
+  ]);
 
   // O arquivo sai como anexo, nunca exibido pelo navegador.
   const file = await adminContext.request.get(`/api/v1/stock/attachments/${disposal.attachments[0]!.id}/file`, {
