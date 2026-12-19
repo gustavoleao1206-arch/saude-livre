@@ -19,8 +19,8 @@ _Atualizado em 19/12/2026 pelo Claude._
 duas migrações sobre a versão que estava no ar, sem divergência.
 
 producao `55079c93`, main `8ce91396`, develop `f36045aa`, com o backup e o OK do proprietário. Não repetir. Conferida sem sessão: o
-contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as telas novas pedem login. Falta o proprietário validar as
-telas. A etapa 5 só começa com novo OK.
+contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as telas novas pedem login. O proprietário validou as
+telas em 19/12/2026. A etapa 5 só começa com novo OK.
 
 ## Publicação 127 (19/12/2026, 11h21): CRM fora do menu
 

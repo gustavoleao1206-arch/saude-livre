@@ -1,6 +1,6 @@
 # ADR-0055 — Pacotes: a receita nasce na dose aplicada, e o que foi pago antes é adiantamento
 
-- **Situação:** aceita. O proprietário autorizou a etapa 4 do Lucro Real em 19/12/2026 ("Pode começar"). No ar desde as 13h41 do mesmo dia (publicação 128).
+- **Situação:** aceita. O proprietário autorizou a etapa 4 do Lucro Real em 19/12/2026 ("Pode começar"). No ar desde as 13h41 do mesmo dia (publicação 128), com as telas validadas pelo proprietário.
 - **Muda:** decisão 38 do Financeiro (receita na confirmação da venda, `.ai/architecture/M06-revisao-financeiro.md`, §6) e a regra
   "uma nota por venda" do ADR-0015.
 - **Apoia-se em:** ADR-0011 (razão financeiro), ADR-0016 (pacotes), ADR-0049 (conteúdo da nota), ADR-0052 (plano do Lucro Real) e
