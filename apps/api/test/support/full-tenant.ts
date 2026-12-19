@@ -1,4 +1,5 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { type AccountingFixture, addAccountingRows } from './accounting.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
 import { addConsumableRows, type ConsumableFixture } from './consumables.js';
@@ -21,7 +22,7 @@ import { addTransferRows, type TransferFixture } from './transfers.js';
 
 /**
  * A rede de teste com linha em TODA tabela de tenant: a base (M01 a M07) e as linhas do M08 (ADR-0013), do M10a
- * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) da gestão sanitária (ADR-0045 etapa 4), da inteligência gerencial (ADR-0045 etapa 5) e do cadastro pendente (0.57.0) do retrato fiscal (ADR-0049) e do custo médio (ADR-0053). Usada pela matriz de RLS e pela eliminação da rede
+ * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) da gestão sanitária (ADR-0045 etapa 4), da inteligência gerencial (ADR-0045 etapa 5) e do cadastro pendente (0.57.0) do retrato fiscal (ADR-0049), do custo médio (ADR-0053) e do Contábil (ADR-0056). Usada pela matriz de RLS e pela eliminação da rede
  * (ADR-0034).
  */
 export type FullTenantFixture = BaseFixture &
@@ -41,7 +42,8 @@ export type FullTenantFixture = BaseFixture &
   FiscalContentFixture &
   NfeFixture &
   ConsumableFixture &
-  CreditFixture;
+  CreditFixture &
+  AccountingFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -56,6 +58,7 @@ export async function createFullTenantFixture(
   const nfe = await addNfeRows(client, { ...base, ...intercompany });
   // ADR-0054 §11 e §12: um insumo da nota, com a entrada no saldo, o código do fornecedor e um envio.
   const consumables = await addConsumableRows(client, { ...base, ...transfers });
+  const sanitary = await addSanitaryRows(client, { ...base, ...applications });
   return {
     ...base,
     ...applications,
@@ -68,7 +71,7 @@ export async function createFullTenantFixture(
     ...(await addHeldMessageRows(client, { ...base, ...applications })),
     ...(await addDocumentReadRows(client, base)),
     ...(await addOpenVialRows(client, base)),
-    ...(await addSanitaryRows(client, { ...base, ...applications })),
+    ...sanitary,
     ...(await addStockManagementRows(client, base)),
     ...(await addStockPendingRows(client, base)),
     ...(await addStockCostRows(client, base)),
@@ -78,5 +81,7 @@ export async function createFullTenantFixture(
     ...consumables,
     // ADR-0054 §14: o crédito confirmado do item da nota e a perda de insumo que estornou parte dele.
     ...(await addCreditRows(client, { ...base, ...nfe, ...consumables })),
+    // ADR-0056: o plano de contas, o centro de custo, o vínculo, a dispensa, a conferência da perda e um mês fechado.
+    ...(await addAccountingRows(client, owner, { ...base, ...sanitary })),
   };
 }

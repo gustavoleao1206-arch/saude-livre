@@ -659,6 +659,7 @@ const CASES: readonly Case[] = [
     idem: true,
     status: 201,
     body: {
+      competence: null,
       direction: "payable",
       unitId,
       counterparty: { kind: "other", name: "Concessionária Fictícia" },
@@ -738,6 +739,7 @@ const CASES: readonly Case[] = [
     idem: true,
     status: 201,
     body: {
+      competence: null,
       unitId,
       counterparty: { kind: "other", name: "Concessionária Fictícia" },
       categoryId: ID,
@@ -765,6 +767,7 @@ const CASES: readonly Case[] = [
     idem: true,
     status: 201,
     body: {
+      competence: null,
       unitId,
       counterparty: { kind: "other", name: "Concessionária Fictícia" },
       categoryId: ID,

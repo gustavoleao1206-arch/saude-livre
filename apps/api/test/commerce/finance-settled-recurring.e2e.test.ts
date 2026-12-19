@@ -225,6 +225,15 @@ describe('M06: receita recebida, despesa já paga e despesa fixa (sl_test)', () 
     // O job de novo não duplica; o título se baixa sem outra aprovação.
     const job = t.app.get(FinanceRecurringService);
     expect((await job.runOnce()).generated).toBe(0);
+    // ADR-0056: adiar o vencimento não muda a competência nem faz o job criar outro título para o mesmo mês.
+    const month = firstDueOn.slice(0, 7);
+    expect(titles[0]!.competenceOn!.toISOString().slice(0, 10)).toBe(`${month}-01`);
+    const postponed = await admin.patch(`/finance/titles/${titles[0]!.id}`, {
+      version: titles[0]!.version,
+      dueOn: await unitDay(40),
+    });
+    expect(FinanceTitleSchema.parse(postponed.body)).toMatchObject({ dueOn: await unitDay(40), competence: month });
+    expect((await job.runOnce()).generated).toBe(0);
     const pay = await admin.post(
       '/finance/settlement-batches',
       {
@@ -276,6 +285,34 @@ describe('M06: receita recebida, despesa já paga e despesa fixa (sl_test)', () 
       'finance.invalid_transition',
     );
     expect(await divergences()).toEqual([]);
+
+    // O título antigo, sem o mês gravado, guarda o do vencimento de origem quando é adiado.
+    const [legacy] = await inT(
+      (tx) => tx.$queryRaw<{ id: string }[]>`
+        INSERT INTO finance_titles (tenant_id, direction, unit_id, legal_entity_id, origin, counterparty_kind, counterparty_name,
+                                    description, category_id, issued_on, due_on, amount, status, flags, recurring_id)
+        SELECT tenant_id, direction, unit_id, legal_entity_id, origin, counterparty_kind, counterparty_name, 'Aluguel antigo',
+               category_id, '2026-10-01', '2026-10-30', amount, status, flags, recurring_id
+          FROM finance_titles WHERE id = ${titles[0]!.id}::uuid RETURNING id`,
+    );
+    const moved = await inT((tx) =>
+      tx.financeTitle.update({
+        where: { id: legacy!.id },
+        data: { dueOn: new Date('2026-11-05T00:00:00Z'), version: { increment: 1 } },
+      }),
+    );
+    expect([moved.recurringMonth, moved.competenceOn].map((d) => d!.toISOString().slice(0, 10))).toEqual([
+      '2026-10-01',
+      '2026-10-01',
+    ]);
+    await expect(
+      inT((tx) =>
+        tx.financeTitle.update({
+          where: { id: legacy!.id },
+          data: { recurringMonth: new Date('2026-12-01T00:00:00Z'), version: { increment: 1 } },
+        }),
+      ),
+    ).rejects.toThrow(/commerce_identity_immutable/);
   });
 
   it('rascunho cancelado; modelo recusado volta a rascunho com o motivo', async () => {

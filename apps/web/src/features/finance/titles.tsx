@@ -41,6 +41,7 @@ import {
 import { installmentPreview } from "./calculations";
 import { SignedMoney, unitToday, withConflict } from "./shared";
 import { SettlementForm, BatchResult, TitleSettlements } from "./settlements";
+import { CompetenceField, competenceLabel, LateTitleForm, lateTitleEditable } from "./title-competence";
 export function TitlesPage({
   direction,
   pendingReview = false,
@@ -382,6 +383,7 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
           ["Documento", t.documentNumber ?? "—"],
           ["Valor", formatMoney(t.amount)],
           ["Vencimento", t.dueOn ? dateLabel(t.dueOn) : "Sem vencimento"],
+          ["Competência", competenceLabel(t.competence)],
           ["Categoria", t.category?.name ?? "Não informada"],
           ["Unidade", t.unitName],
           ["Origem", C.FINANCE_TITLE_ORIGIN_LABELS[t.origin]],
@@ -473,7 +475,7 @@ function TitleDetail({ id }: { id: string }) {
   const state = useLoad(useCallback(() => finance.title(id), [finance, id]));
   const options = useFinanceOptions();
   const [action, setAction] = useState<
-      "postReview" | "review" | "approve" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | null
+      "postReview" | "review" | "approve" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | "late" | null
     >(null),
     [result, setResult] = useState(""),
     [batch, setBatch] = useState<C.SettlementBatch | null>(null);
@@ -534,6 +536,11 @@ function TitleDetail({ id }: { id: string }) {
                   {!t.approvalRequired && ["open", "approved", "partially_settled"].includes(t.status) && (
                     <Button onClick={() => setAction("settle")}>Baixar título</Button>
                   )}
+                  {lateTitleEditable(t) && (
+                    <Button variant="outline" onClick={() => setAction("late")}>
+                      {t.documentNumber ? "Mudar a competência" : "Informar documento ou competência"}
+                    </Button>
+                  )}
                 </>
               )}
               {network("finance.approve") &&
@@ -587,11 +594,20 @@ function TitleDetail({ id }: { id: string }) {
                   key: "Chave PIX da devolução",
                   writeOff: "Abater saldo",
                   charges: "Autorizar encargos/descontos",
+                  late: t.documentNumber ? "Mudar a competência" : "Informar documento ou competência",
                 }[action]
               }
               onClose={() => setAction(null)}
             >
-              {action === "writeOff" ? (
+              {action === "late" ? (
+                <LateTitleForm
+                  title={t}
+                  onSave={async (changes) => {
+                    await withConflict(finance.updateTitle(id, { version: t.version, ...changes }), reload);
+                    done();
+                  }}
+                />
+              ) : action === "writeOff" ? (
                 <CommerceForm
                   schema={C.FinanceTitleWriteOffRequestSchema}
                   defaults={{ version: t.version, reason: "" }}
@@ -944,6 +960,7 @@ const manualSchema = z
     dueOn: z.string(),
     amount: brazilianMoneySchema(),
     installments: z.number(),
+    competence: z.string().transform((v) => v || null),
     expectedAccountId: z
       .string()
       .nullable()
@@ -967,6 +984,7 @@ const editSchema = z
       .nullable()
       .transform((v) => v || null),
     amount: brazilianMoneySchema(),
+    competence: z.string().transform((v) => v || undefined),
   })
   .transform(contractInput(C.FinanceTitleUpdateRequestSchema));
 export function TitleForm({
@@ -1068,6 +1086,7 @@ export function TitleForm({
                 dueOn: draft ? (draft.dueOn ?? "") : unitToday(timezone),
                 amount: draft?.amount ? moneyInput(draft.amount) : "0,00",
                 installments: 1,
+                competence: "",
                 expectedAccountId: "",
               })
         }
@@ -1135,6 +1154,13 @@ export function TitleForm({
           )}
         />
         <ReadField name="dueOn" label="Vencimento" type="date" read={filled("dueOn")} />
+        <CompetenceField
+          help={
+            title
+              ? "O mês em que a conta entra no resultado."
+              : "O mês em que a conta entra no resultado. Em branco, vale o mês de hoje."
+          }
+        />
         <ReadField
           read={filled("amount") && (!title || title.status === "to_review")}
           name="amount"
@@ -1323,6 +1349,7 @@ function SettledTitleForm({
           amount: brazilianMoneySchema(),
           accountId: z.string(),
           settledOn: z.string(),
+          competence: z.string().transform((v) => v || null),
         })
         .transform(contractInput(C.FinanceTitleSettledCreateRequestSchema))
         .refine(
@@ -1337,6 +1364,7 @@ function SettledTitleForm({
         description: "",
         amount: "",
         accountId: "",
+        competence: "",
         settledOn: unitToday(session.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio"),
       }}
       label={received ? "Registrar receita recebida" : "Registrar despesa já paga"}
@@ -1378,6 +1406,9 @@ function SettledTitleForm({
         label={received ? "Data do recebimento" : "Data do pagamento"}
         type="date"
         help="Até hoje, no dia da unidade escolhida."
+      />
+      <CompetenceField
+        help={`O mês em que a conta entra no resultado. Em branco, vale o mês do ${received ? "recebimento" : "pagamento"}.`}
       />
     </CommerceForm>
   );

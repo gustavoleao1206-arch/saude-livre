@@ -2,7 +2,30 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
-## Construída, sem publicar (19/12/2026): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
+## Em construção (19/12/2026): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
+
+- **Seis telas novas no grupo Contábil**, só para Administrador, Financeiro e Auditor (o Gerente de unidade não vê):
+  - **DRE** (`/contabil/dre`): por CNPJ ou consolidada, mês a mês, com os indedutíveis à parte. A transferência Matriz → Filial não
+    vira receita nem custo.
+  - **Lançamentos** (`/contabil/lancamentos`) e **Balancete** (`/contabil/balancete`): débito e crédito gerados das vendas, aplicações,
+    perdas, compras, contas e pagamentos. Ninguém digita lançamento.
+  - **Perdas de vacina** (`/contabil/perdas`): a perda nasce indedutível e só muda com o laudo, a prova da inutilização e a conferência.
+  - **Fechamento do mês** (`/contabil/fechamento`): cobra despesa sem documento, conta a conferir, categoria sem conta, caixa aberto e
+    diferença com o Financeiro. O que muda depois entra no próximo mês aberto.
+  - **Plano de contas** (`/contabil/plano-de-contas`): já preenchido para clínica de vacinas, com vínculos, centros de custo e o mês de
+    início.
+- **Exportação contábil** ganhou o diário em CSV e Excel, com Data, Conta Débito, Conta Crédito, Valor, Histórico, CNPJ, Centro de
+  Custo e Chave/Número da NF.
+- **Contas a pagar e a receber** têm o mês de competência, e o painel gerencial segue a mesma data. **Descartes** pedem o que cada
+  arquivo comprova.
+- **Revisão independente** com 11 achados: 10 corrigidos e 1 registrado para o contador (`.ai/reports/etapa5-revisao.md`). Junto saiu um
+  defeito antigo: adiar o vencimento de uma despesa fixa fazia o job criar outra conta para o mesmo mês.
+- **Migrações** `20261220100000` e `20261220110000`, aditivas. O início do Contábil é o mês da publicação e pode mudar até o primeiro
+  fechamento.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+
+## Publicação 128 (19/12/2026, 13h41): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
 
 - **A receita nasce na dose aplicada**, no mesmo dia do custo. O razão `sale_revenue_entries` só recebe inclusão, quem lança é o banco
   no fim da transação, e a conferência diária completa o que faltar.
@@ -16,9 +39,11 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Migrações** `20261219230000` (cria o razão e lança o ponto de partida das vendas já feitas) e `20261220000000`.
 
 **Conferido em 19/12/2026:** suíte da API (2.222 testes), telas (4.007), desempenho, revisão independente com oito correções e ensaio das
-duas migrações sobre a versão no ar, sem divergência.
+duas migrações sobre a versão que estava no ar, sem divergência.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+producao `55079c93`, main `8ce91396`, develop `f36045aa`, com o backup e o OK do proprietário. Não repetir. Conferida sem sessão: o
+contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as telas novas pedem login. O proprietário validou as
+telas em 19/12/2026. A etapa 5 só começa com novo OK.
 
 ## Publicação 127 (19/12/2026, 11h21): CRM fora do menu
 

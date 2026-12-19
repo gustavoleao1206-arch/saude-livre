@@ -36,6 +36,7 @@ async function setup(canUpload = true) {
     fileName: "Comprovante sintético.pdf",
     contentType: "application/pdf",
     sizeBytes: 1024,
+    document: null,
     created: d.created,
   };
   return {
@@ -71,7 +72,12 @@ it("recusa tipo e tamanho antes de enviar; anuncia envio e atualiza a lista", as
       }),
   );
   fireEvent.change(input, { target: { files: [pdf()] } });
+  // Sem dizer o que o arquivo comprova, ele não é enviado: o Contábil precisa do laudo e da prova da inutilização.
   await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
+  expect(s.upload).not.toHaveBeenCalled();
+  await userEvent.selectOptions(screen.getByLabelText("O que este arquivo comprova"), "destruction_proof");
+  await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
+  expect(s.upload).toHaveBeenCalledWith(expect.objectContaining({ document: "destruction_proof" }), expect.any(File));
   expect(screen.getByText("Enviando arquivo…")).toHaveAttribute("aria-live", "polite");
   expect(screen.getByRole("button", { name: "Enviar arquivo" })).toBeDisabled();
   vi.spyOn(s.api, "attachments").mockResolvedValue({ items: [s.attachment] });
@@ -81,13 +87,21 @@ it("recusa tipo e tamanho antes de enviar; anuncia envio e atualiza a lista", as
 });
 it("limite de cinco impede escolher e não mostra envio para leitor", async () => {
   const s = await setup();
-  vi.spyOn(s.api, "attachments").mockResolvedValue({
+  const five = (document: C.StockAttachmentDocument | null) => ({
     items: Array.from({ length: 5 }, (_, i) => ({
       ...s.attachment,
       id: `90000000-0000-4000-8000-00000000000${i}`,
       fileName: `${i}.pdf`,
+      document,
     })),
   });
+  // Os arquivos de antes do tipo do documento não contam: ainda cabem o laudo e a prova.
+  const list = vi.spyOn(s.api, "attachments").mockResolvedValue(five(null));
+  const old = s.mount();
+  expect(await screen.findByText(/0 de 5 arquivos \(e 5 sem o tipo do documento\)/)).toBeVisible();
+  expect(screen.getByRole("button", { name: "Enviar arquivo" })).toBeInTheDocument();
+  old.unmount();
+  list.mockResolvedValue(five("other"));
   const view = s.mount();
   expect(await screen.findByText("Limite de 5 arquivos atingido.")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Enviar arquivo" })).not.toBeInTheDocument();
@@ -126,6 +140,7 @@ it("descarte cancelado durante o envio bloqueia novos uploads e mantém o erro e
   s.mount();
   await screen.findByText("Nenhum arquivo anexado.");
   fireEvent.change(screen.getByLabelText("Escolher comprovante ou documento"), { target: { files: [pdf()] } });
+  await userEvent.selectOptions(screen.getByLabelText("O que este arquivo comprova"), "destruction_proof");
   await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
   expect(await screen.findByText("Descarte cancelado: não é possível enviar arquivos.")).toBeVisible();
   expect(screen.getByRole("alert")).toHaveTextContent(C.problemCodeInfo("stock.disposal_cancelled").message);
@@ -137,6 +152,7 @@ it("erro de conteúdo e limite concorrente da API aparecem em texto", async () =
   s.mount();
   await screen.findByText("Nenhum arquivo anexado.");
   fireEvent.change(screen.getByLabelText("Escolher comprovante ou documento"), { target: { files: [pdf()] } });
+  await userEvent.selectOptions(screen.getByLabelText("O que este arquivo comprova"), "destruction_proof");
   await userEvent.click(screen.getByRole("button", { name: "Enviar arquivo" }));
   expect(await screen.findByRole("alert")).toHaveTextContent(C.problemCodeInfo("stock.attachment_invalid").message);
   s.upload.mockRejectedValueOnce(new ProblemError(problemFromCode("stock.attachment_limit")));

@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import {
   STOCK_ATTACHMENT_MAX_BYTES,
   type StockAttachment,
+  type StockAttachmentDocument,
   type StockAttachmentOwner,
   type StockAttachmentType,
 } from '@sl/contracts';
@@ -36,6 +37,7 @@ const ATTACHMENT_SELECT = {
   id: true,
   ownerType: true,
   ownerId: true,
+  documentType: true,
   fileName: true,
   contentType: true,
   sizeBytes: true,
@@ -66,6 +68,7 @@ export async function attachmentsOf(
       id: r.id,
       ownerType: r.ownerType as StockAttachmentOwner,
       ownerId: r.ownerId,
+      document: r.documentType as StockAttachmentDocument | null,
       fileName: r.fileName,
       contentType: r.contentType as StockAttachmentType,
       sizeBytes: r.sizeBytes,

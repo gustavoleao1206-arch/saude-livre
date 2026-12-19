@@ -294,8 +294,8 @@ export function attachmentsOf(db: StockState, ownerType: C.StockAttachmentOwner,
   return db.attachments
     .filter((a) => a.ownerType === ownerType && a.ownerId === ownerId)
     .sort((a, b) => a.id.localeCompare(b.id))
-    .map(({ id, ownerType, ownerId, fileName, contentType, sizeBytes, created }) =>
-      C.StockAttachmentSchema.parse({ id, ownerType, ownerId, fileName, contentType, sizeBytes, created }),
+    .map(({ id, ownerType, ownerId, fileName, contentType, sizeBytes, document, created }) =>
+      C.StockAttachmentSchema.parse({ id, ownerType, ownerId, fileName, contentType, sizeBytes, document, created }),
     );
 }
 /** O equipamento do recebimento mais recente (não estornado) do lote na unidade. */

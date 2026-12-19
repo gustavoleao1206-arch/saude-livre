@@ -226,7 +226,7 @@ export class FinanceTitlesController {
     summary: 'Altera um título do Financeiro (manual, nota, sistema anterior); o valor só "a conferir"',
   })
   @ResponseSchema(FinanceTitleSchema, { description: 'Título alterado' })
-  @ApiProblems(...TITLE_PROBLEMS)
+  @ApiProblems(...TITLE_PROBLEMS, 'accounting.month_closed')
   update(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: FinanceTitleUpdateRequestSchema }) body: FinanceTitleUpdateInput,

@@ -398,6 +398,48 @@ export async function pendenteDe(m: Mundo, lado: Lado): Promise<string> {
 }
 
 /** Item da cotação semeada (para as escolhas e os preços). */
+/**
+ * (ADR-0056) O Contábil de cada rede: um centro de custo, uma dispensa de documento e um fechamento já reaberto (o mês segue
+ * aberto, com o diário calculado), gravados pelo dono antes das fotografias; nas provas, a chamada só lê.
+ */
+export async function contabilDe(
+  m: Mundo,
+  lado: Lado,
+): Promise<{ contaId: string; centroId: string; dispensaId: string; fechamentoId: string }> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const { id: contaId } = await tx.accountingAccount.findFirstOrThrow({ where: { systemKey: 'utilities_power' } });
+    const autor = { tenantId: lado.tenantId, createdBy: lado.adminId };
+    const centro =
+      (await tx.accountingCostCenter.findFirst({ select: { id: true } })) ??
+      (await tx.accountingCostCenter.create({ data: { ...autor, name: `Centro ${lado.nome}` }, select: { id: true } }));
+    const dispensa =
+      (await tx.accountingDocumentWaiver.findFirst({ select: { id: true } })) ??
+      (await tx.accountingDocumentWaiver.create({
+        data: {
+          tenantId: lado.tenantId,
+          titleId: lado.comercial.tituloId,
+          reason: `Sem nota ${lado.nome}`,
+          waivedBy: lado.adminId,
+        },
+        select: { id: true },
+      }));
+    const fechamento =
+      (await tx.accountingClosing.findFirst({ select: { id: true } })) ??
+      (await tx.accountingClosing.create({
+        data: {
+          tenantId: lado.tenantId,
+          month: new Date('2026-01-01T00:00:00Z'),
+          closedBy: lado.adminId,
+          entries: 0,
+          reopenedAt: new Date(),
+          reopenedBy: lado.adminId,
+          reopenReason: 'Semente do isolamento',
+        },
+        select: { id: true },
+      }));
+    return { contaId, centroId: centro.id, dispensaId: dispensa.id, fechamentoId: fechamento.id };
+  });
+}
 const itemDaCotacao = async (m: Mundo, lado: Lado): Promise<string> =>
   runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
     const item = await tx.purchaseQuoteItem.findFirstOrThrow({
@@ -419,6 +461,9 @@ const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
 const FIN_LER = permissao('finance.read');
 const PAINEL = permissao('dashboard.management.read');
 const FIN_ESCREVER = permissao('finance.write');
+const CTB_LER = permissao('accounting.read', 'network');
+const CTB_GERIR = permissao('accounting.manage', 'network');
+const CTB_FECHAR = permissao('accounting.close', 'network');
 const FIN_ESCREVER_REDE = permissao('finance.write', 'network');
 const FIN_APROVAR = permissao('finance.approve', 'network');
 const FIN_CONFIG = permissao('finance.settings.manage', 'network');
@@ -647,6 +692,9 @@ async function cursorAlheio(
     stock_routine_runs: '/stock/routines/runs',
     stock_scheduled_reports: '/stock/scheduled-reports',
     stock_audit_movements: '/stock/audit/movements',
+    // ADR-0056: o diário e as perdas, por CNPJ (o atacante pede os do próprio).
+    accounting_entries: `/accounting/entries?legalEntityId=${atk.legalEntityId}&month=${mesDe(m)}`,
+    accounting_losses: `/accounting/losses?legalEntityId=${atk.legalEntityId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -6379,6 +6427,354 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => atk.admin.get(`/fiscal/accounting-export?legalEntityId=${id}&month=2026-10`),
         vic.legalEntityId,
       ).then(() => undefined),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0056 — o Contábil, só da rede: CNPJ, conta, centro, dispensa, fechamento e descarte de outra rede não existem.
+  'GET /accounting/context': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/context', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const res = await atk.admin.get('/accounting/context');
+      semIdsDe(v, 'GET /accounting/context', res, vic);
+      const texto = JSON.stringify(res.body);
+      const alheio = [vic.legalEntityId, vic.cnpj, (await contabilDe(m, vic)).centroId];
+      v.verdade('GET /accounting/context', texto.includes(atk.legalEntityId), 'sem o CNPJ da própria rede');
+      for (const id of alheio) v.verdade('GET /accounting/context', !texto.includes(id), `traz ${id} de outro tenant`);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /accounting/settings': {
+    acesso: CTB_GERIR,
+    inocua: () => ({ caminho: '/accounting/settings', corpo: {}, status: [400] }),
+    tenant: na('O corpo só traz o mês de início: não há identificador de outra rede para enviar.'),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/accounts': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/accounts', status: [200] }),
+    tenant: async (m, v, atk, vic) =>
+      soDoProprio(
+        m,
+        v,
+        'GET /accounting/accounts',
+        await atk.admin.get('/accounting/accounts'),
+        atk,
+        vic,
+        'accounting_accounts',
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/accounts': {
+    acesso: CTB_GERIR,
+    inocua: () => ({ caminho: '/accounting/accounts', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const contexto = 'conta dentro de um grupo de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (id) =>
+          atk.admin.post('/accounting/accounts', { parentId: id, code: '9.9.99', name: 'Invasão', deductible: true }),
+        (await contabilDe(m, vic)).contaId,
+      );
+      v.problema(contexto, alvo, 'validation_failed', 'parentId');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /accounting/accounts/{id}': {
+    acesso: CTB_GERIR,
+    inocua: () => ({ caminho: `/accounting/accounts/${rnd()}`, corpo: { version: 1, name: 'Invasão' }, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /accounting/accounts/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/accounting/accounts/${id}`,
+        (await contabilDe(m, vic)).contaId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/cost-centers': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/cost-centers', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const contexto = 'GET /accounting/cost-centers';
+      const res = await atk.admin.get('/accounting/cost-centers');
+      semIdsDe(v, contexto, res, vic);
+      const texto = JSON.stringify(res.body);
+      v.verdade(contexto, texto.includes((await contabilDe(m, atk)).centroId), 'sem o centro da própria rede');
+      v.verdade(contexto, !texto.includes((await contabilDe(m, vic)).centroId), 'centro de outro tenant');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/cost-centers': {
+    acesso: CTB_GERIR,
+    inocua: () => ({ caminho: '/accounting/cost-centers', corpo: {}, status: [400] }),
+    tenant: na('O corpo só traz o nome do centro: não há identificador de outra rede para enviar.'),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /accounting/cost-centers/{id}': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: `/accounting/cost-centers/${rnd()}`,
+      corpo: { version: 1, name: 'Invasão' },
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /accounting/cost-centers/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/accounting/cost-centers/${id}`,
+        (await contabilDe(m, vic)).centroId,
+        { version: 1, name: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/mappings': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/mappings', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /accounting/mappings', await atk.admin.get('/accounting/mappings'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /accounting/mappings': {
+    acesso: CTB_GERIR,
+    inocua: () => ({ caminho: '/accounting/mappings', corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const [minha, dela] = [await contabilDe(m, atk), await contabilDe(m, vic)];
+      const provar = async (contexto: string, campo: string, item: (id: string) => object, idDaVitima: string) => {
+        const alvo = await comoInexistente(
+          v,
+          contexto,
+          (id) => atk.admin.put('/accounting/mappings', { items: [item(id)] }),
+          idDaVitima,
+        );
+        v.problema(contexto, alvo, 'validation_failed', `items.0.${campo}`);
+      };
+      const { categoriaId, contaBancoId } = vic.comercial;
+      const categoria = { target: 'category', id: atk.comercial.categoriaId };
+      await provar(
+        'vínculo da categoria de outro tenant',
+        'id',
+        (id) => ({ target: 'category', id, accountId: minha.contaId }),
+        categoriaId,
+      );
+      await provar(
+        'vínculo da conta bancária de outro tenant',
+        'id',
+        (id) => ({ target: 'finance_account', id, accountId: null }),
+        contaBancoId,
+      );
+      await provar(
+        'vínculo com a conta contábil de outro tenant',
+        'accountId',
+        (accountId) => ({ ...categoria, accountId }),
+        dela.contaId,
+      );
+      await provar(
+        'vínculo com o centro de custo de outro tenant',
+        'costCenterId',
+        (costCenterId) => ({ ...categoria, accountId: minha.contaId, costCenterId }),
+        dela.centroId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/income-statement': {
+    acesso: CTB_LER,
+    inocua: (m) => ({
+      caminho: `/accounting/income-statement?company=00000000&from=${mesDe(m)}&to=${mesDe(m)}`,
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) => {
+      const dre = (resto: string) =>
+        atk.admin.get(`/accounting/income-statement?from=${mesDe(m)}&to=${mesDe(m)}&${resto}`);
+      semIdsDe(v, 'GET /accounting/income-statement', await dre(`legalEntityId=${atk.legalEntityId}`), vic);
+      await comoInexistente(v, 'DRE do CNPJ de outro tenant', (id) => dre(`legalEntityId=${id}`), vic.legalEntityId);
+      await comoInexistente(
+        v,
+        'DRE pelo centro de custo de outro tenant',
+        (id) => dre(`legalEntityId=${atk.legalEntityId}&costCenterId=${id}`),
+        (await contabilDe(m, vic)).centroId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/entries': {
+    acesso: CTB_LER,
+    inocua: (m) => ({ caminho: `/accounting/entries?company=00000000&month=${mesDe(m)}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const diario = (resto: string) => atk.admin.get(`/accounting/entries?month=${mesDe(m)}&limit=100&${resto}`);
+      const res = await diario(`legalEntityId=${atk.legalEntityId}`);
+      semIdsDe(v, 'GET /accounting/entries', res, vic);
+      v.verdade('GET /accounting/entries', (res.body as { items: unknown[] }).items.length > 0, 'diário vazio');
+      await comoInexistente(
+        v,
+        'diário do CNPJ de outro tenant',
+        (id) => diario(`legalEntityId=${id}`),
+        vic.legalEntityId,
+      );
+      await comoInexistente(
+        v,
+        'razão da conta de outro tenant',
+        (id) => diario(`legalEntityId=${atk.legalEntityId}&accountId=${id}`),
+        (await contabilDe(m, vic)).contaId,
+      );
+      await cursorAlheio(m, v, 'cursor emitido em outro tenant (diário)', atk, vic, 'accounting_entries', vic.unitId);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/trial-balance': {
+    acesso: CTB_LER,
+    inocua: (m) => ({ caminho: `/accounting/trial-balance?company=00000000&month=${mesDe(m)}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const balancete = (id: string) =>
+        atk.admin.get(`/accounting/trial-balance?month=${mesDe(m)}&legalEntityId=${id}`);
+      semIdsDe(v, 'GET /accounting/trial-balance', await balancete(atk.legalEntityId), vic);
+      await comoInexistente(v, 'balancete do CNPJ de outro tenant', balancete, vic.legalEntityId);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/journal-export': {
+    acesso: FISCAL_EXPORTAR,
+    csrfNaLeitura: true,
+    // Sem o mês, a consulta é recusada antes de contar no limite e de auditar.
+    inocua: () => ({ caminho: `/accounting/journal-export?legalEntityId=${rnd()}`, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'diário em CSV do CNPJ de outro tenant',
+        (id) => atk.admin.get(`/accounting/journal-export?legalEntityId=${id}&month=${mesDe(m)}&format=csv`),
+        vic.legalEntityId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/closings': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/closings', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const contexto = 'GET /accounting/closings';
+      const res = await atk.admin.get('/accounting/closings');
+      semIdsDe(v, contexto, res, vic);
+      const texto = JSON.stringify(res.body);
+      const [minha, dela] = [await contabilDe(m, atk), await contabilDe(m, vic)];
+      v.verdade(contexto, texto.includes(minha.fechamentoId), 'sem o fechamento da própria rede');
+      for (const id of [dela.fechamentoId, dela.dispensaId, vic.legalEntityId]) {
+        v.verdade(contexto, !texto.includes(id), `traz ${id} de outro tenant`);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/closings': {
+    acesso: CTB_FECHAR,
+    inocua: () => ({ caminho: '/accounting/closings', corpo: {}, status: [400], idempotente: true }),
+    tenant: na('O corpo só traz o mês e os avisos aceitos: não há identificador de outra rede para enviar.'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/closings/{id}/reopen': {
+    acesso: CTB_FECHAR,
+    inocua: () => ({
+      caminho: `/accounting/closings/${rnd()}/reopen`,
+      corpo: { reason: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /accounting/closings/{id}/reopen',
+        atk.admin,
+        'post',
+        (id) => `/accounting/closings/${id}/reopen`,
+        (await contabilDe(m, vic)).fechamentoId,
+        { reason: 'Invasão' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/document-waivers': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: '/accounting/document-waivers',
+      corpo: { titleId: rnd(), reason: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      const contexto = 'dispensa do título de outro tenant';
+      const alvo = await comoInexistente(
+        v,
+        contexto,
+        (titleId) => atk.admin.post('/accounting/document-waivers', { titleId, reason: 'Invasão' }, chave()),
+        vic.comercial.tituloId,
+      );
+      v.problema(contexto, alvo, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/document-waivers/{id}/revoke': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: `/accounting/document-waivers/${rnd()}/revoke`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /accounting/document-waivers/{id}/revoke',
+        atk.admin,
+        'post',
+        (id) => `/accounting/document-waivers/${id}/revoke`,
+        (await contabilDe(m, vic)).dispensaId,
+        {},
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/losses': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/losses?company=00000000', status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const perdas = (id: string) => atk.admin.get(`/accounting/losses?legalEntityId=${id}`);
+      semIdsDe(v, 'GET /accounting/losses', await perdas(atk.legalEntityId), vic);
+      await comoInexistente(v, 'perdas do CNPJ de outro tenant', perdas, vic.legalEntityId);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (perdas)',
+        atk,
+        vic,
+        'accounting_losses',
+        vic.sanitario.perdaMovimentoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/losses/disposals/{id}/review': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: `/accounting/losses/disposals/${rnd()}/review`,
+      corpo: { decision: 'nondeductible', note: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /accounting/losses/disposals/{id}/review',
+        atk.admin,
+        'post',
+        (id) => `/accounting/losses/disposals/${id}/review`,
+        vic.sanitario.descarteId,
+        { decision: 'nondeductible', note: 'Invasão' },
+        true,
+      ),
     contencao: na(SEM_ALVO),
   },
   // M13 — notas emitidas e recebidas no Ambiente Nacional (ADR-0050): o CNPJ e a nota de outra rede são inexistentes.

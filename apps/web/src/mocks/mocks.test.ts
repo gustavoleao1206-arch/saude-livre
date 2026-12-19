@@ -36,6 +36,15 @@ describe("Mocks e permissões", () => {
         ]),
       );
     };
+    const accounting = [
+      "DRE",
+      "Lançamentos",
+      "Balancete",
+      "Perdas de vacina",
+      "Fechamento do mês",
+      "Plano de contas",
+      "Exportação contábil",
+    ];
     expect(menu("admin")).toEqual({
       "Visão geral": ["Dashboard"],
       Atendimento: ["Pacientes", "Agendamentos", "Aplicações", "Envios ao DataSUS"],
@@ -63,7 +72,7 @@ describe("Mocks e permissões", () => {
         "Antecipação de CBS e IBS",
         "Configuração fiscal",
       ],
-      Contábil: ["Exportação contábil"],
+      Contábil: accounting,
       "Gestão e administração": [
         "Relatórios",
         "Unidades",
@@ -79,7 +88,7 @@ describe("Mocks e permissões", () => {
       Fiscal: ["Notas emitidas", "Notas de entrada (XML)", "Créditos de CBS e IBS", "Antecipação de CBS e IBS"],
     });
     expect(menu("gerente")).not.toHaveProperty("Contábil");
-    expect(menu("financeiro")).toMatchObject({ Contábil: ["Exportação contábil"] });
+    expect(menu("financeiro")).toMatchObject({ Contábil: accounting });
     expect(menu("caixa")).toMatchObject({ Financeiro: ["Frente de caixa"] });
     for (const profile of ["recepcao", "caixa", "aplicador"] as const) {
       expect(menu(profile)).not.toHaveProperty("Fiscal");

@@ -138,6 +138,8 @@ export const SYSTEM_ROLES: readonly SystemRoleDefinition[] = [
       e.module === 'companies' ||
       // M13 (ADR-0015): notas fiscais e a configuração de cada CNPJ.
       e.module === 'fiscal' ||
+      // ADR-0056: o Contábil da rede (DRE, plano de contas e fechamento).
+      e.module === 'accounting' ||
       e.code === 'reports.read' ||
       // C-24 (0.29.0, decisão 39): o painel gerencial da rede e de cada unidade.
       e.code === 'dashboard.management.read' ||
@@ -347,7 +349,19 @@ export async function syncSystemRoles(
   }
 
   await seedFinanceSystemCategories(tx, tenantId);
+  await seedAccounting(tx, tenantId);
   return result;
+}
+
+/**
+ * (ADR-0056) O plano de contas padrão e o início do Contábil da rede. Idempotente: só acrescenta o que falta. A rede em
+ * encerramento não ganha linha nova.
+ */
+export async function seedAccounting(
+  tx: Pick<TenantTransactionClient, '$executeRaw'>,
+  tenantId: string,
+): Promise<void> {
+  await tx.$executeRaw`SELECT accounting_seed(t.id) FROM job_tenant_ids() AS t(id) WHERE t.id = ${tenantId}::uuid`;
 }
 
 /**

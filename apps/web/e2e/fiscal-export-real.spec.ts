@@ -3,6 +3,7 @@
 // `bootstrap --demo`, que tem `fiscal.export` de rede. Cobre:
 // - o link na tela fiscal, a tela Exportação contábil com os CNPJs da rede e o mês anterior sugerido (ADR-0052);
 // - o download do pacote de verdade: o nome da API e um ZIP (a API monta mesmo com o mês sem notas);
+// - o diário em débito e crédito e as telas do Contábil (ADR-0056) com a API de verdade;
 // - axe (WCAG 2.2 AA) e nenhuma rolagem horizontal em 375, 768 e 1440 px, claro e escuro.
 import { readFile } from "node:fs/promises";
 import AxeBuilder from "@axe-core/playwright";
@@ -93,13 +94,14 @@ test("Exportação contábil: o CNPJ, o mês sugerido e o pacote .zip da API", a
   const screen = admin.getByRole("main");
   await expect(screen.getByRole("heading", { level: 1, name: "Exportação contábil" })).toBeVisible();
   await expect(screen.getByText("Carregando CNPJs…")).toHaveCount(0);
-  const cnpj = screen.getByLabel("CNPJ");
+  const pack = screen.locator("form").filter({ has: admin.getByRole("button", { name: "Baixar pacote (.zip)" }) });
+  const cnpj = pack.getByLabel("CNPJ");
   if (!(await cnpj.inputValue())) {
     const first = await cnpj.locator("option:not([value=''])").first().getAttribute("value");
     await cnpj.selectOption(first!);
   }
   // O mês anterior sugerido pela API (o formato do campo é aaaa-mm).
-  const month = screen.getByLabel("Mês");
+  const month = pack.getByLabel("Mês");
   await expect(month).toHaveValue(/^\d{4}-\d{2}$/);
   await expect(screen.getByRole("region", { name: "O que vai no pacote" })).toContainText("notas-fiscais.csv");
   await visual(admin, "exportação contábil");
@@ -114,4 +116,44 @@ test("Exportação contábil: o CNPJ, o mês sugerido e o pacote .zip da API", a
   // Um ZIP de verdade (PK\x03\x04), montado pela API.
   expect(bytes.subarray(0, 4).toString("hex")).toBe("504b0304");
   await expect(screen.getByRole("status").filter({ hasText: "Pacote baixado." })).toBeVisible();
+});
+
+test("Contábil: as telas abrem com a API real e o diário sai em CSV e em Excel", async () => {
+  test.setTimeout(240_000);
+  const main = admin.getByRole("main");
+  for (const [path, title, section] of [
+    ["/contabil/dre", "DRE", /^Resultado de /],
+    ["/contabil/lancamentos", "Lançamentos", /^Lançamentos de /],
+    ["/contabil/balancete", "Balancete", /^Balancete de /],
+    ["/contabil/perdas", "Perdas de vacina", "Perdas a resolver"],
+    ["/contabil/fechamento", "Fechamento do mês", /^Mês a fechar: /],
+    ["/contabil/plano-de-contas", "Plano de contas", "Contas"],
+    ["/contabil/plano-de-contas?aba=vinculos", "Plano de contas", "Categorias do Financeiro"],
+  ] as const) {
+    await admin.goto(path);
+    await expect(main.getByRole("heading", { level: 1, name: title, exact: true }), path).toBeVisible();
+    await expect(main.getByRole("heading", { level: 2, name: section }).first(), path).toBeVisible();
+    await expect(main.getByRole("alert"), path).toHaveCount(0);
+    await visual(admin, path);
+  }
+  // O plano de contas nasce preenchido com a rede.
+  await admin.goto("/contabil/plano-de-contas");
+  await expect(main.getByText("4.1.01 Vacinas aplicadas")).toBeVisible();
+
+  await admin.goto("/contabil/exportacao");
+  const journal = main.locator("form").filter({ has: admin.getByRole("button", { name: "Baixar diário" }) });
+  for (const [format, start] of [
+    ["csv", "efbbbf"],
+    ["xlsx", "504b0304"],
+  ] as const) {
+    await journal.getByLabel("Formato").selectOption(format);
+    const download = admin.waitForEvent("download");
+    await journal.getByRole("button", { name: "Baixar diário" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toMatch(
+      new RegExp(`^diario-contabil_[0-9A-Z]{8,14}_\\d{4}-\\d{2}(_provisorio)?\\.${format}$`),
+    );
+    const bytes = await readFile((await file.path())!);
+    expect(bytes.toString("hex").startsWith(start)).toBe(true);
+  }
 });

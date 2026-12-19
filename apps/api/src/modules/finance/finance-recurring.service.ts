@@ -43,6 +43,10 @@ const fieldError = (path: string, message: string) =>
 const iso = (d: Date): string => d.toISOString().slice(0, 10);
 const day = (v: string): Date => new Date(`${v}T00:00:00Z`);
 const MONTHS_LIMIT = 600;
+const firstOfMonth = (d: Date): Date => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));
+/** O mês do modelo que o título cobre; no título antigo, o do vencimento. */
+const monthCovered = (t: { recurringMonth: Date | null; dueOn: Date | null }): string =>
+  (t.recurringMonth ?? t.dueOn)?.toISOString().slice(0, 7) ?? '';
 const MONTH_LABEL = (d: Date) => `${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCFullYear())}`;
 const DATABASE_PROBLEMS: Record<string, 'finance.invalid_transition'> = {
   finance_invalid_transition: 'finance.invalid_transition',
@@ -131,7 +135,7 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
       }),
       tx.financeTitle.findMany({
         where: { recurringId: { in: rows.map((r) => r.id) } },
-        select: { recurringId: true, dueOn: true },
+        select: { recurringId: true, recurringMonth: true, dueOn: true },
       }),
     ]);
     const unit = new Map(units.map((u) => [u.id, u.name]));
@@ -146,9 +150,9 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
     };
     const generated = new Map<string, Set<string>>();
     for (const t of titles) {
-      if (!t.recurringId || !t.dueOn) continue;
+      if (!t.recurringId) continue;
       const set = generated.get(t.recurringId) ?? new Set<string>();
-      set.add(iso(t.dueOn));
+      set.add(monthCovered(t));
       generated.set(t.recurringId, set);
     }
     const today = day(iso(this.clock.now()));
@@ -157,7 +161,7 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
       let next: string | null = null;
       if (!['ended', 'cancelled'].includes(r.status)) {
         for (const due of dueDates(r, new Date(Date.UTC(9999, 0, 1)))) {
-          if (due >= today && !done.has(iso(due))) {
+          if (due >= today && !done.has(iso(due).slice(0, 7))) {
             next = iso(due);
             break;
           }
@@ -524,7 +528,8 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
 
   /**
    * Gera os títulos que faltam do modelo ativo: vencimentos a partir da aprovação (e do primeiro vencimento) até
-   * hoje + 30 dias, no fuso da unidade. Um título por vencimento (índice único): rodar de novo não duplica.
+   * hoje + 30 dias, no fuso da unidade. Um título por mês do modelo (índice único): rodar de novo não duplica, nem com o
+   * vencimento adiado. A competência é o mês do modelo (ADR-0056).
    * Devolve os ids criados.
    */
   private async generate(
@@ -540,13 +545,13 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
     const today = await unitToday(tx, row.unitId);
     const until = new Date(today.getTime() + FINANCE_RECURRING_LEAD_DAYS * 86_400_000);
     const existing = new Set(
-      (await tx.financeTitle.findMany({ where: { recurringId: id }, select: { dueOn: true } })).map((t) =>
-        t.dueOn ? iso(t.dueOn) : '',
-      ),
+      (
+        await tx.financeTitle.findMany({ where: { recurringId: id }, select: { recurringMonth: true, dueOn: true } })
+      ).map(monthCovered),
     );
     const created: string[] = [];
     for (const due of dueDates(row, until)) {
-      if (due < approved!.d || existing.has(iso(due))) continue;
+      if (due < approved!.d || existing.has(iso(due).slice(0, 7))) continue;
       const title = await tx.financeTitle.create({
         data: {
           tenantId,
@@ -570,6 +575,8 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
           status: 'approved',
           flags: ['approval_waived'],
           recurringId: id,
+          recurringMonth: firstOfMonth(due),
+          competenceOn: firstOfMonth(due),
         },
         select: { id: true },
       });

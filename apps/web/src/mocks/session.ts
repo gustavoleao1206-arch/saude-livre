@@ -26,6 +26,10 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "fiscal.write",
     "fiscal.settings.manage",
     "fiscal.export",
+    // ADR-0056: o Contábil, só da rede.
+    "accounting.read",
+    "accounting.manage",
+    "accounting.close",
     "dashboard.view",
     "stock.read",
     // ADR-0045 (0.50.0): custos, preços e margens do estoque.
@@ -46,7 +50,9 @@ export const profilePermissions: Record<MockProfile, PermissionCode[]> = {
     "sales.write",
     "sales.cash.operate",
     "sales.approve",
-    ...PERMISSION_CODES.filter((code) => code.endsWith(".read") && code !== "admin.audit.read"),
+    ...PERMISSION_CODES.filter(
+      (code) => code.endsWith(".read") && code !== "admin.audit.read" && code !== "accounting.read",
+    ),
     "dashboard.view",
     "admin.users.manage",
     "patients.write",

@@ -5,6 +5,7 @@ import {
   STOCK_LOSS_REASONS,
   STOCK_LOSS_REASONS_WITHOUT_DISPOSAL,
   type StockAttachment,
+  type StockAttachmentDocument,
   type StockAttachmentList,
   type StockAttachmentOwner,
   type StockAttachmentType,
@@ -607,7 +608,12 @@ export class StockSanitaryService {
   async uploadAttachment(
     auth: RequestAuth,
     client: ClientInfo,
-    query: { ownerType: StockAttachmentOwner; ownerId: string; fileName: string },
+    query: {
+      ownerType: StockAttachmentOwner;
+      ownerId: string;
+      fileName: string;
+      document?: StockAttachmentDocument | undefined;
+    },
     contentType: string | undefined,
     body: unknown,
   ): Promise<StockAttachment> {
@@ -627,7 +633,14 @@ export class StockSanitaryService {
         if (d.cancelledAt) throw new ProblemException('stock.disposal_cancelled');
       }
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-attachment:${auth.session.tenantId}:${query.ownerId}`}))`;
-      const count = await tx.stockAttachment.count({ where: { ownerType: query.ownerType, ownerId: query.ownerId } });
+      // Os arquivos do descarte de antes do tipo não impedem o laudo e a prova (`stockAttachmentsCounted`).
+      const count = await tx.stockAttachment.count({
+        where: {
+          ownerType: query.ownerType,
+          ownerId: query.ownerId,
+          ...(query.document ? { documentType: { not: null } } : {}),
+        },
+      });
       if (count >= STOCK_ATTACHMENTS_PER_OWNER) throw new ProblemException('stock.attachment_limit');
       const sha256 = sha256Of(data);
       const row = await tx.stockAttachment.create({
@@ -636,6 +649,7 @@ export class StockSanitaryService {
           unitId,
           ownerType: query.ownerType,
           ownerId: query.ownerId,
+          documentType: query.document ?? null,
           fileName: query.fileName,
           contentType: type,
           sizeBytes: data.length,
@@ -657,6 +671,7 @@ export class StockSanitaryService {
           changes: {
             ownerType: query.ownerType,
             ownerId: query.ownerId,
+            ...(query.document ? { document: query.document } : {}),
             fileName: query.fileName,
             contentType: type,
             sizeBytes: data.length,

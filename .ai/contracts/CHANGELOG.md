@@ -1,5 +1,46 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.75.0 — 2026-12-19 (Contábil)
+
+ADR-0056 (Lucro Real, etapa 5). Migrações `20261220100000_m06_contabil` e `20261220110000_m06_contabil_lancamentos`, aditivas.
+
+### Novo
+- Permissões `accounting.read`, `accounting.manage` e `accounting.close`, só de rede e com MFA. O Administrador e o Financeiro recebem
+  as três, o Auditor só a leitura, e o Gerente de unidade nenhuma.
+- `GET /accounting/context` (`accounting.read`) → `AccountingContext`: o início, o mês aberto, as empresas com os CNPJs e os centros de
+  custo. `PUT /accounting/settings` (`accounting.manage`): o mês de início, até o primeiro fechamento.
+- `GET` e `POST /accounting/accounts`, `PATCH /accounting/accounts/:id`: o plano de contas.
+- `GET` e `POST /accounting/cost-centers`, `PATCH /accounting/cost-centers/:id`. O centro da unidade é a própria unidade, só de leitura.
+- `GET` e `PUT /accounting/mappings`: a conta de cada categoria financeira, caixa e banco, com a sugestão pelo nome
+  (`suggestAccountingKey`).
+- `GET /accounting/income-statement` → `AccountingStatement`: a DRE de um CNPJ (`legalEntityId`) ou da empresa inteira (`company`, a raiz
+  do CNPJ), de 1 a 12 meses, com o total indedutível.
+- `GET /accounting/entries` (cursor) → `AccountingEntryPage`: o diário do mês; com `accountId`, o razão da conta.
+- `GET /accounting/trial-balance` → `AccountingTrialBalance`.
+- `GET /accounting/closings` → `AccountingClosingOverview`: o mês a fechar, com as pendências, as dispensas e os fechamentos.
+  `POST /accounting/closings` e `POST /accounting/closings/:id/reopen` (`accounting.close`; `Idempotency-Key`).
+- `POST /accounting/document-waivers` e `/:id/revoke` (`accounting.manage`; `Idempotency-Key`): a despesa aceita sem documento fiscal.
+- `GET /accounting/losses` (cursor) e `POST /accounting/losses/disposals/:id/review` (`accounting.manage`; `Idempotency-Key`): a perda de
+  vacina só vira dedutível com o laudo da autoridade sanitária, a prova da inutilização e a conferência.
+- `GET /accounting/journal-export` (`fiscal.export`, rede; CSRF na leitura): o diário em CSV ou Excel, um débito e um crédito por linha. O
+  par com a mesma conta e o mesmo centro de custo dos dois lados não sai, porque não muda saldo nenhum.
+- Onze problemas `accounting.*` e doze ações de auditoria `accounting.*`.
+- `buildAccountingStatement`, `pairAccountingLines`, `compareAccountingCodes` e `accountingMonths`: as contas usadas pela API e pela API
+  fictícia.
+
+### Campos novos
+- `FinanceTitle.competence` (o mês em que a conta entra no resultado), e `competence` opcional em `POST /finance/titles`,
+  `PATCH /finance/titles/:id` e `POST /finance/titles/paid`.
+- `StockAttachment.document` (`sanitary_report`, `destruction_proof` ou `other`; nulo nos arquivos de antes) e `document`, opcional, em
+  `POST /stock/attachments`, só no descarte. Os arquivos de antes, sem tipo, não contam no limite de cinco (`stockAttachmentsCounted`).
+
+### Muda o significado
+- No painel, as despesas do Financeiro entram no **mês de competência**, não mais no da emissão. Sem competência informada, vale a data da
+  emissão, e a despesa fixa usa o mês do vencimento.
+- `PATCH /finance/titles/:id` aceita a competência e o número do documento que faltava também depois da baixa. A competência da conta que
+  já entrou num mês fechado não muda: `accounting.month_closed`.
+- A despesa fixa guarda o mês do modelo: adiar o vencimento não muda a competência nem gera outro título para o mesmo mês.
+
 ## 0.74.0 — 2026-12-19 (Pacotes: caixa x competência)
 
 ADR-0055 (Lucro Real, etapa 4). Migrações `20261219230000_m06_receita_por_dose_aplicada` e
