@@ -474,15 +474,13 @@ export class AccountingChartService {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${`sl:accounting-mappings:${auth.session.tenantId}`}, 0))`;
       const ids = (target: 'category' | 'finance_account') =>
         input.items.filter((i) => i.target === target).map((i) => i.id);
-      const known = new Set(
-        [
-          ...(await tx.financeCategory.findMany({ where: { id: { in: ids('category') } }, select: { id: true } })),
-          ...(await tx.financeAccount.findMany({
-            where: { id: { in: ids('finance_account') } },
-            select: { id: true },
-          })),
-        ].map((r) => r.id),
-      );
+      const select = { id: true } as const;
+      const categories = await tx.financeCategory.findMany({ where: { id: { in: ids('category') } }, select });
+      const registers = await tx.financeAccount.findMany({ where: { id: { in: ids('finance_account') } }, select });
+      const known = new Set([
+        ...categories.map((r) => `category:${r.id}`),
+        ...registers.map((r) => `finance_account:${r.id}`),
+      ]);
       const accounts = new Map(
         (
           await tx.accountingAccount.findMany({
@@ -505,7 +503,8 @@ export class AccountingChartService {
       const changes: { target: string; id: string; account: string | null; costCenterId: string | null }[] = [];
       for (const [index, item] of input.items.entries()) {
         const path = `items.${String(index)}`;
-        if (!known.has(item.id)) throw invalid(`${path}.id`, 'Este item não existe mais. Recarregue a lista');
+        if (!known.has(`${item.target}:${item.id}`))
+          throw invalid(`${path}.id`, 'Este item não existe mais. Recarregue a lista');
         const target = item.target === 'category' ? { categoryId: item.id } : { financeAccountId: item.id };
         if (!item.accountId) {
           await tx.accountingMapping.deleteMany({ where: target });

@@ -807,7 +807,9 @@ export class FinanceTitlesService {
       if (
         cents(row.settledAmount) > 0n &&
         (codeChanged ||
-          Object.keys(after).some((k) => k !== 'competence' && !(k === 'documentNumber' && row.documentNumber === null)))
+          Object.keys(after).some(
+            (k) => k !== 'competence' && !(k === 'documentNumber' && row.documentNumber === null),
+          ))
       ) {
         throw new ProblemException('finance.invalid_transition', {
           detail: 'Este título já tem baixa: só a competência e o número do documento que falta podem mudar.',
