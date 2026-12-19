@@ -23,7 +23,8 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Migrações** `20261220100000` e `20261220110000`, aditivas. O início do Contábil é o mês da publicação e pode mudar até o primeiro
   fechamento.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+**Não publicada.** Na develop desde 19/12 às 18h07 (`3390a464`, CI verde) e na main (`d5a51ee6`). Faltam a CI da main, o backup e o
+OK do proprietário.
 
 ## Publicação 128 (19/12/2026, 13h41): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
 
