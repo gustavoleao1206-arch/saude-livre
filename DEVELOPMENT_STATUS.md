@@ -2,6 +2,11 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
+## CRM fora do menu (19/12/2026)
+
+- O proprietário pediu para tirar o CRM de Comercial e marketing. Saiu só o item do menu: a lista de contatos e o histórico
+  continuam em `/crm`, pelos atalhos de Pacotes e planos ("Retornos no CRM"), e nenhum registro de contato foi apagado.
+
 ## Publicação 126 (19/12/2026, 07h58): etapa 3 do Lucro Real inteira
 
 - producao `27e4b9a1`, main `3fd145c9`, develop `5d036b23`, contratos 0.73.0, com o backup e o OK do proprietário. Não repetir.

@@ -63,7 +63,7 @@
 |---|---|
 | Visão geral | Dashboard |
 | Atendimento | Pacientes, Agendamentos, Aplicações, Envios ao DataSUS |
-| Comercial e marketing | Vendas, CRM, Pacotes e planos, Empresas e convênios |
+| Comercial e marketing | Vendas, Pacotes e planos, Empresas e convênios (o CRM saiu em 19/12/2026, a pedido do proprietário) |
 | Suprimentos e estoque | Catálogo de vacinas, Estoque e lotes, Transferências entre unidades, Perdas e avarias, Compras, Fornecedores |
 | Financeiro | Frente de caixa, Fluxo de caixa, Contas a pagar, Contas a receber |
 | Fiscal | Notas emitidas, Emitidas e recebidas, Notas de entrada (XML) (etapa 3), Configuração fiscal |
