@@ -228,6 +228,10 @@ it("Fechamento: se um aviso novo apareceu, nada fecha e a lista de trás se atua
   await waitFor(() =>
     expect(screen.getAllByText("Dinheiro em trânsito no fim do mês", { exact: false }).length).toBeGreaterThan(0),
   );
+  // Com a lista nova à vista, a segunda tentativa leva o aviso que faltava.
+  await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Fechar o mês" }));
+  expect(await screen.findByText("Outubro de 2026 fechado.")).toBeVisible();
+  expect(store.closings[0]!.warnings.map((w) => w.key)).toContain("cash_in_transit");
 });
 
 it("Fechamento: o Auditor só lê", async () => {

@@ -322,8 +322,8 @@ function History({
 }
 
 const CloseFormSchema = z
-  .object({ month: z.string(), acknowledged: z.array(z.string()), note: z.string() })
-  .transform(contractInput(C.AccountingClosingCreateRequestSchema));
+  .object({ note: z.string() })
+  .transform(contractInput(C.AccountingClosingCreateRequestSchema.pick({ note: true })));
 function CloseDialog({
   month,
   warnings,
@@ -359,11 +359,12 @@ function CloseDialog({
       )}
       <SupplyForm
         schema={CloseFormSchema}
-        defaults={{ month, acknowledged: warnings.map((w) => w.key), note: "" }}
+        defaults={{ note: "" }}
         label="Fechar o mês"
-        onSave={async (input) => {
+        onSave={async ({ note }) => {
           try {
-            onDone(await api.close(input));
+            // Vai o que está na tela agora: depois de uma recusa, a lista de cima já é a nova.
+            onDone(await api.close({ month, acknowledged: warnings.map((w) => w.key), note }));
           } catch (error) {
             // As pendências mudaram enquanto a pessoa conferia: a lista de trás mostra as de agora.
             if (
