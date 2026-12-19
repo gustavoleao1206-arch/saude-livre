@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import { createAdvancesMock } from "./advances";
 import type { FinanceData } from "@/features/finance/data";
 import { createTitleOperations } from "./titles";
 import { createSettlementOperations } from "./settlements";
@@ -440,6 +441,7 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     ...createTitleOperations(s),
     ...createSettlementOperations(s),
     ...createReportOperations(s),
+    ...createAdvancesMock(s),
     async alerts(input) {
       const result = await createReportOperations(s).alerts(input);
       const q = parse(C.FinanceAlertQuerySchema, input);

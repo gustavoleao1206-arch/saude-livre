@@ -23,7 +23,9 @@ function daily(day: string, units: number): Record<C.DashboardIndicator, number>
   const seed = Math.floor(at(day) / DAY) % 7;
   const sales = (10 + seed) * units;
   const applied = (18 + seed) * units;
-  const revenue = sales * 175;
+  const sold = sales * 175;
+  // A receita vem das doses aplicadas; a diferença para o vendido é o que os clientes adiantaram (ADR-0055).
+  const revenue = applied * 80;
   const losses = (20 + seed * 2) * units;
   const cost = applied * 45 + losses;
   const expenses = (200 + seed * 10) * units;
@@ -33,6 +35,8 @@ function daily(day: string, units: number): Record<C.DashboardIndicator, number>
     expenses,
     result: revenue - cost - expenses,
     margin: ((revenue - cost - expenses) / revenue) * 100,
+    sales_total: sold,
+    customer_advances: sold - revenue,
     sales_count: sales,
     average_ticket: 175,
     doses_sold: sales * 2,
@@ -47,7 +51,7 @@ function totals(from: string, to: string, units: number) {
     for (const key of C.DASHBOARD_INDICATORS) sum[key] += values[key];
   }
   sum.margin = sum.net_revenue ? (sum.result / sum.net_revenue) * 100 : 0;
-  sum.average_ticket = sum.sales_count ? sum.net_revenue / sum.sales_count : 0;
+  sum.average_ticket = sum.sales_count ? sum.sales_total / sum.sales_count : 0;
   return sum;
 }
 const numberText = (value: number, kind: C.DashboardValueKind) =>

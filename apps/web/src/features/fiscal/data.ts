@@ -130,13 +130,27 @@ export interface FiscalCreditsData {
   ): Promise<C.FiscalCreditLossList>;
 }
 
-export interface FiscalData extends FiscalDistributionData, NfeDocumentsData, FiscalCreditsData {
+/** CBS e IBS do que o cliente paga antes da dose (0.74.0, ADR-0055 §3). Só leitura. */
+export interface FiscalAdvanceTaxesData {
+  /** `GET /fiscal/advance-taxes` (`fiscal.read`): o mês de cada CNPJ. */
+  advanceTaxes(query: C.FiscalAdvanceTaxQuery): Promise<C.FiscalAdvanceTaxSummary>;
+  /** `GET /fiscal/advance-taxes/sales` (`fiscal.read`; cursor): as vendas com movimento no mês, da mais nova. */
+  advanceTaxSales(query: C.FiscalAdvanceTaxSaleQuery): Promise<C.FiscalAdvanceTaxSalePage>;
+}
+
+export interface FiscalData
+  extends FiscalDistributionData, NfeDocumentsData, FiscalCreditsData, FiscalAdvanceTaxesData {
   /** `GET /fiscal/settings` (`fiscal.settings.manage`, rede): todos os CNPJs, com a configuração. */
   settings(): Promise<C.FiscalSettingsList>;
   /** `PUT /fiscal/settings/:legalEntityId`: `version` 0 cria; depois, a versão atual. */
   updateSettings(legalEntityId: string, input: C.FiscalSettingsUpdateRequest): Promise<C.FiscalSettings>;
   /** `GET /fiscal/documents` (cursor; `unitId` obrigatório; filtros `status` e `saleId`). */
   documents(query: C.FiscalDocumentListQuery): Promise<C.FiscalDocumentPage>;
+  /**
+   * `GET /fiscal/sales/:saleId/notes` (`fiscal.read` na unidade da venda; 0.74.0, ADR-0055 §4): as notas que a venda
+   * deveria ter (a da venda e, com a nota por dose, as das doses aplicadas) e as que tem.
+   */
+  saleNotes(saleId: string): Promise<C.FiscalSaleNotes>;
   /** `GET /fiscal/documents/:id`. */
   document(id: string): Promise<C.FiscalDocument>;
   /** `POST /fiscal/documents` → 201: nota de uma venda paga sem nota válida (antiga ou substituição). */
@@ -274,6 +288,13 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
         C.FiscalDocumentPageSchema,
         await browserApi.GET("/api/v1/fiscal/documents", {
           params: { query: queryOf(C.FiscalDocumentListQuerySchema, query), header },
+        }),
+      ),
+    saleNotes: async (saleId) =>
+      parseData(
+        C.FiscalSaleNotesSchema,
+        await browserApi.GET("/api/v1/fiscal/sales/{saleId}/notes", {
+          params: { path: { saleId: pathId(saleId) }, header },
         }),
       ),
     document: async (id) =>
@@ -582,6 +603,20 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
         await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/ibpt/restore", {
           params: { path: { legalEntityId: pathId(legalEntityId) }, header: creationHeaders(session) },
           body: parseInput(C.FiscalIbptRestoreSchema, input),
+        }),
+      ),
+    advanceTaxes: async (query) =>
+      parseData(
+        C.FiscalAdvanceTaxSummarySchema,
+        await browserApi.GET("/api/v1/fiscal/advance-taxes", {
+          params: { query: queryOf(C.FiscalAdvanceTaxQuerySchema, query), header },
+        }),
+      ),
+    advanceTaxSales: async (query) =>
+      parseData(
+        C.FiscalAdvanceTaxSalePageSchema,
+        await browserApi.GET("/api/v1/fiscal/advance-taxes/sales", {
+          params: { query: queryOf(C.FiscalAdvanceTaxSaleQuerySchema, query), header },
         }),
       ),
     credits: async (query) =>

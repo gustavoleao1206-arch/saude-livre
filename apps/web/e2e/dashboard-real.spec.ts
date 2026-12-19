@@ -89,7 +89,7 @@ test("o painel gerencial: indicadores da API, filtros na URL, tabela do gráfico
 
   const panel = admin.getByRole("region", { name: "Painel gerencial" });
   await expect(panel.getByRole("heading", { name: "Painel gerencial", level: 2 })).toBeVisible();
-  // Os dez indicadores do contrato, cada um com o seu detalhamento ou o valor (a API real responde).
+  // Os indicadores do contrato, cada um com o seu detalhamento ou o valor (a API real responde).
   const overview = panel.getByRole("tabpanel");
   await expect(overview.getByText(DASHBOARD_INDICATOR_LABELS.net_revenue, { exact: true }).first()).toBeVisible({
     timeout: 30_000,
@@ -128,5 +128,5 @@ test("o painel gerencial: indicadores da API, filtros na URL, tabela do gráfico
   await admin.keyboard.press("Escape");
   await expect(sheet).toBeHidden();
   await expect(detail).toBeFocused();
-  expect(DASHBOARD_INDICATORS.length).toBe(10);
+  expect(DASHBOARD_INDICATORS.length).toBe(12);
 });

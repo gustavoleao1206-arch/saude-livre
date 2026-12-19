@@ -65,6 +65,10 @@ const settingsSchema = z.preprocess((value) => {
   }
   return input;
 }, C.FiscalSettingsUpdateRequestSchema);
+const establishmentDefaults = (s: C.FiscalSettings) => {
+  const stored = s.establishment ?? C.FiscalEstablishmentUpdateSchema.parse({});
+  return { ...stored, packageNoteTiming: stored.packageNoteTiming ?? "payment" };
+};
 const subscribe = (fn: () => void) => {
   window.addEventListener("popstate", fn);
   window.addEventListener("fiscal-location", fn);
@@ -297,7 +301,7 @@ function EntitySettings({
       cbsRate: s.cbsRate.replace(".", ","),
       ibsRate: s.ibsRate.replace(".", ","),
       national: nationalDefaults(s.national),
-      establishment: s.establishment ?? C.FiscalEstablishmentUpdateSchema.parse({}),
+      establishment: establishmentDefaults(s),
     },
   });
   const [upload, setUpload] = useState(false),
@@ -314,7 +318,7 @@ function EntitySettings({
         cbsRate: s.cbsRate.replace(".", ","),
         ibsRate: s.ibsRate.replace(".", ","),
         national: nationalDefaults(s.national),
-        establishment: s.establishment ?? C.FiscalEstablishmentUpdateSchema.parse({}),
+        establishment: establishmentDefaults(s),
       });
       loadedVersion.current = s.version;
     }
@@ -480,7 +484,7 @@ function EntitySettings({
   );
 }
 const waitHelp =
-  "0 = a nota sai no pagamento, como hoje. Com minutos, a nota da dose para aplicar na hora espera a aplicação para sair com o lote. Pacote e aplicação futura saem no pagamento, sem lote.";
+  "0 = a nota sai no pagamento, como hoje. Com minutos, a nota da dose para aplicar na hora espera a aplicação para sair com o lote. A aplicação futura sai no pagamento, sem lote.";
 function SettingsFields({
   tab,
   s,
@@ -532,6 +536,28 @@ function SettingsFields({
             help={`De 0 a ${C.FISCAL_APPLICATION_WAIT_MAX_MINUTES.toLocaleString("pt-BR")} minutos.`}
           />
           <p className="text-sm text-muted-foreground">{waitHelp}</p>
+          <Field
+            name="establishment.packageNoteTiming"
+            label="Nota do pacote"
+            options={C.FISCAL_PACKAGE_NOTE_TIMING_LABELS}
+            help="Vale para as vendas quitadas a partir da mudança. As já quitadas seguem como estão."
+          />
+          {watch("establishment.packageNoteTiming") === "application" ? (
+            <div role="status" className="space-y-2 rounded-lg border p-3 text-sm">
+              <p>
+                Com a emissão automática ligada, cada dose do pacote entra na fila quando é aplicada. O que não é pacote
+                sai na quitação da venda.
+              </p>
+              <p>
+                O pagamento antecipado continua gerando CBS e IBS, e o sistema ainda não emite o documento dele. Os
+                valores estão em Antecipação de CBS e IBS.
+              </p>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              Uma nota da venda inteira, com o pacote, quando ela é quitada.
+            </p>
+          )}
         </>
       );
     case "nfse":

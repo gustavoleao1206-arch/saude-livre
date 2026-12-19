@@ -85,7 +85,7 @@ function ManagementContent({ session }: { session: C.SessionContext }) {
           Painel gerencial
         </h2>
         <p className="mt-1 text-sm text-muted-foreground">
-          Resultados por competência, vendas e posição atual do estoque.
+          A receita e o custo entram quando a dose é aplicada. O total vendido fica em Vendas.
         </p>
       </div>
       <ManagementFilters
@@ -148,15 +148,22 @@ function ManagementContent({ session }: { session: C.SessionContext }) {
                 <SeriesChart data={data} mode="overview" onDetail={onDetail} />
               </TabsContent>
               <TabsContent value="sales" className="min-w-0 space-y-5">
-                {indicators(["sales_count", "average_ticket", "doses_sold", "doses_applied"])}
+                {indicators([
+                  "sales_total",
+                  "customer_advances",
+                  "sales_count",
+                  "average_ticket",
+                  "doses_sold",
+                  "doses_applied",
+                ])}
                 <div className="grid min-w-0 gap-5 xl:grid-cols-2">
                   <SeriesChart data={data} mode="doses" onDetail={onDetail} />
                   <BreakdownChart
                     api={api}
                     query={displayedQuery}
-                    indicator="net_revenue"
+                    indicator="sales_total"
                     dimension="payment_method"
-                    title="Receita por forma de pagamento"
+                    title="Total vendido por forma de pagamento"
                     donut
                     onDetail={onDetail}
                   />

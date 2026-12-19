@@ -1,4 +1,5 @@
 "use client";
+import * as C from "@sl/contracts";
 import { useId, Children, cloneElement, isValidElement, type ReactNode } from "react";
 import { Table } from "@/features/sales/shared";
 import tableStyles from "./table.module.css";
@@ -61,6 +62,43 @@ export function Filter({
         </select>
       ) : (
         <Input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} />
+      )}
+    </div>
+  );
+}
+
+/** O mês das telas de adiantamento e antecipação: de janeiro de 2026 ao mês corrente. */
+export const validAdvanceMonth = (month: string, current: string) =>
+  C.AdvanceMonthSchema.safeParse(month).success && month <= current;
+export function AdvanceMonthFilter({
+  value,
+  current,
+  onChange,
+}: {
+  value: string;
+  current: string;
+  onChange: (value: string) => void;
+}) {
+  const id = useId();
+  const invalid = !validAdvanceMonth(value, current);
+  return (
+    <div className="grid min-w-0 gap-2 text-sm font-medium">
+      <label htmlFor={id}>Mês</label>
+      <Input
+        id={id}
+        className="h-11"
+        type="month"
+        min={C.ADVANCE_EARLIEST_MONTH}
+        max={current}
+        value={value}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-erro` : undefined}
+        onChange={(event) => onChange(event.target.value)}
+      />
+      {invalid && (
+        <p id={`${id}-erro`} role="alert" className="text-danger">
+          Escolha um mês entre janeiro de 2026 e o mês atual.
+        </p>
       )}
     </div>
   );
