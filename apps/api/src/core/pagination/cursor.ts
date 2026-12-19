@@ -85,7 +85,10 @@ export type NameCursorList =
   // ADR-0045 etapa 5: as execuções das rotinas, os relatórios programados e o histórico das movimentações.
   | 'stock_routine_runs'
   | 'stock_scheduled_reports'
-  | 'stock_audit_movements';
+  | 'stock_audit_movements'
+  // ADR-0056: o diário contábil e as perdas de vacina.
+  | 'accounting_entries'
+  | 'accounting_losses';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

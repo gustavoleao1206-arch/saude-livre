@@ -647,6 +647,9 @@ async function cursorAlheio(
     stock_routine_runs: '/stock/routines/runs',
     stock_scheduled_reports: '/stock/scheduled-reports',
     stock_audit_movements: '/stock/audit/movements',
+    // ADR-0056: o diário e as perdas, por CNPJ (o atacante pede os do próprio).
+    accounting_entries: `/accounting/entries?legalEntityId=${atk.legalEntityId}&month=${mesDe(m)}`,
+    accounting_losses: `/accounting/losses?legalEntityId=${atk.legalEntityId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,

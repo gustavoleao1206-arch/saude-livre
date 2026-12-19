@@ -1361,19 +1361,21 @@ model StockDisposalItem {
 
 /// Arquivo do descarte, da avaliação técnica ou da ocorrência do equipamento (só inclusão).
 model StockAttachment {
-  tenantId    String   @map("tenant_id") @db.Uuid
-  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  unitId      String   @map("unit_id") @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId       String   @map("unit_id") @db.Uuid
   /// disposal | block_evaluation | equipment_event
-  ownerType   String   @map("owner_type")
-  ownerId     String   @map("owner_id") @db.Uuid
-  fileName    String   @map("file_name")
-  contentType String   @map("content_type")
-  sizeBytes   Int      @map("size_bytes")
-  sha256      String   @db.Char(64)
-  data        Bytes
-  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy   String   @map("created_by") @db.Uuid
+  ownerType    String   @map("owner_type")
+  /// sanitary_report | destruction_proof | other: só no descarte (ADR-0056)
+  documentType String?  @map("document_type")
+  ownerId      String   @map("owner_id") @db.Uuid
+  fileName     String   @map("file_name")
+  contentType  String   @map("content_type")
+  sizeBytes    Int      @map("size_bytes")
+  sha256       String   @db.Char(64)
+  data         Bytes
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String   @map("created_by") @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, ownerType, ownerId], map: "stock_attachments_owner_idx")
@@ -2791,6 +2793,8 @@ model FinanceTitle {
   /// Conta onde o dinheiro é esperado (conta de recebimento do PIX, conta do adquirente).
   expectedAccountId          String?   @map("expected_account_id") @db.Uuid
   issuedOn                   DateTime  @map("issued_on") @db.Date
+  /// ADR-0056: o mês do resultado (dia 1); nulo segue o vencimento (despesa fixa) ou a emissão.
+  competenceOn               DateTime? @map("competence_on") @db.Date
   dueOn                      DateTime? @map("due_on") @db.Date
   amount                     Decimal   @db.Decimal(14, 2)
   feeAmount                  Decimal?  @map("fee_amount") @db.Decimal(14, 2)
@@ -4598,4 +4602,170 @@ model IntercompanyClosingEntry {
   @@id([tenantId, closingId, entryId])
   @@index([tenantId, entryId], map: "intercompany_closing_entries_entry_idx")
   @@map("intercompany_closing_entries")
+}
+
+/// Contábil (ADR-0056): o primeiro dia e a versão do cadastro.
+model AccountingSettings {
+  tenantId  String   @id @map("tenant_id") @db.Uuid
+  startsOn  DateTime @map("starts_on") @db.Date
+  version   Int      @default(1)
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  @@map("accounting_settings")
+}
+
+/// Plano de contas. Os grupos não recebem lançamento; a conta automática é usada pelas regras do banco.
+model AccountingAccount {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  parentId   String?  @map("parent_id") @db.Uuid
+  code       String
+  name       String
+  section    String
+  postable   Boolean
+  deductible Boolean  @default(true)
+  systemKey  String?  @map("system_key")
+  automatic  Boolean  @default(false)
+  /// active | inactive
+  status     String   @default("active")
+  version    Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy  String?  @map("created_by") @db.Uuid
+  updatedAt  DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy  String?  @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, code], map: "accounting_accounts_code_key")
+  @@map("accounting_accounts")
+}
+
+/// Centros de custo criados pela rede. O da unidade é a própria unidade.
+model AccountingCostCenter {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name      String
+  /// active | inactive
+  status    String   @default("active")
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String   @map("created_by") @db.Uuid
+  updatedAt DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy String?  @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdBy], map: "accounting_cost_centers_created_by_purge_idx")
+  @@map("accounting_cost_centers")
+}
+
+/// O vínculo da categoria financeira ou da conta do caixa/banco com a conta contábil.
+model AccountingMapping {
+  tenantId         String   @map("tenant_id") @db.Uuid
+  id               String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  categoryId       String?  @map("category_id") @db.Uuid
+  financeAccountId String?  @map("finance_account_id") @db.Uuid
+  accountId        String   @map("account_id") @db.Uuid
+  costCenterId     String?  @map("cost_center_id") @db.Uuid
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy        String   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, categoryId], map: "accounting_mappings_category_key")
+  @@unique([tenantId, financeAccountId], map: "accounting_mappings_finance_account_key")
+  @@index([tenantId, accountId], map: "accounting_mappings_account_idx")
+  @@index([tenantId, updatedBy], map: "accounting_mappings_updated_by_purge_idx")
+  @@map("accounting_mappings")
+}
+
+/// Fechamento do mês. Só a accounting_close grava; só a accounting_reopen reabre.
+model AccountingClosing {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  month        DateTime  @db.Date
+  closedAt     DateTime  @default(now()) @map("closed_at") @db.Timestamptz(6)
+  closedBy     String    @map("closed_by") @db.Uuid
+  note         String?
+  warnings     Json      @default("[]")
+  entries      Int
+  reopenedAt   DateTime? @map("reopened_at") @db.Timestamptz(6)
+  reopenedBy   String?   @map("reopened_by") @db.Uuid
+  reopenReason String?   @map("reopen_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, closedBy], map: "accounting_closings_closed_by_purge_idx")
+  @@map("accounting_closings")
+}
+
+/// Lançamento gravado no fechamento: nunca muda.
+model AccountingEntry {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  closingId     String    @map("closing_id") @db.Uuid
+  legalEntityId String    @map("legal_entity_id") @db.Uuid
+  number        Int
+  kind          String
+  sourceId      String    @map("source_id") @db.Uuid
+  postedOn      DateTime  @map("posted_on") @db.Date
+  factOn        DateTime? @map("fact_on") @db.Date
+  description   String
+  document      String?
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, closingId, kind, sourceId, legalEntityId], map: "accounting_entries_source_key")
+  @@unique([tenantId, closingId, legalEntityId, number], map: "accounting_entries_number_key")
+  @@index([tenantId, legalEntityId, postedOn], map: "accounting_entries_day_idx")
+  @@map("accounting_entries")
+}
+
+/// As linhas do lançamento: positivo é débito, negativo é crédito.
+model AccountingLine {
+  tenantId     String  @map("tenant_id") @db.Uuid
+  entryId      String  @map("entry_id") @db.Uuid
+  position     Int
+  accountId    String  @map("account_id") @db.Uuid
+  costCenterId String? @map("cost_center_id") @db.Uuid
+  unitId       String? @map("unit_id") @db.Uuid
+  rule         String
+  amount       Decimal @db.Decimal(14, 2)
+  deductible   Boolean
+
+  @@id([tenantId, entryId, position])
+  @@index([tenantId, accountId], map: "accounting_lines_account_idx")
+  @@map("accounting_lines")
+}
+
+/// Despesa sem documento fiscal aceita no fechamento, com o motivo.
+model AccountingDocumentWaiver {
+  tenantId  String    @map("tenant_id") @db.Uuid
+  id        String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  titleId   String    @map("title_id") @db.Uuid
+  reason    String
+  waivedAt  DateTime  @default(now()) @map("waived_at") @db.Timestamptz(6)
+  waivedBy  String    @map("waived_by") @db.Uuid
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy String?   @map("revoked_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, titleId], map: "accounting_document_waivers_title_idx")
+  @@index([tenantId, waivedBy], map: "accounting_document_waivers_waived_by_purge_idx")
+  @@map("accounting_document_waivers")
+}
+
+/// A conferência da perda de vacina: só INSERT, vale a última.
+model AccountingLossReview {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  disposalId   String    @map("disposal_id") @db.Uuid
+  /// deductible | nondeductible
+  decision     String
+  reportNumber String?   @map("report_number")
+  reportOn     DateTime? @map("report_on") @db.Date
+  authority    String?
+  note         String?
+  reviewedAt   DateTime  @default(now()) @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy   String    @map("reviewed_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, disposalId, reviewedAt(sort: Desc), id(sort: Desc)], map: "accounting_loss_reviews_disposal_idx")
+  @@index([tenantId, reviewedBy], map: "accounting_loss_reviews_reviewed_by_purge_idx")
+  @@map("accounting_loss_reviews")
 }

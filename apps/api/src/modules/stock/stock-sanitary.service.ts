@@ -5,6 +5,7 @@ import {
   STOCK_LOSS_REASONS,
   STOCK_LOSS_REASONS_WITHOUT_DISPOSAL,
   type StockAttachment,
+  type StockAttachmentDocument,
   type StockAttachmentList,
   type StockAttachmentOwner,
   type StockAttachmentType,
@@ -607,7 +608,12 @@ export class StockSanitaryService {
   async uploadAttachment(
     auth: RequestAuth,
     client: ClientInfo,
-    query: { ownerType: StockAttachmentOwner; ownerId: string; fileName: string },
+    query: {
+      ownerType: StockAttachmentOwner;
+      ownerId: string;
+      fileName: string;
+      document?: StockAttachmentDocument | undefined;
+    },
     contentType: string | undefined,
     body: unknown,
   ): Promise<StockAttachment> {
@@ -636,6 +642,7 @@ export class StockSanitaryService {
           unitId,
           ownerType: query.ownerType,
           ownerId: query.ownerId,
+          documentType: query.document ?? null,
           fileName: query.fileName,
           contentType: type,
           sizeBytes: data.length,
@@ -657,6 +664,7 @@ export class StockSanitaryService {
           changes: {
             ownerType: query.ownerType,
             ownerId: query.ownerId,
+            ...(query.document ? { document: query.document } : {}),
             fileName: query.fileName,
             contentType: type,
             sizeBytes: data.length,

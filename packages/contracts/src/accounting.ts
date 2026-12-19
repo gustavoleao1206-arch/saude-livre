@@ -208,7 +208,8 @@ export const ACCOUNTING_CATEGORY_HINTS: readonly { key: string; words: readonly 
   { key: 'income_tax_irpj', words: ['irpj'] },
   { key: 'income_tax_csll', words: ['csll'] },
   { key: 'tax_iss', words: ['iss', 'issqn'] },
-  { key: 'tax_cbs_ibs', words: ['cbs', 'ibs', 'pis', 'cofins'] },
+  { key: 'tax_cbs_ibs', words: ['cbs', 'ibs'] },
+  { key: 'tax_pis_cofins', words: ['pis', 'cofins'] },
   { key: 'payroll_charges', words: ['fgts', 'inss', 'encargo', 'encargos'] },
   { key: 'payroll_benefits', words: ['beneficio', 'beneficios', 'vale transporte', 'vale refeicao', 'plano de saude'] },
   { key: 'payroll_nursing', words: ['enfermagem', 'enfermeira', 'enfermeiro', 'vacinador', 'vacinadora'] },
@@ -235,7 +236,7 @@ export const ACCOUNTING_CATEGORY_HINTS: readonly { key: string; words: readonly 
   { key: 'marketing', words: ['marketing', 'publicidade', 'propaganda', 'anuncio', 'anuncios', 'midia'] },
   { key: 'gifts', words: ['brinde', 'brindes', 'presente', 'doacao'] },
   { key: 'bank_fees', words: ['tarifa', 'tarifas', 'banco', 'bancaria', 'bancarias', 'iof'] },
-  { key: 'financial_expense', words: ['juros'] },
+  { key: 'interest_expense', words: ['juros'] },
   { key: 'fines', words: ['multa', 'multas'] },
   { key: 'fixed_assets', words: ['equipamento', 'equipamentos', 'imobilizado', 'movel', 'moveis', 'computador'] },
 ];
@@ -397,12 +398,18 @@ export const AccountingStatementQuerySchema = z
   });
 export type AccountingStatementQuery = z.infer<typeof AccountingStatementQuerySchema>;
 
-/** Saldo de uma conta de resultado num mês: débito menos crédito, em centavos. */
+/**
+ * Saldo de uma conta de resultado num mês: débito menos crédito, em centavos. A marca dedutível é a da época: a conta que mudou
+ * de marca traz uma linha para cada uma, e o mês fechado não muda.
+ */
 export interface AccountingResultRow {
   readonly account: AccountingAccountRef & { section: AccountingSection; deductible: boolean };
   readonly month: string;
   readonly balance: bigint;
 }
+
+/** O IRPJ e a CSLL já ficam depois do resultado antes deles: não somam no total indedutível. */
+const NONDEDUCTIBLE_SECTIONS: readonly AccountingSection[] = DEDUCTIBLE_SECTIONS.filter((s) => s !== 'income_tax');
 
 /** Monta a DRE a partir dos saldos das contas de resultado (a mesma conta na API e na API fictícia). */
 export const buildAccountingStatement = (
@@ -418,19 +425,22 @@ export const buildAccountingStatement = (
     total: centsToMoney(sum(values)),
   });
   const accounts = new Map<string, { ref: AccountingResultRow['account']; values: bigint[] }>();
+  const nondeductible = zero();
   for (const row of rows) {
     const at = index.get(row.month);
     if (at === undefined || isBalanceSection(row.account.section)) continue;
-    const entry = accounts.get(row.account.id) ?? { ref: row.account, values: zero() };
+    const values = accounts.get(row.account.id)?.values ?? zero();
     // Crédito aumenta o resultado; débito diminui.
-    entry.values[at] = entry.values[at]! - row.balance;
-    accounts.set(row.account.id, entry);
+    values[at] = values[at]! - row.balance;
+    accounts.set(row.account.id, { ref: row.account, values });
+    if (!row.account.deductible && NONDEDUCTIBLE_SECTIONS.includes(row.account.section)) {
+      nondeductible[at] = nondeductible[at]! + row.balance;
+    }
   }
   const ordered = [...accounts.values()]
     .filter((a) => a.values.some((v) => v !== 0n))
     .sort((a, b) => compareAccountingCodes(a.ref.code, b.ref.code));
   const running = zero();
-  const nondeductible = zero();
   const lines = ACCOUNTING_STATEMENT_LINES.map((line) => {
     if ('total' in line) return { key: line.key, label: line.label, isTotal: true, ...view(running), accounts: [] };
     const mine = ordered.filter((a) => (line.sections as readonly AccountingSection[]).includes(a.ref.section));
@@ -439,9 +449,6 @@ export const buildAccountingStatement = (
       a.values.forEach((v, i) => {
         values[i] = values[i]! + v;
         running[i] = running[i]! + v;
-        if (!a.ref.deductible && a.ref.section !== 'income_tax' && DEDUCTIBLE_SECTIONS.includes(a.ref.section)) {
-          nondeductible[i] = nondeductible[i]! - v;
-        }
       });
     }
     return {
@@ -759,15 +766,17 @@ export const ACCOUNTING_LOSS_SITUATION_LABELS: Record<AccountingLossSituation, s
   not_applicable: 'Sem descarte possível',
 };
 
-export const AccountingLossReviewSchema = z.object({
-  id: UuidSchema,
-  decision: z.enum(['deductible', 'nondeductible']),
-  reportNumber: z.string().nullable(),
-  reportOn: IsoDateSchema.nullable(),
-  authority: z.string().nullable(),
-  note: z.string().nullable(),
-  reviewed: PersonStampSchema,
-});
+export const AccountingLossReviewSchema = z
+  .object({
+    id: UuidSchema,
+    decision: z.enum(['deductible', 'nondeductible']),
+    reportNumber: z.string().nullable(),
+    reportOn: IsoDateSchema.nullable(),
+    authority: z.string().nullable(),
+    note: z.string().nullable(),
+    reviewed: PersonStampSchema,
+  })
+  .meta({ id: 'AccountingLossReview' });
 export type AccountingLossReview = z.infer<typeof AccountingLossReviewSchema>;
 
 export const AccountingLossSchema = z

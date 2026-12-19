@@ -95,6 +95,10 @@ const titleLabel = (row: { direction: string; origin: string; installmentNumber:
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
 const dateColumn = (v: string): Date => new Date(`${v}T00:00:00Z`);
+const monthColumn = (month: string | null): Date | null => (month ? dateColumn(`${month}-01`) : null);
+/** ADR-0056: o mês em que a conta entra no resultado (a mesma regra de `accounting_title_date`). */
+const competenceOf = (r: Pick<TitleRow, 'competenceOn' | 'recurringId' | 'dueOn' | 'issuedOn'>): string =>
+  dateOf(r.competenceOn ?? (r.recurringId ? r.dueOn : null) ?? r.issuedOn).slice(0, 7);
 /** Fim da ordem por vencimento (os sem vencimento vêm por último). */
 const NO_DUE = '9999-12-31';
 
@@ -212,6 +216,7 @@ export class FinanceTitlesService {
         category: r.categoryId ? (category.get(r.categoryId) ?? null) : null,
         expectedAccount: r.expectedAccountId ? (account.get(r.expectedAccountId) ?? null) : null,
         issuedOn: dateOf(r.issuedOn),
+        competence: competenceOf(r),
         dueOn,
         amount: m2(r.amount),
         feeAmount: r.feeAmount ? m2(r.feeAmount) : null,
@@ -595,6 +600,7 @@ export class FinanceTitlesService {
             // (ADR-0037) Só a conta a pagar de uma parcela traz o código (o contrato confere).
             paymentCode: input.paymentCode,
             issuedOn,
+            competenceOn: monthColumn(input.competence),
             dueOn: addMonthsClamped(firstDue, i),
             amount: centsToMoney(amount),
             installmentNumber: i + 1,
@@ -622,6 +628,7 @@ export class FinanceTitlesService {
         titleIds: ids,
         // (ADR-0037) Só se veio o código, nunca o código.
         paymentCode: input.paymentCode !== null,
+        ...(input.competence ? { competence: input.competence } : {}),
       });
       return { items: await this.views(tx, rows) };
     });
@@ -689,6 +696,8 @@ export class FinanceTitlesService {
           categoryId: input.categoryId,
           expectedAccountId: input.accountId,
           issuedOn: dateColumn(today),
+          // Sem a competência, vale o mês em que o dinheiro andou.
+          competenceOn: monthColumn(input.competence ?? input.settledOn.slice(0, 7)),
           dueOn: dateColumn(input.settledOn),
           amount: input.amount,
           installmentNumber: 1,
@@ -709,6 +718,7 @@ export class FinanceTitlesService {
         categoryId: input.categoryId,
         counterpartyKind: input.counterparty.kind,
         titleIds: [row.id],
+        competence: competenceOf(row),
       });
       await this.settlements.recordBatch(
         tx,
@@ -754,9 +764,9 @@ export class FinanceTitlesService {
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id, 'finance.write');
       assertVersion(row, input.version);
-      if (!EDITABLE.has(row.origin) || row.status === 'cancelled' || cents(row.settledAmount) > 0n) {
+      if (!EDITABLE.has(row.origin) || row.status === 'cancelled') {
         throw new ProblemException('finance.invalid_transition', {
-          detail: 'Este título muda pela origem (venda, devolução ou cartão) ou já tem baixa.',
+          detail: 'Este título muda pela origem (venda, devolução ou cartão).',
         });
       }
       if (
@@ -773,6 +783,7 @@ export class FinanceTitlesService {
         dueOn: row.dueOn ? dateOf(row.dueOn) : null,
         expectedAccountId: row.expectedAccountId,
         amount: m2(row.amount),
+        competence: competenceOf(row),
       };
       const next = {
         ...input,
@@ -792,6 +803,16 @@ export class FinanceTitlesService {
         throw fieldError('paymentCode', 'O código de pagamento é só da conta a pagar');
       }
       if (Object.keys(after).length === 0 && !codeChanged) throw noChanges();
+      // ADR-0056: depois da baixa, só a competência e o número do documento que faltava (o fechamento contábil cobra).
+      if (
+        cents(row.settledAmount) > 0n &&
+        (codeChanged ||
+          Object.keys(after).some((k) => k !== 'competence' && !(k === 'documentNumber' && row.documentNumber === null)))
+      ) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail: 'Este título já tem baixa: só a competência e o número do documento que falta podem mudar.',
+        });
+      }
       // Revisão da 4b (N2, 2.4.11): os títulos da nota não passam do total dela (tolerância do M04).
       if (after.amount !== undefined && row.origin === 'stock_receipt' && row.stockReceiptId) {
         const [receipt, siblings] = await Promise.all([
@@ -819,6 +840,7 @@ export class FinanceTitlesService {
         ...(after.categoryId !== undefined ? { categoryId: after.categoryId } : {}),
         ...(after.dueOn !== undefined ? { dueOn: dateColumn(after.dueOn as string) } : {}),
         ...('expectedAccountId' in after ? { expectedAccountId: after.expectedAccountId as string | null } : {}),
+        ...(after.competence !== undefined ? { competenceOn: monthColumn(after.competence as string) } : {}),
         ...(codeChanged ? { paymentCode: input.paymentCode ?? null } : {}),
         // Revisão da 4b (decisão 12): quem muda o valor não aprova, e a dispensa da aprovação cai.
         ...(after.amount !== undefined

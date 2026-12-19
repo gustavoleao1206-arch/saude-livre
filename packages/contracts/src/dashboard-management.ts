@@ -17,8 +17,8 @@ import { IsoDateTimeSchema, UuidSchema } from './common.js';
  *   saída sem custo gravado entra a zero, e a dose estornada sai no dia do estorno;
  * - **total vendido:** o valor vigente das vendas confirmadas no período (indicador comercial, fora do resultado);
  * - **adiantamento de clientes:** no fim do período, o que foi pago e ainda não virou dose aplicada;
- * - **despesas:** as do caixa e os títulos a pagar do Financeiro (manuais, fixos e já pagos, pela emissão), mais as taxas
- *   de cartão; as notas de vacina não entram (viram custo quando a dose é aplicada).
+ * - **despesas:** as do caixa e os títulos a pagar do Financeiro (manuais, fixos e já pagos, no mês de competência,
+ *   ADR-0056), mais as taxas de cartão; as notas de vacina não entram (viram custo quando a dose é aplicada).
  */
 
 export const DASHBOARD_MAX_DAYS = 400;

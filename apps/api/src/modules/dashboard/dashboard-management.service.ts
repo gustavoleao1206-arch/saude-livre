@@ -38,6 +38,9 @@ const unionAll = (parts: Sql[]): Sql => parts.reduce((acc, part) => sql`${acc} U
 const RECORDED_COST = sql`coalesce(m.total_cost, 0)`;
 const WITHOUT_COST = sql`(coalesce(m.total_cost, 0) = 0 OR coalesce(m.uncosted_doses, 1) > 0)`;
 
+/** (ADR-0056) O dia do título no resultado: o da competência, o mesmo do Contábil. */
+const COMPETENCE = sql`accounting_title_date(t.competence_on, t.recurring_id IS NOT NULL, t.due_on, t.issued_on)`;
+
 /** A data local da unidade e o recorte grosso pelo índice (um dia de folga de cada lado). */
 const localDay = (col: Sql) => sql`(${col} AT TIME ZONE u.timezone)::date`;
 const inPeriod = (col: Sql, from: string, to: string) =>
@@ -72,10 +75,10 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
            AND NOT EXISTS (SELECT 1 FROM cash_reversal_requests q
                             WHERE q.tenant_id = i.tenant_id AND q.income_id = i.id AND q.status = 'approved')
         UNION ALL
-        SELECT t.issued_on, t.unit_id, NULL, t.category_id, 'finance_income', t.amount, false
+        SELECT ${COMPETENCE}, t.unit_id, NULL, t.category_id, 'finance_income', t.amount, false
           FROM finance_titles t
          WHERE t.unit_id = ANY(${U}) AND t.direction = 'receivable' AND t.origin = 'manual' AND t.status <> 'cancelled'
-           AND t.issued_on BETWEEN ${from}::date AND ${to}::date`;
+           AND ${COMPETENCE} BETWEEN ${from}::date AND ${to}::date`;
     case 'expenses':
       // As despesas do caixa (fora as estornadas), os títulos a pagar do Financeiro (manuais, fixos e já pagos; fora os
       // cancelados; as notas de vacina não entram) e as taxas de cartão.
@@ -87,10 +90,10 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
            AND NOT EXISTS (SELECT 1 FROM cash_reversal_requests q
                             WHERE q.tenant_id = x.tenant_id AND q.expense_id = x.id AND q.status = 'approved')
         UNION ALL
-        SELECT t.issued_on, t.unit_id, NULL, t.category_id, 'finance_expense', t.amount, false
+        SELECT ${COMPETENCE}, t.unit_id, NULL, t.category_id, 'finance_expense', t.amount, false
           FROM finance_titles t
          WHERE t.unit_id = ANY(${U}) AND t.direction = 'payable' AND t.origin = 'manual' AND t.status <> 'cancelled'
-           AND t.issued_on BETWEEN ${from}::date AND ${to}::date
+           AND ${COMPETENCE} BETWEEN ${from}::date AND ${to}::date
         UNION ALL
         SELECT t.issued_on, t.unit_id, NULL, NULL, 'card_fee', t.fee_amount, false
           FROM finance_titles t

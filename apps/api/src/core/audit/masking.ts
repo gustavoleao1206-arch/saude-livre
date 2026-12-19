@@ -231,6 +231,19 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.certificate_uploaded': ['cnpj', 'serialNumber', 'fingerprint', 'notAfter', 'replacedCertificateId'],
   'fiscal.certificate_removed': ['cnpj', 'fingerprint'],
   // ADR-0032 §7: a exportação contábil com as contagens e o SHA-256 do ZIP; nunca o conteúdo.
+  // ADR-0056: o motivo da dispensa, da reabertura e as notas são texto livre e ficam na própria linha, não aqui.
+  'accounting.settings_updated': ['before.startMonth', 'after.startMonth'],
+  'accounting.account_created': ['code', 'name', 'section', 'deductible'],
+  'accounting.account_updated': ['code', 'name', 'deductible', 'status'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'accounting.cost_center_created': ['name'],
+  'accounting.cost_center_updated': ['name', 'status'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'accounting.mappings_updated': ['count', 'items.target', 'items.id', 'items.account', 'items.costCenterId'],
+  'accounting.month_closed': ['month', 'entries', 'warnings.key', 'warnings.count'],
+  'accounting.month_reopened': ['month'],
+  'accounting.document_waived': ['titleId'],
+  'accounting.document_waiver_revoked': ['titleId'],
+  'accounting.loss_reviewed': ['disposalId', 'decision', 'reportNumber', 'reportOn'],
+  'accounting.journal_exported': ['month', 'format', 'consolidated', 'provisional', 'rows', 'bytes', 'sha256'],
   'fiscal.accounting_exported': [
     'month',
     'partialMonth',
@@ -675,7 +688,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'doses',
   ],
   'stock.disposal_cancelled': ['movementIds', 'doses'],
-  'stock.attachment_added': ['ownerType', 'ownerId', 'contentType', 'sizeBytes', 'sha256'],
+  'stock.attachment_added': ['ownerType', 'ownerId', 'document', 'contentType', 'sizeBytes', 'sha256'],
   'stock.lot_traced': ['lotNumber', 'units', 'people', 'peopleRestricted'],
   'stock.recall_report_viewed': ['lotNumber', 'units', 'people', 'peopleRestricted'],
   'cold_equipment.deactivated': [],
@@ -800,9 +813,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     // 0.72.0 (ADR-0054 §13): a nota que gerou a conta
     'distributionDocumentId',
     'nfeDocumentId',
+    // 0.75.0 (ADR-0056): o mês informado
+    'competence',
   ],
   'finance.title_updated': [
-    ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [
+    ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount', 'competence'].flatMap((f) => [
       `before.${f}`,
       `after.${f}`,
     ]),

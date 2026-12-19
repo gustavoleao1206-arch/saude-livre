@@ -474,7 +474,8 @@ export type FinanceTitleCreateRequest = z.input<typeof FinanceTitleCreateRequest
 
 /**
  * Edição (lançamento manual, nota de vacina e saldo do sistema anterior). O valor só muda "a conferir"; os
- * outros campos, enquanto nada foi baixado.
+ * outros campos, enquanto nada foi baixado. (0.75.0, ADR-0056) Depois da baixa, só a competência e o número do documento que
+ * faltava.
  */
 export const FinanceTitleUpdateRequestSchema = z
   .object({
@@ -511,7 +512,7 @@ export const FinanceTitleSettledCreateRequestSchema = z
     amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero'),
     accountId: z.uuid({ error: 'Selecione a conta' }),
     settledOn: IsoDateSchema,
-    /** (0.75.0, ADR-0056) O mês de competência; sem ele, o da emissão. */
+    /** (0.75.0, ADR-0056) O mês de competência; sem ele, o do dia em que o dinheiro andou. */
     competence: CompetenceMonthSchema.nullable().default(null),
   })
   .meta({ id: 'FinanceTitleSettledCreateRequest' });
