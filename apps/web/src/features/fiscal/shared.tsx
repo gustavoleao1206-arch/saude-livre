@@ -41,12 +41,15 @@ export function FiscalPage({
   title,
   settings = false,
   distribution = false,
+  inbound = false,
   children,
 }: {
   title: string;
   settings?: boolean;
   /** Notas do Ambiente Nacional: são do CNPJ, e não da unidade, por isso pedem `fiscal.read` num vínculo de rede. */
   distribution?: boolean;
+  /** Notas de entrada em XML (ADR-0054): as NF-e que chegam aos CNPJs que o usuário acompanha. */
+  inbound?: boolean;
   children: ReactNode;
 }) {
   const session = useSession();
@@ -60,7 +63,9 @@ export function FiscalPage({
         description={
           distribution
             ? "Notas de cada CNPJ no Ambiente Nacional da NFS-e"
-            : "Notas de serviço emitidas no pagamento da venda"
+            : inbound
+              ? "NF-e de compra e de transferência, com os impostos de cada item"
+              : "Notas de serviço emitidas no pagamento da venda"
         }
         breadcrumb={[{ label: GROUPS.fiscal }, { label: title }]}
       />
@@ -73,6 +78,14 @@ export function FiscalPage({
                 href="/fiscal"
               >
                 Notas emitidas
+              </Link>
+            )}
+            {read && (
+              <Link
+                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
+                href="/fiscal/entradas"
+              >
+                Notas de entrada (XML)
               </Link>
             )}
             {networkRead && (

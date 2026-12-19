@@ -188,6 +188,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.distribution_requested': ['environment'],
   'fiscal.distribution_fetched': ['environment', 'issued', 'received', 'other', 'events', 'unreadable', 'lastNsu'],
   'fiscal.distribution_xml_downloaded': ['role', 'number'],
+  // ADR-0054: nunca os valores nem os itens da nota.
+  'fiscal.nfe_stored': ['kind', 'number', 'series', 'items'],
+  'fiscal.nfe_xml_downloaded': ['kind', 'number', 'series'],
   // ADR-0049 etapa 2: nunca o token do IBPT, só se ele mudou.
   'fiscal.ibpt_settings_updated': ['enabled', 'accessChanged'],
   'fiscal.ibpt_checked': ['mode', 'result'],
@@ -501,6 +504,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'doses',
     'itemCount',
     'withoutOrder',
+    // ADR-0054: a compra entrou na Filial (o motivo fica no recebimento).
+    'branchPurchase',
     'quarantine',
     'arrivalOutOfRange',
     'priceAboveOrder',
@@ -533,6 +538,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.transfer_cancelled': ['number', 'status', 'reason'],
   'stock.transfer_received': ['number', 'temperature', 'outOfRange', 'lines', 'discrepancy', 'partial'],
   'stock.transfer_resolved': ['number', 'lines', 'reason'],
+  'stock.transfer_note_adjusted': ['number', 'kind', 'doses', 'resolution', 'nfeKey'],
   // M10c (ADR-0030): a chave da rede e a taxa; o fechamento e o estorno, com os CNPJs, os valores e os títulos.
   'intercompany.settings_changed': ['crossEntityEnabled', 'feePerDose'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'intercompany.closed': ['number', 'competence', 'dueOn', 'entries', 'pairs', 'titleIds'],

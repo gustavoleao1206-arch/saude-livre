@@ -9,6 +9,7 @@ import {
   CalendarDays,
   ChartNoAxesCombined,
   FileArchive,
+  FileDown,
   FileUp,
   Handshake,
   Inbox,
@@ -247,6 +248,14 @@ export const navigation: NavigationGroup[] = [
         icon: Inbox,
         permission: "fiscal.read",
         network: true,
+        status: "available",
+      },
+      {
+        id: "fiscal-inbound",
+        label: "Notas de entrada (XML)",
+        href: "/fiscal/entradas",
+        icon: FileDown,
+        permission: "fiscal.read",
         status: "available",
       },
       {

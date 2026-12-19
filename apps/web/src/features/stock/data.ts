@@ -44,6 +44,7 @@ import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
+import { uploadNfe } from "@/features/fiscal/nfe-upload";
 import { receiptDocumentFileProblem, receiptDocumentFileType } from "./receipt-files";
 
 export interface StockData {
@@ -187,6 +188,11 @@ export interface StockData {
    * `validation_failed` (a unidade ativa sem `stock.receive`), 413 (grande demais).
    */
   readReceiptDocument(file: File): Promise<C.StockReceiptDocumentDraft>;
+  /**
+   * `POST /fiscal/nfe-documents?unitId=` (ADR-0054): guarda o XML da nota pela unidade ativa, para a conferência do
+   * recebimento e da transferência. Recusas: `fiscal.nfe_*`.
+   */
+  storeNfe(file: File): Promise<C.NfeDocumentStored>;
   /** `GET /stock/receipts/read-document/status` (`stock.receive`): se a leitura por IA está ligada e o uso no mês. */
   receiptDocumentStatus(): Promise<C.DocumentReadingStatus>;
 
@@ -616,6 +622,7 @@ export function createStockData(session: C.SessionContext): StockData {
       ]);
       return key ? withAccessKey(draft, key) : draft;
     },
+    storeNfe: (file) => uploadNfe(session, session.activeUnitId, file),
     receiptDocumentStatus: async () =>
       parseData(
         C.DocumentReadingStatusSchema,

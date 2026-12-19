@@ -1,5 +1,34 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.68.0 — 2026-12-18 (Notas de entrada em XML e transferência Matriz → Filial com NF-e)
+
+ADR-0054 (Lucro Real, etapa 3, parte 3.1). Migração `20261218230000_m13_notas_de_entrada_em_xml`, aditiva.
+
+### Novo (`nfe-documents.ts`)
+- `POST /fiscal/nfe-documents?unitId=` (`stock.receive`, `stock.transfer` ou `fiscal.write`; corpo `application/xml`, até 2 MB)
+  → `NfeDocumentStored`: lê a NF-e, guarda o XML cifrado e os impostos de cada item. O mesmo arquivo de novo devolve a nota
+  já guardada (`created: false`).
+- `GET /fiscal/nfe-documents`, `GET /fiscal/nfe-documents/:id` e `GET /fiscal/nfe-documents/:id/xml` (`fiscal.read` numa unidade
+  do CNPJ; o XML pede o CSRF e fica na auditoria).
+- `GET /fiscal/nfe-documents/pending`: recebimentos sem o XML e transferências com a nota a ajustar.
+- `POST /stock/transfers/:id/fiscal-issues/:issueId/resolve` (`fiscal.write`) → `StockTransfer`: diz como a nota foi ajustada.
+- `cnpjCompanyRoot`, `isSameCompany` e `commercialUnitFromText`.
+- Problemas: `fiscal.nfe_file_invalid`, `fiscal.nfe_not_authorized`, `fiscal.nfe_other_recipient` (422), `fiscal.nfe_key_conflict`,
+  `fiscal.nfe_blind` (409), `stock.receipt_branch_reason_required`, `stock.receipt_own_note`, `stock.receipt_xml_mismatch`,
+  `stock.transfer_nfe_xml_required`, `stock.transfer_nfe_mismatch` (422) e `stock.transfer_issue_resolved` (409).
+- Ações da trilha `fiscal.nfe_stored`, `fiscal.nfe_xml_downloaded` e `stock.transfer_note_adjusted`.
+
+### Campos novos
+- `StockTransfer`: `sameCompany`, `nfeDocumentId`, `fiscalIssues` e `can.adjustNote`. `StockTransferUnitOption`: `companyRoot`.
+- `StockReceiptCreateRequest`: `branchReason` e `items[].invoiceItemNumber`, opcionais. `StockReceipt`: `branchReason` e
+  `xmlStored`. `StockReceiptOptions`: `branchPurchase` e `ownNote`.
+
+### Muda sem mudar o formato
+- **Transferência entre CNPJs da mesma empresa** (mesma raiz): não depende mais da chave de rede do ADR-0030, exige o XML da nota
+  já enviado e não lança acerto. Entre empresas diferentes, nada muda.
+- **Recebimento com o XML guardado:** data, total e custo de cada item ligado são conferidos contra a nota.
+- **Recebimento na Filial:** com Matriz ativa na rede, `branchReason` é obrigatório. Nota emitida pela própria rede é recusada.
+
 ## 0.67.0 — 2026-12-18 (Estoque: custo médio por produto e CNPJ, gravado em cada saída)
 
 ADR-0053 (Lucro Real, etapa 2). Migração `20261218190000_estoque_custo_medio_por_cnpj`, aditiva.

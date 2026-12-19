@@ -1,8 +1,11 @@
 import { expiredDosesByLot } from './lot-eligibility.js';
 import { Injectable } from '@nestjs/common';
 import {
+  cnpjCompanyRoot,
+  isSameCompany,
   isTransferTemperatureInRange,
   STOCK_SHORT_EXPIRY_DAYS,
+  STOCK_TRANSFER_FISCAL_RESOLUTION_LABELS,
   STOCK_TRANSFER_MIN_DAYS_TO_EXPIRY,
   STOCK_TRANSFER_OPEN_STATUSES,
   type StockTransfer,
@@ -17,6 +20,7 @@ import type {
   StockTransferApproveSchema,
   StockTransferDispatchCreateSchema,
   StockTransferDispatchSchema,
+  StockTransferFiscalIssueResolveParsed,
   StockTransferReasonRequestSchema,
   StockTransferReceiveSchema,
   StockTransferRequestCreateSchema,
@@ -25,7 +29,7 @@ import type {
 import type { Prisma } from '../../generated/prisma/client.js';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
-import type { RequestAuth } from '../../core/auth/request-auth.js';
+import type { AccessibleUnit, RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
@@ -38,6 +42,8 @@ import { hasAt } from '../purchases/purchase-rules.js';
 import { activeRecallOf, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateOf, daysBetween, LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from './stock-views.js';
+import { FISCAL_ISSUE_SELECT, fiscalIssueView, openFiscalIssue, reuseNote } from './transfer-fiscal-issues.js';
+import { transferNoteProblems } from './transfer-note.js';
 
 type RequestInput = z.output<typeof StockTransferRequestCreateSchema>;
 type ApproveInput = z.output<typeof StockTransferApproveSchema>;
@@ -51,6 +57,7 @@ interface UnitRow {
   id: string;
   name: string;
   legalEntityId: string;
+  cnpj: string;
   timezone: string;
   status: string;
 }
@@ -88,6 +95,7 @@ const TRANSFER_SELECT = {
   cancelReason: true,
   version: true,
   items: { select: { productId: true, doses: true } },
+  fiscalIssues: { select: FISCAL_ISSUE_SELECT, orderBy: { openedAt: 'asc' } },
   lines: {
     select: {
       id: true,
@@ -177,13 +185,16 @@ export class StockTransfersService {
 
   /** As unidades ativas da rede (nome, código e CNPJ), para escolher a origem ou o destino. */
   async units(): Promise<StockTransferUnitOptionList> {
-    return this.db.run(async (tx) => ({
-      items: await tx.unit.findMany({
+    return this.db.run(async (tx) => {
+      const units = await tx.unit.findMany({
         where: { status: 'active' },
-        select: { id: true, name: true, code: true, legalEntityId: true },
+        select: { id: true, name: true, code: true, legalEntityId: true, legalEntity: { select: { cnpj: true } } },
         orderBy: [{ name: 'asc' }, { id: 'asc' }],
-      }),
-    }));
+      });
+      return {
+        items: units.map(({ legalEntity, ...unit }) => ({ ...unit, companyRoot: cnpjCompanyRoot(legalEntity.cnpj) })),
+      };
+    });
   }
 
   async get(auth: RequestAuth, id: string): Promise<StockTransfer> {
@@ -196,8 +207,8 @@ export class StockTransfersService {
     const to = requireUnit(auth, input.toUnitId, 'stock.transfer.request', 'pedir vacinas');
     return this.db.run(async (tx) => {
       const [from] = await this.unitPair(tx, input.fromUnitId, to.id);
-      // M10c (ADR-0030, Q4): entre CNPJs, só com a chave da rede ligada.
-      if (from.legalEntityId !== to.legalEntityId) await assertCrossEntityAllowed(tx);
+      // M10c (ADR-0030, Q4): entre empresas, só com a chave da rede ligada. Entre Matriz e Filial, livre (ADR-0054).
+      if (!isSameCompany(from.cnpj, to.legalEntityCnpj)) await assertCrossEntityAllowed(tx);
       const products = await tx.vaccineProduct.findMany({
         where: { id: { in: input.items.map((i) => i.productId) } },
         select: { id: true },
@@ -310,7 +321,7 @@ export class StockTransfersService {
     return this.db.run(async (tx) => {
       await lockStockCosts(tx, [from.id]);
       const [, to] = await this.unitPair(tx, from.id, input.toUnitId);
-      const prepared = await this.prepareDispatch(tx, auth.session.tenantId, { ...from, status: 'active' }, to, input);
+      const prepared = await this.prepareDispatch(tx, auth, from, to, input);
       const number = await this.nextNumber(tx, auth.session.tenantId);
       const transfer = await tx.stockTransfer.create({
         data: {
@@ -343,7 +354,7 @@ export class StockTransfersService {
       const from = requireUnit(auth, t.fromUnitId, 'stock.transfer', 'enviar transferências');
       await lockStockCosts(tx, [from.id]);
       const [, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId);
-      const prepared = await this.prepareDispatch(tx, auth.session.tenantId, { ...from, status: 'active' }, to, input);
+      const prepared = await this.prepareDispatch(tx, auth, from, to, input);
       await tx.stockTransfer.update({
         where: { id },
         data: { status: 'in_transit', ...this.dispatchStamp(auth, input, prepared.nfeKey), version: { increment: 1 } },
@@ -380,6 +391,17 @@ export class StockTransfersService {
           recordedBy: auth.user.id,
         });
         await this.link(tx, auth, movementId, line.id, 'cancel_return');
+      }
+      // ADR-0054: a mercadoria voltou e a nota continua valendo até alguém a cancelar.
+      if (t.nfeKey) {
+        await openFiscalIssue(tx, {
+          tenantId: auth.session.tenantId,
+          transferId: id,
+          kind: 'cancelled',
+          doses: t.lines.reduce((sum, l) => sum + l.dosesSent, 0),
+          now: this.clock.now(),
+          by: auth.user.id,
+        });
       }
       await tx.stockTransfer.update({
         where: { id },
@@ -574,6 +596,17 @@ export class StockTransfersService {
         }
         summary.push({ lotId: line.lotId, doses, resolution });
       }
+      // ADR-0054: o que ficou na origem ou se perdeu está na nota e não chegou. A dose encontrada chegou.
+      for (const kind of t.nfeKey ? (['returned', 'lost'] as const) : []) {
+        await openFiscalIssue(tx, {
+          tenantId: auth.session.tenantId,
+          transferId: id,
+          kind,
+          doses: summary.reduce((sum, s) => sum + (s.resolution === kind ? s.doses : 0), 0),
+          now: this.clock.now(),
+          by: auth.user.id,
+        });
+      }
       await tx.stockTransfer.update({
         where: { id },
         data: {
@@ -602,6 +635,62 @@ export class StockTransfersService {
     return result;
   }
 
+  // ================================================================ pendência fiscal (ADR-0054)
+
+  async resolveFiscalIssue(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    issueId: string,
+    input: StockTransferFiscalIssueResolveParsed,
+  ): Promise<StockTransfer> {
+    return this.db.run(async (tx) => {
+      // A trava da transferência serializa com outra pessoa encerrando a mesma pendência.
+      await tx.$queryRaw`SELECT id FROM stock_transfers WHERE id = ${id}::uuid FOR UPDATE`;
+      const t = await tx.stockTransfer.findUnique({ where: { id }, select: TRANSFER_SELECT });
+      if (!t || !this.visible(auth, t)) throw new ProblemException('resource.not_found');
+      if (!this.canAdjustNote(auth, t)) throw new ProblemException('access.forbidden');
+      const issue = t.fiscalIssues.find((i) => i.id === issueId);
+      if (!issue) throw new ProblemException('resource.not_found');
+      if (input.nfeKey !== null && input.nfeKey === t.nfeKey) {
+        throw fieldError('nfeKey', 'Informe a chave da nota de ajuste, não a da transferência');
+      }
+      const closed = await tx.stockTransferFiscalIssue.updateMany({
+        where: { id: issueId, transferId: id, resolvedAt: null },
+        data: {
+          resolvedAt: this.clock.now(),
+          resolvedBy: auth.user.id,
+          resolution: input.resolution,
+          resolutionKey: input.nfeKey,
+          resolutionNote: input.note,
+        },
+      });
+      if (closed.count !== 1) throw new ProblemException('stock.transfer_issue_resolved');
+      await this.audit.record(
+        {
+          ...this.actorAt(auth, client, hasAt(auth.grants, t.fromUnitId, 'fiscal.write') ? t.fromUnitId : t.toUnitId),
+          action: 'stock.transfer_note_adjusted',
+          entityType: 'stock_transfer',
+          entityId: id,
+          entityLabel: `Transferência nº ${String(t.number)}`,
+          changes: {
+            number: t.number,
+            kind: issue.kind,
+            doses: issue.doses,
+            resolution: input.resolution,
+            nfeKey: input.nfeKey,
+          },
+        },
+        tx,
+      );
+      return this.viewById(tx, auth, id);
+    });
+  }
+
+  private canAdjustNote(auth: RequestAuth, t: { fromUnitId: string; toUnitId: string }): boolean {
+    return hasAt(auth.grants, t.fromUnitId, 'fiscal.write') || hasAt(auth.grants, t.toUnitId, 'fiscal.write');
+  }
+
   // ================================================================ apoio
 
   /** As duas unidades da rede, diferentes e ativas (o destino pode não estar nos vínculos de quem envia). */
@@ -612,10 +701,19 @@ export class StockTransfersService {
     options: { allowInactive?: boolean } = {},
   ): Promise<[UnitRow, UnitRow]> {
     if (fromId === toId) throw new ProblemException('stock.transfer_same_unit');
-    const rows = await tx.unit.findMany({
-      where: { id: { in: [fromId, toId] } },
-      select: { id: true, name: true, legalEntityId: true, timezone: true, status: true },
-    });
+    const rows = (
+      await tx.unit.findMany({
+        where: { id: { in: [fromId, toId] } },
+        select: {
+          id: true,
+          name: true,
+          legalEntityId: true,
+          timezone: true,
+          status: true,
+          legalEntity: { select: { cnpj: true } },
+        },
+      })
+    ).map(({ legalEntity, ...unit }) => ({ ...unit, cnpj: legalEntity.cnpj }));
     const from = rows.find((u) => u.id === fromId);
     const to = rows.find((u) => u.id === toId);
     if (!from) throw fieldError('fromUnitId', 'Selecione uma unidade de origem da rede');
@@ -627,22 +725,24 @@ export class StockTransfersService {
     return [from, to];
   }
 
-  /** Confere o envio: temperatura, chave da NF-e entre CNPJs, lotes válidos e sem recolhimento. */
+  /** Confere o envio: temperatura, NF-e entre CNPJs, lotes válidos e sem recolhimento. */
   private async prepareDispatch(
     tx: TenantTransactionClient,
-    tenantId: string,
-    from: UnitRow,
+    auth: RequestAuth,
+    origin: AccessibleUnit,
     to: UnitRow,
     input: DispatchInput | DispatchCreateInput,
   ) {
     if (!isTransferTemperatureInRange(input.temperature)) throw new ProblemException('stock.transfer_temperature');
+    const tenantId = auth.session.tenantId;
+    const from = { ...origin, cnpj: origin.legalEntityCnpj };
     const crossEntity = from.legalEntityId !== to.legalEntityId;
+    const sameCompany = crossEntity && isSameCompany(from.cnpj, to.cnpj);
     if (crossEntity) {
-      // M10c (ADR-0030): a chave da rede ligada (Q4), e a nota emitida pela origem, usada uma vez só.
-      await assertCrossEntityAllowed(tx);
+      // M10c (ADR-0030): entre empresas, a chave da rede ligada (Q4). Sempre a nota emitida pela origem, usada uma vez só.
+      if (!sameCompany) await assertCrossEntityAllowed(tx);
       if (!input.nfeKey) throw new ProblemException('stock.transfer_nfe_required');
-      const issuer = await tx.legalEntity.findUnique({ where: { id: from.legalEntityId }, select: { cnpj: true } });
-      if (input.nfeKey.slice(6, 20) !== issuer?.cnpj) throw new ProblemException('stock.transfer_nfe_issuer_mismatch');
+      if (input.nfeKey.slice(6, 20) !== from.cnpj) throw new ProblemException('stock.transfer_nfe_issuer_mismatch');
       // Dois envios com a mesma chave ao mesmo tempo: o segundo espera e vê o primeiro (o índice único confere de novo).
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:stock-transfer-nfe:${tenantId}:${input.nfeKey}`}))`;
       const used = await tx.stockTransfer.findFirst({
@@ -670,7 +770,83 @@ export class StockTransfersService {
       await lockLotNumber(tx, tenantId, lot.lotNumber);
       if (await activeRecallOf(tx, l.lotId)) throw new ProblemException('stock.lot_recalled');
     }
-    return { crossEntity, nfeKey: crossEntity ? (input.nfeKey ?? null) : null, lines };
+    const nfeKey = crossEntity ? (input.nfeKey ?? null) : null;
+    if (sameCompany) await this.checkNote(tx, nfeKey!, from, to, lines);
+    if (nfeKey) {
+      const spent = await reuseNote(tx, { nfeKey, now: this.clock.now(), by: auth.user.id });
+      if (spent) {
+        const how = STOCK_TRANSFER_FISCAL_RESOLUTION_LABELS[spent];
+        throw new ProblemException('stock.transfer_nfe_mismatch', {
+          errors: [
+            { path: 'nfeKey', message: `A nota já foi ajustada depois de outro envio (${how}). Emita uma nota nova.` },
+          ],
+        });
+      }
+    }
+    return { crossEntity, nfeKey, lines };
+  }
+
+  /** ADR-0054: entre Matriz e Filial, o XML guardado diz de quem, para quem, com qual CFOP e quantas doses de cada lote. */
+  private async checkNote(
+    tx: TenantTransactionClient,
+    nfeKey: string,
+    from: Pick<UnitRow, 'legalEntityId'>,
+    to: UnitRow,
+    lines: readonly { lotId: string; doses: number }[],
+  ): Promise<void> {
+    const note = await tx.nfeDocument.findFirst({
+      where: { accessKey: nfeKey },
+      select: {
+        kind: true,
+        issuerLegalEntityId: true,
+        legalEntityId: true,
+        items: {
+          select: { itemNumber: true, cfop: true, gtin: true, unit: true, quantity: true, lots: true },
+          orderBy: { itemNumber: 'asc' },
+        },
+      },
+    });
+    if (!note) throw new ProblemException('stock.transfer_nfe_xml_required');
+    if (
+      note.kind !== 'transfer' ||
+      note.issuerLegalEntityId !== from.legalEntityId ||
+      note.legalEntityId !== to.legalEntityId
+    ) {
+      throw new ProblemException('stock.transfer_nfe_mismatch', {
+        errors: [{ path: 'nfeKey', message: `A nota não é da origem para ${to.name}` }],
+      });
+    }
+    const lots = await tx.stockLot.findMany({
+      where: { id: { in: lines.map((l) => l.lotId) } },
+      select: {
+        id: true,
+        lotNumber: true,
+        product: { select: { tradeName: true, gtin: true, dosesPerVial: true, vialsPerPack: true } },
+      },
+    });
+    const units = await tx.unit.findMany({
+      where: { legalEntityId: { in: [from.legalEntityId, to.legalEntityId] } },
+      select: { legalEntityId: true, uf: true },
+    });
+    const stateOf = (entity: string) => units.find((u) => u.legalEntityId === entity)?.uf;
+    const problems = transferNoteProblems(
+      note.items.map((i) => ({
+        ...i,
+        quantity: i.quantity.toFixed(4),
+        lots: i.lots as unknown as { lotNumber: string; quantity: string }[],
+      })),
+      lines.map((l) => {
+        const lot = lots.find((x) => x.id === l.lotId)!;
+        const { tradeName, ...product } = lot.product;
+        return { lotNumber: lot.lotNumber, doses: l.doses, product: { name: tradeName, ...product } };
+      }),
+      stateOf(from.legalEntityId) === stateOf(to.legalEntityId),
+    );
+    if (problems.length > 0) {
+      throw new ProblemException('stock.transfer_nfe_mismatch', {
+        errors: problems.slice(0, 20).map((message) => ({ path: 'nfeKey', message })),
+      });
+    }
   }
 
   private dispatchStamp(auth: RequestAuth, input: DispatchInput | DispatchCreateInput, nfeKey: string | null) {
@@ -935,10 +1111,18 @@ export class StockTransfersService {
     if (rows.length === 0) return [];
     const unitIds = [...new Set(rows.flatMap((t) => [t.fromUnitId, t.toUnitId]))];
     const units = new Map(
-      (await tx.unit.findMany({ where: { id: { in: unitIds } }, select: { id: true, name: true } })).map((u) => [
-        u.id,
-        u.name,
-      ]),
+      (
+        await tx.unit.findMany({
+          where: { id: { in: unitIds } },
+          select: { id: true, name: true, legalEntity: { select: { cnpj: true } } },
+        })
+      ).map((u) => [u.id, { name: u.name, cnpj: u.legalEntity.cnpj }]),
+    );
+    const keys = rows.flatMap((t) => t.nfeKey ?? []);
+    const notes = new Map(
+      (
+        await tx.nfeDocument.findMany({ where: { accessKey: { in: keys } }, select: { id: true, accessKey: true } })
+      ).map((n) => [n.accessKey, n.id]),
     );
     const lots = await this.lotsById(
       tx,
@@ -963,16 +1147,18 @@ export class StockTransfersService {
         t.receivedBy,
         t.resolvedBy,
         t.cancelledBy,
+        ...t.fiscalIssues.flatMap((i) => [i.openedBy, i.resolvedBy]),
         ...t.lines.flatMap((l) => l.movements.map((m) => m.movement.recordedBy)),
       ]),
     );
-    return rows.map((t) => this.view(auth, t, units, lots, products, names));
+    return rows.map((t) => this.view(auth, t, units, notes, lots, products, names));
   }
 
   private view(
     auth: RequestAuth,
     t: TransferRow,
-    units: ReadonlyMap<string, string>,
+    units: ReadonlyMap<string, { name: string; cnpj: string }>,
+    notes: ReadonlyMap<string, string>,
     lots: ReadonlyMap<string, LotRow>,
     products: ReadonlyMap<string, { tradeName: string; vaccine: { name: string } }>,
     names: ReadonlyMap<string, string>,
@@ -992,7 +1178,12 @@ export class StockTransfersService {
           hasAt(auth.grants, t.fromUnitId, 'stock.transfer.resolve')) &&
         t.dispatchedBy !== me &&
         !receivedBy(t, me),
+      adjustNote: t.fiscalIssues.some((i) => i.resolvedAt === null) && this.canAdjustNote(auth, t),
     };
+    const from = units.get(t.fromUnitId);
+    const to = units.get(t.toUnitId);
+    const crossEntity = t.fromLegalEntityId !== t.toLegalEntityId;
+    const readsFiscal = [t.fromUnitId, t.toUnitId].some((unitId) => hasAt(auth.grants, unitId, 'fiscal.read'));
     // Conferência cega (M10-1): enquanto viaja, quem pode receber no destino e não enviou não vê o enviado.
     const blind =
       t.status === 'in_transit' && hasAt(auth.grants, t.toUnitId, 'stock.transfer') && t.dispatchedBy !== me;
@@ -1004,10 +1195,13 @@ export class StockTransfersService {
       id: t.id,
       number: t.number,
       status: t.status as StockTransferStatus,
-      fromUnit: { id: t.fromUnitId, name: units.get(t.fromUnitId) ?? '' },
-      toUnit: { id: t.toUnitId, name: units.get(t.toUnitId) ?? '' },
-      crossEntity: t.fromLegalEntityId !== t.toLegalEntityId,
+      fromUnit: { id: t.fromUnitId, name: from?.name ?? '' },
+      toUnit: { id: t.toUnitId, name: to?.name ?? '' },
+      crossEntity,
+      sameCompany: crossEntity && isSameCompany(from?.cnpj ?? '', to?.cnpj ?? ''),
       nfeKey: t.nfeKey,
+      nfeDocumentId: (readsFiscal && t.nfeKey && notes.get(t.nfeKey)) || null,
+      fiscalIssues: t.fiscalIssues.map((i) => fiscalIssueView(i, names)),
       dispatchTemperature: temperatureOf(t.dispatchTemperature),
       arrivalTemperature: temperatureOf(t.arrivalTemperature),
       arrivalOutOfRange: t.arrivalOutOfRange,

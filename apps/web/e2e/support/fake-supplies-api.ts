@@ -26,6 +26,8 @@ import type { SuppliersData } from "../../src/features/suppliers/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCatalogMock } from "../../src/mocks/supplies/catalog";
 import { createColdChainMock } from "../../src/mocks/supplies/cold-chain";
+import { createNfeDocumentsMock } from "../../src/mocks/fiscal/nfe";
+import type { NfeDocumentsData } from "../../src/features/fiscal/data";
 import { createPurchaseQuotesMock } from "../../src/mocks/supplies/purchase-quotes";
 import { createPurchasesMock } from "../../src/mocks/supplies/purchases";
 import { createStockMock } from "../../src/mocks/supplies/stock";
@@ -39,6 +41,7 @@ interface Apis {
   quotes: PurchaseQuotesData;
   stock: StockData;
   cold: ColdChainData;
+  nfe: NfeDocumentsData;
   /**
    * (0.57.0) Só destes testes: outra pessoa sintética, com as mesmas permissões, para aprovar o que o perfil pediu
    * numa unidade em que só o administrador tem o ajuste (POST /api/v1/e2e/stock-requests/:id/approve-as-other).
@@ -230,6 +233,14 @@ const ROUTES = [
   route("GET", "stock/attachments/:id/file", 200, (a, [id]) => a.stock.downloadAttachment(id!), false, {
     binary: true,
   }),
+  // --- notas de entrada em XML (ADR-0054, 0.68.0). O corpo é o próprio arquivo (`RAW_BODY_PATHS` em fake-api.ts).
+  route("POST", "fiscal/nfe-documents", 201, (a, _i, q, b: RawBody) =>
+    a.nfe.storeNfe(q.unitId ?? "", new File([b.bytes], "nota.xml", { type: b.type })),
+  ),
+  route("GET", "fiscal/nfe-documents", 200, (a, _i, q) => a.nfe.nfeDocuments(q as never)),
+  route("GET", "fiscal/nfe-documents/pending", 200, (a, _i, q) => a.nfe.nfePending(q)),
+  route("GET", "fiscal/nfe-documents/:id", 200, (a, [id]) => a.nfe.nfeDocument(id!)),
+  route("GET", "fiscal/nfe-documents/:id/xml", 200, (a, [id]) => a.nfe.downloadNfeXml(id!), false, { binary: true }),
   // --- inteligência gerencial (ADR-0045 etapa 5, 0.55.0); o tipo e a rotina vão no caminho.
   route("GET", "stock/alert-rules", 200, (a) => a.stock.alertRules()),
   route("PUT", "stock/alert-rules/([a-z_]+)", 200, (a, [kind], _q, b) => a.stock.updateAlertRule(kind as never, b)),
@@ -348,6 +359,7 @@ export function createFakeSuppliesApi() {
       quotes: createPurchaseQuotesMock(scoped),
       stock: createStockMock(scoped),
       cold: createColdChainMock(scoped),
+      nfe: createNfeDocumentsMock(scoped),
       stockAsOther: createStockMock({
         ...scoped,
         user: { ...scoped.user, id: OTHER_PERSON_ID, name: "Segunda pessoa sintética" },

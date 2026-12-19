@@ -351,7 +351,8 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
       const unknown = StockReceiptOptionsSchema.parse(
         (await vaccinator.get(`/stock/receipts/options?unitId=${unitId}&issuerCnpj=11222333000181`)).body,
       );
-      expect(unknown).toEqual({ supplier: null, orderItems: [] });
+      // ADR-0054: o CNPJ sintético é da própria rede (a nota seria de transferência).
+      expect(unknown).toEqual({ supplier: null, orderItems: [], branchPurchase: null, ownNote: true });
       // Sem `stock.receive` na unidade (o Aplicador só está em uma), a unidade é recusada.
       const other = net.manager.unitIds[1]!;
       expectProblem(

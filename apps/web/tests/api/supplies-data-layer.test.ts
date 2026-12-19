@@ -514,6 +514,13 @@ const CASES: readonly Case[] = [
     path: "stock/receipts/read-document",
   },
   {
+    name: "stock.storeNfe",
+    call: (a) => a.stock.storeNfe(new File(["<nfeProc/>"], "nota.xml", { type: "text/xml" })),
+    method: "POST",
+    path: "fiscal/nfe-documents",
+    query: { unitId },
+  },
+  {
     name: "stock.receiptDocumentStatus",
     call: (a) => a.stock.receiptDocumentStatus(),
     method: "GET",

@@ -64,6 +64,7 @@ import { semearPacotes } from '../support/packages.js';
 import { semearExportacao } from '../support/tenant-exports.js';
 import { semearMarca } from '../support/brand.js';
 import { semearImportacao } from '../support/data-imports.js';
+import { semearNota } from '../support/nfe.js';
 import { semearSuprimentos } from '../support/supplies.js';
 import { semearSanitario } from '../support/sanitary-api.js';
 import { seedStockManagement } from '../support/stock-management.js';
@@ -823,6 +824,9 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   // (ADR-0033) Uma importação de fornecedores com a prévia pronta em cada rede (só na memória da API).
   const importacaoA = await semearImportacao(admin, 'A');
   const importacaoB = await semearImportacao(adminB, 'B');
+  // (ADR-0054) Uma nota de entrada em XML em cada rede, pela API.
+  const notaA = await semearNota(admin, un.MCZ, leA.cnpj, suprimentosA.fornecedorCnpj);
+  const notaB = await semearNota(adminB, redeB.unidades.BEL, redeB.cnpj, suprimentosB.fornecedorCnpj);
   // (ADR-0045 etapa 4) Quarentena avaliada, descarte com arquivo e ocorrência do equipamento, pela API (no fim: as
   // doses do lote não mudam o que as sementes anteriores usam).
   const sanitarioA = await semearSanitario(admin, un.MCZ, suprimentosA, t.clock.now());
@@ -870,6 +874,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     exportacaoId: exportacaoA,
     marca: marcaA,
     importacaoId: importacaoA,
+    notaId: notaA,
   };
   const B: Lado = {
     nome: 'B',
@@ -902,6 +907,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     exportacaoId: exportacaoB,
     marca: marcaB,
     importacaoId: importacaoB,
+    notaId: notaB,
   };
 
   return {

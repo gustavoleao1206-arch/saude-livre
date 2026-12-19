@@ -61,9 +61,11 @@ export const receiptFormSchema = z
       .nullable()
       .transform((v) => v || null),
     withoutOrderReason: z.string(),
+    branchReason: z.string().default(""),
     items: z.array(
       z.object({
         productId: z.string(),
+        invoiceItemNumber: z.number().nullable().default(null),
         supplierCode: z.string().nullable().default(null),
         gtin: z.string().nullable().default(null),
         ncm: z.string().nullable().default(null),
@@ -110,6 +112,7 @@ export const receiptFormSchema = z
 const blankLot = { lotNumber: "", expiresOn: "", manufacturedOn: "", doses: 1, held: false, holdReason: "" };
 const blankItem = {
   productId: "",
+  invoiceItemNumber: null,
   supplierCode: null,
   gtin: null,
   ncm: null,
@@ -153,13 +156,7 @@ export function draftFields(
       const gtin = C.gtin14(i.gtin);
       const matches = gtin ? products.filter((p) => C.gtin14(p.gtin) === gtin) : [];
       const p = matches.length === 1 ? matches[0] : undefined;
-      const commercialUnit: C.CommercialUnit | "" = /^(CX|CAIXA|EMB|PACK)$/i.test(i.commercialUnitText)
-        ? "pack"
-        : /^(FR|FRASCO|VIAL)$/i.test(i.commercialUnitText)
-          ? "vial"
-          : /^(DOSE|DOS|DOSES)$/i.test(i.commercialUnitText)
-            ? "dose"
-            : "";
+      const commercialUnit: C.CommercialUnit | "" = C.commercialUnitFromText(i.commercialUnitText) ?? "";
       const factor = p && commercialUnit ? C.dosesPerCommercialUnit(commercialUnit, p) : null;
       const doses = (value: string) => (!fromXml && !factor ? Number(value) : lotDoses(value, factor));
       return {
@@ -169,6 +166,8 @@ export function draftFields(
         ncm: i.ncm ?? null,
         cfop: i.cfop ?? null,
         _sourceNumber: i.itemNumber,
+        // Só o XML numera os itens com certeza: a leitura da foto ou do PDF não liga a entrada aos impostos.
+        invoiceItemNumber: fromXml ? i.itemNumber : null,
         productId: p?.id ?? "",
         commercialUnit,
         quantity: i.quantity ? Number(i.quantity) : null,
@@ -260,6 +259,7 @@ function ReceiptForm() {
             arrivalTemperatureC: null,
             storageEquipmentId: null,
             withoutOrderReason: "",
+            branchReason: "",
             items: [blankItem],
             refusals: [],
             installments: [],
@@ -574,8 +574,26 @@ function ReceiptFields({
           options={supplier ? { [supplier.id]: supplier.name } : {}}
           disabled
         />
-        {orders.data && !supplier && (
+        {orders.data && !supplier && !orders.data.ownNote && (
           <Notice>Fornecedor não cadastrado: peça o cadastro a quem gere fornecedores</Notice>
+        )}
+        {orders.data?.ownNote && (
+          <Notice>
+            Esta nota foi emitida por um CNPJ da rede: é transferência, não compra.{" "}
+            <Link className="font-medium underline" href="/estoque/transferencias">
+              Receba as doses em Transferências
+            </Link>
+            .
+          </Notice>
+        )}
+        {orders.data?.branchPurchase && !orders.data.ownNote && (
+          <>
+            <Notice>
+              As compras entram pela Matriz ({orders.data.branchPurchase.headOfficeUnit}). Para lançar nesta Filial,
+              explique o motivo.
+            </Notice>
+            <Field name="branchReason" label="Motivo da compra na Filial" type="textarea" required />
+          </>
         )}
         {supplier?.status === "inactive" && <Notice>Fornecedor desativado: a nota não pode ser recebida</Notice>}
         <Field name="invoice.accessKey" label="Chave de acesso" format={C.normalizeNfeAccessKey} />

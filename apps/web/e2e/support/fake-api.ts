@@ -699,6 +699,8 @@ const RAW_BODY_PATHS = new Set([
   "/api/v1/stock/receipts/read-document",
   // (ADR-0045 etapa 4) O arquivo do descarte, da avaliação técnica ou da ocorrência do equipamento.
   "/api/v1/stock/attachments",
+  // (ADR-0054) O XML da NF-e.
+  "/api/v1/fiscal/nfe-documents",
 ]);
 
 /** (ADR-0049 etapa 2) A tabela CSV do IBPT: o corpo é o arquivo, e o nome dele vem no cabeçalho. */

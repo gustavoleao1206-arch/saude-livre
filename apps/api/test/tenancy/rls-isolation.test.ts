@@ -16,6 +16,7 @@ import { FAKE_PASSWORD_HASH } from '../support/fixtures.js';
 import { createFullTenantFixture, type FullTenantFixture as TenantFixture } from '../support/full-tenant.js';
 import { entryInsert, newIntercompanyClosing, newIntercompanyEntry } from '../support/intercompany.js';
 import { cnpjFrom } from '../support/admin.js';
+import { documentInsert, itemInsert } from '../support/nfe.js';
 
 const withApplications = createFullTenantFixture;
 
@@ -209,6 +210,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       // (privilégio por coluna); nada se apaga.
       'fiscal_distribution_syncs',
       'fiscal_distribution_documents',
+      // M13 (ADR-0054): a nota de entrada e os itens são só de inclusão.
+      'nfe_documents',
+      'nfe_document_items',
       // ADR-0049 etapa 2: a integração do IBPT muda a situação e o token; a tabela só ganha o encerramento do manual.
       'fiscal_ibpt_settings',
       'fiscal_ibpt_rates',
@@ -241,6 +245,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_transfers',
       'stock_transfer_items',
       'stock_transfer_lines',
+      'stock_transfer_fiscal_issues',
       'stock_transfer_movements',
       // M14 (ADR-0025): o "visto" é só de inclusão; a rotina só muda as colunas dela.
       'notification_seen',
@@ -508,6 +513,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         // a nota recebida e o evento dela (ADR-0050)
         fiscal_distribution_syncs: 1,
         fiscal_distribution_documents: 2,
+        nfe_documents: 1,
+        nfe_document_items: 1,
         fiscal_ibpt_settings: 1,
         fiscal_ibpt_rates: 1,
         crm_contacts: 1,
@@ -533,6 +540,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_transfers: 3,
         stock_transfer_items: 1,
         stock_transfer_lines: 2,
+        stock_transfer_fiscal_issues: 1,
         // a saída do M10a; a saída e a entrada no destino do M10c
         stock_transfer_movements: 3,
         notification_seen: 1,
@@ -1388,6 +1396,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.legalEntityId,
       ],
+      nfe_documents: (t) => documentInsert(t, 502),
+      nfe_document_items: (t) => itemInsert(t.tenantId, t.nfeDocumentId),
       crm_contacts: (t) => [
         `INSERT INTO crm_contacts (tenant_id, unit_id, patient_id, contacted_person_id, list, channel, outcome,
            card_groups, created_by)
@@ -1498,6 +1508,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.transferId,
         t.lotId,
+      ],
+      stock_transfer_fiscal_issues: (t) => [
+        `INSERT INTO stock_transfer_fiscal_issues (tenant_id, transfer_id, kind, doses, opened_by)
+         VALUES ($1::uuid, $2::uuid, 'returned', 1, $3::uuid)`,
+        t.tenantId,
+        t.crossTransferId,
+        t.userId,
       ],
       stock_transfer_movements: (t) => [
         `INSERT INTO stock_transfer_movements (tenant_id, movement_id, line_id, role) VALUES ($1::uuid, $2::uuid, $3::uuid, 'dispatch')`,
@@ -1804,6 +1821,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
                 reserved: 1,
                 recordedBy: b.userId,
               });
+            }
+            // ADR-0054: os itens entram na mesma transação da nota deles.
+            if (table === 'nfe_document_items') {
+              const [noteSql, ...noteParams] = documentInsert(b, 503);
+              const [note] = await tx.$queryRawUnsafe<{ id: string }[]>(`${noteSql} RETURNING id`, ...noteParams);
+              params[1] = note!.id;
             }
             // M10a: o item entra num pedido novo (o do fixture já tem a apresentação); a ligação aponta uma saída nova.
             if (table === 'stock_transfer_items') {

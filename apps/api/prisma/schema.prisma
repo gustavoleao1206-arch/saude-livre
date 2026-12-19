@@ -1059,6 +1059,8 @@ model StockReceipt {
   storageEquipmentId  String?   @map("storage_equipment_id") @db.Uuid
   withoutOrder        Boolean   @default(false) @map("without_order")
   withoutOrderReason  String?   @map("without_order_reason")
+  /// ADR-0054: por que a compra entrou na Filial.
+  branchReason        String?   @map("branch_reason")
   receivedAt          DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
   receivedBy          String    @map("received_by") @db.Uuid
   reversedAt          DateTime? @map("reversed_at") @db.Timestamptz(6)
@@ -1108,6 +1110,8 @@ model StockReceiptItem {
   gtin              String?
   ncm               String?
   cfop              String?
+  /// ADR-0054: o item da nota (nItem), que leva aos impostos dele em `nfe_document_items`.
+  invoiceItemNumber Int?     @map("invoice_item_number")
 
   receipt   StockReceipt          @relation(fields: [tenantId, receiptId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   product   VaccineProduct        @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1589,28 +1593,28 @@ model StockRequest {
 /// Bloqueio identificado (2.4.9): escopo, origem, motivo e doses restantes. `doses_remaining` só muda
 /// pela função stock_post (cada dose bloqueada pertence a um bloqueio).
 model StockBlock {
-  tenantId       String    @map("tenant_id") @db.Uuid
-  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
   /// unit | network
-  scope          String
-  unitId         String    @map("unit_id") @db.Uuid
-  lotId          String    @map("lot_id") @db.Uuid
+  scope            String
+  unitId           String    @map("unit_id") @db.Uuid
+  lotId            String    @map("lot_id") @db.Uuid
   /// manual | arrival_temperature | quarantine | temperature_excursion | recall | pending_loss | expired
-  origin         String
-  reason         String
-  dosesInitial   Int       @map("doses_initial")
-  dosesRemaining Int       @default(0) @map("doses_remaining")
-  recallId       String?   @map("recall_id") @db.Uuid
-  receiptId      String?   @map("receipt_id") @db.Uuid
-  requestId      String?   @map("request_id") @db.Uuid
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy      String?   @map("created_by") @db.Uuid
-  endedAt        DateTime? @map("ended_at") @db.Timestamptz(6)
-  endedBy        String?   @map("ended_by") @db.Uuid
+  origin           String
+  reason           String
+  dosesInitial     Int       @map("doses_initial")
+  dosesRemaining   Int       @default(0) @map("doses_remaining")
+  recallId         String?   @map("recall_id") @db.Uuid
+  receiptId        String?   @map("receipt_id") @db.Uuid
+  requestId        String?   @map("request_id") @db.Uuid
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String?   @map("created_by") @db.Uuid
+  endedAt          DateTime? @map("ended_at") @db.Timestamptz(6)
+  endedBy          String?   @map("ended_by") @db.Uuid
   // (ADR-0045 etapa 4) Quarentena sanitária: o motivo, o equipamento e a leitura que a motivaram.
-  quarantineReason String? @map("quarantine_reason")
-  equipmentId      String? @map("equipment_id") @db.Uuid
-  readingId        String? @map("reading_id") @db.Uuid
+  quarantineReason String?   @map("quarantine_reason")
+  equipmentId      String?   @map("equipment_id") @db.Uuid
+  readingId        String?   @map("reading_id") @db.Uuid
 
   lot       StockLot        @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   recall    StockRecall?    @relation(fields: [tenantId, recallId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
@@ -1669,9 +1673,9 @@ model StockMovement {
   costSeq          BigInt?  @map("cost_seq")
   costSourceId     String?  @map("cost_source_id") @db.Uuid
 
-  lot   StockLot    @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  lot          StockLot               @relation(fields: [tenantId, lotId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   transferLink StockTransferMovement?
-  block StockBlock? @relation(fields: [tenantId, blockId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  block        StockBlock?            @relation(fields: [tenantId, blockId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, lotId, recordedAt])
@@ -1829,22 +1833,22 @@ model StockMinimum {
 
 /// Equipamento de refrigeração da unidade. A faixa trava na primeira leitura (gatilho).
 model ColdEquipment {
-  tenantId       String    @map("tenant_id") @db.Uuid
-  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  unitId         String    @map("unit_id") @db.Uuid
-  name           String
+  tenantId             String    @map("tenant_id") @db.Uuid
+  id                   String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId               String    @map("unit_id") @db.Uuid
+  name                 String
   /// refrigerator | freezer | cold_box | other
-  kind           String
-  minC           Decimal   @map("min_c") @db.Decimal(4, 1)
-  maxC           Decimal   @map("max_c") @db.Decimal(4, 1)
-  firstReadingAt DateTime? @map("first_reading_at") @db.Timestamptz(6)
+  kind                 String
+  minC                 Decimal   @map("min_c") @db.Decimal(4, 1)
+  maxC                 Decimal   @map("max_c") @db.Decimal(4, 1)
+  firstReadingAt       DateTime? @map("first_reading_at") @db.Timestamptz(6)
   /// active | inactive
-  status         String    @default("active")
-  version        Int       @default(1)
-  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy      String?   @map("created_by") @db.Uuid
-  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy      String?   @map("updated_by") @db.Uuid
+  status               String    @default("active")
+  version              Int       @default(1)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy            String?   @map("created_by") @db.Uuid
+  updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy            String?   @map("updated_by") @db.Uuid
   // (ADR-0045 etapa 4) Cadastro completo do equipamento.
   manufacturer         String?
   model                String?
@@ -2016,41 +2020,41 @@ model Sale {
 
 /// Item da venda. Editável só no rascunho; depois, só `cancelled_quantity` e `total` (por cancelamento).
 model SaleItem {
-  tenantId            String   @map("tenant_id") @db.Uuid
-  id                  String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  saleId              String   @map("sale_id") @db.Uuid
-  position            Int
+  tenantId                String    @map("tenant_id") @db.Uuid
+  id                      String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleId                  String    @map("sale_id") @db.Uuid
+  position                Int
   /// vaccine | service | package
-  itemKind            String   @map("item_kind")
-  vaccineId           String?  @map("vaccine_id") @db.Uuid
-  serviceId           String?  @map("service_id") @db.Uuid
+  itemKind                String    @map("item_kind")
+  vaccineId               String?   @map("vaccine_id") @db.Uuid
+  serviceId               String?   @map("service_id") @db.Uuid
   /// M09 (ADR-0016): o pacote, a versão da composição e a do termo, gravados no rascunho.
-  packageId           String?  @map("package_id") @db.Uuid
-  packageVersionId    String?  @map("package_version_id") @db.Uuid
-  packageTermId       String?  @map("package_term_id") @db.Uuid
+  packageId               String?   @map("package_id") @db.Uuid
+  packageVersionId        String?   @map("package_version_id") @db.Uuid
+  packageTermId           String?   @map("package_term_id") @db.Uuid
   /// Vigência da tabela conferida e data-limite local da proposta, apenas para vendas originadas no catálogo.
-  packageOfferFrom    DateTime? @map("package_offer_from") @db.Timestamptz(6)
-  packageOfferUntil   DateTime? @map("package_offer_until") @db.Date
+  packageOfferFrom        DateTime? @map("package_offer_from") @db.Timestamptz(6)
+  packageOfferUntil       DateTime? @map("package_offer_until") @db.Date
   /// Origem do item no agendamento. A venda efetiva é vinculada pelo direito ao confirmar.
-  sourceAppointmentItemId String? @map("source_appointment_item_id") @db.Uuid
-  beneficiaryPersonId String?  @map("beneficiary_person_id") @db.Uuid
-  quantity            Int
-  cancelledQuantity   Int      @default(0) @map("cancelled_quantity")
+  sourceAppointmentItemId String?   @map("source_appointment_item_id") @db.Uuid
+  beneficiaryPersonId     String?   @map("beneficiary_person_id") @db.Uuid
+  quantity                Int
+  cancelledQuantity       Int       @default(0) @map("cancelled_quantity")
   /// immediate | scheduled (só vacina)
-  intent              String?
-  listPrice           Decimal  @map("list_price") @db.Decimal(14, 2)
+  intent                  String?
+  listPrice               Decimal   @map("list_price") @db.Decimal(14, 2)
   /// percent | amount (desconto do próprio item)
-  itemDiscountKind    String?  @map("item_discount_kind")
-  itemDiscountValue   Decimal? @map("item_discount_value") @db.Decimal(14, 2)
+  itemDiscountKind        String?   @map("item_discount_kind")
+  itemDiscountValue       Decimal?  @map("item_discount_value") @db.Decimal(14, 2)
   /// Desconto total do item (o próprio mais o rateio do desconto da venda).
-  discountAmount      Decimal  @default(0) @map("discount_amount") @db.Decimal(14, 2)
+  discountAmount          Decimal   @default(0) @map("discount_amount") @db.Decimal(14, 2)
   /// Total vigente do item (cai com as doses canceladas).
-  total               Decimal  @db.Decimal(14, 2)
-  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  total                   Decimal   @db.Decimal(14, 2)
+  createdAt               DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  sale         Sale              @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
-  entitlements DoseEntitlement[]
-  sourceAppointmentItem AppointmentItem? @relation(fields: [tenantId, sourceAppointmentItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "sale_items_source_appointment_item_fkey")
+  sale                  Sale              @relation(fields: [tenantId, saleId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  entitlements          DoseEntitlement[]
+  sourceAppointmentItem AppointmentItem?  @relation(fields: [tenantId, sourceAppointmentItemId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "sale_items_source_appointment_item_fkey")
 
   @@unique([tenantId, id])
   @@unique([tenantId, saleId, position])
@@ -3196,6 +3200,104 @@ model FiscalDistributionDocument {
   @@map("fiscal_distribution_documents")
 }
 
+/// ADR-0054: NF-e de entrada (compra ou transferência) lida do XML. Só inclusão. Índices extras só na migração.
+model NfeDocument {
+  tenantId                String    @map("tenant_id") @db.Uuid
+  id                      String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// O CNPJ da rede destinatário da nota.
+  legalEntityId           String    @map("legal_entity_id") @db.Uuid
+  /// purchase | transfer
+  kind                    String
+  issuerLegalEntityId     String?   @map("issuer_legal_entity_id") @db.Uuid
+  accessKey               String    @map("access_key") @db.Char(44)
+  number                  Int
+  series                  Int
+  issuedOn                DateTime  @map("issued_on") @db.Date
+  operation               String
+  issuerCnpj              String    @map("issuer_cnpj") @db.Char(14)
+  issuerName              String    @map("issuer_name")
+  issuerState             String?   @map("issuer_state") @db.Char(2)
+  issuerStateRegistration String?   @map("issuer_state_registration")
+  issuerTaxRegime         String?   @map("issuer_tax_regime")
+  recipientCnpj           String    @map("recipient_cnpj") @db.Char(14)
+  authorizedAt            DateTime? @map("authorized_at") @db.Timestamptz(6)
+  total                   Decimal   @db.Decimal(14, 2)
+  productsTotal           Decimal   @map("products_total") @db.Decimal(14, 2)
+  discountTotal           Decimal?  @map("discount_total") @db.Decimal(14, 2)
+  freightTotal            Decimal?  @map("freight_total") @db.Decimal(14, 2)
+  insuranceTotal          Decimal?  @map("insurance_total") @db.Decimal(14, 2)
+  otherTotal              Decimal?  @map("other_total") @db.Decimal(14, 2)
+  icmsTotal               Decimal?  @map("icms_total") @db.Decimal(14, 2)
+  icmsStTotal             Decimal?  @map("icms_st_total") @db.Decimal(14, 2)
+  ipiTotal                Decimal?  @map("ipi_total") @db.Decimal(14, 2)
+  pisTotal                Decimal?  @map("pis_total") @db.Decimal(14, 2)
+  cofinsTotal             Decimal?  @map("cofins_total") @db.Decimal(14, 2)
+  ibsTotal                Decimal?  @map("ibs_total") @db.Decimal(14, 2)
+  cbsTotal                Decimal?  @map("cbs_total") @db.Decimal(14, 2)
+  /// XML cifrado (subchave sl:fiscal-doc:v1, dados associados nfe_document).
+  xmlSealed               Bytes     @map("xml_sealed")
+  xmlSha256               String    @map("xml_sha256") @db.Char(64)
+  unitId                  String    @map("unit_id") @db.Uuid
+  storedAt                DateTime  @default(dbgenerated("now()")) @map("stored_at") @db.Timestamptz(6)
+  storedBy                String    @map("stored_by") @db.Uuid
+
+  items NfeDocumentItem[]
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, accessKey], map: "nfe_documents_access_key_key")
+  @@map("nfe_documents")
+}
+
+/// ADR-0054: item da nota com os impostos destacados. O que a nota não traz fica nulo.
+model NfeDocumentItem {
+  tenantId      String   @map("tenant_id") @db.Uuid
+  documentId    String   @map("document_id") @db.Uuid
+  itemNumber    Int      @map("item_number")
+  supplierCode  String?  @map("supplier_code")
+  gtin          String?
+  description   String
+  anvisaCode    String?  @map("anvisa_code")
+  ncm           String?
+  cest          String?
+  cfop          String?
+  unit          String
+  quantity      Decimal  @db.Decimal(15, 4)
+  unitPrice     Decimal  @map("unit_price") @db.Decimal(21, 10)
+  productValue  Decimal  @map("product_value") @db.Decimal(14, 2)
+  discount      Decimal  @default(0) @db.Decimal(14, 2)
+  freight       Decimal  @default(0) @db.Decimal(14, 2)
+  insurance     Decimal  @default(0) @db.Decimal(14, 2)
+  otherExpenses Decimal  @default(0) @map("other_expenses") @db.Decimal(14, 2)
+  icmsCode      String?  @map("icms_code")
+  icmsBase      Decimal? @map("icms_base") @db.Decimal(14, 2)
+  icmsRate      Decimal? @map("icms_rate") @db.Decimal(7, 4)
+  icmsAmount    Decimal? @map("icms_amount") @db.Decimal(14, 2)
+  icmsStAmount  Decimal? @map("icms_st_amount") @db.Decimal(14, 2)
+  ipiCode       String?  @map("ipi_code")
+  ipiBase       Decimal? @map("ipi_base") @db.Decimal(14, 2)
+  ipiRate       Decimal? @map("ipi_rate") @db.Decimal(7, 4)
+  ipiAmount     Decimal? @map("ipi_amount") @db.Decimal(14, 2)
+  pisCode       String?  @map("pis_code")
+  pisBase       Decimal? @map("pis_base") @db.Decimal(14, 2)
+  pisRate       Decimal? @map("pis_rate") @db.Decimal(7, 4)
+  pisAmount     Decimal? @map("pis_amount") @db.Decimal(14, 2)
+  cofinsCode    String?  @map("cofins_code")
+  cofinsBase    Decimal? @map("cofins_base") @db.Decimal(14, 2)
+  cofinsRate    Decimal? @map("cofins_rate") @db.Decimal(7, 4)
+  cofinsAmount  Decimal? @map("cofins_amount") @db.Decimal(14, 2)
+  ibsCbsCode    String?  @map("ibs_cbs_code")
+  taxClassCode  String?  @map("tax_class_code")
+  ibsCbsBase    Decimal? @map("ibs_cbs_base") @db.Decimal(14, 2)
+  ibsAmount     Decimal? @map("ibs_amount") @db.Decimal(14, 2)
+  cbsAmount     Decimal? @map("cbs_amount") @db.Decimal(14, 2)
+  lots          Json     @default("[]")
+
+  document NfeDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@id([tenantId, documentId, itemNumber])
+  @@map("nfe_document_items")
+}
+
 /// Alíquotas nominais do IBS e da CBS por vigência (ADR-0049): só inclusão e revogação.
 model FiscalTaxRate {
   tenantId         String    @map("tenant_id") @db.Uuid
@@ -3815,14 +3917,39 @@ model StockTransfer {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
 
-  items StockTransferItem[]
-  lines StockTransferLine[]
+  items        StockTransferItem[]
+  lines        StockTransferLine[]
+  fiscalIssues StockTransferFiscalIssue[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, number])
   @@index([tenantId, fromUnitId, status])
   @@index([tenantId, toUnitId, status])
   @@map("stock_transfers")
+}
+
+/// ADR-0054: a nota ficou diferente da mercadoria (cancelamento, devolução ou perda). Encerra uma vez.
+model StockTransferFiscalIssue {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  transferId     String    @map("transfer_id") @db.Uuid
+  /// cancelled | returned | lost
+  kind           String
+  doses          Int
+  openedAt       DateTime  @default(now()) @map("opened_at") @db.Timestamptz(6)
+  openedBy       String    @map("opened_by") @db.Uuid
+  resolvedAt     DateTime? @map("resolved_at") @db.Timestamptz(6)
+  resolvedBy     String?   @map("resolved_by") @db.Uuid
+  /// note_cancelled | return_note | loss_note | other | reused
+  resolution     String?
+  resolutionKey  String?   @map("resolution_key") @db.Char(44)
+  resolutionNote String?   @map("resolution_note")
+
+  transfer StockTransfer @relation(fields: [tenantId, transferId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, transferId, kind], map: "stock_transfer_fiscal_issues_kind_key")
+  @@map("stock_transfer_fiscal_issues")
 }
 
 /// O pedido do destino, por apresentação (só inclusão, com o pedido).
@@ -3863,18 +3990,18 @@ model StockTransferLine {
 
 /// Liga cada movimento do razão a uma linha da transferência (só inclusão).
 model StockTransferMovement {
-  tenantId   String   @map("tenant_id") @db.Uuid
-  movementId String   @map("movement_id") @db.Uuid
-  lineId     String   @map("line_id") @db.Uuid
+  tenantId           String   @map("tenant_id") @db.Uuid
+  movementId         String   @map("movement_id") @db.Uuid
+  lineId             String   @map("line_id") @db.Uuid
   /// dispatch | receipt | found | returned | cancel_return | block
-  role       String
+  role               String
   /// Registro de cada parcela de chegada. Nulos nos vínculos históricos.
   arrivalTemperature Decimal? @map("arrival_temperature") @db.Decimal(4, 1)
-  receiptVersion Int? @map("receipt_version")
-  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  receiptVersion     Int?     @map("receipt_version")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  movement StockMovement @relation(fields: [tenantId, movementId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "stock_transfer_movements_movement_fkey")
-  line StockTransferLine @relation(fields: [tenantId, lineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  movement StockMovement     @relation(fields: [tenantId, movementId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "stock_transfer_movements_movement_fkey")
+  line     StockTransferLine @relation(fields: [tenantId, lineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@id([tenantId, movementId])
   @@index([tenantId, lineId])

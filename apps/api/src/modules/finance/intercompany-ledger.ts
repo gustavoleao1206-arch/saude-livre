@@ -140,12 +140,21 @@ interface ApplicationParties {
   timezone: string;
   sale_unit_id: string;
   sale_entity: string;
+  same_company: boolean;
+}
+
+/** ADR-0054: entre Matriz e Filial, que são a mesma empresa, não há acerto. */
+async function sameCompany(tx: TenantTransactionClient, tenantId: string, a: string, b: string): Promise<boolean> {
+  const [row] = await tx.$queryRaw<{ same: boolean }[]>`
+    SELECT same_company(${tenantId}::uuid, ${a}::uuid, ${b}::uuid) AS same`;
+  return row!.same;
 }
 
 async function applicationParties(tx: TenantTransactionClient, applicationId: string): Promise<ApplicationParties> {
   const [row] = await tx.$queryRaw<ApplicationParties[]>`
     SELECT a.lot_id, a.stock_movement_id, a.reversal_movement_id, a.unit_id, ua.legal_entity_id AS unit_entity,
-           ua.timezone, s.unit_id AS sale_unit_id, s.legal_entity_id AS sale_entity
+           ua.timezone, s.unit_id AS sale_unit_id, s.legal_entity_id AS sale_entity,
+           same_company(a.tenant_id, ua.legal_entity_id, s.legal_entity_id) AS same_company
       FROM vaccine_applications a
       JOIN units ua ON ua.tenant_id = a.tenant_id AND ua.id = a.unit_id
       JOIN dose_entitlements e ON e.tenant_id = a.tenant_id AND e.id = a.entitlement_id
@@ -157,14 +166,14 @@ async function applicationParties(tx: TenantTransactionClient, applicationId: st
 
 /**
  * Repasse da dose aplicada em outro CNPJ (M10-5): o CNPJ da venda deve ao CNPJ que aplicou o custo do lote mais a taxa
- * da rede na hora. No mesmo CNPJ, nada. Devolve o id da linha (ou nulo).
+ * da rede na hora. No mesmo CNPJ ou na mesma empresa (ADR-0054), nada. Devolve o id da linha (ou nulo).
  */
 export async function postDoseRepasse(
   tx: TenantTransactionClient,
   input: { tenantId: string; applicationId: string; now: Date; recordedBy: string },
 ): Promise<string | null> {
   const p = await applicationParties(tx, input.applicationId);
-  if (p.unit_entity === p.sale_entity) return null;
+  if (p.same_company) return null;
   const config = await intercompanyConfig(tx, 'share');
   return insertEntry(tx, {
     tenantId: input.tenantId,
@@ -238,7 +247,8 @@ export async function reverseDoseRepasse(
 
 /**
  * Custo da entrada no destino de uma transferência entre CNPJs (M10-6): o destino deve à origem o custo das doses que
- * entraram (recebidas ou encontradas). A perda em trânsito e o que ficou na origem não lançam nada (pergunta Q1).
+ * entraram (recebidas ou encontradas). A perda em trânsito e o que ficou na origem não lançam nada (pergunta Q1). Entre
+ * Matriz e Filial, nada (ADR-0054): o custo acompanha a dose no estoque.
  */
 export async function postTransferRepasse(
   tx: TenantTransactionClient,
@@ -255,7 +265,7 @@ export async function postTransferRepasse(
   },
 ): Promise<string | null> {
   const t = input.transfer;
-  if (t.fromLegalEntityId === t.toLegalEntityId || input.doses <= 0) return null;
+  if (input.doses <= 0 || (await sameCompany(tx, input.tenantId, t.fromLegalEntityId, t.toLegalEntityId))) return null;
   return insertEntry(tx, {
     tenantId: input.tenantId,
     kind: 'transfer',

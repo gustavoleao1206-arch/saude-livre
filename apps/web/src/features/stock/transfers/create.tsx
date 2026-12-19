@@ -19,10 +19,15 @@ import {
   dateLabel,
   temperatureLabel,
 } from "../shared";
+import { ProblemError } from "@/lib/api/problem";
+import { NfeXmlButton } from "../nfe-xml-button";
 import { CodeReader, readLotNumber } from "../scan/code-reader";
 import { AutomationState } from "../automation/common";
 import { transferPrefill } from "../replenishment/prefill";
 import { TransferForm, useTransfers, withTemperature } from "./shared";
+/** Matriz e Filial: CNPJs diferentes da mesma empresa. As doses só saem com o XML da nota (ADR-0054). */
+const isBranchTransfer = (from?: C.StockTransferUnitOption, to?: C.StockTransferUnitOption) =>
+  !!from && !!to && from.legalEntityId !== to.legalEntityId && from.companyRoot === to.companyRoot;
 export function TransferCreatePage({
   request = false,
   initialSearch = "",
@@ -71,6 +76,7 @@ export function TransferCreate({
     ),
   );
   const [draft, setDraft] = useState<C.StockTransferDispatchCreate>();
+  const [noteProblems, setNoteProblems] = useState<string[]>([]);
   const done = (t: C.StockTransfer) => {
     if (onSaved) onSaved(t);
     else router.push(`/estoque/transferencias/${t.id}`);
@@ -95,7 +101,13 @@ export function TransferCreate({
     const from = units.find((u) => u.id === unitId),
       to = units.find((u) => u.id === v.toUnitId);
     if (from && to && from.legalEntityId !== to.legalEntityId && !v.nfeKey)
-      ctx.addIssue({ code: "custom", path: ["nfeKey"], message: "Informe a chave da NF-e de transferência" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["nfeKey"],
+        message: isBranchTransfer(from, to)
+          ? "Envie o XML da NF-e de transferência"
+          : "Informe a chave da NF-e de transferência",
+      });
     v.lines.forEach((line, i) => {
       const b = state.data?.balances.find((b) => b.lot.id === line.lotId);
       if (b && line.doses > b.available)
@@ -157,7 +169,11 @@ export function TransferCreate({
               note: "",
             }}
             label="Revisar envio"
-            onSave={async (v) => setDraft(v)}
+            savedMessage=""
+            onSave={async (v) => {
+              setNoteProblems([]);
+              setDraft(v);
+            }}
           >
             <p>Origem: {units.find((u) => u.id === unitId)?.name}</p>
             {transfer && (
@@ -185,7 +201,7 @@ export function TransferCreate({
               const b = state.data?.balances.find((b) => b.lot.id === l.lotId);
               return (
                 <li key={l.lotId}>
-                  {b?.lot.product.tradeName} · Lote {b?.lot.lotNumber} · {l.doses} doses
+                  {b?.lot.product.tradeName} · Lote {b?.lot.lotNumber} · {l.doses} {l.doses === 1 ? "dose" : "doses"}
                 </li>
               );
             })}
@@ -196,15 +212,35 @@ export function TransferCreate({
             defaults={{}}
             label="Confirmar envio"
             onReload={onReload}
-            onSave={async () =>
-              done(
-                transfer
-                  ? await data.dispatch(transfer.id, { ...draft, version: transfer.version })
-                  : await data.dispatchDirect(draft),
-              )
-            }
+            onSave={async () => {
+              setNoteProblems([]);
+              try {
+                done(
+                  transfer
+                    ? await data.dispatch(transfer.id, { ...draft, version: transfer.version })
+                    : await data.dispatchDirect(draft),
+                );
+              } catch (error) {
+                // A nota que não confere traz uma divergência por linha: lista própria, e não o erro de um campo só.
+                if (!(error instanceof ProblemError) || error.code !== "stock.transfer_nfe_mismatch") throw error;
+                const { errors, ...problem } = error.problem;
+                setNoteProblems((errors ?? []).map((e) => e.message));
+                throw new ProblemError(problem);
+              }
+            }}
           >
-            <p>Confirme os lotes, as doses e a temperatura acima.</p>
+            {noteProblems.length ? (
+              <div className="text-sm">
+                <p className="font-medium">O que não confere:</p>
+                <ul aria-label="O que não confere na nota" className="list-disc space-y-1 pl-5">
+                  {noteProblems.map((message) => (
+                    <li key={message}>{message}</li>
+                  ))}
+                </ul>
+              </div>
+            ) : (
+              <p>Confirme os lotes, as doses e a temperatura acima.</p>
+            )}
           </TransferForm>
         </Modal>
       )}
@@ -405,7 +441,8 @@ function DispatchFields({
       {temperature !== null && !C.isTransferTemperatureInRange(temperature) && (
         <Notice>A temperatura está fora da faixa de 2 °C a 8 °C. Ajuste antes de enviar.</Notice>
       )}
-      {from && to && from.legalEntityId !== to.legalEntityId && (
+      {isBranchTransfer(from, to) && <TransferNote destination={to!.name} />}
+      {from && to && from.legalEntityId !== to.legalEntityId && !isBranchTransfer(from, to) && (
         <Field
           name="nfeKey"
           label="Chave da NF-e de transferência"
@@ -416,6 +453,40 @@ function DispatchFields({
       )}
       <Field name="note" label="Observação" type="textarea" />
     </>
+  );
+}
+/** O XML da NF-e da Matriz para a Filial. Os lotes e as doses são conferidos na API, ao enviar. */
+function TransferNote({ destination }: { destination: string }) {
+  const { control, setValue, clearErrors, getFieldState, formState } = useFormContext();
+  const nfeKey = useWatch({ control, name: "nfeKey" }) as string | null;
+  const [note, setNote] = useState<C.NfeDocumentStored>();
+  const error = getFieldState("nfeKey", formState).error;
+  return (
+    <Section title="NF-e de transferência">
+      <p className="text-sm text-muted-foreground">
+        Emita a nota de transferência para {destination} no seu emissor e envie o XML autorizado. Entre Matriz e Filial
+        não há cobrança.
+      </p>
+      {note && note.accessKey === nfeKey && (
+        <p role="status" className="text-sm font-medium">
+          Nota {note.number} de {note.issuerName}, emitida em {dateLabel(note.issuedOn)}.
+        </p>
+      )}
+      <NfeXmlButton
+        label={nfeKey ? "Trocar o XML da nota" : "Enviar o XML da nota"}
+        onStored={(stored) => {
+          if (stored.kind !== "transfer") return `Esta não é uma nota de transferência para ${destination}.`;
+          setNote(stored);
+          clearErrors("nfeKey");
+          setValue("nfeKey", stored.accessKey, { shouldDirty: true });
+        }}
+      />
+      {error && (
+        <p role="alert" className="text-sm text-danger">
+          {String(error.message)}
+        </p>
+      )}
+    </Section>
   );
 }
 export function temperatureInputValue(value: unknown) {

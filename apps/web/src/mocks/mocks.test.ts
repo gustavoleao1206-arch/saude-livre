@@ -49,7 +49,7 @@ describe("Mocks e permissões", () => {
         "Fornecedores",
       ],
       Financeiro: ["Frente de caixa", "Fluxo de caixa", "Contas a pagar", "Contas a receber"],
-      Fiscal: ["Notas emitidas", "Emitidas e recebidas", "Configuração fiscal"],
+      Fiscal: ["Notas emitidas", "Emitidas e recebidas", "Notas de entrada (XML)", "Configuração fiscal"],
       Contábil: ["Exportação contábil"],
       "Gestão e administração": [
         "Relatórios",
@@ -62,7 +62,7 @@ describe("Mocks e permissões", () => {
       ],
     });
     expect(Object.keys(menu("admin"))).toEqual(Object.values(GROUPS));
-    expect(menu("gerente")).toMatchObject({ Fiscal: ["Notas emitidas"] });
+    expect(menu("gerente")).toMatchObject({ Fiscal: ["Notas emitidas", "Notas de entrada (XML)"] });
     expect(menu("gerente")).not.toHaveProperty("Contábil");
     expect(menu("financeiro")).toMatchObject({ Contábil: ["Exportação contábil"] });
     expect(menu("caixa")).toMatchObject({ Financeiro: ["Frente de caixa"] });

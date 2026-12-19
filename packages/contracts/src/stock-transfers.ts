@@ -13,7 +13,7 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
-import { NfeAccessKeySchema } from './nfe.js';
+import { NfeAccessKeySchema, NfeAccessKeyValueSchema } from './nfe.js';
 import { StockLotRefSchema } from './stock.js';
 
 // ADR-0024 (M10a): transferência de estoque entre unidades, com a conferência cega no destino (M10-1) e a chave
@@ -58,6 +58,35 @@ export const STOCK_TRANSFER_RESOLUTION_LABELS: Record<StockTransferResolution, s
   found: 'Encontrada no destino',
   returned: 'Ficou na origem',
 };
+
+/**
+ * (0.68.0, ADR-0054) Pendência fiscal: o que aconteceu depois da nota e a deixou diferente da mercadoria.
+ * "Encontrada no destino" não abre pendência.
+ */
+export const STOCK_TRANSFER_FISCAL_ISSUE_KINDS = ['cancelled', 'returned', 'lost'] as const;
+export const StockTransferFiscalIssueKindSchema = z.enum(STOCK_TRANSFER_FISCAL_ISSUE_KINDS);
+export type StockTransferFiscalIssueKind = z.infer<typeof StockTransferFiscalIssueKindSchema>;
+export const STOCK_TRANSFER_FISCAL_ISSUE_KIND_LABELS: Record<StockTransferFiscalIssueKind, string> = {
+  cancelled: 'Envio cancelado depois da nota',
+  returned: 'Doses que ficaram na origem',
+  lost: 'Perda em trânsito',
+};
+
+/** Como a nota foi ajustada. `reused` só o sistema grava: a mesma nota seguiu em outro envio. */
+export const STOCK_TRANSFER_FISCAL_RESOLUTIONS = ['note_cancelled', 'return_note', 'loss_note', 'other'] as const;
+export const StockTransferFiscalResolutionSchema = z.enum(STOCK_TRANSFER_FISCAL_RESOLUTIONS, {
+  error: 'Selecione como a nota foi ajustada',
+});
+export type StockTransferFiscalResolution = z.infer<typeof StockTransferFiscalResolutionSchema>;
+export const STOCK_TRANSFER_FISCAL_RESOLUTION_LABELS: Record<StockTransferFiscalResolution | 'reused', string> = {
+  note_cancelled: 'NF-e cancelada',
+  return_note: 'Nota de retorno à origem',
+  loss_note: 'Nota de baixa por perda',
+  other: 'Outro ajuste',
+  reused: 'Nota usada em outro envio',
+};
+/** O ajuste feito com outra nota pede a chave dela. */
+export const FISCAL_RESOLUTIONS_WITH_NOTE: readonly StockTransferFiscalResolution[] = ['return_note', 'loss_note'];
 
 /** A temperatura está na faixa da caixa térmica (com 1 casa decimal). */
 export const isTransferTemperatureInRange = (celsius: number): boolean =>
@@ -110,6 +139,23 @@ export const StockTransferLineSchema = z
   .meta({ id: 'StockTransferLine' });
 export type StockTransferLine = z.infer<typeof StockTransferLineSchema>;
 
+/** (0.68.0, ADR-0054) Pendência fiscal de uma transferência: aberta até alguém dizer como a nota foi ajustada. */
+export const StockTransferFiscalIssueSchema = z
+  .object({
+    id: UuidSchema,
+    kind: StockTransferFiscalIssueKindSchema,
+    doses: z.number().int().min(1),
+    opened: PersonStampSchema,
+    resolved: PersonStampSchema.extend({
+      resolution: z.enum([...STOCK_TRANSFER_FISCAL_RESOLUTIONS, 'reused']),
+      /** A chave da nota de ajuste, quando houve uma. */
+      nfeKey: NfeAccessKeyValueSchema.nullable(),
+      note: z.string().nullable(),
+    }).nullable(),
+  })
+  .meta({ id: 'StockTransferFiscalIssue' });
+export type StockTransferFiscalIssue = z.infer<typeof StockTransferFiscalIssueSchema>;
+
 export const StockTransferSchema = z
   .object({
     id: UuidSchema,
@@ -117,9 +163,15 @@ export const StockTransferSchema = z
     status: StockTransferStatusSchema,
     fromUnit: StockTransferUnitSchema,
     toUnit: StockTransferUnitSchema,
-    /** Origem e destino em CNPJs diferentes: exige a chave da NF-e de transferência. */
+    /** Origem e destino em CNPJs diferentes: exige a NF-e de transferência. */
     crossEntity: z.boolean(),
+    /** (0.68.0) CNPJs diferentes da mesma empresa (Matriz e Filial): a nota é conferida pelo XML e não há cobrança. */
+    sameCompany: z.boolean(),
     nfeKey: z.string().nullable(),
+    /** (0.68.0) A nota guardada, para quem tem `fiscal.read` na origem ou no destino. */
+    nfeDocumentId: UuidSchema.nullable(),
+    /** (0.68.0) Pendências fiscais, abertas e encerradas. */
+    fiscalIssues: z.array(StockTransferFiscalIssueSchema),
     dispatchTemperature: z.number().nullable(),
     arrivalTemperature: z.number().nullable(),
     /** Chegou fora da faixa: as doses recebidas ficaram bloqueadas (origem `arrival_temperature`). */
@@ -145,6 +197,8 @@ export const StockTransferSchema = z
       receive: z.boolean(),
       cancel: z.boolean(),
       resolve: z.boolean(),
+      /** (0.68.0) Encerrar a pendência fiscal (`fiscal.write` na origem ou no destino). */
+      adjustNote: z.boolean(),
     }),
   })
   .meta({ id: 'StockTransfer' });
@@ -157,11 +211,17 @@ export type StockTransferPage = z.infer<typeof StockTransferPageSchema>;
 
 /**
  * `GET /stock/transfers/units` (`stock.transfer` ou `stock.transfer.request`): as unidades ativas da rede para escolher a
- * origem ou o destino, inclusive as fora do vínculo de quem envia. Com o CNPJ, para a tela saber quando a chave da NF-e
- * de transferência é obrigatória.
+ * origem ou o destino, inclusive as fora do vínculo de quem envia. Com o CNPJ, para a tela saber quando a NF-e de
+ * transferência é obrigatória; e com a raiz do CNPJ (0.68.0), para saber quando ela é conferida pelo XML.
  */
 export const StockTransferUnitOptionSchema = z
-  .object({ id: UuidSchema, name: z.string(), code: z.string(), legalEntityId: UuidSchema })
+  .object({
+    id: UuidSchema,
+    name: z.string(),
+    code: z.string(),
+    legalEntityId: UuidSchema,
+    companyRoot: z.string().length(8),
+  })
   .meta({ id: 'StockTransferUnitOption' });
 export type StockTransferUnitOption = z.infer<typeof StockTransferUnitOptionSchema>;
 export const StockTransferUnitOptionListSchema = listOf(StockTransferUnitOptionSchema).meta({
@@ -193,7 +253,10 @@ const LinesSchema = z
 const DispatchShape = {
   lines: LinesSchema,
   temperature: TemperatureSchema,
-  /** Obrigatória entre CNPJs diferentes; ignorada no mesmo CNPJ. */
+  /**
+   * Obrigatória entre CNPJs diferentes; ignorada no mesmo CNPJ. Entre Matriz e Filial (0.68.0), o XML da nota já foi
+   * enviado (`POST /fiscal/nfe-documents`) e a API confere emitente, destinatário, CFOP, lotes e doses.
+   */
   nfeKey: NfeAccessKeySchema.nullable().optional(),
   note: NoteSchema,
 };
@@ -282,3 +345,23 @@ export const StockTransferResolveSchema = z
   })
   .meta({ id: 'StockTransferResolve' });
 export type StockTransferResolve = z.input<typeof StockTransferResolveSchema>;
+
+/**
+ * (0.68.0, ADR-0054) `POST /stock/transfers/:id/fiscal-issues/:issueId/resolve` (`fiscal.write` na origem ou no destino):
+ * diz como a nota foi ajustada. Retorno e baixa pedem a chave da nota nova; "Outro ajuste" pede a explicação.
+ */
+export const StockTransferFiscalIssueResolveSchema = z
+  .object({
+    resolution: StockTransferFiscalResolutionSchema,
+    nfeKey: nullableFormField(NfeAccessKeySchema).default(null),
+    note: nullableFormField(cleanMultilineText(3, 500)).default(null),
+  })
+  .superRefine((v, ctx) => {
+    if (FISCAL_RESOLUTIONS_WITH_NOTE.includes(v.resolution) && v.nfeKey === null)
+      ctx.addIssue({ code: 'custom', path: ['nfeKey'], message: 'Informe a chave da nota de ajuste' });
+    if (v.resolution === 'other' && v.note === null)
+      ctx.addIssue({ code: 'custom', path: ['note'], message: 'Explique como a nota foi ajustada' });
+  })
+  .meta({ id: 'StockTransferFiscalIssueResolve' });
+export type StockTransferFiscalIssueResolve = z.input<typeof StockTransferFiscalIssueResolveSchema>;
+export type StockTransferFiscalIssueResolveParsed = z.output<typeof StockTransferFiscalIssueResolveSchema>;

@@ -1,6 +1,7 @@
 import { FiscalDocumentCipher } from '../../../core/crypto/fiscal-document.js';
 import { PaymentKeyCipher } from '../../../core/crypto/payment-key.js';
 import { PiiCipher } from '../../../core/crypto/pii.js';
+import { nfeText } from '../../../modules/fiscal/nfe/nfe-reader.js';
 
 /**
  * O que a exportação da rede leva de cada tabela (ADR-0027). A lista de tabelas vem do próprio banco (toda tabela com
@@ -61,6 +62,7 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   // ADR-0049 etapa 2: a chave pública da versão da tabela do IBPT e a data em que o token foi guardado (o token não sai).
   'fiscal_ibpt_rates.table_key',
   'fiscal_ibpt_settings.token_updated_at',
+  'nfe_documents.access_key',
   'patients.mother_key',
   'patients.name_key',
   'roles.system_key',
@@ -70,6 +72,7 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'stock_requests.return_invoice_key',
   'stock_routine_runs.period_key',
   'stock_scheduled_reports.period_key',
+  'stock_transfer_fiscal_issues.resolution_key',
   'stock_transfers.nfe_key',
   'users.must_change_password',
   'users.password_changed_at',
@@ -203,6 +206,18 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
       o.fiscalDocument.openDistribution(
         { tenantId, legalEntityId: text(row, 'legal_entity_id'), documentId: text(row, 'id') },
         sealed,
+      ),
+  },
+  // ADR-0054: o XML da NF-e de entrada, como o emitente a enviou.
+  'nfe_documents.xml_sealed': {
+    as: 'nfe_xml',
+    needs: ['legal_entity_id', 'id'],
+    open: (o, tenantId, row, sealed) =>
+      nfeText(
+        o.fiscalDocument.openInbound(
+          { tenantId, legalEntityId: text(row, 'legal_entity_id'), documentId: text(row, 'id') },
+          sealed,
+        ),
       ),
   },
   'fiscal_documents.nfse_xml_sealed': {

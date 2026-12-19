@@ -17,9 +17,10 @@ export const session = () => {
 };
 export const unitId = session().activeUnitId!;
 export const units: C.StockTransferUnitOption[] = [
-  { id: unitId, name: "Serraria", code: "SER", legalEntityId: id(80) },
-  { id: id(2), name: "Ponta Verde", code: "PV", legalEntityId: id(80) },
-  { id: id(3), name: "Unidade de outro CNPJ", code: "OUT", legalEntityId: id(81) },
+  { id: unitId, name: "Serraria", code: "SER", legalEntityId: id(80), companyRoot: "11222333" },
+  { id: id(2), name: "Ponta Verde", code: "PV", legalEntityId: id(80), companyRoot: "11222333" },
+  { id: id(3), name: "Unidade de outro CNPJ", code: "OUT", legalEntityId: id(81), companyRoot: "44555666" },
+  { id: id(4), name: "Filial da mesma empresa", code: "FIL", legalEntityId: id(82), companyRoot: "11222333" },
 ];
 export const lot = (n = 1): C.StockLotRef => ({
   id: id(100 + n),
@@ -55,7 +56,10 @@ export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer 
     fromUnit: units[0],
     toUnit: units[1],
     crossEntity: false,
+    sameCompany: false,
     nfeKey: null,
+    nfeDocumentId: null,
+    fiscalIssues: [],
     dispatchTemperature: 4.5,
     arrivalTemperature: null,
     arrivalOutOfRange: false,
@@ -79,6 +83,6 @@ export const transfer = (patch: Partial<C.StockTransfer> = {}): C.StockTransfer 
     resolved: null,
     cancelled: null,
     version: 1,
-    can: { dispatch: false, reject: false, receive: false, cancel: false, resolve: false },
+    can: { dispatch: false, reject: false, receive: false, cancel: false, resolve: false, adjustNote: false },
     ...patch,
   });

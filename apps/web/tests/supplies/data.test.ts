@@ -54,7 +54,7 @@ describe("catálogo e fornecedores", () => {
     });
     const p = await catalog().getProduct(supplyId(101));
     await expect(catalog().createProduct({ ...p })).rejects.toMatchObject({ code: "catalog.gtin_duplicate" });
-    await expect(suppliers().create({ cnpj: "12.abc.345/01de-35", corporateName: "Duplicado" })).rejects.toMatchObject({
+    await expect(suppliers().create({ cnpj: "98.xyz.765/01de-04", corporateName: "Duplicado" })).rejects.toMatchObject({
       code: "supplier.cnpj_duplicate",
       problem: { errors: [{ path: "cnpj" }] },
     });
@@ -102,7 +102,7 @@ describe("catálogo e fornecedores", () => {
     expect((await catalog().listProducts({ status: "inactive" })).items).toHaveLength(1);
     await suppliers().deactivate(supplyId(203), { version: 1 });
     expect((await suppliers().list({ status: "inactive" })).items).toHaveLength(1);
-    expect((await suppliers().list({ q: "12.abc.345/01de-35" })).items).toHaveLength(1);
+    expect((await suppliers().list({ q: "98.xyz.765/01de-04" })).items).toHaveLength(1);
     expect((await catalog().listVaccines({ q: "influenza" })).items).toHaveLength(1);
   });
   it("só permissões de rede gerem cadastros e alçadas", async () => {
@@ -481,7 +481,7 @@ describe("paridade C-09 e contratos 0.4.2", () => {
   it("busca documentos pelos dígitos separados do texto, sem vazio que acha tudo", async () => {
     expect((await catalog().listProducts({ q: "7891.2345.67895" })).items.map((p) => p.id)).toEqual([supplyId(101)]);
     expect((await catalog().listProducts({ q: "1.2345.67890.124" })).items.map((p) => p.id)).toEqual([supplyId(105)]);
-    expect((await suppliers().list({ q: "11.222.333/0001-81" })).items.map((s) => s.id)).toEqual([supplyId(201)]);
+    expect((await suppliers().list({ q: "55.667.788/0001-86" })).items.map((s) => s.id)).toEqual([supplyId(201)]);
     expect((await catalog().listVaccines({ q: "13" })).items).toEqual([]);
     for (const q of ["...", "---", "999999999"])
       for (const page of [

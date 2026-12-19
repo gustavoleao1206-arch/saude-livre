@@ -106,6 +106,14 @@ const CASES: readonly Case[] = [
     path: `stock/transfers/${ID}/resolve`,
   },
   {
+    name: "transfers.resolveFiscalIssue",
+    call: (a) =>
+      a.transfers.resolveFiscalIssue(ID, ID2, { resolution: "note_cancelled", note: " Cancelada no emissor " }),
+    method: "POST",
+    path: `stock/transfers/${ID}/fiscal-issues/${ID2}/resolve`,
+    body: { resolution: "note_cancelled", nfeKey: null, note: "Cancelada no emissor" },
+  },
+  {
     name: "otherUnit.find",
     call: (a) => a.otherUnit.find({ unitId, number: 12, personId: ID }),
     method: "GET",

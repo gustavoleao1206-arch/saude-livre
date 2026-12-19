@@ -59,6 +59,11 @@ export type CnpjEstablishment = keyof typeof CNPJ_ESTABLISHMENT_LABELS;
 export const cnpjEstablishment = (cnpj: string): CnpjEstablishment =>
   normalizeCnpj(cnpj).slice(8, 12) === '0001' ? 'head_office' : 'branch';
 
+/** A raiz do CNPJ (oito primeiras posições): a empresa, sem o estabelecimento. */
+export const cnpjCompanyRoot = (cnpj: string): string => normalizeCnpj(cnpj).slice(0, 8);
+/** (0.68.0, ADR-0054) Dois estabelecimentos da mesma empresa: a mesma raiz de CNPJ. */
+export const isSameCompany = (a: string, b: string): boolean => cnpjCompanyRoot(a) === cnpjCompanyRoot(b);
+
 /**
  * CNPJ de ENTRADA (request): com ou sem máscara, letras minúsculas aceitas; sai normalizado
  * (14 caracteres, maiúsculas). Em respostas use `CnpjValueSchema`.

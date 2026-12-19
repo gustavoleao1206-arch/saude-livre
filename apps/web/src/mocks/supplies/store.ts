@@ -1,3 +1,4 @@
+import { resetNfeStore } from "@/mocks/fiscal/nfe-store";
 import * as C from "@sl/contracts";
 import type { z } from "zod";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
@@ -86,6 +87,7 @@ export interface SuppliesStore {
 const stores = new Map<string, SuppliesStore>();
 export function resetSuppliesStore() {
   stores.clear();
+  resetNfeStore();
   suppliesMockControls.memberships = {};
   suppliesMockControls.now = undefined;
 }
@@ -140,7 +142,7 @@ function seed(session: C.SessionContext): SuppliesStore {
     C.SupplierSchema.parse({
       ...base,
       id: supplyId(201 + i),
-      cnpj: ["11222333000181", "12ABC34501DE35", "11444777000161", "45723174000110"][i],
+      cnpj: ["55667788000186", "98XYZ76501DE04", "11444777000161", "45723174000110"][i],
       corporateName: `Distribuidora Sintética ${i + 1}`,
       tradeName: `Fornecedor Exemplo ${i + 1}`,
       contactName: "Contato fictício",

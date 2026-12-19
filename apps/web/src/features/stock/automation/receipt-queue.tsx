@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useFormContext, type FieldValues } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
+import { problemMessage } from "@/lib/api/problem";
 import { NfeXmlError, readNfeFile } from "@/lib/nfe/read-nfe-xml";
 import { Modal, formatMoney } from "../shared";
 import { ReceiptDocument } from "../receipt-document";
@@ -17,6 +18,8 @@ type Entry = {
   message?: string;
   receiptId?: string;
   saved?: FieldValues;
+  /** Por que o XML não foi guardado na API: avisa, sem impedir o recebimento. */
+  notStored?: string;
 };
 export type ReceiptQueueOutcome = { key: string; id?: string; duplicate?: boolean; warning?: string; attempt: number };
 export function ReceiptQueue({
@@ -70,7 +73,7 @@ export function ReceiptQueue({
         onRead(
           entry.draft,
           [],
-          entry.draft.warnings,
+          entry.notStored ? [...entry.draft.warnings, entry.notStored] : entry.draft.warnings,
           entry.saved
             ? "Conferência retomada. Revise os dados e confirme novamente."
             : "Dados importados. Confira apresentações, unidades comerciais e doses dos lotes.",
@@ -193,6 +196,17 @@ export function ReceiptQueue({
             }
             batch.push(row);
           }
+          // Guarda os arquivos antes da conferência: com o XML na API, a entrada é conferida contra a nota (ADR-0054).
+          await Promise.all(
+            batch.map(async (row, index) => {
+              if (row.status !== "Na fila") return;
+              try {
+                await stock.storeNfe(files[index]!);
+              } catch (cause) {
+                row.notStored = `O XML não foi guardado: ${problemMessage(cause)}`;
+              }
+            }),
+          );
           if (!isCurrent()) return;
           entries.current.push(...batch);
           if (active.current === undefined && batch.some((r) => r.status === "Na fila"))
