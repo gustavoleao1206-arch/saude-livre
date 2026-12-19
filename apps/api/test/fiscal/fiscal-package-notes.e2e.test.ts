@@ -13,8 +13,9 @@ import {
   VaccinePackageDetailSchema,
   VaccineSchema,
 } from '@sl/contracts';
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
+import { FISCAL_PROVIDER, type FiscalProvider } from '../../src/modules/fiscal/fiscal-provider.js';
 import { FiscalQueueService } from '../../src/modules/fiscal/fiscal-queue.service.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
@@ -345,6 +346,48 @@ describe('fiscal: momento da nota do pacote (sl_test)', () => {
       ['authorized', null],
       ['cancelled', null],
     ]);
+  });
+
+  /** O emissor falha uma vez: a nota já tem o retrato gravado e volta para a fila. */
+  const falharUmaVez = async () => {
+    const emissor = vi
+      .spyOn(t.app.get<FiscalProvider>(FISCAL_PROVIDER), 'emit')
+      .mockResolvedValueOnce({ ok: false, retryable: true, code: 'indisponivel', message: 'Tente de novo' });
+    expect(await emitir()).toMatchObject({ postponed: 1, authorized: 0 });
+    emissor.mockRestore();
+  };
+
+  it('estornada entre uma tentativa e outra: o retrato já gravado não é emitido', async () => {
+    await configurar('application');
+    const v = await pacotePago();
+    const [d] = await doses(v.id);
+    const a = await aplicar(d!.id);
+    await falharUmaVez();
+    await estornar(a);
+    t.clock.advance(2 * 60_000);
+    expect(await emitir()).toMatchObject({ authorized: 0, rejected: 1 });
+    const [nota] = await notasDe(v.id);
+    expect(nota).toMatchObject({ status: 'rejected', rejection: { code: 'DOSE-ESTORNADA' } });
+    // Aplicada de novo, a nota sai com outro retrato, o da aplicação que vale.
+    await aplicar(d!.id);
+    expect(await emitir()).toMatchObject({ authorized: 1 });
+    expect((await notasDe(v.id)).map((n) => [n.id, n.status, n.review])).toEqual([[nota!.id, 'authorized', null]]);
+  });
+
+  it('o valor muda entre uma tentativa e outra: a nota é recusada, e o reenvio sai com o valor de agora', async () => {
+    await configurar('application');
+    const v = await pacotePago();
+    const ds = await doses(v.id);
+    await aplicar(ds[0]!.id);
+    await falharUmaVez();
+    await cancelar(v.id, [ds[2]!.id], '33.33');
+    t.clock.advance(2 * 60_000);
+    expect(await emitir()).toMatchObject({ authorized: 0, rejected: 1 });
+    const [nota] = await notasDe(v.id);
+    expect(nota).toMatchObject({ status: 'rejected', rejection: { code: 'NOTA-DESATUALIZADA' } });
+    expectStatus(await admin.post(`/fiscal/documents/${nota!.id}/retry`, {}, chave()), 200);
+    expect(await emitir()).toMatchObject({ authorized: 1 });
+    expect(await notasDe(v.id)).toMatchObject([{ status: 'authorized', amount: '150.00', review: null }]);
   });
 
   it('cancelamento que muda o valor da dose: a emitida aparece como "valor mudou"; a da fila é recusada e o reenvio usa o valor atual', async () => {

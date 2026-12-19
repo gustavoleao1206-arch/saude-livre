@@ -10,6 +10,7 @@ import {
   noteTaxes,
   taxRulesFor,
 } from './fiscal-content.js';
+import { noteFacts } from './fiscal-notes.js';
 import { approximateRatesFor } from './ibpt/ibpt-rates.js';
 
 /*
@@ -32,11 +33,24 @@ export type FreezeOutcome =
   | { readonly kind: 'wait'; readonly until: Date }
   /** A descrição não fecha (total, lote sem validade, texto longo demais): a nota é rejeitada com o motivo. */
   | { readonly kind: 'invalid'; readonly code: string; readonly message: string }
+  /** A DPS já foi reservada com um retrato que não vale mais: só consulta, nunca envia de novo. */
+  | { readonly kind: 'consult' }
   /** Falha inesperada ao montar o retrato: a nota volta à fila com espera (nada foi ao emissor). */
   | { readonly kind: 'error' };
 
 /** Dose de pacote estornada antes da emissão (ADR-0055 §4); o gatilho da aplicação procura por este código. */
 export const DOSE_REVERSED_CODE = 'DOSE-ESTORNADA';
+
+const DOSE_REVERSED: FreezeOutcome = {
+  kind: 'invalid',
+  code: DOSE_REVERSED_CODE,
+  message: 'A dose foi estornada antes da emissão. Se ela for aplicada de novo, a nota volta para a fila.',
+};
+const NOTE_OUTDATED: FreezeOutcome = {
+  kind: 'invalid',
+  code: 'NOTA-DESATUALIZADA',
+  message: 'A venda mudou depois que a nota foi preparada. Reenvie a nota: ela é refeita com os dados de agora.',
+};
 
 /** Espera curta entre as conferências da aplicação (a nota volta à fila sem contar tentativa). */
 const WAIT_STEP_MS = 5 * 60_000;
@@ -48,6 +62,8 @@ export async function freezeDocument(
   input: {
     readonly tenantId: string;
     readonly documentId: string;
+    /** A tentativa só consulta a DPS reservada: o retrato é o que foi transmitido. */
+    readonly consultOnly: boolean;
     readonly now: Date;
     readonly cipher: PiiCipher;
     readonly textCipher: FiscalDocumentCipher;
@@ -67,9 +83,24 @@ export async function freezeDocument(
       createdAt: true,
       entitlementId: true,
       snapshotId: true,
+      dpsId: true,
     },
   });
   if (doc.snapshotId) {
+    // Entre uma tentativa e outra, a dose pode ter sido estornada ou o valor pode ter mudado (ADR-0055 §4). Com a DPS já
+    // reservada, a nota pode ter sido aceita: a fila só consulta. Sem ela, nada saiu, e o retrato velho não é emitido.
+    if (!input.consultOnly) {
+      const facts = (await noteFacts(tx, [doc.id])).get(doc.id);
+      const reversed = !!facts?.entitlementId && !facts.applicationId;
+      const changed =
+        !!facts &&
+        ((facts.notedApplicationId !== null && facts.notedApplicationId !== facts.applicationId) ||
+          (facts.amount !== null && !facts.amount.equals(doc.amount)));
+      if (reversed || changed) {
+        if (doc.dpsId) return { kind: 'consult' };
+        return reversed ? DOSE_REVERSED : NOTE_OUTDATED;
+      }
+    }
     const snap = await tx.fiscalDocumentSnapshot.findUniqueOrThrow({ where: { id: doc.snapshotId } });
     const text = snapshotText(snap, input.textCipher, { tenantId: input.tenantId, legalEntityId: doc.legalEntityId });
     return {
@@ -94,11 +125,7 @@ export async function freezeDocument(
   if (doc.entitlementId) {
     const applicationId = content.refs[0]?.applicationId;
     if (!applicationId) {
-      return {
-        kind: 'invalid',
-        code: DOSE_REVERSED_CODE,
-        message: 'A dose foi estornada antes da emissão. Se ela for aplicada de novo, a nota volta para a fila.',
-      };
+      return DOSE_REVERSED;
     }
     dose = await tx.vaccineApplication.findUniqueOrThrow({
       where: { id: applicationId },

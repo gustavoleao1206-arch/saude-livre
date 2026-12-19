@@ -11,11 +11,14 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Tela nova, Antecipação de CBS e IBS** (`/fiscal/antecipacao`): o imposto do pagamento antecipado e o acerto em cada dose, por CNPJ.
   Em 2026 os valores são para conferência (ano de teste).
 - **Nota do pacote por CNPJ**: no pagamento (padrão, como hoje) ou em cada dose aplicada. Vale para as vendas quitadas a partir da
-  mudança. A nota autorizada nunca é cancelada sozinha: se a dose for estornada, ela aparece para conferir.
+  mudança; as que já existirem na publicação ficam no pagamento. A nota autorizada nunca é cancelada sozinha: se a dose for estornada, ela aparece para conferir.
 - **Painel gerencial**: receita, resultado e margem pela aplicação. O total vendido e o adiantamento ficam em Vendas.
 - **Migrações** `20261219230000` (cria o razão e lança o ponto de partida das vendas já feitas) e `20261220000000`.
 
-**Não publicada.** Antes: CI verde, ensaio das migrações, backup e OK do proprietário.
+**Conferido em 19/12/2026:** suíte da API (2.222 testes), telas (4.007), desempenho, revisão independente com oito correções e ensaio das
+duas migrações sobre a versão no ar, sem divergência.
+
+**Não publicada.** Antes: CI verde, backup e OK do proprietário.
 
 ## Publicação 127 (19/12/2026, 11h21): CRM fora do menu
 

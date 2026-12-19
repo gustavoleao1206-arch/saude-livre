@@ -462,13 +462,18 @@ export class ApplicationsService {
         }[]
       >`SELECT id, unit_id, lot_id, patient_person_id, entitlement_id, applied_by, stock_movement_id, reversed_at,
                open_vial_id
-          FROM vaccine_applications WHERE id = ${id}::uuid FOR UPDATE`;
+          FROM vaccine_applications WHERE id = ${id}::uuid`;
       if (!row || !hasAt(auth.grants, row.unit_id, 'applications.reverse')) {
         throw new ProblemException('resource.not_found');
       }
       if (row.reversed_at) throw new ProblemException('application.already_reversed');
       if (row.applied_by === auth.user.id) throw new ProblemException('application.self_reversal');
+      // ADR-0055: a venda antes da aplicação, na ordem do cancelamento (que lança a receita da aplicação com a venda
+      // travada). Com a trava, confere de novo se outro estorno não chegou antes.
       await lockSaleOfDose(tx, row.entitlement_id);
+      const [locked] = await tx.$queryRaw<{ reversed_at: Date | null }[]>`
+        SELECT reversed_at FROM vaccine_applications WHERE id = ${id}::uuid FOR UPDATE`;
+      if (!locked || locked.reversed_at) throw new ProblemException('application.already_reversed');
       await lockStockCosts(tx, [row.unit_id]);
       await tx.$queryRaw`SELECT id FROM dose_entitlements WHERE id = ${row.entitlement_id}::uuid FOR UPDATE`;
       // ADR-0045 (erro 2): serializa com o recolhimento do mesmo número de lote, como as outras entradas do lote; sem

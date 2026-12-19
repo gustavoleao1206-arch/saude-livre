@@ -490,6 +490,40 @@ describe('Receita por dose aplicada e adiantamento de clientes (ADR-0055, sl_tes
     expect(again!.n).toBe(0);
   });
 
+  it('dose do pacote cancelada sem devolução: o total não muda, e a aplicada passa a valer mais no mesmo dia', async () => {
+    // Pacote quase sem desconto: R$ 290 por 150 + 150 + 89,90. Sem a de R$ 89,90, as duas que ficam custam mais que o pago.
+    const original = VaccinePackageDetailSchema.parse((await admin.get(`/vaccine-packages/${pacote}`)).body);
+    const outro = await admin.post(
+      '/vaccine-packages',
+      {
+        name: 'Pacote quase sem desconto',
+        items: original.versions[0]!.items.map((i) => ({ vaccineId: i.vaccineId, doses: i.doses })),
+      },
+      chave(),
+    );
+    expectStatus(outro, 201);
+    const { id: itemId } = VaccinePackageDetailSchema.parse(outro.body);
+    expectStatus(
+      await admin.post('/sale-prices', { itemKind: 'package', itemId, unitId: null, price: '290.00' }, chave()),
+      201,
+    );
+    const v = await vender([{ itemKind: 'package', itemId, beneficiaryPersonId: familia.filhoId, quantity: 1 }]);
+    await pagar(v.id, '290.00');
+    const d = await doses(v.id);
+    const barata = d.find((x) => x.package!.listPrice === '89.90')!;
+    const [primeira] = d.filter((x) => x.id !== barata.id);
+    await aplicar(primeira!.id);
+    const parte = primeira!.package!.allocatedAmount;
+    await cancelar(v.id, [{ itemId: v.items[0]!.id, quantity: 1, entitlementIds: [barata.id] }], []);
+    expect((await venda(v.id)).total).toBe('290.00');
+    // As duas que ficam dividem os R$ 290: R$ 145 cada.
+    expect(await razao(v.id)).toEqual([
+      ['dose_applied', 1, parte, hoje()],
+      ['adjustment', 0, (145 - Number(parte)).toFixed(2), hoje()],
+    ]);
+    expect(await divergencias()).toEqual([]);
+  });
+
   it('serviço nasce na confirmação; a vacina avulsa, na aplicação, paga ou não', async () => {
     const v = await vender([
       {
@@ -572,6 +606,67 @@ describe('Receita por dose aplicada e adiantamento de clientes (ADR-0055, sl_tes
       tx.auditEvent.findFirstOrThrow({ where: { action: 'finance.ledger_divergence' }, select: { changes: true } }),
     );
     expect(evento.changes).toMatchObject({ checks: ['sale_revenue'] });
+  });
+
+  it('uma venda que não completa fica para depois, sem perder o registro nem parar as outras', async () => {
+    const presa = await pacotePago();
+    const livre = await vender([
+      {
+        itemKind: 'vaccine',
+        itemId: sup.vacinaId,
+        beneficiaryPersonId: familia.filhoId,
+        quantity: 1,
+        intent: 'scheduled',
+      },
+    ]);
+    await owner.$executeRaw`ALTER TABLE vaccine_applications DISABLE TRIGGER vaccine_applications_revenue_applied`;
+    try {
+      await aplicar((await doses(presa.id))[0]!.id);
+      await aplicar((await doses(livre.id))[0]!.id);
+    } finally {
+      await owner.$executeRaw`ALTER TABLE vaccine_applications ENABLE TRIGGER vaccine_applications_revenue_applied`;
+    }
+    await owner.$executeRawUnsafe(
+      `ALTER TABLE sale_revenue_entries ADD CONSTRAINT teste_presa CHECK (sale_id <> '${presa.id}') NOT VALID`,
+    );
+    try {
+      const resultado = await t.app.get(FinanceReconciliationService, { strict: false }).runOnce();
+      expect(resultado).toMatchObject({ tenantsWithDivergence: 1, recorded: 1 });
+    } finally {
+      await owner.$executeRawUnsafe('ALTER TABLE sale_revenue_entries DROP CONSTRAINT teste_presa');
+    }
+    expect(await razao(livre.id)).toHaveLength(1);
+    expect(await divergencias()).toMatchObject([{ sale_id: presa.id }]);
+    // Na passada seguinte, a que ficou se completa; o mesmo registro não se repete no dia.
+    await t.app.get(FinanceReconciliationService, { strict: false }).runOnce();
+    expect(await divergencias()).toEqual([]);
+  });
+
+  it('o estorno espera a venda antes de travar a aplicação, e o segundo estorno é recusado', async () => {
+    const v = await pacotePago();
+    const aplicacao = await aplicar((await doses(v.id))[0]!.id);
+    const estornar = () =>
+      admin.post(`/applications/${aplicacao}/reversal`, { reason: 'Registro na pessoa errada' }, chave());
+    let pedidos: Promise<{ status: number }>[] = [];
+    await db(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM sales WHERE id = ${v.id}::uuid FOR UPDATE`;
+      pedidos = [estornar(), estornar()];
+      pedidos.forEach((p) => void p.catch(() => undefined));
+      await expect
+        .poll(
+          async () =>
+            (
+              await tx.$queryRaw<{ n: number }[]>`
+                SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND locktype IN ('transactionid', 'tuple')`
+            )[0]!.n,
+          { timeout: 10_000 },
+        )
+        .toBeGreaterThan(1);
+      // Quem tem a venda (o cancelamento, que lança a receita da aplicação) ainda consegue travar a aplicação.
+      await tx.$queryRaw`SELECT id FROM vaccine_applications WHERE id = ${aplicacao}::uuid FOR UPDATE NOWAIT`;
+    });
+    expect((await Promise.all(pedidos)).map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(await divergencias()).toEqual([]);
   });
 
   it('a aplicação espera a venda antes de travar a dose: cancelar e aplicar ao mesmo tempo não se bloqueiam', async () => {

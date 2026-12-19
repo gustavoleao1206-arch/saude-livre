@@ -21,14 +21,15 @@ infla dezembro e deixa o ano seguinte só com custo. No Lucro Real, a receita e 
    alíquota do imposto no estorno):
    - dose aplicada: o valor dela, no dia da aplicação;
    - dose estornada: a linha contrária, no dia do estorno;
-   - cancelamento que muda o valor das doses já aplicadas: um ajuste no dia do cancelamento;
+   - cancelamento que muda o valor das doses já aplicadas: um ajuste no dia do cancelamento, mesmo sem nada a devolver;
    - serviço: o valor do item, no dia da confirmação.
 4. **O valor da dose é a parte dela no total vigente do item**, pelo maior resto, com os pesos do rateio do pacote: a mesma conta que a
    nota já usa (`loadSaleContent`). A função `sale_dose_amounts` repete a conta no banco, e um teste compara as duas.
 5. **Quem lança é o banco.** Gatilhos no fim da transação comparam o que deveria estar lançado com o que está e gravam só a diferença
    (`sale_revenue_sync`). Nenhum caminho escapa: aplicação, estorno, cancelamento ou troca.
    - Um defeito contábil **não impede a vacinação**: a falha vira aviso no log do banco, e a conferência diária acha a diferença,
-     completa o lançamento e grava o evento de auditoria.
+     completa o lançamento e grava o evento de auditoria. Cada venda é completada na transação dela: uma com problema não para as
+     outras nem apaga o registro.
    - A aplicação e o estorno travam a venda antes do estoque, na mesma ordem do cancelamento, para dois comandos não se esperarem.
 6. **A receita é da unidade e do CNPJ que venderam**, que têm o contrato, recebem e emitem a nota. O custo continua no CNPJ que aplicou
    (ADR-0053). A linha guarda as duas unidades. *Para o contador:* se a dose vendida na Matriz e aplicada na Filial deve levar a
@@ -80,7 +81,7 @@ Não confirmado em fonte oficial: o tipo de documento do pagamento antecipado. B
     hoje, até a emissão pelo sistema funcionar (combinado com o proprietário em 19/12/2026). Motivo a mais: com a nota por dose, o pagamento
     também pede documento próprio, que o sistema ainda não emite. A tela avisa isso.
 17. A escolha é **gravada na venda quando ela é quitada** (`sales.package_note_timing`). Mudar a configuração depois não altera venda já
-    quitada: assim não há nota repetida nem faltando.
+    quitada: assim não há nota repetida nem faltando. As vendas que já existiam na publicação ficam "no pagamento".
 18. No modo "em cada dose":
     - o que não é pacote na venda continua em uma nota no pagamento;
     - cada dose de pacote aplicada põe na fila uma nota com o valor dela e só o conteúdo dela;
@@ -94,6 +95,9 @@ Não confirmado em fonte oficial: o tipo de documento do pagamento antecipado. B
     diferente. A frente de Vendas mostra "Conferir nota", e o Fiscal mostra "Conferir com a venda".
 22. A nota rejeitada, ao ser reenviada, recalcula o valor pelo que a venda ou a dose tem agora. A nota em consulta conserva o que foi
     transmitido. A da dose estornada antes da emissão fica rejeitada (`DOSE-ESTORNADA`), sem reenvio manual.
+    - A cada nova tentativa, a fila confere se o conteúdo gravado ainda vale. Se a dose foi estornada ou o valor mudou e nada foi
+      transmitido, a nota é rejeitada (`DOSE-ESTORNADA` ou `NOTA-DESATUALIZADA`). Se a DPS já tinha número, a nota pode ter sido aceita:
+      a fila **só consulta**, nunca envia de novo, e sem resposta ela fica para conferir (`NFSE-CONFERIR`).
 23. Uma nota válida por venda **e por dose**: o índice único do ADR-0015 passa a considerar as duas.
 
 ### 4.1 Telas

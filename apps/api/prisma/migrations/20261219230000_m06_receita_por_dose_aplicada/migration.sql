@@ -4,6 +4,8 @@
 -- Só acrescenta: o razão da receita, as funções e os gatilhos que o preenchem, e a visão dos fatos do cliente. As vendas
 -- que já existem entram pela mesma regra no fim (seção 7). Nenhuma linha existente muda.
 BEGIN;
+-- Se outra transação longa segurar as vendas ou as aplicações, a migração desiste em vez de enfileirar o atendimento.
+SET LOCAL lock_timeout = '5s';
 
 -- =====================================================================
 -- 1. O razão da receita: só inclusão; a correção é outra linha
@@ -232,7 +234,7 @@ BEGIN
   BEGIN
     IF TG_TABLE_NAME = 'sales' THEN
       v_sale := NEW.id;
-    ELSIF TG_TABLE_NAME = 'sale_items' THEN
+    ELSIF TG_TABLE_NAME IN ('sale_items', 'dose_entitlements') THEN
       v_sale := NEW.sale_id;
     ELSE
       SELECT e.sale_id INTO v_sale FROM public.dose_entitlements e
@@ -256,6 +258,12 @@ CREATE CONSTRAINT TRIGGER "sale_items_revenue_added" AFTER INSERT ON "sale_items
   EXECUTE FUNCTION "sale_revenue_on_change"();
 CREATE CONSTRAINT TRIGGER "sale_items_revenue_changed" AFTER UPDATE OF "total" ON "sale_items"
   DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN (NEW."total" IS DISTINCT FROM OLD."total")
+  EXECUTE FUNCTION "sale_revenue_on_change"();
+-- Cancelar dose de pacote sem devolução (a conta pelo avulso não deixa sobra) não muda o total do item, mas muda a parte de
+-- cada dose que fica.
+CREATE CONSTRAINT TRIGGER "dose_entitlements_revenue_cancelled" AFTER UPDATE OF "status" ON "dose_entitlements"
+  DEFERRABLE INITIALLY DEFERRED
+  FOR EACH ROW WHEN (NEW."status" = 'cancelled' AND OLD."status" IS DISTINCT FROM NEW."status")
   EXECUTE FUNCTION "sale_revenue_on_change"();
 CREATE CONSTRAINT TRIGGER "sales_revenue_confirmed" AFTER UPDATE OF "status" ON "sales"
   DEFERRABLE INITIALLY DEFERRED

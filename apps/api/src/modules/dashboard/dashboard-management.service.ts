@@ -59,11 +59,11 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
       // Competência (ADR-0055): o razão da receita (dose aplicada, estorno, ajuste e serviço, no dia de cada fato), as
       // receitas extras do caixa (fora as estornadas) e as lançadas no Financeiro (fora as canceladas).
       return sql`
-        SELECT r.recognized_on AS d, r.unit_id, e.vaccine_id, NULL::uuid AS category_id,
+        SELECT r.recognized_on AS d, r.unit_id, a.vaccine_id, NULL::uuid AS category_id,
                CASE WHEN r.application_id IS NULL THEN 'service' ELSE 'dose' END AS method, r.amount AS v,
                false AS zero_cost
           FROM sale_revenue_entries r
-          LEFT JOIN dose_entitlements e ON e.tenant_id = r.tenant_id AND e.id = r.entitlement_id
+          LEFT JOIN vaccine_applications a ON a.tenant_id = r.tenant_id AND a.id = r.application_id
          WHERE r.unit_id = ANY(${U}) AND r.recognized_on BETWEEN ${from}::date AND ${to}::date
         UNION ALL
         SELECT ${localDay(sql`i.recorded_at`)}, i.unit_id, NULL, i.category_id, 'cash_income', i.amount, false

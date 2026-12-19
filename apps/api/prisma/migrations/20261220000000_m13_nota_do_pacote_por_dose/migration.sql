@@ -1,15 +1,18 @@
 -- M13 (ADR-0055 §4, contratos 0.74.0): o momento da nota do pacote, por CNPJ. "No pagamento" é o que já existia e fica
 -- para todos. "Em cada dose aplicada": o que não é pacote sai em uma nota no pagamento, e cada dose de pacote aplicada
--- põe na fila uma nota só dela. Só colunas novas com padrão: nenhuma venda nem nota muda.
+-- põe na fila uma nota só dela. As vendas que já existem ficam "no pagamento", e nenhuma nota muda.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
 ALTER TABLE "fiscal_settings" ADD COLUMN "package_note_timing" TEXT NOT NULL DEFAULT 'payment'
   CONSTRAINT "fiscal_settings_package_note_timing_check" CHECK ("package_note_timing" IN ('payment', 'application'));
 
--- A escolha gravada na venda quando ela é quitada; nula nas vendas já quitadas antes disto (valem "no pagamento").
-ALTER TABLE "sales" ADD COLUMN "package_note_timing" TEXT
+-- A escolha gravada na venda quando ela é quitada; nula enquanto ela não foi quitada. As vendas que já existem ficam "no
+-- pagamento" (o padrão vale só para preenchê-las, sem reescrever a tabela nem acionar os gatilhos da venda): a nota delas
+-- pode ter saído fora do sistema, e a configuração de amanhã não muda isso.
+ALTER TABLE "sales" ADD COLUMN "package_note_timing" TEXT DEFAULT 'payment'
   CONSTRAINT "sales_package_note_timing_check" CHECK ("package_note_timing" IN ('payment', 'application'));
+ALTER TABLE "sales" ALTER COLUMN "package_note_timing" DROP DEFAULT;
 
 ALTER TABLE "fiscal_documents"
   ADD COLUMN "entitlement_id" UUID,

@@ -246,6 +246,8 @@ function deskQuery(
   SELECT x.entitlement_id,x.amount FROM by_dose b CROSS JOIN scope CROSS JOIN LATERAL sale_dose_amounts(tid,b.sale_id) x WHERE b.repriced
  ), notes_here AS MATERIALIZED (
   SELECT DISTINCT f.sale_id,f.entitlement_id FROM by_dose b CROSS JOIN scope JOIN fiscal_documents f ON f.tenant_id=tid AND f.sale_id=b.sale_id
+  -- A cancelada não vale, e a que parou no estorno não cobre a dose aplicada de novo.
+  WHERE f.status<>'cancelled' AND NOT (f.status='rejected' AND coalesce(f.rejection_code='DOSE-ESTORNADA',false))
  ), gaps AS (
   SELECT b.sale_id,(b.note_amount>0 AND n.sale_id IS NULL) OR coalesce(m.missing,false) missing
   FROM by_dose b LEFT JOIN notes_here n ON n.sale_id=b.sale_id AND n.entitlement_id IS NULL
