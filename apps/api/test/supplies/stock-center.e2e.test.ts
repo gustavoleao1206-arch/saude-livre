@@ -503,7 +503,8 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
       ruptureOn: null,
       level: 'healthy',
       flags: ['no_movement'],
-      money: { averageCost: '12.0000', lastCost: '12.0000', salePrice: '40.00', grossMarginPct: 70 },
+      // (ADR-0053) As duas unidades são do mesmo CNPJ: a média é uma só, (230,00 + 120,00) ÷ 33 doses.
+      money: { averageCost: '10.6061', lastCost: '12.0000', salePrice: '40.00', grossMarginPct: 73.5 },
     });
     // O último custo é o do recebimento mais recente da vacina na rede.
     expect(c.rows.find((r) => r.unitId === unitId)!.money!.lastCost).toBe('12.0000');
@@ -530,11 +531,11 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
     expect(c.kpis.money).toMatchObject({
       costValue: '350.00',
       saleValue: '900.00',
-      // 30,00 em quarentena + 120,00 parados na unidade sem saída.
-      immobilizedValue: '150.00',
-      // (500 − 200) + (400 − 120) = 580 sobre 900.
-      grossProfit: '580.00',
-      weightedMarginPct: 64.4,
+      // 3 doses em quarentena (31,82) + 10 paradas na unidade sem saída (106,06), pela média de 10,6061.
+      immobilizedValue: '137.88',
+      // (500 − 212,12) + (400 − 106,06) = 581,82 sobre 900.
+      grossProfit: '581.82',
+      weightedMarginPct: 64.6,
     });
     expect(c.kpis.management.noMovement).toBe(1);
 
@@ -544,7 +545,7 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
       unitId: otherUnitId,
       band: 'd91_180',
       origin: { kind: 'receipt', invoiceNumber: '2002' },
-      money: { unitCost: '12.0000', costValue: '120.00', saleValue: '400.00' },
+      money: { unitCost: '10.6061', costValue: '106.06', saleValue: '400.00', unknownCostDoses: 0 },
     });
   });
 
@@ -630,7 +631,7 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
     ).rejects.toThrow(/stock_minimums_max_check/);
   });
 
-  it('(erro 4) o custo do lote é um só na central, nos relatórios e no painel: sem o estornado, com o saldo inicial', async () => {
+  it('(erro 4, ADR-0053) o custo é um só na central, nos relatórios e no painel: a média do CNPJ, sem o estornado', async () => {
     const manager = new TestBrowser(t);
     await signIn(manager, t.clock, { email: net.manager.email, password: net.manager.password });
     // Saldo inicial com custo na outra unidade (antes de qualquer outro movimento dela).
@@ -669,12 +670,13 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
       (await lots(admin, `?unitId=${unit}`)).items.find((l) => l.lot.id === lotId)!;
     expect(await lotOf(unitId, rev)).toMatchObject({
       physical: 10,
-      money: { unitCost: '10.0000', costValue: '100.00' },
+      // O mesmo CNPJ nas duas unidades: (10 × 8,00 + 10 × 10,00) ÷ 20; o recebimento estornado saiu inteiro da conta.
+      money: { unitCost: '9.0000', costValue: '90.00' },
     });
     expect(await lotOf(otherUnitId, imp)).toMatchObject({
       physical: 10,
       origin: { kind: 'opening' },
-      money: { unitCost: '8.0000', costValue: '80.00' },
+      money: { unitCost: '9.0000', costValue: '90.00' },
     });
     // Relatório de validade, por lote.
     const report = await admin.get(`/reports/expiry?unitIds=${unitId},${otherUnitId}&groupBy=lot`, {
@@ -682,17 +684,14 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
     });
     expectStatus(report, 200);
     const rows = ReportTableSchema.parse(report.body).rows;
-    expect(rows.find((r) => r.key === `${unitId}:${rev}`)?.values).toMatchObject({ onHand: 10, cost: '100.00' });
-    expect(rows.find((r) => r.key === `${otherUnitId}:${imp}`)?.values).toMatchObject({ onHand: 10, cost: '80.00' });
+    expect(rows.find((r) => r.key === `${unitId}:${rev}`)?.values).toMatchObject({ onHand: 10, cost: '90.00' });
+    expect(rows.find((r) => r.key === `${otherUnitId}:${imp}`)?.values).toMatchObject({ onHand: 10, cost: '90.00' });
     // Painel gerencial: o valor das doses que vencem em 60 dias.
     const period = `from=${isoDay(start, -30)}&to=${isoDay(start, 0)}&groupBy=month&compare=last_year`;
-    for (const [unit, cost] of [
-      [unitId, '100.00'],
-      [otherUnitId, '80.00'],
-    ] as const) {
+    for (const unit of [unitId, otherUnitId]) {
       const res = await admin.get(`/dashboard/management?unitId=${unit}&${period}`);
       expectStatus(res, 200);
-      expect(DashboardManagementSchema.parse(res.body).stock.expiring60).toEqual({ doses: 10, cost });
+      expect(DashboardManagementSchema.parse(res.body).stock.expiring60).toEqual({ doses: 10, cost: '90.00' });
     }
   });
 });

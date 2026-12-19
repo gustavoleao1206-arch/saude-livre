@@ -1,5 +1,27 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.67.0 — 2026-12-18 (Estoque: custo médio por produto e CNPJ, gravado em cada saída)
+
+ADR-0053 (Lucro Real, etapa 2). Migração `20261218190000_estoque_custo_medio_por_cnpj`, aditiva.
+
+### Novo (`stock-costs.ts`)
+- `GET /stock/costs` (`stock.costs.read`) → `StockCostList`: a média por apresentação e CNPJ, o valor, as unidades e os lotes
+  com doses sem custo.
+- `POST /stock/costs/inform` (`stock.adjust` e `stock.costs.read`, com `Idempotency-Key`) → `StockCostPosition`: o custo por
+  dose das doses sem custo de um lote, com motivo.
+- Problemas `stock.cost_not_pending` e `stock.cost_changed` (409).
+- Ações da trilha `stock.cost_informed` e `stock.cost_divergence`.
+- `StockOutflow.dosesWithoutCost`: doses da saída sem custo gravado.
+- `unknownCostDoses` no dinheiro de cada lote da central e da área de trabalho.
+
+### Muda sem mudar o formato
+- **Saídas, perdas e custo das vacinas:** o custo gravado em cada saída. Antes, a média dos recebimentos do lote, refeita a
+  cada consulta.
+- **Valor do estoque, margens e curva ABC:** a média do CNPJ. Lotes diferentes da mesma apresentação passam a ter o mesmo
+  custo por dose.
+- **Rentabilidade:** o custo gravado na aplicação; a dose ainda não aplicada entra pela média de hoje, com aviso.
+- **REL-02 e gráficos por mês:** a média do CNPJ no fim do período. Período anterior à etapa fica sem custo, com aviso.
+
 ## 0.66.0 — 2026-12-18 (Matriz ou filial pelo CNPJ; sai o estoque em uma data)
 
 ADR-0052. Sem migração. O proprietário cancelou a etapa 0: sai tudo o que a 0.64.0 trouxe, que não foi publicado.

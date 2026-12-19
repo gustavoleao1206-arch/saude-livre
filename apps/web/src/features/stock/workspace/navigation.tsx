@@ -66,6 +66,7 @@ const tabs = [
       "?painel=indicadores",
       "/graficos",
       "/assistente",
+      "/custo-medio",
       "/rentabilidade",
       "/curva-abc",
       "/margens",
@@ -104,7 +105,7 @@ export function StockTabs() {
         ? "purchases.write"
         : path === "/compras/comparativo"
           ? "stock.costs.read"
-          : path === "/rentabilidade"
+          : path === "/rentabilidade" || path === "/custo-medio"
             ? "stock.costs.read"
             : path === "/saldo-inicial"
               ? "stock.receive"

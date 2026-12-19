@@ -13,8 +13,8 @@ import { IsoDateTimeSchema, UuidSchema } from './common.js';
  * Regime de competência (decisão 38):
  * - **receita líquida:** o valor vigente das vendas confirmadas no período (a venda cancelada sai; a cancelada em parte
  *   entra pelo que restou), mais as receitas extras do caixa e as receitas lançadas no Financeiro;
- * - **custo das vacinas:** as doses aplicadas no período, pelo custo médio por dose do lote (ponderado pelos
- *   recebimentos), mais as perdas a custo; lote sem custo entra a zero;
+ * - **custo das vacinas:** as doses aplicadas e as perdas do período, pelo custo gravado em cada saída (ADR-0053); a
+ *   saída sem custo gravado entra a zero;
  * - **despesas:** as do caixa e os títulos a pagar do Financeiro (manuais, fixos e já pagos, pela emissão), mais as taxas
  *   de cartão; as notas de vacina não entram (viram custo quando a dose é aplicada).
  */
@@ -201,7 +201,7 @@ export const DashboardBreakdownSchema = z
     kind: z.enum(DASHBOARD_VALUE_KINDS),
     /**
      * Do maior para o menor (no `day`, pela data). `key` é o id (unidade, vacina, categoria), o código da forma de
-     * pagamento ou a data; `zeroCost` marca a vacina com dose a custo zero (lote sem custo), no custo e nas perdas.
+     * pagamento ou a data; `zeroCost` marca a vacina com dose a custo zero (saída sem custo gravado), no custo e nas perdas.
      */
     rows: z.array(
       z.object({ key: z.string(), label: z.string(), value: NumberTextSchema, zeroCost: z.boolean().optional() }),

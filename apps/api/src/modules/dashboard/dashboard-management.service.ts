@@ -18,7 +18,7 @@ import { type Sql, sql } from '../../core/tenancy/sql.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
-import { LOT_COST_SQL } from '../stock/lot-cost.js';
+import { CURRENT_COST_SQL } from '../stock/stock-costs.js';
 
 const CODE = 'dashboard.management.read';
 type Num = { toString(): string } | number | bigint | null;
@@ -33,11 +33,9 @@ const FACT_COLUMNS = sql`d, unit_id, vaccine_id, category_id, method, v, zero_co
 /** Junta as consultas de fatos (o `sql` do núcleo não tem `join`). */
 const unionAll = (parts: Sql[]): Sql => parts.reduce((acc, part) => sql`${acc} UNION ALL ${part}`);
 
-/**
- * Custo por dose de cada lote (lote sem custo fica nulo): a regra única do ADR-0045 (recebimentos não estornados; sem
- * recebimento, o saldo inicial), a mesma dos relatórios e da central do estoque.
- */
-const LOT_COST = sql`(SELECT lc.lot_id, lc.per_dose AS cost FROM (${LOT_COST_SQL}) lc)`;
+/** (ADR-0053) O custo gravado na saída `m`, e se falta custo nela (saída antiga, dose sem custo ou custo zero). */
+const RECORDED_COST = sql`coalesce(m.total_cost, 0)`;
+const WITHOUT_COST = sql`(coalesce(m.total_cost, 0) = 0 OR coalesce(m.uncosted_doses, 1) > 0)`;
 
 /** A data local da unidade e o recorte grosso pelo índice (um dia de folga de cada lado). */
 const localDay = (col: Sql) => sql`(${col} AT TIME ZONE u.timezone)::date`;
@@ -92,20 +90,19 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
     case 'doses_applied':
       return sql`
         SELECT ${localDay(sql`a.applied_at`)} AS d, a.unit_id, a.vaccine_id, NULL::uuid AS category_id,
-               NULL::text AS method, ${fact === 'doses_applied' ? sql`1::numeric` : sql`coalesce(c.cost, 0)`} AS v,
-               coalesce(c.cost, 0) = 0 AS zero_cost
+               NULL::text AS method, ${fact === 'doses_applied' ? sql`1::numeric` : RECORDED_COST} AS v,
+               ${WITHOUT_COST} AS zero_cost
           FROM vaccine_applications a JOIN units u ON u.tenant_id = a.tenant_id AND u.id = a.unit_id
-          LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
+          JOIN stock_movements m ON m.tenant_id = a.tenant_id AND m.id = a.stock_movement_id
          WHERE a.unit_id = ANY(${U}) AND a.reversed_at IS NULL AND ${inPeriod(sql`a.applied_at`, from, to)}`;
     case 'losses_cost':
-      // As perdas lançadas no razão do estoque (aprovadas), a custo.
+      // As perdas lançadas no razão do estoque (aprovadas), pelo custo gravado nelas.
       return sql`
         SELECT ${localDay(sql`m.recorded_at`)} AS d, m.unit_id, p.vaccine_id, NULL::uuid AS category_id,
-               NULL::text AS method, (-m.on_hand_delta) * coalesce(c.cost, 0) AS v, coalesce(c.cost, 0) = 0 AS zero_cost
+               NULL::text AS method, ${RECORDED_COST} AS v, ${WITHOUT_COST} AS zero_cost
           FROM stock_movements m JOIN units u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
           JOIN stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
           JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
-          LEFT JOIN ${LOT_COST} c ON c.lot_id = m.lot_id
          WHERE m.unit_id = ANY(${U}) AND m.kind = 'loss' AND ${inPeriod(sql`m.recorded_at`, from, to)}`;
     case 'doses_sold':
       return sql`
@@ -313,11 +310,13 @@ export class DashboardManagementService {
         WITH avail AS (
           SELECT b.unit_id, p.vaccine_id, b.lot_id, l.expires_on, (b.on_hand - b.blocked) AS doses,
                  greatest(b.on_hand - b.reserved - b.blocked, 0) AS available,
+                 least(b.on_hand - b.blocked, c.costed) * coalesce(c.per_dose, 0) AS cost,
                  (${now}::timestamptz AT TIME ZONE u.timezone)::date AS today
             FROM stock_balances b
             JOIN units u ON u.tenant_id = b.tenant_id AND u.id = b.unit_id
             JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
             JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+            LEFT JOIN (${CURRENT_COST_SQL}) c ON c.unit_id = b.unit_id AND c.lot_id = b.lot_id
            WHERE b.unit_id = ANY(${units}::uuid[]) AND b.on_hand > 0)
         SELECT
           (SELECT count(*) FROM stock_minimums m
@@ -326,11 +325,9 @@ export class DashboardManagementService {
                              WHERE a.unit_id = m.unit_id AND a.vaccine_id = m.vaccine_id AND a.expires_on >= a.today),
                            0) < m.min_doses) AS below,
           (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 30) AS d30,
-          (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
-            WHERE a.expires_on BETWEEN a.today AND a.today + 30) AS c30,
+          (SELECT sum(a.cost) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 30) AS c30,
           (SELECT sum(a.doses) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 60) AS d60,
-          (SELECT sum(a.doses * coalesce(c.cost, 0)) FROM avail a LEFT JOIN ${LOT_COST} c ON c.lot_id = a.lot_id
-            WHERE a.expires_on BETWEEN a.today AND a.today + 60) AS c60`;
+          (SELECT sum(a.cost) FROM avail a WHERE a.expires_on BETWEEN a.today AND a.today + 60) AS c60`;
 
       return {
         unitId: q.unitId ?? null,

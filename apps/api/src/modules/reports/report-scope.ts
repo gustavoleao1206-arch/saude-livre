@@ -51,11 +51,3 @@ export function scopeSql(units: readonly ScopeUnit[]): Sql {
       ${units.map((u) => u.today)}::date[]
     ) AS s(unit_id, unit_name, tz, start_at, end_at, today)`;
 }
-
-/**
- * Custo por dose de cada lote (seção 16.6): a regra única do ADR-0045 (recebimentos não estornados; sem recebimento, o
- * saldo inicial), a mesma do painel e da central do estoque.
- */
-export { LOT_COST_SQL } from '../stock/lot-cost.js';
-
-export const NO_COST_NOTE = 'Lotes sem custo de entrada (saldo inicial sem custo ou bonificação) entram a zero.';

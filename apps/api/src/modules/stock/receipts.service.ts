@@ -39,7 +39,7 @@ import { issueReceiptPayables } from '../finance/receipt-payables.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { reserveDueItems } from '../appointments/reservations.js';
-import { byLotThenUnit, lockLotNumber, postStock } from './stock-ledger.js';
+import { byLotThenUnit, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import {
   dateColumn,
@@ -299,6 +299,7 @@ export class ReceiptsService {
     const today = todayIn(unit.timezone, now);
     const tenantId = auth.session.tenantId;
     const created = await this.db.run(async (tx) => {
+      await lockStockCosts(tx, [unit.id]);
       // ---- fornecedor, CNPJs e chave
       const supplier = await tx.supplier.findUnique({
         where: { id: input.supplierId },

@@ -44,9 +44,7 @@ describe("gráficos", () => {
     });
     expect(data.forecast).toMatchObject({ horizonDays: 30, method: C.STOCK_INSIGHT_FORECAST_METHOD });
     expect(data.forecast.method).toMatch(/^Estimativa/);
-    expect(data.notes).toContain(
-      "Lotes sem custo (sem nota nem custo no saldo inicial) ficam fora do valor e do custo médio.",
-    );
+    expect(data.notes).toContain("Doses sem custo conhecido ficam fora do valor e do custo médio.");
   });
 
   it("sem stock.costs.read os valores ficam nulos; vacina desconhecida e período fora da lista são recusados", async () => {

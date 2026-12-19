@@ -35,7 +35,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { reserveDueItems } from '../appointments/reservations.js';
 import { assertCrossEntityAllowed, postTransferRepasse } from '../finance/intercompany-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
-import { activeRecallOf, lockLotNumber, postStock } from './stock-ledger.js';
+import { activeRecallOf, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateOf, daysBetween, LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from './stock-views.js';
 
@@ -308,6 +308,7 @@ export class StockTransfersService {
   async dispatchDirect(auth: RequestAuth, client: ClientInfo, input: DispatchCreateInput): Promise<StockTransfer> {
     const from = requireUnit(auth, input.fromUnitId, 'stock.transfer', 'enviar transferências');
     return this.db.run(async (tx) => {
+      await lockStockCosts(tx, [from.id]);
       const [, to] = await this.unitPair(tx, from.id, input.toUnitId);
       const prepared = await this.prepareDispatch(tx, auth.session.tenantId, { ...from, status: 'active' }, to, input);
       const number = await this.nextNumber(tx, auth.session.tenantId);
@@ -340,6 +341,7 @@ export class StockTransfersService {
       const t = await this.lockVisible(tx, auth, id, input.version);
       this.requireStatus(t, ['requested']);
       const from = requireUnit(auth, t.fromUnitId, 'stock.transfer', 'enviar transferências');
+      await lockStockCosts(tx, [from.id]);
       const [, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId);
       const prepared = await this.prepareDispatch(tx, auth.session.tenantId, { ...from, status: 'active' }, to, input);
       await tx.stockTransfer.update({
@@ -364,6 +366,7 @@ export class StockTransfersService {
           : hasAt(auth.grants, t.fromUnitId, 'stock.transfer');
       if (!allowed) throw new ProblemException('access.forbidden');
       if (hasReceipts(t)) throw new ProblemException('stock.transfer_state');
+      await lockStockCosts(tx, [t.fromUnitId]);
       // Em trânsito: as doses voltam para a origem (o estorno do envio, nunca apagado).
       for (const line of t.lines) {
         const movementId = await postStock(tx, {
@@ -371,6 +374,7 @@ export class StockTransfersService {
           lotId: line.lotId,
           kind: 'transfer_in',
           onHand: line.dosesSent,
+          costSourceId: await this.dispatchOf(tx, line.id),
           reason: 'transfer_cancelled',
           note: `Transferência nº ${String(t.number)} cancelada`,
           recordedBy: auth.user.id,
@@ -426,6 +430,7 @@ export class StockTransfersService {
       if (t.lines.some((l) => (l.dosesCounted ?? 0) + counts.get(l.id)! > l.dosesSent)) {
         throw new ProblemException('stock.transfer_count_above_sent');
       }
+      await lockStockCosts(tx, [t.toUnitId]);
       const [, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId, { allowInactive: true });
       const today = todayIn(to.timezone, this.clock.now());
       const lots = await this.lotsById(
@@ -532,6 +537,7 @@ export class StockTransfersService {
       ) {
         throw new ProblemException('stock.transfer_resolution_invalid');
       }
+      await lockStockCosts(tx, [t.fromUnitId, t.toUnitId]);
       const [from, to] = await this.unitPair(tx, t.fromUnitId, t.toUnitId, { allowInactive: true });
       const summary: { lotId: string; doses: number; resolution: StockTransferResolution }[] = [];
       let entered = false;
@@ -559,6 +565,7 @@ export class StockTransfersService {
             lotId: line.lotId,
             kind: 'transfer_in',
             onHand: doses,
+            costSourceId: await this.dispatchOf(tx, line.id),
             reason: 'transfer_returned',
             note: `Transferência nº ${String(t.number)}: ficou na origem`,
             recordedBy: auth.user.id,
@@ -779,6 +786,7 @@ export class StockTransfersService {
       lotId,
       kind: 'transfer_in',
       onHand: doses,
+      costSourceId: await this.dispatchOf(tx, lineId),
       reason: 'transfer',
       note: `Transferência nº ${String(t.number)}`,
       recordedBy: auth.user.id,
@@ -845,6 +853,15 @@ export class StockTransfersService {
         }),
       )
       .catch(() => undefined);
+  }
+
+  /** A saída da linha na origem: as doses chegam, voltam ou são encontradas pelo custo que ela levou (ADR-0053). */
+  private async dispatchOf(tx: TenantTransactionClient, lineId: string): Promise<string | null> {
+    const dispatch = await tx.stockTransferMovement.findFirst({
+      where: { lineId, role: 'dispatch' },
+      select: { movementId: true },
+    });
+    return dispatch?.movementId ?? null;
   }
 
   private async link(

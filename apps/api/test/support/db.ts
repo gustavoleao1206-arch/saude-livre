@@ -65,6 +65,9 @@ export const TENANT_TABLES = [
   'stock_requests',
   'stock_blocks',
   'stock_balances',
+  // ADR-0053: o custo médio por CNPJ
+  'stock_cost_positions',
+  'stock_cost_adjustments',
   'stock_movements',
   'stock_inventories',
   'stock_inventory_counts',

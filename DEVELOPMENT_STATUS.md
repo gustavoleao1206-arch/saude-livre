@@ -2,6 +2,45 @@
 
 _Atualizado em 18/12/2026 pelo Claude._
 
+## Construída, falta publicar (18/12/2026): etapa 2 do Lucro Real, custo gravado em cada saída (ADR-0053, contratos 0.67.0)
+
+**Pedido do proprietário (18/12):** "Pode começar", depois de validar a etapa 1.
+
+- **Custo médio ponderado móvel por vacina e CNPJ.** Cada entrada recalcula a média. Cada aplicação, perda ou transferência
+  grava o custo do momento na própria movimentação, e ele não muda mais. O estorno devolve a dose pelo custo que ela levou.
+- **Ponto de partida:** o estoque do dia em que a etapa entrar no ar. As saídas anteriores não são recalculadas.
+- **Tela nova, Custo médio** (`/estoque/custo-medio`, grupo Inteligência): o valor do estoque, a média por vacina e as doses
+  sem custo, com **Informar custo**. Dose sem custo fica fora da média e do valor; o sistema avisa e não inventa.
+- **Uma só conta** para o painel, a rentabilidade, os relatórios e a central do estoque (`stock-costs.ts`).
+- **Migração `20261218190000`**, aditiva: duas tabelas e colunas novas no razão e no saldo. A publicação espera um backup
+  novo e o OK do proprietário.
+
+## No ar (18/12/2026, 18h09): etapa 1 do Lucro Real (ADR-0052, contratos 0.66.0)
+
+**Diretrizes do proprietário (18/12):** a empresa começa do zero no Lucro Real e o contador ainda será contratado. As
+decisões estão no ADR-0052, e o que ele pode mudar vira configuração. O proprietário validou a etapa 1 no mesmo dia.
+
+**Etapa 0 cancelada:** o estoque em uma data e a planilha do crédito presumido saíram do código sem terem sido publicados.
+
+**Etapa 1**
+
+- **Matriz ou Filial no menu lateral**, com o CNPJ e a troca de unidade ali mesmo. No celular ou com o menu recolhido, o
+  seletor fica no cabeçalho.
+- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial espera a etapa 3:
+  hoje a chave entre CNPJs está desligada.
+- **Menu em oito grupos.** Frente de caixa em `/caixa`, separada de Vendas; `/vendas/caixa` redireciona. Exportação
+  contábil em tela própria, no grupo Contábil.
+- **Acessos:** o Gerente vê o Financeiro e o Fiscal da unidade e não vê o Contábil. Leitura de módulo novo não entra mais
+  sozinha no papel dele. Um teste confere cada papel em cada módulo.
+- **Corrigido:** a nota substituta depois da devolução parcial era recusada. Agora sai pelo valor que ficou, com teste
+  automático.
+- **Corrigido junto:** ao voltar à aba com a tela de venda ocupada ou sem rede, a conferência da versão se perdia. O teste
+  que cobria isso falhava de vez em quando na CI.
+
+**Publicação 124** (producao `d23bb125`, main `7f68e780`, develop `09c90bf4`), com o backup e o OK do proprietário. Leva também
+os tributos aproximados do IBPT e a migração `20261218120000`. Não repetir. Conferida sem sessão; as telas internas ficam para
+o proprietário conferir.
+
 ## No ar (18/12/2026, 14h50): notas emitidas e recebidas no Ambiente Nacional (ADR-0050, contratos 0.62.0)
 
 **Pedido do proprietário (18/12):** "Faça a integração com o NFSe da saude livre serraria buscando as notas emitidas e
@@ -22,30 +61,6 @@ recebidas".
 - **Falta decidir:** se a matriz emitiu no GISS neste período, as emitidas de Maceió não chegam ao ADN. O caminho é consultar
   as emitidas no GISS Online (ADR-0050 §6), com o OK do proprietário.
 
-## Lucro Real: etapa 1 pronta, não publicada (18/12/2026, ADR-0052, contratos 0.66.0)
-
-**Diretrizes do proprietário (18/12):** a empresa começa do zero no Lucro Real e o contador ainda será contratado. As
-decisões estão no ADR-0052, e o que ele pode mudar vira configuração. A etapa 2 espera a palavra do proprietário.
-
-**Etapa 0 cancelada:** o estoque em uma data e a planilha do crédito presumido saíram do código sem terem sido publicados.
-
-**Etapa 1**
-
-- **Matriz ou Filial no menu lateral**, com o CNPJ e a troca de unidade ali mesmo. No celular ou com o menu recolhido, o
-  seletor fica no cabeçalho.
-- **Transferências entre unidades** no menu, abaixo de Estoque e lotes. O envio entre a matriz e a filial espera a etapa 3:
-  hoje a chave entre CNPJs está desligada.
-- **Menu em oito grupos.** Frente de caixa em `/caixa`, separada de Vendas; `/vendas/caixa` redireciona. Exportação
-  contábil em tela própria, no grupo Contábil.
-- **Acessos:** o Gerente vê o Financeiro e o Fiscal da unidade e não vê o Contábil. Leitura de módulo novo não entra mais
-  sozinha no papel dele. Um teste confere cada papel em cada módulo.
-- **Corrigido:** a nota substituta depois da devolução parcial era recusada. Agora sai pelo valor que ficou, com teste
-  automático.
-- **Corrigido junto:** ao voltar à aba com a tela de venda ocupada ou sem rede, a conferência da versão se perdia. O teste
-  que cobria isso falhava de vez em quando na CI.
-
-**Falta:** publicar, com o backup e o OK do proprietário (a `develop` leva também a migração do IBPT).
-
 ## Decisão de 18/12/2026: o projeto segue só com o Claude Code (ADR-0051)
 
 **Pedido do proprietário:** retirar as instruções do trabalho em conjunto com o Codex e prosseguir com o Claude Code.
@@ -54,10 +69,10 @@ decisões estão no ADR-0052, e o que ele pode mudar vira configuração. A etap
 - As regras técnicas das telas foram para `apps/web/CLAUDE.md`; a do layout raiz (CSP) virou teste.
 - As menções ao Codex daqui para baixo são histórico. Trabalho futuro atribuído a ele é do Claude Code.
 
-## Pronta, não publicada (18/12/2026): tributos aproximados pela tabela do IBPT (ADR-0049 etapa 2, contratos 0.63.0)
+## No ar e desligada (18/12/2026, publicação 124): tributos aproximados pela tabela do IBPT (ADR-0049 etapa 2, contratos 0.63.0)
 
-**Pedido do proprietário (item 6 de 15/12, retomado em 16/12 e 18/12).** Na `develop` desde 18/12/2026,
-com o OK do proprietário ("Pode juntar").
+**Pedido do proprietário (item 6 de 15/12, retomado em 16/12 e 18/12).** No ar desde as 18h09 de
+18/12/2026.
 
 - **Por CNPJ:** token cifrado que nunca volta, consulta à API oficial do IBPT, importação do CSV oficial, preenchimento
   manual com motivo, volta à tabela automática e histórico. Matriz e filial não se misturam.
@@ -67,8 +82,7 @@ com o OK do proprietário ("Pode juntar").
 - **Migração** `20261218120000`, aditiva: duas tabelas novas, nenhum dado muda. Tudo nasce desligado.
 - **Tela (T-0093, `.ai/reports/T-0093-review.md`):** a aba 7 da configuração fiscal mostra a tabela em uso, o vencimento, o
   texto que sai na nota, o token, as ações e o histórico.
-- **Faltam:** a publicação, com backup e o OK do proprietário, e o teste com a API real, que espera o token gratuito
-  (pergunta 6 do ADR-0049).
+- **Falta:** o teste com a API real, que espera o token gratuito (pergunta 6 do ADR-0049). Nada é consultado até lá.
 
 ## No ar desde 16/12/2026 (publicação 119): NFS-e com descrição automática, retrato da nota e IBS/CBS por vigência (ADR-0049, contratos 0.60.0, etapa 1)
 

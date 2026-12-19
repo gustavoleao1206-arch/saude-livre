@@ -27,7 +27,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { intercompanyConfig } from '../finance/intercompany-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
-import { LOT_COST_SQL } from './lot-cost.js';
+import { COST_EVENTS_SQL, CURRENT_COST_SQL, costKey, currentCosts } from './stock-costs.js';
 import { pendingCostShares, StockCenterService } from './stock-center.service.js';
 import { StockIntelligenceService } from './stock-intelligence.service.js';
 import { transferPlan, type UnitVaccinePlan } from './stock-planning.js';
@@ -172,9 +172,18 @@ export class StockInsightsService {
         };
       });
 
-      // Físico no fim de cada mês, por lote (todo o razão do lote), e o valor pelo custo do lote.
+      // Físico no fim de cada mês, por lote (todo o razão do lote), e o valor das doses com custo pela média do CNPJ
+      // naquele fim de mês (ADR-0053). O mês que acabou antes do ponto de partida não tem custo.
       const lotMonths = await tx.$queryRaw<
-        { lot_id: string; month: string; delta: number; per_dose: string | null; pending_key: string | null }[]
+        {
+          lot_id: string;
+          month: string;
+          delta: number;
+          costed: number;
+          pool_key: string | null;
+          per_dose: string | null;
+          pending_key: string | null;
+        }[]
       >`
         WITH mv AS (
           SELECT m.unit_id, m.lot_id, to_char(m.recorded_at AT TIME ZONE u.timezone, 'YYYY-MM') AS month,
@@ -184,24 +193,75 @@ export class StockInsightsService {
             JOIN stock_lots l ON l.tenant_id = m.tenant_id AND l.id = m.lot_id
             JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
            WHERE m.unit_id = ANY(${ids}::uuid[]) AND (${vaccineId}::uuid IS NULL OR p.vaccine_id = ${vaccineId}::uuid)
+           GROUP BY 1, 2, 3),
+        ce AS (
+          SELECT e.unit_id, e.lot_id, to_char(e.recorded_at AT TIME ZONE u.timezone, 'YYYY-MM') AS month,
+                 sum(e.doses)::int AS costed
+            FROM (${COST_EVENTS_SQL}) e
+            JOIN units u ON u.tenant_id = e.tenant_id AND u.id = e.unit_id
+           WHERE e.unit_id = ANY(${ids}::uuid[])
            GROUP BY 1, 2, 3)
-        SELECT concat(mv.unit_id, ':', mv.lot_id) AS lot_id, mv.month, mv.delta, c.per_dose::text AS per_dose, NULL::text AS pending_key
-          FROM mv LEFT JOIN (${LOT_COST_SQL}) c ON c.lot_id = mv.lot_id
+        SELECT concat(x.unit_id, ':', x.lot_id) AS lot_id, x.month, x.delta, x.costed,
+               concat(u.legal_entity_id, ':', l.product_id) AS pool_key, NULL::text AS per_dose, NULL::text AS pending_key
+          FROM (SELECT unit_id, lot_id, month, coalesce(mv.delta, 0) AS delta, coalesce(ce.costed, 0) AS costed
+                  FROM mv FULL JOIN ce USING (unit_id, lot_id, month)) x
+          JOIN units u ON u.id = x.unit_id
+          JOIN stock_lots l ON l.tenant_id = u.tenant_id AND l.id = x.lot_id
+          JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+         WHERE ${vaccineId}::uuid IS NULL OR p.vaccine_id = ${vaccineId}::uuid
         UNION ALL
         SELECT concat('pending:', i.id), to_char(m.recorded_at AT TIME ZONE u.timezone, 'YYYY-MM'),
-               sum(m.doses_delta)::int, i.unit_cost_per_dose::text, concat(i.unit_id, ':', i.vaccine_id)
+               sum(m.doses_delta)::int, CASE WHEN i.unit_cost_per_dose IS NULL THEN 0 ELSE sum(m.doses_delta)::int END,
+               NULL::text, i.unit_cost_per_dose::text, concat(i.unit_id, ':', i.vaccine_id)
           FROM stock_pending_movements m
           JOIN units u ON u.tenant_id = m.tenant_id AND u.id = m.unit_id
           JOIN stock_pending_items i ON i.tenant_id = m.tenant_id AND i.id = m.pending_item_id
          WHERE m.unit_id = ANY(${ids}::uuid[]) AND (${vaccineId}::uuid IS NULL OR i.vaccine_id = ${vaccineId}::uuid)
-         GROUP BY 1, 2, 4, 5`;
+         GROUP BY 1, 2, i.unit_cost_per_dose, i.unit_id, i.vaccine_id`;
+      // A posição de custo de cada apresentação no CNPJ (todas as unidades dele), mês a mês.
+      const poolMonths = await tx.$queryRaw<{ pool_key: string; month: string; doses: number; value: string }[]>`
+        SELECT concat(u.legal_entity_id, ':', l.product_id) AS pool_key,
+               to_char(e.recorded_at AT TIME ZONE u.timezone, 'YYYY-MM') AS month,
+               sum(e.doses)::int AS doses, round(sum(e.value), 4)::text AS value
+          FROM (${COST_EVENTS_SQL}) e
+          JOIN units u ON u.tenant_id = e.tenant_id AND u.id = e.unit_id
+          JOIN stock_lots l ON l.tenant_id = e.tenant_id AND l.id = e.lot_id
+          JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
+         WHERE u.legal_entity_id IN (SELECT su.legal_entity_id FROM units su WHERE su.id = ANY(${ids}::uuid[]))
+           AND (${vaccineId}::uuid IS NULL OR p.vaccine_id = ${vaccineId}::uuid)
+         GROUP BY 1, 2`;
+      const pools = new Map<string, { month: string; doses: number; ticks: bigint }[]>();
+      for (const r of poolMonths) {
+        const entry = { month: r.month, doses: r.doses, ticks: unitPriceToTicks(r.value) };
+        pools.set(r.pool_key, [...(pools.get(r.pool_key) ?? []), entry]);
+      }
+      const averageAt = (poolKey: string, month: string): bigint | null => {
+        let poolDoses = 0;
+        let value = 0n;
+        for (const e of pools.get(poolKey) ?? []) {
+          if (e.month > month) continue;
+          poolDoses += e.doses;
+          value += e.ticks;
+        }
+        return poolDoses > 0 ? (value + BigInt(poolDoses) / 2n) / BigInt(poolDoses) : null;
+      };
       const byLot = new Map<
         string,
-        { ticks: bigint | null; pendingKey: string | null; deltas: { month: string; delta: number }[] }
+        {
+          ticks: bigint | null;
+          poolKey: string | null;
+          pendingKey: string | null;
+          deltas: { month: string; delta: number; costed: number }[];
+        }
       >();
       for (const r of lotMonths) {
-        const lot = byLot.get(r.lot_id) ?? { ticks: ticksOf(r.per_dose), pendingKey: r.pending_key, deltas: [] };
-        lot.deltas.push({ month: r.month, delta: r.delta });
+        const lot = byLot.get(r.lot_id) ?? {
+          ticks: ticksOf(r.per_dose),
+          poolKey: r.pool_key,
+          pendingKey: r.pending_key,
+          deltas: [],
+        };
+        lot.deltas.push({ month: r.month, delta: r.delta, costed: r.costed });
         byLot.set(r.lot_id, lot);
       }
       let withoutCostEver = false;
@@ -212,15 +272,21 @@ export class StockInsightsService {
         let ticks = 0n;
         let cents = 0n;
         for (const lot of byLot.values()) {
+          const until = lot.deltas.filter((d) => d.month <= month);
           const onHand = Math.max(
             0,
-            lot.deltas.filter((d) => d.month <= month).reduce((s, d) => s + d.delta, 0),
+            until.reduce((s, d) => s + d.delta, 0),
           );
           if (onHand === 0) continue;
           doses += onHand;
-          if (lot.ticks === null) continue;
-          costed += onHand;
-          const amount = lot.ticks * BigInt(onHand);
+          const perDose = lot.poolKey ? averageAt(lot.poolKey, month) : lot.ticks;
+          const known = Math.min(
+            onHand,
+            until.reduce((s, d) => s + d.costed, 0),
+          );
+          if (perDose === null || known <= 0) continue;
+          costed += known;
+          const amount = perDose * BigInt(known);
           ticks += amount;
           cents += lot.pendingKey ? share(lot.pendingKey, amount) : centsOfTicks(amount);
         }
@@ -338,8 +404,7 @@ export class StockInsightsService {
       if (units.length > 1) {
         notes.push('Com mais de uma unidade, as transferências entre elas aparecem nas entradas e nas saídas.');
       }
-      if (financial && withoutCostEver)
-        notes.push('Lotes sem custo (sem nota nem custo no saldo inicial) ficam fora do valor e do custo médio.');
+      if (financial && withoutCostEver) notes.push('Doses sem custo conhecido ficam fora do valor e do custo médio.');
       if (salesUnits.length === 0) notes.push('As vendas aparecem só para quem vê as vendas da unidade.');
       else if (salesUnits.length < units.length) notes.push('As vendas são só das unidades em que você vê as vendas.');
 
@@ -470,20 +535,23 @@ export class StockInsightsService {
                 vaccine_id: string;
                 vaccine: string;
                 on_hand: number;
+                costed: number;
                 per_dose: string | null;
                 pending: boolean;
               }[]
             >`
-            SELECT b.unit_id::text, v.id::text AS vaccine_id, v.name AS vaccine, b.on_hand::int, c.per_dose::text AS per_dose, false AS pending
+            SELECT b.unit_id::text, v.id::text AS vaccine_id, v.name AS vaccine, b.on_hand::int, c.costed,
+                   c.per_dose::text AS per_dose, false AS pending
               FROM stock_balances b
               JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
               JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
               JOIN vaccines v ON v.tenant_id = p.tenant_id AND v.id = p.vaccine_id
-              LEFT JOIN (${LOT_COST_SQL}) c ON c.lot_id = b.lot_id
+              JOIN (${CURRENT_COST_SQL}) c ON c.unit_id = b.unit_id AND c.lot_id = b.lot_id
              WHERE b.unit_id = ANY(${ids}::uuid[]) AND b.on_hand > 0
             UNION ALL
             -- (0.57.0) As doses com cadastro pendente: no físico, com o custo informado no saldo inicial.
-            SELECT i.unit_id::text, v.id::text, v.name AS vaccine, i.doses_remaining::int, i.unit_cost_per_dose::text, true
+            SELECT i.unit_id::text, v.id::text, v.name AS vaccine, i.doses_remaining::int, i.doses_remaining::int,
+                   i.unit_cost_per_dose::text, true
               FROM stock_pending_items i
               JOIN vaccines v ON v.tenant_id = i.tenant_id AND v.id = i.vaccine_id
              WHERE i.unit_id = ANY(${ids}::uuid[]) AND i.doses_remaining > 0`,
@@ -506,7 +574,8 @@ export class StockInsightsService {
           const t = ticksOf(r.per_dose);
           if (t === null) g.noCost += r.on_hand;
           else {
-            const amount = t * BigInt(r.on_hand);
+            g.noCost += r.on_hand - r.costed;
+            const amount = t * BigInt(r.costed);
             g.cents += r.pending ? share(k, amount) : centsOfTicks(amount);
           }
           groups.set(k, g);
@@ -523,7 +592,7 @@ export class StockInsightsService {
                 : `Investimento parcial de ${reais(total)}. Faltam os custos de ${plural(noCost, 'dose', 'doses')} das ${plural(doses, 'dose', 'doses')} no físico.`
               : `Há ${reais(total)} investidos em estoque, em ${plural(doses, 'dose', 'doses')} no físico.`,
           method:
-            'Doses no físico (inclui as reservadas, as bloqueadas, as vencidas ainda não descartadas e as com cadastro pendente) × custo por dose do lote: a média dos recebimentos não estornados, ou o custo do saldo inicial.',
+            'Doses no físico (inclui as reservadas, as bloqueadas, as vencidas ainda não descartadas e as com cadastro pendente) × custo médio por dose do produto no CNPJ da unidade (o custo informado, nas de cadastro pendente).',
           period: { from: today, to: today, label: `Saldo de hoje (${brDate(today)})` },
           columns: [
             col('vaccine', 'Vacina', 'text'),
@@ -538,7 +607,7 @@ export class StockInsightsService {
             // Sem nenhuma dose com custo, o valor fica vazio ("—"), não zero.
             value: g.noCost === g.doses ? null : centsToMoney(g.cents),
           })),
-          notes: noCost > 0 ? [`${plural(noCost, 'dose', 'doses')} de lotes sem custo ficaram fora do valor.`] : [],
+          notes: noCost > 0 ? [`${plural(noCost, 'dose', 'doses')} sem custo ficaram fora do valor.`] : [],
         };
       }
       case 'top_margin':
@@ -667,21 +736,16 @@ export class StockInsightsService {
             if (doses > 0 && lot.daysToExpiry <= 30) atRisk.push({ p, lot, doses });
           });
         }
-        const costs = await this.db.run(
-          (tx) =>
-            tx.$queryRaw<{ lot_id: string; per_dose: string | null }[]>`
-            SELECT c.lot_id::text, c.per_dose::text FROM (${LOT_COST_SQL}) c
-             WHERE c.lot_id = ANY(${atRisk.map((x) => x.lot.lotId)}::uuid[])`,
-        );
-        const costOf = new Map(costs.map((c) => [c.lot_id, ticksOf(c.per_dose)]));
+        const costOf = await this.db.run((tx) => currentCosts(tx, ids));
         let total = 0n;
         let noCost = 0;
         const rows = atRisk
           .map((x) => {
-            const t = costOf.get(x.lot.lotId) ?? null;
-            const cents = t === null ? null : centsOfTicks(t * BigInt(x.doses));
-            if (cents === null) noCost += x.doses;
-            else total += cents;
+            const cost = costOf.get(costKey(x.p.unitId, x.lot.lotId));
+            const known = cost ? Math.min(x.doses, cost.costed) : 0;
+            const cents = cost ? centsOfTicks(cost.ticks * BigInt(known)) : null;
+            noCost += x.doses - known;
+            if (cents !== null) total += cents;
             return {
               vaccine: x.p.vaccineName,
               lot: x.lot.lotNumber,
@@ -699,7 +763,7 @@ export class StockInsightsService {
               ? 'Pela saída média, nenhuma dose deve vencer sem uso nos próximos 30 dias (estimativa).'
               : `Pela saída média, ${plural(doses, 'dose pode', 'doses podem')} vencer sem uso nos próximos 30 dias. ${noCost === doses ? 'Sem custo informado para estimar o valor.' : `Valor estimado${noCost ? ' parcial' : ''} de ${reais(total)}.`}`,
           method:
-            'Estimativa, não número certo: as doses de cada lote que não seriam usadas antes de vencer, saindo pelo FEFO no ritmo da saída média dos últimos 90 dias (ou do comprometido, se for maior), × o custo por dose do lote.',
+            'Estimativa, não número certo: as doses de cada lote que não seriam usadas antes de vencer, saindo pelo FEFO no ritmo da saída média dos últimos 90 dias (ou do comprometido, se for maior), × o custo médio por dose do produto no CNPJ da unidade.',
           period: {
             from: today,
             to: ahead(30),
@@ -714,7 +778,7 @@ export class StockInsightsService {
             col('value', 'Valor de custo', 'money', true),
           ],
           rows,
-          notes: noCost > 0 ? [`${plural(noCost, 'dose', 'doses')} de lotes sem custo ficaram fora do valor.`] : [],
+          notes: noCost > 0 ? [`${plural(noCost, 'dose', 'doses')} sem custo ficaram fora do valor.`] : [],
         };
       }
       case 'cheapest_supplier': {

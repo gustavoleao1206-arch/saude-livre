@@ -240,7 +240,7 @@ export function createStockInsightsMock(
       if (units.length > 1)
         notes.push("Com mais de uma unidade, as transferências entre elas aparecem nas entradas e nas saídas.");
       if (stock.some((s) => s.dosesWithoutCost > 0))
-        notes.push("Lotes sem custo (sem nota nem custo no saldo inicial) ficam fora do valor e do custo médio.");
+        notes.push("Doses sem custo conhecido ficam fora do valor e do custo médio.");
       if (salesUnits.length === 0) notes.push("As vendas aparecem só para quem vê as vendas da unidade.");
       return C.StockInsightsSchema.parse({
         units: units.map((u) => ({ id: u.id, name: u.name })),

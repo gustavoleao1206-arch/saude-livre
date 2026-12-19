@@ -26,5 +26,7 @@ export function mockLotCosts(db: StockState) {
       if (lotId && !out.has(lotId) && line.unitCostPerDose) out.set(lotId, C.unitPriceToTicks(line.unitCostPerDose));
     }
   }
+  // (ADR-0053) O custo informado depois só vale para o lote que não tinha nenhum.
+  for (const [id, cost] of Object.entries(db.informedCosts)) if (!out.has(id)) out.set(id, C.unitPriceToTicks(cost));
   return out;
 }

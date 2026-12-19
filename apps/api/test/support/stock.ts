@@ -15,6 +15,8 @@ export interface StockPostArgs {
   inventoryId?: string | null;
   requestId?: string | null;
   reversesId?: string | null;
+  unitCost?: string | null;
+  costSourceId?: string | null;
   recordedBy?: string | null;
 }
 
@@ -26,7 +28,8 @@ export async function postStock(tx: TenantTransactionClient, a: StockPostArgs): 
       ${a.onHand ?? 0}::int, ${a.reserved ?? 0}::int, ${a.blocked ?? 0}::int,
       ${a.blockId ?? null}::uuid, ${a.reason ?? null}::text, ${a.note ?? null}::text,
       ${a.receiptId ?? null}::uuid, ${a.receiptItemLotId ?? null}::uuid, ${a.inventoryId ?? null}::uuid,
-      ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${a.recordedBy ?? null}::uuid
+      ${a.requestId ?? null}::uuid, ${a.reversesId ?? null}::uuid, ${a.recordedBy ?? null}::uuid,
+      ${a.unitCost ?? null}::numeric, ${a.costSourceId ?? null}::uuid
     )::text AS id`;
   return row!.id;
 }

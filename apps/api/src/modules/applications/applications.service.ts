@@ -44,7 +44,7 @@ import {
   reservationOfEntitlement,
 } from '../appointments/reservations.js';
 import { doseUseAt, pastUsableUntil } from '../sales/sale-packages.js';
-import { activeRecallOf, holdForRecall, lockLotNumber, postStock } from '../stock/stock-ledger.js';
+import { activeRecallOf, holdForRecall, lockLotNumber, lockStockCosts, postStock } from '../stock/stock-ledger.js';
 import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { returnDoseToVial, useOpenVial } from '../stock/open-vials.js';
 import { postDoseRepasse, reverseDoseRepasse } from '../finance/intercompany-ledger.js';
@@ -252,6 +252,7 @@ export class ApplicationsService {
     const unit = requireUnit(auth, input.unitId, 'applications.write', 'aplicar vacinas');
     const tenantId = auth.session.tenantId;
     return this.db.run(async (tx) => {
+      await lockStockCosts(tx, [unit.id]);
       const registry = await tx.professionalRegistry.findUnique({
         where: { tenantId_userId: { tenantId, userId: auth.user.id } },
       });
@@ -456,6 +457,7 @@ export class ApplicationsService {
       }
       if (row.reversed_at) throw new ProblemException('application.already_reversed');
       if (row.applied_by === auth.user.id) throw new ProblemException('application.self_reversal');
+      await lockStockCosts(tx, [row.unit_id]);
       await tx.$queryRaw`SELECT id FROM dose_entitlements WHERE id = ${row.entitlement_id}::uuid FOR UPDATE`;
       // ADR-0045 (erro 2): serializa com o recolhimento do mesmo número de lote, como as outras entradas do lote; sem
       // isso, um recolhimento criado durante o estorno não veria a dose devolvida.

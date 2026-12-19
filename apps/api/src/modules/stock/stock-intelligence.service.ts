@@ -47,7 +47,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { intercompanyConfig } from '../finance/intercompany-ledger.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { currentPrices } from '../sales/sales-config.service.js';
-import { LOT_COST_SQL } from './lot-cost.js';
+import { CURRENT_COST_SQL } from './stock-costs.js';
 import { requireUnit } from './stock-reads.service.js';
 import {
   lastReceipts,
@@ -830,7 +830,8 @@ export class StockIntelligenceService {
          AND si.item_kind = 'package' AND e.status <> 'cancelled'
        GROUP BY s.id, s.unit_id, s.legal_entity_id, u.timezone, s.confirmed_at, e.vaccine_id, s.total`;
     const saleIds = [...new Set(sales.map((s) => s.sale_id))];
-    const [fees, payments, applied, balances, vaccines] = await Promise.all([
+    const entityIds = [...new Set(sales.map((s) => s.legal_entity_id))];
+    const [fees, payments, applied, soldCosts, averages, balances, vaccines] = await Promise.all([
       tx.$queryRaw<{ sale_id: string; fee: string }[]>`
         SELECT t.sale_id::text, sum(t.fee_amount)::text AS fee
           FROM finance_titles t
@@ -843,13 +844,44 @@ export class StockIntelligenceService {
              WHERE p.sale_id = ANY(${saleIds}::uuid[]) AND p.corrected_at IS NULL
              GROUP BY 1, 2`
         : Promise.resolve([]),
-      tx.$queryRaw<{ vaccine_id: string; n: number; known: number; cost: string | null }[]>`
-        SELECT a.vaccine_id::text, count(*)::int AS n, count(c.per_dose)::int AS known, sum(c.per_dose)::text AS cost
+      tx.$queryRaw<{ vaccine_id: string; n: number }[]>`
+        SELECT a.vaccine_id::text, count(*)::int AS n
           FROM vaccine_applications a
-          LEFT JOIN (${LOT_COST_SQL}) c ON c.lot_id = a.lot_id
          WHERE a.unit_id = ANY(${unitIds}::uuid[]) AND a.reversed_at IS NULL
            AND a.applied_at >= ${scope.since} AND a.applied_at <= ${scope.now}
          GROUP BY 1`,
+      // (ADR-0053) As doses vendidas que já saíram, com o custo gravado na aplicação de cada uma.
+      tx.$queryRaw<
+        {
+          sale_id: string;
+          vaccine_id: string;
+          channel: 'single' | 'package';
+          closed: number;
+          without_cost: number;
+          cost: string;
+        }[]
+      >`
+        SELECT e.sale_id::text, e.vaccine_id::text,
+               CASE WHEN si.item_kind = 'package' THEN 'package' ELSE 'single' END AS channel,
+               count(*)::int AS closed,
+               coalesce(sum(coalesce(m.uncosted_doses, 1)) FILTER (WHERE a.id IS NOT NULL), 0)::int AS without_cost,
+               coalesce(sum(m.total_cost), 0)::text AS cost
+          FROM dose_entitlements e
+          JOIN sale_items si ON si.tenant_id = e.tenant_id AND si.id = e.sale_item_id
+          LEFT JOIN vaccine_applications a ON a.tenant_id = e.tenant_id AND a.entitlement_id = e.id
+                                          AND a.reversed_at IS NULL
+          LEFT JOIN stock_movements m ON m.tenant_id = a.tenant_id AND m.id = a.stock_movement_id
+         WHERE e.sale_id = ANY(${saleIds}::uuid[]) AND e.status <> 'cancelled'
+           -- A dose que venceu sem uso não vai sair do estoque.
+           AND (a.id IS NOT NULL OR e.status = 'expired')
+         GROUP BY 1, 2, 3`,
+      // A média de hoje de cada vacina no CNPJ da venda, para as doses vendidas que ainda não foram aplicadas.
+      tx.$queryRaw<{ legal_entity_id: string; vaccine_id: string; per_dose: string }[]>`
+        SELECT c.legal_entity_id::text, p.vaccine_id::text, round(sum(c.value) / sum(c.doses), 4)::text AS per_dose
+          FROM stock_cost_positions c
+          JOIN vaccine_products p ON p.tenant_id = c.tenant_id AND p.id = c.product_id
+         WHERE c.legal_entity_id = ANY(${entityIds}::uuid[]) AND c.doses > 0
+         GROUP BY 1, 2`,
       tx.$queryRaw<
         {
           unit_id: string;
@@ -858,14 +890,15 @@ export class StockIntelligenceService {
           doses: number;
           expires_on: Date;
           cost: string | null;
+          costed: number | null;
         }[]
       >`
         SELECT b.unit_id::text, p.vaccine_id::text, p.manufacturer, (b.on_hand - b.blocked)::int AS doses, l.expires_on,
-               c.per_dose::text AS cost
+               c.per_dose::text AS cost, least(b.on_hand - b.blocked, c.costed)::int AS costed
           FROM stock_balances b
           JOIN stock_lots l ON l.tenant_id = b.tenant_id AND l.id = b.lot_id
           JOIN vaccine_products p ON p.tenant_id = l.tenant_id AND p.id = l.product_id
-          LEFT JOIN (${LOT_COST_SQL}) c ON c.lot_id = b.lot_id
+          LEFT JOIN (${CURRENT_COST_SQL}) c ON c.unit_id = b.unit_id AND c.lot_id = b.lot_id
          WHERE b.unit_id = ANY(${unitIds}::uuid[]) AND b.on_hand > b.blocked`,
       tx.vaccine.findMany({
         select: { id: true, name: true, products: { where: { status: 'active' }, select: { manufacturer: true } } },
@@ -897,7 +930,7 @@ export class StockIntelligenceService {
       }
       return m;
     };
-    // Potencial: o estoque usável (não vencido, fora o bloqueado) de cada unidade, com o custo do lote e o preço dela.
+    // Potencial: o estoque usável (não vencido, fora o bloqueado) de cada unidade, com a média do CNPJ e o preço dela.
     const prices = new Map<string, Map<string, bigint>>();
     for (const u of scope.units) {
       const cp = await currentPrices(tx, u.id, scope.now);
@@ -913,13 +946,13 @@ export class StockIntelligenceService {
       m.usable += b.doses;
       const price = prices.get(b.unit_id)?.get(b.vaccine_id);
       if (price !== undefined) m.stockSaleCents += price * BigInt(b.doses);
-      if (b.cost !== null) {
+      if (b.cost !== null && b.costed) {
         const ticks = unitPriceToTicks(Number(b.cost).toFixed(4));
-        m.capitalCents += valueCents(b.doses, ticks);
-        m.knownCostDoses += b.doses;
+        m.capitalCents += valueCents(b.costed, ticks);
+        m.knownCostDoses += b.costed;
         const s = stockCostTicks.get(b.vaccine_id) ?? { ticks: 0n, doses: 0n };
-        s.ticks += ticks * BigInt(b.doses);
-        s.doses += BigInt(b.doses);
+        s.ticks += ticks * BigInt(b.costed);
+        s.doses += BigInt(b.costed);
         stockCostTicks.set(b.vaccine_id, s);
       }
     }
@@ -932,24 +965,15 @@ export class StockIntelligenceService {
         m.priceMax = m.priceMax === null || price > m.priceMax ? price : m.priceMax;
       }
     }
-    // Custo das doses vendidas: o médio das aplicadas no período; sem aplicação com custo, o do estoque; sem estoque, o
-    // do último recebimento.
-    const appliedTicks = new Map<string, bigint>();
-    for (const a of applied) {
-      get(a.vaccine_id).applied = a.n;
-      if (a.known > 0 && a.cost !== null) {
-        appliedTicks.set(a.vaccine_id, unitPriceToTicks((Number(a.cost) / a.known).toFixed(4)));
-      }
-    }
+    for (const a of applied) get(a.vaccine_id).applied = a.n;
     const allVaccineIds = [...new Set([...sales.map((s) => s.vaccine_id), ...out.keys()])];
     const last = await lastReceipts(tx, allVaccineIds, scope.costUnitIds);
-    const costFor = (vid: string): bigint | null => {
-      const a = appliedTicks.get(vid);
-      if (a !== undefined) return a;
-      const s = stockCostTicks.get(vid);
-      if (s && s.doses > 0n) return (s.ticks + s.doses / 2n) / s.doses;
-      return last.get(vid)?.ticks ?? null;
-    };
+    // O custo das doses vendidas (ADR-0053): a dose aplicada leva o custo gravado na aplicação dela; a que ainda não saiu é
+    // estimada pela média de hoje no CNPJ da venda e, sem média, pelo último recebimento.
+    const soldCostOf = new Map(soldCosts.map((c) => [`${c.sale_id}:${c.vaccine_id}:${c.channel}`, c]));
+    const averageOf = new Map(
+      averages.map((a) => [`${a.legal_entity_id}:${a.vaccine_id}`, unitPriceToTicks(Number(a.per_dose).toFixed(4))]),
+    );
     const byUnit = new Map<string, Acc>();
     const byChannel = new Map<string, Acc>();
     const byMonth = new Map<string, Acc>();
@@ -962,7 +986,8 @@ export class StockIntelligenceService {
         { method: p.method, cents: moneyToCents(p.amount) },
       ]);
     }
-    let missingCost = false;
+    let withoutCost = 0;
+    let estimated = 0;
     const add = (acc: Acc, part: Acc) => {
       acc.doses += part.doses;
       acc.single += part.single;
@@ -979,15 +1004,18 @@ export class StockIntelligenceService {
       const amount = moneyToCents(s.amount);
       const saleTotal = moneyToCents(s.sale_total);
       const fee = feeOf.get(s.sale_id) ?? 0n;
-      const ticks = costFor(s.vaccine_id);
-      if (ticks === null) missingCost = true;
+      const sold = soldCostOf.get(`${s.sale_id}:${s.vaccine_id}:${s.channel}`);
+      const open = Math.max(0, s.doses - (sold?.closed ?? 0));
+      const ticks = averageOf.get(`${s.legal_entity_id}:${s.vaccine_id}`) ?? last.get(s.vaccine_id)?.ticks ?? null;
+      withoutCost += (sold?.without_cost ?? 0) + (ticks === null ? open : 0);
+      if (ticks !== null) estimated += open;
       const p = params.get(s.legal_entity_id);
       const part: Acc = {
         doses: s.doses,
         single: s.channel === 'single' ? s.doses : 0,
         pkg: s.channel === 'package' ? s.doses : 0,
         revenue: amount,
-        cmv: ticks === null ? 0n : valueCents(s.doses, ticks),
+        cmv: moneyToCents(Number(sold?.cost ?? 0).toFixed(2)) + (ticks === null ? 0n : valueCents(open, ticks)),
         fees: saleTotal > 0n ? (fee * amount + saleTotal / 2n) / saleTotal : 0n,
         taxes: p ? share(amount, p.taxBp) : 0n,
         commissions: p ? share(amount, p.commissionBp) : 0n,
@@ -1040,7 +1068,7 @@ export class StockIntelligenceService {
       const s = stockCostTicks.get(vid);
       m.avgTicks = s && s.doses > 0n ? (s.ticks + s.doses / 2n) / s.doses : null;
     }
-    return { vaccines: out, byUnit, byChannel, byMonth, byManufacturer, byMethod, missingCost };
+    return { vaccines: out, byUnit, byChannel, byMonth, byManufacturer, byMethod, withoutCost, estimated };
   }
 
   private realizedOf(acc: Acc): StockRealized {
@@ -1077,7 +1105,16 @@ export class StockIntelligenceService {
           `Sem tributos e custos variáveis cadastrados para ${missing.map((s) => s.legalEntityName).join(', ')}: a margem de contribuição fica vazia.`,
         );
       }
-      if (m.missingCost) notes.push('Há vacina vendida sem custo conhecido: o custo dela entra como zero no CMV.');
+      if (m.withoutCost > 0) {
+        notes.push(
+          `${m.withoutCost} dose(s) vendida(s) sem custo gravado (aplicadas antes do custo médio por CNPJ, ou sem custo informado): entram como zero no CMV.`,
+        );
+      }
+      if (m.estimated > 0) {
+        notes.push(
+          `O custo das doses aplicadas é o gravado na aplicação. ${m.estimated} dose(s) vendida(s) e ainda não aplicada(s) entram pelo custo médio de hoje (estimativa).`,
+        );
+      }
       notes.push(
         'Tributos, comissões e outros custos são estimativas pelas alíquotas cadastradas; a taxa do cartão é a real dos títulos.',
       );

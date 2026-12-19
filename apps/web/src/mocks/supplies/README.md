@@ -83,3 +83,11 @@ Não há XML persistido ou enviado: o arquivo é lido localmente pelo leitor do 
 **Sementes:** no DEMO-6 (o lote da excursão), uma quarentena de 10 doses por divergência de recebimento e uma quebra de 2 doses de dois dias atrás esperando o descarte; na Câmara sintética 1, uma manutenção preventiva de 10 dias atrás com a próxima em 170 dias; as câmaras têm o cadastro completo fictício. Ficam no DEMO-6 porque os testes antigos leem o DEMO-7 com 100 doses; o E2E do inventário conta 98 no DEMO-6.
 
 `tests/stock/sanitary-mock.test.ts` cobre as regras; `tests/api/supplies-data-layer.test.ts`, as 16 rotas novas das fachadas reais (com os bytes do arquivo intactos no envio e o nome do `Content-Disposition` no download); `e2e/support/fake-supplies-api.ts`, as mesmas rotas na API fictícia dos E2E.
+
+## Custo médio por CNPJ — ADR-0053 (0.67.0)
+
+`stock-costs.ts` responde, na fachada do estoque, pela média por apresentação e CNPJ e pelo custo informado depois. Dose de lote sem custo fica fora da média e do valor até alguém informar o custo, com o motivo; a quantidade precisa ser a que a pessoa viu (`stock.cost_changed`), e cada lote se informa uma vez (`stock.cost_not_pending`). Ler pede `stock.costs.read`; informar pede também `stock.adjust` na unidade.
+
+**Diferença assumida:** a massa calcula a média com o saldo de hoje e o custo de cada lote. Ela não grava o custo em cada lançamento, como faz a `stock_post` na API real.
+
+`tests/stock/costs-screens.test.tsx` cobre as regras e a tela; `tests/api/supplies-data-layer.test.ts`, as duas rotas da fachada real.

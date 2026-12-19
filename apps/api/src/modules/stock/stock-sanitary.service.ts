@@ -39,7 +39,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { attachmentsOf, attachmentTypeOf, sha256Of } from './stock-attachments.js';
-import { activeRecallOf, lockBlockCommitted, lockLotNumber, postStock } from './stock-ledger.js';
+import { activeRecallOf, lockBlockCommitted, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
 import { StockOpsService } from './stock-ops.service.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
@@ -130,6 +130,7 @@ export class StockSanitaryService {
       if (!found || !hasAt(auth.grants, found.unitId, 'stock.read')) throw new ProblemException('resource.not_found');
       if (!hasAt(auth.grants, found.unitId, 'stock.quality.release')) throw new ProblemException('access.forbidden');
       const unit = unitOf(auth, found.unitId)!;
+      if (input.decision === 'discard') await lockStockCosts(tx, [unit.id]);
       // Duas avaliações (ou uma avaliação e uma perda) do mesmo bloqueio não leem o mesmo saldo do bloqueio; as doses de
       // um pedido de perda pendente (descarte acima do limite) ficam no bloqueio e não se avaliam de novo.
       const committed = await lockBlockCommitted(tx, auth.session.tenantId, id);

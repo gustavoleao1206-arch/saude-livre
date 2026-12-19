@@ -26,7 +26,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { hasAt, startOfDayIn, unitsWith } from '../purchases/purchase-rules.js';
 import { closeExpiredVialsByInventory } from './open-vials.js';
-import { activeRecallOf, holdForRecall, lockLotNumber, postStock } from './stock-ledger.js';
+import { activeRecallOf, holdForRecall, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
 import { lockPendingItem } from './stock-pending-rules.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
@@ -337,6 +337,7 @@ export class InventoriesService {
           pendingCounts.some((c) => c.countedBy === me)
         )
           throw new ProblemException('stock.self_approval');
+        await lockStockCosts(tx, [inv.unitId]);
         let adjustments = 0;
         for (const c of [...inv.counts].sort((a, b) => a.lotId.localeCompare(b.lotId))) {
           const diff = c.countedDoses - c.expectedDoses;

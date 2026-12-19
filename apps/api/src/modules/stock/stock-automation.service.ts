@@ -1,7 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import {
   APPOINTMENT_ACTIVE_STATUSES,
-  centsToMoney,
   gtin14,
   normalizeLotNumber,
   parseGs1,
@@ -15,13 +14,11 @@ import {
   STOCK_RESERVATION_ROWS_LIMIT,
   STOCK_SUPPLIER_CODE_LIST_LIMIT,
   StockLossReasonSchema,
-  ticksToUnitPrice,
   unitPriceToTicks,
   type CommercialUnit,
   type StockBlockOrigin,
   type StockMatchMethod,
   type StockOutflow,
-  type StockOutflowClass,
   type StockOutflowPage,
   type StockOutflowsQueryParsed,
   type StockReceiptMatch,
@@ -50,7 +47,6 @@ import { displayNameOf } from '../patients/patient-rules.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { ReceiptsService } from './receipts.service.js';
 import { expiredDosesByLot } from './lot-eligibility.js';
-import { LOT_COST_SQL } from './lot-cost.js';
 import { requireUnit, startOfDayIn } from './stock-reads.service.js';
 import { dateOf, daysBetween, LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from './stock-views.js';
 
@@ -99,9 +95,6 @@ function words(text: string): string[] {
     .split(/[^a-z0-9]+/)
     .filter((w) => w.length >= 2);
 }
-
-/** Custo da saída em centavos (custo por dose em décimos de milésimo), arredondado. */
-const valueCents = (doses: number, ticks: bigint): bigint => (BigInt(doses) * ticks + 50n) / 100n;
 
 /** Data (AAAA-MM-DD) com `days` dias somados. */
 const addDays = (date: string, days: number): string =>
@@ -700,6 +693,9 @@ export class StockAutomationService {
           requestId: true,
           recordedBy: true,
           recordedAt: true,
+          unitCost: true,
+          totalCost: true,
+          uncostedDoses: true,
           lot: { select: LOT_SELECT },
         },
         orderBy: [{ id: 'desc' }],
@@ -709,31 +705,26 @@ export class StockAutomationService {
         this.cursors.encodeName('stock_movements', owner, { name: '', id: last.id }),
       );
 
-      // Totais do período inteiro por tipo e lote (o custo é do lote), com o filtro de vacina e sem o de tipo.
+      // Totais do período inteiro por tipo, com o filtro de vacina e sem o de tipo. O custo é o gravado em cada saída
+      // (ADR-0053); a saída anterior à etapa não tem nenhum, e as doses dela contam como "sem custo".
+      const outflows = { ...base, kind: { in: allKinds } };
       const groups = await tx.stockMovement.groupBy({
-        by: ['kind', 'lotId'],
-        where: { ...base, kind: { in: allKinds } },
-        _sum: { onHandDelta: true },
+        by: ['kind'],
+        where: outflows,
+        _sum: { onHandDelta: true, totalCost: true, uncostedDoses: true },
         _count: { _all: true },
       });
+      const unrecorded = await tx.stockMovement.groupBy({
+        by: ['kind'],
+        where: { ...outflows, uncostedDoses: null },
+        _sum: { onHandDelta: true },
+      });
+      const unrecordedOf = new Map(unrecorded.map((g) => [g.kind, -(g._sum.onHandDelta ?? 0)]));
       const reversals = await tx.stockMovement.aggregate({
         where: { ...base, onHandDelta: { gt: 0 }, kind: 'application_reversal' },
         _sum: { onHandDelta: true },
         _count: { _all: true },
       });
-
-      const costLots = financial
-        ? [...new Set([...page.items.map((r) => r.lot.id), ...groups.map((g) => g.lotId)])]
-        : [];
-      const costOf = new Map<string, bigint>();
-      if (costLots.length > 0) {
-        const costs = await tx.$queryRaw<{ lot_id: string; per_dose: string | null }[]>`
-          SELECT c.lot_id::text AS lot_id, c.per_dose::text AS per_dose
-            FROM (${LOT_COST_SQL}) c
-           WHERE c.lot_id = ANY(${costLots}::uuid[])`;
-        for (const c of costs)
-          if (c.per_dose !== null) costOf.set(c.lot_id, unitPriceToTicks(Number(c.per_dose).toFixed(4)));
-      }
 
       const sources = await this.sources(tx, page.items);
       const names = await userNames(
@@ -743,7 +734,7 @@ export class StockAutomationService {
       const items: StockOutflow[] = page.items.map((r) => {
         const cls = classOf.get(r.kind)!;
         const doses = -r.onHandDelta;
-        const ticks = costOf.get(r.lot.id);
+        const recorded = financial && r.unitCost !== null && r.totalCost !== null;
         const loss = cls === 'loss' ? StockLossReasonSchema.safeParse(r.reason) : null;
         return {
           movementId: r.id,
@@ -756,29 +747,13 @@ export class StockAutomationService {
           doses,
           recordedBy: r.recordedBy ? { id: r.recordedBy, name: names.get(r.recordedBy) ?? 'Usuário' } : null,
           source: sources.get(r.id) ?? null,
-          unitCost: financial && ticks !== undefined ? ticksToUnitPrice(ticks) : null,
-          cost: financial && ticks !== undefined ? centsToMoney(valueCents(doses, ticks)) : null,
+          unitCost: recorded ? r.unitCost!.toFixed(4) : null,
+          cost: recorded ? r.totalCost!.toFixed(2) : null,
+          dosesWithoutCost: financial ? (r.uncostedDoses ?? doses) : 0,
         };
       });
 
-      const totals = new Map<
-        StockOutflowClass,
-        { movements: number; doses: number; cents: bigint; dosesWithoutCost: number }
-      >();
-      for (const g of groups) {
-        const cls = classOf.get(g.kind);
-        if (!cls) continue;
-        const t = totals.get(cls) ?? { movements: 0, doses: 0, cents: 0n, dosesWithoutCost: 0 };
-        const doses = -(g._sum.onHandDelta ?? 0);
-        t.movements += g._count._all;
-        t.doses += doses;
-        if (financial) {
-          const ticks = costOf.get(g.lotId);
-          if (ticks === undefined) t.dosesWithoutCost += doses;
-          else t.cents += BigInt(doses) * ticks;
-        }
-        totals.set(cls, t);
-      }
+      const totals = new Map(groups.map((g) => [classOf.get(g.kind), g]));
 
       return {
         items,
@@ -787,13 +762,13 @@ export class StockAutomationService {
         to,
         financial,
         totals: STOCK_OUTFLOW_CLASSES.filter((c) => totals.has(c)).map((c) => {
-          const t = totals.get(c)!;
+          const g = totals.get(c)!;
           return {
             class: c,
-            movements: t.movements,
-            doses: t.doses,
-            cost: financial ? centsToMoney((t.cents + 50n) / 100n) : null,
-            dosesWithoutCost: t.dosesWithoutCost,
+            movements: g._count._all,
+            doses: -(g._sum.onHandDelta ?? 0),
+            cost: financial ? (g._sum.totalCost?.toFixed(2) ?? '0.00') : null,
+            dosesWithoutCost: financial ? (g._sum.uncostedDoses ?? 0) + (unrecordedOf.get(g.kind) ?? 0) : 0,
           };
         }),
         applicationReversals: { movements: reversals._count._all, doses: reversals._sum.onHandDelta ?? 0 },

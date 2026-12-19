@@ -487,19 +487,20 @@ describe('ADR-0045 etapa 3: inteligência comercial e financeira do estoque (sl_
     const row = p.rows.find((r) => r.vaccineId === vaccineId)!;
     expect(row).toMatchObject({
       price: '25.00',
-      averageCost: '10.0000',
+      // (ADR-0053) A média do CNPJ, que tem as duas unidades: (70 × 10,00 + 40 × 16,00) ÷ 110.
+      averageCost: '12.1818',
       lastCost: '16.0000',
       usableDoses: 50,
-      capital: '500.00',
+      capital: '609.09',
       stockSaleValue: '1250.00',
-      grossMarginPct: 60,
-      markupPct: 150,
-      // 25 − 10 − 15 % de 25 = 11,25 → 45 %; com o último custo (16): 5,25 → 21 % (abaixo da mínima de 30 %).
-      contributionMarginPct: 45,
+      grossMarginPct: 51.3,
+      markupPct: 105.2,
+      // 25 − 12,18 − 15 % de 25 = 9,07 → 36,3 %; com o último custo (16): 5,25 → 21 % (abaixo da mínima de 30 %).
+      contributionMarginPct: 36.3,
       lastCostContributionPct: 21,
-      // 10 ÷ (1 − 15 % − 40 %) = 22,23.
-      targetPrice: '22.23',
-      status: 'above_target',
+      // 12,1818 ÷ (1 − 15 % − 40 %) = 27,08.
+      targetPrice: '27.08',
+      status: 'below_target',
     });
     expect(row.alerts).toEqual(['last_cost_drops_margin']);
     expect(row.realized).toMatchObject({ doses: 0, revenue: '0.00', grossMarginPct: null });
@@ -510,9 +511,9 @@ describe('ADR-0045 etapa 3: inteligência comercial e financeira do estoque (sl_
     expect(todas.consolidated).toBe(true);
     expect(todas.notes.some((n) => n.includes('Sem tributos'))).toBe(true);
 
-    // Curva ABC pelo capital parado (MCZ 50 × R$ 10 + REC 40 × R$ 16).
+    // Curva ABC pelo capital parado (90 doses pela média do CNPJ).
     const abc = StockAbcSchema.parse((await admin.get('/stock/abc?criterion=capital')).body);
-    expect(abc).toMatchObject({ criterion: 'capital', money: true, total: '1140.00' });
+    expect(abc).toMatchObject({ criterion: 'capital', money: true, total: '1096.36' });
     expect(abc.rows).toEqual([expect.objectContaining({ vaccineId, abcClass: 'A', share: 100, rank: 1 })]);
     // Pela margem de contribuição, todos os CNPJs precisam dos parâmetros.
     expectProblem(await admin.get('/stock/abc?criterion=contribution'), 400, 'validation_failed');

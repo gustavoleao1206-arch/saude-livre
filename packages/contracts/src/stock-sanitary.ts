@@ -413,7 +413,7 @@ export const StockLossSummaryRowSchema = z
     key: z.string(),
     label: z.string(),
     doses: Doses,
-    /** Custo pelo custo do lote; vazio sem `stock.costs.read`. */
+    /** (ADR-0053) O custo gravado na baixa; vazio sem `stock.costs.read`. */
     cost: MoneyValueSchema.nullable(),
     /** Doses sem custo conhecido (fora do custo, nunca como zero). */
     noCostDoses: Doses,

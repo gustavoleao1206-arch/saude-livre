@@ -131,6 +131,16 @@ export interface StockData {
    */
   supplierComparison(query: C.StockSupplierComparisonQuery): Promise<C.StockSupplierComparison>;
   /**
+   * (ADR-0053, 0.67.0) `GET /stock/costs` (`stock.costs.read`): o custo médio por apresentação e CNPJ e os lotes com
+   * doses sem custo, da unidade ou de todas em que a pessoa vê custos.
+   */
+  costs(query: C.StockCostListQuery): Promise<C.StockCostList>;
+  /**
+   * (ADR-0053) `POST /stock/costs/inform` (`stock.adjust` e `stock.costs.read` na unidade): o custo por dose de todas as
+   * doses sem custo de um lote. `doses` é o que a pessoa viu; se mudou, `stock.cost_changed`.
+   */
+  informCost(input: C.StockCostInformRequest): Promise<C.StockCostPosition>;
+  /**
    * `GET /stock/margin-settings` (`stock.costs.read` ou `sales.prices.manage`): os parâmetros de cada CNPJ (`settings`
    * nulo = ainda não cadastrados) e a configuração fiscal como referência. Editar só com `canManage`.
    */
@@ -518,6 +528,21 @@ export function createStockData(session: C.SessionContext): StockData {
         C.StockSupplierComparisonSchema,
         await browserApi.GET("/api/v1/stock/supplier-comparison", {
           params: { query: queryOf(C.StockSupplierComparisonQuerySchema, query), header },
+        }),
+      ),
+    costs: async (query) =>
+      parseData(
+        C.StockCostListSchema,
+        await browserApi.GET("/api/v1/stock/costs", {
+          params: { query: queryOf(C.StockCostListQuerySchema, query), header },
+        }),
+      ),
+    informCost: async (input) =>
+      parseData(
+        C.StockCostPositionSchema,
+        await browserApi.POST("/api/v1/stock/costs/inform", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.StockCostInformRequestSchema, input),
         }),
       ),
     marginSettings: async () =>

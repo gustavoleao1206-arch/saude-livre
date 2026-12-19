@@ -20,7 +20,9 @@ describe('agenda da conferência diária do razão', () => {
   it('não roda na subida: a primeira passada vem 15 minutos depois e, então, a cada 24 h', () => {
     vi.useFakeTimers();
     const s = service('production');
-    const run = vi.spyOn(s, 'runOnce').mockResolvedValue({ tenants: 0, unitsWithDivergence: 0, recorded: 0 });
+    const run = vi
+      .spyOn(s, 'runOnce')
+      .mockResolvedValue({ tenants: 0, unitsWithDivergence: 0, entitiesWithCostDivergence: 0, recorded: 0 });
     s.onApplicationBootstrap();
     expect(run).not.toHaveBeenCalled();
     vi.advanceTimersByTime(RECONCILIATION_FIRST_RUN_MS);

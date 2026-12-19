@@ -64,7 +64,7 @@ it("painel mostra os números da fachada, valores e links filtrados", async () =
   const link = screen.getByRole("heading", { name: "Críticas" }).closest("a")!;
   expect(new URL(link.href).searchParams.get("situacao")).toBe("critical");
   expect(screen.getByRole("heading", { name: "Valores" })).toBeVisible();
-  expect(screen.getByText(/doses sem custo de entrada não entram no valor/)).toBeVisible();
+  expect(screen.getByText(/doses sem custo não entram no valor/)).toBeVisible();
   expect(screen.getByText("Aguardando tributos e taxas")).toBeVisible();
   expect(screen.getByRole("link", { name: "Visão geral" })).toHaveAttribute("aria-current", "page");
 });
@@ -184,7 +184,7 @@ it("lotes filtram faixas e risco, exibem origem, razão, custos ausentes e frasc
   expect(article).toHaveTextContent(`${number(risky.riskDoses)} doses podem vencer antes do uso`);
   expect(article).toHaveTextContent("Saldo inicial");
   expect(article).toHaveTextContent("Razão do lote");
-  expect(article).toHaveTextContent("Sem custo de entrada registrado");
+  expect(article).toHaveTextContent("Sem custo informado");
   await userEvent.click(screen.getByRole("button", { name: new RegExp(`^${C.STOCK_EXPIRY_BAND_LABELS[risky.band]}`) }));
   expect(new URLSearchParams(window.location.search).get("faixa")).toBe(risky.band);
   expect(screen.queryAllByRole("heading", { level: 3 }).filter((h) => h.closest("article")?.id).length).toBe(

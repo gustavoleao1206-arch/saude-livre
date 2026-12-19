@@ -3709,6 +3709,46 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0053 (0.67.0): o custo médio por produto e CNPJ, e o custo informado de um lote que entrou sem custo.
+  'GET /stock/costs': {
+    acesso: CUSTOS_LER,
+    inocua: () => ({ caminho: `/stock/costs?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/stock/costs');
+      semIdsDe(v, 'GET /stock/costs (todas as unidades)', res, vic);
+      if (JSON.stringify(res.body).includes(vic.legalEntityId)) {
+        v.falha('GET /stock/costs', `a resposta traz o CNPJ do tenant ${vic.nome}`);
+      }
+      await unidadeAlheia(
+        v,
+        'GET /stock/costs com a unidade de outro tenant',
+        (unitId) => atk.admin.get(`/stock/costs?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/costs/inform': {
+    acesso: EST_AJUSTE,
+    inocua: () => ({ caminho: '/stock/costs/inform', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = { doses: 1, unitCost: '1.00', reason: 'Teste de isolamento' };
+      const alvo = await comoInexistente(
+        v,
+        'custo informado no lote de outro tenant',
+        (lotId) => atk.admin.post('/stock/costs/inform', { ...corpo, unitId: atk.unitId, lotId }, chave()),
+        vic.suprimentos.loteId,
+      );
+      v.problema('custo informado no lote de outro tenant', alvo, 'resource.not_found');
+      await unidadeAlheia(
+        v,
+        'custo informado na unidade de outro tenant',
+        (unitId) => atk.admin.post('/stock/costs/inform', { ...corpo, unitId, lotId: atk.suprimentos.loteId }, chave()),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /stock/profitability': {
     acesso: CUSTOS_LER,
     inocua: () => ({ caminho: `/stock/profitability?unitId=${rnd()}`, status: [400] }),
