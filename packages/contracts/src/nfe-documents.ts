@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CnpjValueSchema } from './br.js';
 import { CursorQuerySchema, IsoDateTimeSchema, pageOf, PersonStampSchema, UuidSchema } from './common.js';
+import { FinanceNotePayableSchema } from './finance-titles.js';
 import { MoneyValueSchema } from './money.js';
 import { NfeAccessKeyValueSchema } from './nfe.js';
 import { IsoDateSchema } from './patients.js';
@@ -178,7 +179,10 @@ export const NfeDocumentItemSchema = z
   .meta({ id: 'NfeDocumentItem' });
 export type NfeDocumentItem = z.infer<typeof NfeDocumentItemSchema>;
 
-/** `GET /fiscal/nfe-documents/:id` (`fiscal.read`). */
+/**
+ * `GET /fiscal/nfe-documents/:id` (`fiscal.read`). `POST /fiscal/nfe-documents/:id/payable` (`finance.write`; 0.72.0) lança a
+ * conta a pagar "a conferir" da compra que não entrou no estoque, uma por duplicata, e devolve a nota.
+ */
 export const NfeDocumentDetailSchema = NfeDocumentSchema.extend({
   issuerState: z.string().nullable(),
   issuerStateRegistration: z.string().nullable(),
@@ -204,6 +208,11 @@ export const NfeDocumentDetailSchema = NfeDocumentSchema.extend({
     .nullable(),
   /** Vazio enquanto `blind`. */
   items: z.array(NfeDocumentItemSchema),
+  /**
+   * (0.72.0, ADR-0054 §13) As contas a pagar da compra, que nasceram do recebimento no estoque ou da própria nota. Vazio na
+   * transferência; nulo para quem não tem `finance.read` numa unidade do CNPJ.
+   */
+  payables: z.array(FinanceNotePayableSchema).nullable(),
 }).meta({ id: 'NfeDocumentDetail' });
 export type NfeDocumentDetail = z.infer<typeof NfeDocumentDetailSchema>;
 

@@ -102,7 +102,7 @@ const EDITABLE = new Set<string>(FINANCE_TITLE_EDITABLE_ORIGINS);
 const CANCELLABLE = new Set<string>(FINANCE_TITLE_CANCELLABLE_ORIGINS);
 const OPEN = new Set<string>(FINANCE_TITLE_OPEN_STATUSES);
 /** Títulos a pagar que pedem a aprovação de outra pessoa antes da baixa (decisão 12). */
-const NEEDS_APPROVAL = new Set<string>(['manual', 'stock_receipt', 'legacy', 'intercompany']);
+const NEEDS_APPROVAL = new Set<string>(['manual', 'stock_receipt', 'legacy', 'intercompany', 'received_note']);
 
 const DATABASE_PROBLEMS: Record<string, 'finance.invalid_transition'> = {
   finance_invalid_transition: 'finance.invalid_transition',
@@ -258,6 +258,11 @@ export class FinanceTitlesService {
         lateCharges: (r.contractId && extras?.lateCharges.get(r.contractId)) || null,
         postReviewed: stamp(r.postReviewedAt, r.postReviewedBy),
         recurringPayableId: r.recurringId,
+        note: r.distributionDocumentId
+          ? { kind: 'service' as const, id: r.distributionDocumentId }
+          : r.nfeDocumentId
+            ? { kind: 'goods' as const, id: r.nfeDocumentId }
+            : null,
       };
     });
   }
@@ -416,6 +421,7 @@ export class FinanceTitlesService {
             lateCharges: _l,
             writtenOff: _w,
             chargesAuthorization: _ca,
+            note: _n,
             ...item
           }): FinanceTitleListItem => item,
         ),

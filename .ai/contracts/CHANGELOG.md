@@ -1,5 +1,26 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.72.0 — 2026-12-19 (Nota recebida vira conta a pagar)
+
+ADR-0054 §13 (Lucro Real, etapa 3, parte 3.3). Migração `20261219180000_m13_nota_recebida_conta_a_pagar`, aditiva.
+
+### Novo
+- `POST /fiscal/distribution/notes/:id/payable` (`finance.write`, rede; `Idempotency-Key`) → 201 `FiscalDistributionNoteDetail`.
+- `POST /fiscal/nfe-documents/:id/payable` (`finance.write` na unidade da nota; `Idempotency-Key`) → 201 `NfeDocumentDetail`.
+- Problemas `fiscal.note_payable_exists` (409) e `fiscal.note_not_payable` (422).
+
+### Campos novos
+- `FiscalDistributionNoteDetail.payables` e `NfeDocumentDetail.payables` → `FinanceNotePayable[]`, nulo para quem não lê o
+  Financeiro.
+- `FiscalDistributionSync.payablesFrom`: o dia a partir do qual a nota recebida vira conta sozinha.
+- `GET /fiscal/distribution/notes?withoutPayable=true`: as recebidas e válidas sem conta.
+- `FinanceTitle.note`: a nota que deu origem à conta (só no detalhe).
+
+### Muda o formato
+- Origem de título `received_note` ("Nota recebida"), editável e cancelável, com aprovação.
+- Avisos de título `possible_duplicate` e `note_cancelled`.
+- Título criado ou cancelado pelo sistema tem `userId` nulo e nome vazio no carimbo.
+
 ## 0.71.0 — 2026-12-19 (Insumo na transferência)
 
 ADR-0054 §12 (Lucro Real, etapa 3, parte 3.2). Migração `20261219150000_m10_insumos_na_transferencia`, aditiva. Nenhuma rota nova.

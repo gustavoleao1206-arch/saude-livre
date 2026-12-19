@@ -322,6 +322,27 @@ export function serviceDescriptionOf(xml: string): string | null {
   }
 }
 
+/** Dia de Brasília (`AAAA-MM-DD`), o do leiaute nacional. */
+export const brasiliaDay = (at: Date): string => new Date(at.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
+
+/**
+ * O que se paga ao prestador (ADR-0054 §13): o valor líquido da nota, já sem as retenções. A partir da competência de 2027
+ * a CBS e o IBS são cobrados por fora, e o total a pagar é o `vTotNF`, que os soma ao líquido.
+ */
+export function serviceNotePayable(
+  xml: string,
+  note: { readonly competence: string; readonly amount: string; readonly netAmount: string | null },
+): string {
+  const net = note.netAmount ?? note.amount;
+  if (Number(note.competence.slice(0, 4)) < 2027) return net;
+  try {
+    const total = moneyOf(xmlText(readXml(xml), 'infNFSe/IBSCBS/totCIBS/vTotNF'));
+    return total !== null && Number(total) >= Number(net) ? total : net;
+  } catch {
+    return net;
+  }
+}
+
 /** Eventos que tiram a validade da nota, e a situação que deixam. */
 export const CANCELLING_EVENTS: Readonly<Record<string, 'cancelled' | 'substituted'>> = {
   '101101': 'cancelled',

@@ -12,6 +12,8 @@ export interface FakeNfe {
   readonly authorized?: boolean;
   /** Conteúdo de `<imposto>`. */
   readonly taxes?: string;
+  /** Duplicatas (`cobr/dup`). */
+  readonly installments?: readonly { readonly dueOn: string; readonly amount: string }[];
 }
 
 export function nfe({
@@ -22,10 +24,16 @@ export function nfe({
   accessKey,
   authorized = true,
   taxes = "<ICMS><ICMS40><CST>40</CST></ICMS40></ICMS>",
+  installments = [],
 }: FakeNfe): string {
   const prefix = `272612${issuer}55001${String(number).padStart(9, "0")}112345678`;
   const key = accessKey ?? prefix + C.nfeAccessKeyCheckDigit(prefix);
   const protocol = `<protNFe versao="4.00"><infProt><chNFe>${key}</chNFe><cStat>100</cStat></infProt></protNFe>`;
+  const duplicates = installments.map(
+    ({ dueOn, amount }, index) =>
+      `<dup><nDup>${String(index + 1).padStart(3, "0")}</nDup><dVenc>${dueOn}</dVenc><vDup>${amount}</vDup></dup>`,
+  );
+  const billing = duplicates.length ? `<cobr>${duplicates.join("")}</cobr>` : "";
   return (
     `<?xml version="1.0"?><nfeProc xmlns="http://www.portalfiscal.inf.br/nfe" versao="4.00"><NFe>` +
     `<infNFe Id="NFe${key}" versao="4.00"><ide><natOp>Venda</natOp><mod>55</mod><serie>1</serie><nNF>${number}</nNF>` +
@@ -34,7 +42,7 @@ export function nfe({
     `<cEAN>SEM GTIN</cEAN><xProd>Vacina sintética</xProd><NCM>30024120</NCM><CFOP>5102</CFOP><uCom>CX</uCom>` +
     `<qCom>1.0000</qCom><vUnCom>100.0000000000</vUnCom><vProd>100.00</vProd><rastro><nLote>LOTE-1</nLote>` +
     `<qLote>1.000</qLote><dFab>2026-01-10</dFab><dVal>2099-01-31</dVal></rastro></prod><imposto>${taxes}</imposto></det>` +
-    `<total><ICMSTot><vProd>100.00</vProd><vNF>100.00</vNF></ICMSTot></total></infNFe></NFe>` +
+    `<total><ICMSTot><vProd>100.00</vProd><vNF>100.00</vNF></ICMSTot></total>${billing}</infNFe></NFe>` +
     `${authorized ? protocol : ""}</nfeProc>`
   );
 }

@@ -93,6 +93,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     recurringPayableId: null,
     amountChangedBy: null,
     paymentCode: null,
+    note: null,
     ...t.meta,
     settlements: db.batches
       .flatMap((b) =>
@@ -118,7 +119,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     approvalRequired:
       ["to_review", "open"].includes(t.status) &&
       t.direction === "payable" &&
-      ["manual", "stock_receipt", "legacy"].includes(t.origin) &&
+      C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) &&
       !t.meta?.approved &&
       !flags.includes("approval_waived"),
   });
@@ -166,6 +167,7 @@ export function newTitle(
     recurringPayableId: null,
     amountChangedBy: null,
     paymentCode: null,
+    note: null,
     settlements: [],
     lateCharges: null,
     ...values,
@@ -472,7 +474,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       if (kind === "approve") {
         if (
           t.direction !== "payable" ||
-          !["manual", "stock_receipt", "legacy"].includes(t.origin) ||
+          !C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) ||
           t.status !== "open"
         )
           fail("finance.invalid_transition");
@@ -483,7 +485,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       }
       if (kind === "cancel") {
         if (
-          !["manual", "legacy"].includes(t.origin) ||
+          !C.FINANCE_TITLE_CANCELLABLE_ORIGINS.some((origin) => origin === t.origin) ||
           !["to_review", "open", "approved"].includes(t.status) ||
           settledCents(db(), t) > 0n
         )
@@ -641,7 +643,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           m = metadata(t);
         version(m, v);
         if (
-          !["manual", "stock_receipt", "legacy"].includes(t.origin) ||
+          !C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) ||
           t.status === "cancelled" ||
           settledCents(db(), t) > 0n
         )
@@ -703,7 +705,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         const t = get(key, "finance.approve"),
           m = metadata(t);
         version(m, v);
-        if (!["manual", "stock_receipt", "legacy"].includes(t.origin))
+        if (!C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin))
           fail(
             "finance.invalid_transition",
             undefined,

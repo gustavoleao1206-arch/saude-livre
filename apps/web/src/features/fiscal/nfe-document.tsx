@@ -8,6 +8,7 @@ import { Notice } from "@/features/purchases/shared";
 import { formatDate } from "@/lib/format";
 import { saveFiscalFile } from "./data";
 import { NfeSituation } from "./nfe-documents";
+import { NotePayables } from "./note-payables";
 import { FiscalPage, LoadState, Section, SupplyError, dateTime, formatMoney, useFiscal, useLoad } from "./shared";
 
 export function NfeDocumentPage({ id }: { id: string }) {
@@ -68,8 +69,14 @@ const totalLabels: [keyof NonNullable<C.NfeDocumentDetail["totals"]>, string][] 
   ["cbs", "CBS"],
 ];
 
-function NfeDocumentDetail({ note }: { note: C.NfeDocumentDetail }) {
-  const { timezone } = useFiscal();
+function NfeDocumentDetail({ note: loaded }: { note: C.NfeDocumentDetail }) {
+  const { api, session, timezone } = useFiscal();
+  const [note, setNote] = useState(loaded);
+  // A nota recebida no estoque tem as contas do recebimento; a transferência entre unidades não gera conta.
+  const canLaunch =
+    note.kind === "purchase" &&
+    !note.link &&
+    (session.permissions.includes("finance.write") || session.networkPermissions.includes("finance.write"));
   return (
     <>
       <Section title={`Nota ${note.number}`}>
@@ -121,6 +128,10 @@ function NfeDocumentDetail({ note }: { note: C.NfeDocumentDetail }) {
             </Link>
           )}
         </div>
+        <NotePayables
+          payables={note.payables}
+          onLaunch={canLaunch ? async () => setNote(await api.createNfePayables(note.id)) : undefined}
+        />
       </Section>
       {note.totals && (
         <Section title="Totais da nota">

@@ -66,6 +66,11 @@ export interface FiscalDistributionData {
   distributionSummary(query: C.FiscalDistributionSummaryQuery): Promise<C.FiscalDistributionSummary>;
   /** `GET /fiscal/distribution/notes/:id` (`fiscal.read`, rede): a nota com os eventos. */
   distributionNote(id: string): Promise<C.FiscalDistributionNoteDetail>;
+  /**
+   * `POST /fiscal/distribution/notes/:id/payable` (`finance.write`, rede; `Idempotency-Key`) → 201: a nota recebida vira
+   * conta a pagar a conferir. Recusas: `fiscal.note_payable_exists` e `fiscal.note_not_payable`.
+   */
+  createDistributionPayable(id: string): Promise<C.FiscalDistributionNoteDetail>;
   /** `GET /fiscal/distribution/notes/:id/xml` (`fiscal.read`, rede): o XML. Auditado. Salve com `saveFiscalFile`. */
   downloadDistributionXml(id: string): Promise<FiscalFile>;
 }
@@ -84,6 +89,11 @@ export interface NfeDocumentsData {
    * `fiscal.nfe_key_conflict`.
    */
   storeNfe(unitId: string, file: File): Promise<C.NfeDocumentStored>;
+  /**
+   * `POST /fiscal/nfe-documents/:id/payable` (`finance.write` na unidade da nota; `Idempotency-Key`) → 201: uma conta a
+   * conferir por duplicata, ou uma pelo total. Recusas: `fiscal.note_payable_exists` e `fiscal.note_not_payable`.
+   */
+  createNfePayables(id: string): Promise<C.NfeDocumentDetail>;
   /** `GET /fiscal/nfe-documents/:id/xml` (`fiscal.read`): o arquivo enviado. Auditado. Salve com `saveFiscalFile`. */
   downloadNfeXml(id: string): Promise<FiscalFile>;
 }
@@ -430,6 +440,13 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
           params: { path: { id: pathId(id) }, header },
         }),
       ),
+    createDistributionPayable: async (id) =>
+      parseData(
+        C.FiscalDistributionNoteDetailSchema,
+        await browserApi.POST("/api/v1/fiscal/distribution/notes/{id}/payable", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+        }),
+      ),
     downloadDistributionXml: async (id) => {
       const result = await browserApi.GET("/api/v1/fiscal/distribution/notes/{id}/xml", {
         params: { path: { id: pathId(id) }, header },
@@ -459,6 +476,13 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
         await browserApi.GET("/api/v1/fiscal/nfe-documents/{id}", { params: { path: { id: pathId(id) }, header } }),
       ),
     storeNfe: (unitId, file) => uploadNfe(session, unitId, file),
+    createNfePayables: async (id) =>
+      parseData(
+        C.NfeDocumentDetailSchema,
+        await browserApi.POST("/api/v1/fiscal/nfe-documents/{id}/payable", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+        }),
+      ),
     downloadNfeXml: async (id) => {
       const result = await browserApi.GET("/api/v1/fiscal/nfe-documents/{id}/xml", {
         params: { path: { id: pathId(id) }, header },

@@ -58,9 +58,29 @@ for (const [width, theme] of [
     await expect(note.getByRole("button", { name: "Baixar XML" })).toBeVisible();
     await axe(page);
     await info.attach("nota", { body: await page.screenshot(), contentType: "image/png" });
+
+    // A nota emitida antes de ligar a busca vira conta a pagar pelo botão (ADR-0054 §13).
+    const payables = note.getByRole("region", { name: "Contas a pagar" });
+    await payables.getByRole("button", { name: "Lançar conta a pagar" }).click();
+    await expect(payables.getByText(/Conta lançada\./)).toBeVisible();
+    const href = await payables.getByRole("link", { name: "Abrir a conta" }).getAttribute("href");
+    await axe(page);
+    await info.attach("conta", { body: await page.screenshot(), contentType: "image/png" });
     await page.keyboard.press("Escape");
     await expect(notes.getByRole("button", { name: "Abrir nota 880, Recebida" })).toBeFocused();
 
     // Nada da nota vai para o endereço da página.
     expect(new URL(page.url()).search).toBe("");
+
+    await page.goto(href!);
+    await expect(page.getByText("Nota recebida", { exact: true })).toBeVisible();
+    await page.getByRole("button", { name: "Conferir título", exact: true }).click();
+    await expect(page.getByRole("dialog").getByLabel("Vencimento", { exact: true })).toBeVisible();
+    await axe(page);
+    await info.attach("conferência", { body: await page.screenshot(), contentType: "image/png" });
+    await page.keyboard.press("Escape");
+    await page.getByRole("link", { name: "Abrir a nota fiscal", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Nota 880", exact: true })).toBeVisible();
+    await axe(page);
+    await info.attach("página da nota", { body: await page.screenshot({ fullPage: true }), contentType: "image/png" });
   });

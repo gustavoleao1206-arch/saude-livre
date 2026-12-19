@@ -2733,7 +2733,7 @@ model FinanceTitle {
   direction                  String
   unitId                     String    @map("unit_id") @db.Uuid
   legalEntityId              String    @map("legal_entity_id") @db.Uuid
-  /// sale_invoice | sale_credit | card | counter_pix | counter_transfer | acquirer_debit | stock_receipt | refund | manual | legacy | intercompany
+  /// sale_invoice | sale_credit | card | counter_pix | counter_transfer | acquirer_debit | stock_receipt | refund | manual | legacy | intercompany | received_note
   origin                     String
   saleId                     String?   @map("sale_id") @db.Uuid
   paymentId                  String?   @map("payment_id") @db.Uuid
@@ -2781,6 +2781,9 @@ model FinanceTitle {
   /// M10c (ADR-0030): o fechamento do acerto entre CNPJs e o outro CNPJ (contraparte `legal_entity`). Sem UPDATE.
   intercompanyClosingId      String?   @map("intercompany_closing_id") @db.Uuid
   counterpartyLegalEntityId  String?   @map("counterparty_legal_entity_id") @db.Uuid
+  /// ADR-0054 §13: a nota que gerou a conta (NFS-e do Ambiente Nacional ou NF-e de compra). Sem UPDATE.
+  distributionDocumentId     String?   @map("distribution_document_id") @db.Uuid
+  nfeDocumentId              String?   @map("nfe_document_id") @db.Uuid
   /// Decisão 31: abatimento do saldo que sobrou (sem dinheiro).
   writtenOffAmount           Decimal   @default(0) @map("written_off_amount") @db.Decimal(14, 2)
   writtenOffAt               DateTime? @map("written_off_at") @db.Timestamptz(6)
@@ -2795,6 +2798,8 @@ model FinanceTitle {
   cancelledBy                String?   @map("cancelled_by") @db.Uuid
   cancelReason               String?   @map("cancel_reason")
   version                    Int       @default(1)
+
+  distributionDocument FiscalDistributionDocument? @relation(fields: [tenantId, distributionDocumentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
 
   @@unique([tenantId, id])
   @@index([tenantId, direction, status, dueOn])
@@ -3335,6 +3340,8 @@ model FiscalDistributionSync {
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
   updatedBy     String    @map("updated_by") @db.Uuid
+  /// ADR-0054 §13: a NFS-e recebida emitida a partir deste dia vira conta a pagar a conferir. Sem UPDATE.
+  payablesFrom  DateTime  @default(dbgenerated("((now() AT TIME ZONE 'America/Sao_Paulo'::text))::date")) @map("payables_from") @db.Date
 
   @@id([tenantId, legalEntityId, environment])
   @@map("fiscal_distribution_syncs")
@@ -3372,6 +3379,8 @@ model FiscalDistributionDocument {
   /// XML cifrado (subchave sl:fiscal-doc:v1, dados associados fiscal_distribution).
   xmlSealed            Bytes     @map("xml_sealed")
   receivedAt           DateTime  @default(now()) @map("received_at") @db.Timestamptz(6)
+
+  payables FinanceTitle[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, legalEntityId, environment, nsu], map: "fiscal_distribution_documents_nsu_key")

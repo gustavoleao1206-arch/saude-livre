@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   cnpjCompanyRoot,
   commercialUnitFromText,
+  FINANCE_TITLE_CANCELLABLE_ORIGINS,
+  FINANCE_TITLE_EDITABLE_ORIGINS,
+  FINANCE_TITLE_ORIGIN_LABELS,
+  FiscalDistributionNoteListQuerySchema,
   isSameCompany,
   NfeDocumentListQuerySchema,
   nfeAccessKeyCheckDigit,
@@ -43,5 +47,18 @@ describe('Notas de entrada e transferência Matriz → Filial (0.68.0, ADR-0054)
     expect(NfeDocumentListQuerySchema.safeParse({ from: '2026-12-02', to: '2026-12-01' }).success).toBe(false);
     expect(NfeDocumentListQuerySchema.safeParse({ number: 'NF 12' }).success).toBe(false);
     expect(NfeDocumentListQuerySchema.parse({ number: ' 12 ' }).number).toBe('12');
+  });
+
+  it('a nota recebida vira conta a pagar a conferir, que o Financeiro completa ou cancela (0.72.0)', () => {
+    expect(FINANCE_TITLE_ORIGIN_LABELS.received_note).toBe('Nota recebida');
+    expect(FINANCE_TITLE_EDITABLE_ORIGINS).toContain('received_note');
+    expect(FINANCE_TITLE_CANCELLABLE_ORIGINS).toContain('received_note');
+    const query = (withoutPayable: string) =>
+      FiscalDistributionNoteListQuerySchema.safeParse({
+        legalEntityId: '019b0000-0000-7000-8000-000000000000',
+        withoutPayable,
+      });
+    expect(query('true').data?.withoutPayable).toBe('true');
+    expect(query('talvez').success).toBe(false);
   });
 });

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CnpjValueSchema } from './br.js';
-import { CursorQuerySchema, IsoDateTimeSchema, listOf, pageOf, UuidSchema } from './common.js';
+import { booleanQuery, CursorQuerySchema, IsoDateTimeSchema, listOf, pageOf, UuidSchema } from './common.js';
+import { FinanceNotePayableSchema } from './finance-titles.js';
 import { MoneyValueSchema } from './money.js';
 
 /*
@@ -108,6 +109,11 @@ export const FiscalDistributionSyncSchema = z
       /** Documentos guardados que não puderam ser lidos. */
       unreadable: z.number().int().min(0),
     }),
+    /**
+     * (0.72.0, ADR-0054 §13) A nota recebida emitida a partir deste dia vira conta a pagar "a conferir" sozinha. A
+     * anterior só vira pelo botão da nota. Nulo enquanto a busca nunca foi ligada.
+     */
+    payablesFrom: z.iso.date().nullable(),
     version: z.number().int().min(0),
   })
   .meta({ id: 'FiscalDistributionSync' });
@@ -180,6 +186,8 @@ export const FiscalDistributionNoteListQuerySchema = CursorQuerySchema.extend({
     .trim()
     .regex(/^\d{1,13}$/, 'Digite só os números da nota')
     .optional(),
+  /** (0.72.0) Só as recebidas e válidas que ainda não têm conta a pagar. */
+  withoutPayable: booleanQuery().optional(),
   ...period,
 }).refine((q) => !q.from || !q.to || q.from <= q.to, validPeriod);
 export type FiscalDistributionNoteListQuery = z.input<typeof FiscalDistributionNoteListQuerySchema>;
@@ -207,7 +215,10 @@ export const FiscalDistributionSummarySchema = z
   .meta({ id: 'FiscalDistributionSummary' });
 export type FiscalDistributionSummary = z.infer<typeof FiscalDistributionSummarySchema>;
 
-/** `GET /fiscal/distribution/notes/:id` (`fiscal.read`, rede). */
+/**
+ * `GET /fiscal/distribution/notes/:id` (`fiscal.read`, rede). `POST /fiscal/distribution/notes/:id/payable`
+ * (`finance.write`, rede; 0.72.0) lança a conta a pagar "a conferir" da nota recebida e devolve a nota.
+ */
 export const FiscalDistributionNoteDetailSchema = FiscalDistributionNoteSchema.extend({
   /** A descrição do serviço; nula quando a outra parte é pessoa física (pode trazer dado de saúde; está no XML). */
   serviceDescription: z.string().nullable(),
@@ -215,5 +226,7 @@ export const FiscalDistributionNoteDetailSchema = FiscalDistributionNoteSchema.e
   serviceDescriptionHidden: z.boolean(),
   events: z.array(z.object({ code: z.string().nullable(), label: z.string(), at: IsoDateTimeSchema })),
   receivedAt: IsoDateTimeSchema,
+  /** (0.72.0) As contas a pagar que nasceram desta nota recebida. Nulo para quem não tem `finance.read` numa unidade do CNPJ. */
+  payables: z.array(FinanceNotePayableSchema).nullable(),
 }).meta({ id: 'FiscalDistributionNoteDetail' });
 export type FiscalDistributionNoteDetail = z.infer<typeof FiscalDistributionNoteDetailSchema>;

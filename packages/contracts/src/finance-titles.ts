@@ -64,11 +64,12 @@ export const FINANCE_TITLE_ORIGIN_LABELS: Record<FinanceTitleOrigin, string> = {
   manual: 'Lançamento manual',
   legacy: 'Saldo do sistema anterior',
   intercompany: 'Acerto entre CNPJs',
+  received_note: 'Nota recebida',
 };
 
 /** Títulos que se editam e se cancelam pelo Financeiro; os outros, pela origem (venda, devolução, nota). */
-export const FINANCE_TITLE_EDITABLE_ORIGINS = ['manual', 'stock_receipt', 'legacy'] as const;
-export const FINANCE_TITLE_CANCELLABLE_ORIGINS = ['manual', 'legacy'] as const;
+export const FINANCE_TITLE_EDITABLE_ORIGINS = ['manual', 'stock_receipt', 'legacy', 'received_note'] as const;
+export const FINANCE_TITLE_CANCELLABLE_ORIGINS = ['manual', 'legacy', 'received_note'] as const;
 
 /** M10c (0.33.0): `legal_entity` é outro CNPJ da rede, nos títulos do acerto entre CNPJs. */
 export const FINANCE_COUNTERPARTY_KINDS = [
@@ -102,7 +103,10 @@ export const FINANCE_COUNTERPARTY_KIND_LABELS: Record<FinanceCounterpartyKind, s
  * - `receipt_reversed_paid`: o recebimento foi estornado com o título já pago (cobrar o fornecedor);
  * - `not_received`: PIX ou transferência do balcão que nunca chegou (decisão 28);
  * - `paid_upfront` (0.16.1, decisão 37): despesa lançada já paga (débito automático, boleto pago no banco), com
- *   a conferência posterior de outra pessoa (`postReviewed`).
+ *   a conferência posterior de outra pessoa (`postReviewed`);
+ * - `possible_duplicate` (0.72.0): a conta da nota recebida parece já lançada (mesmo fornecedor e número, ou mesmo valor
+ *   em data próxima);
+ * - `note_cancelled` (0.72.0): a nota foi cancelada ou substituída com a conta já paga, inteira ou em parte.
  */
 export const FINANCE_TITLE_FLAGS = [
   'approval_waived',
@@ -113,6 +117,8 @@ export const FINANCE_TITLE_FLAGS = [
   'receipt_reversed_paid',
   'not_received',
   'paid_upfront',
+  'possible_duplicate',
+  'note_cancelled',
 ] as const;
 export const FinanceTitleFlagSchema = z.enum(FINANCE_TITLE_FLAGS);
 export type FinanceTitleFlag = z.infer<typeof FinanceTitleFlagSchema>;
@@ -125,6 +131,8 @@ export const FINANCE_TITLE_FLAG_LABELS: Record<FinanceTitleFlag, string> = {
   receipt_reversed_paid: 'Recebimento estornado com o título já pago',
   not_received: 'PIX ou transferência do balcão não recebido',
   paid_upfront: 'Despesa lançada já paga (conferência posterior)',
+  possible_duplicate: 'Esta conta pode já estar lançada (mesmo valor ou mesmo número)',
+  note_cancelled: 'Nota cancelada ou substituída com a conta já paga',
 };
 
 /** Contraparte: o tipo, o nome gravado no título e o id do cadastro (empresa, fornecedor, adquirente, pessoa). */
@@ -267,8 +275,29 @@ export const FinanceTitleSchema = z
      * pagar, o máximo de juros + multa; na conta a receber, o máximo de desconto + retenções.
      */
     chargesAuthorization: ReasonStampSchema.extend({ amount: MoneyValueSchema }).nullable(),
+    /**
+     * (0.72.0, ADR-0054 §13) A nota que gerou a conta: `service`, NFS-e do Ambiente Nacional; `goods`, NF-e guardada em
+     * XML. Nulo nas outras origens.
+     */
+    note: z.object({ kind: z.enum(['service', 'goods']), id: UuidSchema }).nullable(),
   })
   .meta({ id: 'FinanceTitle' });
+
+/**
+ * (0.72.0, ADR-0054 §13) A conta a pagar de uma nota, na tela da nota: só o que basta para abrir o título. As canceladas
+ * ficam de fora.
+ */
+export const FinanceNotePayableSchema = z
+  .object({
+    id: UuidSchema,
+    status: FinanceTitleStatusSchema,
+    dueOn: IsoDateSchema.nullable(),
+    amount: MoneyValueSchema,
+    installment: z.number().int().min(1),
+    installments: z.number().int().min(1),
+  })
+  .meta({ id: 'FinanceNotePayable' });
+export type FinanceNotePayable = z.infer<typeof FinanceNotePayableSchema>;
 
 /**
  * (0.6.2, decisão 31) Abatimento: encerra o saldo que sobrou de um título pago em parte, sem dinheiro, com

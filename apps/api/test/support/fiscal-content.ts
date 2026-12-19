@@ -240,6 +240,24 @@ export async function addFiscalContentRows(
         },
       ],
     });
+    // ADR-0054 §13: a conta a pagar que nasceu da nota recebida.
+    await tx.financeTitle.create({
+      data: {
+        tenantId,
+        direction: 'payable',
+        unitId: f.unitId,
+        legalEntityId: f.legalEntityId,
+        origin: 'received_note',
+        distributionDocumentId: noteId,
+        counterpartyKind: 'other',
+        counterpartyName: 'Prestador de teste',
+        documentNumber: '77',
+        description: 'Nota de serviço nº 77',
+        issuedOn: new Date('2026-01-12T00:00:00Z'),
+        amount: '250.00',
+        status: 'to_review',
+      },
+    });
     return {
       fiscalSnapshotId: snapshot.id,
       fiscalSnapshotDocumentId: doc.id,

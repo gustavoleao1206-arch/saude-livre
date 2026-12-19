@@ -414,6 +414,7 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
           Líquido do cartão: {formatMoney(t.netAmount)} · Taxa: {formatMoney(t.feeAmount ?? "0.00")}
         </p>
       )}
+      {t.note && <NoteLink unitId={t.unitId} note={t.note} />}
       <Flags flags={t.flags} />
       <TitleFrontOne title={t} />
       <dl className="space-y-2">
@@ -446,6 +447,20 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
     </div>
   );
 }
+/** De volta à nota que virou esta conta (ADR-0054 §13): a de serviço é da rede, e a de produto, da unidade. */
+function NoteLink({ unitId, note }: { unitId: string; note: NonNullable<C.FinanceTitle["note"]> }) {
+  const { canAt, network } = useCommerce();
+  const service = note.kind === "service";
+  if (!(service ? network("fiscal.read") : canAt(unitId, "fiscal.read"))) return null;
+  return (
+    <Link
+      className="inline-flex min-h-11 items-center underline"
+      href={`/fiscal/${service ? "emitidas-e-recebidas" : "entradas"}/${note.id}`}
+    >
+      Abrir a nota fiscal
+    </Link>
+  );
+}
 export function TitleDetailPage({ id }: { id: string }) {
   return (
     <CommercePage title="Detalhe do título" finance permission="finance.read">
@@ -473,6 +488,8 @@ function TitleDetail({ id }: { id: string }) {
     state.reload();
     setResult("Operação concluída. Título atualizado.");
   };
+  // A nota de serviço não traz o vencimento, e sem ele a conta nunca apareceria como vencida.
+  const needsDue = action === "review" && t?.origin === "received_note" && !t.dueOn;
   const other = !!t && t.created?.userId !== session.user.id && t.reviewed?.userId !== session.user.id;
   return (
     <>
@@ -527,7 +544,7 @@ function TitleDetail({ id }: { id: string }) {
                   </Button>
                 )}
               {network("finance.approve") &&
-                ["manual", "stock_receipt", "legacy"].includes(t.origin) &&
+                ["manual", "stock_receipt", "legacy", "received_note"].includes(t.origin) &&
                 t.status === "partially_settled" &&
                 t.created?.userId !== session.user.id &&
                 !t.settlements.some((l) => !l.reversed && l.recorded.userId === session.user.id) && (
@@ -633,20 +650,26 @@ function TitleDetail({ id }: { id: string }) {
                   schema={
                     action === "notReceived"
                       ? C.FinanceTitleCancelRequestSchema
-                      : C.FinanceVersionRequestSchema.extend({ categoryId: z.string().optional() })
+                      : C.FinanceVersionRequestSchema.extend({
+                          categoryId: z.string().optional(),
+                          dueOn: needsDue
+                            ? z.string().min(1, "Informe o vencimento").pipe(C.IsoDateSchema)
+                            : z.string().optional(),
+                        })
                   }
-                  defaults={{ version: t.version, reason: "", categoryId: t.category?.id ?? "" }}
+                  defaults={{ version: t.version, reason: "", categoryId: t.category?.id ?? "", dueOn: "" }}
                   onSave={async (v) => {
                     let currentVersion = t.version;
-                    if (
-                      action === "review" &&
-                      "categoryId" in v &&
-                      typeof v.categoryId === "string" &&
-                      v.categoryId &&
-                      v.categoryId !== t.category?.id
-                    ) {
+                    const filled = v as { categoryId?: string; dueOn?: string };
+                    const changes = {
+                      ...(filled.categoryId && filled.categoryId !== t.category?.id
+                        ? { categoryId: filled.categoryId }
+                        : {}),
+                      ...(needsDue && filled.dueOn ? { dueOn: filled.dueOn } : {}),
+                    };
+                    if (action === "review" && Object.keys(changes).length) {
                       const updated = await withConflict(
-                        finance.updateTitle(id, { version: currentVersion, categoryId: v.categoryId }),
+                        finance.updateTitle(id, { version: currentVersion, ...changes }),
                         reload,
                       );
                       currentVersion = updated.version;
@@ -684,6 +707,14 @@ function TitleDetail({ id }: { id: string }) {
                         ),
                       )}
                       help="Escolha a categoria para conferir este título."
+                    />
+                  )}
+                  {needsDue && (
+                    <Field
+                      name="dueOn"
+                      label="Vencimento"
+                      type="date"
+                      help="A nota não traz o vencimento. Confira no boleto ou no contrato."
                     />
                   )}
                   {action === "notReceived" && <Field name="reason" label="Motivo" type="textarea" />}
@@ -765,7 +796,7 @@ function TitleActions({
   const [action, setAction] = useState<"edit" | "delete" | null>(null);
   const t = detail ?? ("settlements" in title ? (title as C.FinanceTitle) : undefined);
   const current = t ?? title;
-  const originReason = !["manual", "legacy"].includes(current.origin)
+  const originReason = !C.FINANCE_TITLE_CANCELLABLE_ORIGINS.some((origin) => origin === current.origin)
     ? `Título gerado por ${C.FINANCE_TITLE_ORIGIN_LABELS[current.origin]}: altere na origem.`
     : null;
   const loading = !t

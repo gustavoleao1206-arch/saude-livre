@@ -158,3 +158,30 @@ ou os dois.
 - **O pedido do destino continua só de vacina.** A Matriz inclui o insumo ao enviar.
 - **Banco:** `stock_transfer_consumables` guarda o enviado, o recebido, o item da nota e o destino da diferença. Os movimentos
   `transfer_out` e `transfer_in` saem por `consumable_post`, com as travas na ordem da seção 11.
+
+## 13. Nota recebida vira conta a pagar a conferir (parte 3.3, contratos 0.72.0)
+
+A conta nasce **a conferir**: ninguém paga nada só porque uma nota chegou. O Financeiro confere a categoria, o vencimento e o
+valor; outra pessoa aprova, como nas demais contas.
+
+- **NFS-e do Ambiente Nacional: automática.** A busca lança a conta na mesma transação em que guarda a nota. Vale para a nota
+  recebida, válida, de um prestador de fora da rede e emitida a partir de um dia de corte por CNPJ. Nos CNPJs já ligados, o corte é
+  o dia em que a migração entra no ar; nos novos, o dia em que a busca é ligada pela primeira vez. As notas anteriores ao corte
+  ficam sem conta, com o botão **Lançar conta a pagar** na nota e o filtro "Só as recebidas sem conta a pagar". Motivo do corte:
+  as notas antigas já podem ter sido pagas.
+- **Valor:** o líquido da nota. A partir da competência de 2027, o total da nota com a CBS e o IBS por fora, quando a nota o traz.
+- **Vencimento:** a NFS-e não traz. A conta nasce sem ele, e a tela o pede na conferência.
+- **NF-e de compra que não passou pelo estoque: pelo botão.** Uma conta por duplicata do XML, com o vencimento de cada uma; sem
+  duplicata, uma conta sem vencimento pelo total. A soma que não fecha com o total da nota lança e avisa.
+- **Nunca em dobro.** Uma nota tem um só conjunto de contas valendo (índices únicos no banco). A nota que já virou conta não gera
+  outra quando entra no estoque, e a que entrou no estoque não gera outra pelo botão. A chave da nota trava os dois caminhos. Conta
+  cancelada no Financeiro libera a nota para lançar de novo.
+- **Possível duplicada:** a conta lançada à mão para o mesmo CNPJ, com o mesmo valor, perto da data da nota, ou com o mesmo número
+  do mesmo fornecedor, ganha um aviso na conta nova. O aviso não impede nada.
+- **Nota cancelada ou substituída:** a conta sem baixa é cancelada pelo sistema, com o motivo. A conta já paga, inteira ou em parte,
+  fica como está e ganha o aviso "Nota cancelada ou substituída com a conta já paga", que também aparece nos alertas.
+- **Entre CNPJs da rede não há conta por aqui:** o acerto mensal (ADR-0030) cuida disso, e a transferência da mesma empresa não é
+  compra.
+- **Permissões:** `finance.write` na rede para a NFS-e, que é do CNPJ, e na unidade que guardou a nota para a NF-e. Quem não lê o
+  Financeiro não vê a seção Contas a pagar.
+- **Unidade da conta:** a primeira unidade ativa do CNPJ, pelo nome, na NFS-e; a unidade que guardou a nota, na NF-e.

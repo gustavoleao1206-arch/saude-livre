@@ -6131,6 +6131,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/distribution/notes/{id}/payable': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Lança a conta a pagar, a conferir, de uma nota recebida (pede também `fiscal.read` na rede) */
+    post: operations['createFiscalDistributionNotePayable'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/distribution/notes/{id}/xml': {
     parameters: {
       query?: never;
@@ -6228,6 +6245,23 @@ export interface paths {
     get: operations['getNfeDocument'];
     put?: never;
     post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/fiscal/nfe-documents/{id}/payable': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Lança as contas a pagar, a conferir, da compra que não entrou no estoque (pede também `fiscal.read`) */
+    post: operations['createNfeDocumentPayables'];
     delete?: never;
     options?: never;
     head?: never;
@@ -7995,6 +8029,8 @@ export interface components {
         | 'fiscal.nfe_other_recipient'
         | 'fiscal.nfe_key_conflict'
         | 'fiscal.nfe_blind'
+        | 'fiscal.note_payable_exists'
+        | 'fiscal.note_not_payable'
         | 'fiscal.national_production_locked'
         | 'fiscal.document_without_xml'
         | 'fiscal.cancel_rejected'
@@ -15117,7 +15153,8 @@ export interface components {
         | 'refund'
         | 'manual'
         | 'legacy'
-        | 'intercompany';
+        | 'intercompany'
+        | 'received_note';
       /** @enum {string} */
       status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
       /** Format: uuid */
@@ -15163,6 +15200,8 @@ export interface components {
         | 'receipt_reversed_paid'
         | 'not_received'
         | 'paid_upfront'
+        | 'possible_duplicate'
+        | 'note_cancelled'
       )[];
       overdue: boolean;
       approvalRequired: boolean;
@@ -15250,7 +15289,8 @@ export interface components {
         | 'refund'
         | 'manual'
         | 'legacy'
-        | 'intercompany';
+        | 'intercompany'
+        | 'received_note';
       /** @enum {string} */
       status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
       /** Format: uuid */
@@ -15296,6 +15336,8 @@ export interface components {
         | 'receipt_reversed_paid'
         | 'not_received'
         | 'paid_upfront'
+        | 'possible_duplicate'
+        | 'note_cancelled'
       )[];
       overdue: boolean;
       approvalRequired: boolean;
@@ -15366,6 +15408,12 @@ export interface components {
         name: string;
         reason: string;
         amount: string;
+      } | null;
+      note: {
+        /** @enum {string} */
+        kind: 'service' | 'goods';
+        /** Format: uuid */
+        id: string;
       } | null;
     };
     FinanceTitleSettlement: {
@@ -19664,6 +19712,8 @@ export interface components {
         other: number;
         unreadable: number;
       };
+      /** Format: date */
+      payablesFrom: string | null;
       version: number;
     };
     FiscalDistributionSummary: {
@@ -19751,6 +19801,18 @@ export interface components {
       }[];
       /** Format: date-time */
       receivedAt: string;
+      payables: components['schemas']['FinanceNotePayable'][] | null;
+    };
+    FinanceNotePayable: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'to_review' | 'open' | 'approved' | 'partially_settled' | 'settled' | 'cancelled';
+      /** Format: date */
+      dueOn: string | null;
+      amount: string;
+      installment: number;
+      installments: number;
     };
     FiscalDistributionUpdateRequest: {
       enabled: boolean;
@@ -19898,6 +19960,7 @@ export interface components {
         cbs: string | null;
       } | null;
       items: components['schemas']['NfeDocumentItem'][];
+      payables: components['schemas']['FinanceNotePayable'][] | null;
     };
     NfeDocumentItem: {
       itemNumber: number;
@@ -39462,7 +39525,8 @@ export interface operations {
           | 'refund'
           | 'manual'
           | 'legacy'
-          | 'intercompany';
+          | 'intercompany'
+          | 'received_note';
         unitId?: string;
         dueFrom?: string;
         dueTo?: string;
@@ -51404,6 +51468,7 @@ export interface operations {
         role?: 'issued' | 'received' | 'intermediary' | 'other';
         status?: 'active' | 'cancelled' | 'substituted';
         number?: string;
+        withoutPayable?: 'true' | 'false';
         from?: string;
         to?: string;
       };
@@ -51512,6 +51577,93 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createFiscalDistributionNotePayable: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Nota, com a conta a pagar */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalDistributionNoteDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_payable_exists`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_not_payable` */
+      422: {
         headers: {
           [name: string]: unknown;
         };
@@ -51979,6 +52131,93 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createNfeDocumentPayables: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Nota, com as contas a pagar */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['NfeDocumentDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_payable_exists`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.note_not_payable` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

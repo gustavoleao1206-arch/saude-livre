@@ -505,7 +505,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         card_acquirers: 1,
         card_fee_rules: 1,
         // recebível do cartão (baixado em parte) e o lançamento manual
-        finance_titles: 2,
+        finance_titles: 4,
         client_companies: 1,
         company_contracts: 1,
         company_contract_prices: 1,

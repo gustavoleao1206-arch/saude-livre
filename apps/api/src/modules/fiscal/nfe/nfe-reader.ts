@@ -53,6 +53,13 @@ export interface NfeItem {
   readonly lots: readonly NfeLot[];
 }
 
+/** Duplicata (`cobr/dup`): o que se paga, e quando. */
+export interface NfeInstallment {
+  readonly number: string | null;
+  readonly dueOn: string | null;
+  readonly amount: string;
+}
+
 export interface NfeData {
   readonly accessKey: string;
   readonly number: number;
@@ -85,6 +92,7 @@ export interface NfeData {
     readonly ibs: string | null;
     readonly cbs: string | null;
   };
+  readonly installments: readonly NfeInstallment[];
   readonly items: readonly NfeItem[];
 }
 
@@ -311,6 +319,10 @@ export function readNfe(file: Uint8Array): NfeData {
       ibs: money(total, 'IBSCBSTot/gIBS/vIBS'),
       cbs: money(total, 'IBSCBSTot/gCBS/vCBS'),
     },
+    installments: (one(inf, 'cobr')?.children.filter((c) => c.name === 'dup') ?? []).flatMap((dup) => {
+      const amount = money(dup, 'vDup');
+      return amount ? [{ number: words(dup, 'nDup', 30), dueOn: day(field(dup, 'dVenc')), amount }] : [];
+    }),
     items: details.map((det) => itemOf(det, seen)),
   };
 }

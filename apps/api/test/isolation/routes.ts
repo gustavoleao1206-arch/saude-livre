@@ -417,6 +417,7 @@ const PRECOS_GERIR = permissao('sales.prices.manage', 'network');
 const FIN_LER = permissao('finance.read');
 const PAINEL = permissao('dashboard.management.read');
 const FIN_ESCREVER = permissao('finance.write');
+const FIN_ESCREVER_REDE = permissao('finance.write', 'network');
 const FIN_APROVAR = permissao('finance.approve', 'network');
 const FIN_CONFIG = permissao('finance.settings.manage', 'network');
 const VENDAS_ESCREVER = permissao('sales.write');
@@ -6521,6 +6522,49 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'get',
         (id) => `/fiscal/nfe-documents/${id}/xml`,
         vic.notaId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0054 §13: a conta a pagar da nota recebida; a nota de outra rede é inexistente.
+  'POST /fiscal/nfe-documents/{id}/payable': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/fiscal/nfe-documents/${rnd()}/payable`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /fiscal/nfe-documents/:id/payable',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/nfe-documents/${id}/payable`,
+        vic.notaId,
+        {},
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/distribution/notes/{id}/payable': {
+    acesso: FIN_ESCREVER_REDE,
+    inocua: () => ({
+      caminho: `/fiscal/distribution/notes/${rnd()}/payable`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk) =>
+      semRastro(
+        v,
+        'POST /fiscal/distribution/notes/:id/payable',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/distribution/notes/${id}/payable`,
+        rnd(),
+        {},
+        true,
       ),
     contencao: na(SEM_ALVO),
   },

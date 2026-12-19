@@ -3,6 +3,7 @@ import type { FiscalFile, NfeDocumentsData } from "@/features/fiscal/data";
 import { clone, fail, find, id, now, page, parse, stamp } from "@/mocks/commerce/store";
 import { getStockState } from "@/mocks/supplies/stock-state";
 import { getNfeStore, type NfeMockNote } from "./nfe-store";
+import { issueNotePayables, notePayables } from "./payables";
 
 /*
  * Notas de entrada em XML (ADR-0054) na API fictícia, com as recusas da API: só NF-e autorizada, destinada a um CNPJ da
@@ -136,8 +137,9 @@ export async function storeNfeMock(
         cbs: money(tag(section(xml, "IBSCBSTot"), "vCBS")),
       },
       items,
+      payables: null,
     });
-  if (!existing) store.notes.push({ note, xml });
+  if (!existing) store.notes.push({ note, xml, unitId });
   return parse(C.NfeDocumentStoredSchema, {
     ...note,
     issuerCnpj: note.issuer.cnpj,
@@ -168,6 +170,7 @@ export function createNfeDocumentsMock(session: C.SessionContext): NfeDocumentsD
         : transfer
           ? { type: "transfer", id: transfer.id, unitName: transfer.unitName }
           : null,
+      payables: notePayables(session, { kind: "goods", id: note.id }),
       ...(blind ? { blind, total: null, itemCount: null, totals: null, items: [] } : {}),
     };
   };
@@ -228,6 +231,32 @@ export function createNfeDocumentsMock(session: C.SessionContext): NfeDocumentsD
       });
     },
     nfeDocument: async (noteId) => parse(C.NfeDocumentDetailSchema, one(noteId)),
+    createNfePayables: async (noteId) => {
+      const note = one(noteId);
+      const { xml, unitId } = getNfeStore(session).notes.find((n) => n.note.id === noteId)!;
+      const granted = unitId === session.activeUnitId ? session.permissions : session.networkPermissions;
+      if (!granted.includes("finance.write")) fail("access.forbidden");
+      if (note.kind !== "purchase" || note.link || note.total === null) fail("fiscal.note_not_payable");
+      const installments = [...xml.matchAll(/<dup>([\s\S]*?)<\/dup>/g)].map(([, dup]) => ({
+        amount: money(tag(dup!, "vDup")) ?? "0.00",
+        dueOn: tag(dup!, "dVenc"),
+        documentNumber: `${note.number}/${tag(dup!, "nDup") ?? ""}`,
+      }));
+      issueNotePayables(
+        session,
+        { kind: "goods", id: note.id },
+        {
+          unitId,
+          issuer: note.issuer,
+          description: `Nota fiscal nº ${note.number} (série ${note.series})`,
+          issuedOn: note.issuedOn,
+          payables: installments.length
+            ? installments
+            : [{ amount: note.total!, dueOn: null, documentNumber: String(note.number) }],
+        },
+      );
+      return parse(C.NfeDocumentDetailSchema, one(noteId));
+    },
     storeNfe: (unitId, file) => storeNfeMock(session, unitId, file),
     downloadNfeXml: async (noteId): Promise<FiscalFile> => {
       const note = one(noteId);

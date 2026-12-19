@@ -791,6 +791,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'paymentCode',
     // 0.16.1: receita recebida ou despesa já paga
     'mode',
+    // 0.72.0 (ADR-0054 §13): a nota que gerou a conta
+    'distributionDocumentId',
+    'nfeDocumentId',
   ],
   'finance.title_updated': [
     ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount'].flatMap((f) => [

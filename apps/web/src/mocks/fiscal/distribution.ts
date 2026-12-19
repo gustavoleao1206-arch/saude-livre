@@ -2,6 +2,7 @@ import * as C from "@sl/contracts";
 import { adminStore } from "@/mocks/admin/store";
 import type { FiscalDistributionData, FiscalFile } from "@/features/fiscal/data";
 import { clone, fail, find, id, now, page, parse, version } from "@/mocks/commerce/store";
+import { issueNotePayables, notePayables } from "./payables";
 
 /*
  * A busca das notas no Ambiente Nacional (ADR-0050) na API fictícia, com as regras da API: ligar exige o certificado A1;
@@ -9,7 +10,7 @@ import { clone, fail, find, id, now, page, parse, version } from "@/mocks/commer
  */
 
 type Entity = { legalEntityId: string; cnpj: string; corporateName: string };
-export interface FiscalDistributionMockNote extends C.FiscalDistributionNoteDetail {
+export interface FiscalDistributionMockNote extends Omit<C.FiscalDistributionNoteDetail, "payables"> {
   /** A descrição como está no XML (a tela nunca a recebe quando a outra parte é pessoa). */
   readonly xmlDescription: string;
 }
@@ -17,7 +18,17 @@ export interface FiscalDistributionStore {
   settings: readonly Entity[];
   certificates: Record<string, C.FiscalCertificate>;
   distribution: {
-    syncs: Record<string, { enabled: boolean; version: number; lastRunAt: string | null; upToDateAt: string | null }>;
+    syncs: Record<
+      string,
+      {
+        enabled: boolean;
+        version: number;
+        lastRunAt: string | null;
+        upToDateAt: string | null;
+        /** O dia em que a busca foi ligada pela primeira vez: a nota emitida antes não vira conta sozinha. */
+        payablesFrom: string;
+      }
+    >;
     notes: FiscalDistributionMockNote[];
     /** Controle de teste por CNPJ: a falha da próxima busca. */
     problems: Record<string, { status: "retrying" | "blocked"; code: string; message: string }>;
@@ -35,6 +46,9 @@ export const emptyDistribution = (): FiscalDistributionStore["distribution"] => 
 const SUPPLIER = "11444777000161";
 const key = (cnpj: string, n: number) =>
   `270430222${cnpj}${String(n).padStart(13, "0")}2612${String(n).padStart(9, "0")}7`;
+
+/** O dia no horário de Brasília, o das notas do Ambiente Nacional. */
+const brasiliaDay = (at: string) => new Date(Date.parse(at) - 3 * 3_600_000).toISOString().slice(0, 10);
 
 function sampleNotes(entity: Entity): FiscalDistributionMockNote[] {
   const note = (
@@ -96,8 +110,26 @@ function sampleNotes(entity: Entity): FiscalDistributionMockNote[] {
   ];
 }
 
-/** O papel da rotina da API: busca os CNPJs ligados e traz as notas fictícias uma vez. */
-export function runFiscalDistributionMock(db: FiscalDistributionStore): void {
+/** A nota de serviço recebida vira uma conta sem vencimento, pelo valor líquido. */
+function issueServicePayable(session: C.SessionContext, note: FiscalDistributionMockNote, automatic: boolean) {
+  const unit = session.units.find((u) => u.legalEntityId === note.legalEntityId);
+  if (!unit || note.role !== "received" || note.status !== "active") return fail("fiscal.note_not_payable");
+  issueNotePayables(
+    session,
+    { kind: "service", id: note.id },
+    {
+      unitId: unit.id,
+      issuer: { cnpj: note.counterparty.document, name: note.counterparty.name ?? "Prestador não identificado" },
+      description: `Nota de serviço nº ${note.number}`,
+      issuedOn: brasiliaDay(note.issuedAt),
+      payables: [{ amount: note.netAmount ?? note.amount, dueOn: null, documentNumber: note.number }],
+      automatic,
+    },
+  );
+}
+
+/** O papel da rotina da API: busca os CNPJs ligados, traz as notas fictícias uma vez e lança as contas das novas. */
+export function runFiscalDistributionMock(session: C.SessionContext, db: FiscalDistributionStore): void {
   for (const entity of db.settings) {
     const sync = db.distribution.syncs[entity.legalEntityId];
     if (!sync?.enabled) continue;
@@ -105,8 +137,12 @@ export function runFiscalDistributionMock(db: FiscalDistributionStore): void {
     delete db.distribution.pending[entity.legalEntityId];
     if (db.distribution.problems[entity.legalEntityId]) continue;
     sync.upToDateAt = now();
-    if (!db.distribution.notes.some((n) => n.legalEntityId === entity.legalEntityId))
-      db.distribution.notes.push(...sampleNotes(entity));
+    if (db.distribution.notes.some((n) => n.legalEntityId === entity.legalEntityId)) continue;
+    const notes = sampleNotes(entity);
+    db.distribution.notes.push(...notes);
+    for (const note of notes)
+      if (note.role === "received" && note.status === "active" && brasiliaDay(note.issuedAt) >= sync.payablesFrom)
+        issueServicePayable(session, note, true);
   }
 }
 
@@ -148,6 +184,7 @@ export function createFiscalDistributionMock(
       lastRunAt: sync?.lastRunAt ?? null,
       upToDateAt: sync?.upToDateAt ?? null,
       nextRunAt: sync?.enabled ? nextRunAt : null,
+      payablesFrom: sync?.payablesFrom ?? null,
       problem: sync?.enabled && problem ? { code: problem.code, message: problem.message } : null,
       counts: {
         issued: count("issued"),
@@ -160,13 +197,16 @@ export function createFiscalDistributionMock(
   };
   // A API lê as datas no horário de Brasília.
   const inPeriod = (n: C.FiscalDistributionNote, q: { from?: string; to?: string }) => {
-    const day = new Date(Date.parse(n.issuedAt) - 3 * 3_600_000).toISOString().slice(0, 10);
+    const day = brasiliaDay(n.issuedAt);
     return (!q.from || day >= q.from) && (!q.to || day <= q.to);
   };
   const note = (noteId: string) => {
     allow("fiscal.read");
     return find(db().distribution.notes, noteId);
   };
+  const payablesOf = (n: FiscalDistributionMockNote) => notePayables(session, { kind: "service", id: n.id });
+  const detail = (n: FiscalDistributionMockNote) =>
+    parse(C.FiscalDistributionNoteDetailSchema, { ...clone(n), payables: payablesOf(n) });
   const listed = (n: FiscalDistributionMockNote) => parse(C.FiscalDistributionNoteSchema, clone(n));
 
   return {
@@ -188,6 +228,7 @@ export function createFiscalDistributionMock(
         syncs[legalEntityId] = {
           lastRunAt: null,
           upToDateAt: null,
+          payablesFrom: brasiliaDay(now()),
           ...current,
           enabled: value.enabled,
           version: (current?.version ?? 0) + 1,
@@ -214,6 +255,8 @@ export function createFiscalDistributionMock(
             (!q.role || n.role === q.role) &&
             (!q.status || n.status === q.status) &&
             (!q.number || n.number === q.number) &&
+            (q.withoutPayable !== "true" ||
+              (n.role === "received" && n.status === "active" && !payablesOf(n)?.length)) &&
             inPeriod(n, q),
         )
         .sort((a, b) => b.issuedAt.localeCompare(a.issuedAt) || b.id.localeCompare(a.id));
@@ -240,7 +283,13 @@ export function createFiscalDistributionMock(
       };
       return parse(C.FiscalDistributionSummarySchema, { issued: side("issued"), received: side("received") });
     },
-    distributionNote: async (noteId) => parse(C.FiscalDistributionNoteDetailSchema, clone(note(noteId))),
+    distributionNote: async (noteId) => detail(note(noteId)),
+    createDistributionPayable: async (noteId) => {
+      const n = note(noteId);
+      allow("finance.write");
+      issueServicePayable(session, n, false);
+      return detail(n);
+    },
     downloadDistributionXml: async (noteId): Promise<FiscalFile> => {
       const n = note(noteId);
       const body = `<?xml version="1.0" encoding="UTF-8"?><NFSe><!-- Documento fictício --><nNFSe>${n.number}</nNFSe></NFSe>`;

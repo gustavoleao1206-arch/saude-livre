@@ -799,6 +799,7 @@ export class ReceiptsService {
         supplierId: supplier.id,
         supplierName: supplier.corporateName,
         receiptId: receipt.id,
+        invoiceKey: input.invoice.accessKey,
         invoiceNumber: input.invoice.number,
         invoiceSeries: input.invoice.series,
         invoiceTotal: input.invoice.total,

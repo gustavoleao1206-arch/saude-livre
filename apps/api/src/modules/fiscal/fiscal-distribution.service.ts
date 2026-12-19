@@ -32,7 +32,10 @@ import {
   distributionEnvironment,
   FiscalDistributionSyncService,
 } from './fiscal-distribution-sync.service.js';
-import { serviceDescriptionOf } from './national/adn-distribution.js';
+import { networkPermissions } from '../../core/access/effective-permissions.js';
+import { issueServiceNotePayable, notePayableView, serviceNotePayables } from '../finance/note-payables.js';
+import { hasAt } from '../purchases/purchase-rules.js';
+import { brasiliaDay, serviceDescriptionOf, serviceNotePayable } from './national/adn-distribution.js';
 
 /** Intervalo mínimo entre duas buscas pedidas na hora no mesmo CNPJ: o clique repetido não vira chamada repetida. */
 const MANUAL_INTERVAL_MS = 60_000;
@@ -158,7 +161,17 @@ export class FiscalDistributionService {
               where: key,
               data: { ...stamp, ...(input.enabled ? start : {}), version: { increment: 1 } },
             })
-          : tx.fiscalDistributionSync.create({ data: { tenantId, legalEntityId, environment, ...stamp, ...start } }));
+          : tx.fiscalDistributionSync.create({
+              data: {
+                tenantId,
+                legalEntityId,
+                environment,
+                ...stamp,
+                ...start,
+                // ADR-0054 §13: só a nota emitida daqui em diante vira conta a pagar sozinha.
+                payablesFrom: new Date(`${brasiliaDay(now)}T00:00:00Z`),
+              },
+            }));
         await this.audit.record(
           {
             ...actorOf(auth, client),
@@ -263,6 +276,7 @@ export class FiscalDistributionService {
           other: count((c) => c.role === 'intermediary' || c.role === 'other'),
           unreadable: count((c) => c.kind === 'unreadable'),
         },
+        payablesFrom: row?.payablesFrom.toISOString().slice(0, 10) ?? null,
         version: row?.version ?? 0,
       };
     });
@@ -289,6 +303,9 @@ export class FiscalDistributionService {
               ...(query.status ? { status: query.status } : {}),
               ...(query.number ? { number: query.number.replace(/^0+(?=\d)/, '') } : {}),
             },
+            query.withoutPayable === 'true'
+              ? { role: 'received', status: 'active', payables: { none: { status: { not: 'cancelled' } } } }
+              : {},
             after && afterAt
               ? { OR: [{ occurredAt: { lt: afterAt } }, { occurredAt: afterAt, id: { lt: after.id } }] }
               : {},
@@ -338,34 +355,100 @@ export class FiscalDistributionService {
     });
   }
 
-  async note(id: string): Promise<FiscalDistributionNoteDetail> {
+  async note(auth: RequestAuth, id: string): Promise<FiscalDistributionNoteDetail> {
+    return this.db.run((tx) => this.detail(tx, auth, id));
+  }
+
+  /** A conta a pagar da nota recebida, "a conferir", pedida por uma pessoa (ADR-0054 §13). */
+  async createPayable(auth: RequestAuth, client: ClientInfo, id: string): Promise<FiscalDistributionNoteDetail> {
+    // A resposta é a nota: quem só lança no financeiro não a vê por aqui.
+    if (!networkPermissions(auth.grants).includes('fiscal.read')) throw new ProblemException('access.forbidden');
     return this.db.run(async (tx) => {
+      // A situação não muda enquanto a conta nasce: a busca que traz o cancelamento espera.
+      await tx.$queryRaw`SELECT id FROM fiscal_distribution_documents WHERE id = ${id}::uuid FOR UPDATE`;
       const row = await this.find(tx, id);
-      const [view] = await this.noteViews(tx, [row]);
-      const events = await tx.fiscalDistributionDocument.findMany({
-        where: {
+      if (row.role !== 'received') {
+        throw new ProblemException('fiscal.note_not_payable', { detail: 'A nota não foi emitida para esta empresa.' });
+      }
+      if (row.status !== 'active') {
+        throw new ProblemException('fiscal.note_not_payable', { detail: 'A nota foi cancelada ou substituída.' });
+      }
+      const outcome = await issueServiceNotePayable(
+        tx,
+        this.audit,
+        {
+          id: row.id,
+          tenantId: row.tenantId,
           legalEntityId: row.legalEntityId,
-          environment: this.environment,
-          kind: 'event',
-          accessKey: row.accessKey,
+          number: row.number!,
+          accessKey: row.accessKey!,
+          issuedOn: brasiliaDay(row.occurredAt),
+          issuer: {
+            cnpj: row.counterpartyKind === 'company' ? row.counterpartyDocument : null,
+            name: row.counterpartyName,
+          },
+          payable: serviceNotePayable(this.open(row), {
+            competence: row.competence!.toISOString().slice(0, 10),
+            amount: money(row.amount),
+            netAmount: row.netAmount ? money(row.netAmount) : null,
+          }),
         },
-        orderBy: [{ occurredAt: 'asc' }, { nsu: 'asc' }],
-        select: { eventCode: true, occurredAt: true },
-      });
-      // LGPD: a descrição da nota de uma pessoa pode dizer a vacina; ela só sai no XML, com auditoria.
-      const hidden = row.counterpartyKind === 'person';
-      return {
-        ...view!,
-        serviceDescription: hidden ? null : serviceDescriptionOf(this.open(row)),
-        serviceDescriptionHidden: hidden,
-        events: events.map((e) => ({
-          code: e.eventCode,
-          label: (e.eventCode && FISCAL_DISTRIBUTION_EVENT_LABELS[e.eventCode]) || 'Outro evento',
-          at: e.occurredAt.toISOString(),
-        })),
-        receivedAt: row.receivedAt.toISOString(),
-      };
+        { userId: auth.user.id, actor: actorOf(auth, client) },
+      );
+      if (outcome === 'exists') throw new ProblemException('fiscal.note_payable_exists');
+      if (outcome === 'not_payable') {
+        throw new ProblemException('fiscal.note_not_payable', {
+          detail: 'A nota está sem valor a pagar, ou a empresa está sem unidade ativa.',
+        });
+      }
+      return this.detail(tx, auth, id);
     });
+  }
+
+  private async detail(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    id: string,
+  ): Promise<FiscalDistributionNoteDetail> {
+    const row = await this.find(tx, id);
+    const [view] = await this.noteViews(tx, [row]);
+    const events = await tx.fiscalDistributionDocument.findMany({
+      where: {
+        legalEntityId: row.legalEntityId,
+        environment: this.environment,
+        kind: 'event',
+        accessKey: row.accessKey,
+      },
+      orderBy: [{ occurredAt: 'asc' }, { nsu: 'asc' }],
+      select: { eventCode: true, occurredAt: true },
+    });
+    // LGPD: a descrição da nota de uma pessoa pode dizer a vacina; ela só sai no XML, com auditoria.
+    const hidden = row.counterpartyKind === 'person';
+    return {
+      ...view!,
+      serviceDescription: hidden ? null : serviceDescriptionOf(this.open(row)),
+      serviceDescriptionHidden: hidden,
+      events: events.map((e) => ({
+        code: e.eventCode,
+        label: (e.eventCode && FISCAL_DISTRIBUTION_EVENT_LABELS[e.eventCode]) || 'Outro evento',
+        at: e.occurredAt.toISOString(),
+      })),
+      receivedAt: row.receivedAt.toISOString(),
+      payables: await this.payables(tx, auth, row),
+    };
+  }
+
+  /** As contas da nota, para quem tem `finance.read` em alguma unidade do CNPJ; nulo para os outros. */
+  private async payables(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    note: { id: string; legalEntityId: string },
+  ): Promise<FiscalDistributionNoteDetail['payables']> {
+    const readable = auth.units.filter(
+      (u) => u.legalEntityId === note.legalEntityId && hasAt(auth.grants, u.id, 'finance.read'),
+    );
+    if (readable.length === 0) return null;
+    return (await serviceNotePayables(tx, note.id)).map(notePayableView);
   }
 
   /** O XML da nota, como o Ambiente Nacional o entregou; auditado sem o conteúdo. */

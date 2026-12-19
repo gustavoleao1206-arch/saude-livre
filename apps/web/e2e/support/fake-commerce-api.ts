@@ -69,7 +69,7 @@ async function distribution({ session, fiscal }: Apis) {
   if (!db.certificates[legalEntityId])
     await fiscal.uploadCertificate(legalEntityId, { pfxBase64: "AQIDBA==", password: "senha-de-teste" });
   const result = await fiscal.distribution();
-  runFiscalDistributionMock(db);
+  runFiscalDistributionMock(session, db);
   return result;
 }
 
@@ -496,6 +496,13 @@ const ROUTES = [
   route("GET", "fiscal/distribution/notes", 200, (a, _i, q) => a.fiscal.distributionNotes(q as never)),
   route("GET", "fiscal/distribution/summary", 200, (a, _i, q) => a.fiscal.distributionSummary(q as never)),
   route("GET", "fiscal/distribution/notes/:id", 200, (a, [id]) => a.fiscal.distributionNote(id!)),
+  route(
+    "POST",
+    "fiscal/distribution/notes/:id/payable",
+    201,
+    (a, [id]) => a.fiscal.createDistributionPayable(id!),
+    IDEM,
+  ),
   // ADR-0052: a tela Exportação contábil abre pelo menu; o arquivo fica no E2E contra a API real.
   route("GET", "fiscal/accounting-export/options", 200, (a) => a.fiscal.accountingExportOptions()),
   // 0.63.0 (ADR-0049 etapa 2): a tabela do IBPT. O CSV chega como arquivo (`fake-api.ts`).

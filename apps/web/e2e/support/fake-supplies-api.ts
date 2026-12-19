@@ -272,6 +272,7 @@ const ROUTES = [
   route("GET", "fiscal/nfe-documents", 200, (a, _i, q) => a.nfe.nfeDocuments(q as never)),
   route("GET", "fiscal/nfe-documents/pending", 200, (a, _i, q) => a.nfe.nfePending(q)),
   route("GET", "fiscal/nfe-documents/:id", 200, (a, [id]) => a.nfe.nfeDocument(id!)),
+  route("POST", "fiscal/nfe-documents/:id/payable", 201, (a, [id]) => a.nfe.createNfePayables(id!), true),
   route("GET", "fiscal/nfe-documents/:id/xml", 200, (a, [id]) => a.nfe.downloadNfeXml(id!), false, { binary: true }),
   // --- inteligência gerencial (ADR-0045 etapa 5, 0.55.0); o tipo e a rotina vão no caminho.
   route("GET", "stock/alert-rules", 200, (a) => a.stock.alertRules()),
