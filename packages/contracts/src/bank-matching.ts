@@ -37,6 +37,17 @@ export const BANK_MATCH_WINDOWS = {
   title: { from: -5, to: 5 },
 } as const satisfies Record<string, { from: number; to: number }>;
 
+/** De onde contar a janela da conta: o PIX e a transferência do balcão, do dia da venda; o resto, do vencimento. */
+export const bankTitleMatch = (title: { origin: string; issuedOn: string; dueOn: string | null }) =>
+  title.origin === 'counter_pix' || title.origin === 'counter_transfer'
+    ? { on: title.issuedOn, ...BANK_MATCH_WINDOWS.counter }
+    : { on: title.dueOn ?? title.issuedOn, ...BANK_MATCH_WINDOWS.title };
+
+export const withinBankWindow = (candidate: { on: string; from: number; to: number }, on: string): boolean => {
+  const days = daysBetween(candidate.on, on);
+  return days >= candidate.from && days <= candidate.to;
+};
+
 export interface BankMatch {
   lineId: string;
   key: string;
@@ -81,10 +92,7 @@ export function matchBankLines(
   const wanted = new Map<string, number>();
   for (const line of lines) {
     if (usedLines.has(line.id)) continue;
-    const found = (byAmount.get(line.cents.toString()) ?? []).filter((c) => {
-      const days = daysBetween(c.on, line.on);
-      return days >= c.from && days <= c.to;
-    });
+    const found = (byAmount.get(line.cents.toString()) ?? []).filter((c) => withinBankWindow(c, line.on));
     options.set(line.id, found);
     for (const c of found) wanted.set(c.key, (wanted.get(c.key) ?? 0) + 1);
   }

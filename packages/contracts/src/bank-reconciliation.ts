@@ -104,7 +104,12 @@ export const BankReconciliationAccountSchema = z
     legalEntity: z.object({ id: UuidSchema, name: z.string() }),
     unit: z.object({ id: UuidSchema, name: z.string() }).nullable(),
     bankCode: z.string().nullable(),
+    /** A agência e o número do cadastro, para a prévia dizer se o arquivo é desta conta. */
+    branch: z.string().nullable(),
+    accountNumber: z.string().nullable(),
     status: z.enum(['active', 'inactive']),
+    /** O dia do saldo inicial aprovado: o que o banco mostra até ele já está no saldo. */
+    openedOn: IsoDateSchema.nullable(),
     /** A pessoa envia o extrato e concilia nesta conta. */
     canWrite: z.boolean(),
     pending: z.object({ count: count(), inflow: MoneyValueSchema, outflow: MoneyValueSchema }),
@@ -381,7 +386,10 @@ export const BankTitleOptionSchema = z.object({
   origin: FinanceTitleOriginSchema,
   description: z.string(),
   counterparty: z.string(),
+  /** A empresa, o fornecedor ou a adquirente: só contas com o mesmo vão numa baixa só. Nulo, uma baixa para cada. */
+  counterpartyId: UuidSchema.nullable(),
   unitName: z.string(),
+  issuedOn: IsoDateSchema,
   dueOn: IsoDateSchema.nullable(),
   /** O que falta baixar, com o sinal do banco (o débito da adquirente entra negativo no repasse). */
   open: SignedMoneyValueSchema,
@@ -394,10 +402,17 @@ export type BankTitleOption = z.infer<typeof BankTitleOptionSchema>;
 export const BankCardOptionSchema = z.object({
   acquirer: z.object({ id: UuidSchema, name: z.string() }),
   dueOn: IsoDateSchema,
+  /** A soma das parcelas, sem os débitos. */
   open: MoneyValueSchema,
+  installments: count(),
+  /** Vazio quando passam de `MAX_SETTLEMENT_LINES`: a baixa é em partes, em Contas a receber, e aqui só se liga. */
   titles: z.array(BankTitleOptionSchema),
 });
 export type BankCardOption = z.infer<typeof BankCardOptionSchema>;
+
+/** Débito em aberto da adquirente (estorno, contestação): ela desconta de um repasse qualquer, e a pessoa escolhe de qual. */
+export const BankCardDebitSchema = BankTitleOptionSchema.extend({ acquirerId: UuidSchema });
+export type BankCardDebit = z.infer<typeof BankCardDebitSchema>;
 
 export const BankDepositOptionSchema = z.object({
   id: UuidSchema,
@@ -407,9 +422,10 @@ export const BankDepositOptionSchema = z.object({
 });
 export type BankDepositOption = z.infer<typeof BankDepositOptionSchema>;
 
+export const BANK_OPTION_LISTS = ['movements', 'titles', 'cards', 'cardDebits', 'deposits', 'opposites'] as const;
 /**
  * `GET /finance/bank-reconciliation/lines/:id/options`: o que pode ser o par de um lançamento do banco, do mais parecido ao menos.
- * Só o que a pessoa pode lançar; a lista pode estar cortada (`truncated`).
+ * Só o que a pessoa pode lançar; `truncated` diz quais listas foram cortadas.
  */
 export const BankLineOptionsSchema = z
   .object({
@@ -417,12 +433,13 @@ export const BankLineOptionsSchema = z
     movements: z.array(BankReconciliationMovementSchema),
     titles: z.array(BankTitleOptionSchema),
     cards: z.array(BankCardOptionSchema),
+    cardDebits: z.array(BankCardDebitSchema),
     deposits: z.array(BankDepositOptionSchema),
     /** Lançamentos do banco de sinal contrário e mesmo valor. */
     opposites: z.array(LineCoreSchema),
     /** Outras contas do mesmo CNPJ em que a pessoa lança. */
     accounts: z.array(z.object({ id: UuidSchema, name: z.string() })),
-    truncated: z.boolean(),
+    truncated: z.array(z.enum(BANK_OPTION_LISTS)),
   })
   .meta({ id: 'BankLineOptions' });
 export type BankLineOptions = z.infer<typeof BankLineOptionsSchema>;

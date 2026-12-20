@@ -368,6 +368,14 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
       422,
       'finance.bank_statement_invalid',
     );
+    // Dois extratos no arquivo com um buraco no meio: os dias sem extrato não podem parecer cobertos.
+    const parts = [ofx([], { from: day(-90), to: day(-61) }), ofx([], { from: day(-30), to: day(-20) })].map(String);
+    const second = /<STMTTRNRS>[^]*<\/STMTTRNRS>/.exec(parts[1]!)![0];
+    expectProblem(
+      await upload(Buffer.from(parts[0]!.replace('</BANKMSGSRSV1>', () => `${second}</BANKMSGSRSV1>`))),
+      422,
+      'finance.bank_statement_invalid',
+    );
     expectProblem(await upload(ofx([tarifa]), safeId), 404, 'resource.not_found');
     expectProblem(await upload(ofx([tarifa]), randomUUID()), 404, 'resource.not_found');
 
@@ -684,8 +692,8 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
           acquirerId,
           counterpartyName: 'Maquininha Fictícia',
           description: 'Chargeback sintético',
-          issuedOn: new Date(`${on}T00:00:00Z`),
-          dueOn: new Date(`${on}T00:00:00Z`),
+          // Como a devolução no cartão grava: sem vencimento, e de antes do repasse em que é descontado.
+          issuedOn: new Date(`${day(-2)}T00:00:00Z`),
           amount: '10.00',
           status: 'open',
         },
@@ -694,9 +702,12 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
     });
     await imported(ofx([{ on: today(), amount: '135.50', memo: 'REPASSE' }]));
     const repasse = await line('REPASSE');
-    const { cards } = await options(repasse.id);
-    expect(cards).toMatchObject([{ dueOn: on, open: '137.00' }]);
-    expect(cards[0]!.titles.map((x) => x.open)).toEqual(['147.00', '-10.00']);
+    const { cards, cardDebits, truncated } = await options(repasse.id);
+    expect(cards).toMatchObject([
+      { dueOn: on, open: '147.00', installments: 1, titles: [{ open: '147.00', counterpartyId: acquirerId }] },
+    ]);
+    expect(cardDebits).toMatchObject([{ id: debit.id, acquirerId, open: '-10.00', dueOn: null, issuedOn: day(-2) }]);
+    expect(truncated).toEqual([]);
     const resolution = (adjustment: object | null) => ({
       kind: 'settlement',
       titles: [
@@ -710,7 +721,7 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
     ]);
     expectProblem(bare, 400, 'validation_failed');
     expect(paths(bare)).toEqual(['items.0.resolution.adjustment.note']);
-    await done([
+    const [made] = await done([
       {
         lineIds: [repasse.id],
         resolution: resolution({ amount: '-1.50', categoryId: expenseId, note: 'Tarifa de antecipação' }),
@@ -734,6 +745,62 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
       (await manager.get(`/finance/card-receivables?month=${month}`)).body,
     );
     expect(seen.total.received).toMatchObject({ adjustments: '0.00', amount: '137.00' });
+
+    // Estornada linha a linha, a baixa soma zero no banco e no diário: o ajuste volta com a última.
+    expectStatus(await undo(made!.id), 200);
+    const batch = SettlementBatchSchema.parse(
+      (await admin.get(`/finance/settlement-batches/${made!.movements[0]!.settlementBatchId!}`)).body,
+    );
+    const left: string[] = [];
+    for (const l of batch.lines) {
+      const res = await finance.post(`/finance/settlements/${l.id}/reversal`, { reason: 'Baixa errada' }, chave());
+      expectStatus(res, 200);
+      left.push((await movements()).map((m) => m.amount).join());
+    }
+    expect(left.at(-1)).toBe('');
+    expect(left[0]).not.toBe('');
+    expect(await balance(bankId)).toBe('0.00');
+    const journal = await inT(
+      (tx) => tx.$queryRaw<{ rule: string; total: { toFixed(d: number): string } }[]>`
+        SELECT rule, sum(amount) AS total FROM accounting_settlement_facts GROUP BY rule`,
+    );
+    expect(journal.map((j) => j.rule)).toContain(`category:${expenseId}`);
+    expect(journal.map((j) => j.total.toFixed(2)).filter((v) => v !== '0.00')).toEqual([]);
+    expect(await divergences()).toEqual([]);
+  });
+
+  it('a última linha igual ao ajuste da adquirente se estorna junto com ele', async () => {
+    await counter();
+    for (const nsu of ['A1B2C3', 'D4E5F6']) {
+      await sell({ method: 'debit_card', acquirerId, cardBrand: 'visa', nsu });
+    }
+    await cardDueToday();
+    await imported(ofx([{ on: today(), amount: '147.00', memo: 'REPASSE SEM UMA PARCELA' }]));
+    const repasse = await line('REPASSE SEM UMA PARCELA');
+    const { cards } = await options(repasse.id);
+    const [made] = await done([
+      {
+        lineIds: [repasse.id],
+        resolution: {
+          kind: 'settlement',
+          titles: cards[0]!.titles.map((x) => ({ titleId: x.id, principal: '147.00' })),
+          adjustment: { amount: '-147.00', categoryId: expenseId, note: 'Parcela contestada' },
+        },
+      },
+    ]);
+    expectStatus(await undo(made!.id), 200);
+    const batch = SettlementBatchSchema.parse(
+      (await admin.get(`/finance/settlement-batches/${made!.movements[0]!.settlementBatchId!}`)).body,
+    );
+    for (const l of batch.lines) {
+      expectStatus(
+        await finance.post(`/finance/settlements/${l.id}/reversal`, { reason: 'Baixa errada' }, chave()),
+        200,
+      );
+    }
+    expect(await movements()).toEqual([]);
+    expect(await balance(bankId)).toBe('0.00');
+    expect(await divergences()).toEqual([]);
   });
 
   it('compara os saldos, explica a diferença e trata o que veio antes do saldo inicial', async () => {
@@ -767,6 +834,9 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
     ]);
     expect(await account()).toMatchObject({
       canWrite: true,
+      openedOn: day(-10),
+      branch: '1234-5',
+      accountNumber: '12345-6',
       pending: { count: 1, inflow: '0.00', outflow: '12.90' },
       missingInBank: { count: 1, total: '60.00' },
       coverage: { from: day(-12), to: today(), gaps: [] },
@@ -799,6 +869,9 @@ describe('Conciliação bancária e de cartões (ADR-0059, sl_test)', () => {
       409,
       'finance.invalid_transition',
     );
+    // Ignorado à mão, continua fora da comparação: o saldo inicial já o tem.
+    await done([{ lineIds: [before.id], resolution: { kind: 'ignored', reason: 'duplicate' } }]);
+    expect((await account())!.balance).toMatchObject({ ignoredLines: '-200.00', unexplained: '0.00' });
     // A transferência também não aceita data anterior ao saldo inicial, nem no futuro.
     for (const movedOn of [day(-11), day(1)]) {
       const res = await admin.post(

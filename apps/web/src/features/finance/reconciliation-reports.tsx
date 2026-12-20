@@ -18,11 +18,7 @@ import { linkClass, plural } from "./reconciliation-shared";
 import { Filter, ResponsiveFinanceTable, unitToday } from "./shared";
 
 const validMonth = (month: string) => C.CompetenceMonthSchema.safeParse(month).success;
-const InvalidMonth = () => (
-  <p role="alert" className="text-sm text-danger">
-    Escolha um mês válido.
-  </p>
-);
+const monthError = (month: string) => (validMonth(month) ? undefined : "Escolha um mês válido.");
 const positive = (value: string) => C.moneyToCents(value) > 0n;
 const signed = (value: string) =>
   value.startsWith("-") ? `−\u00a0${formatMoney(value.slice(1))}` : formatMoney(value);
@@ -37,23 +33,21 @@ export function CardReceivables() {
   return (
     <>
       <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Filter label="Mês" type="month" value={month} onChange={setMonth} />
+        <Filter label="Mês" type="month" value={month} onChange={setMonth} error={monthError(month)} />
         {Object.keys(entities).length > 1 && (
           <Filter label="CNPJ" emptyLabel="Todos" value={entity} onChange={setEntity} options={entities} />
         )}
       </div>
-      {validMonth(month) ? (
-        <CardMonth key={`${month}:${entity}`} month={month} legalEntityId={entity || undefined} />
-      ) : (
-        <InvalidMonth />
-      )}
+      {validMonth(month) && <CardMonth key={`${month}:${entity}`} month={month} legalEntityId={entity || undefined} />}
     </>
   );
 }
 const DAY_WARNING: ReadonlySet<C.CardDayStatus> = new Set(["overdue", "partial"]);
 
 function CardMonth({ month, legalEntityId }: { month: string; legalEntityId?: string }) {
-  const { finance } = useCommerce();
+  const { finance, network } = useCommerce();
+  // O ajuste é do repasse inteiro, de várias unidades: só quem vê o financeiro da rede consulta, e a taxa de fato depende dele.
+  const adjusted = network("finance.read");
   const state = useLoad(
     useCallback(() => finance.cardReceivables({ month, legalEntityId }), [finance, month, legalEntityId]),
   );
@@ -113,7 +107,15 @@ function CardMonth({ month, legalEntityId }: { month: string; legalEntityId?: st
       <Section title="Entrou no mês">
         <ResponsiveFinanceTable
           caption="Repasses de cartão recebidos no mês"
-          labels={["Adquirente", "Vendido", "Taxa", "Ajustes", "Cancelamentos", "Entrou", "Taxa de fato"]}
+          labels={[
+            "Adquirente",
+            "Vendido",
+            "Taxa",
+            ...(adjusted ? ["Ajustes"] : []),
+            "Cancelamentos",
+            "Entrou",
+            ...(adjusted ? ["Taxa de fato"] : []),
+          ]}
         >
           {rows.map((a) => (
             <tr key={a.key} className={a.key === "total" ? "font-semibold" : undefined}>
@@ -127,16 +129,18 @@ function CardMonth({ month, legalEntityId }: { month: string; legalEntityId?: st
                   </span>
                 )}
               </td>
-              <td className="tabular-nums">{signed(a.received.adjustments)}</td>
+              {adjusted && <td className="tabular-nums">{signed(a.received.adjustments)}</td>}
               <td className="tabular-nums">{formatMoney(a.received.debits)}</td>
               <td className="tabular-nums">{signed(a.received.amount)}</td>
-              <td className="tabular-nums">{percent(a.received.effectivePercent)}</td>
+              {adjusted && <td className="tabular-nums">{percent(a.received.effectivePercent)}</td>}
             </tr>
           ))}
         </ResponsiveFinanceTable>
         <p className="text-sm text-muted-foreground">
-          A taxa é a do cadastro da adquirente. A taxa de fato soma os ajustes do repasse: se for maior, a adquirente
-          cobrou acima do combinado.
+          A taxa é a do cadastro da adquirente.{" "}
+          {adjusted
+            ? "A taxa de fato soma os ajustes do repasse: se for maior, a adquirente cobrou acima do combinado."
+            : "Os ajustes do repasse não aparecem aqui: só quem vê o financeiro da rede consulta."}
         </p>
       </Section>
       {!!report.days.length && (
@@ -174,9 +178,9 @@ export function MissingDocuments() {
   return (
     <>
       <div className="grid items-start gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Filter label="Mês de competência" type="month" value={month} onChange={setMonth} />
+        <Filter label="Mês de competência" type="month" value={month} onChange={setMonth} error={monthError(month)} />
       </div>
-      {validMonth(month) ? <DocumentMonth key={month} month={month} /> : <InvalidMonth />}
+      {validMonth(month) && <DocumentMonth key={month} month={month} />}
     </>
   );
 }

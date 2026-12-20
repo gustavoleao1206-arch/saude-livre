@@ -313,8 +313,11 @@ export function post(
       month: "2-digit",
       day: "2-digit",
     }).format(new Date(actor.at));
+    // O ajuste da adquirente volta com a última linha (ADR-0059 §3.6): a baixa estornada por inteiro soma zero.
+    const adjustment = line && batch.lines.every((l) => l.reversed) ? cents(batch.adjustment?.amount ?? "0") : 0n;
     const value =
-      cents(line?.amount ?? batch.amount) * (batch.direction === "receivable" ? 1n : -1n) * (line ? -1n : 1n);
+      cents(line?.amount ?? batch.amount) * (batch.direction === "receivable" ? 1n : -1n) * (line ? -1n : 1n) -
+      adjustment;
     append(db, account.id, kind, value, refId, null, {
       unitId,
       businessDate: line ? date : batch.settledOn,

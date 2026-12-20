@@ -18,10 +18,14 @@ quando alguém confere à mão, e a DRE e o saldo ficam errados até lá.
 3. O leitor é do próprio CRM, sem biblioteca nova. Aceita OFX 1 (SGML) e OFX 2 (XML), em UTF-8 ou Windows-1252, até 2 MB e 5.000
    lançamentos. Não lê entidades externas. O extrato de cartão de crédito é recusado: aqui entra só conta bancária.
 4. O arquivo **não é guardado**. Ficam os lançamentos e a impressão digital (SHA-256), que impede o mesmo arquivo de entrar duas vezes.
-5. O banco e a conta do arquivo são comparados com os da conta cadastrada. Se não batem, o envio é recusado.
+5. O banco e a conta do arquivo são comparados com os da conta cadastrada. Se não batem, o envio é recusado. A prévia já mostra isso antes
+   do envio.
 6. O lançamento com data futura no arquivo (débito agendado) não entra: ele volta no extrato do dia em que acontecer. O período do extrato
-   termina, no máximo, hoje. Quando o arquivo traz mais de um extrato da mesma conta, eles são juntados.
-7. No histórico do banco, CPF, e-mail e telefone são mascarados antes de gravar. O histórico nunca vai para log, auditoria ou URL.
+   termina, no máximo, hoje. Quando o arquivo traz mais de um extrato da mesma conta, eles são juntados; se faltarem dias entre eles, o
+   envio é recusado, para esses dias não passarem por cobertos.
+7. No histórico, no número do documento e no número do lançamento, CPF, e-mail e telefone são mascarados antes de gravar, inclusive o CPF sem
+   pontuação ou com zeros à esquerda. O histórico nunca vai para log, auditoria ou URL.
+8. O valor ambíguo ("1.500", que pode ser mil e quinhentos ou um e cinquenta) é recusado. Ninguém adivinha dinheiro.
 
 ### 2.1 O mesmo lançamento em dois arquivos
 
@@ -57,9 +61,11 @@ Um lançamento do banco fica **a conciliar** até ter um destes destinos:
 4. **Desfazer** pede o motivo e devolve os lançamentos para "a conciliar". A baixa ou a transferência continua lançada. Para estorná-la, usa-se
    o estorno de sempre, com outra pessoa.
 5. O lançamento conciliado **não pode ser estornado** sem antes desfazer a conciliação. Sem isso, o banco diria uma coisa e o CRM outra.
-6. A baixa estornada por inteiro soma zero e sai da lista. A estornada em parte vale pelo que sobrou.
+6. A baixa estornada por inteiro soma zero e sai da lista. A estornada em parte vale pelo que sobrou. O ajuste da adquirente volta junto com
+   a última linha estornada, no banco e no Contábil. Até esta etapa ele ficava, e a conta terminava com a sobra.
 7. O que o extrato traz até o dia do saldo inicial da conta entra já ignorado ("anterior ao saldo inicial"): esse dinheiro está no saldo. Ele
-   pode ser ligado ou ignorado, mas não vira baixa, transferência nem lançamento novo com data anterior ao saldo inicial.
+   pode ser ligado ou ignorado, mas não vira baixa, transferência nem lançamento novo com data anterior ao saldo inicial. Na conta desativada
+   vale o mesmo: só se liga, se anula ou se ignora.
 8. Um envio concilia até 50 lançamentos, **tudo ou nada**. A repetição com a mesma chave devolve a mesma resposta.
 
 ## 4. Sugestões
@@ -68,12 +74,16 @@ O CRM procura pares e mostra uma lista para a pessoa conferir e confirmar. **Nad
 
 1. lançamento do CRM na mesma conta, com o mesmo valor e até 5 dias de diferença;
 2. depósito a caminho com o mesmo valor, registrado até 10 dias antes;
-3. repasse do cartão: a soma das parcelas da mesma adquirente e do mesmo vencimento, com o crédito até 5 dias depois;
+3. repasse do cartão: a soma das parcelas da mesma adquirente e do mesmo vencimento (até 100), com o crédito até 5 dias depois;
 4. PIX ou transferência do balcão com o mesmo valor, até 3 dias depois;
 5. conta aprovada com o mesmo valor e vencimento até 5 dias antes ou depois.
 
 Quando dois ou mais lançamentos servem, o par só é sugerido se a quantidade do mesmo valor e do mesmo dia for igual dos dois lados. Nos outros
-casos a pessoa escolhe.
+casos a pessoa escolhe, e a tela não marca nada quando há mais de uma opção com o valor do banco.
+
+O débito da adquirente (estorno ou contestação) não tem vencimento: ela desconta de um repasse qualquer. Por isso ele não entra na sugestão.
+Na tela, aparece ao lado das parcelas da mesma adquirente e só vem marcado quando fecha a conta sozinho. O repasse com mais de 100 parcelas
+passa do limite de uma baixa: é baixado em partes, em Contas a receber, e aqui só se liga.
 
 ## 5. Saldo
 
@@ -138,4 +148,6 @@ empresa, regras automáticas por histórico ("toda TARIFA vira despesa") e cobra
 
 1. A aplicação automática do banco entra como "ignorada". Se a empresa usar aplicação com valor relevante, convém cadastrar uma conta de
    investimento e transferir.
-2. O dia do saldo inicial das contas bancárias: é dele que a comparação parte.
+2. O dia do saldo inicial das contas bancárias: é dele que a comparação parte. Ele é o dia em que a segunda pessoa **aprova** o saldo, e não o
+   do pedido. Portanto, o valor informado deve ser o saldo do banco no fim do dia da aprovação. Tudo o que o extrato mostra até esse dia entra
+   como já incluído no saldo.

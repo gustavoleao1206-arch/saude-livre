@@ -39,6 +39,7 @@ export function Filter({
   options,
   type = "text",
   emptyLabel,
+  error,
 }: {
   label: string;
   value: string;
@@ -46,13 +47,15 @@ export function Filter({
   options?: Record<string, string>;
   type?: string;
   emptyLabel?: string;
+  error?: string;
 }) {
   const id = useId();
+  const a11y = { "aria-invalid": error ? true : undefined, "aria-describedby": error ? `${id}-erro` : undefined };
   return (
     <div className="grid min-w-0 gap-2 text-sm font-medium">
       <label htmlFor={id}>{label}</label>
       {options ? (
-        <select id={id} className={selectClass} value={value} onChange={(e) => onChange(e.target.value)}>
+        <select id={id} className={selectClass} {...a11y} value={value} onChange={(e) => onChange(e.target.value)}>
           {emptyLabel && <option value="">{emptyLabel}</option>}
           {Object.entries(options).map(([key, text]) => (
             <option key={key} value={key}>
@@ -61,7 +64,12 @@ export function Filter({
           ))}
         </select>
       ) : (
-        <Input id={id} type={type} value={value} onChange={(e) => onChange(e.target.value)} />
+        <Input id={id} type={type} {...a11y} value={value} onChange={(e) => onChange(e.target.value)} />
+      )}
+      {error && (
+        <p id={`${id}-erro`} role="alert" className="font-normal text-danger">
+          {error}
+        </p>
       )}
     </div>
   );
@@ -122,7 +130,8 @@ export function ResponsiveFinanceTable({
             ? cloneElement(
                 row,
                 {},
-                Children.map(row.props.children, (cell, i) =>
+                // Sem as células condicionais que não aparecem, para o rótulo ser o da coluna.
+                Children.toArray(row.props.children).map((cell, i) =>
                   isValidElement<{ "data-label"?: string }>(cell)
                     ? cloneElement(cell, { "data-label": labels[i] })
                     : cell,

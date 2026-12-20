@@ -45,21 +45,45 @@ for (const [width, theme] of [
         ofx({
           from: today(),
           to: today(),
-          lines: [{ on: today(), amount: "7.77", memo: "RENDIMENTO APLICACAO" }],
+          lines: [
+            { on: today(), amount: "7.77", memo: "RENDIMENTO APLICACAO" },
+            { on: today(), amount: "185.02", memo: "REPASSE CARTAO" },
+            { on: today(), amount: "20.00", memo: "TED EM PARTE" },
+          ],
         }),
       ),
     });
-    await expect(dialog.getByText("+ R$ 7,77", { exact: true })).toBeVisible();
+    await expect(dialog.getByText("+ R$ 212,79", { exact: true })).toBeVisible();
     await axe(page);
     await shot("prévia do extrato");
     await dialog.getByRole("button", { name: "Enviar", exact: true }).click();
-    await expect(page.getByText("Extrato enviado: 1 lançamento novo.", { exact: true })).toBeVisible();
+    await expect(page.getByText("Extrato enviado: 3 lançamentos novos.", { exact: true })).toBeVisible();
 
     await page.getByRole("button", { name: "Conferir 3 sugestões", exact: true }).click();
     await axe(page);
     await shot("sugestões");
     await dialog.getByRole("button", { name: "Conciliar 3 lançamentos", exact: true }).click();
     await expect(page.getByText("3 lançamentos conciliados.", { exact: true })).toBeVisible();
+
+    // A adquirente descontou um estorno do repasse: com ele, a soma fecha.
+    await page.getByRole("button", { name: /^Resolver REPASSE CARTAO/ }).click();
+    const what = dialog.getByLabel("O que é este dinheiro?", { exact: true });
+    await what.selectOption({ label: "Repasse de cartão (1)" });
+    await dialog.getByRole("checkbox", { name: /^Maquininha sintética · vence em/ }).check();
+    await expect(dialog.getByRole("checkbox", { name: /estorno sintético/ })).toBeChecked();
+    await expect(dialog.getByText("Igual ao valor do banco", { exact: true })).toBeVisible();
+    await axe(page);
+    await shot("repasse");
+    await dialog.getByRole("button", { name: "Dar baixa no repasse e conciliar", exact: true }).click();
+    await expect(page.getByText("Repasse baixado e conciliado.", { exact: true })).toBeVisible();
+
+    await page.getByRole("button", { name: /^Resolver TED EM PARTE/ }).click();
+    await what.selectOption({ label: "Baixa de conta a receber (2)" });
+    await dialog.getByRole("checkbox").first().check();
+    await expect(dialog.getByText(/em aberto nesta conta\.$/)).toBeVisible();
+    await axe(page);
+    await shot("baixa parcial");
+    await page.keyboard.press("Escape");
 
     await page.getByRole("button", { name: /^Resolver TARIFA PACOTE/ }).click();
     await dialog.getByLabel("O que é este dinheiro?", { exact: true }).selectOption({ label: "Despesa nova" });

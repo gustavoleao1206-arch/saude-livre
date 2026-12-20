@@ -43,5 +43,9 @@ export function ofx({
     "</STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>",
   ].join("\r\n");
 }
-export const ofxFile = (input: Parameters<typeof ofx>[0], name = "extrato.ofx") =>
-  new File([ofx(input)], name, { type: "application/x-ofx" });
+/** Um arquivo com um ou mais extratos. */
+export const ofxFile = (input: Parameters<typeof ofx>[0], ...more: Parameters<typeof ofx>[0][]) => {
+  const statement = (text: string) => /<STMTTRNRS>[^]*<\/STMTTRNRS>/.exec(text)![0];
+  const body = ofx(input).replace("</STMTTRNRS>", () => `</STMTTRNRS>${more.map((m) => statement(ofx(m))).join("")}`);
+  return new File([body], "extrato.ofx", { type: "application/x-ofx" });
+};

@@ -17386,8 +17386,12 @@ export interface components {
         name: string;
       } | null;
       bankCode: string | null;
+      branch: string | null;
+      accountNumber: string | null;
       /** @enum {string} */
       status: 'active' | 'inactive';
+      /** Format: date */
+      openedOn: string | null;
       canWrite: boolean;
       pending: {
         count: number;
@@ -17565,7 +17569,11 @@ export interface components {
           | 'tax_assessment';
         description: string;
         counterparty: string;
+        /** Format: uuid */
+        counterpartyId: string | null;
         unitName: string;
+        /** Format: date */
+        issuedOn: string;
         /** Format: date */
         dueOn: string | null;
         open: string;
@@ -17580,6 +17588,7 @@ export interface components {
         /** Format: date */
         dueOn: string;
         open: string;
+        installments: number;
         titles: {
           /** Format: uuid */
           id: string;
@@ -17600,12 +17609,48 @@ export interface components {
             | 'tax_assessment';
           description: string;
           counterparty: string;
+          /** Format: uuid */
+          counterpartyId: string | null;
           unitName: string;
+          /** Format: date */
+          issuedOn: string;
           /** Format: date */
           dueOn: string | null;
           open: string;
           withholdings: components['schemas']['Withholding'][];
         }[];
+      }[];
+      cardDebits: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        origin:
+          | 'sale_invoice'
+          | 'sale_credit'
+          | 'card'
+          | 'counter_pix'
+          | 'counter_transfer'
+          | 'acquirer_debit'
+          | 'stock_receipt'
+          | 'refund'
+          | 'manual'
+          | 'legacy'
+          | 'intercompany'
+          | 'received_note'
+          | 'tax_assessment';
+        description: string;
+        counterparty: string;
+        /** Format: uuid */
+        counterpartyId: string | null;
+        unitName: string;
+        /** Format: date */
+        issuedOn: string;
+        /** Format: date */
+        dueOn: string | null;
+        open: string;
+        withholdings: components['schemas']['Withholding'][];
+        /** Format: uuid */
+        acquirerId: string;
       }[];
       deposits: {
         /** Format: uuid */
@@ -17629,7 +17674,7 @@ export interface components {
         id: string;
         name: string;
       }[];
-      truncated: boolean;
+      truncated: ('movements' | 'titles' | 'cards' | 'cardDebits' | 'deposits' | 'opposites')[];
     };
     BankPendingMovementPage: {
       items: components['schemas']['BankPendingMovement'][];

@@ -12,7 +12,9 @@ enviar, conciliar e desfazer, `finance.write`. A conta bancária sem unidade é 
 - `GET /finance/bank-reconciliation/accounts` → `BankReconciliationAccountList`: cada conta com o que falta conciliar, os dias sem extrato e o
   saldo do banco comparado ao do CRM, com a diferença explicada.
 - `GET /finance/bank-reconciliation/lines` (cursor) → `BankStatementLinePage`, `GET /finance/bank-reconciliation/lines/:id/options` →
-  `BankLineOptions`, `GET /finance/bank-reconciliation/movements` (cursor) → `BankPendingMovementPage` e
+  `BankLineOptions` (`truncated` diz quais listas foram cortadas; `cardDebits` são os débitos da adquirente, que ela desconta de um repasse
+  qualquer; o repasse com mais de `MAX_SETTLEMENT_LINES` parcelas vem só com a soma; `counterpartyId` diz quais contas podem ir na mesma
+  baixa), `GET /finance/bank-reconciliation/movements` (cursor) → `BankPendingMovementPage` e
   `GET /finance/bank-reconciliation/suggestions` → `BankSuggestionList`. A busca é por data e valor: nada pessoal na URL.
 - `POST /finance/bank-reconciliation/reconciliations` (`Idempotency-Key`; até 50, tudo ou nada) → `BankReconciliationList`. Destinos:
   `match`, `settlement`, `deposit`, `transfer`, `entry`, `offset` e `ignored`. `GET …/reconciliations/:id` e
@@ -20,8 +22,8 @@ enviar, conciliar e desfazer, `finance.write`. A conta bancária sem unidade é 
 - `GET /finance/card-receivables?month=` → `CardReceivablesReport`: o que vence e o que entrou de cada adquirente, com a taxa contratada e a
   efetiva.
 - `GET /finance/missing-documents?month=` (cursor) → `MissingDocumentPage`: despesas do mês sem documento fiscal.
-- `readBankStatement`, `bankStatementMismatch`, `newBankLines`, `matchBankLines`, `statementGaps` e `maskBankText`: as contas usadas pela API,
-  pela tela e pela API fictícia.
+- `readBankStatement`, `joinBankStatements`, `bankStatementMismatch`, `newBankLines`, `matchBankLines`, `bankTitleMatch`, `withinBankWindow`,
+  `statementGaps` e `maskBankText`: as contas usadas pela API, pela tela e pela API fictícia.
 - Seis problemas (`finance.bank_statement_invalid`, `finance.bank_statement_other_account`, `finance.reconciliation_mismatch`,
   `finance.bank_line_reconciled`, `finance.movement_reconciled` e `finance.reconciliation_undone`) e três ações de auditoria.
 
@@ -33,6 +35,7 @@ enviar, conciliar e desfazer, `finance.write`. A conta bancária sem unidade é 
 
 ### Mudança de comportamento
 - O estorno de uma baixa, transferência ou depósito já conciliado é recusado com `finance.movement_reconciled`, até a conciliação ser desfeita.
+- O ajuste da adquirente volta junto com a última linha estornada da baixa, no razão e no diário. Antes ele ficava na conta.
 
 ## 0.77.0 — 2026-12-19 (Imobilizado e depreciação)
 

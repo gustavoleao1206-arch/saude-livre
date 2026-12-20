@@ -1,11 +1,14 @@
 "use client";
-import { useCallback, useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { useFormContext, useWatch, type FieldValues } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
+import { Button } from "@/components/ui/button";
 import { SupplyForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import {
+  brazilianMoneySchema,
   Field,
   formatMoney,
   LoadState,
@@ -14,12 +17,22 @@ import {
   Notice,
   optionsFor,
   useCommerce,
+  useDebounced,
   useLoad,
 } from "@/features/sales/shared";
 import { ProblemError } from "@/lib/api/problem";
 import { formatDate } from "@/lib/format";
 import { incomeCategoriesWithoutSales, otherExpenseCategories } from "./category-options";
-import { BankAmount, BankLineText, Choices, Disclosure, plural, sumMoney } from "./reconciliation-shared";
+import {
+  BankAmount,
+  BankLineText,
+  bankMoney,
+  Choices,
+  Disclosure,
+  linkClass,
+  plural,
+  sumMoney,
+} from "./reconciliation-shared";
 import { settlementLineFormSchema } from "./settlements";
 import { Filter } from "./shared";
 import { CompetenceField } from "./title-competence";
@@ -32,10 +45,7 @@ import { withholdingDefaults, WithholdingFields } from "./withholdings";
  */
 type Line = Pick<C.BankStatementLine, "id" | "postedOn" | "amount" | "memo" | "reference">;
 type Destination = "match" | "title" | "card" | "deposit" | "transfer" | "entry" | "offset" | "ignored";
-type Options = Pick<
-  C.BankLineOptions,
-  "movements" | "titles" | "cards" | "deposits" | "opposites" | "accounts" | "truncated"
->;
+type Options = Omit<C.BankLineOptions, "line">;
 interface Target {
   readonly account: C.BankReconciliationAccount;
   readonly lines: readonly Line[];
@@ -47,17 +57,18 @@ const abs = (value: bigint) => (value < 0n ? -value : value);
 const shift = (on: string, days: number) =>
   new Date(Date.parse(`${on}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 
+const renamePaths = (error: unknown, rename: (path: string) => string): unknown =>
+  error instanceof ProblemError && error.problem.errors
+    ? new ProblemError({
+        ...error.problem,
+        errors: error.problem.errors.map((e) => ({ ...e, path: rename(e.path) })),
+      })
+    : error;
 /** `items.0.resolution.titles.1.principal` → `titles.1.principal`: o caminho do campo neste formulário. */
-export function withoutItemPath(error: unknown): unknown {
-  if (!(error instanceof ProblemError) || !error.problem.errors) return error;
-  return new ProblemError({
-    ...error.problem,
-    errors: error.problem.errors.map((e) => ({
-      ...e,
-      path: e.path.replace(/^items\.\d+(?:\.(?:resolution(?:\.|$))?|$)/, ""),
-    })),
-  });
-}
+export const withoutItemPath = (error: unknown): unknown =>
+  renamePaths(error, (path) =>
+    path.replace(/^items\.\d+(?:\.(?:resolution(?:\.|$))?|$)/, "").replace(/^adjustment\./, ""),
+  );
 
 export function ResolveDialog({
   account,
@@ -67,10 +78,12 @@ export function ResolveDialog({
 }: {
   account: C.BankReconciliationAccount;
   lines: readonly Line[];
-  onClose: () => void;
+  /** `stale`: um envio foi recusado, e a lista de trás pode ter mudado. */
+  onClose: (stale: boolean) => void;
   onDone: (message: string) => void;
 }) {
   const { finance } = useCommerce();
+  const [refused, setRefused] = useState(false);
   const [single] = lines;
   const state = useLoad(
     useCallback(async (): Promise<Options> => {
@@ -86,10 +99,11 @@ export function ResolveDialog({
         movements: items,
         titles: [],
         cards: [],
+        cardDebits: [],
         deposits: [],
         opposites: [],
         accounts: [],
-        truncated: nextCursor !== null,
+        truncated: nextCursor === null ? [] : ["movements"],
       };
     }, [finance, account.id, lines]),
   );
@@ -97,6 +111,7 @@ export function ResolveDialog({
     try {
       await finance.reconcileBank({ accountId: account.id, items: [{ lineIds, resolution }] });
     } catch (error) {
+      setRefused(true);
       throw withoutItemPath(error);
     }
     onDone(message);
@@ -105,7 +120,7 @@ export function ResolveDialog({
     <Modal
       title={lines.length === 1 ? "Resolver lançamento" : `Resolver ${lines.length} lançamentos juntos`}
       description={`${account.name} · ${account.legalEntity.name}`}
-      onClose={onClose}
+      onClose={() => onClose(refused)}
     >
       {lines.length === 1 && single ? (
         <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 rounded-lg bg-muted/40 p-4 text-sm">
@@ -134,40 +149,97 @@ export function ResolveDialog({
   );
 }
 
-function Resolution({ target, options }: { target: Target; options: Options }) {
+/** Uma opção com o valor do banco, dentro da janela de datas da origem dela. */
+interface Exact {
+  readonly destination: "match" | "deposit" | "card" | "title";
+  readonly id: string;
+}
+const cardKey = (card: C.BankCardOption) => `${card.acquirer.id}:${card.dueOn}`;
+function exactOptions(options: Options, lines: readonly Line[], total: bigint): Exact[] {
+  const { movement, deposit, card } = C.BANK_MATCH_WINDOWS;
+  const all = [
+    ...options.movements.map((m) => ({
+      ...movement,
+      destination: "match" as const,
+      id: m.id,
+      on: m.businessDate,
+      cents: cents(m.amount),
+    })),
+    ...options.deposits.map((d) => ({
+      ...deposit,
+      destination: "deposit" as const,
+      id: d.id,
+      on: d.sentOn,
+      cents: cents(d.amount),
+    })),
+    ...options.cards
+      .filter((c) => c.titles.length > 0)
+      .map((c) => ({ ...card, destination: "card" as const, id: cardKey(c), on: c.dueOn, cents: cents(c.open) })),
+    ...options.titles.map((t) => ({
+      ...C.bankTitleMatch(t),
+      destination: "title" as const,
+      id: t.id,
+      cents: netOpen(t),
+    })),
+  ];
+  return all.filter((c) => c.cents === total && lines.every((l) => C.withinBankWindow(c, l.postedOn)));
+}
+/** A conta desativada e o dinheiro de antes do saldo inicial não recebem lançamento novo: só se ligam, se anulam ou ficam de fora. */
+const withoutNew = (options: Options): Options => ({
+  ...options,
+  titles: [],
+  cards: [],
+  cardDebits: [],
+  deposits: [],
+  accounts: [],
+});
+
+function Resolution({ target, options: loaded }: { target: Target; options: Options }) {
   const { lines, account } = target;
   const total = cents(sumMoney(lines.map((l) => l.amount)));
   const incoming = total > 0n;
   const one = lines.length === 1;
-  const counted = (label: string, list: readonly unknown[]) =>
-    list.length ? { label: `${label} (${list.length})` } : {};
+  const opened = account.openedOn;
+  const early = opened !== null && lines.some((l) => l.postedOn < opened);
+  const closed = account.status !== "active";
+  const options = useMemo(() => (early || closed ? withoutNew(loaded) : loaded), [loaded, early, closed]);
+  const exact = useMemo(() => exactOptions(options, lines, total), [options, lines, total]);
+  const cutList = (list: C.BankLineOptions["truncated"][number]) => options.truncated.includes(list);
+  const counted = (label: string, list: Exclude<keyof Options, "truncated" | "accounts">) =>
+    options[list].length ? `${label} (${options[list].length}${cutList(list) ? "+" : ""})` : undefined;
   const labels: Partial<Record<Destination, string>> = {
-    match: counted("Já está no CRM", options.movements).label,
-    deposit: counted("Depósito do cofre", options.deposits).label,
-    card: counted("Repasse de cartão", options.cards).label,
-    title: counted(incoming ? "Baixa de conta a receber" : "Baixa de conta a pagar", options.titles).label,
+    match: counted("Já está no CRM", "movements") ?? (one ? undefined : "Já está no CRM"),
+    deposit: counted("Depósito do cofre", "deposits"),
+    card: counted("Repasse de cartão", "cards"),
+    title: counted(incoming ? "Baixa de conta a receber" : "Baixa de conta a pagar", "titles"),
     transfer: options.accounts.length
       ? incoming
         ? "Transferência de outra conta"
         : "Transferência para outra conta"
       : undefined,
-    entry: one && account.status === "active" ? (incoming ? "Receita nova" : "Despesa nova") : undefined,
+    entry: one && !early && !closed ? (incoming ? "Receita nova" : "Despesa nova") : undefined,
     offset: options.opposites.length || (!one && total === 0n) ? "Crédito e débito que se anulam" : undefined,
     ignored: "Ignorar",
   };
-  const exact = (value: string | undefined) => value !== undefined && cents(value) === total;
-  const likely = (
-    [
-      ["match", options.movements[0]?.amount],
-      ["deposit", options.deposits[0]?.amount],
-      ["card", options.cards[0]?.open],
-      ["title", options.titles[0] && C.centsToMoney(netOpen(options.titles[0]))],
-    ] as const
-  ).find(([, value]) => exact(value))?.[0];
+  // Com dúvida, a pessoa escolhe: só o destino único vem preenchido, e só a opção única vem marcada.
+  const likely = new Set(exact.map((e) => e.destination)).size === 1 ? exact[0]!.destination : undefined;
   const [destination, setDestination] = useState<Destination | "">(likely ?? (one || total !== 0n ? "" : "offset"));
+  const sure = (kind: Exact["destination"]) =>
+    exact.length === 1 && exact[0]!.destination === kind ? [exact[0]!.id] : [];
   const available = Object.fromEntries(Object.entries(labels).filter(([, label]) => label)) as Record<string, string>;
   return (
     <div className="space-y-5">
+      {(early || closed) && (
+        <Notice>
+          {early
+            ? `Anterior ao saldo inicial da conta (${formatDate(opened)}): esse dinheiro já está no saldo.`
+            : "Esta conta está desativada."}{" "}
+          Aqui só dá para ligar ao que já está no CRM, anular ou ignorar.
+        </Notice>
+      )}
+      {!early && one && lines[0]!.postedOn === opened && (
+        <Notice>É do dia do saldo inicial da conta. Registre só se esse dinheiro não estava no saldo aprovado.</Notice>
+      )}
       <Filter
         label="O que é este dinheiro?"
         emptyLabel="Selecione"
@@ -175,33 +247,94 @@ function Resolution({ target, options }: { target: Target; options: Options }) {
         onChange={(value) => setDestination(value as Destination | "")}
         options={available}
       />
-      {options.truncated && destination && !["transfer", "entry", "ignored"].includes(destination) && (
-        <p className="text-sm text-muted-foreground">
-          Só os mais parecidos aparecem aqui. Se não achar, registre no Financeiro e volte em “Já está no CRM”.
-        </p>
+      {exact.length > 1 && (
+        <p className="text-sm text-warning">Há {exact.length} opções com este valor. Escolha a certa.</p>
       )}
-      {destination === "match" && <Match target={target} movements={options.movements} total={total} />}
-      {destination === "title" && <Titles target={target} titles={options.titles} total={total} />}
-      {destination === "card" && <Cards target={target} cards={options.cards} total={total} />}
-      {destination === "deposit" && <Deposit target={target} deposits={options.deposits} total={total} />}
+      {destination === "match" && (
+        <Match
+          target={target}
+          movements={options.movements}
+          total={total}
+          initial={sure("match")}
+          searchable={!one || cutList("movements")}
+        />
+      )}
+      {destination === "title" && (
+        <>
+          {cutList("titles") && <Elsewhere target={target} incoming={incoming} what="as contas mais parecidas" />}
+          <Titles target={target} titles={options.titles} total={total} initial={sure("title")} />
+        </>
+      )}
+      {destination === "card" && (
+        <>
+          {cutList("cards") && <Elsewhere target={target} incoming what="os repasses mais parecidos" />}
+          <Cards target={target} options={options} total={total} initial={sure("card")} />
+        </>
+      )}
+      {destination === "deposit" && (
+        <>
+          {cutList("deposits") && (
+            <p className="text-sm text-muted-foreground">
+              Só os depósitos mais parecidos aparecem aqui. Se não achar, confirme em{" "}
+              <Link className={linkClass} href="/financeiro/transferencias">
+                Transferências
+              </Link>
+              , com a data do banco, e volte em “Já está no CRM”.
+            </p>
+          )}
+          <Deposit target={target} deposits={options.deposits} total={total} initial={sure("deposit")} />
+        </>
+      )}
       {destination === "transfer" && <Transfer target={target} accounts={options.accounts} incoming={incoming} />}
       {destination === "entry" && <Entry target={target} incoming={incoming} />}
-      {destination === "offset" && <Offset target={target} opposites={options.opposites} />}
+      {destination === "offset" && (
+        <>
+          {cutList("opposites") && (
+            <p className="text-sm text-muted-foreground">
+              Só os mais próximos aparecem aqui. Para outro, marque os dois na lista e use “Resolver juntos”.
+            </p>
+          )}
+          <Offset target={target} opposites={options.opposites} />
+        </>
+      )}
       {destination === "ignored" && <Ignore target={target} />}
     </div>
+  );
+}
+
+/** O caminho para o que não coube na lista: a baixa no Financeiro, com a data do banco, e depois só a ligação. */
+function Elsewhere({ target, incoming, what }: { target: Target; incoming: boolean; what: string }) {
+  return (
+    <p className="text-sm text-muted-foreground">
+      Só {what} aparecem aqui. Se não achar, <SettleElsewhere on={target.lines[0]!.postedOn} incoming={incoming} />
+    </p>
+  );
+}
+function SettleElsewhere({ on, incoming }: { on: string; incoming: boolean }) {
+  return (
+    <>
+      dê a baixa em{" "}
+      <Link className={linkClass} href={incoming ? "/financeiro/receber" : "/financeiro/pagar"}>
+        {incoming ? "Contas a receber" : "Contas a pagar"}
+      </Link>
+      , com a data do banco ({formatDate(on)}), e volte em “Já está no CRM”.
+    </>
   );
 }
 
 /** Quanto foi escolhido e quanto falta para chegar ao valor do banco. */
 function Balance({ chosen, total }: { chosen: bigint; total: bigint }) {
   const missing = total - chosen;
+  const money = formatMoney(C.centsToMoney(abs(missing)));
   return (
     <p role="status" className="flex flex-wrap justify-between gap-x-4 gap-y-1 rounded-lg bg-muted/40 p-3 text-sm">
-      <span>Escolhido: {formatMoney(C.centsToMoney(abs(chosen)))}</span>
+      <span>Escolhido: {chosen === 0n ? "R$ 0,00" : bankMoney(C.centsToMoney(chosen))}</span>
       <span className={missing === 0n ? "font-medium text-success" : "font-medium text-warning"}>
         {missing === 0n
           ? "Igual ao valor do banco"
-          : `Diferença de ${formatMoney(C.centsToMoney(abs(missing)))} para o valor do banco`}
+          : total !== 0n && missing > 0n === total > 0n
+            ? `Faltam ${money} para o valor do banco`
+            : `Passa ${money} do valor do banco`}
       </span>
     </p>
   );
@@ -238,40 +371,87 @@ function Match({
   target,
   movements,
   total,
+  initial,
+  searchable,
 }: {
   target: Target;
   movements: readonly C.BankReconciliationMovement[];
   total: bigint;
+  initial: readonly string[];
+  searchable: boolean;
 }) {
-  const exact = movements[0] && cents(movements[0].amount) === total ? [movements[0].id] : [];
-  const [chosen, setChosen] = useState<string[]>(exact);
-  const sum = cents(sumMoney(movements.filter((m) => chosen.includes(m.id)).map((m) => m.amount)));
+  const { finance } = useCommerce();
+  const accountId = target.account.id;
+  const [chosen, setChosen] = useState(() => movements.filter((m) => initial.includes(m.id)));
+  const [day, setDay] = useState("");
+  const [typed, setTyped] = useState("");
+  const settled = useDebounced(typed.trim());
+  const parsed = brazilianMoneySchema().safeParse(settled);
+  const amount = parsed.success ? parsed.data : undefined;
+  const on = C.IsoDateSchema.safeParse(day).success ? day : undefined;
+  const searching = on !== undefined || amount !== undefined;
+  const found = useLoad(
+    useCallback(
+      async () =>
+        on === undefined && amount === undefined
+          ? []
+          : (await finance.bankMovements({ accountId, from: on, to: on, amount, limit: 100 })).items,
+      [finance, accountId, on, amount],
+    ),
+  );
+  const listed = searching ? (found.data ?? []) : movements;
+  // O que já foi escolhido continua à vista, mesmo fora da busca.
+  const shown = [...chosen.filter((m) => !listed.some((x) => x.id === m.id)), ...listed];
+  const sum = cents(sumMoney(chosen.map((m) => m.amount)));
   return (
     <Selection
-      resolution={{ kind: "match", movementIds: chosen }}
+      resolution={{ kind: "match", movementIds: chosen.map((m) => m.id) }}
       problem={!chosen.length ? "Escolha o lançamento do CRM." : sum === total ? null : mismatch}
       label="Conciliar"
       onSave={(value) => target.send(value, "Lançamento conciliado.")}
     >
-      <Choices
-        legend="Lançamentos do CRM nesta conta"
-        many
-        items={movements.map((m) => ({
-          id: m.id,
-          title: m.description,
-          detail: formatDate(m.businessDate),
-          amount: m.amount,
-        }))}
-        chosen={chosen}
-        onChange={setChosen}
-      />
+      {searchable && (
+        <div className="space-y-3">
+          <p className="text-sm text-muted-foreground">
+            Só os lançamentos mais próximos aparecem. Para achar outro, busque pela data ou pelo valor.
+          </p>
+          <div className="grid items-start gap-4 sm:grid-cols-2">
+            <Filter label="Data no CRM" type="date" value={day} onChange={setDay} />
+            <Filter
+              label="Valor no CRM"
+              value={typed}
+              onChange={setTyped}
+              error={settled && !parsed.success ? "Informe o valor em reais, no formato 1.234,50." : undefined}
+            />
+          </div>
+        </div>
+      )}
+      {searching && <LoadState state={found} />}
+      {shown.length > 0 ? (
+        <Choices
+          legend="Lançamentos do CRM nesta conta"
+          many
+          items={shown.map((m) => ({
+            id: m.id,
+            title: m.description,
+            detail: formatDate(m.businessDate),
+            amount: m.amount,
+          }))}
+          chosen={chosen.map((m) => m.id)}
+          onChange={(ids) => setChosen(shown.filter((m) => ids.includes(m.id)))}
+        />
+      ) : (
+        (!searching || found.data) && (
+          <p className="text-sm text-muted-foreground">Nenhum lançamento do CRM livre para ligar.</p>
+        )
+      )}
       <Balance chosen={sum} total={total} />
     </Selection>
   );
 }
 
 function Offset({ target, opposites }: { target: Target; opposites: C.BankLineOptions["opposites"] }) {
-  const [chosen, setChosen] = useState<string[]>(opposites[0] ? [opposites[0].id] : []);
+  const [chosen, setChosen] = useState<string[]>(opposites.length === 1 ? [opposites[0]!.id] : []);
   const many = target.lines.length > 1;
   return (
     <Selection
@@ -340,13 +520,14 @@ function Deposit({
   target,
   deposits,
   total,
+  initial,
 }: {
   target: Target;
   deposits: readonly C.BankDepositOption[];
   total: bigint;
+  initial: string[];
 }) {
-  const first = deposits[0];
-  const [chosen, setChosen] = useState<string[]>(first && cents(first.amount) === total ? [first.id] : []);
+  const [chosen, setChosen] = useState(initial);
   const deposit = deposits.find((d) => d.id === chosen[0]);
   const difference = deposit ? total - cents(deposit.amount) : 0n;
   const schema = z
@@ -435,121 +616,270 @@ const titleText = (t: C.BankTitleOption) => `${t.description} · ${t.counterpart
 const titleDetail = (t: C.BankTitleOption) =>
   `${t.dueOn ? `Vence em ${formatDate(t.dueOn)}` : "Sem vencimento"} · ${t.unitName}`;
 
-function Titles({ target, titles, total }: { target: Target; titles: readonly C.BankTitleOption[]; total: bigint }) {
-  const exact = titles[0] && netOpen(titles[0]) === total ? [titles[0].id] : [];
-  const [chosen, setChosen] = useState<string[]>(exact);
-  const rows = chosen.map((id) => titles.find((t) => t.id === id)!);
-  return (
-    <div className="space-y-5">
-      <Choices
-        legend="Contas em aberto"
-        many
-        items={titles.map((t) => ({ id: t.id, title: titleText(t), detail: titleDetail(t), amount: t.open }))}
-        chosen={chosen}
-        onChange={setChosen}
-      />
-      {rows.length ? (
-        <TitleLines key={chosen.join()} target={target} titles={rows} total={total} />
-      ) : (
-        <p className="text-sm text-muted-foreground">Escolha a conta que este dinheiro quitou.</p>
-      )}
-    </div>
-  );
-}
+const openCents = (t: C.BankTitleOption) => abs(cents(t.open));
+const MIXED_TITLES = "A baixa junta vale para contas da mesma empresa ou do mesmo fornecedor.";
+const titleLine = (id: string) => `lines.${id}`;
 
-const settlementSchema = z.object({ titles: z.array(settlementLineFormSchema) });
-const sumLines = (lines: readonly z.output<typeof settlementLineFormSchema>[]) =>
-  lines.reduce((sum, line) => sum + C.settlementLineCents(line), 0n);
-
-function TitleLines({ target, titles, total }: { target: Target; titles: C.BankTitleOption[]; total: bigint }) {
+/**
+ * O formulário guarda uma linha por conta da lista, pelo id: marcar ou desmarcar outra não apaga os juros, o desconto nem as
+ * retenções já digitados.
+ */
+function Titles({
+  target,
+  titles,
+  total,
+  initial,
+}: {
+  target: Target;
+  titles: readonly C.BankTitleOption[];
+  total: bigint;
+  initial: string[];
+}) {
   const value = abs(total);
-  const same = titles.reduce((sum, t) => sum + abs(netOpen(t)), 0n) === value;
-  const schema = settlementSchema
-    .superRefine((v, ctx) => {
-      if (sumLines(v.titles) !== value) ctx.addIssue({ code: "custom", message: mismatch });
-    })
-    .transform((v) => ({ kind: "settlement", titles: v.titles, adjustment: null }))
-    .transform(resolutionOf);
-  /** Uma conta só e o banco com menos: é uma baixa parcial. */
-  const partial = titles.length === 1 && !titles[0]!.withholdings.length && value < abs(cents(titles[0]!.open));
+  const [chosen, setChosen] = useState(initial);
+  const rows = chosen.map((id) => titles.find((t) => t.id === id)!);
+  const mixed = rows.length > 1 && (!rows[0]!.counterpartyId || new Set(rows.map((t) => t.counterpartyId)).size > 1);
+  const schema = z.object({ lines: z.record(z.string(), z.unknown()) }).transform((v, ctx) => {
+    const refuse = (message: string, path: PropertyKey[] = []) => ctx.addIssue({ code: "custom", path, message });
+    if (!rows.length) refuse("Escolha a conta que este dinheiro quitou.");
+    if (mixed) refuse(MIXED_TITLES);
+    const lines = rows.flatMap((t) => {
+      const line = settlementLineFormSchema.safeParse(v.lines[t.id]);
+      if (line.success) return [line.data];
+      for (const issue of line.error.issues) refuse(issue.message, ["lines", t.id, ...issue.path]);
+      return [];
+    });
+    if (!rows.length || mixed || lines.length < rows.length) return z.NEVER;
+    if (sumLines(lines) !== value) {
+      refuse(mismatch);
+      return z.NEVER;
+    }
+    const resolution = C.BankResolutionSchema.safeParse({ kind: "settlement", titles: lines, adjustment: null });
+    if (resolution.success) return resolution.data;
+    for (const { path, message } of resolution.error.issues)
+      refuse(message, path[0] === "titles" ? ["lines", rows[Number(path[1])]!.id, ...path.slice(2)] : path);
+    return z.NEVER;
+  });
+  const same = rows.reduce((sum, t) => sum + abs(netOpen(t)), 0n) === value;
   return (
     <SupplyForm
       schema={schema}
       defaults={{
-        titles: titles.map((t) => ({
-          titleId: t.id,
-          principal: moneyInput(C.centsToMoney(partial ? value : abs(cents(t.open)))),
-          interest: "0,00",
-          fine: "0,00",
-          discount: "0,00",
-          withholdings: withholdingDefaults(t.withholdings),
-        })),
+        lines: Object.fromEntries(
+          titles.map((t) => [
+            t.id,
+            {
+              titleId: t.id,
+              principal: moneyInput(C.centsToMoney(openCents(t))),
+              interest: "0,00",
+              fine: "0,00",
+              discount: "0,00",
+              withholdings: withholdingDefaults(t.withholdings),
+            },
+          ]),
+        ),
       }}
       label="Dar baixa e conciliar"
       savedMessage=""
-      onSave={(v) => target.send(v, `Baixa de ${plural(titles.length, "conta", "contas")} registrada e conciliada.`)}
+      onSave={async (v) => {
+        try {
+          await target.send(v, `Baixa de ${plural(rows.length, "conta", "contas")} registrada e conciliada.`);
+        } catch (error) {
+          throw renamePaths(error, (path) =>
+            path.replace(/^titles\.(\d+)/, (whole, i: string) => {
+              const row = rows[Number(i)];
+              return row ? titleLine(row.id) : whole;
+            }),
+          );
+        }
+      }}
     >
-      {titles.map((t, i) => {
-        const suffix = titles.length > 1 ? ` · conta ${i + 1}` : "";
-        const payable = t.open.startsWith("-");
-        return (
-          <fieldset key={t.id} className="min-w-0 space-y-3 rounded-lg border p-4">
-            <legend className="max-w-full px-2 text-sm font-medium [overflow-wrap:anywhere]">{titleText(t)}</legend>
-            <Field
-              name={`titles.${i}.principal`}
-              label={`Valor da baixa${suffix}`}
-              type="money"
-              help={`Em aberto: ${formatMoney(C.centsToMoney(abs(cents(t.open))))}.`}
+      <TitleChoices titles={titles} value={value} chosen={chosen} onChange={setChosen} />
+      {mixed && (
+        <Notice>
+          {MIXED_TITLES} Para as outras,{" "}
+          <SettleElsewhere on={target.lines[0]!.postedOn} incoming={rows[0]!.open.startsWith("-") === false} />
+        </Notice>
+      )}
+      {rows.length ? (
+        <>
+          {rows.map((t, i) => (
+            <TitleLine
+              key={t.id}
+              title={t}
+              suffix={rows.length > 1 ? ` · conta ${i + 1}` : ""}
+              expanded={!same && !partialOf(t, value, rows.length)}
             />
-            {!["refund", "sale_credit"].includes(t.origin) && (
-              <>
-                <Disclosure title={`Juros, multa ou desconto${suffix}`} open={!same && !partial}>
-                  <div className="grid gap-3 sm:grid-cols-3">
-                    <Field name={`titles.${i}.interest`} label={`Juros${suffix}`} type="money" />
-                    <Field name={`titles.${i}.fine`} label={`Multa${suffix}`} type="money" />
-                    <Field name={`titles.${i}.discount`} label={`Desconto${suffix}`} type="money" />
-                  </div>
-                </Disclosure>
-                {(!payable || t.withholdings.length > 0) && (
-                  <WithholdingFields
-                    name={`titles.${i}.withholdings`}
-                    suffix={suffix}
-                    taxes={payable ? t.withholdings.map((w) => w.tax) : undefined}
-                    open={t.withholdings.length > 0}
-                    help={
-                      payable
-                        ? "Previsto na conta. O valor retido não sai para o fornecedor."
-                        : "O que o cliente descontou para recolher no nome dele."
-                    }
-                  />
-                )}
-              </>
-            )}
-          </fieldset>
-        );
-      })}
-      <LinesBalance total={value} />
+          ))}
+          <LinesBalance ids={chosen} total={value} />
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">Escolha a conta que este dinheiro quitou.</p>
+      )}
     </SupplyForm>
   );
 }
-function LinesBalance({ total }: { total: bigint }) {
-  const { control } = useFormContext();
-  const parsed = settlementSchema.shape.titles.safeParse(useWatch({ control, name: "titles" }));
-  return parsed.success ? <Balance chosen={sumLines(parsed.data)} total={total} /> : null;
+const sumLines = (lines: readonly z.output<typeof settlementLineFormSchema>[]) =>
+  lines.reduce((sum, line) => sum + C.settlementLineCents(line), 0n);
+/** Uma conta só e o banco com menos: é uma baixa parcial. */
+const partialOf = (t: C.BankTitleOption, value: bigint, count: number) =>
+  count === 1 && !t.withholdings.length && value < openCents(t);
+
+function TitleChoices({
+  titles,
+  value,
+  chosen,
+  onChange,
+}: {
+  titles: readonly C.BankTitleOption[];
+  value: bigint;
+  chosen: string[];
+  onChange: (chosen: string[]) => void;
+}) {
+  const { getValues, setValue } = useFormContext();
+  function choose(next: string[]) {
+    // O valor da baixa parcial acompanha a escolha, menos quando a pessoa já o mudou.
+    for (const t of titles) {
+      if (!next.includes(t.id) || !partialOf(t, value, 1)) continue;
+      const name = `${titleLine(t.id)}.principal`;
+      const full = moneyInput(C.centsToMoney(openCents(t)));
+      const part = moneyInput(C.centsToMoney(value));
+      if ([full, part].includes(getValues(name))) setValue(name, next.length === 1 ? part : full);
+    }
+    onChange(next);
+  }
+  return (
+    <Choices
+      legend="Contas em aberto"
+      many
+      items={titles.map((t) => ({ id: t.id, title: titleText(t), detail: titleDetail(t), amount: t.open }))}
+      chosen={chosen}
+      onChange={choose}
+    />
+  );
 }
 
-/** O repasse: as parcelas do dia e, se o valor não fechar, o ajuste com categoria. */
-function Cards({ target, cards, total }: { target: Target; cards: readonly C.BankCardOption[]; total: bigint }) {
-  const [chosen, setChosen] = useState<string[]>(
-    cards[0] && cents(cards[0].open) === total ? cards[0].titles.map((t) => t.id) : [],
+function TitleLine({ title: t, suffix, expanded }: { title: C.BankTitleOption; suffix: string; expanded: boolean }) {
+  const { control, setValue } = useFormContext();
+  const name = titleLine(t.id);
+  const parsed = settlementLineFormSchema.safeParse(useWatch({ control, name }));
+  const line = parsed.success ? parsed.data : null;
+  const payable = t.open.startsWith("-");
+  // A devolução e o crédito saem pelo valor, sem juros, desconto nem retenção.
+  const plainValue = ["refund", "sale_credit"].includes(t.origin);
+  const left = line && cents(line.principal) > 0n ? openCents(t) - cents(line.principal) : 0n;
+  const charged = line !== null && [line.interest, line.fine, line.discount].some((v) => cents(v) > 0n);
+  return (
+    <fieldset className="min-w-0 space-y-3 rounded-lg border p-4">
+      <legend className="max-w-full px-2 text-sm font-medium [overflow-wrap:anywhere]">{titleText(t)}</legend>
+      <Field
+        name={`${name}.principal`}
+        label={`Valor da baixa${suffix}`}
+        type="money"
+        help={`Em aberto: ${formatMoney(C.centsToMoney(openCents(t)))}.`}
+      />
+      {line && left > 0n && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p>Ficam {formatMoney(C.centsToMoney(left))} em aberto nesta conta.</p>
+          {!plainValue && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => {
+                setValue(`${name}.principal`, moneyInput(C.centsToMoney(openCents(t))));
+                setValue(`${name}.discount`, moneyInput(C.centsToMoney(cents(line.discount) + left)));
+              }}
+            >
+              Lançar como desconto{suffix}
+            </Button>
+          )}
+        </div>
+      )}
+      {!plainValue && (
+        <>
+          <Disclosure title={`Juros, multa ou desconto${suffix}`} open={expanded || charged}>
+            <div className="grid gap-3 sm:grid-cols-3">
+              <Field name={`${name}.interest`} label={`Juros${suffix}`} type="money" />
+              <Field name={`${name}.fine`} label={`Multa${suffix}`} type="money" />
+              <Field name={`${name}.discount`} label={`Desconto${suffix}`} type="money" />
+            </div>
+          </Disclosure>
+          {(!payable || t.withholdings.length > 0) && (
+            <WithholdingFields
+              name={`${name}.withholdings`}
+              suffix={suffix}
+              taxes={payable ? t.withholdings.map((w) => w.tax) : undefined}
+              open={t.withholdings.length > 0}
+              help={
+                payable
+                  ? "Previsto na conta. O valor retido não sai para o fornecedor."
+                  : "O que o cliente descontou para recolher no nome dele."
+              }
+            />
+          )}
+        </>
+      )}
+    </fieldset>
   );
-  const titles = cards.flatMap((c) => c.titles).filter((t) => chosen.includes(t.id));
-  const sum = cents(sumMoney(titles.map((t) => t.open)));
+}
+function LinesBalance({ ids, total }: { ids: readonly string[]; total: bigint }) {
+  const { control } = useFormContext();
+  const values = useWatch({ control, name: "lines" }) as Record<string, unknown>;
+  const parsed = ids.map((id) => settlementLineFormSchema.safeParse(values[id]));
+  return parsed.every((p) => p.success) ? <Balance chosen={sumLines(parsed.map((p) => p.data))} total={total} /> : null;
+}
+
+/** O repasse: as parcelas do dia, os débitos que a adquirente descontou e, se o valor não fechar, o ajuste com categoria. */
+function Cards({
+  target,
+  options,
+  total,
+  initial,
+}: {
+  target: Target;
+  options: Options;
+  total: bigint;
+  initial: readonly string[];
+}) {
+  const { cards, cardDebits } = options;
+  const [chosen, setChosen] = useState<string[]>(
+    cards.filter((c) => initial.includes(cardKey(c))).flatMap((c) => c.titles.map((t) => t.id)),
+  );
+  const [debited, setDebited] = useState<string[]>([]);
+  const groupsOf = (ids: readonly string[]) => cards.filter((c) => c.titles.some((t) => ids.includes(t.id)));
+  const acquirers = new Set(groupsOf(chosen).map((c) => c.acquirer.id));
+  const debitsOf = (ids: ReadonlySet<string>) => cardDebits.filter((d) => ids.size === 1 && ids.has(d.acquirerId));
+  const debits = debitsOf(acquirers);
+  const sumOf = (rows: readonly C.BankTitleOption[]) => cents(sumMoney(rows.map((t) => t.open)));
+  const installments = cards.flatMap((c) => c.titles);
+  function choose(next: string[]) {
+    setChosen(next);
+    // O débito só vem marcado quando fecha a conta sozinho: um deles ou todos.
+    const missing = total - sumOf(installments.filter((t) => next.includes(t.id)));
+    const open = debitsOf(new Set(groupsOf(next).map((c) => c.acquirer.id)));
+    const exact = open.filter((d) => cents(d.open) === missing);
+    setDebited(
+      exact.length === 1
+        ? [exact[0]!.id]
+        : missing !== 0n && sumOf(open) === missing
+          ? open.map((d) => d.id)
+          : debited.filter((id) => open.some((d) => d.id === id)),
+    );
+  }
+  const titles = [
+    ...installments.filter((t) => chosen.includes(t.id)),
+    ...debits.filter((d) => debited.includes(d.id)),
+  ];
+  const sum = sumOf(titles);
   const difference = total - sum;
   const schema = z
     .object({ categoryId: z.string(), note: z.string() })
-    .superRefine((_, ctx) => {
-      if (!titles.length) ctx.addIssue({ code: "custom", message: "Escolha as parcelas do repasse." });
+    .superRefine((v, ctx) => {
+      if (!chosen.length) ctx.addIssue({ code: "custom", message: "Escolha as parcelas do repasse." });
+      if (acquirers.size > 1)
+        ctx.addIssue({ code: "custom", message: "Cada repasse é de uma adquirente só. Escolha as parcelas de uma." });
+      if (abs(difference) > cents(C.SETTLEMENT_ADJUSTMENT_NOTE_FROM) && v.note.trim().length < 3)
+        ctx.addIssue({ code: "custom", path: ["note"], message: "Explique a diferença acima de R$ 1,00" });
     })
     .transform((v) => ({
       kind: "settlement",
@@ -582,28 +912,39 @@ function Cards({ target, cards, total }: { target: Target; cards: readonly C.Ban
           {cards.map((card) => {
             const ids = card.titles.map((t) => t.id);
             const label = `${card.acquirer.name} · vence em ${formatDate(card.dueOn)}`;
+            const text = (
+              <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-4">
+                <span className="min-w-0">
+                  {label}
+                  <span className="block text-xs text-muted-foreground">
+                    {plural(card.installments, "parcela", "parcelas")}
+                  </span>
+                </span>
+                <BankAmount value={card.open} />
+              </span>
+            );
+            if (!ids.length)
+              return (
+                <div key={cardKey(card)} className="space-y-2 p-3 text-sm">
+                  <div className="flex">{text}</div>
+                  <p className="text-muted-foreground">
+                    São mais de {C.MAX_SETTLEMENT_LINES} parcelas: em partes,{" "}
+                    <SettleElsewhere on={target.lines[0]!.postedOn} incoming />
+                  </p>
+                </div>
+              );
             return (
-              <div key={`${card.acquirer.id}:${card.dueOn}`} className="space-y-2 p-3 text-sm">
+              <div key={cardKey(card)} className="space-y-2 p-3 text-sm">
                 <label className="flex min-h-11 cursor-pointer items-start gap-3">
                   <input
                     type="checkbox"
                     className="mt-1 size-4 shrink-0 accent-primary"
                     checked={whole(card)}
                     onChange={() =>
-                      setChosen(
-                        whole(card) ? chosen.filter((id) => !ids.includes(id)) : [...new Set([...chosen, ...ids])],
-                      )
+                      choose(whole(card) ? chosen.filter((id) => !ids.includes(id)) : [...new Set([...chosen, ...ids])])
                     }
                   />
-                  <span className="flex min-w-0 flex-1 flex-wrap justify-between gap-x-4">
-                    <span className="min-w-0">
-                      {label}
-                      <span className="block text-xs text-muted-foreground">
-                        {plural(ids.length, "parcela", "parcelas")}
-                      </span>
-                    </span>
-                    <BankAmount value={card.open} />
-                  </span>
+                  {text}
                 </label>
                 <div className="pl-7">
                   <Disclosure title={`Escolher parcelas de ${label}`}>
@@ -617,7 +958,7 @@ function Cards({ target, cards, total }: { target: Target; cards: readonly C.Ban
                         amount: t.open,
                       }))}
                       chosen={chosen.filter((id) => ids.includes(id))}
-                      onChange={(next) => setChosen([...chosen.filter((id) => !ids.includes(id)), ...next])}
+                      onChange={(next) => choose([...chosen.filter((id) => !ids.includes(id)), ...next])}
                     />
                   </Disclosure>
                 </div>
@@ -626,14 +967,38 @@ function Cards({ target, cards, total }: { target: Target; cards: readonly C.Ban
           })}
         </div>
       </fieldset>
+      {debits.length > 0 && (
+        <div className="space-y-2">
+          <Choices
+            legend="Cancelamentos e contestações que a adquirente descontou"
+            many
+            items={debits.map((d) => ({
+              id: d.id,
+              title: d.description,
+              detail: `${formatDate(d.issuedOn)} · ${d.unitName}`,
+              amount: d.open,
+            }))}
+            chosen={debited}
+            onChange={setDebited}
+          />
+          {options.truncated.includes("cardDebits") && (
+            <p className="text-sm text-muted-foreground">Só os débitos mais recentes aparecem aqui.</p>
+          )}
+        </div>
+      )}
       <Balance chosen={sum} total={total} />
-      {titles.length > 0 && difference !== 0n && <CardDifference discounted={difference < 0n} />}
+      {chosen.length > 0 && difference !== 0n && (
+        <CardDifference key={difference < 0n ? "menos" : "mais"} discounted={difference < 0n} />
+      )}
     </SupplyForm>
   );
 }
 function CardDifference({ discounted }: { discounted: boolean }) {
   const { finance } = useCommerce();
+  const { setValue } = useFormContext();
   const state = useLoad(useCallback(() => finance.categories({}), [finance]));
+  // A categoria de despesa não serve para a diferença a mais, nem a de receita para a menos.
+  useEffect(() => setValue("categoryId", ""), [setValue]);
   return (
     <>
       <p className="text-sm text-muted-foreground">
@@ -690,22 +1055,28 @@ const entrySchema = z
   })
   .transform((v) => ({ kind: "entry", ...v, competence: v.competence || null }))
   .transform(resolutionOf);
+/**
+ * O que o próprio banco cobra ou paga. O histórico não vira descrição: no PIX e na transferência ele traz o nome de quem pagou.
+ */
+function bankEntry(memo: string, incoming: boolean): string | null {
+  const text = memo.normalize("NFD").replace(/\p{M}/gu, "").toUpperCase();
+  if (incoming) return /\b(REND|RENDIMENTOS?|REMUNERACAO)\b/.test(text) ? "Rendimento da conta" : null;
+  if (/\b(TAR|TARIFAS?|CESTA|ANUIDADE)\b/.test(text)) return "Tarifa bancária";
+  if (/\bIOF\b/.test(text)) return "IOF";
+  return /\bJUROS\b/.test(text) ? "Juros bancários" : null;
+}
 function EntryForm({ target, incoming, options }: { target: Target; incoming: boolean; options: FinanceOptions }) {
-  const { session, canAt } = useCommerce();
+  const { session } = useCommerce();
   const { account, lines } = target;
-  const units = session.units.filter(
-    (u) =>
-      u.legalEntityId === account.legalEntity.id &&
-      (!account.unit || u.id === account.unit.id) &&
-      canAt(u.id, "finance.write"),
-  );
+  // Quem lança na conta da unidade tem a permissão nela; a da rede vale para todas as unidades do CNPJ.
+  const units = account.unit ? [account.unit] : session.units.filter((u) => u.legalEntityId === account.legalEntity.id);
+  const own = bankEntry(lines[0]!.memo, incoming);
   const defaults = useMemo<FieldValues>(
     () => ({
       unitId: (units.find((u) => u.id === session.activeUnitId) ?? units[0])?.id ?? "",
       categoryId: "",
-      // O caso mais comum é a tarifa ou o rendimento do próprio banco; a pessoa troca quando for outro.
-      counterparty: { kind: "other", companyId: "", supplierId: "", name: account.name },
-      description: lines[0]!.memo,
+      counterparty: { kind: "other", companyId: "", supplierId: "", name: own ? account.name : "" },
+      description: own ?? "",
       documentNumber: "",
       competence: lines[0]!.postedOn.slice(0, 7),
     }),
@@ -739,7 +1110,11 @@ function EntryForm({ target, incoming, options }: { target: Target; incoming: bo
         />
         <CounterpartyFields options={options} />
       </div>
-      <Field name="description" label="Descrição" />
+      <Field
+        name="description"
+        label="Descrição"
+        help="Aparece nos relatórios: não escreva nome, CPF nem telefone de paciente."
+      />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field
           name="documentNumber"

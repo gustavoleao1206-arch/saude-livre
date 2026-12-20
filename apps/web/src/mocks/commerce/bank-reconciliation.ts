@@ -46,6 +46,8 @@ export type BankReconciliationOperations = Pick<
 type Line = BankStore["lines"][number];
 type Resolution = C.BankReconciliationCreateInput["items"][number]["resolution"];
 type CardGroup = { key: string; acquirer: { id: string; name: string }; dueOn: string; open: bigint; titles: Title[] };
+/** Acima do limite da baixa, o repasse vem sem as parcelas. */
+const fits = (group: CardGroup) => group.titles.length <= C.MAX_SETTLEMENT_LINES;
 
 const DAY_MS = 86_400_000;
 const shift = (on: string, by: number) =>
@@ -84,7 +86,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
   const reconciliationOf = (line: Line) => active().find((r) => r.lines.some((l) => l.id === line.id));
   const beforeOpening = (line: Line) => {
     const opened = opening(line.accountId);
-    return !reconciliationOf(line) && opened !== null && line.postedOn <= opened;
+    return opened !== null && line.postedOn <= opened;
   };
   const statusOf = (line: Line): C.BankLineStatus => {
     const found = reconciliationOf(line);
@@ -231,7 +233,10 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
       legalEntity: { id: a.legalEntityId, name: a.legalEntityName },
       unit: a.unitId ? { id: a.unitId, name: a.unitName ?? "" } : null,
       bankCode: a.bankCode,
+      branch: a.branch,
+      accountNumber: a.accountNumber,
       status: a.status,
+      openedOn: opening(a.id),
       canWrite: writes(a),
       pending: { count: pending.length, inflow: side(1n), outflow: side(-1n) },
       missingInBank: { count: alone.length, total: money(sumCents(alone, (m) => m.net)) },
@@ -274,7 +279,11 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
       origin: t.origin,
       description: view.description,
       counterparty: view.counterparty.name,
+      counterpartyId: ["company", "supplier", "acquirer"].includes(view.counterparty.kind)
+        ? view.counterparty.id
+        : null,
       unitName: view.unitName,
+      issuedOn: view.issuedOn,
       dueOn: t.dueOn,
       open: money(signedOpen(t)),
       withholdings: t.direction === "payable" ? (view.withholdings?.items ?? []) : [],
@@ -282,7 +291,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
   };
   const cardGroups = (account: C.FinanceAccount, from: string, to: string): CardGroup[] => {
     const groups = new Map<string, CardGroup>();
-    for (const t of openTitles(account).filter(isCard)) {
+    for (const t of openTitles(account).filter((t) => t.origin === "card")) {
       const { counterparty } = titleView(db(), s, t);
       const dueOn = dueOf(t);
       if (!counterparty.id || dueOn < from || dueOn > to) continue;
@@ -296,8 +305,17 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
       };
       groups.set(key, { ...group, open: group.open + signedOpen(t), titles: [...group.titles, t] });
     }
-    return [...groups.values()].filter((g) => g.open > 0n && g.titles.length <= C.MAX_SETTLEMENT_LINES);
+    return [...groups.values()];
   };
+  /** Os débitos em aberto das adquirentes: elas descontam de um repasse qualquer. */
+  const cardDebits = (account: C.FinanceAccount): C.BankCardDebit[] =>
+    openTitles(account)
+      .filter((t) => t.origin === "acquirer_debit")
+      .flatMap((t) => {
+        const { id: acquirerId } = titleView(db(), s, t).counterparty;
+        return acquirerId ? [{ ...titleOption(t), acquirerId }] : [];
+      })
+      .sort((a, b) => b.issuedOn.localeCompare(a.issuedOn));
   const deposits = (accountId: string) =>
     db().financeTransfers.filter((t) => t.kind === "deposit" && t.status === "in_transit" && t.to.id === accountId);
   /** A baixa de tudo o que falta, com as retenções previstas. */
@@ -467,15 +485,16 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
             ? "A agência ou o número da conta no arquivo é diferente do cadastro."
             : "O arquivo é de outro banco.",
         );
+      const statement = C.joinBankStatements(ours);
+      if (!statement) return refused(C.BANK_STATEMENT_GAP_MESSAGE);
       return atomic(db(), () => {
         const content = contentKey(bytes);
         const same = importsOf(accountId).find((i) => i.content === content);
         if (same) return { ...importView(same.id), created: false };
-        const last = [...ours].sort((a, b) => a.periodEnd.localeCompare(b.periodEnd)).at(-1)!;
-        const periodStart = ours.map((o) => o.periodStart).sort()[0]!;
+        const { periodStart, periodEnd: end, balance, lines: all } = statement;
         if (periodStart > today()) return refused("O período do extrato ainda não começou.");
-        const periodEnd = last.periodEnd > today() ? today() : last.periodEnd;
-        const lines = ours.flatMap((o) => o.lines).filter((l) => l.postedOn <= today());
+        const periodEnd = end > today() ? today() : end;
+        const lines = all.filter((l) => l.postedOn <= today());
         const known = db()
           .bank.lines.filter((l) => l.accountId === accountId && l.postedOn >= periodStart && l.postedOn <= periodEnd)
           .map((l) => ({ ...l, cents: cents(l.amount) }));
@@ -488,7 +507,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
           periodEnd,
           lines: lines.length,
           added: added.length,
-          balance: last.balance ? { amount: money(last.balance.cents), on: last.balance.on } : null,
+          balance: balance ? { amount: money(balance.cents), on: balance.on } : null,
           imported: stamp(s),
           content,
         });
@@ -572,6 +591,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
             (c) => c.dueOn,
           )
         : [];
+      const debits = incoming ? cardDebits(account) : [];
       const waiting = incoming
         ? near(
             deposits(account.id),
@@ -592,8 +612,10 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
             acquirer: c.acquirer,
             dueOn: c.dueOn,
             open: money(c.open),
-            titles: c.titles.map(titleOption),
+            installments: c.titles.length,
+            titles: fits(c) ? c.titles.map(titleOption) : [],
           })),
+          cardDebits: cut(debits),
           deposits: cut(waiting).map((d) => ({ id: d.id, from: d.from.name, sentOn: d.movedOn, amount: d.amount })),
           opposites: cut(opposites).map(core),
           accounts: db()
@@ -606,7 +628,9 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
                 writes(a),
             )
             .map(({ id, name }) => ({ id, name })),
-          truncated: [movements, titles, cards, waiting, opposites].some((l) => l.length > C.BANK_LINE_OPTIONS_LIMIT),
+          truncated: Object.entries({ movements, titles, cards, cardDebits: debits, deposits: waiting, opposites })
+            .filter(([, rows]) => rows.length > C.BANK_LINE_OPTIONS_LIMIT)
+            .map(([list]) => list),
         }),
       );
     },
@@ -650,27 +674,27 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
                 on: d.movedOn,
                 resolution: { kind: "deposit" as const, transferId: d.id, note: null },
               })),
-              ...cardGroups(account, first, last).map((c) => ({
-                key: c.key,
-                cents: c.open,
-                ...C.BANK_MATCH_WINDOWS.card,
-                kind: "card" as const,
-                label: `Repasse ${c.acquirer.name} · ${c.titles.length === 1 ? "1 parcela" : `${c.titles.length} parcelas`}`,
-                on: c.dueOn,
-                resolution: settle(c.titles.map(titleOption).map((t) => ({ ...t, withholdings: [] }))),
-              })),
+              ...cardGroups(account, first, last)
+                .filter(fits)
+                .map((c) => ({
+                  key: c.key,
+                  cents: c.open,
+                  ...C.BANK_MATCH_WINDOWS.card,
+                  kind: "card" as const,
+                  label: `Repasse ${c.acquirer.name} · ${c.titles.length === 1 ? "1 parcela" : `${c.titles.length} parcelas`}`,
+                  on: c.dueOn,
+                  resolution: settle(c.titles.map(titleOption).map((t) => ({ ...t, withholdings: [] }))),
+                })),
               ...openTitles(account)
                 .filter((t) => !isCard(t) && dueOf(t) >= first && dueOf(t) <= last)
                 .map((t) => {
                   const option = titleOption(t);
-                  const counter = t.origin === "counter_pix" || t.origin === "counter_transfer";
                   return {
                     key: t.id,
                     cents: signedOpen(t) + C.withholdingsCents(option.withholdings),
-                    ...(counter ? C.BANK_MATCH_WINDOWS.counter : C.BANK_MATCH_WINDOWS.title),
+                    ...C.bankTitleMatch(option),
                     kind: "title" as const,
                     label: `${option.description} · ${option.counterparty}`,
-                    on: counter ? titleView(db(), s, t).issuedOn : dueOf(t),
                     resolution: settle([option]),
                   };
                 }),

@@ -5,6 +5,8 @@ import {
   type BankMatchCandidate,
   BankReconciliationCreateRequestSchema,
   bankStatementMismatch,
+  bankTitleMatch,
+  joinBankStatements,
   type KnownBankLine,
   maskBankText,
   matchBankLines,
@@ -15,9 +17,17 @@ import {
 
 const bytes = (text: string) => new TextEncoder().encode(text);
 const latin = (text: string) => Uint8Array.from(text, (c) => c.charCodeAt(0));
-const line = (o: { on?: string; amount?: string; fit?: string; memo?: string; type?: string; name?: string }) =>
+const line = (o: {
+  on?: string;
+  amount?: string;
+  fit?: string;
+  memo?: string;
+  type?: string;
+  name?: string;
+  check?: string;
+}) =>
   `<STMTTRN><TRNTYPE>${o.type ?? 'CREDIT'}<DTPOSTED>${o.on ?? '20261205'}120000[-3:BRT]<TRNAMT>${o.amount ?? '150.00'}<FITID>${o.fit ?? '1'}` +
-  `${o.name ? `<NAME>${o.name}` : ''}<MEMO>${o.memo ?? 'PIX RECEBIDO'}</STMTTRN>`;
+  `${o.check ? `<CHECKNUM>${o.check}` : ''}${o.name ? `<NAME>${o.name}` : ''}<MEMO>${o.memo ?? 'PIX RECEBIDO'}</STMTTRN>`;
 const ofx = (lines: string, o: { account?: string; list?: string; balance?: string; currency?: string } = {}) =>
   `OFXHEADER:100\r\nDATA:OFXSGML\r\nVERSION:102\r\nCHARSET:1252\r\n\r\n<OFX><SIGNONMSGSRSV1><SONRS><LANGUAGE>POR</SONRS></SIGNONMSGSRSV1>` +
   `<BANKMSGSRSV1><STMTTRNRS><TRNUID>1<STMTRS><CURDEF>${o.currency ?? 'BRL'}` +
@@ -79,6 +89,58 @@ describe('leitor de OFX', () => {
     expect(signed.lines.map((l) => l.cents)).toEqual([-100n, 3000n]);
   });
 
+  it('a tarifa positiva sozinha é um estorno, não uma saída', () => {
+    const file = read(ofx(line({}) + line({ type: 'FEE', amount: '12.00', fit: '2', memo: 'ESTORNO TARIFA' })));
+    expect(file.lines.map((l) => l.cents)).toEqual([15000n, 1200n]);
+  });
+
+  it('lê o texto em CDATA como texto comum', () => {
+    const memo = '<![CDATA[PIX <ANA> & CIA]]>';
+    expect(read(ofx(line({ memo }) + line({ memo: '<![CDATA[SEM FIM', fit: '2' }))).lines[0]!.memo).toBe(
+      'PIX <ANA> & CIA',
+    );
+  });
+
+  it('a referência sem letra nem número é vazia, e o invisível sai do texto', () => {
+    const file = read(
+      ofx(
+        line({ check: '-' }) +
+          line({ check: '000\u00ad123', fit: '2' }) +
+          line({ check: '529.982.247-25', fit: 'E52998224725', memo: 'TA\u200bRIFA' }),
+      ),
+    );
+    expect(file.lines.map((l) => l.reference)).toEqual([null, '000123', '•••.•••.•••-25']);
+    expect(file.lines[2]).toMatchObject({ fitId: 'E•••.•••.•••-25', memo: 'TARIFA' });
+  });
+
+  it('o período trocado volta para a ordem', () => {
+    const file = read(ofx('', { list: '<DTSTART>20261210<DTEND>20261201' }));
+    expect([file.periodStart, file.periodEnd]).toEqual(['2026-12-01', '2026-12-10']);
+  });
+
+  it('o limite de lançamentos é do arquivo, somando os extratos', () => {
+    const body = ofx(line({}).repeat(2600));
+    const statement = /<STMTTRNRS>.*<\/STMTTRNRS>/s.exec(body)![0];
+    expect(readBankStatement(bytes(body)).ok).toBe(true);
+    expect(readBankStatement(bytes(body.replace('</BANKMSGSRSV1>', `${statement}</BANKMSGSRSV1>`)))).toEqual({
+      ok: false,
+      problem: 'too_many_lines',
+    });
+  });
+
+  it('junta os extratos da mesma conta sem repetir os dias em comum nem esconder os que faltam', () => {
+    const part = (from: string, to: string, ...fits: string[]) =>
+      read(
+        ofx(fits.map((fit) => line({ fit, on: to, memo: `PIX ${fit}` })).join(''), {
+          list: `<DTSTART>${from}<DTEND>${to}`,
+        }),
+      );
+    const joined = joinBankStatements([part('20261201', '20261210', 'a'), part('20261205', '20261210', 'a', 'b')]);
+    expect(joined?.lines.map((l) => l.fitId)).toEqual(['a', 'b']);
+    expect([joined?.periodStart, joined?.periodEnd]).toEqual(['2026-12-01', '2026-12-10']);
+    expect(joinBankStatements([part('20261001', '20261031', 'a'), part('20261201', '20261210', 'b')])).toBeNull();
+  });
+
   it('junta nome e histórico sem repetir', () => {
     const file = read(
       ofx(line({ name: 'CIELO', memo: 'Cielo vendas débito' }) + line({ name: 'PIX', memo: 'Fulana', fit: '2' })),
@@ -127,6 +189,11 @@ describe('valores do banco', () => {
     ['10.5000', 1050n],
     ['1.234.567,00', 123456700n],
     ['1.234', null],
+    ['1.500', null],
+    ['25,000', null],
+    ['1234.500', 123450n],
+    ['0.500', 50n],
+    ['1,234.500', 123450n],
     ['12,34,56', null],
     ['1.23.456,00', null],
     ['abc', null],
@@ -142,6 +209,12 @@ describe('dados pessoais no histórico do banco', () => {
     expect(maskBankText('CHAVE fulana@exemplo.com.br')).toBe('CHAVE •••@•••');
     expect(maskBankText('CHAVE +5582999990000 e (82) 99999-1234')).toBe('CHAVE •••••-0000 e •••••-1234');
     expect(maskBankText('82999990000')).toBe('•••••-0000');
+    for (const cpf of ['00052998224725', '529982247-25', '529 982 247 25', '052998224725'])
+      expect(maskBankText(`PIX ${cpf} ANA`)).toBe('PIX •••.•••.•••-25 ANA');
+    for (const phone of ['82 99999-8888', '+55 82 99999-8888', '82 999998888', '(82)99999 8888', '5582999998888'])
+      expect(maskBankText(`PIX ${phone}`)).toBe('PIX •••••-8888');
+    expect(maskBankText('FIXO (82) 3333-4444 e 82 3333-4444')).toBe('FIXO •••••-4444 e •••••-4444');
+    expect(maskBankText('PIX joao.silva@gmail')).toBe('PIX •••@•••');
     expect(maskBankText('TED 11.222.333/0001-81 DOC 11222333000181 NR 12345678901')).toBe(
       'TED 11.222.333/0001-81 DOC 11222333000181 NR 12345678901',
     );
@@ -225,6 +298,13 @@ describe('sugestões', () => {
   it('não escolhe entre dois candidatos nem entre dois lançamentos', () => {
     expect(matchBankLines([b('l1', '2026-12-05')], [c('m1', '2026-12-04'), c('m2', '2026-12-06')])).toEqual([]);
     expect(matchBankLines([b('l1', '2026-12-04'), b('l2', '2026-12-06')], [c('m1', '2026-12-05')])).toEqual([]);
+  });
+
+  it('a conta do balcão conta da venda, e as outras, do vencimento', () => {
+    const dates = { issuedOn: '2026-12-01', dueOn: '2026-12-10' };
+    expect(bankTitleMatch({ origin: 'counter_pix', ...dates })).toEqual({ on: '2026-12-01', from: 0, to: 3 });
+    expect(bankTitleMatch({ origin: 'manual', ...dates })).toEqual({ on: '2026-12-10', from: -5, to: 5 });
+    expect(bankTitleMatch({ origin: 'manual', ...dates, dueOn: null }).on).toBe('2026-12-01');
   });
 
   it('respeita a janela de cada origem', () => {

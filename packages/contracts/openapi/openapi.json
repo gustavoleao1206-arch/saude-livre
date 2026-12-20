@@ -99472,12 +99472,26 @@
             "nullable": true,
             "type": "string"
           },
+          "branch": {
+            "nullable": true,
+            "type": "string"
+          },
+          "accountNumber": {
+            "nullable": true,
+            "type": "string"
+          },
           "status": {
             "type": "string",
             "enum": [
               "active",
               "inactive"
             ]
+          },
+          "openedOn": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
           },
           "canWrite": {
             "type": "boolean"
@@ -99658,7 +99672,10 @@
           "legalEntity",
           "unit",
           "bankCode",
+          "branch",
+          "accountNumber",
           "status",
+          "openedOn",
           "canWrite",
           "pending",
           "missingInBank",
@@ -100129,8 +100146,19 @@
                 "counterparty": {
                   "type": "string"
                 },
+                "counterpartyId": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
                 "unitName": {
                   "type": "string"
+                },
+                "issuedOn": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                 },
                 "dueOn": {
                   "nullable": true,
@@ -100154,7 +100182,9 @@
                 "origin",
                 "description",
                 "counterparty",
+                "counterpartyId",
                 "unitName",
+                "issuedOn",
                 "dueOn",
                 "open",
                 "withholdings"
@@ -100194,6 +100224,11 @@
                   "type": "string",
                   "pattern": "^\\d{1,12}\\.\\d{2}$"
                 },
+                "installments": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "titles": {
                   "type": "array",
                   "items": {
@@ -100228,8 +100263,19 @@
                       "counterparty": {
                         "type": "string"
                       },
+                      "counterpartyId": {
+                        "nullable": true,
+                        "type": "string",
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                      },
                       "unitName": {
                         "type": "string"
+                      },
+                      "issuedOn": {
+                        "type": "string",
+                        "format": "date",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
                       },
                       "dueOn": {
                         "nullable": true,
@@ -100253,7 +100299,9 @@
                       "origin",
                       "description",
                       "counterparty",
+                      "counterpartyId",
                       "unitName",
+                      "issuedOn",
                       "dueOn",
                       "open",
                       "withholdings"
@@ -100266,7 +100314,94 @@
                 "acquirer",
                 "dueOn",
                 "open",
+                "installments",
                 "titles"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "cardDebits": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "sale_invoice",
+                    "sale_credit",
+                    "card",
+                    "counter_pix",
+                    "counter_transfer",
+                    "acquirer_debit",
+                    "stock_receipt",
+                    "refund",
+                    "manual",
+                    "legacy",
+                    "intercompany",
+                    "received_note",
+                    "tax_assessment"
+                  ]
+                },
+                "description": {
+                  "type": "string"
+                },
+                "counterparty": {
+                  "type": "string"
+                },
+                "counterpartyId": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "unitName": {
+                  "type": "string"
+                },
+                "issuedOn": {
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "dueOn": {
+                  "nullable": true,
+                  "type": "string",
+                  "format": "date",
+                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                },
+                "open": {
+                  "type": "string",
+                  "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+                },
+                "withholdings": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Withholding"
+                  }
+                },
+                "acquirerId": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                }
+              },
+              "required": [
+                "id",
+                "origin",
+                "description",
+                "counterparty",
+                "counterpartyId",
+                "unitName",
+                "issuedOn",
+                "dueOn",
+                "open",
+                "withholdings",
+                "acquirerId"
               ],
               "additionalProperties": false
             }
@@ -100362,7 +100497,18 @@
             }
           },
           "truncated": {
-            "type": "boolean"
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "movements",
+                "titles",
+                "cards",
+                "cardDebits",
+                "deposits",
+                "opposites"
+              ]
+            }
           }
         },
         "required": [
@@ -100370,6 +100516,7 @@
           "movements",
           "titles",
           "cards",
+          "cardDebits",
           "deposits",
           "opposites",
           "accounts",

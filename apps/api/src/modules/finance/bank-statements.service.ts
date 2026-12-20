@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   BANK_STATEMENT_FILE_PROBLEM_LABELS,
+  BANK_STATEMENT_GAP_MESSAGE,
   type BankReconciliationAccount,
   type BankStatementFile,
   type BankStatementImport,
@@ -10,6 +11,7 @@ import {
   bankStatementMismatch,
   type BankStatementUploaded,
   centsToMoney,
+  joinBankStatements,
   moneyToCents,
   newBankLines,
   readBankStatement,
@@ -39,16 +41,6 @@ const dateColumn = (day: string): Date => new Date(`${day}T00:00:00Z`);
 const INSERT_CHUNK = 1000;
 /** Um extrato de 5.000 lançamentos, comparado com os que já existem. */
 const UPLOAD_TIMEOUT_MS = 60_000;
-
-/** O arquivo pode trazer mais de um extrato da mesma conta (um por mês): valem como um só, com o saldo do mais novo. */
-function joined(statements: readonly BankStatementFile[]): BankStatementFile {
-  const last = [...statements].sort((a, b) => (a.periodEnd < b.periodEnd ? -1 : 1)).at(-1)!;
-  return {
-    ...last,
-    periodStart: statements.map((s) => s.periodStart).sort()[0]!,
-    lines: statements.flatMap((s) => s.lines),
-  };
-}
 
 /** ADR-0059 §2 e §5 — o extrato enviado, as contas e a comparação dos saldos. */
 @Injectable()
@@ -172,7 +164,11 @@ export class BankStatementsService {
           : 'O arquivo é de outro banco.',
       });
     }
-    return joined(ours);
+    const statement = joinBankStatements(ours);
+    if (!statement) {
+      throw new ProblemException('finance.bank_statement_invalid', { detail: BANK_STATEMENT_GAP_MESSAGE });
+    }
+    return statement;
   }
 
   // ---------------------------------------------------------------- extratos enviados
@@ -257,7 +253,7 @@ export class BankStatementsService {
       if (accounts.length === 0) return { items: [] };
       const ids = accounts.map((a) => a.id);
       const network = readsNetwork(auth);
-      const [entities, units, pending, missing, imports, balances] = await Promise.all([
+      const [entities, units, pending, missing, imports, openings, balances] = await Promise.all([
         tx.legalEntity.findMany({
           where: { id: { in: accounts.map((a) => a.legalEntityId) } },
           select: { id: true, tradeName: true, corporateName: true },
@@ -285,6 +281,8 @@ export class BankStatementsService {
           select: { accountId: true, periodStart: true, periodEnd: true, importedAt: true, importedBy: true },
           orderBy: { id: 'asc' },
         }),
+        tx.$queryRaw<{ account_id: string; day: Date }[]>`
+          SELECT o.account_id, o.opened_on AS day FROM bank_account_openings o WHERE o.account_id = ANY(${ids}::uuid[])`,
         network ? this.balances(tx, ids) : [],
       ]);
       const names = await userNames(
@@ -301,13 +299,17 @@ export class BankStatementsService {
           const wait = pending.find((p) => p.account_id === a.id);
           const alone = missing.find((x) => x.account_id === a.id);
           const balance = balances.find((b) => b.account_id === a.id);
+          const opening = openings.find((o) => o.account_id === a.id);
           return {
             id: a.id,
             name: a.name,
             legalEntity: { id: entity.id, name: entity.tradeName ?? entity.corporateName },
             unit: unit ?? null,
             bankCode: a.bankCode,
+            branch: a.branch,
+            accountNumber: a.accountNumber,
             status: a.status as 'active' | 'inactive',
+            openedOn: opening ? dateOf(opening.day) : null,
             canWrite: writesAccount(auth, a),
             pending: {
               count: wait?.count ?? 0,

@@ -168,7 +168,7 @@ CREATE VIEW "bank_account_openings" WITH (security_invoker = true) AS
    WHERE o."status" = 'approved'
    GROUP BY 1, 2;
 
--- A situação de cada lançamento do banco. `before_opening`: anterior ao saldo inicial e sem conciliação.
+-- A situação de cada lançamento do banco. `before_opening`: de até o dia do saldo inicial, com ou sem conciliação.
 CREATE VIEW "bank_line_states" WITH (security_invoker = true) AS
   SELECT l."tenant_id", l."id", l."account_id", l."import_id", l."posted_on", l."amount", l."memo", l."reference",
          i."reconciliation_id",
@@ -176,7 +176,7 @@ CREATE VIEW "bank_line_states" WITH (security_invoker = true) AS
               WHEN r."id" IS NOT NULL THEN 'reconciled'
               WHEN l."posted_on" <= o.opened_on THEN 'ignored'
               ELSE 'pending' END AS status,
-         (r."id" IS NULL AND coalesce(l."posted_on" <= o.opened_on, false)) AS before_opening
+         coalesce(l."posted_on" <= o.opened_on, false) AS before_opening
     FROM "bank_statement_lines" l
     LEFT JOIN "bank_reconciliation_items" i ON i."tenant_id" = l."tenant_id" AND i."line_id" = l."id" AND i."active"
     LEFT JOIN "bank_reconciliations" r ON r."tenant_id" = i."tenant_id" AND r."id" = i."reconciliation_id"
@@ -357,6 +357,43 @@ ALTER TABLE "finance_transfers" ADD COLUMN "moved_on" DATE, ADD COLUMN "received
 ALTER TABLE "finance_transfers" ADD CONSTRAINT "finance_transfers_days_check"
   CHECK (("moved_on" IS NULL OR "kind" IN ('transfer', 'deposit')) AND ("received_on" IS NULL OR "kind" = 'deposit'));
 GRANT UPDATE ("received_on") ON "finance_transfers" TO sl_app;
+-- A mesma guarda de 20261129100000: as datas também não mudam depois de gravadas.
+CREATE OR REPLACE FUNCTION "finance_transfers_guard"() RETURNS trigger
+  LANGUAGE plpgsql
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'finance_transfers não é excluída' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF (NEW.tenant_id, NEW.id, NEW.kind, NEW.from_account_id, NEW.to_account_id, NEW.unit_id, NEW.amount, NEW.session_id,
+      NEW.note, NEW.recorded_at, NEW.recorded_by, NEW.moved_on)
+     IS DISTINCT FROM
+     (OLD.tenant_id, OLD.id, OLD.kind, OLD.from_account_id, OLD.to_account_id, OLD.unit_id, OLD.amount, OLD.session_id,
+      OLD.note, OLD.recorded_at, OLD.recorded_by, OLD.moved_on) THEN
+    RAISE EXCEPTION 'finance_transfer_immutable: a transferência só recebe a chegada, o cancelamento ou o estorno, uma vez'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_transfer_immutable';
+  END IF;
+  IF NEW.status = 'reversed' THEN
+    IF OLD.kind NOT IN ('transfer', 'deposit') OR OLD.status NOT IN ('in_transit', 'done')
+       OR (NEW.received_at, NEW.received_by, NEW.received_amount, NEW.receive_note, NEW.received_on, NEW.cancelled_at, NEW.cancelled_by)
+          IS DISTINCT FROM
+          (OLD.received_at, OLD.received_by, OLD.received_amount, OLD.receive_note, OLD.received_on, OLD.cancelled_at, OLD.cancelled_by)
+       OR NEW.reversed_by IS DISTINCT FROM coalesce(NULLIF(current_setting('app.user_id', true), '')::uuid, NEW.reversed_by) THEN
+      RAISE EXCEPTION 'finance_transfer_immutable: só a transferência feita ou o depósito se estornam, uma vez'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_transfer_immutable';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status IN ('done', 'cancelled', 'reversed')
+     OR NOT (OLD.status IN ('pending_receipt', 'in_transit') AND NEW.status IN ('done', 'cancelled'))
+     OR (NEW.status = 'cancelled' AND OLD.kind NOT IN ('cash_withdrawal', 'cash_supply')) THEN
+    RAISE EXCEPTION 'finance_transfer_immutable: a transferência só recebe a chegada, o cancelamento ou o estorno, uma vez'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_transfer_immutable';
+  END IF;
+  RETURN NEW;
+END
+$$;
 
 -- A mesma função de 20261129100000, com a data informada na transferência, no depósito e na chegada dele.
 CREATE OR REPLACE FUNCTION public.finance_post(p_kind text, p_ref_id uuid, p_recorded_by uuid)
@@ -820,8 +857,17 @@ BEGIN
      WHERE m.tenant_id = v_tenant AND m.settlement_batch_id = v_batch.id AND m.kind = 'settlement';
     SELECT (now() AT TIME ZONE coalesce(u.timezone, 'America/Sao_Paulo'))::date INTO v_today
       FROM (SELECT 1) one LEFT JOIN public.units u ON u.tenant_id = v_tenant AND u.id = v_entity;
-    RETURN public.finance_apply(v_tenant, v_a, v_entity, 'settlement_reversal',
-      CASE WHEN v_batch.direction = 'receivable' THEN -v_line.amount ELSE v_line.amount END,
+    v_amount := CASE WHEN v_batch.direction = 'receivable' THEN -v_line.amount ELSE v_line.amount END;
+    -- O ajuste da adquirente volta com a última linha (ADR-0059 §3.6): a baixa estornada por inteiro soma zero.
+    IF v_batch.adjustment_amount IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM public.finance_settlements s
+          WHERE s.tenant_id = v_tenant AND s.batch_id = v_batch.id AND s.reversed_at IS NULL) THEN
+      v_amount := v_amount - v_batch.adjustment_amount;
+    END IF;
+    IF v_amount = 0 THEN
+      RETURN NULL;
+    END IF;
+    RETURN public.finance_apply(v_tenant, v_a, v_entity, 'settlement_reversal', v_amount,
       v_today, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, p_recorded_by, v_batch.id, v_line.id);
   END IF;
 
@@ -830,6 +876,236 @@ BEGIN
 END
 $function$;
 ALTER FUNCTION "finance_post"(text, uuid, uuid) OWNER TO sl_owner;
+
+-- A mesma conferência de 20261128000000, com o estorno do ajuste da adquirente.
+CREATE OR REPLACE FUNCTION "finance_ledger_divergences"()
+  RETURNS TABLE (check_name text, ref_id uuid, detail text)
+  LANGUAGE sql STABLE
+  SET search_path = pg_catalog, public, pg_temp
+AS $$
+  -- saldo × soma do razão
+  SELECT 'balance', coalesce(b.account_id, l.account_id),
+         format('saldo %s, razão %s', b.balance, l.total)
+    FROM public.finance_balances b
+    FULL JOIN (SELECT m.account_id, sum(m.amount) AS total FROM public.finance_movements m GROUP BY m.account_id) l
+      ON l.account_id = b.account_id
+   WHERE coalesce(b.balance, 0) <> coalesce(l.total, 0)
+  UNION ALL
+  -- pago, devolvido e pendente da venda × linhas (balcão: pagamentos e devoluções; empresa: baixas da
+  -- fatura e do crédito, e o crédito em aberto)
+  SELECT 'sale_totals', s.id,
+         format('pago %s/%s, devolvido %s/%s, pendente %s/%s', s.paid_total, x.paid, s.refunded_total, x.done,
+                s.refund_pending_total, x.pending)
+    FROM public.sales s
+    CROSS JOIN LATERAL (
+      SELECT CASE WHEN s.billing = 'invoice' THEN coalesce(i.paid, 0) ELSE coalesce(p.paid, 0) END AS paid,
+             CASE WHEN s.billing = 'invoice' THEN coalesce(i.done, 0) ELSE coalesce(r.done, 0) END AS done,
+             CASE WHEN s.billing = 'invoice' THEN coalesce(c.pending, 0) ELSE coalesce(r.pending, 0) END AS pending
+        FROM (SELECT sum(amount) AS paid FROM public.sale_payments WHERE sale_id = s.id AND corrected_at IS NULL) p,
+             (SELECT sum(amount) FILTER (WHERE status = 'done') AS done,
+                     sum(amount) FILTER (WHERE status IN ('pending', 'sent_to_finance')) AS pending
+                FROM public.sale_refunds WHERE sale_id = s.id) r,
+             (SELECT sum(st.principal) FILTER (WHERE t.origin = 'sale_invoice') AS paid,
+                     sum(st.principal) FILTER (WHERE t.origin = 'sale_credit') AS done
+                FROM public.finance_settlements st JOIN public.finance_titles t ON t.id = st.title_id
+               WHERE t.sale_id = s.id AND st.reversed_at IS NULL) i,
+             (SELECT sum(amount - settled_amount) AS pending FROM public.finance_titles
+               WHERE sale_id = s.id AND origin = 'sale_credit' AND status <> 'cancelled') c) x
+   WHERE s.paid_total <> x.paid OR s.refunded_total <> x.done OR s.refund_pending_total <> x.pending
+  UNION ALL
+  -- dinheiro do balcão × razão (valor e conta da sessão)
+  SELECT 'cash_payment', p.id, format('pagamento %s, movimento %s', p.amount, m.amount)
+    FROM public.sale_payments p
+    JOIN public.cash_sessions cs ON cs.id = p.session_id
+    LEFT JOIN public.finance_movements m ON m.payment_id = p.id AND m.kind = 'sale_payment'
+   WHERE p.method = 'cash' AND (m.id IS NULL OR m.amount <> p.amount OR m.account_id <> cs.account_id)
+  UNION ALL
+  SELECT 'cash_refund', r.id, format('devolução %s, movimento %s', r.amount, m.amount)
+    FROM public.sale_refunds r
+    LEFT JOIN public.finance_movements m ON m.refund_id = r.id AND m.kind = 'sale_refund'
+   WHERE r.method = 'cash' AND r.status = 'done' AND (m.id IS NULL OR m.amount <> -r.amount)
+  UNION ALL
+  -- receita extra do caixa × razão (valor e conta da sessão)
+  SELECT 'cash_income', i.id, format('receita %s, movimento %s', i.amount, m.amount)
+    FROM public.cash_incomes i
+    JOIN public.cash_sessions cs ON cs.id = i.session_id
+    LEFT JOIN public.finance_movements m ON m.income_id = i.id AND m.kind = 'cash_income'
+   WHERE m.id IS NULL OR m.amount <> i.amount OR m.account_id <> cs.account_id
+  UNION ALL
+  -- estorno aprovado no caixa × razão: a despesa ou a receita estornada uma vez, a sangria nas duas contas
+  SELECT 'cash_reversal', q.id, format('estornos lançados %s', coalesce(x.n, 0))
+    FROM public.cash_reversal_requests q
+    LEFT JOIN LATERAL (
+      SELECT count(*) AS n FROM public.finance_movements r
+        JOIN public.finance_movements o ON o.id = r.reverses_id
+       WHERE r.kind = 'reversal'
+         AND ((q.target = 'expense' AND o.kind = 'cash_expense' AND o.expense_id = q.expense_id)
+           OR (q.target = 'income' AND o.kind = 'cash_income' AND o.income_id = q.income_id)
+           OR (q.target = 'withdrawal' AND o.kind IN ('transfer_out', 'transfer_in') AND o.transfer_id = q.transfer_id))) x
+      ON true
+   WHERE q.status = 'approved' AND coalesce(x.n, 0) <> CASE WHEN q.target = 'withdrawal' THEN 2 ELSE 1 END
+  UNION ALL
+  -- transferência: o que sai de uma conta entra em outra (as diferenças de chegada ficam à parte); a
+  -- transferência sem nenhum movimento também aparece, salvo o suprimento pendente, recusado ou retirado
+  SELECT 'transfer', t.id, format('soma dos movimentos %s', x.total)
+    FROM public.finance_transfers t
+    LEFT JOIN (SELECT m.transfer_id, sum(m.amount) AS total, count(*) AS n FROM public.finance_movements m
+                WHERE m.transfer_id IS NOT NULL AND m.kind <> 'cash_difference' GROUP BY m.transfer_id) x
+      ON x.transfer_id = t.id
+   WHERE (x.n IS NULL AND NOT (t.kind = 'cash_supply'
+                               AND (t.status IN ('pending_receipt', 'cancelled') OR t.received_amount = 0)))
+      OR (x.n IS NOT NULL AND t.kind = 'cash_supply' AND t.status IN ('pending_receipt', 'cancelled'))
+      OR x.total <> 0
+  UNION ALL
+  -- sessão fechada: a diferença registrada é a lançada no razão
+  SELECT 'cash_session', cs.id, format('diferença %s, razão %s', cs.difference, coalesce(d.total, 0))
+    FROM public.cash_sessions cs
+    LEFT JOIN (SELECT m.session_id, sum(m.amount) AS total FROM public.finance_movements m
+                WHERE m.kind = 'cash_difference' AND m.stage = 'closing' GROUP BY m.session_id) d
+      ON d.session_id = cs.id
+   WHERE cs.status = 'closed' AND coalesce(cs.difference, 0) <> coalesce(d.total, 0)
+  UNION ALL
+  -- unidade do movimento × conta (caixa e cofre)
+  SELECT 'movement_unit', m.id, 'unidade do movimento diferente da conta'
+    FROM public.finance_movements m JOIN public.finance_accounts a ON a.id = m.account_id
+   WHERE a.kind IN ('cash_register', 'safe') AND m.unit_id IS DISTINCT FROM a.unit_id
+  UNION ALL
+  -- direitos de dose × doses vendidas − canceladas
+  SELECT 'entitlements', i.id, format('item %s − %s, direitos %s', i.quantity, i.cancelled_quantity, e.live)
+    FROM public.sale_items i
+    JOIN public.sales s ON s.id = i.sale_id AND s.status IN ('confirmed', 'cancelled')
+    LEFT JOIN (SELECT sale_item_id, count(*) FILTER (WHERE status <> 'cancelled') AS live
+                 FROM public.dose_entitlements GROUP BY sale_item_id) e ON e.sale_item_id = i.id
+   WHERE i.item_kind = 'vaccine' AND coalesce(e.live, 0) <> i.quantity - i.cancelled_quantity
+  UNION ALL
+  -- recebíveis do balcão × pagamento vigente, descontado o estorno no cartão
+  SELECT 'counter_receivable', p.id,
+         format('pagamento %s, títulos %s, estornos no cartão %s', p.amount, coalesce(t.total, 0), coalesce(r.total, 0))
+    FROM public.sale_payments p
+    LEFT JOIN (SELECT payment_id, sum(CASE WHEN origin = 'acquirer_debit' THEN -amount ELSE amount END) AS total
+                 FROM public.finance_titles
+                WHERE origin IN ('card', 'counter_pix', 'counter_transfer', 'acquirer_debit')
+                  AND status <> 'cancelled' AND payment_id IS NOT NULL
+                GROUP BY payment_id) t ON t.payment_id = p.id
+    LEFT JOIN (SELECT payment_id, sum(amount) AS total FROM public.sale_refunds
+                WHERE method = 'card_reversal' AND status = 'done'
+                GROUP BY payment_id) r ON r.payment_id = p.id
+   WHERE p.method <> 'cash' AND p.corrected_at IS NULL
+     AND coalesce(t.total, 0) <> p.amount - coalesce(r.total, 0)
+  UNION ALL
+  -- 4b: fatura menos o crédito da empresa × total vigente da venda
+  SELECT 'sale_invoice', s.id, format('total %s, fatura − crédito %s', s.total, coalesce(t.total, 0))
+    FROM public.sales s
+    LEFT JOIN (SELECT sale_id, sum(CASE WHEN origin = 'sale_invoice' THEN amount ELSE -amount END) AS total
+                 FROM public.finance_titles
+                WHERE origin IN ('sale_invoice', 'sale_credit') AND status <> 'cancelled' GROUP BY sale_id) t
+      ON t.sale_id = s.id
+   WHERE s.customer_kind = 'company' AND s.status IN ('confirmed', 'cancelled')
+     AND coalesce(t.total, 0) <> s.total
+  UNION ALL
+  -- 4b: o lote × o movimento da conta (com o sinal da direção)
+  SELECT 'settlement_batch', b.id, format('lote %s, movimento %s', b.amount, m.amount)
+    FROM public.finance_settlement_batches b
+    LEFT JOIN public.finance_movements m ON m.settlement_batch_id = b.id AND m.kind = 'settlement'
+   WHERE m.id IS NULL OR m.amount <> CASE WHEN b.direction = 'receivable' THEN b.amount ELSE -b.amount END
+  UNION ALL
+  -- 4b: o valor baixado do título × as linhas não estornadas
+  SELECT 'settlement_title', t.id, format('baixado %s, linhas %s', t.settled_amount, coalesce(l.total, 0))
+    FROM public.finance_titles t
+    LEFT JOIN (SELECT title_id, sum(principal) AS total FROM public.finance_settlements
+                WHERE reversed_at IS NULL GROUP BY title_id) l ON l.title_id = t.id
+   WHERE t.settled_amount <> coalesce(l.total, 0)
+  UNION ALL
+  -- 4b: a linha estornada tem o movimento do estorno
+  SELECT 'settlement_reversal', s.id, 'estorno sem movimento'
+    FROM public.finance_settlements s
+   WHERE s.reversed_at IS NOT NULL AND NOT EXISTS (
+           SELECT 1 FROM public.finance_movements m WHERE m.settlement_id = s.id AND m.kind = 'settlement_reversal')
+     -- A última linha de valor igual ao ajuste da adquirente volta com ele: os dois se anulam, e a baixa já soma zero.
+     AND coalesce((SELECT sum(m.amount) FROM public.finance_movements m WHERE m.settlement_batch_id = s.batch_id), 1) <> 0
+$$;
+
+-- A mesma visão de 20261220130000, com o estorno do ajuste da adquirente.
+CREATE OR REPLACE VIEW "accounting_settlement_facts" WITH (security_invoker = true) AS
+  WITH line AS (
+    SELECT s."tenant_id", s."id", b."settled_on", b."legal_entity_id", b."account_id", t."unit_id", s."principal", s."interest",
+           s."fine", s."discount", s."withheld", t."direction", t."description",
+           CASE WHEN b."direction" = 'receivable' THEN s."amount" ELSE -s."amount" END AS money,
+           CASE WHEN s."reversed_at" IS NOT NULL
+             THEN greatest((s."reversed_at" AT TIME ZONE u."timezone")::date, b."settled_on") END AS reversed_on,
+           -- A fatura da empresa: o cliente sai pela visão das vendas.
+           CASE t."origin"
+             WHEN 'sale_invoice' THEN NULL
+             WHEN 'card' THEN 'card_receivable'
+             WHEN 'acquirer_debit' THEN 'card_receivable'
+             WHEN 'counter_pix' THEN 'counter_pending'
+             WHEN 'counter_transfer' THEN 'counter_pending'
+             WHEN 'refund' THEN 'refunds_payable'
+             WHEN 'sale_credit' THEN 'refunds_payable'
+             WHEN 'intercompany' THEN 'internal_transfers'
+             WHEN 'tax_assessment' THEN 'taxes_payable'
+             ELSE CASE
+               WHEN t."direction" = 'receivable' THEN 'other_receivables'
+               WHEN t."origin" IN ('legacy', 'stock_receipt') OR t."category_id" IS NULL THEN 'suppliers'
+               ELSE 'payable:' || t."category_id" END
+           END AS principal_rule,
+           CASE
+             WHEN t."direction" = 'receivable' THEN 'discount_granted'
+             WHEN 'supplier_return' = ANY (t."flags") THEN 'supplier_returns'
+             ELSE 'discount_obtained' END AS discount_rule,
+           t."document_number" AS document
+      FROM "finance_settlements" s
+      JOIN "finance_settlement_batches" b ON b."tenant_id" = s."tenant_id" AND b."id" = s."batch_id"
+      JOIN "finance_titles" t ON t."tenant_id" = s."tenant_id" AND t."id" = s."title_id"
+      JOIN "units" u ON u."tenant_id" = t."tenant_id" AND u."id" = t."unit_id"
+  ), amounts AS (
+    SELECT n.*, l.rule, l.amount
+      FROM line n
+     CROSS JOIN LATERAL (VALUES
+       ('finance:' || n."account_id", n.money),
+       (n.principal_rule, CASE n."direction" WHEN 'receivable' THEN -n."principal" ELSE n."principal" END),
+       (CASE n."direction" WHEN 'receivable' THEN 'interest_income' ELSE 'interest_expense' END,
+        CASE n."direction" WHEN 'receivable' THEN -n."interest" ELSE n."interest" END),
+       (CASE n."direction" WHEN 'receivable' THEN 'interest_income' ELSE 'fines' END,
+        CASE n."direction" WHEN 'receivable' THEN -n."fine" ELSE n."fine" END),
+       (n.discount_rule,
+        CASE n."direction" WHEN 'receivable' THEN n."discount" ELSE -n."discount" END),
+       -- ADR-0057: o que o cliente reteve é crédito nosso; o que retivemos do fornecedor é tributo a recolher.
+       (CASE n."direction" WHEN 'receivable' THEN 'withheld_recoverable' ELSE 'withholdings_payable' END,
+        CASE n."direction" WHEN 'receivable' THEN n."withheld" ELSE -n."withheld" END)) AS l(rule, amount)
+     WHERE l.rule IS NOT NULL AND l.amount <> 0
+  )
+  SELECT a."tenant_id", 'settlement' AS kind, a."id" AS source_id, a."settled_on" AS occurred_on, a."legal_entity_id", a."unit_id",
+         a.rule, a.amount::numeric(14, 2) AS amount,
+         CASE a."direction" WHEN 'receivable' THEN 'Recebimento: ' ELSE 'Pagamento: ' END || a."description" AS description,
+         a.document
+    FROM amounts a
+  UNION ALL
+  SELECT a."tenant_id", 'settlement_reversed', a."id", a.reversed_on, a."legal_entity_id", a."unit_id", a.rule,
+         (-a.amount)::numeric(14, 2), 'Baixa estornada: ' || a."description", a.document
+    FROM amounts a WHERE a.reversed_on IS NOT NULL
+  UNION ALL
+  SELECT b."tenant_id", 'settlement', b."id", b."settled_on", b."legal_entity_id", f."unit_id", l.rule, l.amount::numeric(14, 2),
+         'Ajuste do adquirente na baixa', b."reference"
+    FROM "finance_settlement_batches" b
+    JOIN "finance_accounts" f ON f."tenant_id" = b."tenant_id" AND f."id" = b."account_id"
+   CROSS JOIN LATERAL (VALUES
+     ('finance:' || b."account_id", b."adjustment_amount"),
+     ('category:' || b."adjustment_category_id", -b."adjustment_amount")) AS l(rule, amount)
+   WHERE b."adjustment_amount" IS NOT NULL
+  UNION ALL
+  -- O ajuste volta com a última linha estornada; no razão, a baixa inteira soma zero.
+  SELECT b."tenant_id", 'settlement_reversed', b."id", greatest(r.reversed_on, b."settled_on"), b."legal_entity_id", f."unit_id",
+         l.rule, l.amount::numeric(14, 2), 'Ajuste do adquirente estornado', b."reference"
+    FROM "finance_settlement_batches" b
+    JOIN "finance_accounts" f ON f."tenant_id" = b."tenant_id" AND f."id" = b."account_id"
+   CROSS JOIN LATERAL (
+     SELECT max(m."business_date") AS reversed_on, sum(m."amount") AS net FROM "finance_movements" m
+      WHERE m."tenant_id" = b."tenant_id" AND m."settlement_batch_id" = b."id") r
+   CROSS JOIN LATERAL (VALUES
+     ('finance:' || b."account_id", -b."adjustment_amount"),
+     ('category:' || b."adjustment_category_id", b."adjustment_amount")) AS l(rule, amount)
+   WHERE b."adjustment_amount" IS NOT NULL AND r.net = 0;
 
 -- =====================================================================
 -- 6. Permissões

@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   BANK_LINE_OPTIONS_LIMIT,
   BANK_MATCH_WINDOWS,
+  type BANK_OPTION_LISTS,
   type BankIgnoreReason,
   type BankLineOptions,
   type BankLineStatus,
@@ -19,6 +20,7 @@ import {
   type BankStatementLinePage,
   type BankSuggestion,
   type BankSuggestionList,
+  bankTitleMatch,
   type BankTitleOption,
   centsToMoney,
   FINANCE_MOVEMENT_KIND_LABELS,
@@ -52,6 +54,7 @@ import { FinanceTitlesService } from './finance-titles.service.js';
 import { withholdingsLeft } from './withholdings.js';
 
 type Num = { toFixed(d: number): string };
+type OptionList = (typeof BANK_OPTION_LISTS)[number];
 type Resolution = z.output<typeof BankResolutionSchema>;
 const m2 = (v: Num): string => v.toFixed(2);
 const cents = (v: Num): bigint => moneyToCents(m2(v));
@@ -95,7 +98,6 @@ interface LineRow {
   memo: string;
   reference: string | null;
   status: BankLineStatus;
-  before_opening: boolean;
   reconciliation_id: string | null;
 }
 interface MovementRow {
@@ -114,6 +116,7 @@ interface TitleRow {
   origin: FinanceTitleOrigin;
   description: string;
   counterparty_name: string;
+  counterparty_id: string | null;
   unit_name: string;
   acquirer_id: string | null;
   acquirer_name: string | null;
@@ -124,7 +127,7 @@ interface TitleRow {
   withholdings: unknown;
 }
 
-const LINE = sql`s.id, s.account_id, s.posted_on, s.amount, s.memo, s.reference, s.status, s.before_opening, s.reconciliation_id`;
+const LINE = sql`s.id, s.account_id, s.posted_on, s.amount, s.memo, s.reference, s.status, s.reconciliation_id`;
 /** Os lançamentos do CRM da conta bancária, já sem o que foi estornado (`x.net`), e sem conciliação. */
 const freeMovements = (accountId: string): Sql => sql`
   finance_movements m
@@ -287,7 +290,8 @@ export class BankReconciliationService {
   private openTitles(tx: TenantTransactionClient, auth: RequestAuth, account: BankAccountRow, filter: Sql, order: Sql) {
     const units = unitsWith(auth.grants, auth.units, 'finance.write');
     return tx.$queryRaw<TitleRow[]>`
-      SELECT t.id, t.direction, t.origin, t.description, t.counterparty_name, u.name AS unit_name, t.acquirer_id,
+      SELECT t.id, t.direction, t.origin, t.description, t.counterparty_name,
+             coalesce(t.company_id, t.supplier_id, t.acquirer_id) AS counterparty_id, u.name AS unit_name, t.acquirer_id,
              q.name AS acquirer_name, t.issued_on, t.due_on, t.settled_amount, t.withholdings,
              (coalesce(t.net_amount, t.amount) - t.settled_amount) * CASE WHEN t.direction = 'payable' THEN -1 ELSE 1 END AS open
         FROM finance_titles t
@@ -314,7 +318,9 @@ export class BankReconciliationService {
       origin: r.origin,
       description: r.description,
       counterparty: r.counterparty_name,
+      counterpartyId: r.counterparty_id,
       unitName: r.unit_name,
+      issuedOn: dateOf(r.issued_on),
       dueOn: r.due_on ? dateOf(r.due_on) : null,
       open: m2(r.open),
       withholdings:
@@ -327,7 +333,7 @@ export class BankReconciliationService {
     }));
   }
 
-  /** Os repasses em aberto: as parcelas e os débitos da mesma adquirente e do mesmo vencimento. */
+  /** Os repasses em aberto: as parcelas da mesma adquirente e do mesmo vencimento. Acima do limite da baixa, vêm sem as parcelas. */
   private async cardGroups(
     tx: TenantTransactionClient,
     auth: RequestAuth,
@@ -339,22 +345,37 @@ export class BankReconciliationService {
       tx,
       auth,
       account,
-      sql`t.origin IN ('card', 'acquirer_debit') AND t.acquirer_id IS NOT NULL
+      sql`t.origin = 'card' AND t.acquirer_id IS NOT NULL
           AND coalesce(t.due_on, t.issued_on) BETWEEN ${from}::date AND ${to}::date`,
-      sql`coalesce(t.due_on, t.issued_on), q.name, t.acquirer_id, t.direction DESC, t.id`,
+      sql`coalesce(t.due_on, t.issued_on), q.name, t.acquirer_id, t.id`,
     );
     const groups = new Map<string, TitleRow[]>();
     for (const row of rows) {
       const key = `${row.acquirer_id}|${dateOf(row.due_on ?? row.issued_on)}`;
       groups.set(key, [...(groups.get(key) ?? []), row]);
     }
-    return [...groups].flatMap(([key, titles]) => {
-      const open = titles.reduce((sum, t) => sum + cents(t.open), 0n);
-      // O dia que só tem débitos, ou mais débitos que parcelas, não gera repasse.
-      if (open <= 0n || titles.length > MAX_SETTLEMENT_LINES) return [];
+    return [...groups].map(([key, titles]) => {
       const [id, dueOn] = key.split('|') as [string, string];
-      return [{ key, acquirer: { id, name: titles[0]!.acquirer_name ?? '' }, dueOn, open, titles }];
+      return {
+        key,
+        acquirer: { id, name: titles[0]!.acquirer_name ?? '' },
+        dueOn,
+        open: titles.reduce((sum, t) => sum + cents(t.open), 0n),
+        installments: titles.length,
+        titles: titles.length > MAX_SETTLEMENT_LINES ? [] : titles,
+      };
     });
+  }
+
+  /** Os débitos em aberto das adquirentes. Não têm vencimento: a adquirente desconta de um repasse qualquer. */
+  private cardDebits(tx: TenantTransactionClient, auth: RequestAuth, account: BankAccountRow, take: number) {
+    return this.openTitles(
+      tx,
+      auth,
+      account,
+      sql`t.origin = 'acquirer_debit' AND t.acquirer_id IS NOT NULL`,
+      sql`t.issued_on DESC, t.id DESC LIMIT ${take}`,
+    );
   }
 
   private deposits(tx: TenantTransactionClient, account: BankAccountRow) {
@@ -376,7 +397,7 @@ export class BankReconciliationService {
       const value = cents(line.amount);
       const incoming = value > 0n;
       const take = BANK_LINE_OPTIONS_LIMIT + 1;
-      const [movements, titles, cards, deposits, opposites, accounts] = await Promise.all([
+      const [movements, titles, cards, debits, deposits, opposites, accounts] = await Promise.all([
         tx.$queryRaw<MovementRow[]>`
           SELECT ${MOVEMENT} FROM ${freeMovements(account.id)} AND sign(x.net) = sign(${amount}::numeric)
            ORDER BY x.net <> ${amount}::numeric, abs(m.business_date - ${on}::date), m.id LIMIT ${take}`,
@@ -389,6 +410,7 @@ export class BankReconciliationService {
               abs(coalesce(t.due_on, t.issued_on) - ${on}::date), t.id LIMIT ${take}`,
         ),
         incoming ? this.cardGroups(tx, auth, account, shift(on, -45), shift(on, 5)) : [],
+        incoming ? this.cardDebits(tx, auth, account, take) : [],
         incoming ? this.deposits(tx, account) : [],
         tx.$queryRaw<LineRow[]>`
           SELECT ${LINE} FROM bank_line_states s
@@ -432,6 +454,7 @@ export class BankReconciliationService {
           acquirer: c.acquirer,
           dueOn: c.dueOn,
           open: centsToMoney(c.open),
+          installments: c.installments,
           titles: await this.titleOptions(tx, c.titles),
         });
       }
@@ -440,6 +463,10 @@ export class BankReconciliationService {
         movements: await this.movementViews(tx, account.id, cut(movements)),
         titles: await this.titleOptions(tx, cut(titles)),
         cards: cardViews,
+        cardDebits: (await this.titleOptions(tx, cut(debits))).map((t, i) => ({
+          ...t,
+          acquirerId: debits[i]!.acquirer_id!,
+        })),
         deposits: cut(rankedDeposits).map((d) => ({
           id: d.id,
           from: d.from,
@@ -448,7 +475,9 @@ export class BankReconciliationService {
         })),
         opposites: cut(opposites).map((o) => this.lineCore(o)),
         accounts: accounts.filter((a) => writesAccount(auth, a)).map(({ id, name }) => ({ id, name })),
-        truncated: [movements, titles, cards, deposits, opposites].some((l) => l.length > BANK_LINE_OPTIONS_LIMIT),
+        truncated: Object.entries({ movements, titles, cards, cardDebits: debits, deposits, opposites }).flatMap(
+          ([list, rows]) => (rows.length > BANK_LINE_OPTIONS_LIMIT ? [list as OptionList] : []),
+        ),
       };
     });
   }
@@ -531,26 +560,30 @@ export class BankReconciliationService {
             on: dateOf(d.sent_on),
             resolution: { kind: 'deposit' as const, transferId: d.id, note: null },
           })),
-          ...cards.map((c) => ({
-            key: c.key,
-            cents: c.open,
-            ...BANK_MATCH_WINDOWS.card,
-            kind: 'card' as const,
-            label: `Repasse ${c.acquirer.name} · ${c.titles.length === 1 ? '1 parcela' : `${c.titles.length} parcelas`}`,
-            on: c.dueOn,
-            resolution: this.settle(c.titles.map((t) => ({ id: t.id, open: m2(t.open), withholdings: [] }))),
-          })),
+          ...cards.flatMap((c) =>
+            c.titles.length === 0
+              ? []
+              : [
+                  {
+                    key: c.key,
+                    cents: c.open,
+                    ...BANK_MATCH_WINDOWS.card,
+                    kind: 'card' as const,
+                    label: `Repasse ${c.acquirer.name} · ${c.titles.length === 1 ? '1 parcela' : `${c.titles.length} parcelas`}`,
+                    on: c.dueOn,
+                    resolution: this.settle(c.titles.map((t) => ({ id: t.id, open: m2(t.open), withholdings: [] }))),
+                  },
+                ],
+          ),
           ...titles.map((t, i) => {
             const row = titleRows[i]!;
-            const counter = row.origin === 'counter_pix' || row.origin === 'counter_transfer';
             const paid = cents(row.open) + (row.direction === 'payable' ? withholdingsCents(t.withholdings) : 0n);
             return {
               key: t.id,
               cents: paid,
-              ...(counter ? BANK_MATCH_WINDOWS.counter : BANK_MATCH_WINDOWS.title),
+              ...bankTitleMatch(t),
               kind: 'title' as const,
               label: `${t.description} · ${t.counterparty}`,
-              on: dateOf(counter ? row.issued_on : (row.due_on ?? row.issued_on)),
               resolution: this.settle([t]),
             };
           }),

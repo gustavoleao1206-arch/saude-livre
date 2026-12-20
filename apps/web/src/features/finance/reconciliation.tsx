@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useCallback, useRef, useState, type ChangeEvent, type ReactNode } from "react";
+import { useCallback, useId, useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { EmptyState } from "@/components/ds/empty-state";
@@ -16,6 +16,7 @@ import {
   ListState,
   LoadState,
   Modal,
+  Notice,
   Result,
   Section,
   Stamp,
@@ -31,7 +32,7 @@ import { formatDate } from "@/lib/format";
 import { CardReceivables, MissingDocuments } from "./reconciliation-reports";
 import { ResolveDialog } from "./reconciliation-resolve";
 import { BankAmount, BankLineText, bankMoney, Disclosure, linkClass, plural, sumMoney } from "./reconciliation-shared";
-import { Filter, ResponsiveFinanceTable } from "./shared";
+import { Filter, ResponsiveFinanceTable, unitToday } from "./shared";
 
 /** Conciliação bancária e de cartões (ADR-0059): o que o banco mostra, o que o CRM registrou e o que falta de cada lado. */
 const TABS = { banco: "Banco", cartoes: "Cartões", documentos: "Documentos" } as const;
@@ -68,6 +69,8 @@ function Bank({ initial }: { initial?: string }) {
   const [chosen, setChosen] = useState(initial ?? "");
   const accounts = state.data?.items ?? [];
   const account = accounts.find((a) => a.id === chosen) ?? accounts.find((a) => a.pending.count > 0) ?? accounts[0];
+  // A conta aberta fica: sem isto, a tela pularia para outra quando as pendências desta acabassem.
+  if (account && chosen !== account.id) setChosen(account.id);
   return (
     <>
       <LoadState state={state} />
@@ -113,27 +116,31 @@ function AccountWorkspace({ account, reload }: { account: C.BankReconciliationAc
   const [revision, setRevision] = useState(0);
   const [result, setResult] = useState("");
   const [situation, setSituation] = useState<Situation>("pending");
+  const refresh = useCallback(() => {
+    setRevision((n) => n + 1);
+    reload();
+  }, [reload]);
   const done = useCallback(
     (message: string) => {
       setResult(message);
-      setRevision((n) => n + 1);
-      reload();
+      refresh();
     },
-    [reload],
+    [refresh],
   );
   return (
     <>
       <Result focusKey={result && `${revision}:${result}`}>{result}</Result>
       <Overview account={account} onSituation={setSituation} onUploaded={done} revision={revision} />
       {account.canWrite && account.pending.count > 0 && (
-        <Suggestions key={`suggestions:${revision}`} account={account} onDone={done} />
+        <Suggestions key={`suggestions:${revision}`} account={account} onDone={done} onStale={refresh} />
       )}
       <Entries
-        key={`${situation}:${revision}`}
         account={account}
+        revision={revision}
         situation={situation}
         onSituation={setSituation}
         onDone={done}
+        onStale={refresh}
       />
     </>
   );
@@ -200,7 +207,7 @@ function Overview({
                   Ver {plural(missingInBank.count, "lançamento", "lançamentos")} que o banco não mostrou
                 </button>
               ) : (
-                "O banco mostrou tudo o que foi registrado"
+                "Nos dias com extrato, o banco mostrou tudo"
               )}
             </Tile>
             {balance && (
@@ -212,7 +219,9 @@ function Overview({
               </Tile>
             )}
           </dl>
-          {balance && C.moneyToCents(balance.difference) !== 0n && <Difference balance={balance} />}
+          {balance && C.moneyToCents(balance.difference) !== 0n && (
+            <Difference balance={balance} openedOn={account.openedOn} />
+          )}
           <Statements key={revision} accountId={account.id} />
         </>
       )}
@@ -222,7 +231,7 @@ function Overview({
 const signed = (value: string) => (value.startsWith("-") ? bankMoney(value) : formatMoney(value));
 
 /** Banco menos CRM, parte por parte. */
-function Difference({ balance }: { balance: C.BankBalanceCheck }) {
+function Difference({ balance, openedOn }: { balance: C.BankBalanceCheck; openedOn: string | null }) {
   const parts = (
     [
       ["Do banco, a conciliar", balance.pendingLines],
@@ -248,7 +257,17 @@ function Difference({ balance }: { balance: C.BankBalanceCheck }) {
       </dl>
       {C.moneyToCents(balance.unexplained) !== 0n && (
         <p className="pt-2 text-warning">
-          A parte sem explicação vem do saldo inicial da conta ou de dias sem extrato. Confira os dois.
+          {openedOn ? (
+            `A parte sem explicação vem do saldo inicial da conta, que vale desde ${formatDate(openedOn)}, ou de dias sem extrato. Confira os dois.`
+          ) : (
+            <>
+              Esta conta não tem{" "}
+              <Link className={linkClass} href="/financeiro/saldo-inicial">
+                saldo inicial
+              </Link>{" "}
+              aprovado. O dinheiro que já estava nela aparece aqui.
+            </>
+          )}
         </p>
       )}
     </Disclosure>
@@ -352,6 +371,7 @@ function StatementUpload({
           onClose={() => setPreview(null)}
         >
           <UploadPreview
+            account={account}
             name={preview.file.name}
             statements={preview.statements}
             onSend={async () => {
@@ -373,19 +393,38 @@ function uploadedMessage(sent: C.BankStatementUploaded) {
     : "";
   return `Extrato enviado: ${plural(sent.added, "lançamento novo", "lançamentos novos")}.${before}`;
 }
+const STATEMENT_OF_OTHERS = {
+  bank: "É de outro banco",
+  account: "A agência ou o número da conta é diferente do cadastro",
+} as const;
 function UploadPreview({
+  account,
   name,
   statements,
   onSend,
 }: {
+  account: C.BankReconciliationAccount;
   name: string;
   statements: readonly C.BankStatementFile[];
   onSend: () => Promise<void>;
 }) {
+  const { session, timezone } = useCommerce();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
+  const today = unitToday(session.units.find((u) => u.id === account.unit?.id)?.timezone ?? timezone);
+  const registered = !!account.bankCode && !!account.accountNumber;
+  const others = statements.map((s) => (registered ? C.bankStatementMismatch(s, account) : null));
+  const ours = statements.filter((_, i) => others[i] === null);
+  // As mesmas recusas do servidor, antes do envio.
+  const refusal = !registered
+    ? "Complete o banco, a agência e o número desta conta em Contas e extratos antes de enviar o extrato."
+    : !ours.length
+      ? "Este extrato não é desta conta. Confira a conta escolhida e o cadastro dela em Contas e extratos."
+      : !C.joinBankStatements(ours)
+        ? C.BANK_STATEMENT_GAP_MESSAGE
+        : null;
   async function send() {
-    if (busy) return;
+    if (busy || refusal) return;
     setBusy(true);
     setError(undefined);
     try {
@@ -399,38 +438,56 @@ function UploadPreview({
     <div className="space-y-4 text-sm">
       <p className="[overflow-wrap:anywhere]">{name}</p>
       {statements.map((s, i) => {
+        const lines = s.lines.filter((l) => l.postedOn <= today);
+        const future = s.lines.length - lines.length;
+        const before = account.openedOn ? lines.filter((l) => l.postedOn <= account.openedOn!).length : 0;
         const total = (sign: 1n | -1n) =>
-          C.centsToMoney(s.lines.reduce((sum, l) => (l.cents * sign > 0n ? sum + l.cents * sign : sum), 0n));
+          C.centsToMoney(lines.reduce((sum, l) => (l.cents * sign > 0n ? sum + l.cents * sign : sum), 0n));
+        const other = others[i];
         return (
-          <dl key={i} className="divide-y rounded-lg border px-4">
-            {[
-              [
-                "Conta no arquivo",
-                [s.bankId && `Banco ${s.bankId}`, s.branch && `ag. ${s.branch}`, s.accountNumber]
-                  .filter(Boolean)
-                  .join(" · ") || "Não informada",
-              ],
-              ["Período", `${formatDate(s.periodStart)} a ${formatDate(s.periodEnd)}`],
-              ["Lançamentos", String(s.lines.length)],
-              ["Entradas", total(1n) === "0.00" ? "R$ 0,00" : bankMoney(total(1n))],
-              ["Saídas", total(-1n) === "0.00" ? "R$ 0,00" : bankMoney(`-${total(-1n)}`)],
-              ...(s.balance
-                ? [["Saldo no banco", `${signed(C.centsToMoney(s.balance.cents))} em ${formatDate(s.balance.on)}`]]
-                : []),
-            ].map(([label, value]) => (
-              <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
+          <div key={i} className="space-y-2 rounded-lg border px-4 py-2">
+            {other && (
+              <p className="pt-2 font-medium text-warning">
+                {STATEMENT_OF_OTHERS[other]}
+                {ours.length ? ": este extrato fica de fora." : "."}
+              </p>
+            )}
+            <dl className="divide-y">
+              {[
+                [
+                  "Conta no arquivo",
+                  [s.bankId && `Banco ${s.bankId}`, s.branch && `ag. ${s.branch}`, s.accountNumber]
+                    .filter(Boolean)
+                    .join(" · ") || "Não informada",
+                ],
+                ["Período", `${formatDate(s.periodStart)} a ${formatDate(s.periodEnd)}`],
+                ["Lançamentos", String(lines.length)],
+                ...(future ? [["Com data futura, ficam de fora", String(future)]] : []),
+                ...(before ? [["Até o saldo inicial, entram como ignorados", String(before)]] : []),
+                ["Entradas", total(1n) === "0.00" ? "R$ 0,00" : bankMoney(total(1n))],
+                ["Saídas", total(-1n) === "0.00" ? "R$ 0,00" : bankMoney(`-${total(-1n)}`)],
+                ...(s.balance
+                  ? [["Saldo no banco", `${signed(C.centsToMoney(s.balance.cents))} em ${formatDate(s.balance.on)}`]]
+                  : []),
+              ].map(([label, value]) => (
+                <div key={label} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
+                  <dt className="text-muted-foreground">{label}</dt>
+                  <dd className="tabular-nums">{value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
         );
       })}
-      <p className="text-muted-foreground">
-        Os lançamentos que já vieram em outro extrato não se repetem. CPF, e-mail e telefone ficam mascarados.
-      </p>
+      {refusal ? (
+        <Notice>{refusal}</Notice>
+      ) : (
+        <p className="text-muted-foreground">
+          Os lançamentos que já vieram em outro extrato não se repetem. CPF, e-mail e telefone ficam mascarados.
+        </p>
+      )}
       <SupplyError error={error} />
-      <Button type="button" loading={busy} onClick={() => void send()}>
+      <Button type="button" loading={busy} disabled={refusal !== null} onClick={() => void send()}>
         Enviar
       </Button>
     </div>
@@ -446,10 +503,29 @@ const SUGGESTION_EFFECT: Record<C.BankSuggestion["kind"], string> = {
   title: "Dá baixa na conta",
 };
 
-function Suggestions({ account, onDone }: { account: C.BankReconciliationAccount; onDone: (message: string) => void }) {
+/** O que a baixa quita e o que fica retido, quando o banco mostra menos do que a conta. */
+function withheldText(suggestion: C.BankSuggestion): string | null {
+  if (suggestion.resolution.kind !== "settlement") return null;
+  const { titles } = suggestion.resolution;
+  const withheld = sumMoney(titles.map((t) => t.withheld));
+  return withheld === "0.00"
+    ? null
+    : `Quita ${formatMoney(sumMoney(titles.map((t) => t.principal)))}, com ${formatMoney(withheld)} de retenção na fonte`;
+}
+
+function Suggestions({
+  account,
+  onDone,
+  onStale,
+}: {
+  account: C.BankReconciliationAccount;
+  onDone: (message: string) => void;
+  onStale: () => void;
+}) {
   const { finance } = useCommerce();
   const state = useLoad(useCallback(() => finance.bankSuggestions(account.id), [finance, account.id]));
   const [open, setOpen] = useState(false);
+  const [refused, setRefused] = useState(false);
   const list = state.data;
   if (!list) return state.error ? <SupplyError error={state.error} reload={state.reload} /> : null;
   if (!list.total) return null;
@@ -468,8 +544,16 @@ function Suggestions({ account, onDone }: { account: C.BankReconciliationAccount
         Conferir {plural(list.total, "sugestão", "sugestões")}
       </Button>
       {open && (
-        <Modal title="Sugestões de conciliação" description={account.name} onClose={() => setOpen(false)}>
-          <SuggestionReview list={list} accountId={account.id} onDone={onDone} />
+        <Modal
+          title="Sugestões de conciliação"
+          description={account.name}
+          onClose={() => {
+            setOpen(false);
+            // O par recusado pode ter mudado de situação enquanto a tela estava aberta.
+            if (refused) onStale();
+          }}
+        >
+          <SuggestionReview list={list} accountId={account.id} onDone={onDone} onRefused={() => setRefused(true)} />
         </Modal>
       )}
     </section>
@@ -479,12 +563,15 @@ function SuggestionReview({
   list,
   accountId,
   onDone,
+  onRefused,
 }: {
   list: C.BankSuggestionList;
   accountId: string;
   onDone: (message: string) => void;
+  onRefused: () => void;
 }) {
   const { finance } = useCommerce();
+  const id = useId();
   const [chosen, setChosen] = useState(() => list.items.map((s) => s.line.id));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
@@ -502,6 +589,7 @@ function SuggestionReview({
       });
       onDone(plural(items.length, "lançamento conciliado.", "lançamentos conciliados."));
     } catch (error) {
+      onRefused();
       setError(error);
       // O erro traz a posição do item; mostra no par que não passou.
       const found = error instanceof ProblemError ? (error.problem.errors ?? []) : [];
@@ -521,9 +609,11 @@ function SuggestionReview({
       <ul className="max-h-[50dvh] divide-y overflow-y-auto rounded-lg border">
         {list.items.map((s) => (
           <li key={s.line.id} className="p-3">
-            <label className="flex cursor-pointer items-start gap-3">
+            <label className="flex min-h-11 cursor-pointer items-start gap-3">
               <input
                 type="checkbox"
+                aria-invalid={refused[s.line.id] ? true : undefined}
+                aria-describedby={refused[s.line.id] ? `${id}-${s.line.id}` : undefined}
                 className="mt-1 size-4 shrink-0 accent-primary"
                 checked={chosen.includes(s.line.id)}
                 disabled={busy}
@@ -540,6 +630,7 @@ function SuggestionReview({
                   <span className="block text-xs text-muted-foreground">
                     {SUGGESTION_EFFECT[s.kind]} · {formatDate(s.on)}
                   </span>
+                  {withheldText(s) && <span className="block text-xs text-muted-foreground">{withheldText(s)}</span>}
                 </span>
                 <span className="sm:text-right">
                   <BankAmount value={s.line.amount} />
@@ -547,7 +638,9 @@ function SuggestionReview({
               </span>
             </label>
             {refused[s.line.id] && (
-              <p className="mt-2 pl-7 text-danger">Este par não passou: {refused[s.line.id]} Desmarque para seguir.</p>
+              <p id={`${id}-${s.line.id}`} className="mt-2 pl-7 text-danger">
+                Este par não passou: {refused[s.line.id]} Desmarque para seguir.
+              </p>
             )}
           </li>
         ))}
@@ -579,14 +672,18 @@ const emptyLines: Record<Situation, { title: string; description: string }> = {
 
 function Entries({
   account,
+  revision,
   situation,
   onSituation,
   onDone,
+  onStale,
 }: {
   account: C.BankReconciliationAccount;
+  revision: number;
   situation: Situation;
   onSituation: (value: Situation) => void;
   onDone: (message: string) => void;
+  onStale: () => void;
 }) {
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -608,27 +705,29 @@ function Entries({
           options={SITUATIONS}
         />
         <Filter label="De" type="date" value={from} onChange={setFrom} />
-        <Filter label="Até" type="date" value={to} onChange={setTo} />
-        <Filter label="Valor" value={typed} onChange={setTyped} />
+        <Filter
+          label="Até"
+          type="date"
+          value={to}
+          onChange={setTo}
+          error={inverted ? "O fim do período precisa ser igual ou posterior ao início." : undefined}
+        />
+        <Filter
+          label="Valor"
+          value={typed}
+          onChange={setTyped}
+          error={settled && !parsed.success ? "Informe o valor em reais, no formato 1.234,50." : undefined}
+        />
       </div>
-      {inverted && (
-        <p role="alert" className="text-sm text-danger">
-          O fim do período precisa ser igual ou posterior ao início.
-        </p>
-      )}
-      {settled && !parsed.success && (
-        <p role="alert" className="text-sm text-danger">
-          Informe o valor em reais, no formato 1.234,50.
-        </p>
-      )}
       <List
-        key={JSON.stringify(filter)}
+        key={JSON.stringify([situation, revision, filter])}
         account={account}
         situation={situation}
         from={filter.from}
         to={filter.to}
         amount={filter.amount}
         onDone={onDone}
+        onStale={onStale}
       />
     </Section>
   );
@@ -640,9 +739,10 @@ interface ListProps {
   to?: string;
   amount?: string;
   onDone: (message: string) => void;
+  onStale: () => void;
 }
 
-function BankLines({ account, situation, from, to, amount, onDone }: ListProps) {
+function BankLines({ account, situation, from, to, amount, onDone, onStale }: ListProps) {
   const { finance } = useCommerce();
   const status = situation as C.BankLineStatus;
   const list = useCursor(
@@ -659,19 +759,23 @@ function BankLines({ account, situation, from, to, amount, onDone }: ListProps) 
   const selected = list.items.filter((l) => chosen.includes(l.id));
   return (
     <>
-      {selectable && selected.length > 1 && (
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-muted/40 p-3 text-sm">
-          <p>
-            {selected.length} escolhidos · soma {signed(sumMoney(selected.map((l) => l.amount)))}
+      {selectable && list.items.length > 1 && (
+        <div className="flex min-h-11 flex-wrap items-center justify-between gap-3 text-sm">
+          <p role="status" className={selected.length ? "font-medium" : "text-muted-foreground"}>
+            {selected.length
+              ? `${plural(selected.length, "escolhido", "escolhidos")} · soma ${signed(sumMoney(selected.map((l) => l.amount)))}`
+              : "Marque dois ou mais para resolver juntos."}
           </p>
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" onClick={() => setResolving(selected)}>
-              Resolver juntos
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setChosen([])}>
-              Limpar escolha
-            </Button>
-          </div>
+          {selected.length > 1 && (
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" onClick={() => setResolving(selected)}>
+                Resolver juntos
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setChosen([])}>
+                Limpar escolha
+              </Button>
+            </div>
+          )}
         </div>
       )}
       {!!list.items.length && (
@@ -686,17 +790,19 @@ function BankLines({ account, situation, from, to, amount, onDone }: ListProps) 
                 <td>
                   <span className="flex items-start gap-3">
                     {selectable && (
-                      <input
-                        type="checkbox"
-                        aria-label={`Escolher ${name}`}
-                        className="mt-1 size-4 shrink-0 accent-primary"
-                        checked={chosen.includes(line.id)}
-                        onChange={() =>
-                          setChosen((ids) =>
-                            ids.includes(line.id) ? ids.filter((id) => id !== line.id) : [...ids, line.id],
-                          )
-                        }
-                      />
+                      <label className="-my-3 -mr-3 -ml-3 grid size-11 shrink-0 cursor-pointer place-items-center">
+                        <input
+                          type="checkbox"
+                          aria-label={`Escolher ${name}`}
+                          className="size-4 accent-primary"
+                          checked={chosen.includes(line.id)}
+                          onChange={() =>
+                            setChosen((ids) =>
+                              ids.includes(line.id) ? ids.filter((id) => id !== line.id) : [...ids, line.id],
+                            )
+                          }
+                        />
+                      </label>
                     )}
                     <BankLineText line={line} />
                   </span>
@@ -753,7 +859,10 @@ function BankLines({ account, situation, from, to, amount, onDone }: ListProps) 
         <ResolveDialog
           account={account}
           lines={resolving}
-          onClose={() => setResolving(undefined)}
+          onClose={(stale) => {
+            setResolving(undefined);
+            if (stale) onStale();
+          }}
           onDone={(message) => {
             setResolving(undefined);
             onDone(message);

@@ -1,4 +1,5 @@
-import { isValidCpf } from './br.js';
+import { statementGaps } from './bank-matching.js';
+import { isValidCnpj, isValidCpf } from './br.js';
 
 /*
  * (0.78.0, ADR-0059 §2) Leitor do extrato bancário em OFX 1 (SGML) e OFX 2 (XML), usado pela API, pela tela (prévia antes do envio)
@@ -84,32 +85,51 @@ const decodeEntities = (value: string): string =>
     },
   );
 
-const EMAIL = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})+/g;
-const FORMATTED_CPF = /\d{3}\.\d{3}\.\d{3}-\d{2}/g;
-const PHONE = /(?:\+?55\s?)?\(\d{2}\)\s?9?\d{4}[-\s]?\d{4}(?!\d)|\+55\s?\d{10,11}(?!\d)/g;
-const ELEVEN = /(?<!\d)(?:55)?(\d{11})(?!\d)/g;
+/** O histórico vem cortado em muitos bancos: o e-mail vale mesmo sem o final. */
+const EMAIL = /[\w.+-]{1,64}@[\w-]{1,63}(?:\.[\w-]{1,63})*/g;
+/** Com ou sem pontuação, com espaços no lugar dela e com zeros à esquerda (o campo de 14 posições dos bancos). */
+const CPF = /(?<!\d)(0{0,3})(\d{3}[.\s-]?\d{3}[.\s-]?\d{3}[.\s-]?\d{2})(?!\d)/g;
+const FORMATTED_CPF = /^\d{3}\.\d{3}\.\d{3}-\d{2}$/;
+/** Celular com DDD, escrito de qualquer jeito; o fixo, só quando a escrita mostra que é telefone. */
+const MOBILE = /(?<!\d)(?:\+?55[\s-]?)?(?:\([1-9]\d\)|[1-9][1-9])[\s-]?9\d{4}[\s-]?\d{4}(?!\d)/g;
+const LANDLINE =
+  /(?:\+?55[\s-]?)?\(\d{2}\)\s?\d{4}[-\s]?\d{4}(?!\d)|\+55\s?\d{10}(?!\d)|(?<!\d)[1-9][1-9]\s[2-5]\d{3}-\d{4}(?!\d)/g;
 
 /** Tira do texto do banco o que identifica uma pessoa por documento ou contato. O nome fica: é o que permite conferir. */
 export function maskBankText(value: string): string {
+  const phone = (text: string) => `•••••-${text.slice(-4)}`;
   return value
     .replace(EMAIL, '•••@•••')
-    .replace(FORMATTED_CPF, (cpf) => `•••.•••.•••-${cpf.slice(-2)}`)
-    .replace(PHONE, (phone) => `•••••-${phone.slice(-4)}`)
-    .replace(ELEVEN, (all, digits: string) => {
-      if (all.length === 11 && isValidCpf(digits)) return `•••.•••.•••-${digits.slice(-2)}`;
-      return /^[1-9][1-9]9\d{8}$/.test(digits) ? `•••••-${digits.slice(-4)}` : all;
-    });
+    .replace(CPF, (all, zeros: string, body: string) => {
+      const digits = body.replace(/\D/g, '');
+      if (!FORMATTED_CPF.test(body) && !isValidCpf(digits)) return all;
+      if (zeros.length === 3 && isValidCnpj(all)) return all;
+      return `•••.•••.•••-${digits.slice(-2)}`;
+    })
+    .replace(MOBILE, phone)
+    .replace(LANDLINE, phone);
 }
 
 // eslint-disable-next-line no-control-regex -- tira os caracteres de controle do texto do banco
-const CONTROL = /[\u0000-\u001f\u007f-\u009f]+/g;
-const clean = (value: string | undefined): string => (value ?? '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
+const CONTROL = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]+/g;
+/** Hífen suave, largura zero e marcas de direção: os mesmos que `cleanText` recusa. */
+const INVISIBLE = /[\u00ad\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]+/g;
+const clean = (value: string | undefined): string =>
+  (value ?? '').replace(INVISIBLE, '').replace(CONTROL, ' ').replace(/\s+/g, ' ').trim();
 
 function memoOf(fields: Fields): string {
   const name = clean(fields.NAME);
   const memo = clean(fields.MEMO);
   const text = !name || memo.toLowerCase().includes(name.toLowerCase()) ? memo : memo ? `${name} · ${memo}` : name;
   return maskBankText(text).slice(0, BANK_LINE_MEMO_MAX).trim() || 'Sem histórico';
+}
+
+/** Número do documento. O "-" que alguns bancos põem no lugar do vazio não é referência. */
+function referenceOf(fields: Fields): string | null {
+  const text = maskBankText(clean(fields.CHECKNUM ?? fields.REFNUM))
+    .slice(0, 60)
+    .trim();
+  return /[\p{L}\p{N}]/u.test(text) ? text : null;
 }
 
 const plain = (value: string): string =>
@@ -155,8 +175,9 @@ export function bankAmountCents(value: string | undefined): bigint | null {
     )
       return null;
     int = groups.join('');
-    // "1.234" pode ser mil duzentos e trinta e quatro: três casas só valem com zeros no fim.
     if (frac.length > 2 && !/^\d{2}0+$/.test(frac)) return null;
+    // "1.500" pode ser mil e quinhentos ou um e cinquenta.
+    if (frac.length === 3 && groups.length === 1 && /^[1-9]\d{0,2}$/.test(int)) return null;
     frac = frac.slice(0, 2);
   }
   if (!/^\d{1,12}$/.test(int)) return null;
@@ -176,11 +197,15 @@ interface Raw {
 }
 
 const AGGREGATES = new Set(['STMTRS', 'BANKACCTFROM', 'BANKTRANLIST', 'STMTTRN', 'LEDGERBAL', 'AVAILBAL']);
-/** Saídas, quando o banco manda tudo positivo e só o tipo diz o lado. */
+/**
+ * Saídas, quando o banco manda tudo positivo e só o tipo diz o lado. O sinal é de quem manda: a tarifa positiva sozinha é um estorno,
+ * e só o débito positivo mostra que o arquivo não usa sinal.
+ */
 const OUTGOING = new Set(['DEBIT', 'PAYMENT', 'CHECK', 'FEE', 'SRVCHG', 'ATM', 'POS', 'DIRECTDEBIT', 'REPEATPMT']);
 
 function scan(text: string): Raw[] {
   const statements: Raw[] = [];
+  let lines = 0;
   let current: Raw | null = null;
   let place: string | null = null;
   // Os campos do OFX 1 não têm fechamento; os do OFX 2 têm. O valor é sempre o texto até a próxima marca.
@@ -203,7 +228,7 @@ function scan(text: string): Raw[] {
       place = tag;
       if (tag === 'STMTTRN') {
         current.lines.push({});
-        if (current.lines.length > BANK_STATEMENT_MAX_LINES) throw new FileProblem('too_many_lines');
+        if (++lines > BANK_STATEMENT_MAX_LINES) throw new FileProblem('too_many_lines');
       }
       continue;
     }
@@ -235,19 +260,20 @@ function statementOf(raw: Raw): BankStatementFile {
     return {
       postedOn,
       cents,
-      fitId: clean(fields.FITID).slice(0, 255),
+      // Há banco que põe o documento de quem pagou dentro do número do lançamento.
+      fitId: maskBankText(clean(fields.FITID)).slice(0, 255),
       type: clean(fields.TRNTYPE).toUpperCase().slice(0, 20) || 'OTHER',
       memo: memoOf(fields),
-      reference: maskBankText(clean(fields.CHECKNUM ?? fields.REFNUM)).slice(0, 60) || null,
+      reference: referenceOf(fields),
     };
   });
   const lines = read.filter((l) => l.cents !== 0n && !BALANCE_LINE.test(plain(l.memo)));
-  if (lines.length > 0 && lines.every((l) => l.cents > 0n)) {
+  if (lines.every((l) => l.cents > 0n) && lines.some((l) => l.type === 'DEBIT')) {
     for (const line of lines) if (OUTGOING.has(line.type)) line.cents = -line.cents;
   }
   const days = lines.map((l) => l.postedOn).sort();
-  const start = dayOf(raw.list.DTSTART) ?? days[0];
-  const end = dayOf(raw.list.DTEND) ?? days.at(-1);
+  // Os dois lados do período podem vir trocados.
+  const [start, end] = [dayOf(raw.list.DTSTART) ?? days[0], dayOf(raw.list.DTEND) ?? days.at(-1)].sort();
   if (!start || !end) throw new FileProblem('not_ofx');
   const balance = bankAmountCents(raw.balance.BALAMT);
   const on = dayOf(raw.balance.DTASOF);
@@ -264,6 +290,25 @@ function statementOf(raw: Raw): BankStatementFile {
   };
 }
 
+/** No OFX 2, o texto pode vir em `<![CDATA[…]]>`: passa a ser texto comum, com as entidades. */
+function withoutCdata(text: string): string {
+  const open = '<![CDATA[';
+  let out = '';
+  let from = 0;
+  for (let at = text.indexOf(open); at >= 0; at = text.indexOf(open, from)) {
+    const end = text.indexOf(']]>', at);
+    if (end < 0) break;
+    out +=
+      text.slice(from, at) +
+      text
+        .slice(at + open.length, end)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;');
+    from = end + 3;
+  }
+  return out + text.slice(from);
+}
+
 /** Lê o arquivo. Nunca lança: o problema volta como valor, com o texto em `BANK_STATEMENT_FILE_PROBLEM_LABELS`. */
 export function readBankStatement(bytes: Uint8Array): BankStatementFileResult {
   if (bytes.byteLength > BANK_STATEMENT_MAX_BYTES) return { ok: false, problem: 'too_large' };
@@ -271,7 +316,7 @@ export function readBankStatement(bytes: Uint8Array): BankStatementFileResult {
     const text = decode(bytes);
     const at = text.search(/<OFX>/i);
     if (at < 0) throw new FileProblem('not_ofx');
-    const statements = scan(text.slice(at)).map(statementOf);
+    const statements = scan(withoutCdata(text.slice(at))).map(statementOf);
     if (statements.length === 0) throw new FileProblem('not_ofx');
     return { ok: true, statements };
   } catch (error) {
@@ -349,3 +394,21 @@ export function newBankLines(known: readonly KnownBankLine[], incoming: readonly
   }
   return left;
 }
+
+/**
+ * O arquivo pode trazer mais de um extrato da mesma conta (um por mês): valem como um só, com o saldo do mais novo. Nulo quando há dias
+ * sem extrato entre eles, que ficariam como cobertos.
+ */
+export function joinBankStatements(statements: readonly BankStatementFile[]): BankStatementFile | null {
+  const ordered = [...statements].sort((a, b) =>
+    a.periodEnd === b.periodEnd ? 0 : a.periodEnd < b.periodEnd ? -1 : 1,
+  );
+  const periods = ordered.map((s) => ({ from: s.periodStart, to: s.periodEnd }));
+  if (statementGaps(periods).length > 0) return null;
+  // Dois extratos que se cruzam repetem os lançamentos dos dias em comum.
+  const lines: BankStatementFileLine[] = [];
+  for (const s of ordered) lines.push(...newBankLines(lines, s.lines).map((i) => s.lines[i]!));
+  return { ...ordered.at(-1)!, periodStart: periods.map((p) => p.from).sort()[0]!, lines };
+}
+export const BANK_STATEMENT_GAP_MESSAGE =
+  'O arquivo traz períodos separados, com dias sem extrato no meio. Baixe o período inteiro ou envie um arquivo para cada parte.';
