@@ -137,7 +137,23 @@ export type StoredSale = Omit<C.Sale, "payments" | "refunds"> & {
   authorIds: string[];
   draftInput: C.SaleCreateRequest;
 };
+/** ADR-0059: o extrato enviado, os lançamentos do banco e o destino de cada um. */
+export interface BankStore {
+  imports: (Omit<C.BankStatementImport, "beforeOpening"> & { content: string })[];
+  lines: {
+    id: string;
+    importId: string;
+    accountId: string;
+    postedOn: string;
+    amount: string;
+    fitId: string;
+    memo: string;
+    reference: string | null;
+  }[];
+  reconciliations: C.BankReconciliation[];
+}
 export interface CommerceStore {
+  bank: BankStore;
   packages: C.VaccinePackageDetail[];
   packageTerms: C.PackageTerm[];
   packageSnapshots: Record<string, string[]>;
@@ -201,6 +217,13 @@ export function balance(db: CommerceStore, accountId: string) {
     .filter((m) => m.accountId === accountId)
     .reduce((a, m) => a + (m.amount.startsWith("-") ? -cents(m.amount.slice(1)) : cents(m.amount)), 0n);
 }
+/** O lançamento que o estorno desfaz: pelo próprio registro ou pela linha da baixa. */
+export function reversedMovement(db: CommerceStore, m: Pick<Movement, "kind" | "refId" | "reversesId">): string | null {
+  if (m.kind === "reversal") return m.reversesId;
+  if (m.kind !== "settlement_reversal") return null;
+  const batch = db.batches.find((b) => b.lines.some((l) => l.id === m.refId));
+  return db.movements.find((o) => o.kind === "settlement" && o.refId === batch?.id)?.id ?? null;
+}
 function append(
   db: CommerceStore,
   accountId: string,
@@ -213,6 +236,10 @@ function append(
   if (value === 0n) return;
   const account = find(db.accounts, accountId);
   if (account.status !== "active") fail("finance.account_inactive");
+  // ADR-0059 §7: o lançamento conciliado com o extrato só se estorna depois de desfeita a conciliação.
+  const reversed = reversedMovement(db, { kind, refId, reversesId });
+  if (reversed && db.bank.reconciliations.some((r) => !r.undone && r.movements.some((m) => m.id === reversed)))
+    fail("finance.movement_reconciled");
   if (
     db.movements.some(
       (m) =>
@@ -286,8 +313,11 @@ export function post(
       month: "2-digit",
       day: "2-digit",
     }).format(new Date(actor.at));
+    // O ajuste da adquirente volta com a última linha (ADR-0059 §3.6): a baixa estornada por inteiro soma zero.
+    const adjustment = line && batch.lines.every((l) => l.reversed) ? cents(batch.adjustment?.amount ?? "0") : 0n;
     const value =
-      cents(line?.amount ?? batch.amount) * (batch.direction === "receivable" ? 1n : -1n) * (line ? -1n : 1n);
+      cents(line?.amount ?? batch.amount) * (batch.direction === "receivable" ? 1n : -1n) * (line ? -1n : 1n) -
+      adjustment;
     append(db, account.id, kind, value, refId, null, {
       unitId,
       businessDate: line ? date : batch.settledOn,
@@ -321,17 +351,9 @@ export function post(
       db.accounts.find((a) => a.kind === "transit" && a.legalEntityId === from.legalEntityId) ??
       fail("resource.not_found");
     const actor = t.received ?? t.recorded;
+    const businessDate = kind === "transfer_receive" ? t.receivedOn! : t.movedOn;
     const unitId = from.kind === "safe" ? from.unitId : to.kind === "safe" ? to.unitId : (from.unitId ?? to.unitId);
-    const context = {
-      unitId: from.kind === "safe" ? from.unitId : to.kind === "safe" ? to.unitId : (from.unitId ?? to.unitId),
-      businessDate: new Intl.DateTimeFormat("en-CA", {
-        timeZone: actorSession?.units.find((u) => u.id === unitId)?.timezone ?? "America/Maceio",
-        year: "numeric",
-        month: "2-digit",
-        day: "2-digit",
-      }).format(new Date(actor.at)),
-      recorded: actor,
-    };
+    const context = { unitId, businessDate, recorded: actor };
     if (kind === "transfer_receive") {
       if (t.status !== "done" || t.receivedAmount === null) fail("finance.invalid_transition");
       const received = cents(t.receivedAmount);

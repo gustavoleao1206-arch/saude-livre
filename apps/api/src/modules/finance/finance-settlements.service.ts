@@ -53,6 +53,8 @@ const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
 const SALE_LINKED = new Set<string>(['sale_invoice', 'sale_credit', 'refund', 'counter_pix', 'counter_transfer']);
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
+const dateColumn = (day: string): Date => new Date(`${day}T00:00:00Z`);
+const brDay = (day: string): string => day.split('-').reverse().join('/');
 // M10c (ADR-0030): o título a pagar do acerto entre CNPJs também só é baixado depois da aprovação.
 /** Contas a pagar que só se baixam depois da aprovação de outra pessoa (decisão 12). */
 export const TITLES_NEEDING_APPROVAL: ReadonlySet<string> = new Set([
@@ -607,6 +609,14 @@ export class FinanceSettlementsService {
         select: { id: true, name: true },
       }),
     ]);
+    const days = await tx.financeMovement.findMany({
+      where: { transferId: id, kind: { in: ['transfer_out', 'transfer_in'] } },
+      select: { accountId: true, businessDate: true },
+    });
+    const dayAt = (accountId: string) => {
+      const found = days.find((d) => d.accountId === accountId);
+      return found ? dateOf(found.businessDate) : null;
+    };
     const account = new Map(accounts.map((a) => [a.id, { ...a, kind: a.kind as FinanceAccountKind }]));
     const userName = new Map(users.map((u) => [u.id, u.name]));
     return {
@@ -619,6 +629,9 @@ export class FinanceSettlementsService {
       receivedAmount: t.receivedAmount ? m2(t.receivedAmount) : null,
       note: t.note,
       receiveNote: t.receiveNote,
+      movedOn: dayAt(t.fromAccountId) ?? dateOf(t.recordedAt),
+      // Sem valor recebido não há lançamento de chegada: vale o dia da confirmação.
+      receivedOn: dayAt(t.toAccountId) ?? (t.receivedAt ? dateOf(t.receivedOn ?? t.receivedAt) : null),
       recorded: { at: t.recordedAt.toISOString(), userId: t.recordedBy, name: userName.get(t.recordedBy) ?? '' },
       received:
         t.receivedAt && t.receivedBy
@@ -650,7 +663,17 @@ export class FinanceSettlementsService {
     client: ClientInfo,
     input: FinanceTransferCreateInput,
   ): Promise<FinanceTransfer> {
-    return this.db.run(async (tx) => {
+    return this.db.run((tx) => this.recordTransfer(tx, auth, client, input));
+  }
+
+  /** A transferência dentro de uma transação já aberta (0.78.0): a conciliação a registra e já liga ao extrato. */
+  async recordTransfer(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: FinanceTransferCreateInput,
+  ): Promise<FinanceTransfer> {
+    {
       const [from, to] = await Promise.all([
         tx.financeAccount.findUnique({ where: { id: input.fromAccountId } }),
         tx.financeAccount.findUnique({ where: { id: input.toAccountId } }),
@@ -672,6 +695,7 @@ export class FinanceSettlementsService {
       }
       const unitId =
         from!.kind === 'safe' ? from!.unitId : to!.kind === 'safe' ? to!.unitId : (from!.unitId ?? to!.unitId);
+      await this.assertMoneyDay(tx, 'movedOn', input.movedOn, unitId, [from!.id, to!.id]);
       const transfer = await tx.financeTransfer.create({
         data: {
           tenantId: auth.session.tenantId,
@@ -682,6 +706,7 @@ export class FinanceSettlementsService {
           amount: centsToMoney(moneyToCents(input.amount)),
           status: input.kind === 'transfer' ? 'done' : 'in_transit',
           note: input.note,
+          movedOn: input.movedOn ? dateColumn(input.movedOn) : null,
           recordedBy: auth.user.id,
         },
       });
@@ -699,12 +724,44 @@ export class FinanceSettlementsService {
           action: 'finance.transfer_recorded',
           entityType: 'finance_transfer',
           entityId: transfer.id,
-          changes: { kind: input.kind, fromAccountId: from!.id, toAccountId: to!.id, amount: m2(transfer.amount) },
+          changes: {
+            kind: input.kind,
+            fromAccountId: from!.id,
+            toAccountId: to!.id,
+            amount: m2(transfer.amount),
+            movedOn: input.movedOn,
+          },
         },
         tx,
       );
       return this.transferView(tx, transfer.id);
-    });
+    }
+  }
+
+  /** O dia em que o dinheiro andou (0.78.0, ADR-0059 §6): nem no futuro, nem antes do saldo inicial das contas. */
+  private async assertMoneyDay(
+    tx: TenantTransactionClient,
+    path: string,
+    day: string | null,
+    unitId: string | null,
+    accountIds: string[],
+  ): Promise<void> {
+    if (!day) return;
+    if (day > (await this.today(tx, unitId))) throw fieldError(path, 'A data não pode ser no futuro');
+    const [opening] = await tx.$queryRaw<{ day: Date | null }[]>`
+      SELECT max(m.business_date) AS day FROM finance_movements m
+       WHERE m.account_id = ANY(${accountIds}::uuid[]) AND m.kind = 'opening'`;
+    if (opening?.day && day < dateOf(opening.day)) {
+      throw fieldError(
+        path,
+        `A data não pode ser anterior ao saldo inicial das contas (${brDay(dateOf(opening.day))})`,
+      );
+    }
+  }
+
+  private async today(tx: TenantTransactionClient, unitId: string | null): Promise<string> {
+    if (unitId) return dateOf(await unitToday(tx, unitId));
+    return this.clock.now().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
   }
 
   /** Confirmação do depósito no extrato: o que chegou (diferente do enviado, só com nota). */
@@ -714,7 +771,18 @@ export class FinanceSettlementsService {
     id: string,
     input: FinanceDepositConfirmInput,
   ): Promise<FinanceTransfer> {
-    return this.db.run(async (tx) => {
+    return this.db.run((tx) => this.receiveDeposit(tx, auth, client, id, input));
+  }
+
+  /** A confirmação dentro de uma transação já aberta (0.78.0): a conciliação confirma e já liga ao extrato. */
+  async receiveDeposit(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: FinanceDepositConfirmInput,
+  ): Promise<FinanceTransfer> {
+    {
       await tx.$queryRaw`SELECT id FROM finance_transfers WHERE id = ${id}::uuid FOR UPDATE`;
       const transfer = await tx.financeTransfer.findUnique({ where: { id } });
       if (!transfer || transfer.kind !== 'deposit') throw new ProblemException('resource.not_found');
@@ -733,6 +801,16 @@ export class FinanceSettlementsService {
           detail: 'O depósito com diferença é confirmado por outra pessoa, que não o registrou.',
         });
       }
+      if (input.receivedOn) {
+        await this.assertMoneyDay(tx, 'receivedOn', input.receivedOn, transfer.unitId, [to.id]);
+        const sent = await tx.financeMovement.findFirst({
+          where: { transferId: id, accountId: transfer.fromAccountId, kind: 'transfer_out' },
+          select: { businessDate: true },
+        });
+        if (sent && input.receivedOn < dateOf(sent.businessDate)) {
+          throw fieldError('receivedOn', `O depósito saiu do cofre em ${brDay(dateOf(sent.businessDate))}`);
+        }
+      }
       await tx.financeTransfer.update({
         where: { id },
         data: {
@@ -741,6 +819,7 @@ export class FinanceSettlementsService {
           receivedAt: this.clock.now(),
           receivedBy: auth.user.id,
           receiveNote: input.note,
+          receivedOn: input.receivedOn ? dateColumn(input.receivedOn) : null,
         },
       });
       await postFinance(tx, 'transfer_receive', id, auth.user.id);
@@ -752,12 +831,16 @@ export class FinanceSettlementsService {
           action: 'finance.deposit_confirmed',
           entityType: 'finance_transfer',
           entityId: id,
-          changes: { amount: m2(transfer.amount), receivedAmount: centsToMoney(received) },
+          changes: {
+            amount: m2(transfer.amount),
+            receivedAmount: centsToMoney(received),
+            receivedOn: input.receivedOn,
+          },
         },
         tx,
       );
       return this.transferView(tx, id);
-    });
+    }
   }
 
   /**

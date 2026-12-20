@@ -50,6 +50,8 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
  */
 export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'accounting_accounts.system_key',
+  // ADR-0059: o SHA-256 do extrato enviado, para não guardar o mesmo arquivo duas vezes.
+  'bank_statement_imports.file_hash',
   'card_acquirers.name_key',
   'consumables.name_key',
   // ADR-0037: a contagem de tokens da leitura por IA (o consumo e o custo), não credencial.

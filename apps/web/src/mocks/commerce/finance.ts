@@ -3,6 +3,7 @@ import { createAdvancesMock } from "./advances";
 import type { FinanceData } from "@/features/finance/data";
 import { createTitleOperations } from "./titles";
 import { createSettlementOperations } from "./settlements";
+import { createBankReconciliationMock } from "./bank-reconciliation";
 import { createReportOperations } from "./reports";
 import {
   atomic,
@@ -442,6 +443,7 @@ export function createFinanceMock(s: C.SessionContext): FinanceData {
     ...createSettlementOperations(s),
     ...createReportOperations(s),
     ...createAdvancesMock(s),
+    ...createBankReconciliationMock(s),
     async alerts(input) {
       const result = await createReportOperations(s).alerts(input);
       const q = parse(C.FinanceAlertQuerySchema, input);

@@ -292,6 +292,7 @@ describe('Etapa 4b (0.6.0): baixas e transferências', () => {
     expect(FinanceDepositConfirmRequestSchema.parse({ receivedAmount: '30' })).toEqual({
       receivedAmount: '30',
       note: null,
+      receivedOn: null,
     });
   });
 });

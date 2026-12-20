@@ -43,6 +43,9 @@ const POST_REFUSALS: Readonly<Record<string, ProblemCode>> = {
   // 0.16.0: as guardas da receita extra e do pedido de estorno.
   cash_income_category: 'validation_failed',
   cash_reversal_state: 'finance.invalid_transition',
+  // 0.78.0 (ADR-0059): o estorno de um lançamento já conciliado com o extrato, e a data da transferência.
+  finance_movement_reconciled: 'finance.movement_reconciled',
+  finance_transfer_day: 'finance.invalid_transition',
 };
 
 export interface FinancePostOptions {

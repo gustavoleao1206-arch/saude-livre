@@ -30,7 +30,8 @@ import type { FinanceOptions } from "./titles";
 import { groupingIssue } from "./calculations";
 import { SignedMoney, unitToday } from "./shared";
 import { WithheldAmount, withholdingDefaults, WithholdingFields, withholdingFieldsSchema } from "./withholdings";
-const lineSchema = z
+/** Uma linha da baixa, como a pessoa digita. */
+export const settlementLineFormSchema = z
   .object({
     titleId: z.string(),
     principal: brazilianMoneySchema(),
@@ -44,7 +45,7 @@ const settlementSchema = z.object({
   accountId: z.string(),
   settledOn: z.string(),
   reference: z.string(),
-  lines: z.array(lineSchema),
+  lines: z.array(settlementLineFormSchema),
   deposited: z.string().optional(),
   adjustmentCategoryId: z.string().optional(),
   adjustmentNote: z.string().optional(),
@@ -268,7 +269,7 @@ function ChargesLimit({ title, index }: { title: C.FinanceTitleListItem; index: 
   const { session } = useCommerce();
   const { control } = useFormContext();
   const input = useWatch({ control, name: `lines.${index}` });
-  const line = lineSchema.safeParse(input);
+  const line = settlementLineFormSchema.safeParse(input);
   if (!line.success || ["acquirer_debit", "refund", "sale_credit"].includes(title.origin)) return null;
   const detail = "settlements" in title ? (title as C.FinanceTitle) : null;
   const previous = detail?.settlements.filter((l) => !l.reversed) ?? [];
@@ -338,7 +339,7 @@ function SettlementTotal({
   const { control } = useFormContext();
   const input = useWatch({ control, name: "lines" });
   const deposited = useWatch({ control, name: "deposited" });
-  const parsed = z.array(lineSchema).safeParse(input);
+  const parsed = z.array(settlementLineFormSchema).safeParse(input);
   if (!parsed.success) return null;
   const sum = parsed.data.reduce((n, l, i) => n + C.settlementLineCents(l, titles[i]!.origin === "acquirer_debit"), 0n);
   const deposit = brazilianMoneySchema().safeParse(deposited);

@@ -7,6 +7,8 @@ import helmet from 'helmet';
 import {
   DATA_IMPORT_FILE_TYPES,
   DATA_IMPORT_MAX_BYTES,
+  BANK_STATEMENT_FILE_TYPE,
+  BANK_STATEMENT_MAX_BYTES,
   DOCUMENT_READING_FILE_TYPES,
   DOCUMENT_READING_MAX_BYTES,
   FISCAL_IBPT_FILE_MAX_BYTES,
@@ -83,6 +85,11 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   // (ADR-0054) O XML da NF-e de entrada chega como o próprio arquivo, só nesta rota e só nesse tipo: até 2 MB (acima,
   // 413). O serviço lê sem DTD e guarda cifrado; o corpo nunca vai para o log.
   app.use('/api/v1/fiscal/nfe-documents', express.raw({ type: NFE_DOCUMENT_FILE_TYPE, limit: NFE_DOCUMENT_MAX_BYTES }));
+  // (ADR-0059) O extrato OFX do banco, só nesta rota e só nesse tipo: até 2 MB (acima, 413). O arquivo não é guardado.
+  app.use(
+    '/api/v1/finance/bank-reconciliation/statements',
+    express.raw({ type: BANK_STATEMENT_FILE_TYPE, limit: BANK_STATEMENT_MAX_BYTES }),
+  );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   // Esquemas dos contratos (@Body/@Query/@Param({ schema })) → `validation_failed` (Problem).

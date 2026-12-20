@@ -64,6 +64,7 @@ describe("Mocks e permissões", () => {
         "Contas a pagar",
         "Contas a receber",
         "Adiantamento de clientes",
+        "Conciliação bancária e cartões",
       ],
       Fiscal: [
         "Notas emitidas",

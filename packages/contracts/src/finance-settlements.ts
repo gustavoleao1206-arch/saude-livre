@@ -172,6 +172,8 @@ export const FinanceTransferCreateRequestSchema = z
     toAccountId: z.uuid({ error: 'Selecione a conta de destino' }),
     amount: MoneySchema.refine((v) => moneyToCents(v) > 0n, 'O valor precisa ser maior que zero'),
     note: nullableFormField(cleanText(3, 300)).default(null),
+    /** (0.78.0, ADR-0059 §6) O dia em que o dinheiro saiu; sem ele, hoje. */
+    movedOn: IsoDateSchema.nullable().default(null),
   })
   .refine((v) => v.fromAccountId !== v.toAccountId, {
     message: 'Escolha contas diferentes',
@@ -185,6 +187,8 @@ export const FinanceDepositConfirmRequestSchema = z
   .object({
     receivedAmount: MoneySchema,
     note: nullableFormField(cleanText(3, 300)).default(null),
+    /** (0.78.0, ADR-0059 §6) O dia em que o banco mostrou o depósito; sem ele, hoje. */
+    receivedOn: IsoDateSchema.nullable().default(null),
   })
   .meta({ id: 'FinanceDepositConfirmRequest' });
 export type FinanceDepositConfirmRequest = z.input<typeof FinanceDepositConfirmRequestSchema>;
@@ -205,6 +209,9 @@ export const FinanceTransferSchema = z
     receivedAmount: MoneyValueSchema.nullable(),
     note: z.string().nullable(),
     receiveNote: z.string().nullable(),
+    /** (0.78.0) O dia em que o dinheiro saiu e o dia em que chegou (nulo a caminho). */
+    movedOn: IsoDateSchema,
+    receivedOn: IsoDateSchema.nullable(),
     recorded: PersonStampSchema,
     received: PersonStampSchema.nullable(),
     /** (0.23.0) O estorno: quem, quando e o motivo. */

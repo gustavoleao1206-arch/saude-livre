@@ -257,6 +257,10 @@ export const AUDIT_ACTIONS = [
   'finance.deposit_confirmed',
   // 0.23.0 (C-23, G6).
   'finance.transfer_reversed',
+  // (0.78.0, ADR-0059) Conciliação bancária.
+  'finance.bank_statement_imported',
+  'finance.bank_reconciled',
+  'finance.bank_reconciliation_undone',
   'finance.payment_not_received',
   // M08 (0.8.0, ADR-0013).
   'user.professional_registry_updated',
@@ -488,6 +492,7 @@ export const AUDIT_ENTITY_TYPES = [
   'fiscal_assessment',
   'fiscal_assessment_adjustment',
   'fixed_asset',
+  'bank_reconciliation',
   'accounting_settings',
   'accounting_account',
   'accounting_cost_center',
@@ -752,6 +757,10 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'finance.transfer_recorded': 'Transferência ou depósito registrado',
   'finance.deposit_confirmed': 'Depósito confirmado no extrato',
   'finance.transfer_reversed': 'Transferência ou depósito estornado',
+  // (0.78.0, ADR-0059) Conciliação bancária.
+  'finance.bank_statement_imported': 'Extrato do banco enviado',
+  'finance.bank_reconciled': 'Lançamentos do banco conciliados',
+  'finance.bank_reconciliation_undone': 'Conciliação desfeita',
   'finance.payment_not_received': 'PIX ou transferência do balcão marcado como não recebido',
   'user.professional_registry_updated': 'Registro profissional do usuário alterado',
   'application.created': 'Vacina aplicada',
@@ -954,6 +963,7 @@ export const AUDIT_ENTITY_TYPE_LABELS: Record<AuditEntityType, string> = {
   fiscal_assessment: 'Apuração de CBS e IBS',
   fiscal_assessment_adjustment: 'Ajuste da apuração',
   fixed_asset: 'Bem do imobilizado',
+  bank_reconciliation: 'Conciliação bancária',
   accounting_document_waiver: 'Dispensa de documento fiscal',
   accounting_loss_review: 'Conferência de perda de vacina',
   fiscal_ibpt_settings: 'Integração com o IBPT',

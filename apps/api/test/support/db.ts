@@ -103,6 +103,11 @@ export const TENANT_TABLES = [
   'finance_accounts',
   'finance_balances',
   'finance_movements',
+  // ADR-0059: o extrato do banco e a conciliação
+  'bank_statement_imports',
+  'bank_statement_lines',
+  'bank_reconciliations',
+  'bank_reconciliation_items',
   'finance_transfers',
   'finance_openings',
   'finance_unit_settings',
