@@ -366,6 +366,9 @@ export const FINANCE_SYSTEM_CATEGORIES = [
   { key: 'intercompany_expense', direction: 'expense', name: 'Acerto entre CNPJs (a pagar)' },
   // 0.76.0 (ADR-0057 §3): a conta que a apuração fechada gera.
   { key: 'consumption_taxes', direction: 'expense', name: 'CBS e IBS da apuração' },
+  // 0.77.0 (ADR-0058): já ligadas às contas do Contábil.
+  { key: 'fixed_asset_purchases', direction: 'expense', name: 'Compra de imobilizado' },
+  { key: 'fixed_asset_sales', direction: 'income', name: 'Venda de imobilizado' },
 ] as const satisfies readonly { key: string; direction: FinanceCategoryDirection; name: string }[];
 export type FinanceSystemCategoryKey = (typeof FINANCE_SYSTEM_CATEGORIES)[number]['key'];
 /**
@@ -384,6 +387,11 @@ export const SALE_INCOME_CATEGORY_KEYS: readonly FinanceSystemCategoryKey[] = [
  * imposto duas vezes.
  */
 export const AUTOMATIC_EXPENSE_CATEGORY_KEYS: readonly FinanceSystemCategoryKey[] = ['consumption_taxes'];
+/**
+ * (0.77.0, ADR-0058) Categoria de despesa que só a conta a pagar usa: o bem é cadastrado a partir da conta. A despesa do caixa e
+ * o ajuste da baixa não a aceitam.
+ */
+export const TITLE_ONLY_EXPENSE_CATEGORY_KEYS: readonly FinanceSystemCategoryKey[] = ['fixed_asset_purchases'];
 
 export const FinanceCategorySchema = z
   .object({

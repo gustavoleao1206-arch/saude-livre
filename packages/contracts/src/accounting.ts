@@ -56,11 +56,11 @@ export const CompanyRootSchema = z
   .trim()
   .regex(/^[0-9A-Z]{8}$/, 'Selecione a empresa');
 /** Um CNPJ, ou a empresa inteira pela raiz do CNPJ. Exatamente um dos dois. */
-const scopeFields = {
+export const accountingScopeFields = {
   legalEntityId: z.uuid({ error: 'Selecione o CNPJ' }).optional(),
   company: CompanyRootSchema.optional(),
 };
-const oneScope = (value: { legalEntityId?: string; company?: string }, ctx: z.RefinementCtx): void => {
+export const oneAccountingScope = (value: { legalEntityId?: string; company?: string }, ctx: z.RefinementCtx): void => {
   if ((value.legalEntityId === undefined) === (value.company === undefined)) {
     ctx.addIssue({ code: 'custom', path: ['legalEntityId'], message: 'Escolha um CNPJ ou a empresa inteira' });
   }
@@ -138,6 +138,8 @@ export const AccountingAccountSchema = z
     automatic: z.boolean(),
     /** Espera classificação: o fechamento do mês cobra o que cair nela. */
     unclassified: z.boolean(),
+    /** O grupo que aceita conta criada pela rede. */
+    acceptsAccounts: z.boolean(),
     status: ActiveStatusSchema,
     version: z.number().int().min(1),
   })
@@ -253,6 +255,11 @@ export const suggestAccountingKey = (categoryName: string): string | null => {
   const name = plainName(categoryName);
   return ACCOUNTING_CATEGORY_HINTS.find((hint) => hint.words.some((word) => name.includes(` ${word} `)))?.key ?? null;
 };
+
+/** (ADR-0058) Os grupos que não aceitam conta da rede: o custo numa conta própria ficaria sem bem, sem depreciação e sem aviso. */
+export const ACCOUNTING_CLOSED_GROUPS: readonly string[] = ['group_fixed_assets'];
+/** As contas de controle que uma categoria pode apontar: o reembolso do fornecedor e a compra de um bem entram por uma categoria. */
+export const ACCOUNTING_CATEGORY_CONTROL_KEYS: readonly string[] = ['supplier_returns', 'fixed_assets'];
 
 const mappingFields = {
   /** A conta escolhida; nula quando vale o padrão. */
@@ -384,13 +391,13 @@ export type AccountingStatement = z.infer<typeof AccountingStatementSchema>;
 
 export const AccountingStatementQuerySchema = z
   .object({
-    ...scopeFields,
+    ...accountingScopeFields,
     from: AccountingMonthSchema,
     to: AccountingMonthSchema,
     costCenterId: z.uuid({ error: 'Selecione o centro de custo' }).optional(),
   })
   .superRefine((q, ctx) => {
-    oneScope(q, ctx);
+    oneAccountingScope(q, ctx);
     if (q.from > q.to) {
       ctx.addIssue({ code: 'custom', path: ['to'], message: 'O fim deve ser igual ou posterior ao início' });
     } else if (accountingMonths(q.from, q.to).length > ACCOUNTING_MAX_MONTHS) {
@@ -510,6 +517,11 @@ export const ACCOUNTING_ENTRY_KINDS = [
   'consumable_transfer_lost',
   // 0.76.0 (ADR-0057 §3): a apuração de CBS e IBS fechada.
   'tax_assessment',
+  // 0.77.0 (ADR-0058): o bem que já era da empresa, a depreciação do mês, a mudança de CNPJ e a baixa.
+  'fixed_asset',
+  'depreciation',
+  'fixed_asset_move',
+  'fixed_asset_disposal',
 ] as const;
 export const AccountingEntryKindSchema = z.enum(ACCOUNTING_ENTRY_KINDS);
 export type AccountingEntryKind = z.infer<typeof AccountingEntryKindSchema>;
@@ -540,6 +552,10 @@ export const ACCOUNTING_ENTRY_KIND_LABELS: Record<AccountingEntryKind, string> =
   consumable_movement: 'Estoque de insumos',
   consumable_transfer_lost: 'Insumo perdido na transferência',
   tax_assessment: 'Apuração de CBS e IBS',
+  fixed_asset: 'Bem do imobilizado',
+  depreciation: 'Depreciação',
+  fixed_asset_move: 'Mudança de unidade do bem',
+  fixed_asset_disposal: 'Baixa de imobilizado',
 };
 
 export const AccountingEntryLineSchema = z.object({
@@ -573,14 +589,14 @@ export type AccountingEntryPage = z.infer<typeof AccountingEntryPageSchema>;
 
 /** `GET /accounting/entries` (`accounting.read`; cursor): o diário do mês; com a conta, o razão dela. */
 export const AccountingEntryQuerySchema = CursorQuerySchema.extend({
-  ...scopeFields,
+  ...accountingScopeFields,
   month: AccountingMonthSchema,
   accountId: z.uuid({ error: 'Selecione a conta' }).optional(),
   costCenterId: z.uuid({ error: 'Selecione o centro de custo' }).optional(),
   kind: AccountingEntryKindSchema.optional(),
   /** No histórico e no documento. */
   search: searchText(60).optional(),
-}).superRefine(oneScope);
+}).superRefine(oneAccountingScope);
 export type AccountingEntryQuery = z.input<typeof AccountingEntryQuerySchema>;
 export type AccountingEntryQueryParsed = z.output<typeof AccountingEntryQuerySchema>;
 
@@ -642,8 +658,8 @@ export const AccountingTrialBalanceSchema = z
   .meta({ id: 'AccountingTrialBalance' });
 export type AccountingTrialBalance = z.infer<typeof AccountingTrialBalanceSchema>;
 export const AccountingTrialBalanceQuerySchema = z
-  .object({ ...scopeFields, month: AccountingMonthSchema })
-  .superRefine(oneScope);
+  .object({ ...accountingScopeFields, month: AccountingMonthSchema })
+  .superRefine(oneAccountingScope);
 export type AccountingTrialBalanceQuery = z.infer<typeof AccountingTrialBalanceQuerySchema>;
 
 // ---------------------------------------------------------------- fechamento do mês
@@ -659,6 +675,9 @@ export const ACCOUNTING_CLOSING_ISSUES = [
   { key: 'purchases_to_match', severity: 'warning', label: 'Compras a conciliar com o estoque' },
   { key: 'losses_without_report', severity: 'warning', label: 'Perdas de vacina sem laudo conferido' },
   { key: 'cash_in_transit', severity: 'warning', label: 'Dinheiro em trânsito no fim do mês' },
+  { key: 'assets_to_register', severity: 'warning', label: 'Compras de imobilizado sem cadastro do bem' },
+  { key: 'assets_over_purchase', severity: 'warning', label: 'Bens cadastrados acima do valor da compra' },
+  { key: 'assets_outside_purchases', severity: 'warning', label: 'Imobilizado lançado fora do Contas a pagar' },
   { key: 'tax_assessment_open', severity: 'warning', label: 'Apuração de CBS e IBS ainda não fechada' },
 ] as const satisfies readonly { key: string; severity: 'blocking' | 'warning'; label: string }[];
 export type AccountingClosingIssueKey = (typeof ACCOUNTING_CLOSING_ISSUES)[number]['key'];
@@ -812,11 +831,11 @@ export type AccountingLoss = z.infer<typeof AccountingLossSchema>;
 
 /** `GET /accounting/losses` (`accounting.read`; cursor): da mais nova para a mais antiga. Sem mês: desde o início. */
 export const AccountingLossQuerySchema = CursorQuerySchema.extend({
-  ...scopeFields,
+  ...accountingScopeFields,
   month: AccountingMonthSchema.optional(),
   /** `pending`: o que ainda pode virar dedutível. */
   pending: z.enum(['true', 'false']).optional(),
-}).superRefine(oneScope);
+}).superRefine(oneAccountingScope);
 export type AccountingLossQuery = z.input<typeof AccountingLossQuerySchema>;
 export type AccountingLossQueryParsed = z.output<typeof AccountingLossQuerySchema>;
 export const AccountingLossPageSchema = pageOf(AccountingLossSchema)
@@ -859,11 +878,11 @@ export const ACCOUNTING_EXPORT_MAX_ROWS = 100_000;
  */
 export const AccountingJournalExportQuerySchema = z
   .object({
-    ...scopeFields,
+    ...accountingScopeFields,
     month: AccountingMonthSchema,
     format: z.enum(['csv', 'xlsx'], { error: 'Selecione o formato' }),
   })
-  .superRefine(oneScope);
+  .superRefine(oneAccountingScope);
 export type AccountingJournalExportQuery = z.infer<typeof AccountingJournalExportQuerySchema>;
 export const ACCOUNTING_EXPORT_COLUMNS = [
   'Data',
