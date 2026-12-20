@@ -38,6 +38,19 @@ export const VACCINE_ROUTE_LABELS: Record<VaccineRoute, string> = {
 };
 
 /**
+ * (0.79.0, ADR-0060 §2.11) O tipo do imunizante. Nulo até alguém confirmar: o CRM não deduz pelo nome.
+ */
+export const IMMUNIZER_TYPES = ['vaccine', 'monoclonal_antibody', 'immunoglobulin', 'serum'] as const;
+export const ImmunizerTypeSchema = z.enum(IMMUNIZER_TYPES, { error: 'Selecione o tipo de imunizante' });
+export type ImmunizerType = z.infer<typeof ImmunizerTypeSchema>;
+export const IMMUNIZER_TYPE_LABELS: Record<ImmunizerType, string> = {
+  vaccine: 'Vacina',
+  monoclonal_antibody: 'Anticorpo monoclonal',
+  immunoglobulin: 'Imunoglobulina',
+  serum: 'Soro',
+};
+
+/**
  * Linha do CARTÃO DE VACINAS impresso da rede (modelo A4 de 22/11/2026, 0.9.0) em que a vacina entra.
  * Atributo do catálogo: quem cadastra a vacina escolhe a linha; `null` = "Outras vacinas" (o cartão não
  * tem linha para ela, por exemplo a meningocócica C). A regra de encaixe está em `vaccination-card.ts`.
@@ -126,6 +139,8 @@ export const VaccineSchema = z
     alsoCovers: z.array(VaccineCardGroupSchema),
     /** Código do imunobiológico na RNDS (SI-PNI, 0.22.2); nulo quando depende da apresentação ou falta conferir. */
     sipniCode: SipniCodeValueSchema.nullable().default(null),
+    /** (0.79.0) Tipo do imunizante; nulo até alguém confirmar. */
+    immunizerType: ImmunizerTypeSchema.nullable().default(null),
     status: ActiveStatusSchema,
     /** Apresentações ativas. */
     productCount: z.number().int().min(0),
@@ -152,6 +167,7 @@ export const VaccineCreateRequestSchema = z
     cardGroup: VaccineCardGroupSchema.nullable().default(null),
     alsoCovers: VaccineAlsoCoversSchema.default([]),
     sipniCode: nullableFormField(SipniCodeSchema).default(null),
+    immunizerType: ImmunizerTypeSchema.nullable().default(null),
   })
   .meta({ id: 'VaccineCreateRequest' });
 export type VaccineCreateRequest = z.input<typeof VaccineCreateRequestSchema>;
@@ -165,6 +181,7 @@ export const VaccineUpdateRequestSchema = z
     cardGroup: VaccineCardGroupSchema.nullable().optional(),
     alsoCovers: VaccineAlsoCoversSchema.optional(),
     sipniCode: nullableFormField(SipniCodeSchema).optional(),
+    immunizerType: ImmunizerTypeSchema.nullable().optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'VaccineUpdateRequest' });
