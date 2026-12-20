@@ -464,6 +464,33 @@ const ROUTES = [
   route("GET", "finance/customer-advances", 200, (a, _i, q) => a.finance.customerAdvances(q as never)),
   route("GET", "finance/customer-advances/sales", 200, (a, _i, q) => a.finance.customerAdvanceSales(q as never)),
   route("GET", "finance/alerts", 200, (a, _i, q) => a.finance.alerts(q)),
+  // Conciliação bancária e de cartões (0.78.0, ADR-0059). O corpo do extrato é o próprio arquivo (`RAW_BODY_PATHS` em fake-api.ts).
+  route("GET", "finance/bank-reconciliation/accounts", 200, (a) => a.finance.bankAccounts()),
+  route("GET", "finance/bank-reconciliation/statements", 200, (a, _i, q) => a.finance.bankStatements(q as never)),
+  route(
+    "POST",
+    "finance/bank-reconciliation/statements",
+    201,
+    (a, _i, q, b: { bytes: Uint8Array<ArrayBuffer>; type: string }) =>
+      a.finance.uploadBankStatement(q.accountId ?? "", new File([b.bytes], "extrato.ofx", { type: b.type })),
+  ),
+  route("GET", "finance/bank-reconciliation/lines", 200, (a, _i, q) => a.finance.bankLines(q as never)),
+  route("GET", "finance/bank-reconciliation/lines/:id/options", 200, (a, [id]) => a.finance.bankLineOptions(id!)),
+  route("GET", "finance/bank-reconciliation/movements", 200, (a, _i, q) => a.finance.bankMovements(q as never)),
+  route("GET", "finance/bank-reconciliation/suggestions", 200, (a, _i, q) =>
+    a.finance.bankSuggestions(q.accountId ?? ""),
+  ),
+  route("POST", "finance/bank-reconciliation/reconciliations", 201, (a, _i, _q, b) => a.finance.reconcileBank(b), IDEM),
+  route("GET", "finance/bank-reconciliation/reconciliations/:id", 200, (a, [id]) => a.finance.bankReconciliation(id!)),
+  route(
+    "POST",
+    "finance/bank-reconciliation/reconciliations/:id/undo",
+    200,
+    (a, [id], _q, b) => a.finance.undoBankReconciliation(id!, b),
+    IDEM,
+  ),
+  route("GET", "finance/card-receivables", 200, (a, _i, q) => a.finance.cardReceivables(q as never)),
+  route("GET", "finance/missing-documents", 200, (a, _i, q) => a.finance.missingDocuments(q as never)),
   // --- fiscal (M13, ADR-0015): o mock da T-0024, com as regras da API
   route("GET", "fiscal/settings", 200, (a) => a.fiscal.settings()),
   route("PUT", "fiscal/settings/:id", 200, (a, [id], _q, b) => a.fiscal.updateSettings(id!, b)),

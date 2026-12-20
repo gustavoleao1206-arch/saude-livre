@@ -3,7 +3,8 @@ import { RecordActions } from "@/components/ds/record-actions";
 import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { Badge } from "@/components/ui/badge";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
-import { Filter } from "@/features/finance/shared";
+import { Filter, unitToday } from "@/features/finance/shared";
+import { formatDate } from "@/lib/format";
 import Link from "next/link";
 import { useCallback, useState, useRef } from "react";
 import { FormProvider, useForm, useFormContext, useWatch } from "react-hook-form";
@@ -128,6 +129,10 @@ function Transfers() {
               </td>
               <td>
                 {formatMoney(t.amount)} / {t.receivedAmount === null ? "—" : formatMoney(t.receivedAmount)}
+                <p className="text-xs text-muted-foreground">
+                  {formatDate(t.movedOn)}
+                  {t.receivedOn && t.receivedOn !== t.movedOn ? ` / ${formatDate(t.receivedOn)}` : ""}
+                </p>
               </td>
               <td>
                 <Stamp value={t.recorded} />
@@ -240,6 +245,7 @@ function Transfers() {
 const depositSchema = z
   .object({
     receivedAmount: brazilianMoneySchema(),
+    receivedOn: z.string(),
     note: z.string(),
     confirmation: z.literal(true, { error: "Confirme os dados antes de continuar" }),
   })
@@ -253,8 +259,14 @@ function DepositConfirmation({
   own: boolean;
   onSave: (value: C.FinanceDepositConfirmRequest) => Promise<void>;
 }) {
+  const { timezone } = useCommerce();
   const form = useForm({
-    defaultValues: { receivedAmount: transfer.amount.replace(".", ","), note: "", confirmation: false },
+    defaultValues: {
+      receivedAmount: transfer.amount.replace(".", ","),
+      receivedOn: unitToday(timezone),
+      note: "",
+      confirmation: false,
+    },
   });
   const value = useWatch({ control: form.control, name: "receivedAmount" });
   const parsed = brazilianMoneySchema().safeParse(value);
@@ -275,7 +287,7 @@ function DepositConfirmation({
             const result = depositSchema.safeParse(values);
             if (!result.success) {
               for (const issue of result.error.issues)
-                form.setError(issue.path.join(".") as "receivedAmount" | "note" | "confirmation", {
+                form.setError(issue.path.join(".") as "receivedAmount" | "receivedOn" | "note" | "confirmation", {
                   message: issue.message,
                 });
               return;
@@ -288,7 +300,7 @@ function DepositConfirmation({
             } catch (e) {
               setError(e);
               for (const issue of problemFieldErrors(e)) {
-                if (issue.path === "receivedAmount" || issue.path === "note") {
+                if (issue.path === "receivedAmount" || issue.path === "receivedOn" || issue.path === "note") {
                   form.setError(issue.path, { message: issue.message });
                   form.setFocus(issue.path);
                 }
@@ -307,6 +319,7 @@ function DepositConfirmation({
         {blocked && <Notice>Outra pessoa confirma o depósito com diferença.</Notice>}
         <fieldset disabled={form.formState.isSubmitting} className="space-y-5">
           <Field name="receivedAmount" label="Valor recebido" type="money" />
+          <Field name="receivedOn" label="Data do crédito no banco" type="date" help="Como aparece no extrato." />
           <Field
             name="note"
             label="Nota da confirmação"
@@ -330,15 +343,23 @@ const schema = z
     fromAccountId: z.string(),
     toAccountId: z.string(),
     amount: brazilianMoneySchema(),
+    movedOn: z.string(),
     note: z.string(),
   })
   .transform(contractInput(C.FinanceTransferCreateRequestSchema));
 function TransferForm({ accounts, onDone }: { accounts: C.FinanceAccount[]; onDone: () => void }) {
-  const { finance } = useCommerce();
+  const { finance, timezone } = useCommerce();
   return (
     <CommerceForm
       schema={schema}
-      defaults={{ kind: "transfer", fromAccountId: "", toAccountId: "", amount: "0,00", note: "" }}
+      defaults={{
+        kind: "transfer",
+        fromAccountId: "",
+        toAccountId: "",
+        amount: "0,00",
+        movedOn: unitToday(timezone),
+        note: "",
+      }}
       label="Confirmar movimentação"
       onSave={async (v) => {
         await finance.createTransfer(v);
@@ -348,6 +369,7 @@ function TransferForm({ accounts, onDone }: { accounts: C.FinanceAccount[]; onDo
       <Field name="kind" label="Tipo da movimentação" options={C.FINANCE_TRANSFER_KIND_LABELS} />
       <TransferAccounts accounts={accounts} />
       <Field name="amount" label="Valor a transferir" type="money" />
+      <Field name="movedOn" label="Data da movimentação" type="date" help="Como aparece no extrato do banco." />
       <Field name="note" label="Nota" type="textarea" />
     </CommerceForm>
   );

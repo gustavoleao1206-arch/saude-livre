@@ -2727,6 +2727,7 @@ model FinanceMovement {
 
   @@unique([tenantId, id])
   @@index([tenantId, accountId, recordedAt])
+  @@index([tenantId, accountId, businessDate, id], map: "finance_movements_account_day_idx")
   @@index([tenantId, sessionId])
   @@map("finance_movements")
 }
@@ -2759,6 +2760,9 @@ model FinanceTransfer {
   reversedAt     DateTime? @map("reversed_at") @db.Timestamptz(6)
   reversedBy     String?   @map("reversed_by") @db.Uuid
   reverseReason  String?   @map("reverse_reason")
+  /// ADR-0059 §6: o dia em que o dinheiro saiu e o dia em que chegou; nulos = o dia do registro.
+  movedOn        DateTime? @map("moved_on") @db.Date
+  receivedOn     DateTime? @map("received_on") @db.Date
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, status])
@@ -5102,4 +5106,83 @@ model FixedAssetUndoneDisposal {
   @@unique([tenantId, id])
   @@index([tenantId, assetId, id], map: "fixed_asset_undone_disposals_asset_idx")
   @@map("fixed_asset_undone_disposals")
+}
+
+/// ADR-0059 §2: extrato OFX enviado. O arquivo não é guardado, só a impressão digital dele.
+model BankStatementImport {
+  tenantId    String    @map("tenant_id") @db.Uuid
+  id          String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId   String    @map("account_id") @db.Uuid
+  fileHash    String    @map("file_hash")
+  periodStart DateTime  @map("period_start") @db.Date
+  periodEnd   DateTime  @map("period_end") @db.Date
+  lineCount   Int       @map("line_count")
+  addedCount  Int       @map("added_count")
+  balance     Decimal?  @db.Decimal(14, 2)
+  balanceOn   DateTime? @map("balance_on") @db.Date
+  importedAt  DateTime  @default(now()) @map("imported_at") @db.Timestamptz(6)
+  importedBy  String    @map("imported_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, id, accountId], map: "bank_statement_imports_account_key")
+  @@unique([tenantId, accountId, fileHash], map: "bank_statement_imports_once")
+  @@index([tenantId, accountId, importedAt(sort: Desc), id(sort: Desc)], map: "bank_statement_imports_list_idx")
+  @@map("bank_statement_imports")
+}
+
+/// ADR-0059 §2: lançamento do banco, só inclusão. A situação vem da view `bank_line_states`.
+model BankStatementLine {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  importId  String   @map("import_id") @db.Uuid
+  accountId String   @map("account_id") @db.Uuid
+  position  Int
+  postedOn  DateTime @map("posted_on") @db.Date
+  amount    Decimal  @db.Decimal(14, 2)
+  fitId     String   @map("fit_id")
+  type      String
+  memo      String
+  reference String?
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, importId, position], map: "bank_statement_lines_position")
+  @@index([tenantId, importId, accountId], map: "bank_statement_lines_import_idx")
+  @@index([tenantId, accountId, postedOn(sort: Desc), id(sort: Desc)], map: "bank_statement_lines_account_idx")
+  @@map("bank_statement_lines")
+}
+
+/// ADR-0059 §3: o destino dos lançamentos do banco. Gravada só por `bank_reconcile` e `bank_reconcile_undo`.
+model BankReconciliation {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  accountId    String    @map("account_id") @db.Uuid
+  /// match | settlement | deposit | transfer | entry | offset | ignored
+  kind         String
+  /// duplicate | automatic_investment | other
+  ignoreReason String?   @map("ignore_reason")
+  note         String?
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy    String    @map("created_by") @db.Uuid
+  undoneAt     DateTime? @map("undone_at") @db.Timestamptz(6)
+  undoneBy     String?   @map("undone_by") @db.Uuid
+  undoReason   String?   @map("undo_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, accountId, createdAt(sort: Desc)], map: "bank_reconciliations_account_idx")
+  @@map("bank_reconciliations")
+}
+
+/// Um lançamento do banco ou um movimento do CRM numa conciliação.
+model BankReconciliationItem {
+  tenantId         String  @map("tenant_id") @db.Uuid
+  id               String  @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  reconciliationId String  @map("reconciliation_id") @db.Uuid
+  lineId           String? @map("line_id") @db.Uuid
+  movementId       String? @map("movement_id") @db.Uuid
+  amount           Decimal @db.Decimal(14, 2)
+  active           Boolean @default(true)
+
+  @@unique([tenantId, id])
+  @@index([tenantId, reconciliationId], map: "bank_reconciliation_items_reconciliation_idx")
+  @@map("bank_reconciliation_items")
 }

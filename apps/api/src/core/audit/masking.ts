@@ -896,8 +896,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
   'finance.transfer_reversed': ['kind', 'previousStatus', 'amount', 'reason'],
-  'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
-  'finance.deposit_confirmed': ['amount', 'receivedAmount'],
+  'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount', 'movedOn'],
+  'finance.deposit_confirmed': ['amount', 'receivedAmount', 'receivedOn'],
+  // ADR-0059: nem o histórico do banco nem a observação, que são texto livre.
+  'finance.bank_statement_imported': ['importId', 'periodStart', 'periodEnd', 'lines', 'added'],
+  'finance.bank_reconciled': ['accountId', 'kind', 'ignoreReason', 'amount', 'lineIds', 'movementIds'],
+  'finance.bank_reconciliation_undone': ['accountId', 'kind', 'reason'],
   'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],
 };
 

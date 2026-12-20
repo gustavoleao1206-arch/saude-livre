@@ -91,6 +91,11 @@ export type NameCursorList =
   | 'accounting_losses'
   // ADR-0058: os bens do imobilizado.
   | 'accounting_fixed_assets'
+  // ADR-0059: os extratos, os lançamentos do banco, os do CRM sem o par e as despesas sem documento.
+  | 'bank_statements'
+  | 'bank_lines'
+  | 'bank_movements'
+  | 'missing_documents'
   // ADR-0060: o catálogo por vacina e por apresentação (a posição leva a ordem escolhida).
   | 'catalog_vaccines'
   | 'catalog_products';

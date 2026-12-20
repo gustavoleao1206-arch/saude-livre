@@ -686,11 +686,22 @@ export class FinanceTitlesService {
     direction: FinanceTitleDirection,
     input: FinanceTitleSettledCreateInput,
   ): Promise<FinanceTitle> {
+    return this.db.run((tx) => this.recordSettled(tx, auth, client, direction, input));
+  }
+
+  /** O mesmo dentro de uma transação já aberta (0.78.0): a conciliação lança a tarifa ou o rendimento e já liga ao extrato. */
+  async recordSettled(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    direction: FinanceTitleDirection,
+    input: FinanceTitleSettledCreateInput,
+  ): Promise<FinanceTitle> {
     if (!unitsWith(auth.grants, auth.units, 'finance.write').includes(input.unitId)) {
       throw fieldError('unitId', 'Selecione uma unidade em que você lança no financeiro');
     }
     const paid = direction === 'payable';
-    return this.db.run(async (tx) => {
+    {
       const unit = await tx.unit.findUnique({
         where: { id: input.unitId },
         select: { status: true, legalEntityId: true },
@@ -773,7 +784,7 @@ export class FinanceTitlesService {
         }),
       );
       return this.view(tx, row.id);
-    });
+    }
   }
 
   /** Conferência posterior da despesa já paga (decisão 37): outra pessoa com `finance.approve`, uma vez. */

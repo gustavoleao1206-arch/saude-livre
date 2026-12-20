@@ -679,6 +679,8 @@ export const ACCOUNTING_CLOSING_ISSUES = [
   { key: 'assets_over_purchase', severity: 'warning', label: 'Bens cadastrados acima do valor da compra' },
   { key: 'assets_outside_purchases', severity: 'warning', label: 'Imobilizado lançado fora do Contas a pagar' },
   { key: 'tax_assessment_open', severity: 'warning', label: 'Apuração de CBS e IBS ainda não fechada' },
+  { key: 'bank_unreconciled', severity: 'warning', label: 'Lançamentos do banco a conciliar' },
+  { key: 'bank_statement_missing', severity: 'warning', label: 'Contas bancárias sem o extrato do mês inteiro' },
 ] as const satisfies readonly { key: string; severity: 'blocking' | 'warning'; label: string }[];
 export type AccountingClosingIssueKey = (typeof ACCOUNTING_CLOSING_ISSUES)[number]['key'];
 export const AccountingClosingIssueKeySchema = z.enum(
@@ -695,8 +697,18 @@ export const AccountingClosingIssueSchema = z.object({
   amount: MoneyValueSchema.nullable(),
   items: z.array(
     z.object({
-      /** O que abrir: título, categoria, venda, recebimento, transferência, a apuração da empresa (raiz do CNPJ) ou nada. */
-      target: z.enum(['title', 'sale', 'receipt', 'cash_session', 'disposal', 'account', 'assessment', 'none']),
+      /** O que abrir: título, categoria, venda, recebimento, transferência, a apuração da empresa (raiz do CNPJ), a conta bancária ou nada. */
+      target: z.enum([
+        'title',
+        'sale',
+        'receipt',
+        'cash_session',
+        'disposal',
+        'account',
+        'assessment',
+        'bank_account',
+        'none',
+      ]),
       id: z.string().nullable(),
       label: z.string(),
       on: IsoDateSchema.nullable(),

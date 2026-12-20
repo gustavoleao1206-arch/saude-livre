@@ -701,6 +701,8 @@ const RAW_BODY_PATHS = new Set([
   "/api/v1/stock/attachments",
   // (ADR-0054) O XML da NF-e.
   "/api/v1/fiscal/nfe-documents",
+  // (ADR-0059) O extrato do banco em OFX.
+  "/api/v1/finance/bank-reconciliation/statements",
 ]);
 
 /** (ADR-0060) A foto da apresentação. */

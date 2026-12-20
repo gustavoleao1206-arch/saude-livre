@@ -5,6 +5,42 @@ import { emptyAddress } from "./companies";
 import { issueInvoice } from "./invoice";
 import { newTitle, refreshTitle, titleView } from "./titles";
 import { clone, commerceId as cid, day, money, now, post, stamp, type CommerceStore } from "./store";
+/** Extrato sintético até ontem: o PIX do balcão, o depósito e a conta de hoje já têm o par no CRM; o resto, não. */
+function seedBank(db: CommerceStore, on: (daysAgo: number) => string, imported: C.PersonStamp) {
+  const importId = cid(1100);
+  const rows: [daysAgo: number, amount: string, memo: string][] = [
+    [6, "80.00", "TED RECEBIDA CLIENTE EXEMPLO"],
+    [6, "-80.00", "ESTORNO TED RECEBIDA"],
+    [5, "350.00", "CREDITO EM CONTA PARCEIRO EXEMPLO"],
+    [3, "100.00", "PIX RECEBIDO"],
+    [2, "200.00", "DEPOSITO EM DINHEIRO"],
+    [2, "-29.90", "TARIFA PACOTE DE SERVICOS"],
+    [1, "-123.45", "PAGAMENTO DE BOLETO"],
+  ];
+  db.bank.lines = rows.map(([daysAgo, amount, memo], i) => ({
+    id: cid(1101 + i),
+    importId,
+    accountId: cid(200),
+    postedOn: on(daysAgo),
+    amount,
+    fitId: `S${i + 1}`,
+    memo,
+    reference: null,
+  }));
+  db.bank.imports = [
+    {
+      id: importId,
+      accountId: cid(200),
+      periodStart: on(20),
+      periodEnd: on(1),
+      lines: rows.length,
+      added: rows.length,
+      balance: { amount: "496.65", on: on(1) },
+      imported,
+      content: "semente",
+    },
+  ];
+}
 export function seed4b(db: CommerceStore, s: C.SessionContext) {
   const admin = getMockSession("admin"),
     finance = getMockSession("financeiro"),
@@ -199,6 +235,7 @@ export function seed4b(db: CommerceStore, s: C.SessionContext) {
     direction: "receivable",
     origin: "counter_pix",
     amount: "100.00",
+    issuedOn: day(admin, u.id, before(4)),
     dueOn: day(admin, u.id, before(4)),
     saleId: counter.id,
     saleNumber: counter.number,
@@ -289,10 +326,13 @@ export function seed4b(db: CommerceStore, s: C.SessionContext) {
     receivedAmount: null,
     note: "Depósito sintético",
     receiveNote: null,
+    movedOn: day(admin, u.id, before(3)),
+    receivedOn: null,
     recorded: { ...stamp(finance), at: before(3) },
     received: null,
     reversed: null,
   };
   db.financeTransfers.push(transfer);
   post(db, "transfer_dispatch", transfer.id);
+  seedBank(db, (days) => day(admin, u.id, before(days)), { ...stamp(finance), at: before(1) });
 }

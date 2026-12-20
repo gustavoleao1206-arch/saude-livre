@@ -249,6 +249,7 @@ it("depósito pela tela envia o valor e outra pessoa confirma diferença", async
   change("Conta de origem", cid(101));
   change("Conta de destino", cid(200));
   change("Valor a transferir", "100,01");
+  change("Data da movimentação", "2026-11-14");
   change("Nota", "Depósito teste de tela");
   await confirmForm("Confirmar movimentação");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
@@ -257,6 +258,7 @@ it("depósito pela tela envia o valor e outra pessoa confirma diferença", async
   const row = (await screen.findByText("Depósito teste de tela")).closest("tr")!;
   await userEvent.setup().click(within(row).getByRole("button", { name: "Confirmar depósito" }));
   change("Valor recebido", "99,99");
+  change("Data do crédito no banco", "2026-11-14");
   change("Nota da confirmação", "Diferença conferida");
   await confirmForm("Confirmar recebimento no banco");
   await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());

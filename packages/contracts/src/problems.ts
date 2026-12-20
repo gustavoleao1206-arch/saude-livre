@@ -1552,6 +1552,37 @@ export const PROBLEM_CODES = [
     message:
       'Os juros, a multa, o desconto ou as retenções passam do que foi autorizado para este título. Peça a autorização de outra pessoa com aprovação no financeiro.',
   },
+  // (0.78.0, ADR-0059) Conciliação bancária.
+  {
+    code: 'finance.bank_statement_invalid',
+    status: 422,
+    message: 'Não foi possível ler o extrato. Envie o arquivo OFX original, baixado no site do banco.',
+  },
+  {
+    code: 'finance.bank_statement_other_account',
+    status: 422,
+    message: 'O extrato é de outra conta. Confira a conta escolhida e os dados dela no cadastro.',
+  },
+  {
+    code: 'finance.reconciliation_mismatch',
+    status: 422,
+    message: 'A soma dos lançamentos do banco precisa ser igual à dos lançamentos do CRM.',
+  },
+  {
+    code: 'finance.bank_line_reconciled',
+    status: 409,
+    message: 'Este lançamento do banco já foi conciliado ou ignorado. Atualize a tela.',
+  },
+  {
+    code: 'finance.movement_reconciled',
+    status: 409,
+    message: 'Este lançamento já foi conciliado com o extrato do banco. Desfaça a conciliação antes.',
+  },
+  {
+    code: 'finance.reconciliation_undone',
+    status: 409,
+    message: 'Esta conciliação já foi desfeita. Atualize a tela.',
+  },
   {
     code: 'finance.installments_mismatch',
     status: 422,
