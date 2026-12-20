@@ -1,11 +1,9 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
-  type FiscalCreditBatchRequest,
   FiscalCreditBatchRequestSchema,
   type FiscalCreditBatchResult,
   FiscalCreditBatchResultSchema,
-  type FiscalCreditConfirmRequest,
   FiscalCreditConfirmRequestSchema,
   type FiscalCreditDetail,
   FiscalCreditDetailSchema,
@@ -23,7 +21,6 @@ import {
   FiscalCreditPageSchema,
   type FiscalCreditRefuseRequest,
   FiscalCreditRefuseRequestSchema,
-  type FiscalCreditReverseRequest,
   FiscalCreditReverseRequestSchema,
   type FiscalCreditSummary,
   type FiscalCreditSummaryQuery,
@@ -31,6 +28,7 @@ import {
   FiscalCreditSummarySchema,
   UuidSchema,
 } from '@sl/contracts';
+import type { z } from 'zod';
 import { RequirePermission } from '../../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../../core/access/unit-scope.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../../core/auth/request-auth.js';
@@ -131,7 +129,7 @@ export class FiscalCreditsController {
   @ResponseSchema(FiscalCreditBatchResultSchema, { description: 'Quantos foram confirmados e o total' })
   @ApiProblems(...DECISION_PROBLEMS)
   confirmBatch(
-    @Body({ schema: FiscalCreditBatchRequestSchema }) input: FiscalCreditBatchRequest,
+    @Body({ schema: FiscalCreditBatchRequestSchema }) input: z.output<typeof FiscalCreditBatchRequestSchema>,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FiscalCreditBatchResult> {
@@ -168,7 +166,7 @@ export class FiscalCreditsController {
   @ApiProblems(...DECISION_PROBLEMS)
   confirm(
     @Param('id', { schema: UuidSchema }) id: string,
-    @Body({ schema: FiscalCreditConfirmRequestSchema }) input: FiscalCreditConfirmRequest,
+    @Body({ schema: FiscalCreditConfirmRequestSchema }) input: z.output<typeof FiscalCreditConfirmRequestSchema>,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FiscalCreditDetail> {
@@ -200,7 +198,7 @@ export class FiscalCreditsController {
   @ApiProblems(...DECISION_PROBLEMS)
   reverse(
     @Param('id', { schema: UuidSchema }) id: string,
-    @Body({ schema: FiscalCreditReverseRequestSchema }) input: FiscalCreditReverseRequest,
+    @Body({ schema: FiscalCreditReverseRequestSchema }) input: z.output<typeof FiscalCreditReverseRequestSchema>,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<FiscalCreditDetail> {

@@ -7,9 +7,9 @@ import {
   FISCAL_CREDIT_LOSS_LIMIT,
   type FiscalCredit,
   type FiscalCreditAmounts,
-  type FiscalCreditBatchRequest,
+  type FiscalCreditBatchRequestSchema,
   type FiscalCreditBatchResult,
-  type FiscalCreditConfirmRequest,
+  type FiscalCreditConfirmRequestSchema,
   type FiscalCreditDetail,
   type FiscalCreditEntryKind,
   type FiscalCreditListQueryParsed,
@@ -20,7 +20,7 @@ import {
   type FiscalCreditPage,
   type FiscalCreditRefuseRequest,
   type FiscalCreditReversalReason,
-  type FiscalCreditReverseRequest,
+  type FiscalCreditReverseRequestSchema,
   type FiscalCreditRule,
   type FiscalCreditStatus,
   type FiscalCreditSuggestion,
@@ -29,18 +29,26 @@ import {
   moneyToCents,
   type ProblemCode,
 } from '@sl/contracts';
+import type { z } from 'zod';
 import type { Prisma } from '../../../generated/prisma/client.js';
 import { actorOf } from '../../../core/audit/actor.js';
 import { AuditService } from '../../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../../core/auth/request-auth.js';
+import { ClockService } from '../../../core/clock/clock.service.js';
 import { databaseCodeOf, isUniqueViolation } from '../../../core/db/db-errors.js';
 import { ProblemException } from '../../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../../core/http/client-info.js';
 import { CursorCodec, invalidCursor, pageFrom } from '../../../core/pagination/cursor.js';
 import { TenantDb } from '../../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../../core/tenancy/tenant-transaction.js';
+import { companyRoot, currentMonth, monthOf, monthStart } from '../../accounting/accounting-scope.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
 import { dateColumn, dateOf, stampOf, userNames } from '../../stock/stock-views.js';
+import { assessmentOpenMonth, lockAssessment } from '../assessments/assessment-figures.js';
+
+type ConfirmInput = z.output<typeof FiscalCreditConfirmRequestSchema>;
+type BatchInput = z.output<typeof FiscalCreditBatchRequestSchema>;
+type ReverseInput = z.output<typeof FiscalCreditReverseRequestSchema>;
 
 const CREDIT_SELECT = {
   id: true,
@@ -105,6 +113,7 @@ const REFUSALS: Readonly<Record<string, ProblemCode>> = {
   fiscal_credit_over: 'fiscal.credit_state',
   fiscal_credit_not_found: 'resource.not_found',
   fiscal_credit_loss: 'fiscal.credit_loss_changed',
+  fiscal_credit_month_closed: 'fiscal.assessment_month_closed',
 };
 
 interface CreditPost extends FiscalCreditAmounts {
@@ -114,6 +123,8 @@ interface CreditPost extends FiscalCreditAmounts {
   readonly reason?: FiscalCreditReversalReason;
   readonly note?: string | null;
   readonly lossReviewId?: string;
+  /** O mês da apuração (`AAAA-MM`); sem ele, o de sempre (ADR-0057 §2.3). */
+  readonly month?: string | null;
   readonly recordedBy: string;
 }
 
@@ -141,6 +152,7 @@ export class FiscalCreditsService {
     private readonly db: TenantDb,
     private readonly audit: AuditService,
     private readonly cursors: CursorCodec,
+    private readonly clock: ClockService,
   ) {}
 
   // ================================================================ leituras
@@ -227,13 +239,9 @@ export class FiscalCreditsService {
 
   // ================================================================ decisões
 
-  async confirm(
-    auth: RequestAuth,
-    client: ClientInfo,
-    id: string,
-    input: FiscalCreditConfirmRequest,
-  ): Promise<FiscalCreditDetail> {
+  async confirm(auth: RequestAuth, client: ClientInfo, id: string, input: ConfirmInput): Promise<FiscalCreditDetail> {
     return this.db.run(async (tx) => {
+      this.assertMonth(auth, input.month);
       const credit = await this.decidable(tx, auth, id);
       if (noteCancelled(credit)) {
         throw new ProblemException('fiscal.credit_state', {
@@ -264,21 +272,23 @@ export class FiscalCreditsService {
         kind: 'confirmation',
         cbs: input.cbs,
         ibs: input.ibs,
-        note: input.note ?? null,
+        month: input.month,
+        note: input.note,
         recordedBy: auth.user.id,
       });
-      await this.record(tx, auth, client, 'fiscal.credit_confirmed', credit, { cbs: input.cbs, ibs: input.ibs });
+      await this.record(tx, auth, client, 'fiscal.credit_confirmed', credit, {
+        cbs: input.cbs,
+        ibs: input.ibs,
+        ...(input.month ? { month: input.month } : {}),
+      });
       return this.detail(tx, auth, id);
     });
   }
 
   /** Os sugeridos da lista, pelo valor destacado. Ou todos, ou nenhum. */
-  async confirmBatch(
-    auth: RequestAuth,
-    client: ClientInfo,
-    input: FiscalCreditBatchRequest,
-  ): Promise<FiscalCreditBatchResult> {
+  async confirmBatch(auth: RequestAuth, client: ClientInfo, input: BatchInput): Promise<FiscalCreditBatchResult> {
     return this.db.run(async (tx) => {
+      this.assertMonth(auth, input.month);
       const rows = await tx.fiscalCredit.findMany({
         where: { AND: [this.scope(auth, {}), { id: { in: input.credits.map((c) => c.id) } }] },
         select: CREDIT_SELECT,
@@ -286,6 +296,9 @@ export class FiscalCreditsService {
         orderBy: { id: 'asc' },
       });
       if (rows.length !== input.credits.length) throw new ProblemException('resource.not_found');
+      // As empresas do lote, também em ordem: a trava da apuração vem antes da do crédito.
+      const roots = [...new Set(rows.map((r) => companyRoot(r.legalEntity.cnpj)))].sort();
+      for (const root of roots) await lockAssessment(tx, auth.session.tenantId, root);
       const total = { cbs: 0n, ibs: 0n };
       for (const row of rows) {
         this.assertWriter(auth, row.legalEntityId);
@@ -296,12 +309,14 @@ export class FiscalCreditsService {
           version: input.credits.find((c) => c.id === row.id)!.version,
           kind: 'confirmation',
           ...amounts,
+          month: input.month,
           recordedBy: auth.user.id,
         });
         total.cbs += moneyToCents(amounts.cbs);
         total.ibs += moneyToCents(amounts.ibs);
       }
       const result = { count: rows.length, cbs: centsToMoney(total.cbs), ibs: centsToMoney(total.ibs) };
+      const month = input.month ? { month: input.month } : {};
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -309,7 +324,7 @@ export class FiscalCreditsService {
           entityType: 'fiscal_credit',
           entityId: rows[0]!.id,
           entityLabel: `${String(rows.length)} créditos`,
-          changes: { ...result, creditIds: rows.map((r) => r.id) },
+          changes: { ...result, ...month, creditIds: rows.map((r) => r.id) },
         },
         tx,
       );
@@ -339,13 +354,9 @@ export class FiscalCreditsService {
     });
   }
 
-  async reverse(
-    auth: RequestAuth,
-    client: ClientInfo,
-    id: string,
-    input: FiscalCreditReverseRequest,
-  ): Promise<FiscalCreditDetail> {
+  async reverse(auth: RequestAuth, client: ClientInfo, id: string, input: ReverseInput): Promise<FiscalCreditDetail> {
     return this.db.run(async (tx) => {
+      this.assertMonth(auth, input.month);
       const credit = await this.decidable(tx, auth, id);
       const balance = { cbs: credit.cbsBalance.toFixed(2), ibs: credit.ibsBalance.toFixed(2) };
       if (credit.status === 'confirmed') {
@@ -363,6 +374,7 @@ export class FiscalCreditsService {
         cbs: input.cbs,
         ibs: input.ibs,
         reason: input.reason,
+        month: input.month,
         note: input.note,
         recordedBy: auth.user.id,
       });
@@ -370,6 +382,7 @@ export class FiscalCreditsService {
         cbs: input.cbs,
         ibs: input.ibs,
         reversalReason: input.reason,
+        ...(input.month ? { month: input.month } : {}),
       });
       return this.detail(tx, auth, id);
     });
@@ -483,6 +496,15 @@ export class FiscalCreditsService {
     return row;
   }
 
+  /** O mês escolhido já começou; o banco confere o mês da nota, o ano de teste e o mês fechado. */
+  private assertMonth(auth: RequestAuth, month: string | null): void {
+    if (month && month > currentMonth(auth.units, this.clock.now())) {
+      throw new ProblemException('validation_failed', {
+        errors: [{ path: 'month', message: 'Escolha o mês atual ou um anterior' }],
+      });
+    }
+  }
+
   private assertWithin(amounts: FiscalCreditAmounts, limit: FiscalCreditAmounts, message: string): void {
     const errors = (['cbs', 'ibs'] as const).flatMap((field) =>
       moneyToCents(amounts[field]) > moneyToCents(limit[field])
@@ -508,7 +530,9 @@ export class FiscalCreditsService {
         reason: e.reason as FiscalCreditReversalReason | null,
         note: e.note,
         recorded: stampOf(names, e.recordedAt, e.recordedBy)!,
+        month: e.month ? monthOf(e.month) : null,
       })),
+      openMonth: await assessmentOpenMonth(tx, auth.session.tenantId, companyRoot(row.legalEntity.cnpj)),
     };
   }
 
@@ -539,10 +563,21 @@ export class FiscalCreditsService {
       await tx.$queryRaw`
         SELECT fiscal_credit_post(
           ${a.creditId}::uuid, ${a.version}::int, ${a.kind}::text, ${a.cbs}::numeric, ${a.ibs}::numeric,
-          ${a.reason ?? null}::text, ${a.note ?? null}::text, ${a.lossReviewId ?? null}::uuid, ${a.recordedBy}::uuid
+          ${a.reason ?? null}::text, ${a.note ?? null}::text, ${a.lossReviewId ?? null}::uuid, ${a.recordedBy}::uuid,
+          ${a.month ? monthStart(a.month) : null}::date
         )::text AS id`;
     } catch (error) {
       const code = databaseCodeOf(error);
+      if (code === 'fiscal_credit_month') {
+        throw new ProblemException('validation_failed', {
+          errors: [
+            {
+              path: 'month',
+              message: 'Use o mês da nota ou um depois. O crédito de 2026, ano de teste, fica em 2026.',
+            },
+          ],
+        });
+      }
       const problem = code ? REFUSALS[code] : undefined;
       throw problem ? new ProblemException(problem) : error;
     }
@@ -611,21 +646,34 @@ export class FiscalCreditsService {
     only: { readonly source: FiscalCreditLossSource; readonly id: string } | null,
     unitId?: string,
   ): Promise<LossRow[]> {
-    const losing = this.entities(auth, unitId);
-    const readable = this.entities(auth);
+    return this.lossesOf(tx, this.entities(auth, unitId), this.entities(auth), only);
+  }
+
+  /** Para a apuração (ADR-0057): quantas perdas com crédito a decidir a empresa tem até o dia. */
+  async pendingLossCount(tx: TenantTransactionClient, entities: readonly string[], before: string): Promise<number> {
+    const rows = await this.lossesOf(tx, entities, entities, null);
+    return rows.filter((r) => dateOf(r.occurred_at) < before && creditReversalProposal(r.quantity, r.credits)).length;
+  }
+
+  private lossesOf(
+    tx: TenantTransactionClient,
+    losing: readonly string[],
+    readable: readonly string[],
+    only: { readonly source: FiscalCreditLossSource; readonly id: string } | null,
+  ): Promise<LossRow[]> {
     return tx.$queryRaw<LossRow[]>`
       WITH losses AS (
         SELECT 'stock' AS source, m.id, m.recorded_at AS occurred_at, m.unit_id, m.legal_entity_id, m.consumable_id,
                -m.quantity AS quantity, m.reason
           FROM consumable_movements m
-         WHERE m.kind = 'loss' AND m.legal_entity_id = ANY(${losing}::uuid[])
+         WHERE m.kind = 'loss' AND m.legal_entity_id = ANY(${[...losing]}::uuid[])
            AND NOT EXISTS (SELECT 1 FROM consumable_movements r WHERE r.tenant_id = m.tenant_id AND r.reverses_id = m.id)
         UNION ALL
         SELECT 'transfer', c.id, t.resolved_at, t.from_unit_id, t.from_legal_entity_id, c.consumable_id,
                c.quantity_sent - c.quantity_received, NULL
           FROM stock_transfer_consumables c
           JOIN stock_transfers t ON t.tenant_id = c.tenant_id AND t.id = c.transfer_id
-         WHERE c.resolution = 'lost' AND t.resolved_at IS NOT NULL AND t.from_legal_entity_id = ANY(${losing}::uuid[])
+         WHERE c.resolution = 'lost' AND t.resolved_at IS NOT NULL AND t.from_legal_entity_id = ANY(${[...losing]}::uuid[])
       ), credits AS (
         SELECT c.id, c.version, c.legal_entity_id, c.note_number, c.issuer_name, c.cbs_balance, c.ibs_balance,
                left(e.cnpj, 8) AS company, i.consumable_id, max(m.recorded_at) AS received_at,
@@ -637,7 +685,7 @@ export class FiscalCreditsService {
           JOIN consumable_receipt_items i
             ON i.tenant_id = r.tenant_id AND i.receipt_id = r.id AND i.invoice_item_number = c.item_number
           JOIN consumable_movements m ON m.tenant_id = i.tenant_id AND m.receipt_item_id = i.id AND m.kind = 'entry'
-         WHERE c.status = 'confirmed' AND c.legal_entity_id = ANY(${readable}::uuid[])
+         WHERE c.status = 'confirmed' AND c.legal_entity_id = ANY(${[...readable]}::uuid[])
          GROUP BY c.id, e.cnpj, i.consumable_id
       )
       SELECT l.source, l.id::text AS id, l.occurred_at, l.unit_id::text AS unit_id, u.name AS unit_name,

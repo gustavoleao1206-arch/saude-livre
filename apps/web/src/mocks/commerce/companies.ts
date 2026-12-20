@@ -254,6 +254,7 @@ export function createCompaniesMock(s: C.SessionContext): CompaniesData {
           status: "draft",
           salesCount: 0,
           version: 1,
+          withholding: null,
           createdAt: now(),
           updatedAt: now(),
           created: stamp(s),
@@ -303,6 +304,26 @@ export function createCompaniesMock(s: C.SessionContext): CompaniesData {
             updatedAt: now(),
           }),
         );
+        return contractView(db(), s, r);
+      });
+    },
+    async updateWithholding(key, input) {
+      await manage();
+      const v = parse(C.ContractWithholdingUpdateRequestSchema, input);
+      return atomic(db(), () => {
+        const r = get(key);
+        if (!["draft", "active"].includes(r.status))
+          fail("contract.invalid_transition", undefined, "Contrato encerrado ou cancelado não muda a retenção.");
+        const rates = Object.fromEntries(
+          C.CONTRACT_WITHHOLDING_TAXES.map((tax) => [tax, money(cents(v.rates[tax]))]),
+        ) as C.ContractWithholdingRates;
+        const next = { sphere: v.sphere, onSite: v.onSite, rates, reason: v.reason };
+        if (
+          r.withholding &&
+          JSON.stringify({ ...next, recorded: r.withholding.recorded }) === JSON.stringify(r.withholding)
+        )
+          fail("validation_failed", undefined, "Nenhuma alteração foi informada.");
+        r.withholding = { ...next, recorded: stamp(s) };
         return contractView(db(), s, r);
       });
     },

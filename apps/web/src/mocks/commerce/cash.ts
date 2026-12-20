@@ -190,7 +190,12 @@ export function createCashMock(s: C.SessionContext): CashData {
           .acquirers.filter((a) => a.status === "active")
           .map((a) => ({ id: a.id, name: a.name })),
         expenseCategories: db()
-          .categories.filter((c) => c.direction === "expense" && c.status === "active")
+          .categories.filter(
+            (c) =>
+              c.direction === "expense" &&
+              c.status === "active" &&
+              !C.AUTOMATIC_EXPENSE_CATEGORY_KEYS.some((k) => k === c.systemKey),
+          )
           .map((c) => ({ id: c.id, name: c.name, parentName: c.parentName })),
         cashExpenseLimit: settings(db(), s, q.unitId).cashExpenseLimit,
         incomeCategories: db()

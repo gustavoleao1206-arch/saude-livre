@@ -46,6 +46,9 @@ export interface FakeNote {
   readonly net?: string;
   /** 1 não retido, 2 retido pelo tomador, 3 retido pelo intermediário. */
   readonly retention?: 1 | 2 | 3;
+  /** O grupo `tribFed`, já em XML, e a soma das retenções que a nota declara. */
+  readonly federal?: string;
+  readonly totalRetained?: string;
   readonly description?: string;
   readonly issuedAt?: string;
   readonly competence?: string;
@@ -77,6 +80,7 @@ export function noteXml(n: FakeNote): { accessKey: string; xml: string } {
     `<emit><CNPJ>${emitter.cnpj}</CNPJ><xNome>${escape(emitter.name)}</xNome><enderNac><xLgr>Rua de Teste</xLgr>` +
     `<nro>1</nro><xBairro>Centro</xBairro><cMun>2704302</cMun><UF>AL</UF><CEP>57000000</CEP></enderNac></emit>` +
     `<valores><vBC>${amount}</vBC><pAliqAplic>2.00</pAliqAplic><vISSQN>${n.iss ?? '6.00'}</vISSQN>` +
+    (n.totalRetained ? `<vTotalRet>${n.totalRetained}</vTotalRet>` : '') +
     `<vLiq>${n.net ?? amount}</vLiq></valores>` +
     (n.ibsCbs
       ? `<IBSCBS><cLocalidadeIncid>2704302</cLocalidadeIncid><valores><vBC>${amount}</vBC>` +
@@ -98,7 +102,9 @@ export function noteXml(n: FakeNote): { accessKey: string; xml: string } {
     `<serv><locPrest><cLocPrestacao>2704302</cLocPrestacao></locPrest><cServ><cTribNac>${n.serviceCode ?? '040303'}</cTribNac>` +
     `<xDescServ>${escape(n.description ?? 'Serviço de teste')}</xDescServ></cServ></serv>` +
     `<valores><vServPrest><vServ>${amount}</vServ></vServPrest><trib><tribMun><tribISSQN>1</tribISSQN>` +
-    `<tpRetISSQN>${n.retention ?? 1}</tpRetISSQN></tribMun><totTrib><indTotTrib>0</indTotTrib></totTrib></trib>` +
+    `<tpRetISSQN>${n.retention ?? 1}</tpRetISSQN></tribMun>` +
+    (n.federal ? `<tribFed>${n.federal}</tribFed>` : '') +
+    `<totTrib><indTotTrib>0</indTotTrib></totTrib></trib>` +
     `</valores></infDPS></DPS></infNFSe>`;
   const plain = `<?xml version="1.0" encoding="UTF-8"?><NFSe xmlns="${NS}" versao="1.01">${inner}${SIGNATURE}</NFSe>`;
   if (!n.prefix) return { accessKey, xml: plain };

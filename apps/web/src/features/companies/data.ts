@@ -48,6 +48,11 @@ export interface CompaniesData {
   activateContract(id: string, input: C.VersionedRequest): Promise<C.CompanyContract>;
   /** `POST /company-contracts/:id/end` com motivo (as doses vendidas continuam valendo). */
   endContract(id: string, input: C.CompanyContractReasonRequest): Promise<C.CompanyContract>;
+  /**
+   * `PUT /company-contracts/:id/withholding` (0.76.0, ADR-0057 §4): em rascunho ou ativo. Percentual maior que zero pede o
+   * motivo, e cada mudança fica no histórico.
+   */
+  updateWithholding(id: string, input: C.ContractWithholdingUpdateRequest): Promise<C.CompanyContract>;
   /** `POST /company-contracts/:id/cancel` com motivo, só sem venda (`contract.has_sales`). */
   cancelContract(id: string, input: C.CompanyContractReasonRequest): Promise<C.CompanyContract>;
 }
@@ -128,6 +133,14 @@ export function createCompaniesData(session: C.SessionContext): CompaniesData {
         await browserApi.PATCH("/api/v1/company-contracts/{id}", {
           params: byId(id),
           body: parseInput(C.CompanyContractUpdateRequestSchema, input),
+        }),
+      ),
+    updateWithholding: async (id, input) =>
+      parseData(
+        C.CompanyContractSchema,
+        await browserApi.PUT("/api/v1/company-contracts/{id}/withholding", {
+          params: byId(id),
+          body: parseInput(C.ContractWithholdingUpdateRequestSchema, input),
         }),
       ),
     activateContract: async (id, input) =>

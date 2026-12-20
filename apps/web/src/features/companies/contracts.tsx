@@ -32,6 +32,7 @@ import {
   formatMoney,
 } from "@/features/sales/shared";
 import { withConflict, unitToday } from "@/features/finance/shared";
+import { ContractWithholding } from "./contract-withholding";
 const companyOptions = (items: C.ClientCompanyListItem[]) =>
   Object.fromEntries(items.map((c) => [c.id, c.corporateName]));
 export function ContractsPage() {
@@ -262,6 +263,13 @@ function ContractDetail({ id }: { id: string }) {
               <Button onClick={() => setAction("activate")}>Ativar contrato</Button>
             )}
           </Section>
+          <ContractWithholding
+            contract={c}
+            onSaved={(text) => {
+              state.reload();
+              setResult(text);
+            }}
+          />
           {action && (
             <Modal
               title={

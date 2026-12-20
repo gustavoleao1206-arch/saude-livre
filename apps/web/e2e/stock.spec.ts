@@ -50,8 +50,13 @@ async function nav(page: Page, name: string) {
       ],
     };
     const tab = Object.keys(groups).find((label) => groups[label]!.includes(name)) ?? "Controle";
-    await navigation.getByRole("button", { name: tab, exact: true }).click();
-    await page.getByRole("menuitem", { name, exact: true }).click();
+    // O fim da navegação anterior pode fechar o menu recém-aberto (a troca de rota o recolhe): nesse caso, abre de novo.
+    await expect(async () => {
+      const item = page.getByRole("menuitem", { name, exact: true });
+      if (!(await item.isVisible()))
+        await navigation.getByRole("button", { name: tab, exact: true }).click({ timeout: 2000 });
+      await item.click({ timeout: 2000 });
+    }).toPass({ timeout: 30_000 });
   } else await navigation.getByRole("link", { name, exact: true }).click();
   await settled(page);
 }

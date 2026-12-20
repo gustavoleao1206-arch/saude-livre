@@ -31,6 +31,12 @@ import {
 } from './money.js';
 import { IsoDateSchema } from './patients.js';
 import { PaymentCodeInputSchema } from './document-reading.js';
+import {
+  TitleWithholdingsSchema,
+  WithholdingSchema,
+  WithholdingsInputSchema,
+  withholdingsCents,
+} from './withholdings.js';
 
 /*
  * Títulos a receber e a pagar (M06, Etapa 4b, 0.6.0; `.ai/architecture/M05-M06-vendas-financeiro.md`,
@@ -66,11 +72,14 @@ export const FINANCE_TITLE_ORIGIN_LABELS: Record<FinanceTitleOrigin, string> = {
   legacy: 'Saldo do sistema anterior',
   intercompany: 'Acerto entre CNPJs',
   received_note: 'Nota recebida',
+  tax_assessment: 'Apuração de CBS e IBS',
 };
 
 /** Títulos que se editam e se cancelam pelo Financeiro; os outros, pela origem (venda, devolução, nota). */
 export const FINANCE_TITLE_EDITABLE_ORIGINS = ['manual', 'stock_receipt', 'legacy', 'received_note'] as const;
 export const FINANCE_TITLE_CANCELLABLE_ORIGINS = ['manual', 'legacy', 'received_note'] as const;
+/** (0.76.0, ADR-0057) Só mudam o vencimento, a conta prevista, o documento e o código de pagamento: o valor vem da apuração. */
+export const FINANCE_TITLE_PAYMENT_ONLY_ORIGINS = ['tax_assessment'] as const;
 
 /** M10c (0.33.0): `legal_entity` é outro CNPJ da rede, nos títulos do acerto entre CNPJs. */
 export const FINANCE_COUNTERPARTY_KINDS = [
@@ -167,6 +176,8 @@ const titleCore = {
   settledAmount: MoneyValueSchema,
   /** O que falta baixar: líquido (ou valor) − baixado. */
   openAmount: MoneyValueSchema,
+  /** (0.76.0, ADR-0057 §5) Conta a pagar: o que será retido do fornecedor, já dentro do valor. Zero nas outras. */
+  withholdingAmount: MoneyValueSchema,
   installment: z.number().int().min(1),
   installments: z.number().int().min(1),
   groupId: UuidSchema.nullable(),
@@ -205,6 +216,8 @@ export const FinanceTitleSettlementSchema = z
     fine: MoneyValueSchema,
     discount: MoneyValueSchema,
     withheld: MoneyValueSchema,
+    /** (0.76.0) A retenção por tributo; vazia na baixa antiga, que guardou só o total. */
+    withholdings: z.array(WithholdingSchema),
     /** Efeito no dinheiro do lote (o débito do adquirente, negativo). */
     amount: SignedMoneyValueSchema,
     recorded: PersonStampSchema,
@@ -293,6 +306,8 @@ export const FinanceTitleSchema = z
      * ou o da emissão.
      */
     competence: z.string(),
+    /** (0.76.0, ADR-0057) O que ainda falta reter na próxima baixa; nulo quando não há retenção prevista. */
+    withholdings: TitleWithholdingsSchema.nullable(),
   })
   .meta({ id: 'FinanceTitle' });
 
@@ -349,7 +364,8 @@ export type SettlementChargesLine = {
  * Quanto as linhas da baixa de um título usam do teto da decisão 29, em centavos, somadas (revisão final da 4b,
  * F6: o teto vale para o título inteiro, com as linhas não estornadas e a nova). O livre do desconto + retenções é
  * 5 % do principal de cada linha, somado.
- * - A pagar: juros + multa, sem livre. (0.6.5, F7) O desconto entra também, inteiro, quando passa do livre.
+ * - A pagar: juros + multa, sem livre. (0.6.5, F7) O desconto entra também, inteiro, quando passa do livre. (0.76.0) A
+ *   retenção não conta: ela já foi aprovada com a conta e não passa do previsto.
  * - A receber: desconto + retenções, com o livre.
  * Passa do teto quando `used > free`.
  */
@@ -362,7 +378,7 @@ export const settlementTitleChargesCents = (
   let deductionFree = 0n;
   for (const line of lines) {
     charges += moneyToCents(line.interest) + moneyToCents(line.fine);
-    deduction += moneyToCents(line.discount) + moneyToCents(line.withheld);
+    deduction += moneyToCents(line.discount) + (direction === 'payable' ? 0n : moneyToCents(line.withheld));
     deductionFree += percentOfCents(moneyToCents(line.principal), SETTLEMENT_FREE_DEDUCTION_PERCENT);
   }
   if (direction === 'payable') {
@@ -456,8 +472,21 @@ export const FinanceTitleCreateRequestSchema = z
     paymentCode: nullableFormField(PaymentCodeInputSchema).default(null),
     /** (0.75.0, ADR-0056) O mês de competência de todas as parcelas; sem ele, o da emissão. */
     competence: CompetenceMonthSchema.nullable().default(null),
+    /** (0.76.0, ADR-0057 §5) O que a CCA retém do fornecedor; o valor da conta é o bruto. Só a pagar, sem parcelas. */
+    withholdings: WithholdingsInputSchema.default([]),
   })
   .superRefine((v, ctx) => {
+    if (v.withholdings.length > 0) {
+      const message =
+        v.direction !== 'payable'
+          ? 'A retenção prevista é só da conta a pagar'
+          : v.installments > 1
+            ? 'Com parcelas, informe a retenção em cada conta'
+            : withholdingsCents(v.withholdings) >= moneyToCents(v.amount)
+              ? 'As retenções precisam ser menores que o valor da conta'
+              : null;
+      if (message) ctx.addIssue({ code: 'custom', path: ['withholdings'], message });
+    }
     if (v.paymentCode === null) return;
     if (v.direction !== 'payable') {
       ctx.addIssue({ code: 'custom', path: ['paymentCode'], message: 'O código de pagamento é só da conta a pagar' });
@@ -490,6 +519,8 @@ export const FinanceTitleUpdateRequestSchema = z
     paymentCode: nullableFormField(PaymentCodeInputSchema).optional(),
     /** (0.75.0, ADR-0056) O mês de competência. */
     competence: CompetenceMonthSchema.optional(),
+    /** (0.76.0, ADR-0057 §5) Só na conta a pagar ainda não aprovada; substitui a lista inteira. */
+    withholdings: WithholdingsInputSchema.optional(),
   })
   .refine((v) => Object.keys(v).some((k) => k !== 'version'), 'Informe ao menos um campo')
   .meta({ id: 'FinanceTitleUpdateRequest' });

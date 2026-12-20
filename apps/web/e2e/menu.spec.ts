@@ -134,7 +134,13 @@ test("o Gerente vê o Financeiro e o Fiscal da unidade, e o Contábil não", asy
   const menu = page.getByRole("navigation", { name: "Navegação principal" });
   for (const name of ["Frente de caixa", "Contas a pagar", "Contas a receber", "Notas emitidas"])
     await expect(menu.getByRole("link", { name, exact: true })).toBeVisible();
-  for (const name of ["Emitidas e recebidas", "Configuração fiscal", "DRE", "Exportação contábil"])
+  for (const name of [
+    "Emitidas e recebidas",
+    "Apuração de CBS e IBS",
+    "Configuração fiscal",
+    "DRE",
+    "Exportação contábil",
+  ])
     await expect(menu.getByRole("link", { name, exact: true })).toHaveCount(0);
   // Pelo endereço direto: sem acesso, e nada é buscado.
   const calls: string[] = [];

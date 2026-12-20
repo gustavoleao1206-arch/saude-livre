@@ -258,6 +258,9 @@ const ROUTES = [
   route("POST", "company-contracts", 201, (a, _i, _q, b) => a.companies.createContract(b), IDEM),
   route("GET", "company-contracts/:id", 200, (a, [id]) => a.companies.contract(id!)),
   route("PATCH", "company-contracts/:id", 200, (a, [id], _q, b) => a.companies.updateContract(id!, b)),
+  route("PUT", "company-contracts/:id/withholding", 200, (a, [id], _q, b) =>
+    a.companies.updateWithholding(id!, b as never),
+  ),
   route("POST", "company-contracts/:id/activate", 200, (a, [id], _q, b) => a.companies.activateContract(id!, b), IDEM),
   route("POST", "company-contracts/:id/end", 200, (a, [id], _q, b) => a.companies.endContract(id!, b), IDEM),
   route("POST", "company-contracts/:id/cancel", 200, (a, [id], _q, b) => a.companies.cancelContract(id!, b), IDEM),
@@ -469,6 +472,27 @@ const ROUTES = [
   route("GET", "fiscal/documents/:id", 200, (a, [id]) => a.fiscal.document(id!)),
   // 0.74.0 (ADR-0055): as notas de uma venda (a nota do pacote por dose) e a antecipação de CBS e IBS
   route("GET", "fiscal/sales/:id/notes", 200, (a, [id]) => a.fiscal.saleNotes(id!)),
+  // --- apuração de CBS e IBS e retenções na fonte (0.76.0, ADR-0057)
+  route("GET", "fiscal/assessments", 200, (a, _i, q) => a.fiscal.assessment(q as never)),
+  route("GET", "fiscal/assessments/split", 200, (a, _i, q) => a.fiscal.assessmentSplit(q as never)),
+  route("POST", "fiscal/assessments/closings", 200, (a, _i, _q, b) => a.fiscal.closeAssessment(b as never), IDEM),
+  route(
+    "POST",
+    "fiscal/assessments/closings/:id/reopen",
+    200,
+    (a, [id], _q, b) => a.fiscal.reopenAssessment(id!, b as never),
+    IDEM,
+  ),
+  route("POST", "fiscal/assessments/adjustments", 200, (a, _i, _q, b) => a.fiscal.adjustAssessment(b as never), IDEM),
+  route(
+    "POST",
+    "fiscal/assessments/adjustments/:id/revoke",
+    200,
+    (a, [id], _q, b) => a.fiscal.revokeAssessmentAdjustment(id!, b as never),
+    IDEM,
+  ),
+  route("PUT", "fiscal/assessments/official", 200, (a, _i, _q, b) => a.fiscal.informOfficialAssessment(b as never)),
+  route("GET", "fiscal/withholdings", 200, (a, _i, q) => a.fiscal.withholdings(q as never)),
   route("GET", "fiscal/advance-taxes", 200, (a, _i, q) => a.fiscal.advanceTaxes(q as never)),
   route("GET", "fiscal/advance-taxes/sales", 200, (a, _i, q) => a.fiscal.advanceTaxSales(q as never)),
   route("POST", "fiscal/documents/:id/retry", 200, (a, [id]) => a.fiscal.retry(id!), IDEM),

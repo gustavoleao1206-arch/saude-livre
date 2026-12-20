@@ -671,6 +671,7 @@ const CASES: readonly Case[] = [
       installments: 3,
       expectedAccountId: null,
       paymentCode: null,
+      withholdings: [],
     },
   },
   {
@@ -891,7 +892,9 @@ const CASES: readonly Case[] = [
     body: {
       accountId: ID,
       settledOn: "2026-11-14",
-      lines: [{ titleId: ID2, principal: "97.50", interest: "0", fine: "0", discount: "0", withheld: "0" }],
+      lines: [
+        { titleId: ID2, principal: "97.50", interest: "0", fine: "0", discount: "0", withheld: "0", withholdings: [] },
+      ],
       adjustment: { amount: "-0.50", categoryId: ID, note: null },
       reference: null,
     },
@@ -1027,6 +1030,18 @@ const CASES: readonly Case[] = [
     call: (a) => a.companies.updateContract(ID, { version: 1, paymentTermDays: 45 }),
     method: "PATCH",
     path: `company-contracts/${ID}`,
+  },
+  {
+    name: "companies.updateWithholding",
+    call: (a) =>
+      a.companies.updateWithholding(ID, {
+        sphere: "federal",
+        onSite: false,
+        rates: { irrf: "1.20", csll: "1.00", pis: "0", cofins: "0", iss: "0" },
+        reason: "Órgão federal",
+      }),
+    method: "PUT",
+    path: `company-contracts/${ID}/withholding`,
   },
   {
     name: "companies.activateContract",

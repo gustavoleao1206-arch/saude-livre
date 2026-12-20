@@ -5,6 +5,7 @@ import {
   FINANCE_TITLE_CANCELLABLE_ORIGINS,
   FINANCE_TITLE_EDITABLE_ORIGINS,
   FINANCE_TITLE_OPEN_STATUSES,
+  FINANCE_TITLE_PAYMENT_ONLY_ORIGINS,
   FINANCE_TITLE_DIRECTION_LABELS,
   INVOICE_TOTAL_TOLERANCE_CENTS,
   FINANCE_TITLE_ORIGIN_LABELS,
@@ -27,6 +28,9 @@ import {
   SALE_INCOME_CATEGORY_KEYS,
   SettlementBatchCreateRequestSchema,
   splitInstallments,
+  suggestWithholdings,
+  type TitleWithholdings,
+  withholdingsCents,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -46,7 +50,10 @@ import { noChanges } from '../catalog/catalog.service.js';
 import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { addMonthsClamped } from '../sales/sale-invoice.js';
-import { FinanceSettlementsService } from './finance-settlements.service.js';
+import { contractWithholdings } from '../companies/contract-withholdings.js';
+import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
+import { FinanceSettlementsService, TITLES_NEEDING_APPROVAL } from './finance-settlements.service.js';
+import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
 export type FinanceTitleCreateInput = z.output<typeof FinanceTitleCreateRequestSchema>;
 export type FinanceTitleUpdateInput = z.output<typeof FinanceTitleUpdateRequestSchema>;
@@ -105,8 +112,9 @@ const NO_DUE = '9999-12-31';
 const EDITABLE = new Set<string>(FINANCE_TITLE_EDITABLE_ORIGINS);
 const CANCELLABLE = new Set<string>(FINANCE_TITLE_CANCELLABLE_ORIGINS);
 const OPEN = new Set<string>(FINANCE_TITLE_OPEN_STATUSES);
-/** Títulos a pagar que pedem a aprovação de outra pessoa antes da baixa (decisão 12). */
-const NEEDS_APPROVAL = new Set<string>(['manual', 'stock_receipt', 'legacy', 'intercompany', 'received_note']);
+/** ADR-0057: a conta da apuração só muda no vencimento, na conta prevista, no documento e no código de pagamento. */
+const PAYMENT_ONLY = new Set<string>(FINANCE_TITLE_PAYMENT_ONLY_ORIGINS);
+const PAYMENT_FIELDS = new Set(['dueOn', 'expectedAccountId', 'documentNumber']);
 
 const DATABASE_PROBLEMS: Record<string, 'finance.invalid_transition'> = {
   finance_invalid_transition: 'finance.invalid_transition',
@@ -223,6 +231,7 @@ export class FinanceTitlesService {
         netAmount: r.netAmount ? m2(r.netAmount) : null,
         settledAmount: m2(r.settledAmount),
         openAmount: centsToMoney(status === 'cancelled' || open < 0n ? 0n : open),
+        withholdingAmount: centsToMoney(withholdingsCents(withholdingItems(r.withholdings))),
         installment: r.installmentNumber,
         installments: r.installmentCount,
         groupId: r.groupId,
@@ -230,7 +239,7 @@ export class FinanceTitlesService {
         overdue: OPEN.has(status) && dueOn !== null && open > 0n && dueOn < (today.get(r.unitId) ?? dueOn),
         approvalRequired:
           r.direction === 'payable' &&
-          NEEDS_APPROVAL.has(r.origin) &&
+          TITLES_NEEDING_APPROVAL.has(r.origin) &&
           !r.flags.includes('approval_waived') &&
           (status === 'to_review' || status === 'open'),
         version: r.version,
@@ -261,6 +270,10 @@ export class FinanceTitlesService {
               }
             : null,
         lateCharges: (r.contractId && extras?.lateCharges.get(r.contractId)) || null,
+        withholdings:
+          extras && OPEN.has(status) && open > 0n
+            ? this.withholdings(r, centsToMoney(open), extras, today.get(r.unitId) ?? dateOf(this.clock.now()))
+            : null,
         postReviewed: stamp(r.postReviewedAt, r.postReviewedBy),
         recurringPayableId: r.recurringId,
         note: r.distributionDocumentId
@@ -272,6 +285,22 @@ export class FinanceTitlesService {
     });
   }
 
+  /** ADR-0057: o que falta reter na conta a pagar, ou a sugestão do contrato sobre o saldo da fatura da empresa. */
+  private withholdings(
+    row: TitleRow,
+    open: string,
+    extras: Awaited<ReturnType<FinanceTitlesService['detailExtras']>>,
+    today: string,
+  ): TitleWithholdings | null {
+    if (row.direction === 'payable') {
+      const items = withholdingsLeft(row.withholdings, extras.withheld.get(row.id) ?? []);
+      return items.length > 0 ? { source: 'title', items } : null;
+    }
+    const rates = row.contractId ? extras.contractWithholdings.get(row.contractId)?.rates : undefined;
+    const items = rates ? suggestWithholdings(open, rates, today) : [];
+    return items.length > 0 ? { source: 'contract', items } : null;
+  }
+
   /**
    * (0.6.1) Só no detalhe: as linhas de baixa do título (com o estorno; da mais antiga à mais nova) e, na
    * fatura de empresa, a multa e os juros do contrato, sugeridos na baixa (N24).
@@ -279,7 +308,7 @@ export class FinanceTitlesService {
   private async detailExtras(tx: TenantTransactionClient, rows: readonly TitleRow[]) {
     const titleIds = rows.map((r) => r.id);
     const contractIds = [...new Set(rows.map((r) => r.contractId).filter((x): x is string => !!x))];
-    const [lines, contracts] = await Promise.all([
+    const [lines, contracts, withholding] = await Promise.all([
       tx.financeSettlement.findMany({
         where: { titleId: { in: titleIds } },
         orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
@@ -290,6 +319,7 @@ export class FinanceTitlesService {
             select: { id: true, lateFinePercent: true, lateInterestPercent: true },
           })
         : Promise.resolve([]),
+      contractWithholdings(tx, contractIds),
     ]);
     const batches = lines.length
       ? await tx.financeSettlementBatch.findMany({
@@ -328,6 +358,7 @@ export class FinanceTitlesService {
         fine: m2(l.fine),
         discount: m2(l.discount),
         withheld: m2(l.withheld),
+        withholdings: withholdingItems(l.withholdings),
         amount: m2(l.amount),
         recorded: { at: l.recordedAt.toISOString(), userId: l.recordedBy, name: userName.get(l.recordedBy) ?? '' },
         reversed: l.reversedAt
@@ -347,7 +378,11 @@ export class FinanceTitlesService {
         { finePercent: c.lateFinePercent.toFixed(2), interestPercentPerMonth: c.lateInterestPercent.toFixed(2) },
       ]),
     );
-    return { settlements, lateCharges };
+    const withheld = new Map<string, unknown[]>();
+    for (const l of lines) {
+      if (!l.reversedAt) withheld.set(l.titleId, [...(withheld.get(l.titleId) ?? []), l.withholdings]);
+    }
+    return { settlements, lateCharges, withheld, contractWithholdings: withholding };
   }
 
   private async view(tx: TenantTransactionClient, id: string): Promise<FinanceTitle> {
@@ -427,6 +462,7 @@ export class FinanceTitlesService {
             writtenOff: _w,
             chargesAuthorization: _ca,
             note: _n,
+            withholdings: _wh,
             ...item
           }): FinanceTitleListItem => item,
         ),
@@ -479,16 +515,13 @@ export class FinanceTitlesService {
   ): Promise<void> {
     const category = await tx.financeCategory.findUnique({
       where: { id: categoryId },
-      select: { status: true, direction: true },
+      select: CATEGORY_RULE_SELECT,
     });
-    const wanted = direction === 'receivable' ? 'income' : 'expense';
-    if (category?.status !== 'active' || category.direction !== wanted) {
-      throw fieldError(
-        'categoryId',
-        direction === 'receivable'
-          ? 'Selecione uma categoria de receita ativa'
-          : 'Selecione uma categoria de despesa ativa',
-      );
+    if (direction === 'payable') {
+      const refusal = expenseCategoryRefusal(category);
+      if (refusal) throw fieldError('categoryId', refusal);
+    } else if (category?.status !== 'active' || category.direction !== 'income') {
+      throw fieldError('categoryId', 'Selecione uma categoria de receita ativa');
     }
   }
 
@@ -609,6 +642,7 @@ export class FinanceTitlesService {
             competenceOn: monthColumn(input.competence),
             dueOn: addMonthsClamped(firstDue, i),
             amount: centsToMoney(amount),
+            withholdings: storedWithholdings(input.withholdings),
             installmentNumber: i + 1,
             installmentCount: input.installments,
             groupId,
@@ -635,6 +669,7 @@ export class FinanceTitlesService {
         // (ADR-0037) Só se veio o código, nunca o código.
         paymentCode: input.paymentCode !== null,
         ...(input.competence ? { competence: input.competence } : {}),
+        ...(input.withholdings.length > 0 ? { withholdings: storedWithholdings(input.withholdings) } : {}),
       });
       return { items: await this.views(tx, rows) };
     });
@@ -770,7 +805,7 @@ export class FinanceTitlesService {
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id, 'finance.write');
       assertVersion(row, input.version);
-      if (!EDITABLE.has(row.origin) || row.status === 'cancelled') {
+      if ((!EDITABLE.has(row.origin) && !PAYMENT_ONLY.has(row.origin)) || row.status === 'cancelled') {
         throw new ProblemException('finance.invalid_transition', {
           detail: 'Este título muda pela origem (venda, devolução ou cartão).',
         });
@@ -808,7 +843,22 @@ export class FinanceTitlesService {
       if (codeChanged && input.paymentCode !== null && row.direction !== 'payable') {
         throw fieldError('paymentCode', 'O código de pagamento é só da conta a pagar');
       }
+      const withheld = input.withholdings === undefined ? undefined : storedWithholdings(input.withholdings);
+      const withheldChanged = withheld !== undefined && JSON.stringify(withheld) !== JSON.stringify(this.storedOf(row));
+      if (withheldChanged) {
+        before.withholdings = this.storedOf(row);
+        after.withholdings = withheld;
+      }
       if (Object.keys(after).length === 0 && !codeChanged) throw noChanges();
+      if (PAYMENT_ONLY.has(row.origin) && Object.keys(after).some((k) => !PAYMENT_FIELDS.has(k))) {
+        throw new ProblemException('finance.invalid_transition', {
+          detail:
+            'A conta da apuração só muda no vencimento, na conta prevista, no documento e no código de pagamento.',
+        });
+      }
+      if (withheldChanged || (after.amount !== undefined && row.direction === 'payable')) {
+        this.assertWithholdings(row, input.withholdings ?? withholdingItems(row.withholdings), next.amount);
+      }
       // ADR-0056: depois da baixa, só a competência e o número do documento que faltava (o fechamento contábil cobra).
       if (
         cents(row.settledAmount) > 0n &&
@@ -850,10 +900,11 @@ export class FinanceTitlesService {
         ...('expectedAccountId' in after ? { expectedAccountId: after.expectedAccountId as string | null } : {}),
         ...(after.competence !== undefined ? { competenceOn: monthColumn(after.competence as string) } : {}),
         ...(codeChanged ? { paymentCode: input.paymentCode ?? null } : {}),
-        // Revisão da 4b (decisão 12): quem muda o valor não aprova, e a dispensa da aprovação cai.
-        ...(after.amount !== undefined
+        ...(after.amount !== undefined ? { amount: after.amount as string } : {}),
+        ...(withheldChanged ? { withholdings: withheld } : {}),
+        // Revisão da 4b (decisão 12): quem muda o valor ou a retenção não aprova, e a dispensa da aprovação cai.
+        ...(after.amount !== undefined || withheldChanged
           ? {
-              amount: after.amount as string,
               amountChangedBy: auth.user.id,
               flags: row.flags.filter((f) => f !== 'approval_waived'),
             }
@@ -867,6 +918,27 @@ export class FinanceTitlesService {
       });
       return this.view(tx, id);
     });
+  }
+
+  /** Na ordem dos tributos, para comparar com o que veio. */
+  private storedOf(row: TitleRow) {
+    return storedWithholdings(withholdingItems(row.withholdings));
+  }
+
+  /** ADR-0057 §5: a retenção se informa antes da aprovação, porque quem aprova vê o líquido. */
+  private assertWithholdings(row: TitleRow, items: readonly { amount: string }[], amount: string | undefined): void {
+    if (items.length === 0) return;
+    if (row.direction !== 'payable') {
+      throw fieldError('withholdings', 'A retenção prevista é só da conta a pagar');
+    }
+    if (!['to_review', 'open'].includes(row.status)) {
+      throw new ProblemException('finance.invalid_transition', {
+        detail: 'A retenção se informa antes da aprovação da conta.',
+      });
+    }
+    if (withholdingsCents(items) >= moneyToCents(amount ?? m2(row.amount))) {
+      throw fieldError('withholdings', 'As retenções precisam ser menores que o valor da conta');
+    }
   }
 
   /**
@@ -897,7 +969,7 @@ export class FinanceTitlesService {
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id, 'finance.approve');
       assertVersion(row, version);
-      if (row.direction !== 'payable' || !NEEDS_APPROVAL.has(row.origin) || row.status !== 'open') {
+      if (row.direction !== 'payable' || !TITLES_NEEDING_APPROVAL.has(row.origin) || row.status !== 'open') {
         throw new ProblemException('finance.invalid_transition');
       }
       if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id || row.amountChangedBy === auth.user.id) {

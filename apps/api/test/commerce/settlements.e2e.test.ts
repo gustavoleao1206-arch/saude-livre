@@ -371,7 +371,12 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
           accountId: bankId,
           lines: [
             { titleId: sale.invoice[0]!.titleId, principal: '410.00' },
-            { titleId: sale.invoice[1]!.titleId, principal: '410.00', withheld: '4.50' },
+            {
+              titleId: sale.invoice[1]!.titleId,
+              principal: '410.00',
+              withheld: '4.50',
+              withholdings: [{ tax: 'iss', amount: '4.50' }],
+            },
           ],
           reference: 'TED 123',
         })

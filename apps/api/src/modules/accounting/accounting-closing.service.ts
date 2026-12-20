@@ -8,6 +8,7 @@ import {
   type AccountingClosingIssueKey,
   type AccountingClosingOverview,
   type AccountingDocumentWaiver,
+  FISCAL_ASSESSMENT_START,
   STOCK_LOSS_REASONS_WITHOUT_DISPOSAL,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -252,6 +253,12 @@ export class AccountingClosingService {
          WHERE f.kind = 'transit'
          GROUP BY f.id, f.name
         HAVING sum(m.amount) <> 0
+        UNION ALL
+        SELECT 'tax_assessment_open', 'assessment', x.root, x.name, NULL, NULL
+          FROM (SELECT left(e.cnpj, 8) AS root, min(e.corporate_name) AS name FROM legal_entities e GROUP BY 1) x
+         WHERE ${from}::date >= ${monthStart(FISCAL_ASSESSMENT_START)}::date
+           AND NOT EXISTS (SELECT 1 FROM fiscal_assessments a
+                            WHERE a.company_root = x.root AND a.month = ${from}::date AND a.reopened_at IS NULL)
       ), ranked AS (
         SELECT f.*, row_number() OVER (PARTITION BY f.key ORDER BY f.day NULLS LAST, f.label, f.id) AS position,
                count(*) OVER (PARTITION BY f.key)::int AS count, sum(abs(f.amount)) OVER (PARTITION BY f.key) AS total

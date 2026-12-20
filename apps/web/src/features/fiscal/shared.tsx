@@ -37,8 +37,21 @@ export function useFiscal() {
     [session],
   );
 }
+const LINKS: readonly { href: string; label: string; permission: C.PermissionCode; network?: boolean }[] = [
+  { href: "/fiscal", label: "Notas emitidas", permission: "fiscal.read" },
+  { href: "/fiscal/entradas", label: "Notas de entrada (XML)", permission: "fiscal.read" },
+  { href: "/fiscal/creditos", label: "Créditos de CBS e IBS", permission: "fiscal.read" },
+  { href: "/fiscal/antecipacao", label: "Antecipação de CBS e IBS", permission: "fiscal.read" },
+  { href: "/fiscal/apuracao", label: "Apuração de CBS e IBS", permission: "fiscal.assessment.read", network: true },
+  { href: "/fiscal/retencoes", label: "Retenções na fonte", permission: "fiscal.read" },
+  { href: "/fiscal/emitidas-e-recebidas", label: "Emitidas e recebidas", permission: "fiscal.read", network: true },
+  { href: "/fiscal/configuracao", label: "Configuração fiscal", permission: "fiscal.settings.manage", network: true },
+];
 export function FiscalPage({
   title,
+  description,
+  permission,
+  network = false,
   settings = false,
   distribution = false,
   inbound = false,
@@ -47,6 +60,10 @@ export function FiscalPage({
   children,
 }: {
   title: string;
+  description?: string;
+  /** A permissão da tela, quando não é a de nenhuma das áreas abaixo; com `network`, só o vínculo de rede vale. */
+  permission?: C.PermissionCode;
+  network?: boolean;
   settings?: boolean;
   /** Notas do Ambiente Nacional: são do CNPJ, e não da unidade, por isso pedem `fiscal.read` num vínculo de rede. */
   distribution?: boolean;
@@ -62,12 +79,20 @@ export function FiscalPage({
   const manage = session.networkPermissions.includes("fiscal.settings.manage");
   const read = session.permissions.includes("fiscal.read");
   const networkRead = session.networkPermissions.includes("fiscal.read");
+  const allowed = permission
+    ? (network ? session.networkPermissions : session.permissions).includes(permission)
+    : settings
+      ? manage
+      : distribution
+        ? networkRead
+        : read;
   return (
     <div className="min-w-0 space-y-6 break-words [&_button]:h-auto [&_button:not([role=switch])]:min-h-10 [&_button]:max-w-full [&_button]:whitespace-normal">
       <PageHeader
         title={title}
         description={
-          distribution
+          description ??
+          (distribution
             ? "Notas de cada CNPJ no Ambiente Nacional da NFS-e"
             : inbound
               ? "NF-e de compra e de transferência, com os impostos de cada item"
@@ -75,61 +100,24 @@ export function FiscalPage({
                 ? "O que as notas de compra sugerem, e o que o Financeiro confirmou"
                 : advance
                   ? "O imposto do que foi pago antes da dose, e o acerto quando ela é aplicada"
-                  : "Notas de serviço das vendas e das doses de pacote"
+                  : "Notas de serviço das vendas e das doses de pacote")
         }
         breadcrumb={[{ label: GROUPS.fiscal }, { label: title }]}
       />
-      {(settings ? manage : distribution ? networkRead : read) ? (
+      {allowed ? (
         <div key={fiscalSessionKey(session)} className="min-w-0 space-y-6">
           <nav aria-label="Fiscal" className="flex flex-wrap gap-3">
-            {read && (
+            {LINKS.filter((link) =>
+              (link.network ? session.networkPermissions : session.permissions).includes(link.permission),
+            ).map((link) => (
               <Link
+                key={link.href}
                 className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                href="/fiscal"
+                href={link.href}
               >
-                Notas emitidas
+                {link.label}
               </Link>
-            )}
-            {read && (
-              <Link
-                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                href="/fiscal/entradas"
-              >
-                Notas de entrada (XML)
-              </Link>
-            )}
-            {read && (
-              <Link
-                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                href="/fiscal/creditos"
-              >
-                Créditos de CBS e IBS
-              </Link>
-            )}
-            {read && (
-              <Link
-                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                href="/fiscal/antecipacao"
-              >
-                Antecipação de CBS e IBS
-              </Link>
-            )}
-            {networkRead && (
-              <Link
-                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                href="/fiscal/emitidas-e-recebidas"
-              >
-                Emitidas e recebidas
-              </Link>
-            )}
-            {manage && (
-              <Link
-                className="rounded-lg border px-3 py-2 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring"
-                href="/fiscal/configuracao"
-              >
-                Configuração fiscal
-              </Link>
-            )}
+            ))}
           </nav>
           {children}
         </div>

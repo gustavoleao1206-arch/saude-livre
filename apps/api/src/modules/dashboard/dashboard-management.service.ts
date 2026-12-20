@@ -81,7 +81,8 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
            AND ${COMPETENCE} BETWEEN ${from}::date AND ${to}::date`;
     case 'expenses':
       // As despesas do caixa (fora as estornadas), os títulos a pagar do Financeiro (manuais, fixos e já pagos; fora os
-      // cancelados; as notas de vacina não entram) e as taxas de cartão.
+      // cancelados; as notas de mercadoria não entram), os serviços das notas recebidas, a CBS e o IBS da apuração e as taxas de cartão. A guia dos tributos retidos
+      // fica de fora: a conta do fornecedor já entrou pelo bruto (ADR-0057 §5).
       return sql`
         SELECT ${localDay(sql`x.recorded_at`)} AS d, x.unit_id, NULL::uuid AS vaccine_id,
                x.category_id, 'cash_expense'::text AS method, x.amount AS v, false AS zero_cost
@@ -92,7 +93,12 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
         UNION ALL
         SELECT ${COMPETENCE}, t.unit_id, NULL, t.category_id, 'finance_expense', t.amount, false
           FROM finance_titles t
-         WHERE t.unit_id = ANY(${U}) AND t.direction = 'payable' AND t.origin = 'manual' AND t.status <> 'cancelled'
+          LEFT JOIN finance_categories c ON c.tenant_id = t.tenant_id AND c.id = t.category_id
+          LEFT JOIN finance_categories g ON g.tenant_id = c.tenant_id AND g.id = c.parent_id
+         WHERE t.unit_id = ANY(${U}) AND t.direction = 'payable' AND t.status <> 'cancelled'
+           AND (t.origin IN ('manual', 'tax_assessment')
+             OR (t.origin = 'received_note' AND t.distribution_document_id IS NOT NULL AND t.status <> 'to_review'))
+           AND coalesce(c.system_key, g.system_key, '') <> 'withheld_taxes'
            AND ${COMPETENCE} BETWEEN ${from}::date AND ${to}::date
         UNION ALL
         SELECT t.issued_on, t.unit_id, NULL, NULL, 'card_fee', t.fee_amount, false
