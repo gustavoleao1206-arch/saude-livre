@@ -45,7 +45,7 @@ Gestor = `stock.catalog.manage` de rede. Leitor = `stock.read` na unidade.
 
 | # | Função atual | Onde está | Quem usa | Como fica | Teste |
 |---|---|---|---|---|---|
-| 1 | Abrir pelo menu "Catálogo de vacinas" | Suprimentos e estoque → `/catalogo` | Leitor | Mesmo lugar e endereço. Quem vende também passa a ver, só o modo Atendimento | `navigation`, `workspace.test` |
+| 1 | Abrir pelo menu "Catálogo de vacinas" | Suprimentos e estoque → `/catalogo` | Leitor | Mesmo lugar e endereço. Quem vende também passa a ver, só o modo Atendimento | `auth/navigation.test`, `workspace.test` |
 | 2 | Abas Vacinas, Apresentações e Insumos | `?aba=` | Leitor | "Vacinas e apresentações" (Por vacina / Todas as apresentações) e "Insumos". Os endereços antigos continuam | `workspace.test`, `catalog-workspace.spec` |
 | 3 | Buscar vacina por nome ou sigla | Campo acima da lista | Leitor | Busca única, em todo o conjunto, com sigla, nome popular, marca, fabricante e códigos | `catalog-search.test`, `catalog-workspace.e2e` |
 | 4 | Buscar apresentação por nome, fabricante, GTIN ou ANVISA | Aba Apresentações | Leitor | Mesma busca, na visão Todas as apresentações | `catalog-search.test`, `catalog-workspace.e2e` |
@@ -70,7 +70,7 @@ Gestor = `stock.catalog.manage` de rede. Leitor = `stock.read` na unidade.
 | 23 | Registro ANVISA, GTIN, NCM, CEST, classificação, doses, frascos, validade depois de aberto, conservação | Linha da apresentação | Leitor | Ficha → Geral, no cartão da apresentação | `detail.test` |
 | 24 | Selo "Falta o NCM" | Linha | Leitor | Indicador Cadastros incompletos e selo na apresentação | `detail.test` |
 | 25 | Aviso "Em uso" | Linha | Leitor | Ficha → Geral e formulário | `detail.test` |
-| 26 | "Usar os dados da nota" | Formulário | Gestor | Igual (`NoteHint` reaproveitado) | `catalog-tax.test` |
+| 26 | "Usar os dados da nota" | Formulário | Gestor | Igual (`NoteHint` reaproveitado) | `tax-catalog.test` |
 | 27 | Código do SI-PNI e fabricante por lista pesquisável | Formulário | Gestor | Igual (`RndsCodeField` reaproveitado) | `forms.test` |
 | 28 | Uma linha do cartão sai de "Também conta para" ao virar a principal | Formulário | Gestor | Igual | `forms.test` |
 | 29 | Conflito de edição e recarregar | Formulário | Gestor | Igual | `forms.test`, `catalog-workspace.e2e` |

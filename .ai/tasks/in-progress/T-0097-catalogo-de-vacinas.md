@@ -16,7 +16,7 @@ A recepção acha a vacina pelo nome que o cliente usa, compara, vê preço e di
 corrige e acompanha o histórico. Decisões no ADR-0060; matriz em `.ai/reports/T-0097-diagnostico.md`.
 
 ## Arquivos reservados (trava)
-`apps/api/src/modules/catalog`, `apps/web/src/features/catalog`, `apps/web/src/app/(app)/catalogo`, `apps/web/src/mocks/catalog`,
+`apps/api/src/modules/catalog`, `apps/web/src/features/catalog`, `apps/web/src/app/(app)/catalogo`, `apps/web/src/mocks/supplies/{catalog-workspace,catalog-demo}.ts`,
 `packages/contracts/src/{catalog,catalog-workspace,catalog-rules,catalog-search}.ts`. Acréscimos pequenos nos destinos dos atalhos
 (preços, nova venda, novo agendamento, novo pacote e lotes).
 
@@ -44,3 +44,4 @@ T01 a T11 do pedido, com o resultado em `.ai/reports/T-0097-testes.md`.
 
 ## Histórico
 - 2026-12-20 — criada e iniciada (pedido do proprietário)
+- 2026-12-20 — API, telas e as duas revisões independentes concluídas; espera a integração na `develop` e o OK para publicar

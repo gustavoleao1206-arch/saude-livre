@@ -2,24 +2,27 @@
 
 ## 0.79.0 — 2026-12-20 (Catálogo de vacinas: lista, indicadores, ficha, comparação e informação clínica)
 
-ADR-0060, T-0097. Migração `20261221090000_m04_catalogo_fichas`, só de acréscimo: uma coluna opcional, um índice e quatro tabelas. A
+ADR-0060, T-0097. Migração `20261221090000_m04_catalogo_fichas`, só de acréscimo: uma coluna opcional, dois índices e quatro tabelas. A
 versão 0.78.0 é da conciliação (ADR-0059).
 
 ### Novo
 - Permissão `stock.clinical.publish`, só de rede e com MFA: publicar ou devolver a informação clínica. Só o Administrador da rede a recebe.
 - `GET /catalog/vaccines` e `GET /catalog/products` (`stock.read` ou `sales.read` na unidade da consulta; cursor) → `CatalogVaccinePage` e
   `CatalogProductPage`: busca em todo o conjunto, filtros combináveis, disponibilidade na unidade e nas outras da pessoa e o preço da vacina.
-  `mode=management` pede `stock.read` e traz as pendências. `sources` diz como está cada fonte (`ok`, `unavailable` ou `restricted`); com um
+  `mode=management` pede `stock.read` e traz as pendências; no Atendimento, `presentation=none` e `inactive` são recusados. `sources` diz como está cada fonte (`ok`, `unavailable` ou `restricted`); com um
   filtro que depende de fonte fora do ar, `items` vem vazio, `total` nulo e `blockedBy` com o motivo.
 - `GET /catalog/indicators` (`stock.read`) → `CatalogIndicators`: os seis indicadores, pela mesma regra da lista que cada um abre
   (`CATALOG_INDICATOR_FILTERS`).
 - `GET /catalog/vaccines/:id` (topo e aba Geral), `/stock`, `/commercial`, `/integrations` (`stock.read`), `/clinical` e `/history`
   (`stock.catalog.manage` ou `admin.audit.read`, rede): a ficha, uma aba por rota. Custo e margem só na Gestão e com `stock.costs.read`;
-  lotes só na Gestão e com `stock.read`; envios ao DataSUS só em números e com `applications.read`.
+  lotes só na Gestão e com `stock.read`; contratos (empresa e preço combinado) só na Gestão e com `companies.read`; envios ao DataSUS só em
+  números e com `applications.read`. `CatalogCommercial.sources` diz como está cada parte (`costs`, `packages` e `contracts`).
 - `GET /catalog/compare`: de 2 a 4 apresentações ou vacinas, sem custo para qualquer perfil. `GET /catalog/similar`
   (`stock.catalog.manage`): cadastros parecidos, para conferir antes de salvar.
 - `PUT /catalog/vaccines/:id/aliases`: os nomes alternativos da busca. `GET`, `PUT` e `DELETE /catalog/products/:id/image`: a foto, com a
-  autorização de uso (PNG, JPEG ou WebP, até 500 KB). `PUT` e `DELETE /catalog/products/:id/leaflet`: o link conferido da bula.
+  autorização de uso (PNG, JPEG ou WebP, até 500 KB; a API retira os metadados). `PUT` e `DELETE /catalog/products/:id/leaflet`: o link
+  conferido da bula. As quatro escritas levam `seen`, a hora do que a pessoa estava vendo: se outra mudou antes, 409
+  `resource.version_conflict`.
 - `POST /catalog/vaccines/:id/clinical-sheets` (`Idempotency-Key`), `PATCH /catalog/clinical-sheets/:id` e `/submit`, `/return`, `/publish`
   e `/discard`: a informação clínica em revisões, com fonte e data. Publicar e devolver pedem `stock.clinical.publish`, e publicar, também o
   registro profissional de quem publica.
