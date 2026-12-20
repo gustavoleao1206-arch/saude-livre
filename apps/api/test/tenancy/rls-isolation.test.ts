@@ -232,6 +232,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'accounting_entries',
       'accounting_lines',
       'accounting_loss_reviews',
+      // ADR-0057: a apuração fechada é da função do banco; a retenção do contrato e os valores da Receita são só de inclusão; o
+      // ajuste só ganha a anulação (privilégio por coluna).
+      'fiscal_assessments',
+      'fiscal_assessment_lines',
+      'fiscal_assessment_entities',
+      'fiscal_assessment_adjustments',
+      'fiscal_assessment_references',
+      'company_contract_withholdings',
       // ADR-0049 etapa 2: a integração do IBPT muda a situação e o token; a tabela só ganha o encerramento do manual.
       'fiscal_ibpt_settings',
       'fiscal_ibpt_rates',
@@ -563,6 +571,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         accounting_lines: 2,
         accounting_document_waivers: 1,
         accounting_loss_reviews: 1,
+        // ADR-0057
+        fiscal_assessments: 1,
+        fiscal_assessment_lines: 2,
+        fiscal_assessment_entities: 1,
+        fiscal_assessment_adjustments: 1,
+        fiscal_assessment_references: 1,
+        company_contract_withholdings: 1,
         fiscal_ibpt_settings: 1,
         fiscal_ibpt_rates: 1,
         crm_contacts: 1,
@@ -639,6 +654,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'accounting_closings'
       | 'accounting_entries'
       | 'accounting_lines'
+      | 'fiscal_assessments'
+      | 'fiscal_assessment_lines'
+      | 'fiscal_assessment_entities'
       | 'sale_revenue_entries'
       | 'finance_balances'
       | 'finance_movements'
@@ -724,6 +742,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.accountingEntryId,
         t.accountingAccountId,
+      ],
+      // ADR-0057: a apuração fechada nasce só com a fiscal_assessment_close.
+      fiscal_assessments: (t) => [
+        `INSERT INTO fiscal_assessments (tenant_id, company_root, month, head_legal_entity_id, closed_by)
+         VALUES ($1::uuid, $2, '2030-01-01', $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.companyRoot,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fiscal_assessment_lines: (t) => [
+        `INSERT INTO fiscal_assessment_lines (tenant_id, assessment_id, tax, carried_in, debits, credits, adjustments, payable,
+           carried_out, due_on)
+         VALUES ($1::uuid, $2::uuid, 'cbs', 0, 0, 0, 0, 0, 0, '2030-02-28')`,
+        t.tenantId,
+        t.fiscalAssessmentId,
+      ],
+      fiscal_assessment_entities: (t) => [
+        `INSERT INTO fiscal_assessment_entities (tenant_id, assessment_id, tax, legal_entity_id, debits, credits)
+         VALUES ($1::uuid, $2::uuid, 'ibs', $3::uuid, 1, 0)`,
+        t.tenantId,
+        t.fiscalAssessmentId,
+        t.legalEntityId,
       ],
       stock_movements: (t) => [
         `INSERT INTO stock_movements (tenant_id, unit_id, lot_id) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
@@ -1596,6 +1637,29 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'nondeductible', 'Conferência intrusa', $3::uuid)`,
         t.tenantId,
         t.disposalId,
+        t.userId,
+      ],
+      // ADR-0057: janeiro de 2027 está fechado no fixture; o ajuste de controle entra em fevereiro.
+      fiscal_assessment_adjustments: (t) => [
+        `INSERT INTO fiscal_assessment_adjustments (tenant_id, company_root, month, tax, amount, reason, recorded_by)
+         VALUES ($1::uuid, $2, '2027-02-01', 'ibs', -1, 'Ajuste intruso', $3::uuid)`,
+        t.tenantId,
+        t.companyRoot,
+        t.userId,
+      ],
+      fiscal_assessment_references: (t) => [
+        `INSERT INTO fiscal_assessment_references (tenant_id, company_root, month, cbs_debits, cbs_credits, cbs_balance,
+           ibs_debits, ibs_credits, ibs_balance, recorded_by)
+         VALUES ($1::uuid, $2, '2027-02-01', 0, 0, 0, 0, 0, 0, $3::uuid)`,
+        t.tenantId,
+        t.companyRoot,
+        t.userId,
+      ],
+      company_contract_withholdings: (t) => [
+        `INSERT INTO company_contract_withholdings (tenant_id, contract_id, sphere, on_site, recorded_by)
+         VALUES ($1::uuid, $2::uuid, 'federal', false, $3::uuid)`,
+        t.tenantId,
+        t.contractId,
         t.userId,
       ],
       crm_contacts: (t) => [

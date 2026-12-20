@@ -268,10 +268,10 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
         AND NOT EXISTS (
           SELECT 1 FROM pg_index i
           WHERE i.indrelid = con.conrelid
-            AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) =
-                 '(' || (SELECT a.attname FROM pg_attribute a
-                         WHERE a.attrelid = con.conrelid AND a.attnum = con.conkey[cardinality(con.conkey)])
-                     || ' IS NOT NULL)')
+            -- A conferência da chave busca por todas as colunas dela: o "não nulo" de qualquer uma serve.
+            AND (i.indpred IS NULL OR pg_get_expr(i.indpred, i.indrelid) IN (
+                 SELECT '(' || a.attname || ' IS NOT NULL)' FROM pg_attribute a
+                 WHERE a.attrelid = con.conrelid AND a.attnum = ANY(con.conkey)))
             AND (SELECT array_agg(u.k ORDER BY u.k) FROM unnest(i.indkey::int2[]) WITH ORDINALITY u(k, o)
                  WHERE u.o <= cardinality(con.conkey)) = (SELECT array_agg(k ORDER BY k) FROM unnest(con.conkey) k))
       ORDER BY 1`;
@@ -358,7 +358,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 93: a nota do pacote por dose (ADR-0055 §4), só colunas, índices, gatilhos e funções.
     // 94 e 95: o Contábil (ADR-0056): tabelas novas, guardas, o plano de contas pela accounting_seed (só rede que opera),
     // as visões do diário e as funções de fechar e reabrir.
-    expect(names.length).toBe(95);
+    // 96 e 97: as retenções na fonte e a apuração de CBS e IBS (ADR-0057): tabelas novas, colunas e guardas, e o mês dos
+    // créditos já confirmados, só nas redes que operam.
+    expect(names.length).toBe(97);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

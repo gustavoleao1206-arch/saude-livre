@@ -1,4 +1,11 @@
-import { maskCpf } from '@sl/contracts';
+import {
+  centsToMoney,
+  maskCpf,
+  moneyToCents,
+  type Withholding,
+  WITHHOLDING_TAXES,
+  type WithholdingTax,
+} from '@sl/contracts';
 import { gunzipBase64 } from './sefin-api.js';
 import type { SefinResponse } from './sefin-client.js';
 import { readXml, xmlAt, xmlText, type XmlElement } from './xml-reader.js';
@@ -325,21 +332,87 @@ export function serviceDescriptionOf(xml: string): string | null {
 /** Dia de Brasília (`AAAA-MM-DD`), o do leiaute nacional. */
 export const brasiliaDay = (at: Date): string => new Date(at.getTime() - 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
+/** Lei 10.833/2003, art. 31: o campo `vRetCSLL` soma as contribuições retidas, e estes percentuais separam a soma. */
+const CONTRIBUTION_WEIGHTS = { csll: 100n, pis: 65n, cofins: 300n } as const;
+type Contribution = keyof typeof CONTRIBUTION_WEIGHTS;
+/** `tpRetPisCofins` do leiaute 1.01: quais contribuições foram retidas. Os códigos 0 a 2 não dizem da CSLL. */
+const RETAINED_CONTRIBUTIONS: Readonly<Record<string, readonly Contribution[]>> = {
+  '3': ['csll', 'pis', 'cofins'],
+  '4': ['pis', 'cofins'],
+  '5': ['pis'],
+  '6': ['cofins'],
+  '7': ['csll', 'cofins'],
+  '8': ['csll'],
+  '9': ['csll', 'pis'],
+};
+
+function splitContributions(total: bigint, code: string | null, serviceCents: bigint): Map<WithholdingTax, bigint> {
+  // No código antigo "PIS e Cofins retidos", o percentual da soma mostra se a CSLL veio junto.
+  const legacy: readonly Contribution[] =
+    code === '1' && total * 100n >= serviceCents * 3n
+      ? total * 100n >= serviceCents * 4n
+        ? ['csll', 'pis', 'cofins']
+        : ['pis', 'cofins']
+      : ['csll'];
+  const taxes = RETAINED_CONTRIBUTIONS[code ?? ''] ?? legacy;
+  const weight = taxes.reduce((sum, t) => sum + CONTRIBUTION_WEIGHTS[t], 0n);
+  const parts = new Map<WithholdingTax, bigint>();
+  let left = total;
+  taxes.forEach((tax, i) => {
+    const part = i === taxes.length - 1 ? left : (total * CONTRIBUTION_WEIGHTS[tax] * 2n + weight) / (weight * 2n);
+    parts.set(tax, part);
+    left -= part;
+  });
+  return parts;
+}
+
+export interface ServiceNotePayable {
+  /** O bruto: o que se paga ao prestador mais o que se retém dele. */
+  readonly amount: string;
+  readonly withholdings: readonly Withholding[];
+}
+
 /**
- * O que se paga ao prestador (ADR-0054 §13): o valor líquido da nota, já sem as retenções. A partir da competência de 2027
- * a CBS e o IBS são cobrados por fora, e o total a pagar é o `vTotNF`, que os soma ao líquido.
+ * A conta da nota recebida (ADR-0054 §13 e ADR-0057 §5): o valor bruto, com as retenções que a nota traz. O que se paga é o
+ * líquido; a partir da competência de 2027 a CBS e o IBS são cobrados por fora, e o líquido é o `vTotNF`, que os soma.
+ * As retenções que não fecham com o total da nota ficam de fora, e a conta nasce pelo líquido, como antes.
  */
 export function serviceNotePayable(
   xml: string,
   note: { readonly competence: string; readonly amount: string; readonly netAmount: string | null },
-): string {
+): ServiceNotePayable {
   const net = note.netAmount ?? note.amount;
-  if (Number(note.competence.slice(0, 4)) < 2027) return net;
   try {
-    const total = moneyOf(xmlText(readXml(xml), 'infNFSe/IBSCBS/totCIBS/vTotNF'));
-    return total !== null && Number(total) >= Number(net) ? total : net;
+    const inf = xmlAt(readXml(xml), 'infNFSe');
+    const total = Number(note.competence.slice(0, 4)) < 2027 ? null : moneyOf(xmlText(inf, 'IBSCBS/totCIBS/vTotNF'));
+    const paid = total !== null && Number(total) >= Number(net) ? total : net;
+    const dps = xmlAt(inf, 'DPS/infDPS/valores/trib');
+    const cents = (value: string | null): bigint => moneyToCents(moneyOf(value) ?? '0');
+    const municipal = xmlText(dps, 'tribMun/tpRetISSQN');
+    const found = new Map<WithholdingTax, bigint>([
+      ['irrf', cents(xmlText(dps, 'tribFed/vRetIRRF'))],
+      ['iss', municipal === '2' || municipal === '3' ? cents(xmlText(inf, 'valores/vISSQN')) : 0n],
+      ['inss', cents(xmlText(dps, 'tribFed/vRetCP'))],
+      ...splitContributions(
+        cents(xmlText(dps, 'tribFed/vRetCSLL')),
+        xmlText(dps, 'tribFed/piscofins/tpRetPisCofins'),
+        moneyToCents(note.amount),
+      ),
+    ]);
+    const retained = [...found.values()].reduce((sum, v) => sum + v, 0n);
+    const declared = xmlText(inf, 'valores/vTotalRet');
+    const fits =
+      declared === null ? moneyToCents(note.amount) - moneyToCents(net) >= retained : cents(declared) === retained;
+    if (retained === 0n || !fits) return { amount: paid, withholdings: [] };
+    return {
+      amount: centsToMoney(moneyToCents(paid) + retained),
+      withholdings: WITHHOLDING_TAXES.flatMap((tax) => {
+        const value = found.get(tax) ?? 0n;
+        return value > 0n ? [{ tax, amount: centsToMoney(value) }] : [];
+      }),
+    };
   } catch {
-    return net;
+    return { amount: net, withholdings: [] };
   }
 }
 

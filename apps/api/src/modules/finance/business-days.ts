@@ -60,6 +60,13 @@ export function isBusinessDay(d: Date): boolean {
   return weekday !== 0 && weekday !== 6 && !isBankHoliday(d);
 }
 
+/** A própria data, se for dia útil; senão, o dia útil anterior. */
+export function previousBusinessDay(d: Date): Date {
+  let day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  while (!isBusinessDay(day)) day = addDays(day, -1);
+  return day;
+}
+
 /** A própria data, se for dia útil; senão, o próximo dia útil. */
 export function nextBusinessDay(d: Date): Date {
   let day = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));

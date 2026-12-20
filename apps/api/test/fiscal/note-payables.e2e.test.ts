@@ -151,7 +151,8 @@ describe('nota recebida vira conta a pagar (sl_test)', () => {
       expect(items.find((s) => s.legalEntity.id !== empresa.id)?.payablesFrom ?? null).toBeNull();
       const daRede = await inT((tx) => tx.legalEntity.findFirst({ where: { id: { not: empresa.id } } }));
 
-      chega({ number: 900, net: '950.00', retention: 2 });
+      // O ISS retido na nota já vem separado: a conta é de R$ 1.000,00, e o que se paga ao prestador é R$ 950,00 (ADR-0057 §5).
+      chega({ number: 900, net: '950.00', iss: '50.00', retention: 2 });
       chega({ number: 901, issuedAt: `${dia(-1)}T23:59:00-03:00` });
       chega({ number: 902, provider: { cnpj: empresa.cnpj }, taker: { cnpj: PRESTADOR } });
       const antes = chega({ number: 903 });
@@ -172,7 +173,8 @@ describe('nota recebida vira conta a pagar (sl_test)', () => {
         counterparty: { kind: 'other', name: 'Limpeza de Teste' },
         documentNumber: '900',
         description: 'Nota de serviço nº 900',
-        amount: '950.00',
+        amount: '1000.00',
+        withholdings: { source: 'title', items: [{ tax: 'iss', amount: '50.00' }] },
         dueOn: null,
         issuedOn: dia(0),
         flags: [],
@@ -180,14 +182,23 @@ describe('nota recebida vira conta a pagar (sl_test)', () => {
         note: { kind: 'service', id: nota },
       });
       expect((await detalhe(nota)).payables).toEqual([
-        { id: conta.id, status: 'to_review', dueOn: null, amount: '950.00', installment: 1, installments: 1 },
+        { id: conta.id, status: 'to_review', dueOn: null, amount: '1000.00', installment: 1, installments: 1 },
       ]);
       const [lancada] = await eventos('finance.title_created');
       expect(lancada).toMatchObject({ actorUserId: null, entityId: conta.id });
       expect(lancada!.changes).toMatchObject({
         origin: 'received_note',
         distributionDocumentId: nota,
-        amount: '950.00',
+        amount: '1000.00',
+      });
+
+      // Na conferência, o valor não fica menor que a retenção; tirar a retenção libera.
+      const mudar = (corpo: object) => financeiro.patch(`/finance/titles/${conta.id}`, { version: 1, ...corpo });
+      expectProblem(await mudar({ amount: '40.00' }), 400, 'validation_failed');
+      expect(FinanceTitleSchema.parse((await mudar({ amount: '40.00', withholdings: [] })).body)).toMatchObject({
+        amount: '40.00',
+        withholdingAmount: '0.00',
+        withholdings: null,
       });
 
       // A fila que volta a trazer a mesma nota não lança de novo.

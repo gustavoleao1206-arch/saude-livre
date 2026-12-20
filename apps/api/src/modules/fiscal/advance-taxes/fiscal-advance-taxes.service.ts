@@ -12,28 +12,16 @@ import {
   type FiscalAdvanceTaxSaleQueryParsed,
   type FiscalAdvanceTaxSummary,
   isFiscalTestYear,
-  moneyToCents,
 } from '@sl/contracts';
 import type { AccessibleUnit, RequestAuth } from '../../../core/auth/request-auth.js';
 import { ClockService } from '../../../core/clock/clock.service.js';
 import { ProblemException } from '../../../core/errors/problem.exception.js';
 import { CursorCodec, invalidCursor, pageFrom } from '../../../core/pagination/cursor.js';
 import { TenantDb } from '../../../core/tenancy/tenant-db.service.js';
-import type { TenantTransactionClient } from '../../../core/tenancy/tenant-transaction.js';
 import { advancePeriod } from '../../finance/customer-advances.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
-import { noteTaxes, taxRuleBook } from '../fiscal-content.js';
+import { bySale, daysOf, type SaleEventRow, saleTaxRules, type TaxOf } from './sale-taxes.js';
 
-type TaxOf = (cents: bigint, on: string) => AdvanceTax | null;
-interface EventRow {
-  readonly sale_id: string;
-  readonly legal_entity_id: string;
-  /** Os dias em texto (AAAA-MM-DD) e os valores em centavos: são dezenas de milhares de linhas. */
-  readonly occurred_on: string;
-  readonly tax_on: string | null;
-  readonly net_cents: bigint;
-  readonly recognized_cents: bigint;
-}
 const NONE: AdvanceTax = { cbsCents: 0n, ibsCents: 0n };
 
 /** O mês de uma venda ou a soma das vendas de um CNPJ, em centavos. */
@@ -113,7 +101,7 @@ export class FiscalAdvanceTaxesService {
     );
     return this.db.run(async (tx) => {
       // As vendas com movimento no mês ou com saldo antes dele; a já encerrada não muda nada.
-      const rows = await tx.$queryRaw<EventRow[]>`
+      const rows = await tx.$queryRaw<SaleEventRow[]>`
         WITH d AS (
           SELECT v.sale_id, v.legal_entity_id, v.occurred_on, v.tax_on, sum(v.received - v.returned) AS net_received,
                  sum(v.recognized) AS recognized
@@ -125,7 +113,7 @@ export class FiscalAdvanceTaxesService {
           FROM d
          WHERE d.sale_id IN (SELECT x.sale_id FROM d x GROUP BY x.sale_id
                              HAVING max(x.occurred_on) >= ${from}::date OR sum(x.net_received - x.recognized) > 0)`;
-      const taxOf = await this.rules(tx, [...entities.keys()]);
+      const taxOf = await saleTaxRules(tx, [...entities.keys()]);
       const totals = new Map([...entities.keys()].map((id) => [id, new MonthTotals()]));
       for (const [, events] of bySale(rows)) {
         const entity = events[0]!.legal_entity_id;
@@ -166,14 +154,14 @@ export class FiscalAdvanceTaxesService {
       const page = pageFrom(picked, query.limit, (last) =>
         this.cursors.encodeName('fiscal_advance_taxes', owner, { name: String(last.number), id: last.id }),
       );
-      const rows = await tx.$queryRaw<EventRow[]>`
+      const rows = await tx.$queryRaw<SaleEventRow[]>`
         SELECT v.sale_id, v.legal_entity_id, v.occurred_on::text, v.tax_on::text,
                (sum(v.received - v.returned) * 100)::bigint AS net_cents,
                (sum(v.recognized) * 100)::bigint AS recognized_cents
           FROM sale_customer_events v
          WHERE v.sale_id = ANY(${page.items.map((s) => s.id)}::uuid[]) AND v.occurred_on <= ${until}::date
          GROUP BY v.sale_id, v.legal_entity_id, v.occurred_on, v.tax_on`;
-      const taxOf = await this.rules(tx, entities);
+      const taxOf = await saleTaxRules(tx, entities);
       const events = bySale(rows);
       return {
         items: page.items.map((s) => ({
@@ -198,55 +186,4 @@ export class FiscalAdvanceTaxesService {
     }
     return readable.filter((u) => u.legalEntityId === unit.legalEntityId);
   }
-
-  /** O imposto de um valor no dia, por CNPJ: a mesma conta da nota, com a regra vigente. Sem regra, nulo. */
-  private async rules(tx: TenantTransactionClient, entities: readonly string[]): Promise<Map<string, TaxOf>> {
-    const settings = await tx.fiscalSettings.findMany({
-      where: { legalEntityId: { in: [...entities] } },
-      select: { legalEntityId: true, municipalityCode: true, ibsCbsClassCode: true, issRate: true },
-    });
-    const out = new Map<string, TaxOf>(entities.map((id) => [id, () => null]));
-    for (const s of settings) {
-      const book = await taxRuleBook(tx, s.municipalityCode, s.ibsCbsClassCode);
-      out.set(s.legalEntityId, (amountCents, on) => {
-        const { ibsCbs } = noteTaxes({
-          competence: on,
-          amountCents,
-          issRate: s.issRate.toFixed(2),
-          issWithheld: false,
-          rules: book(on),
-          approximate: null,
-        });
-        return (
-          ibsCbs && {
-            cbsCents: moneyToCents(ibsCbs.cbs.amount),
-            ibsCents: moneyToCents(ibsCbs.ibsState.amount) + moneyToCents(ibsCbs.ibsMunicipal.amount),
-          }
-        );
-      });
-    }
-    return out;
-  }
-}
-
-function bySale(rows: readonly EventRow[]): Map<string, EventRow[]> {
-  const out = new Map<string, EventRow[]>();
-  for (const r of rows) {
-    const list = out.get(r.sale_id);
-    if (list) list.push(r);
-    else out.set(r.sale_id, [r]);
-  }
-  return out;
-}
-
-function daysOf(rows: readonly EventRow[]): AdvanceTaxDay[] {
-  const days = new Map<string, { netReceivedCents: bigint; revenue: { taxOn: string; cents: bigint }[] }>();
-  for (const r of rows) {
-    const on = r.occurred_on;
-    const day = days.get(on) ?? { netReceivedCents: 0n, revenue: [] };
-    day.netReceivedCents += r.net_cents;
-    if (r.recognized_cents !== 0n) day.revenue.push({ taxOn: r.tax_on ?? on, cents: r.recognized_cents });
-    days.set(on, day);
-  }
-  return [...days].map(([on, day]) => ({ on, ...day }));
 }

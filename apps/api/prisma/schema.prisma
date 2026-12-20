@@ -2826,6 +2826,11 @@ model FinanceTitle {
   /// ADR-0054 §13: a nota que gerou a conta (NFS-e do Ambiente Nacional ou NF-e de compra). Sem UPDATE.
   distributionDocumentId     String?   @map("distribution_document_id") @db.Uuid
   nfeDocumentId              String?   @map("nfe_document_id") @db.Uuid
+  /// ADR-0057 §3: a apuração de CBS e IBS e o imposto (cbs | ibs) que geraram a conta. Sem UPDATE.
+  fiscalAssessmentId         String?   @map("fiscal_assessment_id") @db.Uuid
+  assessmentTax              String?   @map("assessment_tax")
+  /// ADR-0057 §5: o que será retido do fornecedor, por tributo, já dentro do valor.
+  withholdings               Json      @default("{}")
   /// Decisão 31: abatimento do saldo que sobrou (sem dinheiro).
   writtenOffAmount           Decimal   @default(0) @map("written_off_amount") @db.Decimal(14, 2)
   writtenOffAt               DateTime? @map("written_off_at") @db.Timestamptz(6)
@@ -3026,6 +3031,8 @@ model FinanceSettlement {
   fine          Decimal   @default(0) @db.Decimal(14, 2)
   discount      Decimal   @default(0) @db.Decimal(14, 2)
   withheld      Decimal   @default(0) @db.Decimal(14, 2)
+  /// ADR-0057: a retenção por tributo ({"irrf": "15.00"}); vazia na baixa antiga, que guardou só o total.
+  withholdings  Json      @default("{}")
   /// Efeito no dinheiro do lote (o débito do adquirente na baixa a receber, negativo).
   amount        Decimal   @db.Decimal(14, 2)
   recordedAt    DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
@@ -3597,19 +3604,21 @@ model FiscalCreditLossReview {
 
 /// ADR-0054 §14: o razão do crédito: confirmação, recusa e estorno. Só inclusão, pela função fiscal_credit_post.
 model FiscalCreditEntry {
-  tenantId     String   @map("tenant_id") @db.Uuid
-  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  creditId     String   @map("credit_id") @db.Uuid
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  creditId     String    @map("credit_id") @db.Uuid
   /// confirmation | refusal | reversal
   kind         String
-  cbsAmount    Decimal  @default(0) @map("cbs_amount") @db.Decimal(14, 2)
-  ibsAmount    Decimal  @default(0) @map("ibs_amount") @db.Decimal(14, 2)
+  cbsAmount    Decimal   @default(0) @map("cbs_amount") @db.Decimal(14, 2)
+  ibsAmount    Decimal   @default(0) @map("ibs_amount") @db.Decimal(14, 2)
   /// lost | returned | cancelled | correction
   reason       String?
   note         String?
-  lossReviewId String?  @map("loss_review_id") @db.Uuid
-  recordedAt   DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
-  recordedBy   String   @map("recorded_by") @db.Uuid
+  lossReviewId String?   @map("loss_review_id") @db.Uuid
+  recordedAt   DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy   String    @map("recorded_by") @db.Uuid
+  /// ADR-0057 §2.3: o mês da apuração (dia 1); nulo na recusa.
+  month        DateTime? @db.Date
 
   credit     FiscalCredit            @relation(fields: [tenantId, creditId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_credit_entries_credit_fkey")
   lossReview FiscalCreditLossReview? @relation(fields: [tenantId, lossReviewId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_credit_entries_loss_review_fkey")
@@ -3619,6 +3628,132 @@ model FiscalCreditEntry {
   @@index([tenantId, creditId, id(sort: Desc)], map: "fiscal_credit_entries_credit_idx")
   @@index([tenantId, recordedBy], map: "fiscal_credit_entries_recorded_by_idx")
   @@map("fiscal_credit_entries")
+}
+
+/// A apuração mensal de CBS e IBS da empresa (ADR-0057). Quem grava e reabre são as funções do banco.
+model FiscalAssessment {
+  tenantId          String    @map("tenant_id") @db.Uuid
+  id                String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// A raiz do CNPJ.
+  companyRoot       String    @map("company_root")
+  month             DateTime  @db.Date
+  headLegalEntityId String    @map("head_legal_entity_id") @db.Uuid
+  note              String?
+  warnings          String[]  @default([])
+  closedAt          DateTime  @default(now()) @map("closed_at") @db.Timestamptz(6)
+  closedBy          String    @map("closed_by") @db.Uuid
+  reopenedAt        DateTime? @map("reopened_at") @db.Timestamptz(6)
+  reopenedBy        String?   @map("reopened_by") @db.Uuid
+  reopenReason      String?   @map("reopen_reason")
+
+  lines FiscalAssessmentLine[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, companyRoot, month(sort: Desc), id(sort: Desc)], map: "fiscal_assessments_company_idx")
+  @@index([tenantId, headLegalEntityId], map: "fiscal_assessments_head_idx")
+  @@index([tenantId, closedBy], map: "fiscal_assessments_closed_by_idx")
+  @@map("fiscal_assessments")
+}
+
+/// A conta de cada imposto (cbs | ibs) na apuração fechada.
+model FiscalAssessmentLine {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  assessmentId  String    @map("assessment_id") @db.Uuid
+  tax           String
+  carriedIn     Decimal   @map("carried_in") @db.Decimal(14, 2)
+  debits        Decimal   @db.Decimal(14, 2)
+  credits       Decimal   @db.Decimal(14, 2)
+  adjustments   Decimal   @db.Decimal(14, 2)
+  payable       Decimal   @db.Decimal(14, 2)
+  carriedOut    Decimal   @map("carried_out") @db.Decimal(14, 2)
+  dueOn         DateTime  @map("due_on") @db.Date
+  estimateDueOn DateTime? @map("estimate_due_on") @db.Date
+
+  assessment FiscalAssessment         @relation(fields: [tenantId, assessmentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_assessment_lines_assessment_fkey")
+  entities   FiscalAssessmentEntity[]
+
+  @@id([tenantId, assessmentId, tax])
+  @@map("fiscal_assessment_lines")
+}
+
+/// A parte de cada CNPJ na apuração fechada.
+model FiscalAssessmentEntity {
+  tenantId      String  @map("tenant_id") @db.Uuid
+  assessmentId  String  @map("assessment_id") @db.Uuid
+  tax           String
+  legalEntityId String  @map("legal_entity_id") @db.Uuid
+  debits        Decimal @db.Decimal(14, 2)
+  credits       Decimal @db.Decimal(14, 2)
+
+  line FiscalAssessmentLine @relation(fields: [tenantId, assessmentId, tax], references: [tenantId, assessmentId, tax], onDelete: Restrict, onUpdate: Restrict, map: "fiscal_assessment_entities_line_fkey")
+
+  @@id([tenantId, assessmentId, tax, legalEntityId])
+  @@index([tenantId, legalEntityId], map: "fiscal_assessment_entities_legal_entity_idx")
+  @@map("fiscal_assessment_entities")
+}
+
+/// O ajuste manual do mês, com motivo; sai por anulação.
+model FiscalAssessmentAdjustment {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  id           String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  companyRoot  String    @map("company_root")
+  month        DateTime  @db.Date
+  tax          String
+  amount       Decimal   @db.Decimal(14, 2)
+  reason       String
+  recordedAt   DateTime  @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy   String    @map("recorded_by") @db.Uuid
+  revokedAt    DateTime? @map("revoked_at") @db.Timestamptz(6)
+  revokedBy    String?   @map("revoked_by") @db.Uuid
+  revokeReason String?   @map("revoke_reason")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, recordedBy], map: "fiscal_assessment_adjustments_recorded_by_idx")
+  @@map("fiscal_assessment_adjustments")
+}
+
+/// Os valores da apuração assistida da Receita, informados por uma pessoa: só INSERT, vale o último.
+model FiscalAssessmentReference {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  companyRoot String   @map("company_root")
+  month       DateTime @db.Date
+  cbsDebits   Decimal  @map("cbs_debits") @db.Decimal(14, 2)
+  cbsCredits  Decimal  @map("cbs_credits") @db.Decimal(14, 2)
+  cbsBalance  Decimal  @map("cbs_balance") @db.Decimal(14, 2)
+  ibsDebits   Decimal  @map("ibs_debits") @db.Decimal(14, 2)
+  ibsCredits  Decimal  @map("ibs_credits") @db.Decimal(14, 2)
+  ibsBalance  Decimal  @map("ibs_balance") @db.Decimal(14, 2)
+  recordedAt  DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy  String   @map("recorded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, companyRoot, month, id(sort: Desc)], map: "fiscal_assessment_references_month_idx")
+  @@index([tenantId, recordedBy], map: "fiscal_assessment_references_recorded_by_idx")
+  @@map("fiscal_assessment_references")
+}
+
+/// A retenção na fonte prevista no contrato com a empresa (ADR-0057 §4): só INSERT, vale a última.
+model CompanyContractWithholding {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  contractId String   @map("contract_id") @db.Uuid
+  /// private | federal | state | municipal
+  sphere     String
+  onSite     Boolean  @map("on_site")
+  irrf       Decimal  @default(0) @db.Decimal(5, 2)
+  csll       Decimal  @default(0) @db.Decimal(5, 2)
+  pis        Decimal  @default(0) @db.Decimal(5, 2)
+  cofins     Decimal  @default(0) @db.Decimal(5, 2)
+  iss        Decimal  @default(0) @db.Decimal(5, 2)
+  reason     String?
+  recordedAt DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy String   @map("recorded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, contractId, id(sort: Desc)], map: "company_contract_withholdings_contract_idx")
+  @@index([tenantId, recordedBy], map: "company_contract_withholdings_recorded_by_idx")
+  @@map("company_contract_withholdings")
 }
 
 /// Alíquotas nominais do IBS e da CBS por vigência (ADR-0049): só inclusão e revogação.

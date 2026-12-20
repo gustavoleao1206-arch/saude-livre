@@ -117,6 +117,9 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         'fiscal.settings.manage',
         // M13 (0.32.0, ADR-0032): a exportação contábil mensal de cada CNPJ.
         'fiscal.export',
+        // ADR-0057 (0.76.0): a apuração de CBS e IBS da empresa.
+        'fiscal.assessment.read',
+        'fiscal.assessment.manage',
         // ADR-0056 (0.75.0): o Contábil da rede; fechar e reabrir o mês também é do Financeiro.
         'accounting.read',
         'accounting.manage',
@@ -157,8 +160,10 @@ describe('papéis do sistema (M01, seção 2.3)', () => {
         ...STOCK_DAILY,
       ]),
     );
-    // ADR-0056: o Auditor lê o Contábil da rede, sem gravar nem exportar.
-    expect(byKey.auditor).toEqual(sorted(['dashboard.view', 'admin.audit.read', 'accounting.read', ...READS_BY_UNIT]));
+    // ADR-0056 e ADR-0057: o Auditor lê a apuração e o Contábil da rede, sem gravar nem exportar.
+    expect(byKey.auditor).toEqual(
+      sorted(['dashboard.view', 'admin.audit.read', 'accounting.read', 'fiscal.assessment.read', ...READS_BY_UNIT]),
+    );
   });
 
   it('ADR-0052: cada papel tem, em cada módulo, só o nível decidido', () => {

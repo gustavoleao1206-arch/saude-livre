@@ -11,6 +11,8 @@ export const MASK = '[oculto]';
  * livro-razão (append-only: não dá para apagar depois). `audit_events` não guarda dado pessoal
  * além do rótulo de exibição do alvo (e do e-mail mascarado na mudança de e-mail).
  */
+/** (ADR-0057) A retenção na fonte, por tributo. */
+const WITHHOLDING_FIELDS = ['irrf', 'csll', 'pis', 'cofins', 'iss', 'inss'];
 /** (ADR-0022) O endereço da unidade. */
 const UNIT_ADDRESS_FIELDS = ['street', 'number', 'complement', 'district', 'postalCode'];
 const PRODUCT_FIELDS = [
@@ -197,11 +199,23 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'fiscal.nfe_stored': ['kind', 'number', 'series', 'items'],
   'fiscal.nfe_xml_downloaded': ['kind', 'number', 'series'],
   // ADR-0054 §14: a nota, a regra e os valores; nunca a descrição do item nem a observação.
-  'fiscal.credit_confirmed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs'],
-  'fiscal.credits_confirmed': ['count', 'cbs', 'ibs', 'creditIds'],
+  'fiscal.credit_confirmed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs', 'month'],
+  'fiscal.credits_confirmed': ['count', 'cbs', 'ibs', 'creditIds', 'month'],
   'fiscal.credit_refused': ['number', 'itemNumber', 'rule'],
-  'fiscal.credit_reversed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs', 'reversalReason'],
+  'fiscal.credit_reversed': ['number', 'itemNumber', 'rule', 'cbs', 'ibs', 'reversalReason', 'month'],
   'fiscal.credit_loss_reviewed': ['outcome', 'quantity', 'cbs', 'ibs', 'creditIds'],
+  // ADR-0057: a empresa (raiz do CNPJ), o mês e os valores; o motivo e a observação ficam na própria linha.
+  'fiscal.assessment_closed': ['company', 'month', 'cbs', 'ibs', 'titleIds', 'warnings'],
+  'fiscal.assessment_reopened': ['company', 'month', 'cancelledTitleIds'],
+  'fiscal.assessment_adjusted': ['company', 'month', 'tax', 'amount'],
+  'fiscal.assessment_adjustment_revoked': ['company', 'month', 'tax', 'amount'],
+  'fiscal.assessment_official_informed': ['company', 'month', 'cbs', 'ibs'],
+  'fiscal.withholdings_exported': ['month', 'side', 'format', 'rows', 'bytes', 'sha256'],
+  'company_contract.withholding_updated': [
+    'sphere',
+    'onSite',
+    ...WITHHOLDING_FIELDS.map((tax) => `rates.${tax}`),
+  ].flatMap((f) => [`before.${f}`, `after.${f}`]),
   // ADR-0049 etapa 2: nunca o token do IBPT, só se ele mudou.
   'fiscal.ibpt_settings_updated': ['enabled', 'accessChanged'],
   'fiscal.ibpt_checked': ['mode', 'result'],
@@ -815,12 +829,13 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'nfeDocumentId',
     // 0.75.0 (ADR-0056): o mês informado
     'competence',
+    ...WITHHOLDING_FIELDS.map((tax) => `withholdings.${tax}`),
   ],
   'finance.title_updated': [
-    ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount', 'competence'].flatMap((f) => [
-      `before.${f}`,
-      `after.${f}`,
-    ]),
+    ...[
+      ...['documentNumber', 'categoryId', 'dueOn', 'expectedAccountId', 'amount', 'competence'],
+      ...WITHHOLDING_FIELDS.map((tax) => `withholdings.${tax}`),
+    ].flatMap((f) => [`before.${f}`, `after.${f}`]),
     // ADR-0037: `set` ou `removed`, nunca o código.
     'paymentCode',
   ],

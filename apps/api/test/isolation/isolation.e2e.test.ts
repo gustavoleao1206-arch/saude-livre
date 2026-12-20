@@ -20,6 +20,7 @@ import {
   dispositivoNovo,
   ehNa,
   PASSOS,
+  apuracaoDe,
   contabilDe,
   cotacaoDe,
   pendenteDe,
@@ -131,6 +132,8 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // ADR-0056: o centro de custo, a dispensa e o fechamento reaberto de cada rede.
     await contabilDe(m, m.A);
     await contabilDe(m, m.B);
+    await apuracaoDe(m, m.A);
+    await apuracaoDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {
