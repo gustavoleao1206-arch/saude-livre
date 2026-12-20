@@ -78,6 +78,8 @@ export function matchesDigits(q: string | undefined, ...values: (string | null)[
 }
 export interface SuppliesStore {
   stock?: import("./stock-state").StockState;
+  /** (ADR-0060) O que a ficha do catálogo guarda: nomes alternativos, fotos, bulas, fichas clínicas e histórico. */
+  catalog?: import("./catalog-workspace").CatalogState;
   vaccines: C.Vaccine[];
   products: C.VaccineProduct[];
   /** (ADR-0054 §11) Insumos da rede. */

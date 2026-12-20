@@ -11,6 +11,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { createAppointmentsData } from "@/features/appointments/data";
+import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { idempotencyKey } from "@/lib/api/idempotency";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { allPages, dateTime, LoadState, Notice, useCommerce, useLoad } from "./shared";
@@ -55,13 +56,14 @@ type Seed = {
 
 function StartSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   const params = useSearchParams();
+  const { session, unitId, sales, can, patients, timezone } = useCommerce();
   // A gravação automática inclui o id na URL sem desmontar o carrinho aberto.
   const [start] = useState(() => ({
     draft: id ?? params.get("rascunho"),
     appointment: params.get("agendamento"),
     origin: params.get("origem"),
+    catalog: catalogArrival(params, session),
   }));
-  const { session, unitId, sales, can, patients, timezone } = useCommerce();
   const state = useLoad(
     useCallback(async (): Promise<Seed> => {
       const forbidden = () => new ProblemError(problemFromCode("access.forbidden"));
@@ -111,6 +113,20 @@ function StartSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
         if (!patient.isPatient || patient.status !== "active") throw forbidden();
         return { cart, person: asPerson(patient), packageId: source.saleItemId };
       }
+      // (ADR-0060) A vacina escolhida no catálogo entra no carrinho com o preço da tabela. Nada é gravado até aqui.
+      const vaccineId = start.catalog?.vaccineId;
+      if (vaccineId) {
+        const { items } = await sales.currentPrices({ unitId });
+        const found = items.find((p) => p.itemKind === "vaccine" && p.itemId === vaccineId);
+        if (!found)
+          return {
+            cart,
+            person: null,
+            info: "A vacina do catálogo está sem preço nesta unidade e não entrou na venda.",
+          };
+        cart.rows = [newRow(found, idempotencyKey(), null)];
+        return { cart, person: null, info: `${found.itemName} veio do catálogo · Escolha quem vai receber a dose.` };
+      }
       return { cart, person: null };
     }, [start, sales, can, patients, session, unitId, timezone, offer]),
   );
@@ -135,7 +151,12 @@ function StartSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
         </Link>
       </Notice>
     );
-  return <Editor seed={seed} />;
+  return (
+    <>
+      {!start.draft && <CatalogReturn arrival={start.catalog} />}
+      <Editor seed={seed} />
+    </>
+  );
 }
 
 function useTables(cart: Cart) {

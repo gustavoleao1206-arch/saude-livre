@@ -28,6 +28,11 @@ export const TENANT_TABLES = [
   // M03/M04
   'vaccines',
   'vaccine_products',
+  // ADR-0060
+  'vaccine_aliases',
+  'vaccine_product_images',
+  'vaccine_product_leaflets',
+  'vaccine_clinical_sheets',
   'suppliers',
   'purchase_approval_limits',
   'purchase_orders',

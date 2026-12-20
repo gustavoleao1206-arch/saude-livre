@@ -342,6 +342,14 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Gerenciar o catálogo de vacinas e apresentações',
   },
+  // (0.79.0, ADR-0060 §2.9) Publicar também pede o registro profissional cadastrado.
+  {
+    code: 'stock.clinical.publish',
+    module: 'stock',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Publicar a informação clínica das vacinas (responsável técnico)',
+  },
   {
     code: 'purchases.read',
     module: 'purchases',

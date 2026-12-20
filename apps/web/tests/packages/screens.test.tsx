@@ -27,6 +27,7 @@ vi.mock("@/features/packages/data", async () => ({
   createPackagesData: (await import("@/mocks/packages/data")).createPackagesMock,
 }));
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/pacotes",
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));

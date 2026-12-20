@@ -32,6 +32,8 @@ const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 export const INVALID_TEXT_MESSAGE = 'Texto contém caracteres inválidos';
 const NEEDS_LETTER_MESSAGE = 'Informe um texto com letras ou números';
+/** O texto não tem caractere de controle, invisível ou que inverte a direção da leitura. */
+export const isCleanLine = (value: string): boolean => !FORBIDDEN_SINGLE_LINE.test(value);
 
 const minMessage = (min: number) => (min <= 1 ? 'Campo obrigatório' : `Informe ao menos ${min} caracteres`);
 

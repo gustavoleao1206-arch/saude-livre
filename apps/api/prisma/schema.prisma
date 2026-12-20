@@ -813,30 +813,34 @@ model UsageSubject {
 
 /// Vacina (o que se aplica). Da rede. `nameKey` = nome normalizado (minúsculas, sem acento), único.
 model Vaccine {
-  tenantId     String   @map("tenant_id") @db.Uuid
-  id           String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
-  name         String
-  nameKey      String   @map("name_key")
-  abbreviation String?
+  tenantId      String   @map("tenant_id") @db.Uuid
+  id            String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  name          String
+  nameKey       String   @map("name_key")
+  abbreviation  String?
   /// intramuscular | subcutaneous | intradermal | oral | intranasal
-  route        String
+  route         String
   /// Linha do cartão de vacinas (VACCINE_CARD_GROUPS, contratos 0.9.0); nulo = "Outras vacinas"
-  cardGroup    String?  @map("card_group")
+  cardGroup     String?  @map("card_group")
   /// Outras linhas do cartão que a vacina cobre nos esquemas (combinadas; contratos 0.10.0)
-  alsoCovers   String[] @default([]) @map("also_covers")
+  alsoCovers    String[] @default([]) @map("also_covers")
   /// Envio à RNDS (0.22.2): código do imunobiológico no SI-PNI (BRImunobiologico); nulo quando depende da apresentação
-  sipniCode    String?  @map("sipni_code")
+  sipniCode     String?  @map("sipni_code")
+  /// vaccine | monoclonal_antibody | immunoglobulin | serum (0.79.0, ADR-0060); nulo até alguém confirmar
+  immunizerType String?  @map("immunizer_type")
   /// active | inactive
-  status       String   @default("active")
-  version      Int      @default(1)
-  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  createdBy    String?  @map("created_by") @db.Uuid
-  updatedAt    DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
-  updatedBy    String?  @map("updated_by") @db.Uuid
+  status        String   @default("active")
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String?  @map("created_by") @db.Uuid
+  updatedAt     DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String?  @map("updated_by") @db.Uuid
 
-  products VaccineProduct[]
-  recalls  StockRecall[]
-  minimums StockMinimum[]
+  products       VaccineProduct[]
+  recalls        StockRecall[]
+  minimums       StockMinimum[]
+  aliases        VaccineAlias[]
+  clinicalSheets VaccineClinicalSheet[]
 
   @@unique([tenantId, id])
   @@unique([tenantId, nameKey])
@@ -877,16 +881,123 @@ model VaccineProduct {
   updatedAt            DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(6)
   updatedBy            String?   @map("updated_by") @db.Uuid
 
-  vaccine       Vaccine               @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+  vaccine       Vaccine                @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
   orderItems    PurchaseOrderItem[]
   receiptItems  StockReceiptItem[]
   refusals      StockReceiptRefusal[]
   lots          StockLot[]
   supplierCodes StockSupplierCode[]
+  image         VaccineProductImage?
+  leaflet       VaccineProductLeaflet?
 
   @@unique([tenantId, id])
+  @@unique([tenantId, vaccineId, id])
   @@index([tenantId, vaccineId, status])
   @@map("vaccine_products")
+}
+
+/// (ADR-0060 §2.8) Nomes alternativos da vacina, só para a busca. Trocados inteiros: sem UPDATE.
+model VaccineAlias {
+  tenantId  String   @map("tenant_id") @db.Uuid
+  id        String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  vaccineId String   @map("vaccine_id") @db.Uuid
+  alias     String
+  aliasKey  String   @map("alias_key")
+  /// popular | commercial | technical | abbreviation
+  kind      String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy String   @map("created_by") @db.Uuid
+
+  vaccine Vaccine @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "vaccine_aliases_vaccine_fkey")
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, vaccineId, aliasKey], map: "vaccine_aliases_vaccine_alias_key")
+  @@index([tenantId, createdBy], map: "vaccine_aliases_created_by_purge_idx")
+  @@map("vaccine_aliases")
+}
+
+/// (ADR-0060 §2.10) A foto da apresentação, servida pela própria API.
+model VaccineProductImage {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  productId   String   @map("product_id") @db.Uuid
+  contentType String   @map("content_type")
+  data        Bytes
+  sizeBytes   Int      @map("size_bytes")
+  sha256      String   @db.Char(64)
+  width       Int
+  height      Int
+  /// manufacturer | own | licensed
+  rights      String
+  updatedAt   DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy   String   @map("updated_by") @db.Uuid
+
+  product VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "vaccine_product_images_product_fkey")
+
+  @@id([tenantId, productId])
+  @@index([tenantId, updatedBy], map: "vaccine_product_images_updated_by_purge_idx")
+  @@map("vaccine_product_images")
+}
+
+/// (ADR-0060 §2.10) O link da bula, com quem conferiu.
+model VaccineProductLeaflet {
+  tenantId     String    @map("tenant_id") @db.Uuid
+  productId    String    @map("product_id") @db.Uuid
+  url          String
+  edition      String?
+  documentDate DateTime? @map("document_date") @db.Date
+  verifiedAt   DateTime  @default(now()) @map("verified_at") @db.Timestamptz(6)
+  verifiedBy   String    @map("verified_by") @db.Uuid
+
+  product VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "vaccine_product_leaflets_product_fkey")
+
+  @@id([tenantId, productId])
+  @@index([tenantId, verifiedBy], map: "vaccine_product_leaflets_verified_by_purge_idx")
+  @@map("vaccine_product_leaflets")
+}
+
+/// (ADR-0060 §2.9) A ficha clínica em revisões. O banco guarda a transição e recusa mudar a publicada. Os índices
+/// únicos (revisão, uma publicada e uma em andamento por ficha) usam NULLS NOT DISTINCT e estão só na migração.
+model VaccineClinicalSheet {
+  tenantId         String    @map("tenant_id") @db.Uuid
+  id               String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  vaccineId        String    @map("vaccine_id") @db.Uuid
+  /// Nulo = vale para as apresentações sem ficha própria
+  productId        String?   @map("product_id") @db.Uuid
+  revision         Int
+  /// draft | in_review | published | superseded | discarded
+  status           String    @default("draft")
+  indications      String?
+  ageRange         String?   @map("age_range")
+  doses            String?
+  intervals        String?
+  administration   String?
+  precautions      String?
+  sourceTitle      String?   @map("source_title")
+  sourceEdition    String?   @map("source_edition")
+  sourceDate       DateTime? @map("source_date") @db.Date
+  sourceUrl        String?   @map("source_url")
+  version          Int       @default(1)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy        String    @map("created_by") @db.Uuid
+  updatedAt        DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy        String    @map("updated_by") @db.Uuid
+  submittedAt      DateTime? @map("submitted_at") @db.Timestamptz(6)
+  submittedBy      String?   @map("submitted_by") @db.Uuid
+  returnedAt       DateTime? @map("returned_at") @db.Timestamptz(6)
+  returnedBy       String?   @map("returned_by") @db.Uuid
+  returnReason     String?   @map("return_reason")
+  publishedAt      DateTime? @map("published_at") @db.Timestamptz(6)
+  publishedBy      String?   @map("published_by") @db.Uuid
+  publishedCouncil String?   @map("published_council")
+  publishedNumber  String?   @map("published_number")
+  publishedUf      String?   @map("published_uf") @db.Char(2)
+
+  vaccine Vaccine @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "vaccine_clinical_sheets_vaccine_fkey")
+
+  @@unique([tenantId, id])
+  @@index([tenantId, createdBy], map: "vaccine_clinical_sheets_created_by_purge_idx")
+  @@index([tenantId, updatedBy], map: "vaccine_clinical_sheets_updated_by_purge_idx")
+  @@map("vaccine_clinical_sheets")
 }
 
 /// Fornecedor (distribuidor). Da rede. O contato é dado de pessoa natural: fora do sl_readonly.

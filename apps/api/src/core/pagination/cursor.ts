@@ -95,7 +95,10 @@ export type NameCursorList =
   | 'bank_statements'
   | 'bank_lines'
   | 'bank_movements'
-  | 'missing_documents';
+  | 'missing_documents'
+  // ADR-0060: o catálogo por vacina e por apresentação (a posição leva a ordem escolhida).
+  | 'catalog_vaccines'
+  | 'catalog_products';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

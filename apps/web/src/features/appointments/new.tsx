@@ -5,6 +5,7 @@ import Link from "next/link";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { createPatientsData } from "@/features/patients/data";
+import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { readShortcut } from "@/features/sales/quick-sale-shortcut";
 import { DosePicker, useDoseOptions, type SelectedDose } from "./dose-picker";
 import { PatientPicker } from "./patient-picker";
@@ -61,9 +62,16 @@ function NewAppointment() {
   );
   const [dismissLinked, setDismissLinked] = useState(false);
   const selectedPatient = patient ?? (dismissLinked ? undefined : linked.data);
+  const arrival = catalogArrival(search, session);
   return (
     <>
-      <Back />
+      {arrival ? (
+        <CatalogReturn arrival={arrival}>
+          {!selectedPatient && <p>Escolha o paciente: a vacina do catálogo entra na lista de doses.</p>}
+        </CatalogReturn>
+      ) : (
+        <Back />
+      )}
       <Loading loading={linked.loading} error={linked.error} reload={linked.reload} />
       <Loading loading={schedule.loading} error={schedule.error} reload={schedule.reload} />
       {schedule.data && (
@@ -85,30 +93,47 @@ function NewAppointment() {
 }
 
 function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; schedule: C.UnitSchedule }) {
-  const { api, unitId } = useAppointments();
+  const { api, unitId, session } = useAppointments();
   const search = useSearchParams();
   const linkedDose = search.get("entitlementId");
   const options = useDoseOptions(patient);
-  const { entitlements } = options;
+  const { entitlements, vaccines } = options;
   const attendance = useLoad(
     useCallback(() => api.attendance({ unitId, patientId: patient.id }).catch(() => null), [api, unitId, patient.id]),
   );
   const attendanceNote = attendance.data ? C.attendanceNote(attendance.data) : null;
   const [selection, setItems] = useState<SelectedDose[] | null>(null);
   const linked = entitlements.data?.find((d) => d.id === linkedDose && !d.package?.expired);
+  // (ADR-0060) A vacina do atalho do catálogo: a dose já comprada, se houver, e só então uma dose a vender.
+  const wanted = catalogArrival(search, session)?.vaccineId;
+  const ready = !!wanted && !!entitlements.data && !!vaccines.data;
+  const dose =
+    linked ?? (ready ? entitlements.data?.find((d) => d.vaccineId === wanted && !d.package?.expired) : undefined);
+  const offered = ready ? vaccines.data?.items.find((v) => v.vaccineId === wanted) : undefined;
   const items: SelectedDose[] =
     selection ??
-    (linked
+    (dose
       ? [
           {
             kind: "purchased",
-            key: linked.id,
-            name: linked.vaccineName,
-            vaccineId: linked.vaccineId,
-            input: { entitlementId: linked.id },
+            key: dose.id,
+            name: dose.vaccineName,
+            vaccineId: dose.vaccineId,
+            input: { entitlementId: dose.id },
           },
         ]
-      : []);
+      : offered
+        ? [
+            {
+              kind: "to_sell",
+              key: `catalogo:${offered.vaccineId}`,
+              name: offered.name,
+              vaccineId: offered.vaccineId,
+              ...(offered.price !== null ? { price: offered.price } : {}),
+              input: { vaccineId: offered.vaccineId },
+            },
+          ]
+        : []);
   const vaccineIds = items
     .map((i) => i.vaccineId)
     .sort()
@@ -156,6 +181,11 @@ function AppointmentForm({ patient, schedule }: { patient: C.PatientListItem; sc
       {attendanceNote && (
         <p role="note" className="px-4 text-sm text-muted-foreground">
           {attendanceNote}
+        </p>
+      )}
+      {ready && !dose && !offered && (
+        <p role="status" className="px-4 text-sm text-warning">
+          A vacina do catálogo não está disponível para agendar. Escolha outra na lista.
         </p>
       )}
       <DosePicker options={options} items={items} setItems={setItems} fields={action.fields} />

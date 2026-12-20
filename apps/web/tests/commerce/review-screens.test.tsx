@@ -20,6 +20,7 @@ import { createPatientsMock } from "@/mocks/patients/data";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, reception, manager, reset, input, payer, confirmed, invariants, cid } from "./fixtures";
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/vendas",
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));

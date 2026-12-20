@@ -1,6 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { supplyId } from "../src/mocks/supplies/store";
+import { openClassicCatalog } from "./support/catalog";
 import { useProfile } from "./support/env";
 test.use({ reducedMotion: "reduce" });
 async function axe(page: Page) {
@@ -37,7 +38,8 @@ for (const theme of ["light", "dark"])
         [`/compras/${supplyId(301)}/editar`, "Editar rascunho"],
         ["/compras/alcadas", "Alçadas de aprovação"],
       ]) {
-        await page.goto(url!);
+        if (url === "/catalogo") await openClassicCatalog(page);
+        else await page.goto(url!);
         await expect(page.getByRole("heading", { name: title!, exact: true })).toBeVisible();
         await settled(page);
         await expect(page.locator("html")).toHaveClass(new RegExp(theme));
@@ -58,7 +60,7 @@ for (const theme of ["light", "dark"]) {
   test(`cria vacina e apresentação com validações e axe ${theme}`, async ({ page, context }) => {
     await useProfile(context, "admin");
     await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
-    await page.goto("/catalogo");
+    await openClassicCatalog(page);
     await page.getByRole("button", { name: "Nova vacina" }).click();
     await page.getByLabel("Nome da vacina", { exact: true }).fill("Vacina sintética E2E");
     await page.getByLabel("Sigla", { exact: true }).fill("E2E");

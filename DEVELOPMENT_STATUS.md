@@ -2,6 +2,19 @@
 
 _Atualizado em 20/12/2026 pelo Claude._
 
+## Pronto, esperando a publicação: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
+
+- **Onde:** `/catalogo`, o mesmo endereço. A tela nova só aparece com `CATALOG_WORKSPACE_UNITS` ligada (uma unidade, várias ou `*`). Vazia, vale a
+  anterior. Como ligar, acompanhar e voltar: `docs/catalogo-vacinas/IMPLANTACAO.md`.
+- **O que traz:** busca única por nome, sigla, nome popular, marca, fabricante e código; modos Atendimento e Gestão; lista e cartões; seis
+  indicadores que abrem a própria lista; ficha com seis abas; comparação; oito atalhos para as telas oficiais; foto, bula e informação clínica
+  em revisões, publicada só pelo responsável técnico.
+- **"0 apresentações ativas":** a conta estava certa. As apresentações não foram cadastradas. A tela agora separa "nenhuma cadastrada" de "todas
+  desativadas".
+- **Recepção e Caixa** passam a ver o catálogo, só no Atendimento. Custo, margem, contrato e auditoria não saem da API para elas.
+- **Duas revisões independentes** (`.ai/reports/T-0097-review.md`) e os testes T01 a T11 (`.ai/reports/T-0097-testes.md`).
+- **Migração** `20261221090000_m04_catalogo_fichas`, só aditiva. Nenhum cadastro, preço ou saldo muda.
+
 ## Pronta, esperando a publicação: etapa 7 do Lucro Real, Conciliação (ADR-0059, contratos 0.78.0)
 
 - **Tela nova, Conciliação bancária e cartões** (`/financeiro/conciliacao`), com três abas:

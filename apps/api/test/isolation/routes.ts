@@ -38,6 +38,7 @@ import type { Suprimentos } from '../support/supplies.js';
 import { idsSanitarios, PDF_SINTETICO, type Sanitario } from '../support/sanitary-api.js';
 import { boletoBarcode, syntheticPdf } from '../support/documents.js';
 import type { InsumosSemeados } from '../support/consumables.js';
+import { fakePng } from '../support/images.js';
 import { nfeXml } from '../support/nfe.js';
 import type { AgendaSemeada } from '../support/appointments.js';
 import type { PacotesSemeados } from '../support/packages.js';
@@ -257,6 +258,10 @@ const PACIENTES_LER = permissao('patients.read');
 const PACIENTES_ESCREVER = permissao('patients.write');
 const ESTOQUE_LER = permissao('stock.read');
 const CATALOGO_GERIR = permissao('stock.catalog.manage', 'network');
+// ADR-0060: quem vê o estoque ou quem vende; o histórico é de quem cadastra ou audita; publicar é do responsável técnico.
+const CATALOGO_LER = permissao(['stock.read', 'sales.read']);
+const CATALOGO_HISTORICO = permissao(['stock.catalog.manage', 'admin.audit.read'], 'network');
+const CLINICA_PUBLICAR = permissao('stock.clinical.publish', 'network');
 const FORNECEDORES_LER = permissao('suppliers.read');
 const FORNECEDORES_GERIR = permissao('suppliers.manage', 'network');
 const COMPRAS_LER = permissao('purchases.read');
@@ -556,6 +561,49 @@ function listaDaConta(
     contencao: na(SEM_ALVO),
   };
 }
+/** (ADR-0060) A foto, a bula e a ficha clínica (rascunho) do catálogo de cada rede. Devolve a ficha. */
+export async function catalogoDe(m: Mundo, lado: Lado): Promise<string> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const atual = await tx.vaccineClinicalSheet.findFirst({ select: { id: true } });
+    if (atual) return atual.id;
+    const { tenantId, adminId } = lado;
+    const { vacinaId, apresentacaoId } = lado.suprimentos;
+    await tx.vaccineProductImage.create({
+      data: {
+        tenantId,
+        productId: apresentacaoId,
+        contentType: 'image/png',
+        data: new Uint8Array([1]),
+        sizeBytes: 1,
+        sha256: 'a'.repeat(64),
+        width: 64,
+        height: 64,
+        rights: 'own',
+        updatedBy: adminId,
+      },
+    });
+    await tx.vaccineProductLeaflet.create({
+      data: { tenantId, productId: apresentacaoId, url: `https://bula-${lado.nome}.exemplo.test`, verifiedBy: adminId },
+    });
+    const ficha = await tx.vaccineClinicalSheet.create({
+      data: { tenantId, vaccineId: vacinaId, revision: 1, createdBy: adminId, updatedBy: adminId },
+      select: { id: true },
+    });
+    return ficha.id;
+  });
+}
+const FICHA_VAZIA = {
+  indications: null,
+  ageRange: null,
+  doses: null,
+  intervals: null,
+  administration: null,
+  precautions: null,
+  sourceTitle: null,
+  sourceEdition: null,
+  sourceDate: null,
+  sourceUrl: null,
+};
 const FICHA_DO_BEM = {
   name: 'Invasão',
   kind: 'furniture',
@@ -882,6 +930,9 @@ async function cursorAlheio(
     bank_lines: `/finance/bank-reconciliation/lines?accountId=${atk.comercial.contaBancoId}`,
     bank_movements: `/finance/bank-reconciliation/movements?accountId=${atk.comercial.contaBancoId}`,
     missing_documents: `/finance/missing-documents?month=${mesDe(m)}`,
+    // ADR-0060: o catálogo da unidade do atacante.
+    catalog_vaccines: `/catalog/vaccines?unitId=${atk.unitId}`,
+    catalog_products: `/catalog/products?unitId=${atk.unitId}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -1693,6 +1744,445 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'post',
         (id) => `/vaccines/${id}/reactivate`,
         vic.suprimentos.vacinaId,
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  // ------------------------------------------------------------------ ADR-0060: o catálogo
+  'GET /catalog/vaccines': {
+    acesso: CATALOGO_LER,
+    inocua: (m) => ({ caminho: `/catalog/vaccines?unitId=${m.un.MCZ}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const lista = `/catalog/vaccines?unitId=${atk.unitId}`;
+      await soDoProprio(m, v, 'GET /catalog/vaccines', await atk.admin.get(`${lista}&limit=100`), atk, vic, 'vaccines');
+      vazia(
+        v,
+        'busca no catálogo pelo nome de outro tenant (vaccines)',
+        await atk.admin.get(`${lista}&q=${encodeURIComponent(vic.suprimentos.vacinaNome)}`),
+      );
+      await unidadeAlheia(
+        v,
+        'catálogo na unidade de outro tenant (vaccines)',
+        (unitId) => atk.admin.get(`/catalog/vaccines?unitId=${unitId}`),
+        vic,
+      );
+      await comoInexistente(
+        v,
+        'preço do contrato de outro tenant (vaccines)',
+        (id) => atk.admin.get(`${lista}&contractId=${id}`),
+        vic.comercial.contratoId,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (catalog_vaccines)',
+        atk,
+        vic,
+        'catalog_vaccines',
+        vic.suprimentos.vacinaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/products': {
+    acesso: CATALOGO_LER,
+    inocua: (m) => ({ caminho: `/catalog/products?unitId=${m.un.MCZ}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const lista = `/catalog/products?unitId=${atk.unitId}`;
+      await soDoProprio(
+        m,
+        v,
+        'GET /catalog/products',
+        await atk.admin.get(`${lista}&limit=100`),
+        atk,
+        vic,
+        'vaccine_products',
+      );
+      vazia(
+        v,
+        'busca no catálogo pelo nome de outro tenant (products)',
+        await atk.admin.get(`${lista}&q=${encodeURIComponent(vic.suprimentos.apresentacaoNome)}`),
+      );
+      await unidadeAlheia(
+        v,
+        'catálogo na unidade de outro tenant (products)',
+        (unitId) => atk.admin.get(`/catalog/products?unitId=${unitId}`),
+        vic,
+      );
+      await comoInexistente(
+        v,
+        'preço do contrato de outro tenant (products)',
+        (id) => atk.admin.get(`${lista}&contractId=${id}`),
+        vic.comercial.contratoId,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (catalog_products)',
+        atk,
+        vic,
+        'catalog_products',
+        vic.suprimentos.apresentacaoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/indicators': {
+    acesso: ESTOQUE_LER,
+    inocua: (m) => ({ caminho: `/catalog/indicators?unitId=${m.un.MCZ}`, status: [200] }),
+    tenant: (_m, v, atk, vic) =>
+      unidadeAlheia(
+        v,
+        'indicadores do catálogo na unidade de outro tenant',
+        (unitId) => atk.admin.get(`/catalog/indicators?unitId=${unitId}`),
+        vic,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/compare': {
+    acesso: CATALOGO_LER,
+    inocua: (m) => ({
+      caminho: `/catalog/compare?unitId=${m.un.MCZ}&vaccines=${rnd()},${rnd()}`,
+      status: [200],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      // Vacina e apresentação de outra rede contam só como "não encontradas", como um id qualquer.
+      for (const [campo, proprio, alheio] of [
+        ['vaccines', atk.suprimentos.vacinaId, vic.suprimentos.vacinaId],
+        ['products', atk.suprimentos.apresentacaoId, vic.suprimentos.apresentacaoId],
+      ] as const) {
+        const comparar = (id: string) =>
+          atk.admin.get(`/catalog/compare?unitId=${atk.unitId}&${campo}=${proprio},${id}`);
+        const semHora = async (id: string) => {
+          const res = await comparar(id);
+          v.status(`comparação com ${campo} de outro tenant`, res, 200);
+          return { ...(res.body as { missing: number }), checkedAt: '' };
+        };
+        const alvo = await semHora(alheio);
+        v.igual(`comparação com ${campo} de outro tenant`, alvo, await semHora(rnd()));
+        v.igual(`comparação com ${campo} de outro tenant: não encontrado`, alvo.missing, 1);
+      }
+      await unidadeAlheia(
+        v,
+        'comparação na unidade de outro tenant',
+        (unitId) => atk.admin.get(`/catalog/compare?unitId=${unitId}&vaccines=${atk.suprimentos.vacinaId},${rnd()}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/similar': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: '/catalog/similar?name=Nenhuma%20parecida', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      vazia(
+        v,
+        'cadastro parecido com o de outro tenant',
+        await atk.admin.get(`/catalog/similar?gtin=${vic.suprimentos.gtin}`),
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/vaccines/{id}': {
+    acesso: CATALOGO_LER,
+    inocua: (m) => ({ caminho: `/catalog/vaccines/${rnd()}?unitId=${m.un.MCZ}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /catalog/vaccines/:id',
+        atk.admin,
+        'get',
+        (id) => `/catalog/vaccines/${id}?unitId=${atk.unitId}`,
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /catalog/vaccines/:id na unidade de outro tenant',
+        (unitId) => atk.admin.get(`/catalog/vaccines/${atk.suprimentos.vacinaId}?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/vaccines/{id}/stock': {
+    acesso: CATALOGO_LER,
+    inocua: (m) => ({ caminho: `/catalog/vaccines/${rnd()}/stock?unitId=${m.un.MCZ}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /catalog/vaccines/:id/stock',
+        atk.admin,
+        'get',
+        (id) => `/catalog/vaccines/${id}/stock?unitId=${atk.unitId}`,
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /catalog/vaccines/:id/stock na unidade de outro tenant',
+        (unitId) => atk.admin.get(`/catalog/vaccines/${atk.suprimentos.vacinaId}/stock?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/vaccines/{id}/commercial': {
+    acesso: CATALOGO_LER,
+    inocua: (m) => ({ caminho: `/catalog/vaccines/${rnd()}/commercial?unitId=${m.un.MCZ}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /catalog/vaccines/:id/commercial',
+        atk.admin,
+        'get',
+        (id) => `/catalog/vaccines/${id}/commercial?unitId=${atk.unitId}`,
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /catalog/vaccines/:id/commercial na unidade de outro tenant',
+        (unitId) => atk.admin.get(`/catalog/vaccines/${atk.suprimentos.vacinaId}/commercial?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/vaccines/{id}/integrations': {
+    acesso: ESTOQUE_LER,
+    inocua: (m) => ({ caminho: `/catalog/vaccines/${rnd()}/integrations?unitId=${m.un.MCZ}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /catalog/vaccines/:id/integrations',
+        atk.admin,
+        'get',
+        (id) => `/catalog/vaccines/${id}/integrations?unitId=${atk.unitId}`,
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /catalog/vaccines/:id/integrations na unidade de outro tenant',
+        (unitId) => atk.admin.get(`/catalog/vaccines/${atk.suprimentos.vacinaId}/integrations?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/vaccines/{id}/clinical': {
+    acesso: CATALOGO_LER,
+    inocua: (m) => ({ caminho: `/catalog/vaccines/${rnd()}/clinical?unitId=${m.un.MCZ}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /catalog/vaccines/:id/clinical',
+        atk.admin,
+        'get',
+        (id) => `/catalog/vaccines/${id}/clinical?unitId=${atk.unitId}`,
+        vic.suprimentos.vacinaId,
+      );
+      await unidadeAlheia(
+        v,
+        'GET /catalog/vaccines/:id/clinical na unidade de outro tenant',
+        (unitId) => atk.admin.get(`/catalog/vaccines/${atk.suprimentos.vacinaId}/clinical?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/vaccines/{id}/history': {
+    acesso: CATALOGO_HISTORICO,
+    inocua: () => ({ caminho: `/catalog/vaccines/${rnd()}/history`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /catalog/vaccines/:id/history',
+        atk.admin,
+        'get',
+        (id) => `/catalog/vaccines/${id}/history`,
+        vic.suprimentos.vacinaId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /catalog/vaccines/{id}/aliases': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/catalog/vaccines/${rnd()}/aliases`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /catalog/vaccines/{id}/aliases',
+        atk.admin,
+        'put',
+        (id) => `/catalog/vaccines/${id}/aliases`,
+        vic.suprimentos.vacinaId,
+        { version: 1, aliases: [] },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /catalog/products/{id}/image': {
+    acesso: CATALOGO_LER,
+    inocua: () => ({ caminho: `/catalog/products/${rnd()}/image`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /catalog/products/:id/image',
+        atk.admin,
+        'get',
+        (id) => `/catalog/products/${id}/image`,
+        vic.suprimentos.apresentacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /catalog/products/{id}/image': {
+    acesso: CATALOGO_GERIR,
+    // Sem imagem no corpo: recusado antes de gravar qualquer coisa.
+    inocua: () => ({ caminho: `/catalog/products/${rnd()}/image?rights=own`, corpo: {}, status: [422] }),
+    tenant: async (_m, v, atk, vic) => {
+      const enviar = (id: string) =>
+        atk.admin.put(`/catalog/products/${id}/image?rights=own`, fakePng(64, 64), {
+          headers: { 'Content-Type': 'image/png' },
+        });
+      v.indistinguivel(
+        'PUT /catalog/products/:id/image',
+        await enviar(vic.suprimentos.apresentacaoId),
+        await enviar(rnd()),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /catalog/products/{id}/image': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/catalog/products/${rnd()}/image?seen=2026-01-01T00:00:00.000Z`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'DELETE /catalog/products/{id}/image',
+        atk.admin,
+        'delete',
+        (id) => `/catalog/products/${id}/image?seen=2026-01-01T00:00:00.000Z`,
+        vic.suprimentos.apresentacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /catalog/products/{id}/leaflet': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/catalog/products/${rnd()}/leaflet`, corpo: {}, status: [400] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /catalog/products/{id}/leaflet',
+        atk.admin,
+        'put',
+        (id) => `/catalog/products/${id}/leaflet`,
+        vic.suprimentos.apresentacaoId,
+        { url: 'https://invasao.exemplo.test', edition: null, documentDate: null, confirmed: true },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /catalog/products/{id}/leaflet': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/catalog/products/${rnd()}/leaflet?seen=2026-01-01T00:00:00.000Z`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'DELETE /catalog/products/{id}/leaflet',
+        atk.admin,
+        'delete',
+        (id) => `/catalog/products/${id}/leaflet?seen=2026-01-01T00:00:00.000Z`,
+        vic.suprimentos.apresentacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /catalog/vaccines/{id}/clinical-sheets': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({
+      // O rascunho pode começar em branco: a recusa é a da vacina que não existe.
+      caminho: `/catalog/vaccines/${rnd()}/clinical-sheets`,
+      corpo: {},
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /catalog/vaccines/{id}/clinical-sheets',
+        atk.admin,
+        'post',
+        (id) => `/catalog/vaccines/${id}/clinical-sheets`,
+        vic.suprimentos.vacinaId,
+        { ...FICHA_VAZIA, productId: null },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /catalog/clinical-sheets/{id}': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/catalog/clinical-sheets/${rnd()}`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /catalog/clinical-sheets/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/catalog/clinical-sheets/${id}`,
+        await catalogoDe(m, vic),
+        { ...FICHA_VAZIA, version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /catalog/clinical-sheets/{id}/submit': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/catalog/clinical-sheets/${rnd()}/submit`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /catalog/clinical-sheets/{id}/submit',
+        atk.admin,
+        'post',
+        (id) => `/catalog/clinical-sheets/${id}/submit`,
+        await catalogoDe(m, vic),
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /catalog/clinical-sheets/{id}/return': {
+    acesso: CLINICA_PUBLICAR,
+    inocua: () => ({ caminho: `/catalog/clinical-sheets/${rnd()}/return`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /catalog/clinical-sheets/{id}/return',
+        atk.admin,
+        'post',
+        (id) => `/catalog/clinical-sheets/${id}/return`,
+        await catalogoDe(m, vic),
+        { version: 1, reason: 'Invasão' },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /catalog/clinical-sheets/{id}/publish': {
+    acesso: CLINICA_PUBLICAR,
+    inocua: () => ({ caminho: `/catalog/clinical-sheets/${rnd()}/publish`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /catalog/clinical-sheets/{id}/publish',
+        atk.admin,
+        'post',
+        (id) => `/catalog/clinical-sheets/${id}/publish`,
+        await catalogoDe(m, vic),
+        { version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /catalog/clinical-sheets/{id}/discard': {
+    acesso: CATALOGO_GERIR,
+    inocua: () => ({ caminho: `/catalog/clinical-sheets/${rnd()}/discard`, corpo: {}, status: [400] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /catalog/clinical-sheets/{id}/discard',
+        atk.admin,
+        'post',
+        (id) => `/catalog/clinical-sheets/${id}/discard`,
+        await catalogoDe(m, vic),
         { version: 1 },
       ),
     contencao: na(SEM_ALVO),

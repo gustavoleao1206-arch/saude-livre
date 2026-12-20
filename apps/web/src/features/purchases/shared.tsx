@@ -417,6 +417,7 @@ export function Field({
   help,
   format,
   required,
+  max,
 }: {
   name: string;
   label: string;
@@ -427,6 +428,8 @@ export function Field({
   help?: string;
   format?: (s: string) => string;
   required?: boolean;
+  /** O último dia aceito num campo de data. */
+  max?: string;
 }) {
   const form = useFormContext();
   return (
@@ -464,6 +467,7 @@ export function Field({
             type={type === "money" ? "text" : type}
             inputMode={type === "money" ? "decimal" : undefined}
             step={type === "number" ? "any" : undefined}
+            max={max}
             disabled={disabled}
             readOnly={readOnly}
             aria-required={required}

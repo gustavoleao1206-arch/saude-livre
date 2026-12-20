@@ -863,6 +863,34 @@ export const PROBLEM_CODES = [
     message:
       'Esta apresentação já foi usada: doses por frasco, frascos por embalagem, validade depois de aberto e faixa de conservação não mudam. Cadastre uma apresentação nova.',
   },
+  // (0.79.0, ADR-0060)
+  {
+    code: 'catalog.image_invalid',
+    status: 422,
+    message: 'Envie a foto em PNG, JPEG ou WebP, com até 500 KB e lados entre 64 e 4096 pixels.',
+    field: 'image',
+  },
+  {
+    code: 'catalog.sheet_open',
+    status: 409,
+    message: 'Já existe uma revisão em andamento desta ficha. Continue nela ou descarte antes de começar outra.',
+  },
+  {
+    code: 'catalog.sheet_transition',
+    status: 409,
+    message: 'Esta ficha não está mais nesta etapa. Recarregue para ver a situação atual.',
+  },
+  {
+    code: 'catalog.sheet_incomplete',
+    status: 422,
+    message: 'Para seguir, a ficha precisa de algum conteúdo, da fonte e da data da fonte.',
+  },
+  {
+    code: 'catalog.registry_required',
+    status: 422,
+    message:
+      'O seu registro profissional (CRM, COREN ou CRF) não está cadastrado. Peça a quem administra os usuários para cadastrá-lo antes de publicar.',
+  },
   {
     code: 'supplier.cnpj_duplicate',
     status: 409,

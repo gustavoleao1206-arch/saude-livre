@@ -23,6 +23,7 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, manager, cid, reset } from "./fixtures";
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/financeiro",
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
