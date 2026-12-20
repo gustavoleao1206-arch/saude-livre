@@ -19,7 +19,11 @@ import { admin, reception, reset, cid, input, confirmed } from "./fixtures";
 import { installBrowserMocks } from "../browser-mocks";
 import { selectRecordAction } from "../components/record-action-test-utils";
 const push = vi.fn();
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push }), usePathname: () => "/vendas" }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+  useRouter: () => ({ push }),
+  usePathname: () => "/vendas",
+}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.restoreAllMocks();

@@ -79,6 +79,7 @@ export function CommercePage({
           ["/financeiro/despesas-fixas", "Despesas fixas"],
           ["/financeiro/contas", "Contas e extratos"],
           ["/financeiro/transferencias", "Transferências"],
+          ["/financeiro/conciliacao", "Conciliação"],
           ["/financeiro/configuracoes", "Configurações"],
           ...(session.networkPermissions.includes("finance.read")
             ? [["/financeiro/acerto-entre-cnpjs", "Acerto entre CNPJs"]]

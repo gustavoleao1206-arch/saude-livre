@@ -31,6 +31,7 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, reception, manager, reset, invariants, cid, payer, confirmed } from "./fixtures";
 vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
   usePathname: () => "/vendas",
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));

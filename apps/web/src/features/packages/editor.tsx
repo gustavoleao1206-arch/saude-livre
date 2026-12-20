@@ -2,12 +2,14 @@
 import { useCallback, useState } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { SupplyForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import { Field, GroupError, useCommerce, useLoad, allPages, LoadState } from "@/features/sales/shared";
+import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { PackagesPage, usePackages } from "./shared";
 const conditions = { usageMonths: z.number().nullable(), unitIds: z.array(z.string()) };
 const fields = z.object({
@@ -27,9 +29,12 @@ const items = z.array(
 export function PackageEditor({
   initial,
   compositionOnly = false,
+  vaccineId,
   onDone,
   onReload,
 }: {
+  /** (ADR-0060) A vacina do atalho do catálogo, num pacote novo. */
+  vaccineId?: string;
   initial?: C.VaccinePackageDetail;
   compositionOnly?: boolean;
   onDone: (p: C.VaccinePackageDetail) => void;
@@ -69,7 +74,13 @@ export function PackageEditor({
               vaccineId: i.vaccineId,
               doses: i.doses,
               intervalDays: i.intervalDays,
-            })) ?? [{ vaccineId: "", doses: 1, intervalDays: null }],
+            })) ?? [
+              {
+                vaccineId: vaccines.data.some((v) => v.id === vaccineId && v.cardGroup) ? vaccineId! : "",
+                doses: 1,
+                intervalDays: null,
+              },
+            ],
           }}
           label={compositionOnly ? "Salvar nova versão" : "Salvar pacote"}
           onSave={async (v) => {
@@ -239,8 +250,11 @@ export function NewPackagePage() {
 }
 function ClassicNewPackage() {
   const [saved, setSaved] = useState<C.VaccinePackageDetail>();
+  const { session } = useCommerce();
+  const arrival = catalogArrival(useSearchParams(), session);
   return (
     <PackagesPage title="Novo pacote" manage>
+      <CatalogReturn arrival={arrival} />
       {saved ? (
         <div role="status">
           Pacote criado.{" "}
@@ -249,7 +263,7 @@ function ClassicNewPackage() {
           </Link>
         </div>
       ) : (
-        <PackageEditor onDone={setSaved} />
+        <PackageEditor vaccineId={arrival?.vaccineId} onDone={setSaved} />
       )}
     </PackagesPage>
   );

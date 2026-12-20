@@ -18,6 +18,10 @@ afterEach(() => {
 vi.mock("@/features/catalog/data", async () => ({
   createCatalogData: (await import("@/mocks/supplies/catalog")).createCatalogMock,
 }));
+// O catálogo novo (ADR-0060): as mesmas regras de `@sl/contracts` sobre o cadastro, o saldo e os preços fictícios.
+vi.mock("@/features/catalog/workspace/data", async () => ({
+  createCatalogWorkspaceData: (await import("@/mocks/supplies/catalog-workspace")).createCatalogWorkspaceMock,
+}));
 vi.mock("@/features/suppliers/data", async () => ({
   createSuppliersData: (await import("@/mocks/supplies/suppliers")).createSuppliersMock,
 }));

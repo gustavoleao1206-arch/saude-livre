@@ -863,6 +863,34 @@ export const PROBLEM_CODES = [
     message:
       'Esta apresentação já foi usada: doses por frasco, frascos por embalagem, validade depois de aberto e faixa de conservação não mudam. Cadastre uma apresentação nova.',
   },
+  // (0.79.0, ADR-0060)
+  {
+    code: 'catalog.image_invalid',
+    status: 422,
+    message: 'Envie a foto em PNG, JPEG ou WebP, com até 500 KB e lados entre 64 e 4096 pixels.',
+    field: 'image',
+  },
+  {
+    code: 'catalog.sheet_open',
+    status: 409,
+    message: 'Já existe uma revisão em andamento desta ficha. Continue nela ou descarte antes de começar outra.',
+  },
+  {
+    code: 'catalog.sheet_transition',
+    status: 409,
+    message: 'Esta ficha não está mais nesta etapa. Recarregue para ver a situação atual.',
+  },
+  {
+    code: 'catalog.sheet_incomplete',
+    status: 422,
+    message: 'Para seguir, a ficha precisa de algum conteúdo, da fonte e da data da fonte.',
+  },
+  {
+    code: 'catalog.registry_required',
+    status: 422,
+    message:
+      'O seu registro profissional (CRM, COREN ou CRF) não está cadastrado. Peça a quem administra os usuários para cadastrá-lo antes de publicar.',
+  },
   {
     code: 'supplier.cnpj_duplicate',
     status: 409,
@@ -1523,6 +1551,37 @@ export const PROBLEM_CODES = [
     status: 422,
     message:
       'Os juros, a multa, o desconto ou as retenções passam do que foi autorizado para este título. Peça a autorização de outra pessoa com aprovação no financeiro.',
+  },
+  // (0.78.0, ADR-0059) Conciliação bancária.
+  {
+    code: 'finance.bank_statement_invalid',
+    status: 422,
+    message: 'Não foi possível ler o extrato. Envie o arquivo OFX original, baixado no site do banco.',
+  },
+  {
+    code: 'finance.bank_statement_other_account',
+    status: 422,
+    message: 'O extrato é de outra conta. Confira a conta escolhida e os dados dela no cadastro.',
+  },
+  {
+    code: 'finance.reconciliation_mismatch',
+    status: 422,
+    message: 'A soma dos lançamentos do banco precisa ser igual à dos lançamentos do CRM.',
+  },
+  {
+    code: 'finance.bank_line_reconciled',
+    status: 409,
+    message: 'Este lançamento do banco já foi conciliado ou ignorado. Atualize a tela.',
+  },
+  {
+    code: 'finance.movement_reconciled',
+    status: 409,
+    message: 'Este lançamento já foi conciliado com o extrato do banco. Desfaça a conciliação antes.',
+  },
+  {
+    code: 'finance.reconciliation_undone',
+    status: 409,
+    message: 'Esta conciliação já foi desfeita. Atualize a tela.',
   },
   {
     code: 'finance.installments_mismatch',

@@ -370,6 +370,8 @@ describe('Permissões e papéis', () => {
       'sales.prices.manage',
       // M03/M04 (0.4.0): catálogo, recolhimento e fornecedores valem para a rede inteira.
       'stock.catalog.manage',
+      // (0.79.0, ADR-0060) Só o responsável técnico publica a informação clínica.
+      'stock.clinical.publish',
       'stock.recall.manage',
       'suppliers.manage',
     ]);

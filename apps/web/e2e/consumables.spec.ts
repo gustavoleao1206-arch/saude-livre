@@ -2,6 +2,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { nfeAccessKeyCheckDigit } from "@sl/contracts";
+import { openClassicCatalog } from "./support/catalog";
 import { useProfile } from "./support/env";
 
 test.use({ reducedMotion: "reduce" });
@@ -34,7 +35,7 @@ for (const [width, theme] of [
     await page.setViewportSize({ width, height: 900 });
     await page.addInitScript((t) => localStorage.setItem("theme", t), theme);
 
-    await page.goto("/catalogo");
+    await openClassicCatalog(page);
     await page.getByRole("tab", { name: "Insumos" }).click();
     await expect(page).toHaveURL(/aba=insumos/);
     await expect(page.getByRole("heading", { name: SYRINGE })).toBeVisible();

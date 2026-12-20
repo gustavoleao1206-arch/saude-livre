@@ -17,6 +17,7 @@
 import * as C from "@sl/contracts";
 import { browserApi } from "@/lib/api/browser";
 import { creationHeaders, pathId, queryOf, unitHeaders } from "@/lib/api/params";
+import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { parseData, parseInput } from "@/lib/api/response";
 
 export interface FinanceData {
@@ -153,6 +154,32 @@ export interface FinanceData {
   customerAdvances(query: C.CustomerAdvanceQuery): Promise<C.CustomerAdvanceSummary>;
   /** `GET /finance/customer-advances/sales` (`finance.read`; cursor): venda a venda, da mais antiga. */
   customerAdvanceSales(query: C.CustomerAdvanceSaleQuery): Promise<C.CustomerAdvanceSalePage>;
+
+  // --- Conciliação bancária e de cartões (0.78.0, ADR-0059) ---
+  /** `GET /finance/bank-reconciliation/accounts` (`finance.read`): o que falta em cada conta e o saldo conferido. */
+  bankAccounts(): Promise<C.BankReconciliationAccountList>;
+  /** `GET /finance/bank-reconciliation/statements` (cursor): os extratos enviados, do mais novo. */
+  bankStatements(query: C.BankStatementListQuery): Promise<C.BankStatementImportPage>;
+  /** `POST /finance/bank-reconciliation/statements?accountId=` → 201: o arquivo OFX; o mesmo arquivo não duplica. */
+  uploadBankStatement(accountId: string, file: File): Promise<C.BankStatementUploaded>;
+  /** `GET /finance/bank-reconciliation/lines` (cursor): os lançamentos do banco, do mais novo. */
+  bankLines(query: C.BankStatementLineListQuery): Promise<C.BankStatementLinePage>;
+  /** `GET /finance/bank-reconciliation/lines/:id/options` (`finance.write`): o que pode ser o par. */
+  bankLineOptions(id: string): Promise<C.BankLineOptions>;
+  /** `GET /finance/bank-reconciliation/movements` (cursor): os lançamentos do CRM sem o par no banco. */
+  bankMovements(query: C.BankPendingMovementListQuery): Promise<C.BankPendingMovementPage>;
+  /** `GET /finance/bank-reconciliation/suggestions` (`finance.write`): só os pares sem dúvida. */
+  bankSuggestions(accountId: string): Promise<C.BankSuggestionList>;
+  /** `POST /finance/bank-reconciliation/reconciliations` → 201 (tudo ou nada). */
+  reconcileBank(input: C.BankReconciliationCreateRequest): Promise<C.BankReconciliationList>;
+  /** `GET /finance/bank-reconciliation/reconciliations/:id`. */
+  bankReconciliation(id: string): Promise<C.BankReconciliation>;
+  /** `POST /finance/bank-reconciliation/reconciliations/:id/undo`: desfaz o par; o lançamento do CRM continua. */
+  undoBankReconciliation(id: string, input: C.BankReconciliationUndoRequest): Promise<C.BankReconciliation>;
+  /** `GET /finance/card-receivables`: o mês da adquirente, do bruto ao que entrou. */
+  cardReceivables(query: C.CardReceivablesQuery): Promise<C.CardReceivablesReport>;
+  /** `GET /finance/missing-documents` (cursor): despesas do mês sem documento fiscal. */
+  missingDocuments(query: C.MissingDocumentQuery): Promise<C.MissingDocumentPage>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -567,6 +594,100 @@ export function createFinanceData(session: C.SessionContext): FinanceData {
         C.CustomerAdvanceSalePageSchema,
         await browserApi.GET("/api/v1/finance/customer-advances/sales", {
           params: { query: queryOf(C.CustomerAdvanceSaleQuerySchema, query), header },
+        }),
+      ),
+
+    bankAccounts: async () =>
+      parseData(
+        C.BankReconciliationAccountListSchema,
+        await browserApi.GET("/api/v1/finance/bank-reconciliation/accounts", { params: { header } }),
+      ),
+    bankStatements: async (query) =>
+      parseData(
+        C.BankStatementImportPageSchema,
+        await browserApi.GET("/api/v1/finance/bank-reconciliation/statements", {
+          params: { query: queryOf(C.BankStatementListQuerySchema, query), header },
+        }),
+      ),
+    uploadBankStatement: async (accountId, file) => {
+      if (file.size === 0 || file.size > C.BANK_STATEMENT_MAX_BYTES)
+        throw new ProblemError(
+          problemFromCode("finance.bank_statement_invalid", {
+            detail: C.BANK_STATEMENT_FILE_PROBLEM_LABELS[file.size === 0 ? "not_ofx" : "too_large"],
+          }),
+        );
+      return parseData(
+        C.BankStatementUploadedSchema,
+        await browserApi.POST("/api/v1/finance/bank-reconciliation/statements", {
+          params: {
+            query: { accountId: pathId(accountId) },
+            header: { ...unitHeaders(session), "Content-Type": C.BANK_STATEMENT_FILE_TYPE } as never,
+          },
+          // O corpo vai como os próprios bytes do arquivo.
+          body: file as never,
+          bodySerializer: (body: unknown) => body as Blob,
+        }),
+      );
+    },
+    bankLines: async (query) =>
+      parseData(
+        C.BankStatementLinePageSchema,
+        await browserApi.GET("/api/v1/finance/bank-reconciliation/lines", {
+          params: { query: queryOf(C.BankStatementLineListQuerySchema, query), header },
+        }),
+      ),
+    bankLineOptions: async (id) =>
+      parseData(
+        C.BankLineOptionsSchema,
+        await browserApi.GET("/api/v1/finance/bank-reconciliation/lines/{id}/options", { params: byId(id) }),
+      ),
+    bankMovements: async (query) =>
+      parseData(
+        C.BankPendingMovementPageSchema,
+        await browserApi.GET("/api/v1/finance/bank-reconciliation/movements", {
+          params: { query: queryOf(C.BankPendingMovementListQuerySchema, query), header },
+        }),
+      ),
+    bankSuggestions: async (accountId) =>
+      parseData(
+        C.BankSuggestionListSchema,
+        await browserApi.GET("/api/v1/finance/bank-reconciliation/suggestions", {
+          params: { query: queryOf(C.BankSuggestionQuerySchema, { accountId }), header },
+        }),
+      ),
+    reconcileBank: async (input) =>
+      parseData(
+        C.BankReconciliationListSchema,
+        await browserApi.POST("/api/v1/finance/bank-reconciliation/reconciliations", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.BankReconciliationCreateRequestSchema, input),
+        }),
+      ),
+    bankReconciliation: async (id) =>
+      parseData(
+        C.BankReconciliationSchema,
+        await browserApi.GET("/api/v1/finance/bank-reconciliation/reconciliations/{id}", { params: byId(id) }),
+      ),
+    undoBankReconciliation: async (id, input) =>
+      parseData(
+        C.BankReconciliationSchema,
+        await browserApi.POST("/api/v1/finance/bank-reconciliation/reconciliations/{id}/undo", {
+          params: once(id),
+          body: parseInput(C.BankReconciliationUndoRequestSchema, input),
+        }),
+      ),
+    cardReceivables: async (query) =>
+      parseData(
+        C.CardReceivablesReportSchema,
+        await browserApi.GET("/api/v1/finance/card-receivables", {
+          params: { query: queryOf(C.CardReceivablesQuerySchema, query), header },
+        }),
+      ),
+    missingDocuments: async (query) =>
+      parseData(
+        C.MissingDocumentPageSchema,
+        await browserApi.GET("/api/v1/finance/missing-documents", {
+          params: { query: queryOf(C.MissingDocumentQuerySchema, query), header },
         }),
       ),
   };

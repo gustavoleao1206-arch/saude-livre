@@ -4293,6 +4293,200 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/bank-reconciliation/accounts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Contas bancárias, com o que falta conciliar, os dias com extrato e a diferença de saldo explicada */
+    get: operations['listBankReconciliationAccounts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/statements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Extratos enviados de uma conta, do mais recente (cursor) */
+    get: operations['listBankStatements'];
+    put?: never;
+    /**
+     * Lê o extrato em OFX e guarda os lançamentos que ainda não existem; o mesmo arquivo de novo não duplica
+     * @description O corpo é o próprio arquivo, que não é guardado. CPF, e-mail e telefone do histórico são mascarados.
+     */
+    post: operations['storeBankStatement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lançamentos do banco, do mais recente (cursor) */
+    get: operations['listBankStatementLines'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/lines/{id}/options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** O que pode ser o par de um lançamento do banco, do mais parecido ao menos */
+    get: operations['getBankLineOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/movements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lançamentos do CRM que ainda não têm o par no banco, do mais recente (cursor) */
+    get: operations['listBankPendingMovements'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/suggestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Os pares sem dúvida, para a pessoa conferir e confirmar; nada é conciliado sozinho */
+    get: operations['listBankSuggestions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/reconciliations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Concilia até 50 lançamentos do banco de uma conta, tudo ou nada
+     * @description A baixa, o depósito, a transferência e o lançamento novo são registrados com a data e a conta do banco.
+     */
+    post: operations['createBankReconciliations'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/reconciliations/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Uma conciliação, com os dois lados */
+    get: operations['getBankReconciliation'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/reconciliations/{id}/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Desfaz a conciliação, com o motivo; a baixa ou a transferência continua lançada */
+    post: operations['undoBankReconciliation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/card-receivables': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Cartões do mês por adquirente: o que vence, o que entrou e a taxa contratada contra a efetiva */
+    get: operations['getCardReceivables'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/missing-documents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Despesas do mês sem documento fiscal, com a mesma regra do fechamento (cursor) */
+    get: operations['listMissingDocuments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sales-desk/counter': {
     parameters: {
       query?: never;
@@ -5203,6 +5397,370 @@ export interface paths {
     put?: never;
     /** Reativa um insumo */
     post: operations['reactivateConsumable'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * O catálogo por vacina: busca, filtros, disponibilidade e preço na unidade
+     * @description A busca olha o conjunto inteiro, sem acento, e diz por que cada vacina apareceu. `mode` `management` pede `stock.read` e traz as pendências. Cada fonte diz como está em `sources`; com um filtro que depende de fonte fora do ar, a lista vem vazia, `total` nulo e o motivo em `blockedBy`.
+     */
+    get: operations['listCatalogVaccines'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/products': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * O catálogo por apresentação, com a mesma busca e os mesmos filtros
+     * @description O preço é o da vacina: não muda de uma apresentação para outra. `presentation` não vale aqui.
+     */
+    get: operations['listCatalogProducts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/indicators': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Os seis indicadores da Gestão, pela mesma regra da lista que cada um abre */
+    get: operations['getCatalogIndicators'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/compare': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Lado a lado, de 2 a 4 apresentações ou vacinas, por unidade autorizada
+     * @description Só o que se mostra ao cliente: sem custo, margem ou pendência, para qualquer perfil.
+     */
+    get: operations['compareCatalog'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/similar': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Cadastros parecidos, para conferir antes de salvar
+     * @description É só um aviso: semelhança não prova duplicidade, e nada é unido nem bloqueado.
+     */
+    get: operations['listSimilarCatalogRecords'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * A ficha da vacina: o topo e a aba Geral
+     * @description No Atendimento, a vacina desativada responde como inexistente.
+     */
+    get: operations['getCatalogVaccine'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}/stock': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** As doses por unidade e apresentação; os lotes, só na Gestão e com `stock.read` */
+    get: operations['getCatalogVaccineStock'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}/commercial': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Preços por unidade, pacotes e contratos; custo e margem, só na Gestão e com `stock.costs.read` */
+    get: operations['getCatalogVaccineCommercial'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}/integrations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Códigos do SI-PNI e da RNDS, pendências e o resumo dos envios
+     * @description Os envios vêm só em números, com `applications.read`: sem paciente e sem a mensagem do erro. Ler ou alterar o catálogo não envia nada.
+     */
+    get: operations['getCatalogVaccineIntegrations'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}/clinical': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A informação clínica publicada; rascunhos e revisões anteriores, só para quem escreve ou publica */
+    get: operations['getCatalogVaccineClinical'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}/history': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** O histórico do cadastro, pela auditoria: vacina, apresentações, ficha clínica e preços */
+    get: operations['listCatalogVaccineHistory'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}/aliases': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Troca a lista de nomes alternativos usada pela busca (o nome oficial não muda) */
+    put: operations['updateCatalogVaccineAliases'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/products/{id}/image': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A foto da apresentação (o endereço versionado vem nas outras leituras) */
+    get: operations['getCatalogProductImage'];
+    /**
+     * Troca a foto: o corpo é a própria imagem (PNG, JPEG ou WebP, até 500 KB, lados de 64 a 4096 px)
+     * @description `rights` declara de onde vem a autorização de uso, e `seen` é o `updated.at` da foto que estava na tela (ausente quando não havia). O `Content-Type` precisa bater com os bytes. SVG não é aceito (pode levar script). O lugar, a hora e o aparelho gravados no arquivo são retirados.
+     */
+    put: operations['replaceCatalogProductImage'];
+    post?: never;
+    /** Tira a foto da apresentação */
+    delete: operations['removeCatalogProductImage'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/products/{id}/leaflet': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Registra o link da bula, com quem conferiu e quando */
+    put: operations['saveCatalogProductLeaflet'];
+    post?: never;
+    /** Tira o link da bula */
+    delete: operations['removeCatalogProductLeaflet'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/vaccines/{id}/clinical-sheets': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Começa uma revisão da ficha clínica, da vacina ou de uma apresentação, como rascunho */
+    post: operations['createCatalogClinicalSheet'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/clinical-sheets/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    /** Grava o rascunho inteiro da ficha clínica */
+    patch: operations['updateCatalogClinicalSheet'];
+    trace?: never;
+  };
+  '/api/v1/catalog/clinical-sheets/{id}/submit': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Envia o rascunho ao responsável técnico (pede conteúdo, fonte e data da fonte) */
+    post: operations['submitCatalogClinicalSheet'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/clinical-sheets/{id}/return': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Devolve a ficha para ajuste, com o motivo */
+    post: operations['returnCatalogClinicalSheet'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/clinical-sheets/{id}/publish': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Publica a ficha com o registro profissional de quem publica; a anterior vira "substituída" */
+    post: operations['publishCatalogClinicalSheet'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/catalog/clinical-sheets/{id}/discard': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Descarta a revisão em andamento (a publicada continua valendo) */
+    post: operations['discardCatalogClinicalSheet'];
     delete?: never;
     options?: never;
     head?: never;
@@ -8940,6 +9498,11 @@ export interface components {
         | 'catalog.gtin_duplicate'
         | 'catalog.product_inactive'
         | 'catalog.locked_after_use'
+        | 'catalog.image_invalid'
+        | 'catalog.sheet_open'
+        | 'catalog.sheet_transition'
+        | 'catalog.sheet_incomplete'
+        | 'catalog.registry_required'
         | 'supplier.cnpj_duplicate'
         | 'supplier.inactive'
         | 'purchase.invalid_transition'
@@ -9061,6 +9624,12 @@ export interface components {
         | 'finance.settlement_exceeds_open'
         | 'finance.title_not_approved'
         | 'finance.charges_not_authorized'
+        | 'finance.bank_statement_invalid'
+        | 'finance.bank_statement_other_account'
+        | 'finance.reconciliation_mismatch'
+        | 'finance.bank_line_reconciled'
+        | 'finance.movement_reconciled'
+        | 'finance.reconciliation_undone'
         | 'finance.installments_mismatch'
         | 'intercompany.month_open'
         | 'intercompany.already_closed'
@@ -9228,6 +9797,7 @@ export interface components {
         | 'stock.transfer.resolve'
         | 'stock.recall.manage'
         | 'stock.catalog.manage'
+        | 'stock.clinical.publish'
         | 'purchases.read'
         | 'purchases.write'
         | 'purchases.approve'
@@ -9300,6 +9870,7 @@ export interface components {
         | 'stock.transfer.resolve'
         | 'stock.recall.manage'
         | 'stock.catalog.manage'
+        | 'stock.clinical.publish'
         | 'purchases.read'
         | 'purchases.write'
         | 'purchases.approve'
@@ -9410,6 +9981,7 @@ export interface components {
         | 'stock.transfer.resolve'
         | 'stock.recall.manage'
         | 'stock.catalog.manage'
+        | 'stock.clinical.publish'
         | 'purchases.read'
         | 'purchases.write'
         | 'purchases.approve'
@@ -9962,6 +10534,7 @@ export interface components {
         | 'stock.transfer.resolve'
         | 'stock.recall.manage'
         | 'stock.catalog.manage'
+        | 'stock.clinical.publish'
         | 'purchases.read'
         | 'purchases.write'
         | 'purchases.approve'
@@ -10045,6 +10618,7 @@ export interface components {
         | 'stock.transfer.resolve'
         | 'stock.recall.manage'
         | 'stock.catalog.manage'
+        | 'stock.clinical.publish'
         | 'purchases.read'
         | 'purchases.write'
         | 'purchases.approve'
@@ -10121,6 +10695,7 @@ export interface components {
         | 'stock.transfer.resolve'
         | 'stock.recall.manage'
         | 'stock.catalog.manage'
+        | 'stock.clinical.publish'
         | 'purchases.read'
         | 'purchases.write'
         | 'purchases.approve'
@@ -10199,6 +10774,7 @@ export interface components {
         | 'stock.transfer.resolve'
         | 'stock.recall.manage'
         | 'stock.catalog.manage'
+        | 'stock.clinical.publish'
         | 'purchases.read'
         | 'purchases.write'
         | 'purchases.approve'
@@ -10332,6 +10908,17 @@ export interface components {
         | 'vaccine_product.updated'
         | 'vaccine_product.deactivated'
         | 'vaccine_product.reactivated'
+        | 'vaccine.aliases_updated'
+        | 'vaccine_product.image_updated'
+        | 'vaccine_product.image_removed'
+        | 'vaccine_product.leaflet_updated'
+        | 'vaccine_product.leaflet_removed'
+        | 'vaccine_sheet.drafted'
+        | 'vaccine_sheet.updated'
+        | 'vaccine_sheet.submitted'
+        | 'vaccine_sheet.returned'
+        | 'vaccine_sheet.published'
+        | 'vaccine_sheet.discarded'
         | 'consumable.created'
         | 'consumable.updated'
         | 'consumable.deactivated'
@@ -10500,6 +11087,9 @@ export interface components {
         | 'finance.transfer_recorded'
         | 'finance.deposit_confirmed'
         | 'finance.transfer_reversed'
+        | 'finance.bank_statement_imported'
+        | 'finance.bank_reconciled'
+        | 'finance.bank_reconciliation_undone'
         | 'finance.payment_not_received'
         | 'user.professional_registry_updated'
         | 'application.created'
@@ -10647,6 +11237,7 @@ export interface components {
         | 'consent_term'
         | 'vaccine'
         | 'vaccine_product'
+        | 'vaccine_sheet'
         | 'consumable'
         | 'consumable_movement'
         | 'supplier'
@@ -10700,6 +11291,7 @@ export interface components {
         | 'fiscal_assessment'
         | 'fiscal_assessment_adjustment'
         | 'fixed_asset'
+        | 'bank_reconciliation'
         | 'accounting_settings'
         | 'accounting_account'
         | 'accounting_cost_center'
@@ -16631,6 +17223,10 @@ export interface components {
       receivedAmount: string | null;
       note: string | null;
       receiveNote: string | null;
+      /** Format: date */
+      movedOn: string;
+      /** Format: date */
+      receivedOn: string | null;
       recorded: {
         /** Format: date-time */
         at: string;
@@ -16667,6 +17263,11 @@ export interface components {
        */
       amount: string;
       note?: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      movedOn: string | null;
     };
     FinanceDepositConfirmRequest: {
       /**
@@ -16675,6 +17276,11 @@ export interface components {
        */
       receivedAmount: string;
       note?: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      receivedOn: string | null;
     };
     FinanceTransferReversalRequest: {
       reason: string;
@@ -17149,6 +17755,569 @@ export interface components {
     IntercompanyClosingReverse: {
       version: number;
       reason: string;
+    };
+    BankReconciliationAccountList: {
+      items: components['schemas']['BankReconciliationAccount'][];
+    };
+    BankReconciliationAccount: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      legalEntity: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      bankCode: string | null;
+      branch: string | null;
+      accountNumber: string | null;
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      /** Format: date */
+      openedOn: string | null;
+      canWrite: boolean;
+      pending: {
+        count: number;
+        inflow: string;
+        outflow: string;
+      };
+      missingInBank: {
+        count: number;
+        total: string;
+      };
+      lastImport: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      coverage: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+        gaps: {
+          /** Format: date */
+          from: string;
+          /** Format: date */
+          to: string;
+        }[];
+      } | null;
+      balance: {
+        /** Format: date */
+        on: string;
+        bank: string;
+        crm: string;
+        difference: string;
+        pendingLines: string;
+        ignoredLines: string;
+        missingInBank: string;
+        otherDates: string;
+        unexplained: string;
+      } | null;
+    };
+    BankStatementImportPage: {
+      items: components['schemas']['BankStatementImport'][];
+      nextCursor: string | null;
+    };
+    BankStatementImport: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      accountId: string;
+      /** Format: date */
+      periodStart: string;
+      /** Format: date */
+      periodEnd: string;
+      lines: number;
+      added: number;
+      beforeOpening: number;
+      balance: {
+        amount: string;
+        /** Format: date */
+        on: string;
+      } | null;
+      imported: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    BankStatementUploaded: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      accountId: string;
+      /** Format: date */
+      periodStart: string;
+      /** Format: date */
+      periodEnd: string;
+      lines: number;
+      added: number;
+      beforeOpening: number;
+      balance: {
+        amount: string;
+        /** Format: date */
+        on: string;
+      } | null;
+      imported: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      created: boolean;
+    };
+    BankStatementLinePage: {
+      items: components['schemas']['BankStatementLine'][];
+      nextCursor: string | null;
+    };
+    BankStatementLine: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      postedOn: string;
+      amount: string;
+      memo: string;
+      reference: string | null;
+      /** Format: uuid */
+      accountId: string;
+      /** @enum {string} */
+      status: 'pending' | 'reconciled' | 'ignored';
+      reconciliation: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind: 'match' | 'settlement' | 'deposit' | 'transfer' | 'entry' | 'offset' | 'ignored';
+        /** @enum {string|null} */
+        ignoreReason: 'duplicate' | 'automatic_investment' | 'before_opening' | 'other' | null;
+        note: string | null;
+        created: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      } | null;
+    };
+    BankLineOptions: {
+      line: components['schemas']['BankStatementLine'];
+      movements: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind:
+          | 'opening'
+          | 'sale_payment'
+          | 'sale_refund'
+          | 'cash_expense'
+          | 'cash_income'
+          | 'transfer_out'
+          | 'transfer_in'
+          | 'cash_difference'
+          | 'reversal'
+          | 'settlement'
+          | 'settlement_reversal';
+        /** Format: date */
+        businessDate: string;
+        amount: string;
+        description: string;
+        /** Format: uuid */
+        settlementBatchId: string | null;
+        /** Format: uuid */
+        transferId: string | null;
+      }[];
+      titles: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        origin:
+          | 'sale_invoice'
+          | 'sale_credit'
+          | 'card'
+          | 'counter_pix'
+          | 'counter_transfer'
+          | 'acquirer_debit'
+          | 'stock_receipt'
+          | 'refund'
+          | 'manual'
+          | 'legacy'
+          | 'intercompany'
+          | 'received_note'
+          | 'tax_assessment';
+        description: string;
+        counterparty: string;
+        /** Format: uuid */
+        counterpartyId: string | null;
+        unitName: string;
+        /** Format: date */
+        issuedOn: string;
+        /** Format: date */
+        dueOn: string | null;
+        open: string;
+        withholdings: components['schemas']['Withholding'][];
+      }[];
+      cards: {
+        acquirer: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        /** Format: date */
+        dueOn: string;
+        open: string;
+        installments: number;
+        titles: {
+          /** Format: uuid */
+          id: string;
+          /** @enum {string} */
+          origin:
+            | 'sale_invoice'
+            | 'sale_credit'
+            | 'card'
+            | 'counter_pix'
+            | 'counter_transfer'
+            | 'acquirer_debit'
+            | 'stock_receipt'
+            | 'refund'
+            | 'manual'
+            | 'legacy'
+            | 'intercompany'
+            | 'received_note'
+            | 'tax_assessment';
+          description: string;
+          counterparty: string;
+          /** Format: uuid */
+          counterpartyId: string | null;
+          unitName: string;
+          /** Format: date */
+          issuedOn: string;
+          /** Format: date */
+          dueOn: string | null;
+          open: string;
+          withholdings: components['schemas']['Withholding'][];
+        }[];
+      }[];
+      cardDebits: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        origin:
+          | 'sale_invoice'
+          | 'sale_credit'
+          | 'card'
+          | 'counter_pix'
+          | 'counter_transfer'
+          | 'acquirer_debit'
+          | 'stock_receipt'
+          | 'refund'
+          | 'manual'
+          | 'legacy'
+          | 'intercompany'
+          | 'received_note'
+          | 'tax_assessment';
+        description: string;
+        counterparty: string;
+        /** Format: uuid */
+        counterpartyId: string | null;
+        unitName: string;
+        /** Format: date */
+        issuedOn: string;
+        /** Format: date */
+        dueOn: string | null;
+        open: string;
+        withholdings: components['schemas']['Withholding'][];
+        /** Format: uuid */
+        acquirerId: string;
+      }[];
+      deposits: {
+        /** Format: uuid */
+        id: string;
+        from: string;
+        /** Format: date */
+        sentOn: string;
+        amount: string;
+      }[];
+      opposites: {
+        /** Format: uuid */
+        id: string;
+        /** Format: date */
+        postedOn: string;
+        amount: string;
+        memo: string;
+        reference: string | null;
+      }[];
+      accounts: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      truncated: ('movements' | 'titles' | 'cards' | 'cardDebits' | 'deposits' | 'opposites')[];
+    };
+    BankPendingMovementPage: {
+      items: components['schemas']['BankPendingMovement'][];
+      nextCursor: string | null;
+    };
+    BankPendingMovement: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind:
+        | 'opening'
+        | 'sale_payment'
+        | 'sale_refund'
+        | 'cash_expense'
+        | 'cash_income'
+        | 'transfer_out'
+        | 'transfer_in'
+        | 'cash_difference'
+        | 'reversal'
+        | 'settlement'
+        | 'settlement_reversal';
+      /** Format: date */
+      businessDate: string;
+      amount: string;
+      description: string;
+      /** Format: uuid */
+      settlementBatchId: string | null;
+      /** Format: uuid */
+      transferId: string | null;
+      covered: boolean;
+    };
+    BankSuggestionList: {
+      items: {
+        line: {
+          /** Format: uuid */
+          id: string;
+          /** Format: date */
+          postedOn: string;
+          amount: string;
+          memo: string;
+          reference: string | null;
+        };
+        /** @enum {string} */
+        kind: 'movement' | 'deposit' | 'card' | 'title';
+        label: string;
+        /** Format: date */
+        on: string;
+        resolution: components['schemas']['BankResolution'];
+      }[];
+      total: number;
+    };
+    BankResolution:
+      | {
+          /** @enum {string} */
+          kind: 'match';
+          movementIds: string[];
+        }
+      | {
+          /** @enum {string} */
+          kind: 'settlement';
+          titles: components['schemas']['SettlementLineInput'][];
+          adjustment?: components['schemas']['SettlementAdjustmentInput'] | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'deposit';
+          /** Format: uuid */
+          transferId: string;
+          note?: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'transfer';
+          /** Format: uuid */
+          accountId: string;
+          note?: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'entry';
+          /** Format: uuid */
+          unitId: string;
+          /** Format: uuid */
+          categoryId: string;
+          counterparty: components['schemas']['FinanceManualCounterparty'];
+          description: string;
+          documentNumber?: string | null;
+          /** @default null */
+          competence: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'offset';
+        }
+      | {
+          /** @enum {string} */
+          kind: 'ignored';
+          /** @enum {string} */
+          reason: 'duplicate' | 'automatic_investment' | 'other';
+          note?: string | null;
+        };
+    BankReconciliationCreateRequest: {
+      /** Format: uuid */
+      accountId: string;
+      items: components['schemas']['BankReconciliationItemInput'][];
+    };
+    BankReconciliationItemInput: {
+      lineIds: string[];
+      resolution: components['schemas']['BankResolution'];
+    };
+    BankReconciliationList: {
+      items: components['schemas']['BankReconciliation'][];
+    };
+    BankReconciliation: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      accountId: string;
+      /** @enum {string} */
+      kind: 'match' | 'settlement' | 'deposit' | 'transfer' | 'entry' | 'offset' | 'ignored';
+      /** @enum {string|null} */
+      ignoreReason: 'duplicate' | 'automatic_investment' | 'before_opening' | 'other' | null;
+      note: string | null;
+      lines: {
+        /** Format: uuid */
+        id: string;
+        /** Format: date */
+        postedOn: string;
+        amount: string;
+        memo: string;
+        reference: string | null;
+      }[];
+      movements: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind:
+          | 'opening'
+          | 'sale_payment'
+          | 'sale_refund'
+          | 'cash_expense'
+          | 'cash_income'
+          | 'transfer_out'
+          | 'transfer_in'
+          | 'cash_difference'
+          | 'reversal'
+          | 'settlement'
+          | 'settlement_reversal';
+        /** Format: date */
+        businessDate: string;
+        amount: string;
+        description: string;
+        /** Format: uuid */
+        settlementBatchId: string | null;
+        /** Format: uuid */
+        transferId: string | null;
+      }[];
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      undone: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    BankReconciliationUndoRequest: {
+      reason: string;
+    };
+    CardReceivablesReport: {
+      month: string;
+      acquirers: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        due: {
+          titles: number;
+          gross: string;
+          fee: string;
+          net: string;
+          settled: string;
+          writtenOff: string;
+          overdue: string;
+          upcoming: string;
+        };
+        received: {
+          gross: string;
+          fee: string;
+          adjustments: string;
+          debits: string;
+          amount: string;
+          contractedPercent: string | null;
+          effectivePercent: string | null;
+        };
+      }[];
+      total: {
+        due: {
+          titles: number;
+          gross: string;
+          fee: string;
+          net: string;
+          settled: string;
+          writtenOff: string;
+          overdue: string;
+          upcoming: string;
+        };
+        received: {
+          gross: string;
+          fee: string;
+          adjustments: string;
+          debits: string;
+          amount: string;
+          contractedPercent: string | null;
+          effectivePercent: string | null;
+        };
+      };
+      days: {
+        /** Format: date */
+        dueOn: string;
+        acquirer: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        titles: number;
+        net: string;
+        settled: string;
+        open: string;
+        /** @enum {string} */
+        status: 'received' | 'partial' | 'overdue' | 'upcoming';
+      }[];
+    };
+    MissingDocumentPage: {
+      items: {
+        /** Format: uuid */
+        titleId: string;
+        description: string;
+        counterparty: string;
+        unitName: string;
+        category: string | null;
+        /** Format: date */
+        on: string;
+        amount: string;
+        paid: boolean;
+      }[];
+      nextCursor: string | null;
+      count: number;
+      total: string;
     };
     SaleOtherUnitList: {
       items: components['schemas']['SaleOtherUnitSummary'][];
@@ -18573,6 +19742,11 @@ export interface components {
       )[];
       /** @default null */
       sipniCode: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      immunizerType: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | null;
       /** @enum {string} */
       status: 'active' | 'inactive';
       productCount: number;
@@ -18643,6 +19817,11 @@ export interface components {
        * @example 107
        */
       sipniCode?: string | null;
+      /**
+       * @default null
+       * @enum {string|null}
+       */
+      immunizerType: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | null;
     };
     VaccineUpdateRequest: {
       version: number;
@@ -18702,6 +19881,8 @@ export interface components {
        * @example 107
        */
       sipniCode?: string | null;
+      /** @enum {string|null} */
+      immunizerType?: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | null;
     };
     VaccineProductPage: {
       items: components['schemas']['VaccineProduct'][];
@@ -18852,6 +20033,1169 @@ export interface components {
       ncm?: string | null;
       cest?: string | null;
       taxClassCode?: string | null;
+    };
+    CatalogVaccinePage: {
+      items: components['schemas']['CatalogVaccineRow'][];
+      nextCursor: string | null;
+      total: number | null;
+      sources: components['schemas']['CatalogSources'];
+      blockedBy: ('stock' | 'prices' | 'deliveries')[];
+      manufacturers: string[];
+    };
+    CatalogVaccineRow: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      abbreviation: string | null;
+      /** @enum {string} */
+      route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+      /** @enum {string|null} */
+      immunizerType: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | null;
+      alsoCovers: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      version: number;
+      activeProducts: number;
+      inactiveProducts: number | null;
+      products: components['schemas']['CatalogProductBrief'][];
+      availability: components['schemas']['CatalogAvailability'];
+      elsewhere: components['schemas']['CatalogUnitDoses'][];
+      price: components['schemas']['CatalogPrice'];
+      match: {
+        /** @enum {string} */
+        field:
+          | 'id'
+          | 'sipni_code'
+          | 'gtin'
+          | 'anvisa'
+          | 'abbreviation'
+          | 'name'
+          | 'alias'
+          | 'trade_name'
+          | 'manufacturer'
+          | 'equivalent';
+        text: string;
+      } | null;
+      management: {
+        /** @enum {string} */
+        sipni: 'vaccine' | 'products' | 'partial' | 'missing';
+        registrationIssues: components['schemas']['CatalogRegistrationIssue'][];
+        integrationIssues: components['schemas']['CatalogIntegrationIssue'][];
+      } | null;
+    };
+    CatalogProductBrief: {
+      /** Format: uuid */
+      id: string;
+      tradeName: string;
+      manufacturer: string;
+      dosesPerVial: number;
+      vialsPerPack: number;
+      imageUrl: string | null;
+      availability: components['schemas']['CatalogAvailability'];
+    };
+    CatalogAvailability: {
+      /** @enum {string} */
+      state: 'available' | 'none' | 'unavailable' | 'restricted';
+      doses: number | null;
+      pendingDoses: number | null;
+    };
+    CatalogUnitDoses: {
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      doses: number;
+    };
+    CatalogPrice: {
+      /** @enum {string} */
+      state: 'set' | 'missing' | 'unavailable' | 'restricted';
+      amount: string | null;
+      /** @enum {string|null} */
+      source: 'unit' | 'network' | 'contract' | null;
+      /** Format: date-time */
+      validFrom: string | null;
+    };
+    CatalogRegistrationIssue: {
+      /** @enum {string} */
+      code: 'no_presentation' | 'presentations_inactive' | 'ncm_missing';
+      /** Format: uuid */
+      productId: string | null;
+      productName: string | null;
+      count: number | null;
+    };
+    CatalogIntegrationIssue: {
+      /** @enum {string} */
+      code: 'sipni_missing' | 'manufacturer_missing' | 'delivery_failed';
+      /** Format: uuid */
+      productId: string | null;
+      productName: string | null;
+      count: number | null;
+    };
+    CatalogSources: {
+      /** @enum {string} */
+      stock: 'ok' | 'unavailable' | 'restricted';
+      /** @enum {string} */
+      prices: 'ok' | 'unavailable' | 'restricted';
+      /** @enum {string} */
+      deliveries: 'ok' | 'unavailable' | 'restricted';
+    };
+    CatalogProductPage: {
+      items: components['schemas']['CatalogProductRow'][];
+      nextCursor: string | null;
+      total: number | null;
+      sources: components['schemas']['CatalogSources'];
+      blockedBy: ('stock' | 'prices' | 'deliveries')[];
+      manufacturers: string[];
+    };
+    CatalogProductRow: {
+      /** Format: uuid */
+      id: string;
+      tradeName: string;
+      manufacturer: string;
+      anvisaRegistration: string;
+      gtin: string | null;
+      dosesPerVial: number;
+      vialsPerPack: number;
+      imageUrl: string | null;
+      hasLeaflet: boolean;
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      version: number;
+      vaccine: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        abbreviation: string | null;
+        /** @enum {string} */
+        route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+        /** @enum {string|null} */
+        immunizerType: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | null;
+        /** @enum {string} */
+        status: 'active' | 'inactive';
+      };
+      availability: components['schemas']['CatalogAvailability'];
+      elsewhere: components['schemas']['CatalogUnitDoses'][];
+      price: components['schemas']['CatalogPrice'];
+      match: {
+        /** @enum {string} */
+        field:
+          | 'id'
+          | 'sipni_code'
+          | 'gtin'
+          | 'anvisa'
+          | 'abbreviation'
+          | 'name'
+          | 'alias'
+          | 'trade_name'
+          | 'manufacturer'
+          | 'equivalent';
+        text: string;
+      } | null;
+      management: {
+        /** @enum {string} */
+        sipni: 'vaccine' | 'products' | 'partial' | 'missing';
+        registrationIssues: components['schemas']['CatalogRegistrationIssue'][];
+        integrationIssues: components['schemas']['CatalogIntegrationIssue'][];
+      } | null;
+    };
+    CatalogIndicators: {
+      /** Format: uuid */
+      unitId: string;
+      /** @enum {string} */
+      status: 'active' | 'inactive' | 'all';
+      sources: components['schemas']['CatalogSources'];
+      registered: {
+        total: number;
+        active: number;
+        inactive: number;
+      };
+      inStock: number | null;
+      withoutActivePresentation: {
+        total: number;
+        none: number;
+        inactive: number;
+      };
+      integration: {
+        total: number | null;
+        sipniMissing: number;
+        manufacturerMissing: number;
+        deliveryFailed: number | null;
+      };
+      withoutPrice: number | null;
+      incomplete: {
+        total: number;
+        withoutPresentation: number;
+        ncmMissing: number;
+      };
+      /** Format: date-time */
+      checkedAt: string;
+    };
+    CatalogCompare: {
+      /** Format: uuid */
+      unitId: string;
+      sources: components['schemas']['CatalogSources'];
+      columns: {
+        key: string;
+        vaccine: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+          abbreviation: string | null;
+          /** @enum {string} */
+          route: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+          /** @enum {string|null} */
+          immunizerType: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | null;
+          /** @enum {string} */
+          status: 'active' | 'inactive';
+        };
+        product: {
+          /** Format: uuid */
+          id: string;
+          tradeName: string;
+          manufacturer: string;
+          anvisaRegistration: string;
+          gtin: string | null;
+          dosesPerVial: number;
+          vialsPerPack: number;
+          openVialHours: number | null;
+          storageMinC: number;
+          storageMaxC: number;
+          /** @enum {string} */
+          status: 'active' | 'inactive';
+          image: components['schemas']['CatalogImage'] | null;
+          leaflet: components['schemas']['CatalogLeaflet'] | null;
+          availability: components['schemas']['CatalogAvailability'];
+          elsewhere: components['schemas']['CatalogUnitDoses'][];
+        } | null;
+        clinical: components['schemas']['CatalogClinicalSheet'] | null;
+        units: {
+          /** Format: uuid */
+          unitId: string;
+          unitName: string;
+          availability: components['schemas']['CatalogAvailability'];
+          price: components['schemas']['CatalogPrice'];
+        }[];
+      }[];
+      missing: number;
+      /** Format: date-time */
+      checkedAt: string;
+    };
+    CatalogImage: {
+      url: string;
+      /** @enum {string} */
+      rights: 'manufacturer' | 'own' | 'licensed';
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    CatalogLeaflet: {
+      url: string;
+      edition: string | null;
+      /** Format: date */
+      documentDate: string | null;
+      verified: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    CatalogClinicalSheet: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      vaccineId: string;
+      /** Format: uuid */
+      productId: string | null;
+      productName: string | null;
+      revision: number;
+      /** @enum {string} */
+      status: 'draft' | 'in_review' | 'published' | 'superseded' | 'discarded';
+      content: {
+        indications: string | null;
+        ageRange: string | null;
+        doses: string | null;
+        intervals: string | null;
+        administration: string | null;
+        precautions: string | null;
+      };
+      source: {
+        title: string | null;
+        edition: string | null;
+        /** Format: date */
+        date: string | null;
+        url: string | null;
+      };
+      version: number;
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      submitted: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      published: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        registry: components['schemas']['ProfessionalRegistry'];
+      } | null;
+      returned: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    ProfessionalRegistry: {
+      council: components['schemas']['ProfessionalCouncil'];
+      number: string;
+      uf: string;
+    };
+    CatalogSimilar: {
+      items: {
+        /** @enum {string} */
+        kind: 'vaccine' | 'product';
+        /** Format: uuid */
+        id: string;
+        /** Format: uuid */
+        vaccineId: string;
+        label: string;
+        /** @enum {string} */
+        status: 'active' | 'inactive';
+        /** @enum {string} */
+        reason: 'same_name' | 'similar_name' | 'same_abbreviation' | 'same_gtin' | 'same_registration';
+      }[];
+    };
+    CatalogVaccineDetail: {
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      /** @enum {string} */
+      mode: 'attendance' | 'management';
+      sources: components['schemas']['CatalogSources'];
+      row: components['schemas']['CatalogVaccineRow'];
+      /** @enum {string|null} */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
+      aliases: components['schemas']['CatalogAlias'][];
+      products: components['schemas']['CatalogProductCard'][];
+      record: components['schemas']['Vaccine'] | null;
+    };
+    CatalogAlias: {
+      alias: string;
+      /** @enum {string} */
+      kind: 'popular' | 'commercial' | 'technical' | 'abbreviation';
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+    };
+    CatalogProductCard: {
+      /** Format: uuid */
+      id: string;
+      tradeName: string;
+      manufacturer: string;
+      anvisaRegistration: string;
+      gtin: string | null;
+      dosesPerVial: number;
+      vialsPerPack: number;
+      openVialHours: number | null;
+      storageMinC: number;
+      storageMaxC: number;
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      image: components['schemas']['CatalogImage'] | null;
+      leaflet: components['schemas']['CatalogLeaflet'] | null;
+      availability: components['schemas']['CatalogAvailability'];
+      elsewhere: components['schemas']['CatalogUnitDoses'][];
+      record: components['schemas']['VaccineProduct'] | null;
+    };
+    CatalogStock: {
+      units: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        pendingDoses: number;
+        physical: number;
+        reserved: number;
+        blocked: number;
+        expired: number;
+        available: number;
+        products: {
+          /** Format: uuid */
+          productId: string;
+          tradeName: string;
+          manufacturer: string;
+          /** @enum {string} */
+          status: 'active' | 'inactive';
+          dosesPerVial: number;
+          physical: number;
+          reserved: number;
+          blocked: number;
+          expired: number;
+          available: number;
+          lots: components['schemas']['CatalogStockLot'][] | null;
+        }[];
+      }[];
+      /** Format: date-time */
+      checkedAt: string;
+    };
+    CatalogStockLot: {
+      /** Format: uuid */
+      lotId: string;
+      lotNumber: string;
+      /** Format: date */
+      expiresOn: string;
+      /** @enum {string} */
+      band: 'expired' | 'd0_7' | 'd8_15' | 'd16_30' | 'd31_60' | 'd61_90' | 'd91_180' | 'd181_plus';
+      recalled: boolean;
+      physical: number;
+      reserved: number;
+      blocked: number;
+      expired: number;
+      available: number;
+    };
+    CatalogCommercial: {
+      prices: {
+        /** Format: uuid */
+        unitId: string;
+        unitName: string;
+        price: components['schemas']['CatalogPrice'];
+        olderThanNetwork: boolean;
+        scheduled: {
+          amount: string;
+          /** @enum {string} */
+          source: 'unit' | 'network';
+          /** Format: date-time */
+          validFrom: string;
+        }[];
+        cost: {
+          perDose: string | null;
+          uncostedDoses: number;
+          grossMarginPercent: number | null;
+        } | null;
+      }[];
+      sources: {
+        /** @enum {string} */
+        costs: 'ok' | 'unavailable' | 'restricted';
+        /** @enum {string} */
+        packages: 'ok' | 'unavailable' | 'restricted';
+        /** @enum {string} */
+        contracts: 'ok' | 'unavailable' | 'restricted';
+      };
+      packages:
+        | {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            doses: number;
+          }[]
+        | null;
+      contracts:
+        | {
+            /** Format: uuid */
+            id: string;
+            number: number;
+            companyName: string;
+            unitName: string;
+            amount: string;
+            /** Format: date */
+            endsOn: string | null;
+          }[]
+        | null;
+    };
+    CatalogIntegrations: {
+      sipni: {
+        code: string;
+        name: string | null;
+      } | null;
+      /** @enum {string|null} */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
+      alsoCovers: (
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+      )[];
+      products: {
+        /** Format: uuid */
+        id: string;
+        tradeName: string;
+        /** @enum {string} */
+        status: 'active' | 'inactive';
+        sipni: {
+          code: string;
+          name: string | null;
+          inherited: boolean;
+        } | null;
+        manufacturer: {
+          code: string;
+          name: string | null;
+        } | null;
+      }[];
+      issues: components['schemas']['CatalogIntegrationIssue'][];
+      deliveries: {
+        counts: {
+          [key: string]: number;
+        };
+        /** Format: date-time */
+        lastConfirmedAt: string | null;
+        lastError: {
+          /** Format: date-time */
+          at: string;
+          code: string | null;
+        } | null;
+      } | null;
+      sources: components['schemas']['CatalogSources'];
+    };
+    CatalogClinical: {
+      published: components['schemas']['CatalogClinicalSheet'][];
+      open: components['schemas']['CatalogClinicalSheet'][] | null;
+      previous: components['schemas']['CatalogClinicalSheet'][] | null;
+    };
+    CatalogHistoryPage: {
+      items: components['schemas']['CatalogHistoryEntry'][];
+      nextCursor: string | null;
+    };
+    CatalogHistoryEntry: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date-time */
+      occurredAt: string;
+      /** @enum {string} */
+      action:
+        | 'auth.login_succeeded'
+        | 'auth.login_failed'
+        | 'auth.password_verified'
+        | 'auth.account_locked'
+        | 'auth.mfa_locked'
+        | 'auth.logout'
+        | 'auth.mfa_enrolled'
+        | 'auth.mfa_verified'
+        | 'auth.mfa_failed'
+        | 'auth.recovery_code_used'
+        | 'auth.mfa_trusted_device_used'
+        | 'auth.trusted_device_revoked'
+        | 'auth.password_changed'
+        | 'auth.password_reset_requested'
+        | 'auth.password_reset_completed'
+        | 'auth.session_revoked'
+        | 'auth.access_denied'
+        | 'me.active_unit_changed'
+        | 'legal_entity.created'
+        | 'legal_entity.updated'
+        | 'legal_entity.deactivated'
+        | 'legal_entity.reactivated'
+        | 'legal_entity.receita_refreshed'
+        | 'unit.created'
+        | 'unit.updated'
+        | 'unit.deactivated'
+        | 'unit.reactivated'
+        | 'user.created'
+        | 'user.password_reset_by_admin'
+        | 'user.updated'
+        | 'user.email_changed'
+        | 'user.deactivated'
+        | 'user.reactivated'
+        | 'user.mfa_reset'
+        | 'user.memberships_replaced'
+        | 'role.created'
+        | 'role.updated'
+        | 'role.deleted'
+        | 'settings.security_updated'
+        | 'notifications.settings_updated'
+        | 'patient.searched'
+        | 'patient.listed'
+        | 'patient.created'
+        | 'patient.updated'
+        | 'patient.viewed'
+        | 'patient.identifiers_revealed'
+        | 'patient.duplicate_acknowledged'
+        | 'patient.inactivated'
+        | 'patient.marked_duplicate'
+        | 'patient.reactivated'
+        | 'patient.guardian_linked'
+        | 'patient.guardian_updated'
+        | 'patient.guardian_ended'
+        | 'patient.mother_links_applied'
+        | 'patient.consent_recorded'
+        | 'patient.usage_limit_reached'
+        | 'consent_term.drafted'
+        | 'consent_term.published'
+        | 'vaccine.created'
+        | 'vaccine.updated'
+        | 'vaccine.deactivated'
+        | 'vaccine.reactivated'
+        | 'vaccine_product.created'
+        | 'vaccine_product.updated'
+        | 'vaccine_product.deactivated'
+        | 'vaccine_product.reactivated'
+        | 'vaccine.aliases_updated'
+        | 'vaccine_product.image_updated'
+        | 'vaccine_product.image_removed'
+        | 'vaccine_product.leaflet_updated'
+        | 'vaccine_product.leaflet_removed'
+        | 'vaccine_sheet.drafted'
+        | 'vaccine_sheet.updated'
+        | 'vaccine_sheet.submitted'
+        | 'vaccine_sheet.returned'
+        | 'vaccine_sheet.published'
+        | 'vaccine_sheet.discarded'
+        | 'consumable.created'
+        | 'consumable.updated'
+        | 'consumable.deactivated'
+        | 'consumable.reactivated'
+        | 'stock.consumable_used'
+        | 'stock.consumable_lost'
+        | 'stock.consumable_opened'
+        | 'stock.consumable_counted'
+        | 'stock.consumable_reversed'
+        | 'supplier.created'
+        | 'supplier.updated'
+        | 'supplier.deactivated'
+        | 'supplier.reactivated'
+        | 'purchase_approval_limits.updated'
+        | 'purchase_order.created'
+        | 'purchase_order.updated'
+        | 'purchase_order.submitted'
+        | 'purchase_order.approved'
+        | 'purchase_order.rejected'
+        | 'purchase_order.sent'
+        | 'purchase_order.cancelled'
+        | 'purchase_order.closed'
+        | 'stock.received'
+        | 'stock.request_created'
+        | 'stock.request_approved'
+        | 'stock.request_rejected'
+        | 'stock.loss_posted'
+        | 'stock.block_created'
+        | 'stock.block_released'
+        | 'stock.block_discarded'
+        | 'stock.transfer_requested'
+        | 'stock.transfer_rejected'
+        | 'stock.transfer_approved'
+        | 'stock.transfer_dispatched'
+        | 'stock.transfer_cancelled'
+        | 'stock.transfer_received'
+        | 'stock.transfer_resolved'
+        | 'stock.transfer_note_adjusted'
+        | 'stock.recall_created'
+        | 'stock.recall_ended'
+        | 'stock.inventory_opened'
+        | 'stock.inventory_counted'
+        | 'stock.inventory_submitted'
+        | 'stock.inventory_approved'
+        | 'stock.inventory_closed'
+        | 'stock.inventory_cancelled'
+        | 'stock.minimums_updated'
+        | 'stock.ledger_divergence'
+        | 'stock.cost_informed'
+        | 'stock.cost_divergence'
+        | 'stock.supplier_code_learned'
+        | 'stock.supplier_code_changed'
+        | 'stock.supplier_code_removed'
+        | 'purchase_quote.created'
+        | 'purchase_quote.response_registered'
+        | 'purchase_quote.ordered'
+        | 'purchase_quote.cancelled'
+        | 'stock.margin_settings_changed'
+        | 'stock.expired_quarantined'
+        | 'stock.block_evaluated'
+        | 'stock.lot_location_set'
+        | 'stock.disposal_registered'
+        | 'stock.disposal_cancelled'
+        | 'stock.attachment_added'
+        | 'stock.lot_traced'
+        | 'stock.recall_report_viewed'
+        | 'cold_equipment.event_recorded'
+        | 'stock.alert_rule_changed'
+        | 'stock.routine_reprocessed'
+        | 'cold_equipment.created'
+        | 'cold_equipment.updated'
+        | 'cold_equipment.deactivated'
+        | 'cold_equipment.reactivated'
+        | 'cold_chain.reading_out_of_range'
+        | 'cold_chain.reading_corrected'
+        | 'cold_chain.correction_confirmed'
+        | 'supplier.contact_viewed'
+        | 'sale_service.created'
+        | 'sale_service.updated'
+        | 'sale_service.deactivated'
+        | 'sale_service.reactivated'
+        | 'sale_price.created'
+        | 'sale_price.cancelled'
+        | 'sale_discount_limit.updated'
+        | 'sale.created'
+        | 'sale.updated'
+        | 'sale.discarded'
+        | 'sale.confirmed'
+        | 'sale.cancelled'
+        | 'sale.exchanged'
+        | 'sale.request_created'
+        | 'sale.request_approved'
+        | 'sale.request_rejected'
+        | 'sale.request_withdrawn'
+        | 'sale.payment_received'
+        | 'sale.viewed_from_other_unit'
+        | 'sale.payment_corrected'
+        | 'sale.receipt_printed'
+        | 'sale.refund_executed'
+        | 'sale.refund_rerouted'
+        | 'dose_entitlement.beneficiary_changed'
+        | 'cash.session_opened'
+        | 'cash.opening_reviewed'
+        | 'cash.withdrawal'
+        | 'cash.withdrawal_received'
+        | 'cash.supply'
+        | 'cash.supply_confirmed'
+        | 'cash.expense'
+        | 'cash.income'
+        | 'cash.reversal_requested'
+        | 'cash.reversal_approved'
+        | 'cash.reversal_rejected'
+        | 'cash.reversal_withdrawn'
+        | 'cash.supply_cancelled'
+        | 'cash.session_submitted'
+        | 'cash.session_confirmed'
+        | 'cash.session_recount'
+        | 'cash.session_forced_close'
+        | 'finance.account_created'
+        | 'finance.account_updated'
+        | 'finance.account_deactivated'
+        | 'finance.account_reactivated'
+        | 'finance.opening_requested'
+        | 'finance.opening_approved'
+        | 'finance.opening_rejected'
+        | 'finance.unit_settings_updated'
+        | 'finance.acquirer_created'
+        | 'finance.acquirer_updated'
+        | 'finance.acquirer_deactivated'
+        | 'finance.acquirer_reactivated'
+        | 'finance.fee_rule_created'
+        | 'finance.category_created'
+        | 'finance.category_updated'
+        | 'finance.category_deactivated'
+        | 'finance.category_reactivated'
+        | 'finance.payment_key_viewed'
+        | 'finance.ledger_divergence'
+        | 'client_company.created'
+        | 'client_company.updated'
+        | 'client_company.deactivated'
+        | 'client_company.reactivated'
+        | 'client_company.contact_viewed'
+        | 'company_contract.created'
+        | 'company_contract.updated'
+        | 'company_contract.activated'
+        | 'company_contract.ended'
+        | 'company_contract.cancelled'
+        | 'finance.title_created'
+        | 'finance.title_updated'
+        | 'finance.title_reviewed'
+        | 'finance.title_approved'
+        | 'finance.title_cancelled'
+        | 'finance.title_written_off'
+        | 'finance.title_charges_authorized'
+        | 'finance.title_post_reviewed'
+        | 'finance.recurring_created'
+        | 'finance.recurring_updated'
+        | 'finance.recurring_submitted'
+        | 'finance.recurring_approved'
+        | 'finance.recurring_rejected'
+        | 'finance.recurring_ended'
+        | 'finance.recurring_cancelled'
+        | 'finance.recurring_generated'
+        | 'finance.settlement_recorded'
+        | 'finance.settlement_reversed'
+        | 'finance.transfer_recorded'
+        | 'finance.deposit_confirmed'
+        | 'finance.transfer_reversed'
+        | 'finance.bank_statement_imported'
+        | 'finance.bank_reconciled'
+        | 'finance.bank_reconciliation_undone'
+        | 'finance.payment_not_received'
+        | 'user.professional_registry_updated'
+        | 'application.created'
+        | 'application.reversed'
+        | 'application.history_viewed'
+        | 'external_dose.recorded'
+        | 'external_dose.voided'
+        | 'fiscal.settings_updated'
+        | 'fiscal.document_queued'
+        | 'fiscal.document_authorized'
+        | 'fiscal.document_rejected'
+        | 'fiscal.document_retried'
+        | 'fiscal.document_cancelled'
+        | 'fiscal.certificate_uploaded'
+        | 'fiscal.certificate_removed'
+        | 'fiscal.document_xml_downloaded'
+        | 'fiscal.document_danfse_downloaded'
+        | 'fiscal.accounting_exported'
+        | 'fiscal.description_updated'
+        | 'fiscal.tax_rate_created'
+        | 'fiscal.tax_rate_revoked'
+        | 'fiscal.tax_classification_created'
+        | 'fiscal.tax_classification_revoked'
+        | 'fiscal.distribution_updated'
+        | 'fiscal.distribution_requested'
+        | 'fiscal.distribution_fetched'
+        | 'fiscal.distribution_xml_downloaded'
+        | 'fiscal.nfe_stored'
+        | 'fiscal.nfe_xml_downloaded'
+        | 'fiscal.credit_confirmed'
+        | 'fiscal.credits_confirmed'
+        | 'fiscal.credit_refused'
+        | 'fiscal.credit_reversed'
+        | 'fiscal.credit_loss_reviewed'
+        | 'accounting.asset_created'
+        | 'accounting.asset_updated'
+        | 'accounting.asset_moved'
+        | 'accounting.asset_disposed'
+        | 'accounting.asset_disposal_undone'
+        | 'accounting.asset_cancelled'
+        | 'accounting.assets_exported'
+        | 'fiscal.assessment_closed'
+        | 'fiscal.assessment_reopened'
+        | 'fiscal.assessment_adjusted'
+        | 'fiscal.assessment_adjustment_revoked'
+        | 'fiscal.assessment_official_informed'
+        | 'fiscal.withholdings_exported'
+        | 'company_contract.withholding_updated'
+        | 'accounting.settings_updated'
+        | 'accounting.account_created'
+        | 'accounting.account_updated'
+        | 'accounting.cost_center_created'
+        | 'accounting.cost_center_updated'
+        | 'accounting.mappings_updated'
+        | 'accounting.month_closed'
+        | 'accounting.month_reopened'
+        | 'accounting.document_waived'
+        | 'accounting.document_waiver_revoked'
+        | 'accounting.loss_reviewed'
+        | 'accounting.journal_exported'
+        | 'fiscal.ibpt_settings_updated'
+        | 'fiscal.ibpt_checked'
+        | 'fiscal.ibpt_rate_saved'
+        | 'fiscal.ibpt_rate_restored'
+        | 'crm.contact_list_viewed'
+        | 'crm.contact_registered'
+        | 'crm.contact_voided'
+        | 'package.created'
+        | 'package.updated'
+        | 'package.deactivated'
+        | 'package.reactivated'
+        | 'package.version_created'
+        | 'package_term.drafted'
+        | 'package_term.published'
+        | 'package.journey_viewed'
+        | 'package.statement_viewed'
+        | 'application.lot_patients_viewed'
+        | 'application.official_record_confirmed'
+        | 'application.official_record_failed'
+        | 'application.official_record_retried'
+        | 'application.official_context_completed'
+        | 'application.official_records_listed'
+        | 'appointment.schedule_updated'
+        | 'appointment.schedule_reset'
+        | 'appointment.service_started'
+        | 'appointment.completed'
+        | 'appointment.left'
+        | 'appointment.schedule_exception_created'
+        | 'appointment.schedule_exception_removed'
+        | 'appointment.created'
+        | 'appointment.rescheduled'
+        | 'appointment.cancelled'
+        | 'appointment.checked_in'
+        | 'appointment.no_show'
+        | 'appointment.confirmed'
+        | 'appointment.contact_registered'
+        | 'appointment.reply_received'
+        | 'appointment.reservations_released'
+        | 'appointment.service_messages_opted_out'
+        | 'appointment.next_doses_viewed'
+        | 'appointment.attendance_viewed'
+        | 'appointment.series_plan_viewed'
+        | 'calendar_feed.created'
+        | 'calendar_feed.renewed'
+        | 'calendar_feed.revoked'
+        | 'report.exported'
+        | 'tenant_export.requested'
+        | 'tenant_export.generated'
+        | 'tenant_export.downloaded'
+        | 'tenant_export.delivered'
+        | 'tenant_export.canceled'
+        | 'settings.brand_updated'
+        | 'settings.brand_logo_updated'
+        | 'settings.brand_logo_removed'
+        | 'intercompany.settings_changed'
+        | 'intercompany.closed'
+        | 'intercompany.closing_reversed'
+        | 'data_import.started'
+        | 'data_import.completed'
+        | 'data_import.failed'
+        | 'data_import.canceled'
+        | 'document.read';
+      /** @enum {string} */
+      entityType:
+        | 'legal_entity'
+        | 'unit'
+        | 'user'
+        | 'role'
+        | 'membership'
+        | 'session'
+        | 'settings'
+        | 'trusted_device'
+        | 'patient'
+        | 'patient_guardian'
+        | 'consent_term'
+        | 'vaccine'
+        | 'vaccine_product'
+        | 'vaccine_sheet'
+        | 'consumable'
+        | 'consumable_movement'
+        | 'supplier'
+        | 'purchase_order'
+        | 'stock_receipt'
+        | 'stock_request'
+        | 'stock_block'
+        | 'stock_transfer'
+        | 'stock_recall'
+        | 'stock_inventory'
+        | 'stock_lot'
+        | 'stock_supplier_code'
+        | 'purchase_quote'
+        | 'stock_margin_settings'
+        | 'stock_disposal'
+        | 'stock_attachment'
+        | 'cold_equipment'
+        | 'stock_alert_rule'
+        | 'stock_routine_run'
+        | 'sale_service'
+        | 'sale_price'
+        | 'sale'
+        | 'sale_request'
+        | 'sale_payment'
+        | 'sale_refund'
+        | 'dose_entitlement'
+        | 'cash_session'
+        | 'cash_transfer'
+        | 'finance_account'
+        | 'finance_opening'
+        | 'card_acquirer'
+        | 'finance_category'
+        | 'client_company'
+        | 'company_contract'
+        | 'finance_title'
+        | 'finance_recurring_payable'
+        | 'settlement_batch'
+        | 'finance_transfer'
+        | 'vaccine_application'
+        | 'external_dose'
+        | 'fiscal_settings'
+        | 'fiscal_document'
+        | 'fiscal_certificate'
+        | 'fiscal_description_settings'
+        | 'fiscal_tax_rate'
+        | 'fiscal_tax_classification'
+        | 'fiscal_distribution'
+        | 'fiscal_distribution_document'
+        | 'nfe_document'
+        | 'fiscal_credit'
+        | 'fiscal_assessment'
+        | 'fiscal_assessment_adjustment'
+        | 'fixed_asset'
+        | 'bank_reconciliation'
+        | 'accounting_settings'
+        | 'accounting_account'
+        | 'accounting_cost_center'
+        | 'accounting_mapping'
+        | 'accounting_closing'
+        | 'accounting_document_waiver'
+        | 'accounting_loss_review'
+        | 'fiscal_ibpt_settings'
+        | 'fiscal_ibpt_rate'
+        | 'vaccine_package'
+        | 'package_term'
+        | 'appointment'
+        | 'schedule_exception'
+        | 'report'
+        | 'tenant_export'
+        | 'calendar_feed'
+        | 'intercompany_closing'
+        | 'data_import'
+        | 'document';
+      entityLabel: string | null;
+      actorName: string | null;
+      unitName: string | null;
+      changes: {
+        field: string;
+        before: (string | number | boolean | string[]) | null;
+        after: (string | number | boolean | string[]) | null;
+      }[];
+    };
+    CatalogAliasesUpdateRequest: {
+      version: number;
+      aliases: {
+        alias: string;
+        /** @enum {string} */
+        kind: 'popular' | 'commercial' | 'technical' | 'abbreviation';
+      }[];
+    };
+    CatalogLeafletRequest: {
+      url: string;
+      edition?: string | null;
+      /** Format: date */
+      documentDate?: string | null;
+      /**
+       * Format: date-time
+       * @default null
+       */
+      seen: string | null;
+      /** @enum {boolean} */
+      confirmed: true;
+    };
+    CatalogClinicalCreateRequest: {
+      /**
+       * Format: uuid
+       * @default null
+       */
+      productId: string | null;
+      indications?: string | null;
+      ageRange?: string | null;
+      doses?: string | null;
+      intervals?: string | null;
+      administration?: string | null;
+      precautions?: string | null;
+      sourceTitle?: string | null;
+      sourceEdition?: string | null;
+      /** Format: date */
+      sourceDate?: string | null;
+      sourceUrl?: string | null;
+    };
+    CatalogClinicalUpdateRequest: {
+      version: number;
+      indications?: string | null;
+      ageRange?: string | null;
+      doses?: string | null;
+      intervals?: string | null;
+      administration?: string | null;
+      precautions?: string | null;
+      sourceTitle?: string | null;
+      sourceEdition?: string | null;
+      /** Format: date */
+      sourceDate?: string | null;
+      sourceUrl?: string | null;
+    };
+    CatalogClinicalReturnRequest: {
+      version: number;
+      reason: string;
     };
     PurchaseOrderPage: {
       items: components['schemas']['PurchaseOrderListItem'][];
@@ -19457,11 +21801,6 @@ export interface components {
       productDiscarded: boolean;
       origin: components['schemas']['ApplicationOrigin'];
       officialRecord: components['schemas']['ApplicationOfficialRecord'] | null;
-    };
-    ProfessionalRegistry: {
-      council: components['schemas']['ProfessionalCouncil'];
-      number: string;
-      uf: string;
     };
     ApplicationOrigin: {
       /** @enum {string} */
@@ -23883,7 +26222,9 @@ export interface components {
           | 'assets_to_register'
           | 'assets_over_purchase'
           | 'assets_outside_purchases'
-          | 'tax_assessment_open';
+          | 'tax_assessment_open'
+          | 'bank_unreconciled'
+          | 'bank_statement_missing';
         /** @enum {string} */
         severity: 'blocking' | 'warning';
         label: string;
@@ -23891,7 +26232,16 @@ export interface components {
         amount: string | null;
         items: {
           /** @enum {string} */
-          target: 'title' | 'sale' | 'receipt' | 'cash_session' | 'disposal' | 'account' | 'assessment' | 'none';
+          target:
+            | 'title'
+            | 'sale'
+            | 'receipt'
+            | 'cash_session'
+            | 'disposal'
+            | 'account'
+            | 'assessment'
+            | 'bank_account'
+            | 'none';
           id: string | null;
           label: string;
           /** Format: date */
@@ -23946,7 +26296,9 @@ export interface components {
           | 'assets_to_register'
           | 'assets_over_purchase'
           | 'assets_outside_purchases'
-          | 'tax_assessment_open';
+          | 'tax_assessment_open'
+          | 'bank_unreconciled'
+          | 'bank_statement_missing';
         count: number;
       }[];
       reopened: {
@@ -23977,6 +26329,8 @@ export interface components {
         | 'assets_over_purchase'
         | 'assets_outside_purchases'
         | 'tax_assessment_open'
+        | 'bank_unreconciled'
+        | 'bank_statement_missing'
       )[];
       note?: string | null;
     };
@@ -29027,6 +31381,17 @@ export interface operations {
           | 'vaccine_product.updated'
           | 'vaccine_product.deactivated'
           | 'vaccine_product.reactivated'
+          | 'vaccine.aliases_updated'
+          | 'vaccine_product.image_updated'
+          | 'vaccine_product.image_removed'
+          | 'vaccine_product.leaflet_updated'
+          | 'vaccine_product.leaflet_removed'
+          | 'vaccine_sheet.drafted'
+          | 'vaccine_sheet.updated'
+          | 'vaccine_sheet.submitted'
+          | 'vaccine_sheet.returned'
+          | 'vaccine_sheet.published'
+          | 'vaccine_sheet.discarded'
           | 'consumable.created'
           | 'consumable.updated'
           | 'consumable.deactivated'
@@ -29195,6 +31560,9 @@ export interface operations {
           | 'finance.transfer_recorded'
           | 'finance.deposit_confirmed'
           | 'finance.transfer_reversed'
+          | 'finance.bank_statement_imported'
+          | 'finance.bank_reconciled'
+          | 'finance.bank_reconciliation_undone'
           | 'finance.payment_not_received'
           | 'user.professional_registry_updated'
           | 'application.created'
@@ -29334,6 +31702,7 @@ export interface operations {
           | 'consent_term'
           | 'vaccine'
           | 'vaccine_product'
+          | 'vaccine_sheet'
           | 'consumable'
           | 'consumable_movement'
           | 'supplier'
@@ -29387,6 +31756,7 @@ export interface operations {
           | 'fiscal_assessment'
           | 'fiscal_assessment_adjustment'
           | 'fixed_asset'
+          | 'bank_reconciliation'
           | 'accounting_settings'
           | 'accounting_account'
           | 'accounting_cost_center'
@@ -45354,6 +47724,795 @@ export interface operations {
       };
     };
   };
+  listBankReconciliationAccounts: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contas bancárias */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliationAccountList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankStatements: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        accountId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Extratos enviados */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementImportPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  storeBankStatement: {
+    parameters: {
+      query: {
+        accountId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/x-ofx': string;
+      };
+    };
+    responses: {
+      /** @description Extrato lido */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementUploaded'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.bank_statement_invalid`, `finance.bank_statement_other_account` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankStatementLines: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        accountId: string;
+        status?: 'pending' | 'reconciled' | 'ignored';
+        from?: string;
+        to?: string;
+        amount?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lançamentos do banco */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementLinePage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getBankLineOptions: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Opções */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankLineOptions'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankPendingMovements: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        accountId: string;
+        from?: string;
+        to?: string;
+        amount?: string;
+        covered?: 'true' | 'false';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lançamentos do CRM sem o par */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankPendingMovementPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankSuggestions: {
+    parameters: {
+      query: {
+        accountId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sugestões */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankSuggestionList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createBankReconciliations: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankReconciliationCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Conciliações */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliationList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `finance.self_approval` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.bank_line_reconciled`, `finance.movement_reconciled`, `finance.invalid_transition`, `finance.insufficient_balance`, `finance.account_inactive`, `finance.title_not_approved`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.reconciliation_mismatch`, `finance.entity_mismatch`, `finance.settlement_exceeds_open`, `finance.charges_not_authorized` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getBankReconciliation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conciliação */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  undoBankReconciliation: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankReconciliationUndoRequest'];
+      };
+    };
+    responses: {
+      /** @description Conciliação desfeita */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.reconciliation_undone`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCardReceivables: {
+    parameters: {
+      query: {
+        month: string;
+        legalEntityId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cartões do mês */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CardReceivablesReport'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listMissingDocuments: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        month: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Despesas sem documento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MissingDocumentPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
   queryCounter: {
     parameters: {
       query?: never;
@@ -49921,6 +53080,1687 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listCatalogVaccines: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        unitId: string;
+        mode?: 'attendance' | 'management';
+        q?: string;
+        status?: 'active' | 'inactive' | 'all';
+        route?: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+        manufacturer?: string;
+        immunizerType?: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | 'unset';
+        presentation?: 'with' | 'without' | 'none' | 'inactive';
+        stock?: 'available' | 'none' | 'elsewhere';
+        price?: 'set' | 'missing';
+        contractId?: string;
+        integration?: 'any' | 'sipni_missing' | 'manufacturer_missing' | 'delivery_failed';
+        registration?: 'any' | 'no_presentation' | 'presentations_inactive' | 'ncm_missing';
+        order?: 'relevance' | 'name' | 'name_desc' | 'doses_desc' | 'price_asc' | 'price_desc' | 'updated_desc';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página do catálogo por vacina */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogVaccinePage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listCatalogProducts: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        unitId: string;
+        mode?: 'attendance' | 'management';
+        q?: string;
+        status?: 'active' | 'inactive' | 'all';
+        route?: 'intramuscular' | 'subcutaneous' | 'intradermal' | 'oral' | 'intranasal';
+        manufacturer?: string;
+        immunizerType?: 'vaccine' | 'monoclonal_antibody' | 'immunoglobulin' | 'serum' | 'unset';
+        presentation?: 'with' | 'without' | 'none' | 'inactive';
+        stock?: 'available' | 'none' | 'elsewhere';
+        price?: 'set' | 'missing';
+        contractId?: string;
+        integration?: 'any' | 'sipni_missing' | 'manufacturer_missing' | 'delivery_failed';
+        registration?: 'any' | 'no_presentation' | 'presentations_inactive' | 'ncm_missing';
+        order?: 'relevance' | 'name' | 'name_desc' | 'doses_desc' | 'price_asc' | 'price_desc' | 'updated_desc';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página do catálogo por apresentação */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogProductPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCatalogIndicators: {
+    parameters: {
+      query: {
+        unitId: string;
+        status?: 'active' | 'inactive' | 'all';
+        contractId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Indicadores da unidade */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogIndicators'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  compareCatalog: {
+    parameters: {
+      query: {
+        unitId: string;
+        products?: string;
+        vaccines?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Comparação */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogCompare'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listSimilarCatalogRecords: {
+    parameters: {
+      query?: {
+        name?: string;
+        abbreviation?: string;
+        vaccineId?: string;
+        tradeName?: string;
+        manufacturer?: string;
+        gtin?: string;
+        anvisaRegistration?: string;
+        excludeId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Até 10 cadastros */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogSimilar'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCatalogVaccine: {
+    parameters: {
+      query: {
+        unitId: string;
+        mode?: 'attendance' | 'management';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Ficha da vacina */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogVaccineDetail'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCatalogVaccineStock: {
+    parameters: {
+      query: {
+        unitId: string;
+        mode?: 'attendance' | 'management';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Estoque da vacina */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogStock'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCatalogVaccineCommercial: {
+    parameters: {
+      query: {
+        unitId: string;
+        mode?: 'attendance' | 'management';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Comercial da vacina */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogCommercial'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCatalogVaccineIntegrations: {
+    parameters: {
+      query: {
+        unitId: string;
+        mode?: 'attendance' | 'management';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Integrações da vacina */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogIntegrations'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCatalogVaccineClinical: {
+    parameters: {
+      query: {
+        unitId: string;
+        mode?: 'attendance' | 'management';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Informação clínica da vacina */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogClinical'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listCatalogVaccineHistory: {
+    parameters: {
+      query?: {
+        cursor?: string;
+        limit?: number;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Página do histórico, do mais novo ao mais antigo */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogHistoryPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateCatalogVaccineAliases: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CatalogAliasesUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description A vacina, com a versão nova */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['Vaccine'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCatalogProductImage: {
+    parameters: {
+      query?: {
+        v?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description A imagem (cache privado, ETag) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': string;
+          'image/jpeg': string;
+          'image/webp': string;
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'image/png': components['schemas']['Problem'];
+          'image/jpeg': components['schemas']['Problem'];
+          'image/webp': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  replaceCatalogProductImage: {
+    parameters: {
+      query: {
+        rights: 'manufacturer' | 'own' | 'licensed';
+        seen?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'image/png': string;
+        'image/jpeg': string;
+        'image/webp': string;
+      };
+    };
+    responses: {
+      /** @description Foto gravada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogImage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `catalog.image_invalid` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  removeCatalogProductImage: {
+    parameters: {
+      query: {
+        seen: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  saveCatalogProductLeaflet: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CatalogLeafletRequest'];
+      };
+    };
+    responses: {
+      /** @description Bula registrada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogLeaflet'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  removeCatalogProductLeaflet: {
+    parameters: {
+      query: {
+        seen: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createCatalogClinicalSheet: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CatalogClinicalCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Rascunho criado */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogClinicalSheet'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `catalog.sheet_open`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateCatalogClinicalSheet: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CatalogClinicalUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description Rascunho gravado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogClinicalSheet'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `catalog.sheet_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  submitCatalogClinicalSheet: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VersionedRequest'];
+      };
+    };
+    responses: {
+      /** @description Ficha em revisão */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogClinicalSheet'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `catalog.sheet_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `catalog.sheet_incomplete` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  returnCatalogClinicalSheet: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['CatalogClinicalReturnRequest'];
+      };
+    };
+    responses: {
+      /** @description Ficha de volta ao rascunho */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogClinicalSheet'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `catalog.sheet_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  publishCatalogClinicalSheet: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VersionedRequest'];
+      };
+    };
+    responses: {
+      /** @description Ficha publicada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogClinicalSheet'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `catalog.sheet_transition` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `catalog.registry_required` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  discardCatalogClinicalSheet: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['VersionedRequest'];
+      };
+    };
+    responses: {
+      /** @description Ficha descartada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CatalogClinicalSheet'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `catalog.sheet_transition` */
       409: {
         headers: {
           [name: string]: unknown;

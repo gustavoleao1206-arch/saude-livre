@@ -174,5 +174,5 @@ Depois: T-0014 (telas da 4b, Codex), C-15b (fachadas, API fictícia, E2E de pont
 - **D12, em parte:** a devolução pendente só se cancela com o título do PIX ou da transferência cancelado como "não recebido" (decisão 28).
 - **Migração:** `20261117000000_m06_travas_marcas_devolucao`.
 - **Seguem pendentes, de propósito:**
-  - **D12, ajuste do adquirente:** não tem estorno. Estornar todas as linhas de um repasse deixa o ajuste na conta. O estorno dele pede um tipo novo de lançamento no razão para um caso raro; fica para depois da homologação.
+  - **D12, ajuste do adquirente:** não tem estorno. Estornar todas as linhas de um repasse deixa o ajuste na conta. O estorno dele pede um tipo novo de lançamento no razão para um caso raro; fica para depois da homologação. **Resolvido na 0.78.0 (ADR-0059 §3.6):** o ajuste volta junto com a última linha estornada, no mesmo lançamento.
   - **D5, cancelamento por origem:** só na API. A venda, o cartão, a devolução e a nota cancelam os títulos por caminhos legítimos diferentes, e a regra no banco teria de repetir cada um.

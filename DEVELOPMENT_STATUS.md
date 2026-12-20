@@ -2,13 +2,47 @@
 
 _Atualizado em 20/12/2026 pelo Claude._
 
-## Pronto, esperando a publicação: zerar o estoque fictício e o menu Comercial
+## Pronto, esperando a publicação: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
+
+- **Onde:** `/catalogo`, o mesmo endereço. A tela nova só aparece com `CATALOG_WORKSPACE_UNITS` ligada (uma unidade, várias ou `*`). Vazia, vale a
+  anterior. Como ligar, acompanhar e voltar: `docs/catalogo-vacinas/IMPLANTACAO.md`.
+- **O que traz:** busca única por nome, sigla, nome popular, marca, fabricante e código; modos Atendimento e Gestão; lista e cartões; seis
+  indicadores que abrem a própria lista; ficha com seis abas; comparação; oito atalhos para as telas oficiais; foto, bula e informação clínica
+  em revisões, publicada só pelo responsável técnico.
+- **"0 apresentações ativas":** a conta estava certa. As apresentações não foram cadastradas. A tela agora separa "nenhuma cadastrada" de "todas
+  desativadas".
+- **Recepção e Caixa** passam a ver o catálogo, só no Atendimento. Custo, margem, contrato e auditoria não saem da API para elas.
+- **Duas revisões independentes** (`.ai/reports/T-0097-review.md`) e os testes T01 a T11 (`.ai/reports/T-0097-testes.md`).
+- **Migração** `20261221090000_m04_catalogo_fichas`, só aditiva. Nenhum cadastro, preço ou saldo muda.
+
+## Pronta, esperando a publicação: etapa 7 do Lucro Real, Conciliação (ADR-0059, contratos 0.78.0)
+
+- **Tela nova, Conciliação bancária e cartões** (`/financeiro/conciliacao`), com três abas:
+  - **Banco:** a pessoa envia o extrato do banco (arquivo OFX). O CRM compara com o que foi lançado, sugere os pares certos e explica a
+    diferença entre os saldos. Cada lançamento se resolve ali mesmo: ligar ao que já existe, dar baixa, confirmar depósito, transferir entre
+    contas, lançar tarifa ou rendimento, anular estorno do banco ou ignorar.
+  - **Cartões:** o que vence e o que entrou de cada adquirente, com a taxa combinada e a taxa de fato.
+  - **Documentos:** as despesas do mês sem documento fiscal.
+- **Nada é conciliado sozinho.** A soma precisa bater ao centavo, e o lançamento conciliado só se estorna depois de desfeita a conciliação.
+- **Fechamento do mês:** dois avisos novos (lançamentos a conciliar e conta sem o extrato do mês), que não impedem o fechamento.
+- **Transferência e depósito** passam a aceitar a data em que o dinheiro andou.
+- **Muda um número:** a baixa de cartão com ajuste, estornada por inteiro, passa a devolver também o ajuste. Antes sobrava na conta. Vale para
+  os estornos feitos depois da publicação.
+- **Revisão independente** com 32 achados (2 altos, 15 médios, 15 baixos), todos tratados (`.ai/reports/etapa7-revisao.md`).
+- **Migração** `20261220160000`, aditiva. Nenhuma permissão nova.
+- **Ainda não testado com um extrato de banco de verdade:** o primeiro envio de cada banco deve ser conferido na prévia.
+
+## Publicação 131 (20/12/2026, 11h41): contagem zerada na implantação e o menu Comercial
+
+producao `c4a090ee`, main `1d54cbaf`, develop `9f99d1cd`, contratos 0.77.0, com o backup e o OK do proprietário. Não repetir, nem a migração
+`20261220150000`.
 
 - **Zerar o saldo inicial na implantação** (ADR-0045, adendo de 20/12/2026): a pedido do proprietário, o administrador da rede aprova a
   contagem que ele mesmo fez só quando ela zera o cadastro pendente de uma unidade sem outro movimento. É o caso da Ponta Verde (207
   doses fictícias). As demais contagens continuam com outra pessoa.
 - **Menu:** o grupo "Comercial e marketing" passa a se chamar "Comercial", a pedido do proprietário.
-- **Migração** `20261220150000`, sem mudança de dados. Contratos continuam na 0.77.0.
+- **Conferida sem sessão:** o contêiner subiu saudável, com a migração aplicada, e as telas pedem login.
+- **Falta:** aprovar a contagem da Ponta Verde no login do proprietário (a sessão dele tinha expirado na hora da publicação).
 
 ## Publicação 130 (20/12/2026, 08h36): etapas 8 e 6 do Lucro Real no ar
 
@@ -22,7 +56,7 @@ producao `cee4f44a`, main `d9e55ad5`, develop `90b500c4`, contratos 0.77.0, com 
   código livre e mantém a conta da rede, sem bem e sem depreciação.
 - **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal.
 - **Antes do primeiro fechamento:** o proprietário escolhe o mês de início do Contábil (recomendado: 01/2027).
-- **Faltam no plano do Lucro Real:** a etapa 7 (conciliação bancária e de cartões) e a etapa 9 (comercial). Cada uma só começa com novo OK.
+- **No plano do Lucro Real:** a etapa 7 (conciliação) está pronta, no bloco acima. Falta a etapa 9 (comercial), que só começa com novo OK.
 
 ## No ar desde 20/12/2026 (publicação 130): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
 

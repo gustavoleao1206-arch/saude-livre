@@ -149,6 +149,8 @@ const HELP: Partial<Record<C.AccountingClosingIssueKey, string>> = {
   losses_without_report: "Ficam indedutíveis até a conferência do laudo em Perdas de vacina.",
   tax_assessment_open: "Feche a apuração de CBS e IBS do mês para o imposto entrar na contabilidade.",
   cash_in_transit: "Depósito ou sangria sem confirmação até o fim do mês.",
+  bank_unreconciled: "Lançamento do banco sem destino pode ser despesa ou receita que ainda falta no mês.",
+  bank_statement_missing: "Envie o extrato dos dias que faltam em Conciliação bancária e cartões.",
 };
 type Item = C.AccountingClosingIssue["items"][number];
 const hrefOf = (key: C.AccountingClosingIssueKey, item: Item): string | null => {
@@ -160,6 +162,7 @@ const hrefOf = (key: C.AccountingClosingIssueKey, item: Item): string | null => 
   if (!item.id) return null;
   if (item.target === "title") return `/financeiro/titulos/${item.id}`;
   if (item.target === "sale") return `/vendas/${item.id}`;
+  if (item.target === "bank_account") return `/financeiro/conciliacao?conta=${item.id}`;
   if (item.target === "receipt") return `/estoque/recebimentos/${item.id}`;
   return null;
 };

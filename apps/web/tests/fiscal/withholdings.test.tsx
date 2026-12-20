@@ -49,6 +49,12 @@ const mount = (node: ReactNode, session = admin()) =>
 const dialog = () => screen.getByRole("dialog");
 const type = (label: string, value: string) =>
   fireEvent.change(within(dialog()).getByLabelText(label), { target: { value } });
+// O botão só liga quando as opções do título chegam.
+const edit = async () => {
+  const button = screen.getByRole("button", { name: "Alterar" });
+  await waitFor(() => expect(button).not.toHaveAttribute("aria-disabled", "true"));
+  fireEvent.click(button);
+};
 const submit = (name: string) => {
   const confirm = within(dialog()).queryByLabelText<HTMLInputElement>("Conferi os dados e confirmo esta operação");
   if (confirm && !confirm.checked) fireEvent.click(confirm);
@@ -137,7 +143,7 @@ it("a pagar: a conta prevê a retenção, a aprovação mostra o líquido e a ba
   const { id } = await bill();
   const view = mount(<TitleDetailPage id={id} />);
   await screen.findAllByText("Manutenção das câmaras");
-  fireEvent.click(screen.getByRole("button", { name: "Alterar" }));
+  await edit();
   type("ISS retido", "50,00");
   type("INSS retido", "1.000,00");
   submit("Salvar título");
@@ -181,7 +187,7 @@ it("conta da apuração: o Financeiro só muda o que é do pagamento", async () 
     "href",
     "/fiscal/apuracao",
   );
-  fireEvent.click(screen.getByRole("button", { name: "Alterar" }));
+  await edit();
   expect(within(dialog()).queryByLabelText("Descrição")).toBeNull();
   expect(within(dialog()).queryByLabelText("ISS retido")).toBeNull();
   expect(await violations(dialog())).toEqual([]);

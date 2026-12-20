@@ -17,6 +17,7 @@ import {
   useAutoRefresh,
 } from "./common";
 import { toggleValue, validId } from "./url";
+import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { LotCard } from "./lot-card";
 import { Movements } from "./movements";
 export function StockLotsPage() {
@@ -34,6 +35,8 @@ function StockLots() {
     .split(",")
     .filter((b): b is C.StockExpiryBand => C.StockExpiryBandSchema.safeParse(b).success);
   const risk = url.params.get("risco") === "1";
+  // (ADR-0060) A apresentação escolhida no catálogo.
+  const productId = validId(url.params.get("apresentacao"));
   const lotId = validId(url.params.get("lote")) ?? "";
   const [revision, setRevision] = useState(0);
   const lots = useLoad(
@@ -65,7 +68,10 @@ function StockLots() {
     setRevision((r) => r + 1);
   };
   const rows = (lots.data?.items ?? []).filter(
-    (l) => (!bands.length || bands.includes(l.band)) && (!risk || l.riskDoses > 0),
+    (l) =>
+      (!bands.length || bands.includes(l.band)) &&
+      (!risk || l.riskDoses > 0) &&
+      (!productId || l.lot.product.id === productId),
   );
   // Um mesmo lote pode existir em várias unidades: mantenha uma âncora canônica, sem IDs duplicados.
   const anchorUnits = new Map<string, string>();
@@ -73,21 +79,31 @@ function StockLots() {
     if (!anchorUnits.has(item.lot.id) || item.unitId === activeUnitId) anchorUnits.set(item.lot.id, item.unitId);
   const financial = !!data.data?.scope.financial && !!lots.data?.financial;
   const clear = () =>
-    url.update({ vacina: undefined, faixa: undefined, risco: undefined, unidade: activeUnitId, periodo: "90" });
+    url.update({
+      vacina: undefined,
+      apresentacao: undefined,
+      faixa: undefined,
+      risco: undefined,
+      unidade: activeUnitId,
+      periodo: "90",
+    });
   useEffect(() => {
     if (!lots.data) return;
     const id = window.location.hash.slice(1);
     if (id) document.getElementById(id)?.scrollIntoView?.({ block: "start" });
   }, [lots.data]);
+  // A consulta de lotes tem a sua própria unidade na URL: aqui o atalho vale em qualquer uma delas.
+  const arrival = catalogArrival(url.params, session) && {};
   return (
     <>
+      <CatalogReturn arrival={arrival} />
       <CodeLookup key={activeUnitId} />
       <CenterFilters center={center} onRefresh={refresh}>
         <div className="grid items-end gap-4 sm:grid-cols-2">
           <Filter
             label="Vacina"
             value={vaccineId ?? ""}
-            onChange={(v) => url.update({ vacina: v })}
+            onChange={(v) => url.update({ vacina: v, apresentacao: undefined })}
             options={{
               "": "Todas as vacinas",
               ...Object.fromEntries((data.data?.rows ?? []).map((r) => [r.vaccineId, r.vaccineName])),
@@ -104,6 +120,18 @@ function StockLots() {
           </label>
         </div>
       </CenterFilters>
+      {productId && (
+        <p role="status" className="flex flex-wrap items-center gap-x-3 text-sm">
+          Mostrando só os lotes da apresentação escolhida no catálogo. As faixas de validade abaixo somam todas.
+          <button
+            type="button"
+            className={`min-h-9 font-medium text-link underline pointer-coarse:min-h-11 ${focusClass}`}
+            onClick={() => url.update({ apresentacao: undefined })}
+          >
+            Mostrar todas as apresentações
+          </button>
+        </p>
+      )}
       <CenterState state={data} />
       {data.data && (
         <section aria-label="Faixas de validade" className="grid grid-cols-2 gap-3 sm:grid-cols-4">

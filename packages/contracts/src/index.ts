@@ -43,6 +43,9 @@ export * from './companies.js';
 export * from './finance-titles.js';
 export * from './finance-recurring.js';
 export * from './finance-settlements.js';
+export * from './bank-statement-file.js';
+export * from './bank-matching.js';
+export * from './bank-reconciliation.js';
 export * from './finance-reports.js';
 export * from './finance-intercompany.js';
 export * from './applications.js';
@@ -86,5 +89,8 @@ export * from './document-reading.js';
 export * from './addresses.js';
 export * from './sales-desk.js';
 
+export * from './catalog-search.js';
+export * from './catalog-workspace.js';
+export * from './catalog-rules.js';
 export * from './package-offers.js';
 export * from './package-journey.js';

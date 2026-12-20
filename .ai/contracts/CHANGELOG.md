@@ -1,5 +1,79 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.79.0 — 2026-12-20 (Catálogo de vacinas: lista, indicadores, ficha, comparação e informação clínica)
+
+ADR-0060, T-0097. Migração `20261221090000_m04_catalogo_fichas`, só de acréscimo: uma coluna opcional, dois índices e quatro tabelas.
+
+### Novo
+- Permissão `stock.clinical.publish`, só de rede e com MFA: publicar ou devolver a informação clínica. Só o Administrador da rede a recebe.
+- `GET /catalog/vaccines` e `GET /catalog/products` (`stock.read` ou `sales.read` na unidade da consulta; cursor) → `CatalogVaccinePage` e
+  `CatalogProductPage`: busca em todo o conjunto, filtros combináveis, disponibilidade na unidade e nas outras da pessoa e o preço da vacina.
+  `mode=management` pede `stock.read` e traz as pendências; no Atendimento, `presentation=none` e `inactive` são recusados. `sources` diz
+  como está cada fonte (`ok`, `unavailable` ou `restricted`); com um filtro que depende de fonte fora do ar, `items` vem vazio, `total` nulo e
+  `blockedBy` com o motivo.
+- `GET /catalog/indicators` (`stock.read`) → `CatalogIndicators`: os seis indicadores, pela mesma regra da lista que cada um abre
+  (`CATALOG_INDICATOR_FILTERS`).
+- `GET /catalog/vaccines/:id` (topo e aba Geral), `/stock`, `/commercial`, `/integrations` (`stock.read`), `/clinical` e `/history`
+  (`stock.catalog.manage` ou `admin.audit.read`, rede): a ficha, uma aba por rota. Custo e margem só na Gestão e com `stock.costs.read`;
+  lotes só na Gestão e com `stock.read`; contratos (empresa e preço combinado) só na Gestão e com `companies.read`; envios ao DataSUS só em
+  números e com `applications.read`. `CatalogCommercial.sources` diz como está cada parte (`costs`, `packages` e `contracts`).
+- `GET /catalog/compare`: de 2 a 4 apresentações ou vacinas, sem custo para qualquer perfil. `GET /catalog/similar`
+  (`stock.catalog.manage`): cadastros parecidos, para conferir antes de salvar.
+- `PUT /catalog/vaccines/:id/aliases`: os nomes alternativos da busca. `GET`, `PUT` e `DELETE /catalog/products/:id/image`: a foto, com a
+  autorização de uso (PNG, JPEG ou WebP, até 500 KB; a API retira os metadados). `PUT` e `DELETE /catalog/products/:id/leaflet`: o link
+  conferido da bula. As quatro escritas levam `seen`, a hora do que a pessoa estava vendo: se outra mudou antes, 409
+  `resource.version_conflict`.
+- `POST /catalog/vaccines/:id/clinical-sheets` (`Idempotency-Key`), `PATCH /catalog/clinical-sheets/:id` e `/submit`, `/return`, `/publish`
+  e `/discard`: a informação clínica em revisões, com fonte e data. Publicar e devolver pedem `stock.clinical.publish`, e publicar, também o
+  registro profissional de quem publica.
+- `catalogSearchDocument`, `matchCatalog`, `listCatalogVaccines`, `listCatalogProducts`, `catalogIndicators`, `similarCatalogRecords` e
+  `clinicalSheetGaps`: as regras usadas pela API, pela tela e pela API fictícia.
+- Problemas `catalog.image_invalid`, `catalog.sheet_open`, `catalog.sheet_transition`, `catalog.sheet_incomplete` e
+  `catalog.registry_required`, o tipo de registro `vaccine_sheet` e onze ações de auditoria.
+
+### Campos novos
+- `Vaccine.immunizerType`: vacina, anticorpo monoclonal, imunoglobulina ou soro. Nulo até alguém confirmar; opcional no cadastro e na edição.
+
+### Mudança de comportamento
+- Nenhuma. `/vaccines`, `/vaccine-products` e `/consumables` continuam iguais, e a tela anterior segue funcionando com elas.
+
+## 0.78.0 — 2026-12-20 (Conciliação bancária e de cartões)
+
+ADR-0059 (Lucro Real, etapa 7). Migração `20261220160000_m06_conciliacao_bancaria`. Nenhuma permissão nova: ver pede `finance.read`, e
+enviar, conciliar e desfazer, `finance.write`. A conta bancária sem unidade é da rede.
+
+### Novo
+- `POST /finance/bank-reconciliation/statements?accountId=` (corpo `application/x-ofx`, até 2 MB) → `BankStatementUploaded`: lê o extrato,
+  confere o banco e a conta e inclui só os lançamentos que ainda não existiam. O mesmo arquivo volta com `created: false`.
+  `GET /finance/bank-reconciliation/statements?accountId=` → `BankStatementImportPage`.
+- `GET /finance/bank-reconciliation/accounts` → `BankReconciliationAccountList`: cada conta com o que falta conciliar, os dias sem extrato e o
+  saldo do banco comparado ao do CRM, com a diferença explicada.
+- `GET /finance/bank-reconciliation/lines` (cursor) → `BankStatementLinePage`, `GET /finance/bank-reconciliation/lines/:id/options` →
+  `BankLineOptions` (`truncated` diz quais listas foram cortadas; `cardDebits` são os débitos da adquirente, que ela desconta de um repasse
+  qualquer; o repasse com mais de `MAX_SETTLEMENT_LINES` parcelas vem só com a soma; `counterpartyId` diz quais contas podem ir na mesma
+  baixa), `GET /finance/bank-reconciliation/movements` (cursor) → `BankPendingMovementPage` e
+  `GET /finance/bank-reconciliation/suggestions` → `BankSuggestionList`. A busca é por data e valor: nada pessoal na URL.
+- `POST /finance/bank-reconciliation/reconciliations` (`Idempotency-Key`; até 50, tudo ou nada) → `BankReconciliationList`. Destinos:
+  `match`, `settlement`, `deposit`, `transfer`, `entry`, `offset` e `ignored`. `GET …/reconciliations/:id` e
+  `POST …/reconciliations/:id/undo` (`Idempotency-Key`) → `BankReconciliation`.
+- `GET /finance/card-receivables?month=` → `CardReceivablesReport`: o que vence e o que entrou de cada adquirente, com a taxa contratada e a
+  efetiva.
+- `GET /finance/missing-documents?month=` (cursor) → `MissingDocumentPage`: despesas do mês sem documento fiscal.
+- `readBankStatement`, `joinBankStatements`, `bankStatementMismatch`, `newBankLines`, `matchBankLines`, `bankTitleMatch`, `withinBankWindow`,
+  `statementGaps` e `maskBankText`: as contas usadas pela API, pela tela e pela API fictícia.
+- Seis problemas (`finance.bank_statement_invalid`, `finance.bank_statement_other_account`, `finance.reconciliation_mismatch`,
+  `finance.bank_line_reconciled`, `finance.movement_reconciled` e `finance.reconciliation_undone`) e três ações de auditoria.
+
+### Campos novos
+- `FinanceTransferCreateRequest.movedOn` e `FinanceDepositConfirmRequest.receivedOn`, opcionais: o dia em que o dinheiro andou. Sem eles, hoje.
+  `FinanceTransfer.movedOn` e `receivedOn` na resposta.
+- `BankTitleOption.withholdings`: as retenções combinadas na conta, para a baixa já vir com elas.
+- Duas pendências no fechamento do mês (avisos, não impedem): `bank_unreconciled` e `bank_statement_missing`, com o alvo `bank_account`.
+
+### Mudança de comportamento
+- O estorno de uma baixa, transferência ou depósito já conciliado é recusado com `finance.movement_reconciled`, até a conciliação ser desfeita.
+- O ajuste da adquirente volta junto com a última linha estornada da baixa, no razão e no diário. Antes ele ficava na conta.
+
 ## 0.77.0 — 2026-12-19 (Imobilizado e depreciação)
 
 ADR-0058 (Lucro Real, etapa 6). Migração `20261220140000_m06_imobilizado`. Nenhuma permissão nova.

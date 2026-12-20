@@ -22,6 +22,7 @@ import {
   Inbox,
   Landmark,
   LayoutDashboard,
+  ListChecks,
   ListTree,
   Package,
   PackageX,
@@ -246,6 +247,14 @@ export const navigation: NavigationGroup[] = [
         permission: "finance.read",
         status: "available",
       },
+      {
+        id: "reconciliation",
+        label: "Conciliação bancária e cartões",
+        href: "/financeiro/conciliacao",
+        icon: ListChecks,
+        permission: "finance.read",
+        status: "available",
+      },
     ],
   },
   {
@@ -461,10 +470,16 @@ export const navigation: NavigationGroup[] = [
 ];
 /**
  * O menu do papel. `networkPermissions` são as permissões dos papéis da rede toda; sem elas, os itens de rede não
- * aparecem. Só experiência de uso: quem autoriza é a API.
+ * aparecem. `catalog`: o catálogo novo está ligado na unidade ativa, e quem vende também o consulta (ADR-0060). Só
+ * experiência de uso: quem autoriza é a API.
  */
-export function visibleNavigation(permissions: PermissionCode[], networkPermissions: PermissionCode[] = []) {
+export function visibleNavigation(
+  permissions: PermissionCode[],
+  networkPermissions: PermissionCode[] = [],
+  { catalog = false }: { catalog?: boolean } = {},
+) {
   const allows = (item: NavigationItem) => {
+    if (item.id === "catalog" && catalog && permissions.includes("sales.read")) return true;
     const granted = item.network ? networkPermissions : permissions;
     if (item.anyPermission) return item.anyPermission.some((p) => granted.includes(p));
     if (!item.permission || granted.includes(item.permission)) return true;

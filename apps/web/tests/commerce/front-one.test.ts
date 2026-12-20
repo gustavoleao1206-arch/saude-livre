@@ -194,7 +194,7 @@ it.each(["receivable", "payable"] as const)(
     }
   },
 );
-it("receita recebida exclui venda e descendentes; despesa não deixa banco negativo e conferência é de outra pessoa", async () => {
+it("receita recebida exclui venda e descendentes; despesa não deixa o cofre negativo e conferência é de outra pessoa", async () => {
   const c = db().categories.find((c) => c.systemKey === C.SALE_INCOME_CATEGORY_KEYS[0])!;
   db().categories.push({ ...c, id: cid(9990), systemKey: null, parentId: c.id });
   for (const categoryId of [c.id, cid(9990)])
@@ -202,9 +202,10 @@ it("receita recebida exclui venda e descendentes; despesa não deixa banco negat
       code: "validation_failed",
       problem: { errors: [{ path: "categoryId" }] },
     });
-  await expect(finance().createPaidTitle({ ...settled(), amount: "9999999" })).rejects.toMatchObject({
-    code: "finance.insufficient_balance",
-  });
+  // Como na API: o cofre não fica negativo; a conta bancária pode.
+  await expect(
+    finance().createPaidTitle({ ...settled(), accountId: cid(101), amount: "9999999" }),
+  ).rejects.toMatchObject({ code: "finance.insufficient_balance" });
   const t = await finance().createPaidTitle(settled());
   expect(t.flags).toEqual(expect.arrayContaining(["paid_upfront", "approval_waived"]));
   await expect(finance().postReviewTitle(t.id, { version: t.version })).rejects.toMatchObject({

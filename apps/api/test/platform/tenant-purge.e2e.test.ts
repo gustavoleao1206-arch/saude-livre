@@ -363,7 +363,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 98: o imobilizado (ADR-0058): as tabelas dos bens, das mudanças e das baixas desfeitas, as contas novas pela
     // accounting_seed e as duas categorias, só nas redes que operam.
     // 99: a função que confere a contagem zerada da implantação (adendo do ADR-0045), sem DML.
-    expect(names.length).toBe(99);
+    // 100: a conciliação bancária (ADR-0059): tabelas, visões, colunas e funções, sem DML nos dados que existem.
+    // 101: as fichas do catálogo (ADR-0060): uma coluna opcional, dois índices e quatro tabelas novas, sem DML.
+    expect(names.length).toBe(101);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

@@ -18,6 +18,7 @@
 import { randomUUID } from "node:crypto";
 import { CSRF_HEADER_VALUE, type SessionContext } from "@sl/contracts";
 import type { CatalogData } from "../../src/features/catalog/data";
+import type { CatalogWorkspaceData } from "../../src/features/catalog/workspace/data";
 import type { PurchasesData } from "../../src/features/purchases/data";
 import type { PurchaseQuotesData } from "../../src/features/purchases/quotes-data";
 import type { ColdChainData } from "../../src/features/stock/cold-chain-data";
@@ -26,6 +27,8 @@ import type { StockTransfersData } from "../../src/features/stock/transfers-data
 import type { SuppliersData } from "../../src/features/suppliers/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createCatalogMock } from "../../src/mocks/supplies/catalog";
+import { seedCatalogDemo } from "../../src/mocks/supplies/catalog-demo";
+import { createCatalogWorkspaceMock } from "../../src/mocks/supplies/catalog-workspace";
 import { createColdChainMock } from "../../src/mocks/supplies/cold-chain";
 import { createNfeDocumentsMock } from "../../src/mocks/fiscal/nfe";
 import type { NfeDocumentsData } from "../../src/features/fiscal/data";
@@ -38,6 +41,10 @@ import { createSuppliersMock } from "../../src/mocks/supplies/suppliers";
 
 interface Apis {
   catalog: CatalogData;
+  /** (ADR-0060) O catálogo novo: lista, indicadores, ficha, comparação e informação clínica. */
+  workspace: CatalogWorkspaceData;
+  /** (ADR-0060) Só destes testes: a massa sintética maior do catálogo. */
+  catalogDemo: () => Record<string, string>;
   suppliers: SuppliersData;
   purchases: PurchasesData;
   quotes: PurchaseQuotesData;
@@ -113,6 +120,33 @@ const ROUTES = [
   route("POST", "vaccine-products/:id/deactivate", 200, (a, [id], _q, b) => a.catalog.deactivateProduct(id!, b)),
   route("POST", "vaccine-products/:id/reactivate", 200, (a, [id], _q, b) => a.catalog.reactivateProduct(id!, b)),
   // ADR-0054 §11 (0.70.0): os insumos da rede.
+  // --- catálogo novo (ADR-0060)
+  route("POST", "e2e/catalog-demo", 200, async (a) => a.catalogDemo()),
+  route("GET", "catalog/vaccines", 200, (a, _i, q) => a.workspace.vaccines(q as never)),
+  route("GET", "catalog/products", 200, (a, _i, q) => a.workspace.products(q as never)),
+  route("GET", "catalog/indicators", 200, (a, _i, q) => a.workspace.indicators(q as never)),
+  route("GET", "catalog/compare", 200, (a, _i, q) => a.workspace.compare(q as never)),
+  route("GET", "catalog/similar", 200, (a, _i, q) => a.workspace.similar(q as never)),
+  route("GET", "catalog/vaccines/:id", 200, (a, [id], q) => a.workspace.detail(id!, q as never)),
+  route("GET", "catalog/vaccines/:id/stock", 200, (a, [id], q) => a.workspace.stock(id!, q as never)),
+  route("GET", "catalog/vaccines/:id/commercial", 200, (a, [id], q) => a.workspace.commercial(id!, q as never)),
+  route("GET", "catalog/vaccines/:id/integrations", 200, (a, [id], q) => a.workspace.integrations(id!, q as never)),
+  route("GET", "catalog/vaccines/:id/clinical", 200, (a, [id], q) => a.workspace.clinical(id!, q as never)),
+  route("GET", "catalog/vaccines/:id/history", 200, (a, [id], q) => a.workspace.history(id!, q as never)),
+  route("PUT", "catalog/vaccines/:id/aliases", 200, (a, [id], _q, b) => a.workspace.updateAliases(id!, b)),
+  route("PUT", "catalog/products/:id/image", 200, (a, [id], q, b: RawBody) =>
+    a.workspace.uploadImage(id!, new Blob([b.bytes], { type: b.type }), q as never),
+  ),
+  route("DELETE", "catalog/products/:id/image", 204, (a, [id], q) => a.workspace.removeImage(id!, q as never)),
+  route("PUT", "catalog/products/:id/leaflet", 200, (a, [id], _q, b) => a.workspace.saveLeaflet(id!, b)),
+  route("DELETE", "catalog/products/:id/leaflet", 204, (a, [id], q) => a.workspace.removeLeaflet(id!, q as never)),
+  route("POST", "catalog/vaccines/:id/clinical-sheets", 201, (a, [id], _q, b) => a.workspace.createSheet(id!, b), true),
+  route("PATCH", "catalog/clinical-sheets/:id", 200, (a, [id], _q, b) => a.workspace.updateSheet(id!, b)),
+  route("POST", "catalog/clinical-sheets/:id/submit", 200, (a, [id], _q, b) => a.workspace.submitSheet(id!, b)),
+  route("POST", "catalog/clinical-sheets/:id/return", 200, (a, [id], _q, b) => a.workspace.returnSheet(id!, b)),
+  route("POST", "catalog/clinical-sheets/:id/publish", 200, (a, [id], _q, b) => a.workspace.publishSheet(id!, b)),
+  route("POST", "catalog/clinical-sheets/:id/discard", 200, (a, [id], _q, b) => a.workspace.discardSheet(id!, b)),
+  // --- insumos
   route("GET", "consumables", 200, (a, _i, q) => a.catalog.listConsumables(q)),
   route("POST", "consumables", 201, (a, _i, _q, b) => a.catalog.createConsumable(b), true),
   route("GET", "consumables/:id", 200, (a, [id]) => a.catalog.getConsumable(id!)),
@@ -387,6 +421,8 @@ export function createFakeSuppliesApi() {
     const scoped: SessionContext = { ...session, tenant: { ...session.tenant, id: tenantOf(world) } };
     const apis: Apis = {
       catalog: createCatalogMock(scoped),
+      workspace: createCatalogWorkspaceMock(scoped),
+      catalogDemo: () => seedCatalogDemo(scoped),
       suppliers: createSuppliersMock(scoped),
       purchases: createPurchasesMock(scoped),
       quotes: createPurchaseQuotesMock(scoped),

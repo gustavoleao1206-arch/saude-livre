@@ -11,6 +11,7 @@ import { logout } from "@/features/auth/data";
 import { problemMessage } from "@/lib/api/problem";
 import { initials } from "@/lib/format";
 import { visibleNavigation } from "@/config/navigation";
+import { CatalogViewProvider, useCatalogView } from "@/features/catalog/workspace/rollout";
 import {
   Sidebar,
   SidebarContent,
@@ -44,6 +45,7 @@ function AppSidebar() {
   const router = useRouter();
   const session = useSession();
   const { permissions, networkPermissions } = session;
+  const catalog = useCatalogView().available;
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const compact = state === "collapsed" && !isMobile;
@@ -55,7 +57,7 @@ function AppSidebar() {
       </SidebarHeader>
       <SidebarContent>
         <nav aria-label="Navegação principal">
-          {visibleNavigation(permissions, networkPermissions).map((group) => (
+          {visibleNavigation(permissions, networkPermissions, { catalog }).map((group) => (
             <SidebarGroup key={group.label} className="px-3 py-1">
               <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-widest">
                 {group.label}
@@ -187,37 +189,46 @@ export function AppShell({
   children,
   defaultOpen,
   session,
+  catalogUnits = [],
 }: {
   children: React.ReactNode;
   defaultOpen: boolean;
   session: SessionContext;
+  /** As unidades com o catálogo novo: quem só vende vê o item do menu apenas nelas (ADR-0060). */
+  catalogUnits?: readonly string[];
 }) {
   return (
     <SessionProvider session={session}>
-      <SidebarProvider defaultOpen={defaultOpen}>
-        <a href="#conteudo" className="print:hidden sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">
-          Pular para o conteúdo
-        </a>
-        <AppSidebar />
-        <div className="min-w-0 flex-1">
-          <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
-            <SidebarTrigger className="size-10 shrink-0" />
-            <HeaderUnitSelector />
-            <div className="ml-auto flex items-center gap-0 sm:gap-2">
-              <GlobalSearch />
-              <Notifications />
-              <ThemeMenu />
-              <UserMenu />
-            </div>
-          </header>
-          <main id="conteudo" tabIndex={-1} className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8">
-            {children}
-          </main>
-          <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
-            SAÚDE LIVRE CRM{session.demonstration !== false && " · Dados fictícios para demonstração"}
-          </footer>
-        </div>
-      </SidebarProvider>
+      <CatalogViewProvider units={catalogUnits}>
+        <SidebarProvider defaultOpen={defaultOpen}>
+          <a href="#conteudo" className="print:hidden sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">
+            Pular para o conteúdo
+          </a>
+          <AppSidebar />
+          <div className="min-w-0 flex-1">
+            <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
+              <SidebarTrigger className="size-10 shrink-0" />
+              <HeaderUnitSelector />
+              <div className="ml-auto flex items-center gap-0 sm:gap-2">
+                <GlobalSearch />
+                <Notifications />
+                <ThemeMenu />
+                <UserMenu />
+              </div>
+            </header>
+            <main
+              id="conteudo"
+              tabIndex={-1}
+              className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8"
+            >
+              {children}
+            </main>
+            <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
+              SAÚDE LIVRE CRM{session.demonstration !== false && " · Dados fictícios para demonstração"}
+            </footer>
+          </div>
+        </SidebarProvider>
+      </CatalogViewProvider>
     </SessionProvider>
   );
 }

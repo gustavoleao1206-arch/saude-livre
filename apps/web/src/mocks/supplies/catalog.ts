@@ -1,6 +1,7 @@
 import * as C from "@sl/contracts";
 import type { CatalogData } from "@/features/catalog/data";
 import { getNfeStore } from "@/mocks/fiscal/nfe-store";
+import { logCatalog } from "./catalog-workspace";
 import {
   assertChanges,
   authorize,
@@ -24,6 +25,25 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
   };
   const vaccine = (id: string) => db.vaccines.find((v) => v.id === id) ?? fail("resource.not_found");
   const product = (id: string) => db.products.find((p) => p.id === id) ?? fail("resource.not_found");
+  /** (ADR-0060) O histórico da ficha, como a auditoria da API. */
+  const log = (
+    action: C.AuditAction,
+    row: C.Vaccine | C.VaccineProduct,
+    after: object = {},
+    before?: Record<string, unknown>,
+  ) =>
+    logCatalog(session, "vaccineId" in row ? row.vaccineId : row.id, {
+      action,
+      entityType: "vaccineId" in row ? "vaccine_product" : "vaccine",
+      entityLabel: "vaccineId" in row ? row.tradeName : row.name,
+      changes: Object.entries(after)
+        .filter(([key, value]) => key !== "version" && value !== undefined && (!before || before[key] !== value))
+        .map(([field, value]) => ({
+          field,
+          before: (before?.[field] ?? null) as C.CatalogHistoryEntry["changes"][number]["before"],
+          after: value as C.CatalogHistoryEntry["changes"][number]["after"],
+        })),
+    });
   const viewVaccine = (v: C.Vaccine) =>
     C.VaccineSchema.parse({
       ...v,
@@ -48,6 +68,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
     if (row.status === status) return viewVaccine(row);
     row.status = status;
     touch(row);
+    log(status === "active" ? "vaccine.reactivated" : "vaccine.deactivated", row);
     return viewVaccine(row);
   }
   async function productStatus(id: string, input: C.VersionedRequest, status: C.ActiveStatus) {
@@ -58,6 +79,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
     if (status === "active") activeVaccine(row.vaccineId);
     row.status = status;
     touch(row);
+    log(status === "active" ? "vaccine_product.reactivated" : "vaccine_product.deactivated", row);
     return viewProduct(row);
   }
   const consumable = (id: string) => db.consumables.find((c) => c.id === id) ?? fail("resource.not_found");
@@ -133,6 +155,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
         updatedAt: now(),
       });
       db.vaccines.push(row);
+      log("vaccine.created", row, data);
       return viewVaccine(row);
     },
     async updateVaccine(id, input) {
@@ -142,8 +165,10 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
       version(row, data);
       assertChanges(row, data);
       if (data.name) uniqueName(data.name, id);
+      const before = { ...row };
       Object.assign(row, data);
       touch(row);
+      log("vaccine.updated", row, data, before);
       return viewVaccine(row);
     },
     deactivateVaccine: (id, input) => vaccineStatus(id, input, "inactive"),
@@ -190,6 +215,7 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
         updatedAt: now(),
       });
       db.products.push(row);
+      log("vaccine_product.created", row, data);
       return viewProduct(row);
     },
     async updateProduct(id, input) {
@@ -203,8 +229,10 @@ export function createCatalogMock(session: C.SessionContext): CatalogData {
           fail("catalog.locked_after_use", field);
       const merged = parse(C.VaccineProductCreateRequestSchema, { ...row, ...data });
       uniqueGtin(merged.gtin, id);
+      const before = { ...row };
       Object.assign(row, merged);
       touch(row);
+      log("vaccine_product.updated", row, data, before);
       return viewProduct(row);
     },
     deactivateProduct: (id, input) => productStatus(id, input, "inactive"),

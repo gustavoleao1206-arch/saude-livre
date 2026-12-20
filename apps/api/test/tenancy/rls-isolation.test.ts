@@ -179,6 +179,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_recurring_payables',
       'finance_balances',
       'finance_movements',
+      // ADR-0059: o extrato é só de inclusão; a conciliação é só das funções do banco.
+      'bank_statement_imports',
+      'bank_statement_lines',
+      'bank_reconciliations',
+      'bank_reconciliation_items',
       'sales',
       'sale_items',
       'dose_entitlements',
@@ -328,6 +333,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_alert_rules',
       'stock_routine_runs',
       'stock_scheduled_reports',
+      // ADR-0060: o nome alternativo não muda (sai e entra de novo).
+      'vaccine_aliases',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -343,8 +350,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
           t !== 'unit_opening_hours' &&
           t !== 'unit_schedule_exceptions' &&
           // ADR-0034: o guardado sai quando é aplicado.
-          t !== 'held_message_events',
+          t !== 'held_message_events' &&
+          // ADR-0060: trocar a lista de nomes tira os que saíram.
+          t !== 'vaccine_aliases',
       ),
+      // ADR-0060: a ficha clínica não se apaga (descarta-se).
+      'vaccine_clinical_sheets',
       // M13 (ADR-0015): a configuração fiscal não se apaga (desliga-se).
       'fiscal_settings',
       // ADR-0056: o início não se apaga; a conta e o centro de custo se desativam; a dispensa só se revoga.
@@ -449,6 +460,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         usage_subjects: 1,
         vaccines: 1,
         vaccine_products: 1,
+        vaccine_aliases: 1,
+        vaccine_product_images: 1,
+        vaccine_product_leaflets: 1,
+        vaccine_clinical_sheets: 1,
         suppliers: 1,
         purchase_approval_limits: 1,
         purchase_orders: 1,
@@ -527,6 +542,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         finance_balances: 4,
         // saldo inicial, pagamento, despesa, receita extra, os dois lados da sangria e a baixa
         finance_movements: 7,
+        // ADR-0059: o lançamento do banco e o movimento da baixa, conciliados
+        bank_statement_imports: 1,
+        bank_statement_lines: 1,
+        bank_reconciliations: 1,
+        bank_reconciliation_items: 2,
         finance_transfers: 1,
         finance_openings: 1,
         finance_unit_settings: 1,
@@ -668,6 +688,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'sale_revenue_entries'
       | 'finance_balances'
       | 'finance_movements'
+      | 'bank_reconciliations'
+      | 'bank_reconciliation_items'
       | 'tenant_export_chunks'
       | 'tenant_domains';
     const LEDGER_INSERTS: Record<LedgerTable, (t: TenantFixture) => [string, ...unknown[]]> = {
@@ -800,6 +822,21 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'transfer_in', 1, current_date)`,
         t.tenantId,
         t.bankAccountId,
+      ],
+      // ADR-0059: conciliar e desfazer são das funções do banco.
+      bank_reconciliations: (t) => [
+        `INSERT INTO bank_reconciliations (tenant_id, account_id, kind, created_by)
+         VALUES ($1::uuid, $2::uuid, 'match', $3::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.userId,
+      ],
+      bank_reconciliation_items: (t) => [
+        `INSERT INTO bank_reconciliation_items (tenant_id, reconciliation_id, line_id, amount, active)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, false)`,
+        t.tenantId,
+        t.bankReconciliationId,
+        t.bankLineId,
       ],
       tenant_export_chunks: (t) => [
         `INSERT INTO tenant_export_chunks (tenant_id, export_id, seq, data) VALUES ($1::uuid, $2::uuid, 1, '\\x01')`,
@@ -1007,6 +1044,37 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.receiptId,
         t.productId,
+      ],
+      vaccine_aliases: (t) => [
+        `INSERT INTO vaccine_aliases (tenant_id, vaccine_id, alias, alias_key, kind, created_by)
+         VALUES ($1::uuid, $2::uuid, 'Intruso', 'intruso', 'popular', $3::uuid)`,
+        t.tenantId,
+        t.vaccineId,
+        t.userId,
+      ],
+      vaccine_product_images: (t) => [
+        `INSERT INTO vaccine_product_images (tenant_id, product_id, content_type, data, size_bytes, sha256, width, height,
+           rights, updated_by)
+         VALUES ($1::uuid, $2::uuid, 'image/png', '\\x01', 1, repeat('b', 64), 64, 64, 'own', $3::uuid)`,
+        t.tenantId,
+        t.productId,
+        t.userId,
+      ],
+      vaccine_product_leaflets: (t) => [
+        `INSERT INTO vaccine_product_leaflets (tenant_id, product_id, url, verified_by)
+         VALUES ($1::uuid, $2::uuid, 'https://intruso.exemplo.test', $3::uuid)`,
+        t.tenantId,
+        t.productId,
+        t.userId,
+      ],
+      // A ficha da apresentação (a da vacina, do fixture, já tem um rascunho aberto).
+      vaccine_clinical_sheets: (t) => [
+        `INSERT INTO vaccine_clinical_sheets (tenant_id, vaccine_id, product_id, revision, created_by, updated_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, $4::uuid, $4::uuid)`,
+        t.tenantId,
+        t.vaccineId,
+        t.productId,
+        t.userId,
       ],
       consumables: (t) => [
         `INSERT INTO consumables (tenant_id, name, name_key, category, unit)
@@ -1374,6 +1442,21 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.safeAccountId,
         t.unitId,
         t.userId,
+      ],
+      bank_statement_imports: (t) => [
+        `INSERT INTO bank_statement_imports (tenant_id, account_id, file_hash, period_start, period_end, line_count,
+           added_count, imported_by)
+         VALUES ($1::uuid, $2::uuid, repeat('b', 64), '2026-01-01', '2026-01-31', 0, 0, $3::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.userId,
+      ],
+      bank_statement_lines: (t) => [
+        `INSERT INTO bank_statement_lines (tenant_id, import_id, account_id, position, posted_on, amount, fit_id, type, memo)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, '2026-01-02', 1, '2', 'CREDIT', 'LANCAMENTO INTRUSO')`,
+        t.tenantId,
+        t.bankImportId,
+        t.bankAccountId,
       ],
       finance_openings: (t) => [
         `INSERT INTO finance_openings (tenant_id, account_id, amount, requested_by) VALUES ($1::uuid, $2::uuid, 1, $3::uuid)`,
@@ -2138,6 +2221,15 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
             }
             // ADR-0054 §14: a decisão é sobre uma perda que ainda não tem outra.
             if (table === 'fiscal_credit_loss_reviews') params[1] = await perderInsumo(tx, b);
+            // ADR-0060: a foto e a bula são uma por apresentação; o controle usa uma apresentação nova.
+            if (table === 'vaccine_product_images' || table === 'vaccine_product_leaflets') {
+              const [productSql, ...productParams] = inserts.vaccine_products(b);
+              const [product] = await tx.$queryRawUnsafe<{ id: string }[]>(
+                `${productSql} RETURNING id`,
+                ...productParams,
+              );
+              params[1] = product!.id;
+            }
             // ADR-0054 §12: o envio do fixture já tem o insumo dele; aqui vai outro.
             if (table === 'stock_transfer_consumables') {
               params[2] = await criarInsumo(tx, b, 'Agulha de teste');

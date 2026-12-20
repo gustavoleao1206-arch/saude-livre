@@ -9,6 +9,7 @@ import { contractInput } from "@/features/sales/validation";
 import { useSearchParams } from "next/navigation";
 import { suggestedPrice, suggestPrice } from "@/features/packages/price-transfer";
 import { usePackageWorkspace } from "@/features/packages/rollout";
+import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { useCallback, useEffect, useState, Suspense } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -46,6 +47,20 @@ export function PricesPage() {
 }
 function Prices() {
   const enabled = usePackageWorkspace();
+  const { session, network } = useCommerce();
+  const params = useSearchParams();
+  const arrival = catalogArrival(params, session);
+  // O atalho do catálogo abre o preço daquela vacina, e só de quem gere a tabela da rede.
+  if (arrival)
+    return (
+      <>
+        <CatalogReturn arrival={arrival} />
+        <PricesTable
+          key={arrival.vaccineId}
+          vaccineId={network("sales.prices.manage") ? arrival.vaccineId : undefined}
+        />
+      </>
+    );
   return enabled ? <PackagePriceStart /> : <PricesTable />;
 }
 function PackagePriceStart() {
@@ -55,12 +70,18 @@ function PackagePriceStart() {
   const target = id.success && params.get("unidade") === unitId && network("sales.prices.manage") ? id.data : undefined;
   return <PricesTable key={target} target={target} />;
 }
-function PricesTable({ target }: { target?: string }) {
+function PricesTable({ target, vaccineId }: { target?: string; vaccineId?: string }) {
   const { sales, unitId, timezone, network } = useCommerce();
   const state = useLoad(useCallback(() => sales.currentPrices({ unitId }), [sales, unitId]));
+  // Vindo do catálogo, o formulário espera a tabela para mostrar o preço atual ao lado do novo.
+  const [arrived, setArrived] = useState(!!vaccineId);
+  const chosen =
+    arrived && state.data
+      ? (state.data.items.find((p) => p.itemKind === "vaccine" && p.itemId === vaccineId) ?? "vaccine")
+      : null;
   const services = useCursor(useCallback((cursor?: string) => sales.services({ cursor }), [sales]));
   const [tab, setTab] = useState("prices"),
-    [price, setPrice] = useState<C.SaleCurrentPrice | C.SalePriceEntry | "new" | "offer" | null>(
+    [opened, setPrice] = useState<C.SaleCurrentPrice | C.SalePriceEntry | "new" | "offer" | null>(
       target ? "offer" : null,
     ),
     [history, setHistory] = useState<C.SaleCurrentPrice | null>(null),
@@ -68,6 +89,11 @@ function PricesTable({ target }: { target?: string }) {
     [toggle, setToggle] = useState<C.SaleService | null>(null),
     [result, setResult] = useState("");
   const manage = network("sales.prices.manage");
+  const price = opened ?? chosen;
+  const closePrice = () => {
+    setPrice(null);
+    setArrived(false);
+  };
   return (
     <>
       <Tabs value={tab} onValueChange={setTab}>
@@ -164,12 +190,13 @@ function PricesTable({ target }: { target?: string }) {
         </TabsContent>
       </Tabs>
       {price && (
-        <Modal title="Novo preço" onClose={() => setPrice(null)}>
+        <Modal title="Novo preço" onClose={closePrice}>
           <PriceForm
             initial={typeof price === "string" ? undefined : price}
             target={price === "offer" ? target : undefined}
+            vaccineId={price === "vaccine" ? vaccineId : undefined}
             onDone={() => {
-              setPrice(null);
+              closePrice();
               state.reload();
               setResult("Preço cadastrado com a vigência informada.");
             }}
@@ -334,8 +361,11 @@ function PriceForm({
   initial,
   onDone,
   target,
+  vaccineId,
 }: {
   target?: string;
+  /** (ADR-0060) A vacina do atalho do catálogo que ainda não tem preço. */
+  vaccineId?: string;
   initial?: C.SaleCurrentPrice | C.SalePriceEntry;
   onDone: () => void;
 }) {
@@ -344,7 +374,7 @@ function PriceForm({
   const state = useLoad(
     useCallback(
       async () => ({
-        vaccines: await catalog.listVaccines({ status: "active", limit: 100 }),
+        vaccines: await allPages((cursor) => catalog.listVaccines({ status: "active", limit: 100, cursor })),
         services: await sales.services({ status: "active", limit: 100 }),
       }),
       [sales, catalog],
@@ -377,7 +407,7 @@ function PriceForm({
           schema={schema}
           defaults={{
             itemKind: initial?.itemKind ?? (target ? "package" : "vaccine"),
-            itemId: initial?.itemId ?? target ?? "",
+            itemId: initial?.itemId ?? target ?? vaccineId ?? "",
             scope: initial && "unitId" in initial && initial.unitId === null ? "network" : "unit",
             price: initial ? moneyInput(initial.price) : suggestion ? moneyInput(suggestion) : "",
             validFrom: "",
@@ -390,13 +420,31 @@ function PriceForm({
           }}
         >
           <Field name="itemKind" label="Tipo do item" options={C.SALE_ITEM_KIND_LABELS} />
-          <PriceItem vaccines={state.data.vaccines.items} services={state.data.services.items} />
+          <PriceItem vaccines={state.data.vaccines} services={state.data.services.items} />
           <Field name="scope" label="Origem do preço" options={{ network: "Rede", unit: "Unidade ativa" }} />
           <Field name="price" label="Novo preço" type="money" />
+          {initial && "source" in initial && <PriceChange current={initial} />}
           <ValidityField />
         </CommerceForm>
       )}
     </>
+  );
+}
+/** O valor de agora, de onde ele vem, e onde o novo vai valer, antes de cadastrar. */
+function PriceChange({ current }: { current: C.SaleCurrentPrice }) {
+  const { session, unitId } = useCommerce();
+  const { control } = useFormContext();
+  const [price, scope, itemId] = useWatch({ control, name: ["price", "scope", "itemId"] });
+  const next = brazilianMoneySchema().safeParse(price);
+  if (itemId !== current.itemId) return null;
+  const here = session.units.find((u) => u.id === unitId)?.name;
+  return (
+    <p className="text-sm text-muted-foreground">
+      Hoje em {here}: {formatMoney(current.price)},{" "}
+      {current.source === "network" ? "preço da rede" : "preço da unidade"}. O novo,{" "}
+      <strong className="text-foreground">{next.success ? formatMoney(next.data) : "a definir"}</strong>, vale{" "}
+      {scope === "network" ? "para toda a rede. Unidade com preço próprio continua com o dela." : `só em ${here}.`}
+    </p>
   );
 }
 function PriceItem({ vaccines, services }: { vaccines: C.Vaccine[]; services: C.SaleService[] }) {

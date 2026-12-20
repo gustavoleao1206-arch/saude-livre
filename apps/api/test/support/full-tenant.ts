@@ -1,8 +1,10 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { type AccountingFixture, addAccountingRows } from './accounting.js';
+import { addBankStatementRows, type BankStatementFixture } from './bank-statements.js';
 import { addAssessmentRows, type AssessmentFixture } from './assessments.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
+import { addCatalogRows, type CatalogFixture } from './catalog.js';
 import { addConsumableRows, type ConsumableFixture } from './consumables.js';
 import { addCreditRows, type CreditFixture } from './fiscal-credits.js';
 import { addDocumentReadRows, type DocumentReadFixture } from './document-reads.js';
@@ -23,7 +25,7 @@ import { addTransferRows, type TransferFixture } from './transfers.js';
 
 /**
  * A rede de teste com linha em TODA tabela de tenant: a base (M01 a M07) e as linhas do M08 (ADR-0013), do M10a
- * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) da gestão sanitária (ADR-0045 etapa 4), da inteligência gerencial (ADR-0045 etapa 5) e do cadastro pendente (0.57.0) do retrato fiscal (ADR-0049), do custo médio (ADR-0053) e do Contábil (ADR-0056). Usada pela matriz de RLS e pela eliminação da rede
+ * (ADR-0024), do M10c (ADR-0030), do M15 (ADR-0027, 0029 e 0034), da redefinição de senha (ADR-0035), da leitura por IA (ADR-0037), do frasco aberto (ADR-0038) da gestão sanitária (ADR-0045 etapa 4), da inteligência gerencial (ADR-0045 etapa 5) e do cadastro pendente (0.57.0) do retrato fiscal (ADR-0049), do custo médio (ADR-0053) do Contábil (ADR-0056) e do catálogo (ADR-0060). Usada pela matriz de RLS e pela eliminação da rede
  * (ADR-0034).
  */
 export type FullTenantFixture = BaseFixture &
@@ -43,8 +45,10 @@ export type FullTenantFixture = BaseFixture &
   FiscalContentFixture &
   NfeFixture &
   ConsumableFixture &
+  CatalogFixture &
   CreditFixture &
   AccountingFixture &
+  BankStatementFixture &
   AssessmentFixture;
 
 export async function createFullTenantFixture(
@@ -73,6 +77,8 @@ export async function createFullTenantFixture(
     ...(await addHeldMessageRows(client, { ...base, ...applications })),
     ...(await addDocumentReadRows(client, base)),
     ...(await addOpenVialRows(client, base)),
+    // ADR-0060: o nome alternativo, a foto, a bula e a ficha clínica do catálogo.
+    ...(await addCatalogRows(client, base)),
     ...sanitary,
     ...(await addStockManagementRows(client, base)),
     ...(await addStockPendingRows(client, base)),
@@ -88,5 +94,7 @@ export async function createFullTenantFixture(
     ...(await addAccountingRows(client, owner, { ...base, ...sanitary, ...transfers })),
     // ADR-0057: a retenção do contrato, um ajuste, os valores da Receita e uma apuração fechada.
     ...(await addAssessmentRows(client, owner, base)),
+    // ADR-0059: o extrato do banco, com a baixa do fixture conciliada.
+    ...(await addBankStatementRows(client, base)),
   };
 }

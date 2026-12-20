@@ -551,7 +551,8 @@ describe('Contábil: DRE, diário, fechamento, perdas e exportação (ADR-0056, 
     expect(pendencia(await fechamento(), 'purchases_to_match')).toBeUndefined();
     const fechar = (acknowledged: string[], opcoes = chave(), month = mes) =>
       admin.post('/accounting/closings', { month, acknowledged }, opcoes);
-    const AVISOS = ['sales_without_note', 'losses_without_report', 'cash_in_transit'];
+    // ADR-0059: a conta do banco sem o extrato do mês inteiro também avisa.
+    const AVISOS = ['sales_without_note', 'losses_without_report', 'cash_in_transit', 'bank_statement_missing'];
     // O mês ainda não terminou.
     expectProblem(await fechar(AVISOS), 409, 'accounting.closing_blocked');
 

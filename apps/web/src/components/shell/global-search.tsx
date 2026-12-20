@@ -8,6 +8,7 @@ import { ageLabel, errorLabel, unitToday } from "@/features/patients/shared";
 import { Search } from "lucide-react";
 import { useSession } from "@/lib/session/session-provider";
 import { quickActions, visibleNavigation } from "@/config/navigation";
+import { useCatalogView } from "@/features/catalog/workspace/rollout";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -23,6 +24,7 @@ export function GlobalSearch() {
   const [open, setOpen] = useState(false);
   const session = useSession();
   const { permissions, networkPermissions } = session;
+  const catalog = useCatalogView().available;
   const api = useMemo(() => createPatientsData(session), [session]);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{
@@ -139,7 +141,7 @@ export function GlobalSearch() {
             )}
             {!canSearch && <CommandEmpty>Nenhum resultado encontrado.</CommandEmpty>}
             <CommandGroup heading="Navegação">
-              {visibleNavigation(permissions, networkPermissions)
+              {visibleNavigation(permissions, networkPermissions, { catalog })
                 .flatMap((group) => group.items)
                 .filter((item) => item.label.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")))
                 .map((item) => (

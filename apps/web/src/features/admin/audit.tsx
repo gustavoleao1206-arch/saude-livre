@@ -21,9 +21,10 @@ import {
 import { describeChanges } from "./audit-changes";
 const options = (labels: Record<string, string>) => Object.entries(labels).map(([value, label]) => ({ value, label }));
 /** Detalhes gravados com o evento, com rótulos em português (dados sensíveis já mascarados pela API). */
-function AuditChanges({ changes }: { changes: C.AuditEvent["changes"] }) {
+function AuditChanges({ changes, entityType }: Pick<C.AuditEvent, "changes" | "entityType">) {
   const { units } = useSession();
-  const rows = describeChanges(changes, { units });
+  const catalog = ["vaccine", "vaccine_product", "vaccine_sheet"].includes(entityType ?? "");
+  const rows = describeChanges(changes, { units, catalog });
   return (
     <section aria-labelledby="audit-changes" className="space-y-3">
       <h3 id="audit-changes" className="font-semibold">
@@ -304,7 +305,7 @@ function AuditResults({ query }: { query: C.AuditEventListQuery }) {
               </div>
             ))}
           </dl>
-          <AuditChanges changes={selected.changes} />
+          <AuditChanges changes={selected.changes} entityType={selected.entityType} />
         </EditorSheet>
       )}
     </>

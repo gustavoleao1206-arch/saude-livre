@@ -30,6 +30,10 @@ const FIXED_ASSET_FIELDS = [
 ];
 /** (ADR-0022) O endereço da unidade. */
 const UNIT_ADDRESS_FIELDS = ['street', 'number', 'complement', 'district', 'postalCode'];
+const VACCINE_FIELDS = ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode', 'immunizerType'];
+/** (ADR-0060) O link da bula e a identificação da revisão clínica. */
+const LEAFLET_FIELDS = ['url', 'edition', 'documentDate'];
+const SHEET_FIELDS = ['vaccineId', 'productId', 'revision'];
 const PRODUCT_FIELDS = [
   'manufacturer',
   'tradeName',
@@ -526,17 +530,26 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'consent_term.drafted': ['purpose', 'version'],
   'consent_term.published': ['purpose', 'version', 'controllers.cnpj', 'controllers.corporateName'],
   // ---------------------------------------------------------------- M03/M04 (C-08): catálogo e fornecedores
-  'vaccine.created': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'],
-  'vaccine.updated': ['name', 'abbreviation', 'route', 'cardGroup', 'alsoCovers', 'sipniCode'].flatMap((f) => [
-    `before.${f}`,
-    `after.${f}`,
-  ]),
+  'vaccine.created': VACCINE_FIELDS,
+  'vaccine.updated': VACCINE_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
   'vaccine.deactivated': [],
   'vaccine.reactivated': [],
   'vaccine_product.created': ['vaccineId', ...PRODUCT_FIELDS],
   'vaccine_product.updated': PRODUCT_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
   'vaccine_product.deactivated': [],
   'vaccine_product.reactivated': [],
+  // (ADR-0060) O texto da ficha clínica fica nas revisões, fora da auditoria; o motivo da devolução também.
+  'vaccine.aliases_updated': ['before.aliases', 'after.aliases'],
+  'vaccine_product.image_updated': ['rights', 'sha256'],
+  'vaccine_product.image_removed': ['sha256'],
+  'vaccine_product.leaflet_updated': LEAFLET_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'vaccine_product.leaflet_removed': LEAFLET_FIELDS,
+  'vaccine_sheet.drafted': SHEET_FIELDS,
+  'vaccine_sheet.updated': [...SHEET_FIELDS, 'fieldsChanged'],
+  'vaccine_sheet.submitted': SHEET_FIELDS,
+  'vaccine_sheet.returned': SHEET_FIELDS,
+  'vaccine_sheet.published': [...SHEET_FIELDS, 'sourceTitle', 'sourceDate', 'council', 'replacedRevision'],
+  'vaccine_sheet.discarded': SHEET_FIELDS,
   // (ADR-0054 §11) Insumos.
   'consumable.created': CONSUMABLE_FIELDS,
   'consumable.updated': CONSUMABLE_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
@@ -883,8 +896,12 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
   'finance.transfer_reversed': ['kind', 'previousStatus', 'amount', 'reason'],
-  'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount'],
-  'finance.deposit_confirmed': ['amount', 'receivedAmount'],
+  'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount', 'movedOn'],
+  'finance.deposit_confirmed': ['amount', 'receivedAmount', 'receivedOn'],
+  // ADR-0059: nem o histórico do banco nem a observação, que são texto livre.
+  'finance.bank_statement_imported': ['importId', 'periodStart', 'periodEnd', 'lines', 'added'],
+  'finance.bank_reconciled': ['accountId', 'kind', 'ignoreReason', 'amount', 'lineIds', 'movementIds'],
+  'finance.bank_reconciliation_undone': ['accountId', 'kind', 'reason'],
   'finance.payment_not_received': ['saleId', 'paymentId', 'amount', 'reason', 'refundsCancelled'],
 };
 

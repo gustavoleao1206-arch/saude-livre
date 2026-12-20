@@ -121,7 +121,12 @@ function Openings() {
               label="Conta sem movimento"
               options={optionsFor(accounts.data?.items.filter((a) => !a.hasMovements && a.kind !== "transit") ?? [])}
             />
-            <Field name="amount" label="Saldo inicial contado" type="money" />
+            <Field
+              name="amount"
+              label="Saldo inicial contado"
+              type="money"
+              help="No banco, informe o saldo do dia em que a outra pessoa vai aprovar: a conciliação parte desse dia."
+            />
             <Field name="note" label="Nota da implantação" type="textarea" />
           </CommerceForm>
         </Modal>

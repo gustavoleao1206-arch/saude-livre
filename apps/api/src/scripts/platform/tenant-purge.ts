@@ -62,6 +62,12 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['accounting_cost_centers'],
   ['accounting_accounts'],
   ['accounting_settings'],
+  // ADR-0059: o item aponta a conciliação, o lançamento do banco e o movimento; o lançamento, o extrato; o extrato e a
+  // conciliação, a conta e quem gravou.
+  ['bank_reconciliation_items'],
+  ['bank_reconciliations'],
+  ['bank_statement_lines'],
+  ['bank_statement_imports'],
   ['application_screening_answers'],
   ['appointment_contacts'],
   ['appointment_reservations'],
@@ -233,6 +239,10 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['purchase_order_items'],
   ['stock_receipts', 'stock_requests'],
   ['vaccine_packages'],
+  ['vaccine_aliases'],
+  ['vaccine_product_images'],
+  ['vaccine_product_leaflets'],
+  ['vaccine_clinical_sheets'],
   ['client_companies'],
   ['cold_equipments'],
   ['purchase_orders'],

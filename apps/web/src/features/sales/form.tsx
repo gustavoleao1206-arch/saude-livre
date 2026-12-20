@@ -4,6 +4,7 @@ import { PackageWarnings } from "@/features/packages/shared";
 import { SupplyForm } from "@/features/sales/form-errors";
 import { contractInput, withSaleFieldErrors } from "@/features/sales/validation";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useState, Suspense } from "react";
 import { useFieldArray, useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
@@ -29,6 +30,7 @@ import { SaleActions } from "./detail";
 import { useFrontDesk } from "./rollout";
 import { usePackageWorkspace } from "@/features/packages/rollout";
 import { ReviewQuote, PackageStart, type ChosenOffer } from "@/features/packages/offer-checkout";
+import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { QuickSale } from "./quick-sale";
 
 export const discountInput = z
@@ -123,14 +125,22 @@ export function SaleFormPage({ id }: { id?: string }) {
   );
 }
 function SaleEditor({ id, offer }: { id?: string; offer?: ChosenOffer }) {
-  const { sales, unitId } = useCommerce();
+  const { sales, unitId, session } = useCommerce();
+  const arrival = catalogArrival(useSearchParams(), session);
   const state = useLoad(useCallback(async () => (id ? sales.get(id) : null), [sales, id]));
   const prices = useLoad(useCallback(() => sales.currentPrices({ unitId }), [sales, unitId]));
   const [saved, setSaved] = useState<C.Sale | null>(null),
     [result, setResult] = useState("");
   const sale = saved ?? state.data ?? undefined;
+  const unpriced =
+    !id &&
+    !!arrival?.vaccineId &&
+    !!prices.data &&
+    !prices.data.items.some((p) => p.itemKind === "vaccine" && p.itemId === arrival.vaccineId);
   return (
     <>
+      {!id && <CatalogReturn arrival={arrival} />}
+      {unpriced && <Notice>A vacina do catálogo está sem preço nesta unidade e não entrou na venda.</Notice>}
       <LoadState state={state} />
       <LoadState state={prices} />
       <Result>{result}</Result>
@@ -159,7 +169,9 @@ function SaleEditor({ id, offer }: { id?: string; offer?: ChosenOffer }) {
                         { ...newItem(), itemKind: "package", itemId: offer.id, packageQuote: offer.quote, intent: "" },
                       ],
                     }
-                  : draftDefaults(sale)
+                  : !sale && arrival?.vaccineId && !unpriced
+                    ? { ...draftDefaults(), items: [{ ...newItem(), itemId: arrival.vaccineId }] }
+                    : draftDefaults(sale)
               }
               label={result.startsWith("A tabela mudou") ? "Gravar o rascunho de novo" : "Salvar rascunho"}
               onSave={async (v) => {

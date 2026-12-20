@@ -13,7 +13,11 @@ import { createSalesMock } from "@/mocks/commerce/sales";
 import { getCommerceStore } from "@/mocks/commerce/store";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin, cid, reset } from "./fixtures";
-vi.mock("next/navigation", () => ({ usePathname: () => "/financeiro", useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/financeiro",
+  useRouter: () => ({ push: vi.fn() }),
+}));
 beforeAll(installBrowserMocks);
 beforeEach(() => {
   vi.restoreAllMocks();

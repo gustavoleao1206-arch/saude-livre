@@ -5,8 +5,12 @@ import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import {
+  CATALOG_IMAGE_MAX_BYTES,
+  CATALOG_IMAGE_TYPES,
   DATA_IMPORT_FILE_TYPES,
   DATA_IMPORT_MAX_BYTES,
+  BANK_STATEMENT_FILE_TYPE,
+  BANK_STATEMENT_MAX_BYTES,
   DOCUMENT_READING_FILE_TYPES,
   DOCUMENT_READING_MAX_BYTES,
   FISCAL_IBPT_FILE_MAX_BYTES,
@@ -54,6 +58,12 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
     '/api/v1/settings/brand/logo',
     express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '256kb' }),
   );
+  // (ADR-0060) A foto da apresentação chega como a própria imagem, só nesta rota e só nos tipos aceitos: até 500 KB
+  // (acima, 413). O serviço confere os bytes.
+  app.use(
+    '/api/v1/catalog/products/:id/image',
+    express.raw({ type: [...CATALOG_IMAGE_TYPES], limit: CATALOG_IMAGE_MAX_BYTES }),
+  );
   // (ADR-0033) A planilha chega como o próprio arquivo, só nas duas rotas de envio e só nos dois tipos aceitos: até
   // 5 MB (acima, o leitor recusa com 413). O corpo nunca vai para o log (o pino só registra método, caminho e status).
   app.use(
@@ -83,6 +93,11 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   // (ADR-0054) O XML da NF-e de entrada chega como o próprio arquivo, só nesta rota e só nesse tipo: até 2 MB (acima,
   // 413). O serviço lê sem DTD e guarda cifrado; o corpo nunca vai para o log.
   app.use('/api/v1/fiscal/nfe-documents', express.raw({ type: NFE_DOCUMENT_FILE_TYPE, limit: NFE_DOCUMENT_MAX_BYTES }));
+  // (ADR-0059) O extrato OFX do banco, só nesta rota e só nesse tipo: até 2 MB (acima, 413). O arquivo não é guardado.
+  app.use(
+    '/api/v1/finance/bank-reconciliation/statements',
+    express.raw({ type: BANK_STATEMENT_FILE_TYPE, limit: BANK_STATEMENT_MAX_BYTES }),
+  );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   // Esquemas dos contratos (@Body/@Query/@Param({ schema })) → `validation_failed` (Problem).
