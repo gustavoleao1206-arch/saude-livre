@@ -36,8 +36,10 @@ export const lockAccounting = (tx: TenantTransactionClient, tenantId: string): P
 /** O início e o primeiro mês aberto; a rede sem o plano de contas ganha o padrão na primeira leitura. */
 export async function accountingPeriod(tx: TenantTransactionClient, tenantId: string): Promise<AccountingPeriod> {
   // Toda leitura do diário começa aqui, e as visões cruzam a rede inteira: com uma estatística velha do banco, a junção em
-  // laço levava minutos (medido em `dashboard.perf.test.ts`). Vale só nesta transação.
+  // laço levava minutos, e compilar a consulta (JIT) custava mais que rodá-la (medidos em `dashboard.perf.test.ts`). Vale só
+  // nesta transação.
   await tx.$executeRaw`SET LOCAL enable_nestloop = off`;
+  await tx.$executeRaw`SET LOCAL jit = off`;
   const read = () =>
     tx.$queryRaw<{ starts_on: Date; open_from: Date }[]>`
       SELECT p.starts_on, p.open_from FROM accounting_periods p WHERE p.tenant_id = ${tenantId}::uuid`;

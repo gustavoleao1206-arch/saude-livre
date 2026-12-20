@@ -40,6 +40,7 @@ import {
   UserCog,
   Users,
   Wallet,
+  Warehouse,
   type LucideIcon,
 } from "lucide-react";
 import type { PermissionCode } from "@sl/contracts";
@@ -354,6 +355,15 @@ export const navigation: NavigationGroup[] = [
         label: "Perdas de vacina",
         href: "/contabil/perdas",
         icon: FileWarning,
+        permission: "accounting.read",
+        network: true,
+        status: "available",
+      },
+      {
+        id: "accounting-assets",
+        label: "Imobilizado",
+        href: "/contabil/imobilizado",
+        icon: Warehouse,
         permission: "accounting.read",
         network: true,
         status: "available",

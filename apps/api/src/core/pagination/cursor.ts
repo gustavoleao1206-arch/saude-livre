@@ -88,7 +88,9 @@ export type NameCursorList =
   | 'stock_audit_movements'
   // ADR-0056: o diário contábil e as perdas de vacina.
   | 'accounting_entries'
-  | 'accounting_losses';
+  | 'accounting_losses'
+  // ADR-0058: os bens do imobilizado.
+  | 'accounting_fixed_assets';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

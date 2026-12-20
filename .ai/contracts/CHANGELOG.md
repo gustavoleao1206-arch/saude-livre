@@ -1,5 +1,37 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.77.0 — 2026-12-19 (Imobilizado e depreciação)
+
+ADR-0058 (Lucro Real, etapa 6). Migração `20261220140000_m06_imobilizado`. Nenhuma permissão nova.
+
+### Novo
+- `GET /accounting/fixed-assets` (`accounting.read`, rede; cursor) → `FixedAssetPage`: os bens de um CNPJ ou da empresa no mês, com a
+  depreciação anterior, a do mês, a acumulada, o valor contábil e os totais do filtro. Sem situação, vêm os da empresa e os baixados no
+  próprio mês, que somam só na quota.
+- `GET /accounting/fixed-assets/options` → `FixedAssetOptions`: as compras de imobilizado que ainda não viraram bem e os equipamentos da
+  cadeia de frio livres. `GET /accounting/fixed-assets/:id` → `FixedAsset`: a ficha, com o histórico (incluídas as
+  baixas desfeitas), o que a compra lançou no Imobilizado, a soma dos bens dela e a depreciação de cada ano.
+- `POST /accounting/fixed-assets`, `PATCH /accounting/fixed-assets/:id`, `POST /accounting/fixed-assets/:id/moves`, `/:id/disposal`,
+  `/:id/disposal/undo` e `/:id/cancel` (`accounting.manage`; `Idempotency-Key` nos `POST`). Todas devolvem a ficha atualizada.
+- `GET /accounting/fixed-assets/export` (`fiscal.export`, rede; CSRF na leitura): o mapa do mês em CSV ou Excel, com os bens baixados no mês.
+- `depreciationOf`, `depreciationYears`, `suggestedLifeMonths`, `fixedAssetNotices` e `lifeLabel`: as contas usadas pela API, pela tela e
+  pela API fictícia.
+- Problemas `accounting.asset_purchase_exceeded`, `accounting.asset_equipment_taken` e `accounting.asset_invalid_transition`, e sete ações
+  de auditoria.
+
+### Campos novos
+- Categorias de sistema `fixed_asset_purchases` ("Compra de imobilizado") e `fixed_asset_sales` ("Venda de imobilizado").
+- `TITLE_ONLY_EXPENSE_CATEGORY_KEYS`: a compra de imobilizado só entra como conta a pagar. Na despesa do caixa e no ajuste da baixa, a API
+  recusa.
+- Origens novas no diário e três pendências no fechamento do mês (avisos, não impedem): `assets_to_register`, `assets_over_purchase` e
+  `assets_outside_purchases`.
+- `AccountingAccount.acceptsAccounts`: o grupo que aceita conta da rede. O do Imobilizado não aceita (`ACCOUNTING_CLOSED_GROUPS`).
+
+### Mudança de comportamento
+- `GET /dashboard/management`: `expenses` e `net_revenue` deixam de fora as categorias ligadas a contas do ativo, do passivo e do patrimônio.
+  `expenses` passa a somar a depreciação e o valor contábil dos bens baixados.
+- `PUT /accounting/mappings`: uma categoria já pode ser ligada à conta Imobilizado.
+
 ## 0.76.0 — 2026-12-19 (Apuração de CBS e IBS e retenções na fonte)
 
 ADR-0057 (Lucro Real, etapa 8). Migrações `20261220120000_m06_retencoes_na_fonte` e `20261220130000_m13_apuracao_cbs_ibs`.

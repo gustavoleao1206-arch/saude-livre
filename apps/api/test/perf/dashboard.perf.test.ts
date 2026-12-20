@@ -271,6 +271,17 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
         }
         for (const tabela of tabelas) await tx.$executeRawUnsafe(`ALTER TABLE ${tabela} ENABLE TRIGGER USER`);
         await tx.$executeRawUnsafe('ANALYZE sales, sale_items, dose_entitlements');
+        // 200 bens em uso o ano todo (ADR-0058): a depreciação é calculada a cada leitura do diário.
+        await tx.$executeRawUnsafe(
+          `INSERT INTO fixed_assets (tenant_id, number, source, unit_id, legal_entity_id, name, kind, use, cost, acquired_on,
+             in_service_on, life_months, created_by)
+           SELECT u.tenant_id, 1000 + g, 'prior', u.id, u.legal_entity_id, 'Bem ' || g, 'furniture', 'administrative', 1000 + g,
+                  current_date - ${String(DIAS)}, current_date - ${String(DIAS)}, 120,
+                  (SELECT w.id FROM users w WHERE w.tenant_id = u.tenant_id ORDER BY w.id LIMIT 1)
+             FROM generate_series(1, 200) AS g JOIN units u ON u.id = $1::uuid`,
+          mcz,
+        );
+        await tx.$executeRawUnsafe('ANALYZE fixed_assets');
       },
       { timeout: 900_000, maxWait: 30_000 },
     );
@@ -374,6 +385,7 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
       ['contábil, balancete do mês', `/accounting/trial-balance?${empresa}&month=${mes}`],
       ['contábil, fechamento com as pendências', '/accounting/closings'],
       ['contábil, perdas', `/accounting/losses?${empresa}`],
+      ['contábil, imobilizado do mês', `/accounting/fixed-assets?${empresa}&month=${mes}`],
     ];
     const lentas: string[] = [];
     for (const [rotulo, url] of consultas) {

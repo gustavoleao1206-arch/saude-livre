@@ -165,6 +165,10 @@ export const TENANT_TABLES = [
   'accounting_lines',
   'accounting_document_waivers',
   'accounting_loss_reviews',
+  // ADR-0058: o imobilizado
+  'fixed_assets',
+  'fixed_asset_moves',
+  'fixed_asset_undone_disposals',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)

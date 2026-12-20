@@ -4907,3 +4907,88 @@ model AccountingLossReview {
   @@index([tenantId, reviewedBy], map: "accounting_loss_reviews_reviewed_by_purge_idx")
   @@map("accounting_loss_reviews")
 }
+
+/// (ADR-0058) Um bem do imobilizado. A depreciação é calculada, não gravada.
+model FixedAsset {
+  tenantId       String    @map("tenant_id") @db.Uuid
+  id             String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  /// Sequencial da rede.
+  number         Int
+  /// purchase | prior
+  source         String
+  titleId        String?   @map("title_id") @db.Uuid
+  /// Onde o bem começou; depois, vale a última mudança.
+  unitId         String    @map("unit_id") @db.Uuid
+  legalEntityId  String    @map("legal_entity_id") @db.Uuid
+  name           String
+  kind           String
+  /// service | administrative
+  use            String
+  cost           Decimal   @db.Decimal(14, 2)
+  acquiredOn     DateTime  @map("acquired_on") @db.Date
+  inServiceOn    DateTime? @map("in_service_on") @db.Date
+  lifeMonths     Int       @map("life_months")
+  firstUsedOn    DateTime? @map("first_used_on") @db.Date
+  manufacturer   String?
+  model          String?
+  serialNumber   String?   @map("serial_number")
+  equipmentId    String?   @map("equipment_id") @db.Uuid
+  note           String?
+  /// sold | discarded | lost
+  disposalKind   String?   @map("disposal_kind")
+  disposedOn     DateTime? @map("disposed_on") @db.Date
+  disposalReason String?   @map("disposal_reason")
+  disposedAt     DateTime? @map("disposed_at") @db.Timestamptz(6)
+  disposedBy     String?   @map("disposed_by") @db.Uuid
+  cancelledAt    DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy    String?   @map("cancelled_by") @db.Uuid
+  cancelReason   String?   @map("cancel_reason")
+  version        Int       @default(1)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy      String    @map("created_by") @db.Uuid
+  updatedAt      DateTime? @map("updated_at") @db.Timestamptz(6)
+  updatedBy      String?   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, number], map: "fixed_assets_number_key")
+  @@map("fixed_assets")
+}
+
+/// (ADR-0058 §5) As mudanças de unidade do bem: só INSERT.
+model FixedAssetMove {
+  tenantId          String   @map("tenant_id") @db.Uuid
+  id                String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  assetId           String   @map("asset_id") @db.Uuid
+  fromUnitId        String   @map("from_unit_id") @db.Uuid
+  fromLegalEntityId String   @map("from_legal_entity_id") @db.Uuid
+  unitId            String   @map("unit_id") @db.Uuid
+  legalEntityId     String   @map("legal_entity_id") @db.Uuid
+  movedOn           DateTime @map("moved_on") @db.Date
+  reason            String
+  recordedAt        DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
+  recordedBy        String   @map("recorded_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, assetId, movedOn, id], map: "fixed_asset_moves_asset_idx")
+  @@map("fixed_asset_moves")
+}
+
+/// (ADR-0058 §6) As baixas desfeitas, com os dois motivos: só INSERT.
+model FixedAssetUndoneDisposal {
+  tenantId   String   @map("tenant_id") @db.Uuid
+  id         String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  assetId    String   @map("asset_id") @db.Uuid
+  /// sold | discarded | lost
+  kind       String
+  disposedOn DateTime @map("disposed_on") @db.Date
+  reason     String
+  disposedAt DateTime @map("disposed_at") @db.Timestamptz(6)
+  disposedBy String   @map("disposed_by") @db.Uuid
+  undoReason String   @map("undo_reason")
+  undoneAt   DateTime @default(now()) @map("undone_at") @db.Timestamptz(6)
+  undoneBy   String   @map("undone_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@index([tenantId, assetId, id], map: "fixed_asset_undone_disposals_asset_idx")
+  @@map("fixed_asset_undone_disposals")
+}

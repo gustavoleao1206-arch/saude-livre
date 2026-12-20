@@ -232,6 +232,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'accounting_entries',
       'accounting_lines',
       'accounting_loss_reviews',
+      // ADR-0058: a ficha do bem muda só as colunas dela (privilégio por coluna), e a mudança de unidade é só de inclusão.
+      'fixed_assets',
+      'fixed_asset_moves',
+      'fixed_asset_undone_disposals',
       // ADR-0057: a apuração fechada é da função do banco; a retenção do contrato e os valores da Receita são só de inclusão; o
       // ajuste só ganha a anulação (privilégio por coluna).
       'fiscal_assessments',
@@ -571,6 +575,10 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         accounting_lines: 2,
         accounting_document_waivers: 1,
         accounting_loss_reviews: 1,
+        // ADR-0058
+        fixed_assets: 1,
+        fixed_asset_moves: 1,
+        fixed_asset_undone_disposals: 1,
         // ADR-0057
         fiscal_assessments: 1,
         fiscal_assessment_lines: 2,
@@ -1637,6 +1645,35 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'nondeductible', 'Conferência intrusa', $3::uuid)`,
         t.tenantId,
         t.disposalId,
+        t.userId,
+      ],
+      // ADR-0058: outro bem, e a volta do bem do fixture para a primeira unidade.
+      fixed_assets: (t) => [
+        `INSERT INTO fixed_assets (tenant_id, number, source, unit_id, legal_entity_id, name, kind, use, cost, acquired_on,
+           life_months, created_by)
+         VALUES ($1::uuid, 99, 'prior', $2::uuid, $3::uuid, 'Bem intruso', 'other', 'administrative', 1, '2026-01-01', 12, $4::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.legalEntityId,
+        t.userId,
+      ],
+      fixed_asset_moves: (t) => [
+        `INSERT INTO fixed_asset_moves (tenant_id, asset_id, from_unit_id, from_legal_entity_id, unit_id, legal_entity_id,
+           moved_on, reason, recorded_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid, $4::uuid, '2026-03-01', 'Mudança intrusa', $6::uuid)`,
+        t.tenantId,
+        t.fixedAssetId,
+        t.transferUnitId,
+        t.legalEntityId,
+        t.unitId,
+        t.userId,
+      ],
+      fixed_asset_undone_disposals: (t) => [
+        `INSERT INTO fixed_asset_undone_disposals (tenant_id, asset_id, kind, disposed_on, reason, disposed_at, disposed_by,
+           undo_reason, undone_by)
+         VALUES ($1::uuid, $2::uuid, 'lost', '2026-03-01', 'Baixa intrusa', now(), $3::uuid, 'Volta intrusa', $3::uuid)`,
+        t.tenantId,
+        t.fixedAssetId,
         t.userId,
       ],
       // ADR-0057: janeiro de 2027 está fechado no fixture; o ajuste de controle entra em fevereiro.

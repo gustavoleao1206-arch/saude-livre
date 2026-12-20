@@ -38,7 +38,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
-import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
+import { CATEGORY_RULE_SELECT, expenseCategoryRefusal, fixedAssetCategories } from './finance-category-rules.js';
 import { balanceOf, postFinance } from './finance-ledger.js';
 import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
@@ -328,7 +328,7 @@ export class FinanceSettlementsService {
           select: CATEGORY_RULE_SELECT,
         });
         if (adjustment < 0n) {
-          const refusal = expenseCategoryRefusal(category);
+          const refusal = expenseCategoryRefusal(category, await fixedAssetCategories(tx));
           if (refusal) throw fieldError('adjustment.categoryId', refusal);
         } else if (category?.status !== 'active' || category.direction !== 'income') {
           throw fieldError('adjustment.categoryId', 'Selecione uma categoria de receita ativa');

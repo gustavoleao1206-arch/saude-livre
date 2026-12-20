@@ -65,6 +65,7 @@ export * from './fiscal-withholdings.js';
 export * from './customer-advances.js';
 export * from './fiscal-advance-taxes.js';
 export * from './accounting.js';
+export * from './fixed-assets.js';
 export * from './fiscal-assessments.js';
 export * from './crm.js';
 export * from './appointments.js';

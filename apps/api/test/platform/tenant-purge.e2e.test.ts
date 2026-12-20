@@ -360,7 +360,9 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // as visões do diário e as funções de fechar e reabrir.
     // 96 e 97: as retenções na fonte e a apuração de CBS e IBS (ADR-0057): tabelas novas, colunas e guardas, e o mês dos
     // créditos já confirmados, só nas redes que operam.
-    expect(names.length).toBe(97);
+    // 98: o imobilizado (ADR-0058): as tabelas dos bens, das mudanças e das baixas desfeitas, as contas novas pela
+    // accounting_seed e as duas categorias, só nas redes que operam.
+    expect(names.length).toBe(98);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));
@@ -1204,11 +1206,14 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     ).rejects.toThrow(/não está lacrado/);
     expect(await tenantRow(j.tenantId)).toMatchObject({ status: 'active', closed_at: null, purge_started_at: null });
     // A reativação concede os códigos introduzidos desde o começo do encerramento (menos 10 min). O relógio do teste é
-    // anterior ao catálogo do banco de teste, então todos contam como novos e a semente idempotente acrescenta as
-    // categorias financeiras do sistema; fora isso, nenhuma linha muda.
+    // anterior ao catálogo do banco de teste, então todos contam como novos. As sementes idempotentes acrescentam as
+    // categorias financeiras e o plano de contas do sistema (ADR-0058); fora isso, nenhuma linha muda.
     const afterJ = await rowsOf(j.tenantId);
-    expect(afterJ.finance_categories).toBeGreaterThanOrEqual(beforeJ.finance_categories!);
-    expect({ ...afterJ, finance_categories: 0 }).toEqual({ ...beforeJ, finance_categories: 0 });
+    const seeded = { finance_categories: 0, accounting_accounts: 0, accounting_settings: 0 };
+    for (const table of Object.keys(seeded)) {
+      expect(afterJ[table], table).toBeGreaterThanOrEqual(beforeJ[table]!);
+    }
+    expect({ ...afterJ, ...seeded }).toEqual({ ...beforeJ, ...seeded });
 
     // A reativação no meio do lacre (depois da comparação, antes de gravar): o lacre recusa e não grava nada.
     const slugK = await slugOf(k.tenantId);

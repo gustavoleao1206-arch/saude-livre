@@ -576,6 +576,22 @@ export const PROBLEM_CODES = [
     message:
       'Anexe o laudo da autoridade sanitária e a prova da inutilização ao descarte antes de marcar como dedutível.',
   },
+  // (0.77.0, ADR-0058) Imobilizado.
+  {
+    code: 'accounting.asset_purchase_exceeded',
+    status: 409,
+    message: 'A soma dos bens passa do valor da compra. Confira o custo e os bens já cadastrados nela.',
+  },
+  {
+    code: 'accounting.asset_equipment_taken',
+    status: 409,
+    message: 'Este equipamento da cadeia de frio já está ligado a outro bem.',
+  },
+  {
+    code: 'accounting.asset_invalid_transition',
+    status: 409,
+    message: 'O bem já foi baixado ou excluído. Atualize a tela.',
+  },
   {
     code: 'accounting.export_too_large',
     status: 422,

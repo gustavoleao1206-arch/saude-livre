@@ -41,6 +41,7 @@ describe("Mocks e permissões", () => {
       "Lançamentos",
       "Balancete",
       "Perdas de vacina",
+      "Imobilizado",
       "Fechamento do mês",
       "Plano de contas",
       "Exportação contábil",

@@ -41,14 +41,41 @@ const WITHOUT_COST = sql`(coalesce(m.total_cost, 0) = 0 OR coalesce(m.uncosted_d
 /** (ADR-0056) O dia do título no resultado: o da competência, o mesmo do Contábil. */
 const COMPETENCE = sql`accounting_title_date(t.competence_on, t.recurring_id IS NOT NULL, t.due_on, t.issued_on)`;
 
+/**
+ * (ADR-0058) O que o painel lê do Contábil antes da consulta dos fatos: as visões dele, dentro dela, impediriam o banco de
+ * dividir a consulta entre processos (medido em `dashboard.perf.test.ts`).
+ */
+interface Books {
+  /**
+   * As categorias ligadas a uma conta do ativo, do passivo ou do patrimônio, como a compra de imobilizado e a guia dos
+   * tributos retidos: ficam fora do resultado. É a conta de hoje; a DRE de um mês fechado guarda a da época.
+   */
+  readonly offResult: string[];
+  /** A depreciação e as baixas de bens do período. */
+  readonly assets: { readonly d: string; readonly unit: string; readonly method: string; readonly v: string }[];
+}
+async function readBooks(tx: TenantTransactionClient, units: string[], from: string, to: string): Promise<Books> {
+  const categories = await tx.$queryRaw<{ id: string }[]>`
+    SELECT split_part(r.rule, ':', 2) AS id FROM accounting_rules r
+     WHERE r.rule LIKE 'category:%' AND r.section IN ('asset', 'liability', 'equity')`;
+  const assets = await tx.$queryRaw<Books['assets']>`
+    SELECT b.occurred_on::text AS d, b.unit_id::text AS unit,
+           CASE b.rule WHEN 'asset_disposals' THEN 'asset_disposal' ELSE 'depreciation' END AS method, b.amount::text AS v
+      FROM accounting_asset_facts b
+     WHERE b.unit_id = ANY(${units}::uuid[]) AND b.rule IN ('depreciation', 'depreciation_service', 'asset_disposals')
+       AND b.occurred_on BETWEEN ${from}::date AND ${to}::date`;
+  return { offResult: categories.map((c) => c.id), assets };
+}
+
 /** A data local da unidade e o recorte grosso pelo índice (um dia de folga de cada lado). */
 const localDay = (col: Sql) => sql`(${col} AT TIME ZONE u.timezone)::date`;
 const inPeriod = (col: Sql, from: string, to: string) =>
   sql`${col} >= (${from}::date - 1) AND ${col} < (${to}::date + 2)
     AND ${localDay(col)} BETWEEN ${from}::date AND ${to}::date`;
 
-function facts(fact: Fact, units: string[], from: string, to: string): Sql {
+function facts(fact: Fact, units: string[], from: string, to: string, books: Books): Sql {
   const U = sql`${units}::uuid[]`;
+  const inResult = (category: Sql) => sql`coalesce(${category} <> ALL (${books.offResult}::uuid[]), true)`;
   switch (fact) {
     case 'sales_total':
       // O total vendido (indicador comercial): o valor vigente das vendas confirmadas no período.
@@ -74,15 +101,17 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
          WHERE i.unit_id = ANY(${U}) AND ${inPeriod(sql`i.recorded_at`, from, to)}
            AND NOT EXISTS (SELECT 1 FROM cash_reversal_requests q
                             WHERE q.tenant_id = i.tenant_id AND q.income_id = i.id AND q.status = 'approved')
+           AND ${inResult(sql`i.category_id`)}
         UNION ALL
         SELECT ${COMPETENCE}, t.unit_id, NULL, t.category_id, 'finance_income', t.amount, false
           FROM finance_titles t
          WHERE t.unit_id = ANY(${U}) AND t.direction = 'receivable' AND t.origin = 'manual' AND t.status <> 'cancelled'
-           AND ${COMPETENCE} BETWEEN ${from}::date AND ${to}::date`;
+           AND ${inResult(sql`t.category_id`)} AND ${COMPETENCE} BETWEEN ${from}::date AND ${to}::date`;
     case 'expenses':
       // As despesas do caixa (fora as estornadas), os títulos a pagar do Financeiro (manuais, fixos e já pagos; fora os
-      // cancelados; as notas de mercadoria não entram), os serviços das notas recebidas, a CBS e o IBS da apuração e as taxas de cartão. A guia dos tributos retidos
-      // fica de fora: a conta do fornecedor já entrou pelo bruto (ADR-0057 §5).
+      // cancelados; as notas de mercadoria não entram), os serviços das notas recebidas, a CBS e o IBS da apuração e as taxas
+      // de cartão. A guia dos tributos retidos fica de fora, porque a conta do fornecedor já entrou pelo bruto (ADR-0057 §5).
+      // A compra de um bem também: ela entra aos poucos, pela depreciação, e o que sobrar na baixa entra nesse dia (ADR-0058).
       return sql`
         SELECT ${localDay(sql`x.recorded_at`)} AS d, x.unit_id, NULL::uuid AS vaccine_id,
                x.category_id, 'cash_expense'::text AS method, x.amount AS v, false AS zero_cost
@@ -90,21 +119,26 @@ function facts(fact: Fact, units: string[], from: string, to: string): Sql {
          WHERE x.unit_id = ANY(${U}) AND ${inPeriod(sql`x.recorded_at`, from, to)}
            AND NOT EXISTS (SELECT 1 FROM cash_reversal_requests q
                             WHERE q.tenant_id = x.tenant_id AND q.expense_id = x.id AND q.status = 'approved')
+           AND ${inResult(sql`x.category_id`)}
         UNION ALL
         SELECT ${COMPETENCE}, t.unit_id, NULL, t.category_id, 'finance_expense', t.amount, false
           FROM finance_titles t
-          LEFT JOIN finance_categories c ON c.tenant_id = t.tenant_id AND c.id = t.category_id
-          LEFT JOIN finance_categories g ON g.tenant_id = c.tenant_id AND g.id = c.parent_id
          WHERE t.unit_id = ANY(${U}) AND t.direction = 'payable' AND t.status <> 'cancelled'
            AND (t.origin IN ('manual', 'tax_assessment')
              OR (t.origin = 'received_note' AND t.distribution_document_id IS NOT NULL AND t.status <> 'to_review'))
-           AND coalesce(c.system_key, g.system_key, '') <> 'withheld_taxes'
+           AND ${inResult(sql`t.category_id`)}
            AND ${COMPETENCE} BETWEEN ${from}::date AND ${to}::date
         UNION ALL
         SELECT t.issued_on, t.unit_id, NULL, NULL, 'card_fee', t.fee_amount, false
           FROM finance_titles t
          WHERE t.unit_id = ANY(${U}) AND t.origin = 'card' AND t.status <> 'cancelled' AND t.fee_amount > 0
-           AND t.issued_on BETWEEN ${from}::date AND ${to}::date`;
+           AND t.issued_on BETWEEN ${from}::date AND ${to}::date
+        UNION ALL
+        SELECT b.d, b.unit_id, NULL, NULL, b.method, b.v, false
+          FROM unnest(${books.assets.map((a) => a.d)}::date[], ${books.assets.map((a) => a.unit)}::uuid[],
+                      ${books.assets.map((a) => a.method)}::text[], ${books.assets.map((a) => a.v)}::numeric[])
+               AS b(d, unit_id, method, v)
+         WHERE b.d BETWEEN ${from}::date AND ${to}::date`;
     case 'applied_cost':
       // O custo da dose no dia da aplicação; estornada, ele sai no dia do estorno, como a receita (ADR-0055).
       return sql`
@@ -212,9 +246,9 @@ export class DashboardManagementService {
   }
 
   /** Os fatos marcados pelo tipo, numa consulta só (uma ida ao banco para o período). */
-  private tagged(units: string[], from: string, to: string): Sql {
+  private tagged(units: string[], from: string, to: string, books: Books): Sql {
     return unionAll(
-      ALL_FACTS.map((f) => sql`SELECT ${f}::text AS fact, x.d, x.v FROM (${facts(f, units, from, to)}) x`),
+      ALL_FACTS.map((f) => sql`SELECT ${f}::text AS fact, x.d, x.v FROM (${facts(f, units, from, to, books)}) x`),
     );
   }
 
@@ -270,9 +304,10 @@ export class DashboardManagementService {
     from: string,
     to: string,
     advances: number,
+    books: Books,
   ): Promise<Totals> {
     const rows = await tx.$queryRaw<{ fact: Fact; v: Num }[]>`
-      SELECT f.fact, sum(f.v) AS v FROM (${this.tagged(units, from, to)}) f GROUP BY f.fact`;
+      SELECT f.fact, sum(f.v) AS v FROM (${this.tagged(units, from, to, books)}) f GROUP BY f.fact`;
     const of = new Map(rows.map((r) => [r.fact, n(r.v)]));
     return DashboardManagementService.totalsOf(
       (f) => of.get(f) ?? 0,
@@ -327,12 +362,18 @@ export class DashboardManagementService {
         : { from: minusYear(q.from), to: minusYear(q.to) };
     const now = this.clock.now();
     return this.db.run(async (tx) => {
+      const books = await readBooks(
+        tx,
+        units,
+        compared.from < q.from ? compared.from : q.from,
+        compared.to > q.to ? compared.to : q.to,
+      );
       const advances = await this.advancesOf(tx, units, q.to, compared.to);
-      const cmp = await this.totals(tx, units, compared.from, compared.to, advances.compared);
+      const cmp = await this.totals(tx, units, compared.from, compared.to, advances.compared, books);
       // As séries do período atual, por dia, semana ou mês, numa consulta só; os totais do período saem delas.
       const rows = await tx.$queryRaw<{ fact: Fact; p: Date; v: Num }[]>`
         SELECT f.fact, date_trunc(${q.groupBy}::text, f.d::timestamp)::date AS p, sum(f.v) AS v
-          FROM (${this.tagged(units, q.from, q.to)}) f
+          FROM (${this.tagged(units, q.from, q.to, books)}) f
          GROUP BY 1, 2 ORDER BY 2`;
       const seriesOf = (fs: Fact[]) => {
         const m = new Map<string, number>();
@@ -437,12 +478,13 @@ export class DashboardManagementService {
     const kind = DASHBOARD_INDICATOR_KINDS[q.indicator];
     const fmt = kind === 'count' ? count : money;
     return this.db.run(async (tx) => {
+      const books = await readBooks(tx, units, q.from, q.to);
       const all =
         q.indicator === 'customer_advances'
           ? sql`SELECT ${q.to}::date AS d, b.unit_id, NULL::uuid AS vaccine_id, NULL::uuid AS category_id,
                        NULL::text AS method, b.net AS v, false AS zero_cost
                   FROM (${saleBalances(units, q.to)}) b WHERE b.net > 0`
-          : unionAll(fs.map((fact) => sql`SELECT ${FACT_COLUMNS} FROM (${facts(fact, units, q.from, q.to)}) x`));
+          : unionAll(fs.map((fact) => sql`SELECT ${FACT_COLUMNS} FROM (${facts(fact, units, q.from, q.to, books)}) x`));
       const dim =
         q.dimension === 'unit'
           ? sql`f.unit_id::text`
@@ -503,6 +545,8 @@ export class DashboardManagementService {
         cash_expense: 'Despesas do caixa sem categoria',
         finance_expense: 'Títulos a pagar sem categoria',
         card_fee: 'Taxas de cartão',
+        depreciation: 'Depreciação do imobilizado',
+        asset_disposal: 'Baixa de imobilizado',
         open: 'Em aberto ou faturado',
       };
       const label = (k: string | null) => {
