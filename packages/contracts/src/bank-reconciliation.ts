@@ -26,6 +26,7 @@ import {
 } from './finance-settlements.js';
 import { MONEY_PATTERN, MoneyValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
+import { WithholdingSchema } from './withholdings.js';
 
 /*
  * Conciliação bancária e de cartões (0.78.0, ADR-0059; Lucro Real, etapa 7). Ler: `finance.read`. Enviar o extrato, conciliar e
@@ -384,6 +385,8 @@ export const BankTitleOptionSchema = z.object({
   dueOn: IsoDateSchema.nullable(),
   /** O que falta baixar, com o sinal do banco (o débito da adquirente entra negativo no repasse). */
   open: SignedMoneyValueSchema,
+  /** (ADR-0057) Retenções previstas que ainda não saíram: no banco aparece `open` menos elas. */
+  withholdings: z.array(WithholdingSchema),
 });
 export type BankTitleOption = z.infer<typeof BankTitleOptionSchema>;
 

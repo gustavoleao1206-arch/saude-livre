@@ -123,6 +123,7 @@ export class AccountingClosingService {
   private async findings(tx: TenantTransactionClient, month: string): Promise<Findings> {
     const from = monthStart(month);
     const until = monthStart(nextMonth(month));
+    const today = this.clock.now().toLocaleDateString('en-CA', { timeZone: 'America/Sao_Paulo' });
     const rows = await tx.$queryRaw<
       {
         key: AccountingClosingIssueKey | 'waiver';
@@ -278,6 +279,29 @@ export class AccountingClosingService {
         SELECT 'assets_outside_purchases', 'account', l.source_id::text, l.description, l.posted_on, l.amount
           FROM line l
          WHERE l.system_key = 'fixed_assets' AND l.rule LIKE 'category:%' AND l.kind NOT IN ('title', 'opening')
+        UNION ALL
+        -- ADR-0059 §9: o que o banco mostrou e ninguém conferiu. O histórico do banco traz nomes: aqui vai só a conta.
+        SELECT 'bank_unreconciled', 'bank_account', f.id::text,
+               f.name || ' · ' || count(*) || CASE WHEN count(*) = 1 THEN ' lançamento' ELSE ' lançamentos' END,
+               min(b.posted_on), sum(b.amount)
+          FROM bank_line_states b
+          JOIN finance_accounts f ON f.id = b.account_id
+         WHERE b.status = 'pending' AND b.posted_on < ${until}::date
+         GROUP BY f.id, f.name
+        UNION ALL
+        -- A conta em uso com algum dia do mês sem extrato, desde o saldo inicial e até ontem.
+        SELECT 'bank_statement_missing', 'bank_account', f.id::text, f.name, lower(x.missing), NULL
+          FROM finance_accounts f
+          LEFT JOIN bank_account_openings o ON o.account_id = f.id
+         CROSS JOIN LATERAL (SELECT greatest(${from}::date, o.opened_on) AS first, least(${until}::date, ${today}::date) AS last) d
+         CROSS JOIN LATERAL (
+           SELECT datemultirange(daterange(d.first, greatest(d.first, d.last)))
+                    - coalesce(range_agg(daterange(i.period_start, i.period_end, '[]')), '{}'::datemultirange) AS missing
+             FROM bank_statement_imports i WHERE i.account_id = f.id) x
+         WHERE f.kind = 'bank' AND NOT isempty(x.missing)
+           AND EXISTS (SELECT 1 FROM finance_movements m WHERE m.account_id = f.id AND m.business_date < ${until}::date)
+           AND (f.status = 'active' OR EXISTS (SELECT 1 FROM finance_movements m
+                 WHERE m.account_id = f.id AND m.business_date >= ${from}::date AND m.business_date < ${until}::date))
         UNION ALL
         SELECT 'tax_assessment_open', 'assessment', x.root, x.name, NULL, NULL
           FROM (SELECT left(e.cnpj, 8) AS root, min(e.corporate_name) AS name FROM legal_entities e GROUP BY 1) x

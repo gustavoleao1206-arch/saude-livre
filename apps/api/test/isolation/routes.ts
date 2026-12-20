@@ -1,6 +1,7 @@
 import { randomBytes, randomUUIDv7 } from 'node:crypto';
 import {
   type AuthStatus,
+  BANK_STATEMENT_FILE_TYPE,
   formatDigitableLine,
   gtin14,
   isNetworkOnlyPermission,
@@ -465,6 +466,96 @@ export async function bemDe(m: Mundo, lado: Lado): Promise<string> {
     return bem.id;
   });
 }
+/** (ADR-0059) O extrato do banco de cada rede: um lançamento a conciliar e outro já ignorado. */
+export async function extratoDe(
+  m: Mundo,
+  lado: Lado,
+): Promise<{
+  extratoId: string;
+  linhaId: string;
+  linhaIgnoradaId: string;
+  conciliacaoId: string;
+  movimentoId: string;
+}> {
+  const conta = lado.comercial.contaBancoId;
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const movimento = await tx.financeMovement.findFirstOrThrow({
+      where: { accountId: conta, kind: { not: 'opening' } },
+      orderBy: { id: 'asc' },
+      select: { id: true },
+    });
+    if ((await tx.bankStatementImport.count()) === 0) {
+      const extrato = await tx.bankStatementImport.create({
+        data: {
+          tenantId: lado.tenantId,
+          accountId: conta,
+          fileHash: 'c'.repeat(64),
+          periodStart: new Date('2026-01-01T00:00:00Z'),
+          periodEnd: new Date('2026-01-31T00:00:00Z'),
+          lineCount: 2,
+          addedCount: 2,
+          importedBy: lado.adminId,
+        },
+        select: { id: true },
+      });
+      await tx.bankStatementLine.createMany({
+        data: ['A CONCILIAR', 'IGNORADO'].map((memo, position) => ({
+          tenantId: lado.tenantId,
+          importId: extrato.id,
+          accountId: conta,
+          position,
+          postedOn: new Date('2026-01-10T00:00:00Z'),
+          amount: '10.00',
+          fitId: String(position),
+          type: 'CREDIT',
+          memo: `${memo} ${lado.nome}`,
+        })),
+      });
+      const ignorada = await tx.bankStatementLine.findFirstOrThrow({ where: { position: 1 }, select: { id: true } });
+      await tx.$queryRaw`
+        SELECT bank_reconcile(${conta}::uuid, 'ignored', ${[ignorada.id]}::uuid[], ${[] as string[]}::uuid[], 'duplicate',
+                              NULL, ${lado.adminId}::uuid)`;
+    }
+    const linhas = await tx.bankStatementLine.findMany({ orderBy: { position: 'asc' }, select: { id: true } });
+    return {
+      extratoId: (await tx.bankStatementImport.findFirstOrThrow({ select: { id: true } })).id,
+      linhaId: linhas[0]!.id,
+      linhaIgnoradaId: linhas[1]!.id,
+      conciliacaoId: (await tx.bankReconciliation.findFirstOrThrow({ select: { id: true } })).id,
+      movimentoId: movimento.id,
+    };
+  });
+}
+/** (ADR-0059) Lista de uma conta: só o da própria rede; a conta e o cursor da outra são recusados. */
+function listaDaConta(
+  lista: 'statements' | 'lines' | 'movements',
+  cursor: 'bank_statements' | 'bank_lines' | 'bank_movements',
+): Rota {
+  const rota = `GET /finance/bank-reconciliation/${lista}`;
+  const caminho = (id: string) => `/finance/bank-reconciliation/${lista}?accountId=${id}`;
+  return {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: caminho(rnd()), status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const dela = await extratoDe(m, vic);
+      const minhas = await atk.admin.get(caminho(atk.comercial.contaBancoId));
+      if (!v.status(rota, minhas, 200)) return;
+      v.verdade(rota, idsDaLista(minhas).length > 0, 'lista vazia: a prova não exercitou nada');
+      semIdsDe(v, rota, minhas, vic);
+      const texto = JSON.stringify(minhas.body);
+      for (const id of Object.values(dela)) v.verdade(rota, !texto.includes(id), `id ${id} de outro tenant`);
+      await comoInexistente(
+        v,
+        `${rota} da conta de outro tenant`,
+        (id) => atk.admin.get(caminho(id)),
+        vic.comercial.contaBancoId,
+      );
+      const alvo = { statements: dela.extratoId, lines: dela.linhaId, movements: dela.movimentoId }[lista];
+      await cursorAlheio(m, v, `cursor emitido em outro tenant (${cursor})`, atk, vic, cursor, alvo);
+    },
+    contencao: na(SEM_ALVO),
+  };
+}
 const FICHA_DO_BEM = {
   name: 'Invasão',
   kind: 'furniture',
@@ -786,6 +877,11 @@ async function cursorAlheio(
     accounting_losses: `/accounting/losses?legalEntityId=${atk.legalEntityId}`,
     // ADR-0058: os bens do imobilizado.
     accounting_fixed_assets: `/accounting/fixed-assets?legalEntityId=${atk.legalEntityId}&month=${mesDe(m)}`,
+    // ADR-0059: o extrato do banco, os lançamentos e o que falta, por conta (o atacante pede os da própria).
+    bank_statements: `/finance/bank-reconciliation/statements?accountId=${atk.comercial.contaBancoId}`,
+    bank_lines: `/finance/bank-reconciliation/lines?accountId=${atk.comercial.contaBancoId}`,
+    bank_movements: `/finance/bank-reconciliation/movements?accountId=${atk.comercial.contaBancoId}`,
+    missing_documents: `/finance/missing-documents?month=${mesDe(m)}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -11884,6 +11980,199 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         vic,
         'finance_movements',
         vic.comercial.baixaId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+
+  // ================================================================ ADR-0059: conciliação bancária e de cartões
+  'GET /finance/bank-reconciliation/accounts': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/bank-reconciliation/accounts', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const rota = 'GET /finance/bank-reconciliation/accounts';
+      const res = await atk.admin.get('/finance/bank-reconciliation/accounts');
+      if (!v.status(rota, res, 200)) return;
+      const texto = JSON.stringify(res.body);
+      v.verdade(rota, texto.includes(atk.comercial.contaBancoId), 'sem a conta da própria rede');
+      v.verdade(rota, !texto.includes(vic.comercial.contaBancoId), 'conta de outro tenant');
+      semIdsDe(v, rota, res, vic);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/bank-reconciliation/statements': listaDaConta('statements', 'bank_statements'),
+  'GET /finance/bank-reconciliation/lines': listaDaConta('lines', 'bank_lines'),
+  'GET /finance/bank-reconciliation/movements': listaDaConta('movements', 'bank_movements'),
+  'POST /finance/bank-reconciliation/statements': {
+    acesso: FIN_ESCREVER,
+    // O corpo que não é um extrato é recusado antes de tudo.
+    inocua: () => ({
+      caminho: `/finance/bank-reconciliation/statements?accountId=${rnd()}`,
+      corpo: {},
+      status: [422],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      const arquivo = Buffer.from(
+        '<OFX><BANKMSGSRSV1><STMTTRNRS><STMTRS><BANKACCTFROM><BANKID>001<ACCTID>1</BANKACCTFROM>' +
+          '<BANKTRANLIST><DTSTART>20260101<DTEND>20260131</BANKTRANLIST></STMTRS></STMTTRNRS></BANKMSGSRSV1></OFX>',
+      );
+      await comoInexistente(
+        v,
+        'extrato na conta de outro tenant',
+        (id) =>
+          atk.admin.send('post', `/finance/bank-reconciliation/statements?accountId=${id}`, arquivo, {
+            headers: { 'Content-Type': BANK_STATEMENT_FILE_TYPE },
+          }),
+        vic.comercial.contaBancoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/bank-reconciliation/lines/{id}/options': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/bank-reconciliation/lines/${rnd()}/options`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const rota = 'GET /finance/bank-reconciliation/lines/{id}/options';
+      const caminho = (id: string) => `/finance/bank-reconciliation/lines/${id}/options`;
+      const dela = await extratoDe(m, vic);
+      await semRastro(v, rota, atk.admin, 'get', caminho, dela.linhaId);
+      const minhas = await atk.admin.get(caminho((await extratoDe(m, atk)).linhaId));
+      v.status(rota, minhas, 200);
+      semIdsDe(v, rota, minhas, vic);
+      v.verdade(rota, !JSON.stringify(minhas.body).includes(dela.movimentoId), 'movimento de outro tenant');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/bank-reconciliation/suggestions': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: `/finance/bank-reconciliation/suggestions?accountId=${rnd()}`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      const pedir = (id: string) => atk.admin.get(`/finance/bank-reconciliation/suggestions?accountId=${id}`);
+      await comoInexistente(v, 'sugestões da conta de outro tenant', pedir, vic.comercial.contaBancoId);
+      semIdsDe(v, 'GET /finance/bank-reconciliation/suggestions', await pedir(atk.comercial.contaBancoId), vic);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/bank-reconciliation/reconciliations': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: '/finance/bank-reconciliation/reconciliations',
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) => {
+      const [minha, dela] = [await extratoDe(m, atk), await extratoDe(m, vic)];
+      const conciliar = (resolution: object, lineIds = [minha.linhaId], accountId = atk.comercial.contaBancoId) =>
+        atk.admin.post(
+          '/finance/bank-reconciliation/reconciliations',
+          { accountId, items: [{ lineIds, resolution }] },
+          chave(),
+        );
+      const ignorar = { kind: 'ignored', reason: 'duplicate' };
+      const novo = (
+        unitId: string,
+        categoryId: string,
+        counterparty: object = { kind: 'other', name: ISOLAMENTO },
+      ) => ({
+        kind: 'entry',
+        unitId,
+        categoryId,
+        counterparty,
+        description: ISOLAMENTO,
+      });
+      const provas: [string, (id: string) => Promise<Resposta>, string][] = [
+        ['conta', (id) => conciliar(ignorar, undefined, id), vic.comercial.contaBancoId],
+        ['lançamento do banco', (id) => conciliar(ignorar, [id]), dela.linhaId],
+        ['movimento', (id) => conciliar({ kind: 'match', movementIds: [id] }), dela.movimentoId],
+        [
+          'título',
+          (id) => conciliar({ kind: 'settlement', titles: [{ titleId: id, principal: '10.00' }] }),
+          vic.comercial.tituloId,
+        ],
+        ['depósito', (id) => conciliar({ kind: 'deposit', transferId: id }), vic.comercial.transferenciaId],
+        ['conta da transferência', (id) => conciliar({ kind: 'transfer', accountId: id }), vic.comercial.cofreId],
+        ['unidade do lançamento novo', (id) => conciliar(novo(id, atk.comercial.categoriaId)), vic.unitId],
+        ['categoria do lançamento novo', (id) => conciliar(novo(atk.unitId, id)), vic.comercial.categoriaId],
+        [
+          'fornecedor do lançamento novo',
+          (id) => conciliar(novo(atk.unitId, atk.comercial.categoriaId, { kind: 'supplier', supplierId: id })),
+          vic.suprimentos.fornecedorId,
+        ],
+      ];
+      for (const [nome, enviar, id] of provas)
+        await comoInexistente(v, `conciliação com ${nome} de outro tenant`, enviar, id);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/bank-reconciliation/reconciliations/{id}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/bank-reconciliation/reconciliations/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/bank-reconciliation/reconciliations/{id}',
+        atk.admin,
+        'get',
+        (id) => `/finance/bank-reconciliation/reconciliations/${id}`,
+        (await extratoDe(m, vic)).conciliacaoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/bank-reconciliation/reconciliations/{id}/undo': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({
+      caminho: `/finance/bank-reconciliation/reconciliations/${rnd()}/undo`,
+      corpo: { reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/bank-reconciliation/reconciliations/{id}/undo',
+        atk.admin,
+        'post',
+        (id) => `/finance/bank-reconciliation/reconciliations/${id}/undo`,
+        (await extratoDe(m, vic)).conciliacaoId,
+        { reason: ISOLAMENTO },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/card-receivables': {
+    acesso: FIN_LER,
+    inocua: (m) => ({ caminho: `/finance/card-receivables?month=${mesDe(m)}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const pedir = (resto = '') => atk.admin.get(`/finance/card-receivables?month=${mesDe(m)}${resto}`);
+      semIdsDe(v, 'GET /finance/card-receivables', await pedir(), vic);
+      await comoInexistente(
+        v,
+        'cartões do CNPJ de outro tenant',
+        (id) => pedir(`&legalEntityId=${id}`),
+        vic.legalEntityId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/missing-documents': {
+    acesso: FIN_LER,
+    inocua: (m) => ({ caminho: `/finance/missing-documents?month=${mesDe(m)}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /finance/missing-documents',
+        await atk.admin.get(`/finance/missing-documents?month=${mesDe(m)}`),
+        vic,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (missing_documents)',
+        atk,
+        vic,
+        'missing_documents',
+        vic.comercial.tituloId,
       );
     },
     contencao: na(SEM_ALVO),

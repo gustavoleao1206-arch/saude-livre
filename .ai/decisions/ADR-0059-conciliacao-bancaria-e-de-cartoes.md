@@ -19,7 +19,9 @@ quando alguém confere à mão, e a DRE e o saldo ficam errados até lá.
    lançamentos. Não lê entidades externas. O extrato de cartão de crédito é recusado: aqui entra só conta bancária.
 4. O arquivo **não é guardado**. Ficam os lançamentos e a impressão digital (SHA-256), que impede o mesmo arquivo de entrar duas vezes.
 5. O banco e a conta do arquivo são comparados com os da conta cadastrada. Se não batem, o envio é recusado.
-6. No histórico do banco, CPF, e-mail e telefone são mascarados antes de gravar. O histórico nunca vai para log, auditoria ou URL.
+6. O lançamento com data futura no arquivo (débito agendado) não entra: ele volta no extrato do dia em que acontecer. O período do extrato
+   termina, no máximo, hoje. Quando o arquivo traz mais de um extrato da mesma conta, eles são juntados.
+7. No histórico do banco, CPF, e-mail e telefone são mascarados antes de gravar. O histórico nunca vai para log, auditoria ou URL.
 
 ### 2.1 O mesmo lançamento em dois arquivos
 
@@ -56,7 +58,9 @@ Um lançamento do banco fica **a conciliar** até ter um destes destinos:
    o estorno de sempre, com outra pessoa.
 5. O lançamento conciliado **não pode ser estornado** sem antes desfazer a conciliação. Sem isso, o banco diria uma coisa e o CRM outra.
 6. A baixa estornada por inteiro soma zero e sai da lista. A estornada em parte vale pelo que sobrou.
-7. O que o extrato traz até o dia do saldo inicial da conta entra já ignorado ("anterior ao saldo inicial"): esse dinheiro está no saldo.
+7. O que o extrato traz até o dia do saldo inicial da conta entra já ignorado ("anterior ao saldo inicial"): esse dinheiro está no saldo. Ele
+   pode ser ligado ou ignorado, mas não vira baixa, transferência nem lançamento novo com data anterior ao saldo inicial.
+8. Um envio concilia até 50 lançamentos, **tudo ou nada**. A repetição com a mesma chave devolve a mesma resposta.
 
 ## 4. Sugestões
 
@@ -112,15 +116,18 @@ Dois avisos, que não impedem o fechamento: lançamentos do banco a conciliar e 
 
 - Nenhuma permissão nova. Ver pede `finance.read`; conciliar, enviar e desfazer, `finance.write`.
 - A conta bancária sem unidade é da rede. A da unidade segue o acesso da unidade. O saldo do banco só aparece para quem lê a rede.
-- O Gerente vê cartões e documentos da própria unidade.
-- Registro: quem enviou, quem conciliou e quem desfez, com o motivo. A conciliação desfeita continua no histórico.
+- Quem vê a conta da unidade na conciliação vê todos os lançamentos dela: o extrato do banco já mostra todos.
+- Escolher o par e ver as sugestões pede `finance.write`, porque mostram contas a pagar e a receber.
+- O Gerente vê cartões e documentos da própria unidade, sem os ajustes do repasse, que são da conta inteira.
+- Registro: quem enviou, quem conciliou e quem desfez, com o motivo. O histórico do banco e a observação não entram na auditoria. A conciliação desfeita continua no histórico.
 
 ## 11. Banco de dados
 
-- `bank_statement_imports` e `bank_statement_lines` só recebem inclusão.
+- `bank_statement_imports` e `bank_statement_lines` só recebem inclusão. Saem na exportação da rede e na eliminação dela.
 - `bank_reconciliations` e `bank_reconciliation_items` são gravadas só pelas funções `bank_reconcile` e `bank_reconcile_undo`, que travam a conta
-  na mesma ordem do livro-razão (`finance_lock_account`), conferem a conta, a soma e se o lançamento está livre. A API só tem leitura.
+  na mesma ordem do livro-razão (`bank_lock_accounts`), conferem a conta, a soma e se o lançamento está livre. A API só tem leitura.
 - Um gatilho em `finance_movements` recusa o estorno de lançamento conciliado.
+- A rede em encerramento não concilia nem lança: `finance_post` e as funções da conciliação só atendem a rede em operação (ADR-0034).
 
 ## 12. Fora desta etapa
 

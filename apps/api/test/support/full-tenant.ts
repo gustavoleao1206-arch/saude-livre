@@ -1,5 +1,6 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { type AccountingFixture, addAccountingRows } from './accounting.js';
+import { addBankStatementRows, type BankStatementFixture } from './bank-statements.js';
 import { addAssessmentRows, type AssessmentFixture } from './assessments.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
@@ -45,6 +46,7 @@ export type FullTenantFixture = BaseFixture &
   ConsumableFixture &
   CreditFixture &
   AccountingFixture &
+  BankStatementFixture &
   AssessmentFixture;
 
 export async function createFullTenantFixture(
@@ -88,5 +90,7 @@ export async function createFullTenantFixture(
     ...(await addAccountingRows(client, owner, { ...base, ...sanitary, ...transfers })),
     // ADR-0057: a retenção do contrato, um ajuste, os valores da Receita e uma apuração fechada.
     ...(await addAssessmentRows(client, owner, base)),
+    // ADR-0059: o extrato do banco, com a baixa do fixture conciliada.
+    ...(await addBankStatementRows(client, base)),
   };
 }

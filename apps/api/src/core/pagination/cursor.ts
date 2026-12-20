@@ -90,7 +90,12 @@ export type NameCursorList =
   | 'accounting_entries'
   | 'accounting_losses'
   // ADR-0058: os bens do imobilizado.
-  | 'accounting_fixed_assets';
+  | 'accounting_fixed_assets'
+  // ADR-0059: os extratos, os lançamentos do banco, os do CRM sem o par e as despesas sem documento.
+  | 'bank_statements'
+  | 'bank_lines'
+  | 'bank_movements'
+  | 'missing_documents';
 /** A quem o cursor foi entregue (tenant e usuário da sessão). */
 export interface CursorOwner {
   readonly tenantId: string;

@@ -28,6 +28,7 @@ enviar, conciliar e desfazer, `finance.write`. A conta bancária sem unidade é 
 ### Campos novos
 - `FinanceTransferCreateRequest.movedOn` e `FinanceDepositConfirmRequest.receivedOn`, opcionais: o dia em que o dinheiro andou. Sem eles, hoje.
   `FinanceTransfer.movedOn` e `receivedOn` na resposta.
+- `BankTitleOption.withholdings`: as retenções combinadas na conta, para a baixa já vir com elas.
 - Duas pendências no fechamento do mês (avisos, não impedem): `bank_unreconciled` e `bank_statement_missing`, com o alvo `bank_account`.
 
 ### Mudança de comportamento

@@ -4293,6 +4293,200 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/finance/bank-reconciliation/accounts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Contas bancárias, com o que falta conciliar, os dias com extrato e a diferença de saldo explicada */
+    get: operations['listBankReconciliationAccounts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/statements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Extratos enviados de uma conta, do mais recente (cursor) */
+    get: operations['listBankStatements'];
+    put?: never;
+    /**
+     * Lê o extrato em OFX e guarda os lançamentos que ainda não existem; o mesmo arquivo de novo não duplica
+     * @description O corpo é o próprio arquivo, que não é guardado. CPF, e-mail e telefone do histórico são mascarados.
+     */
+    post: operations['storeBankStatement'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/lines': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lançamentos do banco, do mais recente (cursor) */
+    get: operations['listBankStatementLines'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/lines/{id}/options': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** O que pode ser o par de um lançamento do banco, do mais parecido ao menos */
+    get: operations['getBankLineOptions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/movements': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Lançamentos do CRM que ainda não têm o par no banco, do mais recente (cursor) */
+    get: operations['listBankPendingMovements'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/suggestions': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Os pares sem dúvida, para a pessoa conferir e confirmar; nada é conciliado sozinho */
+    get: operations['listBankSuggestions'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/reconciliations': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Concilia até 50 lançamentos do banco de uma conta, tudo ou nada
+     * @description A baixa, o depósito, a transferência e o lançamento novo são registrados com a data e a conta do banco.
+     */
+    post: operations['createBankReconciliations'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/reconciliations/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Uma conciliação, com os dois lados */
+    get: operations['getBankReconciliation'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/bank-reconciliation/reconciliations/{id}/undo': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Desfaz a conciliação, com o motivo; a baixa ou a transferência continua lançada */
+    post: operations['undoBankReconciliation'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/card-receivables': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Cartões do mês por adquirente: o que vence, o que entrou e a taxa contratada contra a efetiva */
+    get: operations['getCardReceivables'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/finance/missing-documents': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Despesas do mês sem documento fiscal, com a mesma regra do fechamento (cursor) */
+    get: operations['listMissingDocuments'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sales-desk/counter': {
     parameters: {
       query?: never;
@@ -9061,6 +9255,12 @@ export interface components {
         | 'finance.settlement_exceeds_open'
         | 'finance.title_not_approved'
         | 'finance.charges_not_authorized'
+        | 'finance.bank_statement_invalid'
+        | 'finance.bank_statement_other_account'
+        | 'finance.reconciliation_mismatch'
+        | 'finance.bank_line_reconciled'
+        | 'finance.movement_reconciled'
+        | 'finance.reconciliation_undone'
         | 'finance.installments_mismatch'
         | 'intercompany.month_open'
         | 'intercompany.already_closed'
@@ -10500,6 +10700,9 @@ export interface components {
         | 'finance.transfer_recorded'
         | 'finance.deposit_confirmed'
         | 'finance.transfer_reversed'
+        | 'finance.bank_statement_imported'
+        | 'finance.bank_reconciled'
+        | 'finance.bank_reconciliation_undone'
         | 'finance.payment_not_received'
         | 'user.professional_registry_updated'
         | 'application.created'
@@ -10700,6 +10903,7 @@ export interface components {
         | 'fiscal_assessment'
         | 'fiscal_assessment_adjustment'
         | 'fixed_asset'
+        | 'bank_reconciliation'
         | 'accounting_settings'
         | 'accounting_account'
         | 'accounting_cost_center'
@@ -16631,6 +16835,10 @@ export interface components {
       receivedAmount: string | null;
       note: string | null;
       receiveNote: string | null;
+      /** Format: date */
+      movedOn: string;
+      /** Format: date */
+      receivedOn: string | null;
       recorded: {
         /** Format: date-time */
         at: string;
@@ -16667,6 +16875,11 @@ export interface components {
        */
       amount: string;
       note?: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      movedOn: string | null;
     };
     FinanceDepositConfirmRequest: {
       /**
@@ -16675,6 +16888,11 @@ export interface components {
        */
       receivedAmount: string;
       note?: string | null;
+      /**
+       * Format: date
+       * @default null
+       */
+      receivedOn: string | null;
     };
     FinanceTransferReversalRequest: {
       reason: string;
@@ -17149,6 +17367,524 @@ export interface components {
     IntercompanyClosingReverse: {
       version: number;
       reason: string;
+    };
+    BankReconciliationAccountList: {
+      items: components['schemas']['BankReconciliationAccount'][];
+    };
+    BankReconciliationAccount: {
+      /** Format: uuid */
+      id: string;
+      name: string;
+      legalEntity: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
+      unit: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      } | null;
+      bankCode: string | null;
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      canWrite: boolean;
+      pending: {
+        count: number;
+        inflow: string;
+        outflow: string;
+      };
+      missingInBank: {
+        count: number;
+        total: string;
+      };
+      lastImport: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      } | null;
+      coverage: {
+        /** Format: date */
+        from: string;
+        /** Format: date */
+        to: string;
+        gaps: {
+          /** Format: date */
+          from: string;
+          /** Format: date */
+          to: string;
+        }[];
+      } | null;
+      balance: {
+        /** Format: date */
+        on: string;
+        bank: string;
+        crm: string;
+        difference: string;
+        pendingLines: string;
+        ignoredLines: string;
+        missingInBank: string;
+        otherDates: string;
+        unexplained: string;
+      } | null;
+    };
+    BankStatementImportPage: {
+      items: components['schemas']['BankStatementImport'][];
+      nextCursor: string | null;
+    };
+    BankStatementImport: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      accountId: string;
+      /** Format: date */
+      periodStart: string;
+      /** Format: date */
+      periodEnd: string;
+      lines: number;
+      added: number;
+      beforeOpening: number;
+      balance: {
+        amount: string;
+        /** Format: date */
+        on: string;
+      } | null;
+      imported: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+    };
+    BankStatementUploaded: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      accountId: string;
+      /** Format: date */
+      periodStart: string;
+      /** Format: date */
+      periodEnd: string;
+      lines: number;
+      added: number;
+      beforeOpening: number;
+      balance: {
+        amount: string;
+        /** Format: date */
+        on: string;
+      } | null;
+      imported: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      created: boolean;
+    };
+    BankStatementLinePage: {
+      items: components['schemas']['BankStatementLine'][];
+      nextCursor: string | null;
+    };
+    BankStatementLine: {
+      /** Format: uuid */
+      id: string;
+      /** Format: date */
+      postedOn: string;
+      amount: string;
+      memo: string;
+      reference: string | null;
+      /** Format: uuid */
+      accountId: string;
+      /** @enum {string} */
+      status: 'pending' | 'reconciled' | 'ignored';
+      reconciliation: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind: 'match' | 'settlement' | 'deposit' | 'transfer' | 'entry' | 'offset' | 'ignored';
+        /** @enum {string|null} */
+        ignoreReason: 'duplicate' | 'automatic_investment' | 'before_opening' | 'other' | null;
+        note: string | null;
+        created: {
+          /** Format: date-time */
+          at: string;
+          /** Format: uuid */
+          userId: string | null;
+          name: string;
+        };
+      } | null;
+    };
+    BankLineOptions: {
+      line: components['schemas']['BankStatementLine'];
+      movements: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind:
+          | 'opening'
+          | 'sale_payment'
+          | 'sale_refund'
+          | 'cash_expense'
+          | 'cash_income'
+          | 'transfer_out'
+          | 'transfer_in'
+          | 'cash_difference'
+          | 'reversal'
+          | 'settlement'
+          | 'settlement_reversal';
+        /** Format: date */
+        businessDate: string;
+        amount: string;
+        description: string;
+        /** Format: uuid */
+        settlementBatchId: string | null;
+        /** Format: uuid */
+        transferId: string | null;
+      }[];
+      titles: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        origin:
+          | 'sale_invoice'
+          | 'sale_credit'
+          | 'card'
+          | 'counter_pix'
+          | 'counter_transfer'
+          | 'acquirer_debit'
+          | 'stock_receipt'
+          | 'refund'
+          | 'manual'
+          | 'legacy'
+          | 'intercompany'
+          | 'received_note'
+          | 'tax_assessment';
+        description: string;
+        counterparty: string;
+        unitName: string;
+        /** Format: date */
+        dueOn: string | null;
+        open: string;
+        withholdings: components['schemas']['Withholding'][];
+      }[];
+      cards: {
+        acquirer: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        /** Format: date */
+        dueOn: string;
+        open: string;
+        titles: {
+          /** Format: uuid */
+          id: string;
+          /** @enum {string} */
+          origin:
+            | 'sale_invoice'
+            | 'sale_credit'
+            | 'card'
+            | 'counter_pix'
+            | 'counter_transfer'
+            | 'acquirer_debit'
+            | 'stock_receipt'
+            | 'refund'
+            | 'manual'
+            | 'legacy'
+            | 'intercompany'
+            | 'received_note'
+            | 'tax_assessment';
+          description: string;
+          counterparty: string;
+          unitName: string;
+          /** Format: date */
+          dueOn: string | null;
+          open: string;
+          withholdings: components['schemas']['Withholding'][];
+        }[];
+      }[];
+      deposits: {
+        /** Format: uuid */
+        id: string;
+        from: string;
+        /** Format: date */
+        sentOn: string;
+        amount: string;
+      }[];
+      opposites: {
+        /** Format: uuid */
+        id: string;
+        /** Format: date */
+        postedOn: string;
+        amount: string;
+        memo: string;
+        reference: string | null;
+      }[];
+      accounts: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      }[];
+      truncated: boolean;
+    };
+    BankPendingMovementPage: {
+      items: components['schemas']['BankPendingMovement'][];
+      nextCursor: string | null;
+    };
+    BankPendingMovement: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      kind:
+        | 'opening'
+        | 'sale_payment'
+        | 'sale_refund'
+        | 'cash_expense'
+        | 'cash_income'
+        | 'transfer_out'
+        | 'transfer_in'
+        | 'cash_difference'
+        | 'reversal'
+        | 'settlement'
+        | 'settlement_reversal';
+      /** Format: date */
+      businessDate: string;
+      amount: string;
+      description: string;
+      /** Format: uuid */
+      settlementBatchId: string | null;
+      /** Format: uuid */
+      transferId: string | null;
+      covered: boolean;
+    };
+    BankSuggestionList: {
+      items: {
+        line: {
+          /** Format: uuid */
+          id: string;
+          /** Format: date */
+          postedOn: string;
+          amount: string;
+          memo: string;
+          reference: string | null;
+        };
+        /** @enum {string} */
+        kind: 'movement' | 'deposit' | 'card' | 'title';
+        label: string;
+        /** Format: date */
+        on: string;
+        resolution: components['schemas']['BankResolution'];
+      }[];
+      total: number;
+    };
+    BankResolution:
+      | {
+          /** @enum {string} */
+          kind: 'match';
+          movementIds: string[];
+        }
+      | {
+          /** @enum {string} */
+          kind: 'settlement';
+          titles: components['schemas']['SettlementLineInput'][];
+          adjustment?: components['schemas']['SettlementAdjustmentInput'] | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'deposit';
+          /** Format: uuid */
+          transferId: string;
+          note?: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'transfer';
+          /** Format: uuid */
+          accountId: string;
+          note?: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'entry';
+          /** Format: uuid */
+          unitId: string;
+          /** Format: uuid */
+          categoryId: string;
+          counterparty: components['schemas']['FinanceManualCounterparty'];
+          description: string;
+          documentNumber?: string | null;
+          /** @default null */
+          competence: string | null;
+        }
+      | {
+          /** @enum {string} */
+          kind: 'offset';
+        }
+      | {
+          /** @enum {string} */
+          kind: 'ignored';
+          /** @enum {string} */
+          reason: 'duplicate' | 'automatic_investment' | 'other';
+          note?: string | null;
+        };
+    BankReconciliationCreateRequest: {
+      /** Format: uuid */
+      accountId: string;
+      items: components['schemas']['BankReconciliationItemInput'][];
+    };
+    BankReconciliationItemInput: {
+      lineIds: string[];
+      resolution: components['schemas']['BankResolution'];
+    };
+    BankReconciliationList: {
+      items: components['schemas']['BankReconciliation'][];
+    };
+    BankReconciliation: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      accountId: string;
+      /** @enum {string} */
+      kind: 'match' | 'settlement' | 'deposit' | 'transfer' | 'entry' | 'offset' | 'ignored';
+      /** @enum {string|null} */
+      ignoreReason: 'duplicate' | 'automatic_investment' | 'before_opening' | 'other' | null;
+      note: string | null;
+      lines: {
+        /** Format: uuid */
+        id: string;
+        /** Format: date */
+        postedOn: string;
+        amount: string;
+        memo: string;
+        reference: string | null;
+      }[];
+      movements: {
+        /** Format: uuid */
+        id: string;
+        /** @enum {string} */
+        kind:
+          | 'opening'
+          | 'sale_payment'
+          | 'sale_refund'
+          | 'cash_expense'
+          | 'cash_income'
+          | 'transfer_out'
+          | 'transfer_in'
+          | 'cash_difference'
+          | 'reversal'
+          | 'settlement'
+          | 'settlement_reversal';
+        /** Format: date */
+        businessDate: string;
+        amount: string;
+        description: string;
+        /** Format: uuid */
+        settlementBatchId: string | null;
+        /** Format: uuid */
+        transferId: string | null;
+      }[];
+      created: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      undone: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+    };
+    BankReconciliationUndoRequest: {
+      reason: string;
+    };
+    CardReceivablesReport: {
+      month: string;
+      acquirers: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+        due: {
+          titles: number;
+          gross: string;
+          fee: string;
+          net: string;
+          settled: string;
+          writtenOff: string;
+          overdue: string;
+          upcoming: string;
+        };
+        received: {
+          gross: string;
+          fee: string;
+          adjustments: string;
+          debits: string;
+          amount: string;
+          contractedPercent: string | null;
+          effectivePercent: string | null;
+        };
+      }[];
+      total: {
+        due: {
+          titles: number;
+          gross: string;
+          fee: string;
+          net: string;
+          settled: string;
+          writtenOff: string;
+          overdue: string;
+          upcoming: string;
+        };
+        received: {
+          gross: string;
+          fee: string;
+          adjustments: string;
+          debits: string;
+          amount: string;
+          contractedPercent: string | null;
+          effectivePercent: string | null;
+        };
+      };
+      days: {
+        /** Format: date */
+        dueOn: string;
+        acquirer: {
+          /** Format: uuid */
+          id: string;
+          name: string;
+        };
+        titles: number;
+        net: string;
+        settled: string;
+        open: string;
+        /** @enum {string} */
+        status: 'received' | 'partial' | 'overdue' | 'upcoming';
+      }[];
+    };
+    MissingDocumentPage: {
+      items: {
+        /** Format: uuid */
+        titleId: string;
+        description: string;
+        counterparty: string;
+        unitName: string;
+        category: string | null;
+        /** Format: date */
+        on: string;
+        amount: string;
+        paid: boolean;
+      }[];
+      nextCursor: string | null;
+      count: number;
+      total: string;
     };
     SaleOtherUnitList: {
       items: components['schemas']['SaleOtherUnitSummary'][];
@@ -23883,7 +24619,9 @@ export interface components {
           | 'assets_to_register'
           | 'assets_over_purchase'
           | 'assets_outside_purchases'
-          | 'tax_assessment_open';
+          | 'tax_assessment_open'
+          | 'bank_unreconciled'
+          | 'bank_statement_missing';
         /** @enum {string} */
         severity: 'blocking' | 'warning';
         label: string;
@@ -23891,7 +24629,16 @@ export interface components {
         amount: string | null;
         items: {
           /** @enum {string} */
-          target: 'title' | 'sale' | 'receipt' | 'cash_session' | 'disposal' | 'account' | 'assessment' | 'none';
+          target:
+            | 'title'
+            | 'sale'
+            | 'receipt'
+            | 'cash_session'
+            | 'disposal'
+            | 'account'
+            | 'assessment'
+            | 'bank_account'
+            | 'none';
           id: string | null;
           label: string;
           /** Format: date */
@@ -23946,7 +24693,9 @@ export interface components {
           | 'assets_to_register'
           | 'assets_over_purchase'
           | 'assets_outside_purchases'
-          | 'tax_assessment_open';
+          | 'tax_assessment_open'
+          | 'bank_unreconciled'
+          | 'bank_statement_missing';
         count: number;
       }[];
       reopened: {
@@ -23977,6 +24726,8 @@ export interface components {
         | 'assets_over_purchase'
         | 'assets_outside_purchases'
         | 'tax_assessment_open'
+        | 'bank_unreconciled'
+        | 'bank_statement_missing'
       )[];
       note?: string | null;
     };
@@ -29195,6 +29946,9 @@ export interface operations {
           | 'finance.transfer_recorded'
           | 'finance.deposit_confirmed'
           | 'finance.transfer_reversed'
+          | 'finance.bank_statement_imported'
+          | 'finance.bank_reconciled'
+          | 'finance.bank_reconciliation_undone'
           | 'finance.payment_not_received'
           | 'user.professional_registry_updated'
           | 'application.created'
@@ -29387,6 +30141,7 @@ export interface operations {
           | 'fiscal_assessment'
           | 'fiscal_assessment_adjustment'
           | 'fixed_asset'
+          | 'bank_reconciliation'
           | 'accounting_settings'
           | 'accounting_account'
           | 'accounting_cost_center'
@@ -45344,6 +46099,795 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `conflict.idempotency`, `resource.version_conflict`, `intercompany.closing_state`, `intercompany.closing_settled` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankReconciliationAccounts: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contas bancárias */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliationAccountList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankStatements: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        accountId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Extratos enviados */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementImportPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  storeBankStatement: {
+    parameters: {
+      query: {
+        accountId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/x-ofx': string;
+      };
+    };
+    responses: {
+      /** @description Extrato lido */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementUploaded'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.bank_statement_invalid`, `finance.bank_statement_other_account` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankStatementLines: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        accountId: string;
+        status?: 'pending' | 'reconciled' | 'ignored';
+        from?: string;
+        to?: string;
+        amount?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lançamentos do banco */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankStatementLinePage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getBankLineOptions: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Opções */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankLineOptions'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankPendingMovements: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        accountId: string;
+        from?: string;
+        to?: string;
+        amount?: string;
+        covered?: 'true' | 'false';
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Lançamentos do CRM sem o par */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankPendingMovementPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listBankSuggestions: {
+    parameters: {
+      query: {
+        accountId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Sugestões */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankSuggestionList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createBankReconciliations: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankReconciliationCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Conciliações */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliationList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`, `finance.self_approval` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.bank_line_reconciled`, `finance.movement_reconciled`, `finance.invalid_transition`, `finance.insufficient_balance`, `finance.account_inactive`, `finance.title_not_approved`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.reconciliation_mismatch`, `finance.entity_mismatch`, `finance.settlement_exceeds_open`, `finance.charges_not_authorized` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getBankReconciliation: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conciliação */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  undoBankReconciliation: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['BankReconciliationUndoRequest'];
+      };
+    };
+    responses: {
+      /** @description Conciliação desfeita */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['BankReconciliation'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `finance.reconciliation_undone`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getCardReceivables: {
+    parameters: {
+      query: {
+        month: string;
+        legalEntityId?: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Cartões do mês */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['CardReceivablesReport'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listMissingDocuments: {
+    parameters: {
+      query: {
+        cursor?: string;
+        limit?: number;
+        month: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Despesas sem documento */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['MissingDocumentPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
         headers: {
           [name: string]: unknown;
         };

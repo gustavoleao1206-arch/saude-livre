@@ -19,6 +19,7 @@ import {
   concedePelaRegra,
   dispositivoNovo,
   ehNa,
+  extratoDe,
   PASSOS,
   apuracaoDe,
   bemDe,
@@ -138,6 +139,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // ADR-0058: um bem do imobilizado de cada rede.
     await bemDe(m, m.A);
     await bemDe(m, m.B);
+    // ADR-0059: o extrato do banco de cada rede.
+    await extratoDe(m, m.A);
+    await extratoDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

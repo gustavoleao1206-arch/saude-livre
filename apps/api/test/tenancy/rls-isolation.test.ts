@@ -179,6 +179,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'finance_recurring_payables',
       'finance_balances',
       'finance_movements',
+      // ADR-0059: o extrato é só de inclusão; a conciliação é só das funções do banco.
+      'bank_statement_imports',
+      'bank_statement_lines',
+      'bank_reconciliations',
+      'bank_reconciliation_items',
       'sales',
       'sale_items',
       'dose_entitlements',
@@ -527,6 +532,11 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         finance_balances: 4,
         // saldo inicial, pagamento, despesa, receita extra, os dois lados da sangria e a baixa
         finance_movements: 7,
+        // ADR-0059: o lançamento do banco e o movimento da baixa, conciliados
+        bank_statement_imports: 1,
+        bank_statement_lines: 1,
+        bank_reconciliations: 1,
+        bank_reconciliation_items: 2,
         finance_transfers: 1,
         finance_openings: 1,
         finance_unit_settings: 1,
@@ -668,6 +678,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       | 'sale_revenue_entries'
       | 'finance_balances'
       | 'finance_movements'
+      | 'bank_reconciliations'
+      | 'bank_reconciliation_items'
       | 'tenant_export_chunks'
       | 'tenant_domains';
     const LEDGER_INSERTS: Record<LedgerTable, (t: TenantFixture) => [string, ...unknown[]]> = {
@@ -800,6 +812,21 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
          VALUES ($1::uuid, $2::uuid, 'transfer_in', 1, current_date)`,
         t.tenantId,
         t.bankAccountId,
+      ],
+      // ADR-0059: conciliar e desfazer são das funções do banco.
+      bank_reconciliations: (t) => [
+        `INSERT INTO bank_reconciliations (tenant_id, account_id, kind, created_by)
+         VALUES ($1::uuid, $2::uuid, 'match', $3::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.userId,
+      ],
+      bank_reconciliation_items: (t) => [
+        `INSERT INTO bank_reconciliation_items (tenant_id, reconciliation_id, line_id, amount, active)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, false)`,
+        t.tenantId,
+        t.bankReconciliationId,
+        t.bankLineId,
       ],
       tenant_export_chunks: (t) => [
         `INSERT INTO tenant_export_chunks (tenant_id, export_id, seq, data) VALUES ($1::uuid, $2::uuid, 1, '\\x01')`,
@@ -1374,6 +1401,21 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.safeAccountId,
         t.unitId,
         t.userId,
+      ],
+      bank_statement_imports: (t) => [
+        `INSERT INTO bank_statement_imports (tenant_id, account_id, file_hash, period_start, period_end, line_count,
+           added_count, imported_by)
+         VALUES ($1::uuid, $2::uuid, repeat('b', 64), '2026-01-01', '2026-01-31', 0, 0, $3::uuid)`,
+        t.tenantId,
+        t.bankAccountId,
+        t.userId,
+      ],
+      bank_statement_lines: (t) => [
+        `INSERT INTO bank_statement_lines (tenant_id, import_id, account_id, position, posted_on, amount, fit_id, type, memo)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 1, '2026-01-02', 1, '2', 'CREDIT', 'LANCAMENTO INTRUSO')`,
+        t.tenantId,
+        t.bankImportId,
+        t.bankAccountId,
       ],
       finance_openings: (t) => [
         `INSERT INTO finance_openings (tenant_id, account_id, amount, requested_by) VALUES ($1::uuid, $2::uuid, 1, $3::uuid)`,
