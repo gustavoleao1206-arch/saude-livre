@@ -341,6 +341,24 @@ describe.skipIf(!enabled)('desempenho do painel gerencial (5 mil pessoas, 12 mes
     expect(await medir(rotulo, url())).toBeLessThanOrEqual(META_MS);
   });
 
+  it('a apuração e as retenções do mês em até 2 s (p95)', async () => {
+    const mes = hoje.slice(0, 7);
+    const { company } = (await admin.get(`/fiscal/assessments?month=${mes}`)).body as { company: { root: string } };
+    const lentas: string[] = [];
+    for (const [rotulo, url] of [
+      ['fiscal, apuração de CBS e IBS', `/fiscal/assessments?month=${mes}`],
+      [
+        'fiscal, vacina separada da aplicação',
+        `/fiscal/assessments/split?company=${company.root}&month=${mes}&applicationFee=30.00`,
+      ],
+      ['fiscal, retenções na fonte', `/fiscal/withholdings?month=${mes}`],
+    ] as const) {
+      const valor = await medir(rotulo, url);
+      if (valor > META_CONTABIL_MS) lentas.push(`${rotulo}: ${String(valor)} ms`);
+    }
+    expect(lentas).toEqual([]);
+  }, 300_000);
+
   it('o Contábil com um ano aberto em até 2 s, e a conferência do fechamento em até 4 s (p95)', async () => {
     const mes = hoje.slice(0, 7);
     const [ano, numero] = mes.split('-').map(Number) as [number, number];

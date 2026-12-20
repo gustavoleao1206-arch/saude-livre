@@ -2,6 +2,20 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
+## Construída, sem publicar (19/12/2026): etapa 8 do Lucro Real, Apuração de impostos (ADR-0057, contratos 0.76.0)
+
+- **Tela nova, Apuração de CBS e IBS** (`/fiscal/apuracao`): débitos, créditos, ajustes e saldo do mês, por empresa e por CNPJ. Desde
+  janeiro de 2027 o mês fecha em ordem e gera uma conta a pagar por imposto, que outra pessoa aprova. 2026 é só para consulta.
+- **Tela nova, Retenções na fonte** (`/fiscal/retencoes`): o que os clientes retiveram e o que a CCA reteve, por tributo, com o arquivo para
+  a EFD-Reinf em CSV e Excel. O contador transmite.
+- **Contrato da empresa** nasce sem retenção; ligar pede o motivo e fica na auditoria. **Baixa a receber e conta a pagar** separam a
+  retenção por tributo.
+- **Vacina e aplicação separadas:** só a comparação do imposto, por CNPJ e mês. Não há como ligar (ADR-0057 §7).
+- **Contábil:** o fechamento do mês avisa quando a apuração ficou aberta, e a DRE recebe a CBS e o IBS.
+- **Revisão independente** com 12 achados, todos corrigidos (`.ai/reports/etapa8-revisao.md`).
+- **Migrações** `20261220120000` e `20261220130000`, aditivas. Publicar pede backup e o OK do proprietário.
+- **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal. O CRM não inventa alíquota.
+
 ## Publicação 129 (19/12/2026, 19h26): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
 
 - **Seis telas novas no grupo Contábil**, só para Administrador, Financeiro e Auditor (o Gerente de unidade não vê):

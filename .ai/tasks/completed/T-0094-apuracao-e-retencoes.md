@@ -45,3 +45,4 @@ Web: `tests/fiscal/assessments.test.tsx`, `tests/fiscal/withholdings.test.tsx`, 
 
 ## Histórico
 - 2026-12-19 — criada e iniciada (autorização do proprietário: "Etapa 8 e depois a 6")
+- 2026-12-19 — revisada (12 achados corrigidos, `.ai/reports/etapa8-revisao.md`) e integrada na `develop`; publicar espera o proprietário
