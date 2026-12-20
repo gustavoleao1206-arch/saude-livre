@@ -7,6 +7,7 @@ import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { LoadState, useCommerce, useLoad, allPages, dateTime } from "@/features/sales/shared";
 import { problemMessage, problemFieldErrors } from "@/lib/api/problem";
+import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { PackagesPage, usePackages } from "./shared";
 import { ConcurrentPlan, planStore, type PlanRecord } from "./plan-store";
 import {
@@ -36,8 +37,10 @@ export function PlanWizard() {
   );
 }
 function OpenPlan() {
-  const copy = useSearchParams().get("duplicar");
+  const params = useSearchParams();
+  const copy = params.get("duplicar");
   const { unitId, session } = useCommerce();
+  const arrival = copy ? null : catalogArrival(params, session);
   const api = usePackages();
   const storage = ["v1", session.tenant.id, session.user.id, unitId, copy ?? "new"].join(".");
   const state = useLoad(
@@ -62,7 +65,12 @@ function OpenPlan() {
         </Link>
       </p>
     );
-  return <Wizard key={storage} storage={storage} {...state.data} />;
+  return (
+    <>
+      <CatalogReturn arrival={arrival} />
+      <Wizard key={storage} storage={storage} vaccineId={arrival?.vaccineId} {...state.data} />
+    </>
+  );
 }
 
 function Wizard({
@@ -70,8 +78,11 @@ function Wizard({
   record,
   models,
   source,
+  vaccineId,
   book: initialBook,
 }: {
+  /** (ADR-0060) A vacina do atalho do catálogo. */
+  vaccineId?: string;
   storage: string;
   record: PlanRecord | null | undefined;
   models: C.VaccinePackage[];
@@ -80,18 +91,33 @@ function Wizard({
 }) {
   const api = usePackages();
   const { session, unitId, timezone, network } = useCommerce();
-  const [plan, setPlan] = useState(() => (record && !record.result ? record.plan : emptyPlan(source)));
+  const resumed = !!record && !record.result;
+  const offered = vaccineId ? initialBook.vaccines.find((v) => v.id === vaccineId) : undefined;
+  const [plan, setPlan] = useState<Plan>(() =>
+    resumed
+      ? record.plan
+      : offered
+        ? { ...emptyPlan(), items: [{ id: offered.id, count: "1", interval: "" }] }
+        : emptyPlan(source),
+  );
   const [book, setBook] = useState(initialBook);
   const [saved, setSaved] = useState<C.VaccinePackageDetail>();
   const [revision, setRevision] = useState(record);
   const transient = useRef<{ snapshot: string; request: string } | null>(null);
   const volatile = record === undefined;
   const [message, setMessage] = useState(
-    record && !record.result
-      ? "Rascunho retomado neste navegador."
-      : source
-        ? "Cópia de " + source.name + ". Revise o conteúdo e escolha outro nome."
-        : "",
+    resumed
+      ? "Rascunho retomado neste navegador." +
+          (vaccineId && !record.plan.items.some((i) => i.id === vaccineId)
+            ? " A vacina do catálogo não entrou nele: inclua em Vacinas e doses."
+            : "")
+      : vaccineId
+        ? offered
+          ? offered.name + " já está em Vacinas e doses, com uma dose. Ajuste antes de salvar."
+          : "A vacina do catálogo não pode entrar num pacote: ela precisa estar ativa e ter a linha do cartão de vacinas."
+        : source
+          ? "Cópia de " + source.name + ". Revise o conteúdo e escolha outro nome."
+          : "",
   );
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);

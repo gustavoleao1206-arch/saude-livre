@@ -306,7 +306,7 @@ function CatalogList({ kind }: { kind: "vaccines" | "products" }) {
     </div>
   );
 }
-function CardGroupField() {
+export function CardGroupField() {
   const { control, getValues, setValue } = useFormContext();
   return (
     <FormField control={control} name="cardGroup" label="Linha no cartão de vacinas">
@@ -336,7 +336,7 @@ function CardGroupField() {
     </FormField>
   );
 }
-function AlsoCoversField() {
+export function AlsoCoversField() {
   const { control } = useFormContext();
   const cardGroup = useWatch({ control, name: "cardGroup" });
   const { field, fieldState } = useController({ control, name: "alsoCovers" });

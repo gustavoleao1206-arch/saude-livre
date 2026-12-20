@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { AppShell } from "@/components/shell/app-shell";
+import { catalogUnits } from "@/features/catalog/workspace/units";
 import { PackageProvider } from "@/features/packages/rollout";
 import { DeskProvider } from "@/features/sales/rollout";
 import { getSessionContext } from "@/lib/session/server";
@@ -16,7 +17,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Os atalhos da agenda e do paciente seguem a mesma ativação da frente de caixa.
   const enabled = session.units.filter((u) => configured.includes("*") || configured.includes(u.id)).map((u) => u.id);
   return (
-    <AppShell session={session} defaultOpen={defaultOpen}>
+    <AppShell session={session} defaultOpen={defaultOpen} catalogUnits={catalogUnits(session)}>
       <DeskProvider units={enabled}>
         <PackageProvider units={packageUnits}>{children}</PackageProvider>
       </DeskProvider>

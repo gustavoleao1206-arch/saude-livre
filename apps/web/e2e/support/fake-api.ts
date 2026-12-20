@@ -653,7 +653,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       }
       const body = !UNSAFE.has(method)
         ? undefined
-        : RAW_BODY_PATHS.has(path)
+        : RAW_BODY_PATHS.has(path) || CATALOG_IMAGE_PATH.test(path)
           ? await readRaw(req)
           : IBPT_IMPORT_PATH.test(path)
             ? await readNamedFile(req)
@@ -702,6 +702,9 @@ const RAW_BODY_PATHS = new Set([
   // (ADR-0054) O XML da NF-e.
   "/api/v1/fiscal/nfe-documents",
 ]);
+
+/** (ADR-0060) A foto da apresentação. */
+const CATALOG_IMAGE_PATH = /\/catalog\/products\/[^/]+\/image$/;
 
 /** (ADR-0049 etapa 2) A tabela CSV do IBPT: o corpo é o arquivo, e o nome dele vem no cabeçalho. */
 const IBPT_IMPORT_PATH = /\/fiscal\/settings\/[^/]+\/ibpt\/import$/;

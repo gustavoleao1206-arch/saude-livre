@@ -17,6 +17,8 @@ export interface ChangeContext {
   crmList?: C.CrmList;
   /** Inferido do tipo para não trocar os rótulos das exportações. */
   dataImport?: boolean;
+  /** (ADR-0060) Evento de vacina, apresentação ou ficha clínica: "route" é a via, e não a rota da API. */
+  catalog?: boolean;
 }
 
 /** Valor que a API grava no lugar de dados sensíveis. */
@@ -274,6 +276,46 @@ const KEY_LABELS: Record<string, string> = {
   after: "Depois",
 };
 
+/** (ADR-0060) Os campos do catálogo de vacinas, que têm outro nome nos outros eventos. */
+const CATALOG_KEY_LABELS: Record<string, string> = {
+  route: "Via",
+  abbreviation: "Sigla",
+  immunizerType: "Tipo de imunizante",
+  sipniCode: "Código do SI-PNI",
+  aliases: "Nomes alternativos",
+  manufacturer: "Fabricante",
+  tradeName: "Nome comercial",
+  anvisaRegistration: "Registro ANVISA",
+  rndsManufacturerCode: "Fabricante na RNDS",
+  dosesPerVial: "Doses por frasco",
+  vialsPerPack: "Frascos por embalagem",
+  openVialHours: "Validade depois de aberto (horas)",
+  storageMinC: "Temperatura mínima (°C)",
+  storageMaxC: "Temperatura máxima (°C)",
+  rights: "Direito de uso da foto",
+  url: "Link da bula",
+  edition: "Edição da bula",
+  documentDate: "Data da bula",
+  revision: "Revisão",
+  replacedRevision: "Revisão substituída",
+  fieldsChanged: "Campos da ficha alterados",
+  sourceTitle: "Fonte",
+  sourceDate: "Data da fonte",
+  council: "Conselho de quem publicou",
+};
+const CATALOG_VALUE_LABELS: Record<string, Record<string, string>> = {
+  route: C.VACCINE_ROUTE_LABELS,
+  immunizerType: C.IMMUNIZER_TYPE_LABELS,
+  rights: C.CATALOG_IMAGE_RIGHTS_LABELS,
+  fieldsChanged: {
+    ...C.CATALOG_CLINICAL_FIELD_LABELS,
+    sourceTitle: "Fonte",
+    sourceEdition: "Edição da fonte",
+    sourceDate: "Data da fonte",
+    sourceUrl: "Link da fonte",
+  },
+};
+
 const VALUE_LABELS: Record<string, Record<string, string>> = {
   itemKind: C.SALE_ITEM_KIND_LABELS,
   format: { csv: "CSV", xlsx: "Excel (.xlsx)" },
@@ -424,10 +466,10 @@ const isPair = (value: unknown): value is { before?: unknown; after?: unknown } 
   Object.keys(value).length > 0 &&
   Object.keys(value).every((key) => key === "before" || key === "after");
 
-export const labelOf = (key: string): string =>
+export const labelOf = (key: string, ctx: ChangeContext = {}): string =>
   key
     .split(".")
-    .map((part) => KEY_LABELS[part] ?? part)
+    .map((part) => (ctx.catalog && CATALOG_KEY_LABELS[part]) || (KEY_LABELS[part] ?? part))
     .join(" › ");
 
 function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
@@ -449,13 +491,18 @@ function formatScalar(key: string, value: unknown, ctx: ChangeContext): string {
     const status = C.DataImportStatusSchema.safeParse(value);
     if (status.success) return C.DATA_IMPORT_STATUS_LABELS[status.data];
   }
-  const known = VALUE_LABELS[key]?.[value];
+  const known = (ctx.catalog && CATALOG_VALUE_LABELS[key]?.[value]) || VALUE_LABELS[key]?.[value];
   if (known) return known;
-  if (key === "fields" || key === "identifiers") return value.split(".").map(labelOf).join(" › ");
+  if (key === "fields" || key === "identifiers")
+    return value
+      .split(".")
+      .map((part) => labelOf(part, ctx))
+      .join(" › ");
   if (key === "reason" && PROBLEM_CODE_SET.has(value)) return problemCodeInfo(value as ProblemCode).message;
   if (PERMISSION_KEYS.has(key)) return PERMISSION_LABELS.get(value) ?? value;
   if (UNIT_KEYS.has(key)) return ctx.units?.find((unit) => unit.id === value)?.name ?? value;
-  if (key === "date" && /^\d{4}-\d{2}-\d{2}$/.test(value)) return value.split("-").reverse().join("/");
+  if ((key === "date" || key === "documentDate" || key === "sourceDate") && /^\d{4}-\d{2}-\d{2}$/.test(value))
+    return value.split("-").reverse().join("/");
   if (ISO_DATETIME.test(value) && !Number.isNaN(Date.parse(value))) return dateTime.format(new Date(value));
   return value;
 }
@@ -497,7 +544,7 @@ function walk(rows: ChangeRow[], prefix: string[], key: string, value: unknown, 
               typeof value === "string" &&
               ["whatsapp", "phone_call", "sms", "email", "in_person"].includes(value)
             ? "Confirmação por"
-            : labelOf(key);
+            : labelOf(key, ctx);
   const label = [...prefix, contextualLabel].join(" › ");
   if (isPair(value)) {
     const { before, after } = value;
@@ -521,7 +568,7 @@ function pairRows(rows: ChangeRow[], prefix: string[], before: unknown, after: u
   for (const field of new Set([...Object.keys(b), ...Object.keys(a)])) {
     if (isEmpty(b[field]) && isEmpty(a[field])) continue;
     rows.push({
-      label: [...prefix, labelOf(field)].join(" › "),
+      label: [...prefix, labelOf(field, ctx)].join(" › "),
       value: `${formatValue(field, b[field], ctx)} → ${formatValue(field, a[field], ctx)}`,
     });
   }
