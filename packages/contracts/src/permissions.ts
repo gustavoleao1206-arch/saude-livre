@@ -141,6 +141,22 @@ export const PERMISSION_CATALOG = [
     networkOnly: true,
     description: 'Exportar para o contador os lançamentos e os XML do mês de cada CNPJ',
   },
+  // (0.76.0, ADR-0057 §8) Apuração de CBS e IBS: junta os CNPJs da empresa, por isso só de rede e com MFA. O Administrador e o
+  // Financeiro recebem as duas; o Auditor, a leitura; o Gerente de unidade, nenhuma.
+  {
+    code: 'fiscal.assessment.read',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Consultar a apuração mensal de CBS e IBS da empresa',
+  },
+  {
+    code: 'fiscal.assessment.manage',
+    module: 'fiscal',
+    sensitive: true,
+    networkOnly: true,
+    description: 'Ajustar, fechar e reabrir a apuração mensal de CBS e IBS',
+  },
   {
     code: 'sales.read',
     module: 'sales',

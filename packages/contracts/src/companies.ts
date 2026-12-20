@@ -20,6 +20,7 @@ import { PercentSchema, PercentValueSchema } from './finance.js';
 import { MoneySchema, MoneyValueSchema } from './money.js';
 import { AddressInputSchema, AddressSchema, IsoDateSchema } from './patients.js';
 import { ContractItemKindSchema } from './sales.js';
+import { ContractWithholdingSchema } from './withholdings.js';
 
 /*
  * Empresas clientes e contratos (M05, Etapa 4b, 0.6.0; `.ai/architecture/M05-M06-vendas-financeiro.md`,
@@ -249,6 +250,8 @@ export const CompanyContractSchema = z
     ...contractCore,
     notes: z.string().nullable(),
     prices: z.array(CompanyContractPriceSchema),
+    /** (0.76.0, ADR-0057 §4) A retenção na fonte que vale agora; nulo enquanto ninguém informou (sem retenção). */
+    withholding: ContractWithholdingSchema.nullable(),
     created: PersonStampSchema,
     activated: PersonStampSchema.nullable(),
     ended: ReasonStampSchema.nullable(),

@@ -364,6 +364,8 @@ export const FINANCE_SYSTEM_CATEGORIES = [
   // M10c (0.33.0, ADR-0030): os títulos do acerto entre CNPJs já nascem com a categoria (não se editam pelo M06).
   { key: 'intercompany_income', direction: 'income', name: 'Acerto entre CNPJs (a receber)' },
   { key: 'intercompany_expense', direction: 'expense', name: 'Acerto entre CNPJs (a pagar)' },
+  // 0.76.0 (ADR-0057 §3): a conta que a apuração fechada gera.
+  { key: 'consumption_taxes', direction: 'expense', name: 'CBS e IBS da apuração' },
 ] as const satisfies readonly { key: string; direction: FinanceCategoryDirection; name: string }[];
 export type FinanceSystemCategoryKey = (typeof FINANCE_SYSTEM_CATEGORIES)[number]['key'];
 /**
@@ -485,6 +487,8 @@ export const FINANCE_TITLE_ORIGINS = [
   'intercompany',
   // 0.72.0 (ADR-0054 §13): a nota recebida (NFS-e do Ambiente Nacional ou NF-e sem recebimento no estoque).
   'received_note',
+  // 0.76.0 (ADR-0057 §3): o saldo a pagar da apuração de CBS e IBS fechada.
+  'tax_assessment',
 ] as const;
 export const FinanceTitleOriginSchema = z.enum(FINANCE_TITLE_ORIGINS);
 export type FinanceTitleOrigin = z.infer<typeof FinanceTitleOriginSchema>;

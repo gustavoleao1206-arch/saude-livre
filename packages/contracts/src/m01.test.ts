@@ -358,6 +358,9 @@ describe('Permissões e papéis', () => {
       // M10c (0.33.0, ADR-0030): o acerto mensal entre CNPJs é da rede.
       'finance.intercompany.close',
       'finance.settings.manage',
+      // M13 (0.76.0, ADR-0057): a apuração junta os CNPJs da empresa.
+      'fiscal.assessment.manage',
+      'fiscal.assessment.read',
       // M13 (0.32.0, ADR-0032): a exportação contábil junta as unidades do CNPJ e os saldos de banco.
       'fiscal.export',
       // M13 (0.11.0, ADR-0015): a configuração fiscal é por CNPJ, na rede.

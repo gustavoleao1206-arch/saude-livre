@@ -50,14 +50,15 @@ export const nextAccountingMonth = (month: string): string => {
   return mon === 12 ? `${String(year + 1)}-01` : `${String(year)}-${String(mon + 1).padStart(2, '0')}`;
 };
 
-/** Um CNPJ, ou a empresa inteira pela raiz do CNPJ (Matriz e filiais). Exatamente um dos dois. */
+/** A raiz do CNPJ: a empresa, com a Matriz e as filiais. */
+export const CompanyRootSchema = z
+  .string({ error: 'Selecione a empresa' })
+  .trim()
+  .regex(/^[0-9A-Z]{8}$/, 'Selecione a empresa');
+/** Um CNPJ, ou a empresa inteira pela raiz do CNPJ. Exatamente um dos dois. */
 const scopeFields = {
   legalEntityId: z.uuid({ error: 'Selecione o CNPJ' }).optional(),
-  company: z
-    .string()
-    .trim()
-    .regex(/^[0-9A-Z]{8}$/, 'Selecione a empresa')
-    .optional(),
+  company: CompanyRootSchema.optional(),
 };
 const oneScope = (value: { legalEntityId?: string; company?: string }, ctx: z.RefinementCtx): void => {
   if ((value.legalEntityId === undefined) === (value.company === undefined)) {
@@ -507,6 +508,8 @@ export const ACCOUNTING_ENTRY_KINDS = [
   'stock_loss_deductible',
   'consumable_movement',
   'consumable_transfer_lost',
+  // 0.76.0 (ADR-0057 §3): a apuração de CBS e IBS fechada.
+  'tax_assessment',
 ] as const;
 export const AccountingEntryKindSchema = z.enum(ACCOUNTING_ENTRY_KINDS);
 export type AccountingEntryKind = z.infer<typeof AccountingEntryKindSchema>;
@@ -536,6 +539,7 @@ export const ACCOUNTING_ENTRY_KIND_LABELS: Record<AccountingEntryKind, string> =
   stock_loss_deductible: 'Perda comprovada por laudo',
   consumable_movement: 'Estoque de insumos',
   consumable_transfer_lost: 'Insumo perdido na transferência',
+  tax_assessment: 'Apuração de CBS e IBS',
 };
 
 export const AccountingEntryLineSchema = z.object({
@@ -655,6 +659,7 @@ export const ACCOUNTING_CLOSING_ISSUES = [
   { key: 'purchases_to_match', severity: 'warning', label: 'Compras a conciliar com o estoque' },
   { key: 'losses_without_report', severity: 'warning', label: 'Perdas de vacina sem laudo conferido' },
   { key: 'cash_in_transit', severity: 'warning', label: 'Dinheiro em trânsito no fim do mês' },
+  { key: 'tax_assessment_open', severity: 'warning', label: 'Apuração de CBS e IBS ainda não fechada' },
 ] as const satisfies readonly { key: string; severity: 'blocking' | 'warning'; label: string }[];
 export type AccountingClosingIssueKey = (typeof ACCOUNTING_CLOSING_ISSUES)[number]['key'];
 export const AccountingClosingIssueKeySchema = z.enum(
@@ -671,8 +676,8 @@ export const AccountingClosingIssueSchema = z.object({
   amount: MoneyValueSchema.nullable(),
   items: z.array(
     z.object({
-      /** O que abrir: título, categoria, venda, recebimento, transferência ou nada. */
-      target: z.enum(['title', 'sale', 'receipt', 'cash_session', 'disposal', 'account', 'none']),
+      /** O que abrir: título, categoria, venda, recebimento, transferência, a apuração da empresa (raiz do CNPJ) ou nada. */
+      target: z.enum(['title', 'sale', 'receipt', 'cash_session', 'disposal', 'account', 'assessment', 'none']),
       id: z.string().nullable(),
       label: z.string(),
       on: IsoDateSchema.nullable(),

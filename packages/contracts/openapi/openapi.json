@@ -6267,6 +6267,13 @@
                 "fiscal.credit_refused",
                 "fiscal.credit_reversed",
                 "fiscal.credit_loss_reviewed",
+                "fiscal.assessment_closed",
+                "fiscal.assessment_reopened",
+                "fiscal.assessment_adjusted",
+                "fiscal.assessment_adjustment_revoked",
+                "fiscal.assessment_official_informed",
+                "fiscal.withholdings_exported",
+                "company_contract.withholding_updated",
                 "accounting.settings_updated",
                 "accounting.account_created",
                 "accounting.account_updated",
@@ -6447,6 +6454,8 @@
                 "fiscal_distribution_document",
                 "nfe_document",
                 "fiscal_credit",
+                "fiscal_assessment",
+                "fiscal_assessment_adjustment",
                 "accounting_settings",
                 "accounting_account",
                 "accounting_cost_center",
@@ -28826,7 +28835,8 @@
                 "manual",
                 "legacy",
                 "intercompany",
-                "received_note"
+                "received_note",
+                "tax_assessment"
               ]
             }
           },
@@ -52088,6 +52098,1141 @@
         ]
       }
     },
+    "/api/v1/fiscal/assessments": {
+      "get": {
+        "operationId": "getFiscalAssessment",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "company",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-Z]{8}$"
+            }
+          },
+          {
+            "name": "month",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A apuração do mês",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalAssessment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "CBS e IBS do mês da empresa: débitos, créditos, ajustes, saldo, pendências e fechamentos",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/assessments/split": {
+      "get": {
+        "operationId": "compareFiscalAssessmentSplit",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "company",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9A-Z]{8}$"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "applicationFee",
+            "required": true,
+            "in": "query",
+            "description": "Valor em reais, texto decimal com ponto",
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+              "description": "Valor em reais, texto decimal com ponto",
+              "example": "1234.50"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Como é hoje e como ficaria",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssessmentSplit"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Só comparação: o imposto do mês se a vacina e a aplicação fossem separadas",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/assessments/closings": {
+      "post": {
+        "operationId": "closeFiscalAssessment",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentCloseRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O mês fechado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalAssessment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `fiscal.assessment_blocked`, `fiscal.assessment_changed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Fecha o primeiro mês aberto da empresa e gera a conta a pagar de cada imposto",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/assessments/closings/{id}/reopen": {
+      "post": {
+        "operationId": "reopenFiscalAssessment",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentReopenRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "O mês reaberto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalAssessment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `fiscal.assessment_not_last`, `fiscal.assessment_title_partial`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Reabre o último mês fechado, com o motivo, e cancela a conta ainda não paga",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/assessments/adjustments": {
+      "post": {
+        "operationId": "createFiscalAssessmentAdjustment",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentAdjustmentCreateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A apuração do mês com o ajuste",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalAssessment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `fiscal.assessment_month_closed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Ajusta o imposto de um mês aberto, para mais ou para menos, com o motivo",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/assessments/adjustments/{id}/revoke": {
+      "post": {
+        "operationId": "revokeFiscalAssessmentAdjustment",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentAdjustmentRevokeRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A apuração do mês sem o ajuste",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalAssessment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `fiscal.assessment_month_closed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Anula um ajuste enquanto o mês está aberto, com o motivo",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/assessments/official": {
+      "put": {
+        "operationId": "informFiscalAssessmentOfficial",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AssessmentOfficialUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "A apuração do mês com a comparação",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalAssessment"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Informa os débitos, os créditos e o saldo que a Receita mostrou, para comparar",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/withholdings": {
+      "get": {
+        "operationId": "getFiscalWithholdings",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "As duas listas, com os totais por tributo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalWithholdingReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Retenções do mês pela data do pagamento: o que os clientes retiveram e o que retivemos dos fornecedores",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
+    "/api/v1/fiscal/withholdings/export": {
+      "get": {
+        "operationId": "downloadFiscalWithholdings",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "month",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+            }
+          },
+          {
+            "name": "unitId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "side",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "suffered",
+                "made"
+              ]
+            }
+          },
+          {
+            "name": "format",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "xlsx"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Arquivo (`attachment`, `no-store`)",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `fiscal.export_limit_reached`",
+            "content": {
+              "text/csv": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "As retenções do mês em CSV ou Excel, para a EFD-Reinf (auditado, limitado por hora)",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
     "/api/v1/official-records": {
       "get": {
         "operationId": "listOfficialRecords",
@@ -61134,7 +62279,8 @@
                 "stock_transfer_lost",
                 "stock_loss_deductible",
                 "consumable_movement",
-                "consumable_transfer_lost"
+                "consumable_transfer_lost",
+                "tax_assessment"
               ]
             }
           },
@@ -67000,6 +68146,135 @@
         ]
       }
     },
+    "/api/v1/company-contracts/{id}/withholding": {
+      "put": {
+        "description": "ADR-0057 §4. Percentual maior que zero pede o motivo. Vale para as próximas baixas.",
+        "operationId": "updateCompanyContractWithholding",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ContractWithholdingUpdateRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Contrato com a retenção",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CompanyContract"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `resource.version_conflict`, `contract.invalid_transition`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Informa quem contrata e o que o cliente retém na fonte (rascunho ou ativo)",
+        "tags": [
+          "comercial: contratos de empresa"
+        ]
+      }
+    },
     "/api/v1/company-contracts/{id}/activate": {
       "post": {
         "operationId": "activateCompanyContract",
@@ -67660,6 +68935,12 @@
               "fiscal.note_not_payable",
               "fiscal.credit_state",
               "fiscal.credit_loss_changed",
+              "fiscal.assessment_month_closed",
+              "fiscal.assessment_blocked",
+              "fiscal.assessment_changed",
+              "fiscal.assessment_not_last",
+              "fiscal.assessment_title_partial",
+              "finance.withholding_exceeds",
               "accounting.month_closed",
               "accounting.closing_blocked",
               "accounting.closing_changed",
@@ -68261,6 +69542,8 @@
                 "fiscal.write",
                 "fiscal.settings.manage",
                 "fiscal.export",
+                "fiscal.assessment.read",
+                "fiscal.assessment.manage",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -68337,6 +69620,8 @@
                 "fiscal.write",
                 "fiscal.settings.manage",
                 "fiscal.export",
+                "fiscal.assessment.read",
+                "fiscal.assessment.manage",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -68513,6 +69798,8 @@
                 "fiscal.write",
                 "fiscal.settings.manage",
                 "fiscal.export",
+                "fiscal.assessment.read",
+                "fiscal.assessment.manage",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -70031,6 +71318,8 @@
                 "fiscal.write",
                 "fiscal.settings.manage",
                 "fiscal.export",
+                "fiscal.assessment.read",
+                "fiscal.assessment.manage",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -70160,6 +71449,8 @@
                 "fiscal.write",
                 "fiscal.settings.manage",
                 "fiscal.export",
+                "fiscal.assessment.read",
+                "fiscal.assessment.manage",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -70259,6 +71550,8 @@
                 "fiscal.write",
                 "fiscal.settings.manage",
                 "fiscal.export",
+                "fiscal.assessment.read",
+                "fiscal.assessment.manage",
                 "sales.read",
                 "sales.write",
                 "sales.cash.operate",
@@ -70353,6 +71646,8 @@
               "fiscal.write",
               "fiscal.settings.manage",
               "fiscal.export",
+              "fiscal.assessment.read",
+              "fiscal.assessment.manage",
               "sales.read",
               "sales.write",
               "sales.cash.operate",
@@ -70842,6 +72137,13 @@
               "fiscal.credit_refused",
               "fiscal.credit_reversed",
               "fiscal.credit_loss_reviewed",
+              "fiscal.assessment_closed",
+              "fiscal.assessment_reopened",
+              "fiscal.assessment_adjusted",
+              "fiscal.assessment_adjustment_revoked",
+              "fiscal.assessment_official_informed",
+              "fiscal.withholdings_exported",
+              "company_contract.withholding_updated",
               "accounting.settings_updated",
               "accounting.account_created",
               "accounting.account_updated",
@@ -71022,6 +72324,8 @@
               "fiscal_distribution_document",
               "nfe_document",
               "fiscal_credit",
+              "fiscal_assessment",
+              "fiscal_assessment_adjustment",
               "accounting_settings",
               "accounting_account",
               "accounting_cost_center",
@@ -91508,7 +92812,8 @@
               "manual",
               "legacy",
               "intercompany",
-              "received_note"
+              "received_note",
+              "tax_assessment"
             ]
           },
           "status": {
@@ -91628,6 +92933,10 @@
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },
+          "withholdingAmount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
           "installment": {
             "type": "integer",
             "minimum": 1,
@@ -91733,6 +93042,7 @@
           "netAmount",
           "settledAmount",
           "openAmount",
+          "withholdingAmount",
           "installment",
           "installments",
           "groupId",
@@ -91846,6 +93156,14 @@
             "nullable": true,
             "type": "string",
             "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          },
+          "withholdings": {
+            "default": [],
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithholdingInput"
+            }
           }
         },
         "required": [
@@ -91922,6 +93240,32 @@
           }
         ]
       },
+      "WithholdingInput": {
+        "type": "object",
+        "properties": {
+          "tax": {
+            "type": "string",
+            "enum": [
+              "irrf",
+              "csll",
+              "pis",
+              "cofins",
+              "iss",
+              "inss"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+            "description": "Valor em reais, texto decimal com ponto",
+            "example": "1234.50"
+          }
+        },
+        "required": [
+          "tax",
+          "amount"
+        ]
+      },
       "FinanceTitleList": {
         "type": "object",
         "properties": {
@@ -91966,7 +93310,8 @@
               "manual",
               "legacy",
               "intercompany",
-              "received_note"
+              "received_note",
+              "tax_assessment"
             ]
           },
           "status": {
@@ -92083,6 +93428,10 @@
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },
           "openAmount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "withholdingAmount": {
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },
@@ -92412,6 +93761,14 @@
           },
           "competence": {
             "type": "string"
+          },
+          "withholdings": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TitleWithholdings"
+              }
+            ]
           }
         },
         "required": [
@@ -92436,6 +93793,7 @@
           "netAmount",
           "settledAmount",
           "openAmount",
+          "withholdingAmount",
           "installment",
           "installments",
           "groupId",
@@ -92458,7 +93816,8 @@
           "writtenOff",
           "chargesAuthorization",
           "note",
-          "competence"
+          "competence",
+          "withholdings"
         ],
         "additionalProperties": false
       },
@@ -92517,6 +93876,12 @@
           "withheld": {
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "withholdings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Withholding"
+            }
           },
           "amount": {
             "type": "string",
@@ -92588,9 +93953,35 @@
           "fine",
           "discount",
           "withheld",
+          "withholdings",
           "amount",
           "recorded",
           "reversed"
+        ],
+        "additionalProperties": false
+      },
+      "Withholding": {
+        "type": "object",
+        "properties": {
+          "tax": {
+            "type": "string",
+            "enum": [
+              "irrf",
+              "csll",
+              "pis",
+              "cofins",
+              "iss",
+              "inss"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          }
+        },
+        "required": [
+          "tax",
+          "amount"
         ],
         "additionalProperties": false
       },
@@ -92609,6 +94000,29 @@
         "required": [
           "finePercent",
           "interestPercentPerMonth"
+        ],
+        "additionalProperties": false
+      },
+      "TitleWithholdings": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "enum": [
+              "title",
+              "contract"
+            ]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Withholding"
+            }
+          }
+        },
+        "required": [
+          "source",
+          "items"
         ],
         "additionalProperties": false
       },
@@ -92721,6 +94135,13 @@
           "competence": {
             "type": "string",
             "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          },
+          "withholdings": {
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithholdingInput"
+            }
           }
         },
         "required": [
@@ -92915,6 +94336,14 @@
             "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
             "description": "Valor em reais, texto decimal com ponto",
             "example": "1234.50"
+          },
+          "withholdings": {
+            "default": [],
+            "maxItems": 6,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WithholdingInput"
+            }
           }
         },
         "required": [
@@ -93118,6 +94547,12 @@
             "type": "string",
             "pattern": "^\\d{1,12}\\.\\d{2}$"
           },
+          "withholdings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Withholding"
+            }
+          },
           "amount": {
             "type": "string",
             "pattern": "^-?\\d{1,12}\\.\\d{2}$"
@@ -93163,6 +94598,7 @@
           "fine",
           "discount",
           "withheld",
+          "withholdings",
           "amount",
           "reversed"
         ],
@@ -110024,6 +111460,12 @@
                 "version"
               ]
             }
+          },
+          "month": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
           }
         },
         "required": [
@@ -110307,6 +111749,10 @@
                     "name"
                   ],
                   "additionalProperties": false
+                },
+                "month": {
+                  "nullable": true,
+                  "type": "string"
                 }
               },
               "required": [
@@ -110315,10 +111761,14 @@
                 "amounts",
                 "reason",
                 "note",
-                "recorded"
+                "recorded",
+                "month"
               ],
               "additionalProperties": false
             }
+          },
+          "openMonth": {
+            "type": "string"
           }
         },
         "required": [
@@ -110337,7 +111787,8 @@
           "balance",
           "noteCancelled",
           "version",
-          "entries"
+          "entries",
+          "openMonth"
         ],
         "additionalProperties": false
       },
@@ -110355,6 +111806,12 @@
             "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
             "description": "Valor em reais, texto decimal com ponto",
             "example": "1234.50"
+          },
+          "month": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
           },
           "note": {
             "default": null,
@@ -110408,6 +111865,12 @@
             "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
             "description": "Valor em reais, texto decimal com ponto",
             "example": "1234.50"
+          },
+          "month": {
+            "default": null,
+            "nullable": true,
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
           },
           "reason": {
             "type": "string",
@@ -110886,6 +112349,1150 @@
           "withoutRule",
           "sale",
           "unit"
+        ],
+        "additionalProperties": false
+      },
+      "FiscalAssessment": {
+        "type": "object",
+        "properties": {
+          "companies": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "root": {
+                  "type": "string",
+                  "pattern": "^[0-9A-Z]{8}$"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "root",
+                "name"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "company": {
+            "type": "object",
+            "properties": {
+              "root": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{8}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "root",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "month": {
+            "type": "string"
+          },
+          "openMonth": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "test",
+              "running",
+              "later",
+              "blocked",
+              "ready",
+              "closed"
+            ]
+          },
+          "cbs": {
+            "$ref": "#/components/schemas/AssessmentTaxFigures"
+          },
+          "ibs": {
+            "$ref": "#/components/schemas/AssessmentTaxFigures"
+          },
+          "entities": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentEntity"
+            }
+          },
+          "adjustments": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentAdjustment"
+            }
+          },
+          "official": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AssessmentOfficial"
+              }
+            ]
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "enum": [
+                    "without_rule",
+                    "credits_to_reverse",
+                    "credits_pending",
+                    "losses_pending",
+                    "official_missing",
+                    "official_mismatch",
+                    "closed_changed",
+                    "overpaid"
+                  ]
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "blocking",
+                    "warning"
+                  ]
+                },
+                "label": {
+                  "type": "string"
+                },
+                "count": {
+                  "nullable": true,
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 9007199254740991
+                },
+                "amount": {
+                  "nullable": true,
+                  "type": "string",
+                  "pattern": "^\\d{1,12}\\.\\d{2}$"
+                },
+                "month": {
+                  "nullable": true,
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "severity",
+                "label",
+                "count",
+                "amount",
+                "month"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentTitle"
+            }
+          },
+          "closings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssessmentClosing"
+            }
+          }
+        },
+        "required": [
+          "companies",
+          "company",
+          "month",
+          "openMonth",
+          "state",
+          "cbs",
+          "ibs",
+          "entities",
+          "adjustments",
+          "official",
+          "issues",
+          "titles",
+          "closings"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentTaxFigures": {
+        "type": "object",
+        "properties": {
+          "carriedIn": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "debits": {
+            "type": "string",
+            "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+          },
+          "credits": {
+            "type": "string",
+            "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+          },
+          "adjustments": {
+            "type": "string",
+            "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+          },
+          "payable": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "carriedOut": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "dueOn": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "estimateDueOn": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "carriedIn",
+          "debits",
+          "credits",
+          "adjustments",
+          "payable",
+          "carriedOut",
+          "dueOn",
+          "estimateDueOn"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentEntity": {
+        "type": "object",
+        "properties": {
+          "legalEntity": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "cnpj": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "branch": {
+                "type": "string",
+                "enum": [
+                  "matriz",
+                  "filial"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "cnpj",
+              "name",
+              "branch"
+            ],
+            "additionalProperties": false
+          },
+          "cbs": {
+            "type": "object",
+            "properties": {
+              "debits": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+              },
+              "credits": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "debits",
+              "credits"
+            ],
+            "additionalProperties": false
+          },
+          "ibs": {
+            "type": "object",
+            "properties": {
+              "debits": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+              },
+              "credits": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "debits",
+              "credits"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "legalEntity",
+          "cbs",
+          "ibs"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentAdjustment": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "tax": {
+            "type": "string",
+            "enum": [
+              "cbs",
+              "ibs"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "recorded": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "id",
+          "tax",
+          "amount",
+          "reason",
+          "recorded"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentOfficial": {
+        "type": "object",
+        "properties": {
+          "cbs": {
+            "type": "object",
+            "properties": {
+              "debits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "credits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "balance": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "debits",
+              "credits",
+              "balance"
+            ],
+            "additionalProperties": false
+          },
+          "ibs": {
+            "type": "object",
+            "properties": {
+              "debits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "credits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "balance": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "debits",
+              "credits",
+              "balance"
+            ],
+            "additionalProperties": false
+          },
+          "informed": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "cbs",
+          "ibs",
+          "informed"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentTitle": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "tax": {
+            "type": "string",
+            "enum": [
+              "cbs",
+              "ibs"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "to_review",
+              "open",
+              "approved",
+              "partially_settled",
+              "settled",
+              "cancelled"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "dueOn": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          }
+        },
+        "required": [
+          "id",
+          "tax",
+          "status",
+          "amount",
+          "dueOn"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentClosing": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "month": {
+            "type": "string"
+          },
+          "closed": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "note": {
+            "nullable": true,
+            "type": "string"
+          },
+          "cbs": {
+            "type": "object",
+            "properties": {
+              "payable": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "carriedOut": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "payable",
+              "carriedOut"
+            ],
+            "additionalProperties": false
+          },
+          "ibs": {
+            "type": "object",
+            "properties": {
+              "payable": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "carriedOut": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "payable",
+              "carriedOut"
+            ],
+            "additionalProperties": false
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "without_rule",
+                "credits_to_reverse",
+                "credits_pending",
+                "losses_pending",
+                "official_missing",
+                "official_mismatch",
+                "closed_changed",
+                "overpaid"
+              ]
+            }
+          },
+          "reopened": {
+            "nullable": true,
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              },
+              "reason": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name",
+              "reason"
+            ],
+            "additionalProperties": false
+          },
+          "canReopen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "month",
+          "closed",
+          "note",
+          "cbs",
+          "ibs",
+          "warnings",
+          "reopened",
+          "canReopen"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentSplit": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "applicationFee": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "doses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "together": {
+            "type": "object",
+            "properties": {
+              "base": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "cbs": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "ibs": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "base",
+              "cbs",
+              "ibs"
+            ],
+            "additionalProperties": false
+          },
+          "separate": {
+            "type": "object",
+            "properties": {
+              "base": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "cbs": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "ibs": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "base",
+              "cbs",
+              "ibs"
+            ],
+            "additionalProperties": false
+          },
+          "withoutRule": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          }
+        },
+        "required": [
+          "month",
+          "applicationFee",
+          "doses",
+          "together",
+          "separate",
+          "withoutRule"
+        ],
+        "additionalProperties": false
+      },
+      "AssessmentCloseRequest": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{8}$"
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          },
+          "expected": {
+            "type": "object",
+            "properties": {
+              "cbs": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$"
+              },
+              "ibs": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$"
+              }
+            },
+            "required": [
+              "cbs",
+              "ibs"
+            ]
+          },
+          "acknowledged": {
+            "default": [],
+            "maxItems": 8,
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "without_rule",
+                "credits_to_reverse",
+                "credits_pending",
+                "losses_pending",
+                "official_missing",
+                "official_mismatch",
+                "closed_changed",
+                "overpaid"
+              ]
+            }
+          },
+          "note": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "company",
+          "month",
+          "expected"
+        ]
+      },
+      "AssessmentReopenRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "AssessmentAdjustmentCreateRequest": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{8}$"
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          },
+          "tax": {
+            "type": "string",
+            "enum": [
+              "cbs",
+              "ibs"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "company",
+          "month",
+          "tax",
+          "amount",
+          "reason"
+        ]
+      },
+      "AssessmentAdjustmentRevokeRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "AssessmentOfficialUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "company": {
+            "type": "string",
+            "pattern": "^[0-9A-Z]{8}$"
+          },
+          "month": {
+            "type": "string",
+            "pattern": "^(\\d{4})-(0[1-9]|1[0-2])$"
+          },
+          "cbs": {
+            "type": "object",
+            "properties": {
+              "debits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                "description": "Valor em reais, texto decimal com ponto",
+                "example": "1234.50"
+              },
+              "credits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                "description": "Valor em reais, texto decimal com ponto",
+                "example": "1234.50"
+              },
+              "balance": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$"
+              }
+            },
+            "required": [
+              "debits",
+              "credits",
+              "balance"
+            ]
+          },
+          "ibs": {
+            "type": "object",
+            "properties": {
+              "debits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                "description": "Valor em reais, texto decimal com ponto",
+                "example": "1234.50"
+              },
+              "credits": {
+                "type": "string",
+                "pattern": "^\\d{1,12}(\\.\\d{1,2})?$",
+                "description": "Valor em reais, texto decimal com ponto",
+                "example": "1234.50"
+              },
+              "balance": {
+                "type": "string",
+                "pattern": "^-?\\d{1,12}(\\.\\d{1,2})?$"
+              }
+            },
+            "required": [
+              "debits",
+              "credits",
+              "balance"
+            ]
+          }
+        },
+        "required": [
+          "company",
+          "month",
+          "cbs",
+          "ibs"
+        ]
+      },
+      "FiscalWithholdingReport": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "suffered": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "totals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Withholding"
+                }
+              },
+              "unspecified": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FiscalWithholdingRow"
+                }
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "total",
+              "totals",
+              "unspecified",
+              "rows",
+              "count"
+            ],
+            "additionalProperties": false
+          },
+          "made": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "totals": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Withholding"
+                }
+              },
+              "unspecified": {
+                "type": "string",
+                "pattern": "^\\d{1,12}\\.\\d{2}$"
+              },
+              "rows": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/FiscalWithholdingRow"
+                }
+              },
+              "count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "due": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "taxes": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "enum": [
+                          "irrf",
+                          "csll",
+                          "pis",
+                          "cofins",
+                          "iss",
+                          "inss"
+                        ]
+                      }
+                    },
+                    "amount": {
+                      "type": "string",
+                      "pattern": "^\\d{1,12}\\.\\d{2}$"
+                    },
+                    "dueOn": {
+                      "nullable": true,
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    }
+                  },
+                  "required": [
+                    "taxes",
+                    "amount",
+                    "dueOn"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "total",
+              "totals",
+              "unspecified",
+              "rows",
+              "count",
+              "due"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "month",
+          "suffered",
+          "made"
+        ],
+        "additionalProperties": false
+      },
+      "FiscalWithholdingRow": {
+        "type": "object",
+        "properties": {
+          "settlementId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "titleId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "settledOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "issuedOn": {
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "unit": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "legalEntity": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "cnpj": {
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "cnpj",
+              "name"
+            ],
+            "additionalProperties": false
+          },
+          "party": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "cnpj": {
+                "nullable": true,
+                "type": "string",
+                "pattern": "^[0-9A-Z]{12}\\d{2}$"
+              }
+            },
+            "required": [
+              "name",
+              "cnpj"
+            ],
+            "additionalProperties": false
+          },
+          "documentNumber": {
+            "nullable": true,
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "gross": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "withheld": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Withholding"
+            }
+          },
+          "unspecified": {
+            "type": "string",
+            "pattern": "^\\d{1,12}\\.\\d{2}$"
+          }
+        },
+        "required": [
+          "settlementId",
+          "titleId",
+          "settledOn",
+          "issuedOn",
+          "unit",
+          "legalEntity",
+          "party",
+          "documentNumber",
+          "description",
+          "gross",
+          "withheld",
+          "items",
+          "unspecified"
         ],
         "additionalProperties": false
       },
@@ -118700,7 +121307,8 @@
               "stock_transfer_lost",
               "stock_loss_deductible",
               "consumable_movement",
-              "consumable_transfer_lost"
+              "consumable_transfer_lost",
+              "tax_assessment"
             ]
           },
           "postedOn": {
@@ -118977,7 +121585,8 @@
                     "doses_without_cost",
                     "purchases_to_match",
                     "losses_without_report",
-                    "cash_in_transit"
+                    "cash_in_transit",
+                    "tax_assessment_open"
                   ]
                 },
                 "severity": {
@@ -119014,6 +121623,7 @@
                           "cash_session",
                           "disposal",
                           "account",
+                          "assessment",
                           "none"
                         ]
                       },
@@ -119198,7 +121808,8 @@
                     "doses_without_cost",
                     "purchases_to_match",
                     "losses_without_report",
-                    "cash_in_transit"
+                    "cash_in_transit",
+                    "tax_assessment_open"
                   ]
                 },
                 "count": {
@@ -119283,7 +121894,8 @@
                 "doses_without_cost",
                 "purchases_to_match",
                 "losses_without_report",
-                "cash_in_transit"
+                "cash_in_transit",
+                "tax_assessment_open"
               ]
             }
           },
@@ -122019,6 +124631,14 @@
               "$ref": "#/components/schemas/CompanyContractPrice"
             }
           },
+          "withholding": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/ContractWithholding"
+              }
+            ]
+          },
           "created": {
             "type": "object",
             "properties": {
@@ -122152,6 +124772,7 @@
           "updatedAt",
           "notes",
           "prices",
+          "withholding",
           "created",
           "activated",
           "ended",
@@ -122187,6 +124808,93 @@
           "itemId",
           "itemName",
           "price"
+        ],
+        "additionalProperties": false
+      },
+      "ContractWithholding": {
+        "type": "object",
+        "properties": {
+          "sphere": {
+            "type": "string",
+            "enum": [
+              "private",
+              "federal",
+              "state",
+              "municipal"
+            ]
+          },
+          "onSite": {
+            "type": "boolean"
+          },
+          "rates": {
+            "type": "object",
+            "properties": {
+              "irrf": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              },
+              "csll": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              },
+              "pis": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              },
+              "cofins": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              },
+              "iss": {
+                "type": "string",
+                "pattern": "^\\d{1,3}\\.\\d{2}$"
+              }
+            },
+            "required": [
+              "irrf",
+              "csll",
+              "pis",
+              "cofins",
+              "iss"
+            ],
+            "additionalProperties": false
+          },
+          "reason": {
+            "nullable": true,
+            "type": "string"
+          },
+          "recorded": {
+            "type": "object",
+            "properties": {
+              "at": {
+                "type": "string",
+                "format": "date-time",
+                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+              },
+              "userId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "at",
+              "userId",
+              "name"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "sphere",
+          "onSite",
+          "rates",
+          "reason",
+          "recorded"
         ],
         "additionalProperties": false
       },
@@ -122258,6 +124966,76 @@
         },
         "required": [
           "version"
+        ]
+      },
+      "ContractWithholdingUpdateRequest": {
+        "type": "object",
+        "properties": {
+          "sphere": {
+            "type": "string",
+            "enum": [
+              "private",
+              "federal",
+              "state",
+              "municipal"
+            ]
+          },
+          "onSite": {
+            "type": "boolean"
+          },
+          "rates": {
+            "type": "object",
+            "properties": {
+              "irrf": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              },
+              "csll": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              },
+              "pis": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              },
+              "cofins": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              },
+              "iss": {
+                "type": "string",
+                "pattern": "^\\d{1,3}(\\.\\d{1,2})?$",
+                "description": "Percentual de 0 a 100, texto decimal com ponto",
+                "example": "2.49"
+              }
+            },
+            "required": [
+              "irrf",
+              "csll",
+              "pis",
+              "cofins",
+              "iss"
+            ]
+          },
+          "reason": {
+            "nullable": true,
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "sphere",
+          "onSite",
+          "rates"
         ]
       },
       "CompanyContractReasonRequest": {

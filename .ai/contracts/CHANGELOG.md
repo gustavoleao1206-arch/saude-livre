@@ -1,5 +1,42 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.76.0 — 2026-12-19 (Apuração de CBS e IBS e retenções na fonte)
+
+ADR-0057 (Lucro Real, etapa 8). Migrações `20261220120000_m06_retencoes_na_fonte` e `20261220130000_m13_apuracao_cbs_ibs`.
+
+### Novo
+- Permissões `fiscal.assessment.read` e `fiscal.assessment.manage`, só de rede e com MFA. O Administrador e o Financeiro recebem as duas, o
+  Auditor só a leitura, e o Gerente de unidade nenhuma.
+- `GET /fiscal/assessments` (`fiscal.assessment.read`) → `FiscalAssessment`: a apuração do mês de uma empresa (a raiz do CNPJ), com a parte
+  de cada CNPJ, as pendências, os ajustes, os valores da Receita, as contas geradas e o histórico. Os meses de 2026 só se consultam.
+- `POST /fiscal/assessments/closings` e `POST /fiscal/assessments/closings/:id/reopen`, `POST /fiscal/assessments/adjustments` e
+  `/:id/revoke` (`fiscal.assessment.manage`; `Idempotency-Key`), e `PUT /fiscal/assessments/official`. Todas devolvem a apuração atualizada.
+- `GET /fiscal/assessments/split` → `AssessmentSplit`: a comparação do imposto com a vacina separada da aplicação. Só consulta.
+- `GET /fiscal/withholdings` (`fiscal.read`) → `FiscalWithholdingReport`: o que os clientes retiveram e o que a empresa reteve no mês, com
+  o evento da EFD-Reinf e o vencimento. `GET /fiscal/withholdings/export` (`fiscal.export`, rede; CSRF na leitura): CSV ou Excel.
+- `PUT /company-contracts/:id/withholding` (`companies.manage`): a retenção do contrato. O padrão é sem retenção, e ligar pede o motivo.
+- `assessTax`, `assessmentDueRule`, `assessmentBalance`, `suggestWithholdings` e `contractWithholdingNotices`: as contas usadas pela API,
+  pela tela e pela API fictícia.
+- Seis problemas (`fiscal.assessment_month_closed`, `fiscal.assessment_blocked`, `fiscal.assessment_changed`, `fiscal.assessment_not_last`,
+  `fiscal.assessment_title_partial` e `finance.withholding_exceeds`) e sete ações de auditoria.
+
+### Campos novos
+- `CompanyContract.withholding`: a retenção que vale agora, ou nulo.
+- `FinanceTitleListItem.withholdingAmount`, `FinanceTitle.withholdings` (o que falta reter na conta, ou a sugestão do contrato) e
+  `withholdings`, opcional, em `POST /finance/titles` e `PATCH /finance/titles/:id`, só na conta a pagar e antes da aprovação.
+- `Settlement.withholdings` e `withholdings` em cada linha da baixa: o valor de `withheld` separado por tributo. A soma precisa ser igual.
+- `FiscalCredit*.month` e `openMonth`: o mês da apuração em que o crédito ou o estorno entra. `month` é opcional na confirmação, na
+  confirmação em lote e no estorno.
+- Origem `tax_assessment` no título e no diário, categoria de sistema `consumption_taxes`, pendência contábil `tax_assessment_open` e
+  destino `assessment`.
+
+### Muda o significado
+- A baixa com `withheld` maior que zero pede `withholdings`. Na conta a pagar, a retenção vai até o previsto e aprovado em cada tributo, e
+  deixa de contar no limite de 5% (decisão 29); na conta a receber, o limite continua.
+- A conta que nasce de uma nota de serviço recebida passa a ser pelo valor **bruto**, com as retenções da nota. Antes era pelo líquido.
+- O título de origem `tax_assessment` só muda no vencimento, na conta prevista, no documento e no código de pagamento.
+- A categoria "Tributos retidos" aponta para "Retenções na fonte a recolher", e não mais para despesa.
+
 ## 0.75.0 — 2026-12-19 (Contábil)
 
 ADR-0056 (Lucro Real, etapa 5). Migrações `20261220100000_m06_contabil` e `20261220110000_m06_contabil_lancamentos`, aditivas.
