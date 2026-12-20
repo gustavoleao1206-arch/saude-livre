@@ -701,6 +701,8 @@ const RAW_BODY_PATHS = new Set([
   "/api/v1/stock/attachments",
   // (ADR-0054) O XML da NF-e.
   "/api/v1/fiscal/nfe-documents",
+  // (ADR-0059) O extrato do banco em OFX.
+  "/api/v1/finance/bank-reconciliation/statements",
 ]);
 
 /** (ADR-0049 etapa 2) A tabela CSV do IBPT: o corpo é o arquivo, e o nome dele vem no cabeçalho. */

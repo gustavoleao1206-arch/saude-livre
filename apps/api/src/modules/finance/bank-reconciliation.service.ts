@@ -296,7 +296,7 @@ export class BankReconciliationService {
   }
 
   private async titleOptions(tx: TenantTransactionClient, rows: readonly TitleRow[]): Promise<BankTitleOption[]> {
-    const partly = rows.filter((r) => Object.keys((r.withholdings ?? {})).length > 0);
+    const partly = rows.filter((r) => Object.keys(r.withholdings ?? {}).length > 0);
     const settled = partly.length
       ? await tx.financeSettlement.findMany({
           where: { titleId: { in: partly.map((r) => r.id) }, reversedAt: null },

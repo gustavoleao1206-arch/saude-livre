@@ -234,6 +234,29 @@ it("Fechamento: se um aviso novo apareceu, nada fecha e a lista de trás se atua
   expect(store.closings[0]!.warnings.map((w) => w.key)).toContain("cash_in_transit");
 });
 
+it("Fechamento: o que falta no banco abre a conciliação da conta", async () => {
+  const who = session();
+  const id = "90000000-0000-4000-8000-000000000200";
+  getAccountingStore(who).extraIssues = C.ACCOUNTING_CLOSING_ISSUES.filter((i) => i.key.startsWith("bank_")).map(
+    ({ key, severity, label }) => ({
+      key,
+      severity,
+      label,
+      count: 1,
+      amount: null,
+      items: [{ target: "bank_account" as const, id, label: `Conta de ${key}`, on: "2026-10-05", amount: null }],
+    }),
+  );
+  mount(<ClosingPage />, who);
+  await userEvent.click(await screen.findByText("Lançamentos do banco a conciliar"));
+  await userEvent.click(screen.getByText("Contas bancárias sem o extrato do mês inteiro"));
+  for (const key of ["bank_unreconciled", "bank_statement_missing"])
+    expect(screen.getByRole("link", { name: `Conta de ${key}` })).toHaveAttribute(
+      "href",
+      `/financeiro/conciliacao?conta=${id}`,
+    );
+});
+
 it("Fechamento: o Auditor só lê", async () => {
   mount(<ClosingPage />, session("auditor"));
   expect(await screen.findByText("Conta de luz")).toBeVisible();

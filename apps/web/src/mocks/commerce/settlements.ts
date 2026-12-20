@@ -20,6 +20,7 @@ import {
   recalc,
   stamp,
   unit,
+  type CommerceStore,
 } from "./store";
 import { categoryFor, refreshTitle, settledCents, titleView } from "./titles";
 import { orderedWithholdings } from "./withholdings";
@@ -39,11 +40,6 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
   const network = (p: C.PermissionCode) => s.networkPermissions.includes(p);
   const readable = (unitId: string | null) =>
     unitId ? network("finance.read") || unitId === s.activeUnitId : network("finance.read");
-  const transferUnit = (t: C.FinanceTransfer) => {
-    const f = find(db().accounts, t.from.id),
-      to = find(db().accounts, t.to.id);
-    return f.kind === "safe" ? f.unitId : to.kind === "safe" ? to.unitId : (f.unitId ?? to.unitId);
-  };
   const getBatch = (key: string) => {
     const b = find(db().batches, key);
     b.lines.forEach((l) => unit(s, find(db().titles, l.titleId).unitId, "finance.read", false));
@@ -114,7 +110,8 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
       return page(
         db()
           .financeTransfers.filter(
-            (t) => readable(transferUnit(t)) && (!q.kind || t.kind === q.kind) && (!q.status || t.status === q.status),
+            (t) =>
+              readable(transferUnit(db(), t)) && (!q.kind || t.kind === q.kind) && (!q.status || t.status === q.status),
           )
           .sort((a, b) => b.recorded.at.localeCompare(a.recorded.at) || b.id.localeCompare(a.id)),
         q,
@@ -122,46 +119,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
     },
     async createTransfer(input) {
       await authorize(s, "finance.write");
-      const v = parse(C.FinanceTransferCreateRequestSchema, input);
-      return atomic(db(), () => {
-        const from = find(db().accounts, v.fromAccountId),
-          to = find(db().accounts, v.toAccountId);
-        for (const [path, a] of [
-          ["fromAccountId", from],
-          ["toAccountId", to],
-        ] as const) {
-          if (a.status !== "active") fail("validation_failed", path);
-          if (!["bank", "safe"].includes(a.kind))
-            fail("validation_failed", path, "Escolha um banco ou cofre. O caixa se movimenta pela sessão.");
-          if (
-            !network("finance.write") &&
-            (!a.unitId || a.unitId !== s.activeUnitId || !s.permissions.includes("finance.write"))
-          )
-            fail("validation_failed", path);
-        }
-        if (from.legalEntityId !== to.legalEntityId) fail("finance.entity_mismatch", "toAccountId");
-        if (v.kind === "deposit" && (from.kind !== "safe" || to.kind !== "bank"))
-          fail("validation_failed", "kind", "O depósito é do cofre para o banco.");
-        if (v.kind === "transfer" && from.kind === "safe" && to.kind === "bank")
-          fail("validation_failed", "kind", "Do cofre para o banco, use o depósito.");
-        const t = parse(C.FinanceTransferSchema, {
-          id: id(),
-          kind: v.kind,
-          status: v.kind === "deposit" ? "in_transit" : "done",
-          from,
-          to,
-          amount: money(cents(v.amount)),
-          receivedAmount: null,
-          note: v.note,
-          receiveNote: null,
-          recorded: stamp(s),
-          received: null,
-          reversed: null,
-        });
-        db().financeTransfers.push(t);
-        post(db(), v.kind === "deposit" ? "transfer_dispatch" : "transfer_direct", t.id, s);
-        return t;
-      });
+      return recordTransfer(s, input);
     },
     async reverseTransfer(key, input) {
       await authorize(s, "finance.approve");
@@ -187,31 +145,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
     },
     async confirmDeposit(key, input) {
       await authorize(s, "finance.write");
-      const v = parse(C.FinanceDepositConfirmRequestSchema, input);
-      return atomic(db(), () => {
-        const t = find(db().financeTransfers, key);
-        const to = find(db().accounts, t.to.id);
-        if (
-          t.kind !== "deposit" ||
-          (!network("finance.write") && to.unitId !== s.activeUnitId && transferUnit(t) !== s.activeUnitId)
-        )
-          fail("resource.not_found");
-        if (t.status !== "in_transit") fail("finance.invalid_transition");
-        if (cents(v.receivedAmount) !== cents(t.amount) && !v.note)
-          fail("validation_failed", "note", "Explique a diferença entre o enviado e o recebido.");
-        if (cents(v.receivedAmount) !== cents(t.amount) && t.recorded.userId === s.user.id)
-          fail(
-            "finance.self_approval",
-            undefined,
-            "O depósito com diferença é confirmado por outra pessoa, que não o registrou.",
-          );
-        t.receivedAmount = money(cents(v.receivedAmount));
-        t.received = stamp(s);
-        t.receiveNote = v.note;
-        t.status = "done";
-        post(db(), "transfer_receive", key, s);
-        return t;
-      });
+      return receiveDeposit(s, key, input);
     },
     async statement(key, input) {
       await authorize(s, "finance.read");
@@ -269,6 +203,123 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
       };
     },
   };
+}
+
+/** A unidade do dinheiro que andou: a do cofre ou, sem cofre, a da conta de uma unidade. */
+function transferUnit(db: CommerceStore, t: Pick<C.FinanceTransfer, "from" | "to">) {
+  const from = find(db.accounts, t.from.id),
+    to = find(db.accounts, t.to.id);
+  return from.kind === "safe" ? from.unitId : to.kind === "safe" ? to.unitId : (from.unitId ?? to.unitId);
+}
+const brDay = (on: string) => on.split("-").reverse().join("/");
+/** ADR-0059 §6: o dia informado não é futuro nem anterior ao saldo inicial das contas. */
+function assertMoneyDay(
+  db: CommerceStore,
+  s: C.SessionContext,
+  path: string,
+  on: string | null,
+  unitId: string | null,
+  accounts: string[],
+) {
+  if (!on) return;
+  if (on > day(s, unitId ?? s.activeUnitId!)) fail("validation_failed", path, "A data não pode ser no futuro");
+  const opening = accounts
+    .flatMap((account) => openedOn(db, s, account) ?? [])
+    .sort()
+    .at(-1);
+  if (opening && on < opening)
+    fail("validation_failed", path, `A data não pode ser anterior ao saldo inicial das contas (${brDay(opening)})`);
+}
+/** O dia do saldo inicial da conta; nulo sem saldo inicial. */
+export function openedOn(db: CommerceStore, s: C.SessionContext, accountId: string): string | null {
+  const opening = db.movements.find((m) => m.accountId === accountId && m.kind === "opening");
+  return opening ? (opening.businessDate ?? day(s, opening.unitId ?? s.activeUnitId!, opening.at)) : null;
+}
+/** A transferência de `POST /finance/transfers`, usada também pela conciliação do extrato. */
+export function recordTransfer(s: C.SessionContext, input: C.FinanceTransferCreateRequest): C.FinanceTransfer {
+  const db = getCommerceStore(s);
+  const network = s.networkPermissions.includes("finance.write");
+  const v = parse(C.FinanceTransferCreateRequestSchema, input);
+  return atomic(db, () => {
+    const from = find(db.accounts, v.fromAccountId),
+      to = find(db.accounts, v.toAccountId);
+    for (const [path, a] of [
+      ["fromAccountId", from],
+      ["toAccountId", to],
+    ] as const) {
+      if (a.status !== "active") fail("validation_failed", path);
+      if (!["bank", "safe"].includes(a.kind))
+        fail("validation_failed", path, "Escolha um banco ou cofre. O caixa se movimenta pela sessão.");
+      if (!network && (!a.unitId || a.unitId !== s.activeUnitId || !s.permissions.includes("finance.write")))
+        fail("validation_failed", path);
+    }
+    if (from.legalEntityId !== to.legalEntityId) fail("finance.entity_mismatch", "toAccountId");
+    if (v.kind === "deposit" && (from.kind !== "safe" || to.kind !== "bank"))
+      fail("validation_failed", "kind", "O depósito é do cofre para o banco.");
+    if (v.kind === "transfer" && from.kind === "safe" && to.kind === "bank")
+      fail("validation_failed", "kind", "Do cofre para o banco, use o depósito.");
+    const unitId = transferUnit(db, { from, to });
+    assertMoneyDay(db, s, "movedOn", v.movedOn, unitId, [from.id, to.id]);
+    const t = parse(C.FinanceTransferSchema, {
+      id: id(),
+      kind: v.kind,
+      status: v.kind === "deposit" ? "in_transit" : "done",
+      from,
+      to,
+      amount: money(cents(v.amount)),
+      receivedAmount: null,
+      note: v.note,
+      receiveNote: null,
+      movedOn: v.movedOn ?? day(s, unitId ?? s.activeUnitId!),
+      receivedOn: null,
+      recorded: stamp(s),
+      received: null,
+      reversed: null,
+    });
+    // A transferência direta chega no mesmo dia em que sai.
+    if (t.kind === "transfer") t.receivedOn = t.movedOn;
+    db.financeTransfers.push(t);
+    post(db, v.kind === "deposit" ? "transfer_dispatch" : "transfer_direct", t.id, s);
+    return t;
+  });
+}
+/** A confirmação de `POST /finance/transfers/:id/confirm`, usada também pela conciliação do extrato. */
+export function receiveDeposit(
+  s: C.SessionContext,
+  key: string,
+  input: C.FinanceDepositConfirmRequest,
+): C.FinanceTransfer {
+  const db = getCommerceStore(s);
+  const v = parse(C.FinanceDepositConfirmRequestSchema, input);
+  return atomic(db, () => {
+    const t = find(db.financeTransfers, key);
+    const to = find(db.accounts, t.to.id);
+    const unitId = transferUnit(db, t);
+    if (
+      t.kind !== "deposit" ||
+      (!s.networkPermissions.includes("finance.write") && to.unitId !== s.activeUnitId && unitId !== s.activeUnitId)
+    )
+      fail("resource.not_found");
+    if (t.status !== "in_transit") fail("finance.invalid_transition");
+    if (cents(v.receivedAmount) !== cents(t.amount) && !v.note)
+      fail("validation_failed", "note", "Explique a diferença entre o enviado e o recebido.");
+    if (cents(v.receivedAmount) !== cents(t.amount) && t.recorded.userId === s.user.id)
+      fail(
+        "finance.self_approval",
+        undefined,
+        "O depósito com diferença é confirmado por outra pessoa, que não o registrou.",
+      );
+    assertMoneyDay(db, s, "receivedOn", v.receivedOn, unitId, [to.id]);
+    if (v.receivedOn && v.receivedOn < t.movedOn)
+      fail("validation_failed", "receivedOn", `O depósito saiu do cofre em ${brDay(t.movedOn)}`);
+    t.receivedAmount = money(cents(v.receivedAmount));
+    t.receivedOn = v.receivedOn ?? day(s, unitId ?? s.activeUnitId!);
+    t.received = stamp(s);
+    t.receiveNote = v.note;
+    t.status = "done";
+    post(db, "transfer_receive", key, s);
+    return t;
+  });
 }
 
 /** Synchronous settlement path shared by the atomic title + settlement operation. */

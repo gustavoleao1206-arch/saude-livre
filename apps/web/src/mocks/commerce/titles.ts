@@ -342,6 +342,55 @@ export function generateRecurring(db: CommerceStore, s: C.SessionContext, r: C.F
   r.generatedCount = db.titles.filter((t) => t.meta?.recurringPayableId === r.id).length;
   r.nextDueOn = nextRecurringDue(db, s, r);
 }
+/** O título e a baixa juntos (`POST /finance/titles/paid` e `/received`), usados também pela conciliação do extrato. */
+export function recordSettledTitle(
+  s: C.SessionContext,
+  input: C.FinanceTitleSettledCreateRequest,
+  direction: C.FinanceTitleDirection,
+): C.FinanceTitle {
+  const db = getCommerceStore(s);
+  const v = parse(C.FinanceTitleSettledCreateRequestSchema, input);
+  return atomic(db, () => {
+    const u = unit(s, v.unitId, "finance.write"),
+      category = categoryFor(db, v.categoryId, direction);
+    if (direction === "receivable" && !extraIncomeCategory(db, v.categoryId))
+      fail("validation_failed", "categoryId", "Escolha uma categoria de receita extra, sem venda.");
+    const a = db.accounts.find((a) => a.id === v.accountId);
+    if (
+      !a ||
+      a.status !== "active" ||
+      !["bank", "safe"].includes(a.kind) ||
+      a.legalEntityId !== u.legalEntityId ||
+      (a.unitId && a.unitId !== u.id)
+    )
+      fail("validation_failed", "accountId", "Selecione um banco ou cofre ativo do mesmo CNPJ e unidade.");
+    if (v.settledOn > day(s, u.id)) fail("validation_failed", "settledOn", "A data não pode ser futura.");
+    // O banco pode ficar negativo; o cofre, não.
+    if (direction === "payable" && C.NON_NEGATIVE_ACCOUNT_KINDS.includes(a.kind) && balance(db, a.id) < cents(v.amount))
+      fail("finance.insufficient_balance");
+    const t = newTitle(db, s, {
+      ...v,
+      competence: v.competence ?? v.settledOn.slice(0, 7),
+      amount: money(cents(v.amount)),
+      direction,
+      origin: "manual",
+      category,
+      counterparty: counterpartyFor(db, s, v.counterparty),
+      dueOn: v.settledOn,
+      expectedAccount: { id: a.id, name: a.name },
+      status: direction === "payable" ? "approved" : "open",
+      flags: direction === "payable" ? ["approval_waived", "paid_upfront"] : [],
+    });
+    recordSettlement(s, {
+      accountId: a.id,
+      settledOn: v.settledOn,
+      reference: v.documentNumber,
+      lines: [{ titleId: t.id, principal: v.amount }],
+    });
+    db.audit.push({ action: "finance.title_created", refId: t.id, actor: stamp(s) });
+    return titleView(db, s, t);
+  });
+}
 export type TitleOperations = Pick<
   FinanceData,
   | "titles"
@@ -397,45 +446,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
   };
   const createSettled = async (input: C.FinanceTitleSettledCreateRequest, direction: C.FinanceTitleDirection) => {
     await authorize(s, "finance.write");
-    const v = parse(C.FinanceTitleSettledCreateRequestSchema, input);
-    return atomic(db(), () => {
-      const u = unit(s, v.unitId, "finance.write"),
-        category = categoryFor(db(), v.categoryId, direction);
-      if (direction === "receivable" && !extraIncomeCategory(db(), v.categoryId))
-        fail("validation_failed", "categoryId", "Escolha uma categoria de receita extra, sem venda.");
-      const a = db().accounts.find((a) => a.id === v.accountId);
-      if (
-        !a ||
-        a.status !== "active" ||
-        !["bank", "safe"].includes(a.kind) ||
-        a.legalEntityId !== u.legalEntityId ||
-        (a.unitId && a.unitId !== u.id)
-      )
-        fail("validation_failed", "accountId", "Selecione um banco ou cofre ativo do mesmo CNPJ e unidade.");
-      if (v.settledOn > day(s, u.id)) fail("validation_failed", "settledOn", "A data não pode ser futura.");
-      if (direction === "payable" && balance(db(), a.id) < cents(v.amount)) fail("finance.insufficient_balance");
-      const t = newTitle(db(), s, {
-        ...v,
-        competence: v.competence ?? v.settledOn.slice(0, 7),
-        amount: money(cents(v.amount)),
-        direction,
-        origin: "manual",
-        category,
-        counterparty: counterpartyFor(db(), s, v.counterparty),
-        dueOn: v.settledOn,
-        expectedAccount: { id: a.id, name: a.name },
-        status: direction === "payable" ? "approved" : "open",
-        flags: direction === "payable" ? ["approval_waived", "paid_upfront"] : [],
-      });
-      recordSettlement(s, {
-        accountId: a.id,
-        settledOn: v.settledOn,
-        reference: v.documentNumber,
-        lines: [{ titleId: t.id, principal: v.amount }],
-      });
-      audit("finance.title_created", t.id);
-      return titleView(db(), s, t);
-    });
+    return recordSettledTitle(s, input, direction);
   };
   const recurringAction = async (
     key: string,
