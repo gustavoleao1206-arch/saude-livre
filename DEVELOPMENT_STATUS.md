@@ -9,7 +9,9 @@ producao `a5aebd15`, main `803d3fdb`, develop `a4632c57`, contratos 0.79.0, com 
 
 - **Conferida sem sessão:** o contêiner subiu saudável, com as migrações aplicadas. As 165 rotas de leitura de financeiro, contábil, fiscal,
   estoque, vendas e catálogo e as 146 telas pedem login, sem erro.
-- **Não conferido:** as telas com os dados reais e um extrato de banco de verdade.
+- **Aberta no login do proprietário (16h15):** a Conciliação abre na Ponta Verde sem erro e avisa que não há conta bancária cadastrada; o
+  catálogo continua na tela antiga, como combinado.
+- **Não conferido:** a Conciliação com uma conta e um extrato de banco de verdade.
 - **Catálogo novo desligado:** falta o proprietário dizer em qual unidade ligar primeiro (`CATALOG_WORKSPACE_UNITS`).
 
 ## No ar desde 20/12/2026 (publicação 132), desligado: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
@@ -52,7 +54,8 @@ producao `c4a090ee`, main `1d54cbaf`, develop `9f99d1cd`, contratos 0.77.0, com 
   doses fictícias). As demais contagens continuam com outra pessoa.
 - **Menu:** o grupo "Comercial e marketing" passa a se chamar "Comercial", a pedido do proprietário.
 - **Conferida sem sessão:** o contêiner subiu saudável, com a migração aplicada, e as telas pedem login.
-- **Falta:** aprovar a contagem da Ponta Verde no login do proprietário (a sessão dele tinha expirado na hora da publicação).
+- **Contagem da Ponta Verde aprovada em 20/12/2026 às 16h15**, no login do proprietário: 19 registros, 207 doses baixadas. O painel do
+  estoque mostra 0 dose física, 0 cadastro pendente e R$ 0,00 de capital a custo.
 
 ## Publicação 130 (20/12/2026, 08h36): etapas 8 e 6 do Lucro Real no ar
 

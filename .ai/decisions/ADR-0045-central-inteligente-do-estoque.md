@@ -19,7 +19,8 @@
     (`producao` 6019c3a1); o saldo da Ponta Verde foi aprovado às 17h05 (19 registros pendentes, 207 doses).
   - **Adendo de 20/12/2026, zerar o saldo inicial na implantação:** decisão do proprietário ("zere o estoque da ponta
     verde uma vez que o estoque é ficticio e nao precisa de aprovacao da Carolina"); seção "Adendo (20/12/2026)" abaixo.
-    No ar desde 20/12 às 11h41 (publicação 131, `producao` c4a090ee).
+    No ar desde 20/12 às 11h41 (publicação 131, `producao` c4a090ee); contagem aprovada às 16h15, com 207 doses
+    baixadas e saldo zero.
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
