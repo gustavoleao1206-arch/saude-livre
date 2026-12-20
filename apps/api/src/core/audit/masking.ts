@@ -631,7 +631,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'stock.inventory_counted': ['countedLots'],
   'stock.inventory_submitted': ['countedLots', 'scope'],
   'stock.inventory_closed': ['countedLots', 'scope'],
-  'stock.inventory_approved': ['adjustments', 'closedVials'],
+  // (ADR-0045, adendo de 20/12) `selfApproval: 'implantacao'`: quem contou zerou o próprio saldo inicial.
+  'stock.inventory_approved': ['adjustments', 'closedVials', 'selfApproval'],
   'stock.inventory_cancelled': ['reason'],
   'stock.minimums_updated': ['minimums.vaccineId', 'minimums.minDoses'],
   'stock.ledger_divergence': ['count'],

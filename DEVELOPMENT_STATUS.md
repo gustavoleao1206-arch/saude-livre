@@ -2,6 +2,14 @@
 
 _Atualizado em 20/12/2026 pelo Claude._
 
+## Pronto, esperando a publicação: zerar o estoque fictício e o menu Comercial
+
+- **Zerar o saldo inicial na implantação** (ADR-0045, adendo de 20/12/2026): a pedido do proprietário, o administrador da rede aprova a
+  contagem que ele mesmo fez só quando ela zera o cadastro pendente de uma unidade sem outro movimento. É o caso da Ponta Verde (207
+  doses fictícias). As demais contagens continuam com outra pessoa.
+- **Menu:** o grupo "Comercial e marketing" passa a se chamar "Comercial", a pedido do proprietário.
+- **Migração** `20261220150000`, sem mudança de dados. Contratos continuam na 0.77.0.
+
 ## Publicação 130 (20/12/2026, 08h36): etapas 8 e 6 do Lucro Real no ar
 
 producao `cee4f44a`, main `d9e55ad5`, develop `90b500c4`, contratos 0.77.0, com o backup e o OK do proprietário. Não repetir, nem as migrações

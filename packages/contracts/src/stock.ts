@@ -1243,7 +1243,7 @@ export const StockInventorySchema = z
     submitted: PersonStampSchema.nullable(),
     approved: PersonStampSchema.nullable(),
     cancelled: ReasonStampSchema.nullable(),
-    /** Tem `stock.adjust` e não contou nenhuma linha. */
+    /** Tem `stock.adjust` e não contou nenhuma linha, salvo ao zerar o saldo inicial na implantação (ADR-0045, adendo de 20/12). */
     canApprove: z.boolean(),
     version: z.number().int().min(1),
   })

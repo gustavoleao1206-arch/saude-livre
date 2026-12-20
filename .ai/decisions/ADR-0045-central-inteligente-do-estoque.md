@@ -17,6 +17,8 @@
   - **Adendo de 15/12/2026, o saldo inicial na implantação:** decisão do proprietário ("ESTAMOS EM IMPLANTACAO NAO
     PRECISA DE APROVACAO NESTE MOMENTO CADASTRE"); seção "Adendo (15/12/2026)" abaixo. No ar desde 15/12 às 16h51
     (`producao` 6019c3a1); o saldo da Ponta Verde foi aprovado às 17h05 (19 registros pendentes, 207 doses).
+  - **Adendo de 20/12/2026, zerar o saldo inicial na implantação:** decisão do proprietário ("zere o estoque da ponta
+    verde uma vez que o estoque é ficticio e nao precisa de aprovacao da Carolina"); seção "Adendo (20/12/2026)" abaixo.
 - **Pedido do proprietário (08/12/2026):** "analisar, modernizar e aprimorar integralmente o módulo de estoque de
   vacinas", em 55 seções e 5 etapas (seção 53), sem nada fictício nem integração simulada (seção 52).
 - **Preserva:** ADR-0010 (razão do estoque e `stock_post`), ADR-0013 (baixa por aplicação), ADR-0024 (transferências),
@@ -515,6 +517,33 @@ decisão 17 da Etapa 4), nem na API nem no CHECK `stock_requests_decision_check`
 **Testes.** `apps/api/test/supplies/stock-pending.e2e.test.ts`, caso "implantação". Com o gerente ativo, a regra de
 sempre (403 `stock.self_approval`). Com o gerente desativado, o administrador aprova o saldo inicial e o completar, e a
 auditoria fica marcada. Com o gerente de volta, a exceção acaba.
+
+## Adendo (20/12/2026): zerar o saldo inicial na implantação
+
+**Contexto.** O saldo da Ponta Verde (19 registros pendentes, 207 doses) é fictício. A contagem com zero foi enviada em
+19/12 pelo administrador da rede e ficou esperando a outra administradora, porque quem conta não aprova. O proprietário
+decidiu: "zere o estoque da ponta verde uma vez que o estoque é ficticio e nao precisa de aprovacao da Carolina".
+
+**Decisão.** Quem contou aprova o próprio inventário só quando tudo isto vale:
+1. quem aprova é o administrador da rede (vínculo de rede com `admin.users.manage` e `admin.roles.manage`);
+2. é um inventário completo, só com cadastros pendentes, e todos contados com zero (nenhum lote real na contagem);
+3. a unidade ainda está na implantação: nenhum movimento de lote além do saldo inicial (a regra da decisão 17).
+
+- **Diferença do adendo de 15/12:** aqui vale mesmo com outra pessoa que aprova o estoque. Para as doses voltarem, é
+  preciso um saldo inicial novo, que segue a regra dele.
+- **Acaba sozinha:** no primeiro movimento de lote da unidade (entrada, aplicação, perda, transferência).
+- **O resto não muda:** contagem com alguma dose, com lote real ou feita por quem não administra a rede continua com
+  outra pessoa, e cancelar a contagem enviada também.
+- **O que a pessoa vê:** na contagem enviada que cumpre a regra, o esperado e a diferença aparecem antes do botão
+  "Aprovar inventário". Enquanto a contagem está aberta, ela continua cega.
+- **Banco:** a migração `20261220150000_estoque_zerar_implantacao` cria `stock_inventory_zeroes_onboarding`, que a guarda
+  `stock_inventories_guard` e a API consultam (condições 2 e 3). A condição 1 é da API. Nenhum dado muda na migração.
+- **Rastro:** a auditoria marca `selfApproval: 'implantacao'`, e o razão do pendente guarda a saída de cada registro.
+- **Contábil:** o cadastro pendente não entra no diário. Zerar não lança perda na DRE.
+
+**Testes.** `apps/api/test/supplies/stock-pending.e2e.test.ts`, os dois casos "implantação" do inventário: zerar com o
+gerente ativo, e as recusas (contagem parcial, na API e direto no banco; quem não administra a rede; lote real na
+contagem; unidade com outro movimento).
 
 ## O que pede decisão do proprietário
 
