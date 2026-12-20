@@ -2,7 +2,7 @@
 
 _Atualizado em 20/12/2026 pelo Claude._
 
-## Pronto, esperando a integração e a publicação: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
+## Pronto, esperando a publicação: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
 
 - **Onde:** `/catalogo`, o mesmo endereço. A tela nova só aparece com `CATALOG_WORKSPACE_UNITS` ligada (uma unidade, várias ou `*`). Vazia, vale a
   anterior. Como ligar, acompanhar e voltar: `docs/catalogo-vacinas/IMPLANTACAO.md`.

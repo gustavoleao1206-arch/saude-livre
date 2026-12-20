@@ -44,4 +44,5 @@ T01 a T11 do pedido, com o resultado em `.ai/reports/T-0097-testes.md`.
 
 ## Histórico
 - 2026-12-20 — criada e iniciada (pedido do proprietário)
-- 2026-12-20 — API, telas e as duas revisões independentes concluídas; espera a integração na `develop` e o OK para publicar
+- 2026-12-20 — API, telas e as duas revisões independentes concluídas
+- 2026-12-20 — diff conferido pela sessão principal e integrado na `develop` com o OK do proprietário ("Juntar os dois"), sem publicar
