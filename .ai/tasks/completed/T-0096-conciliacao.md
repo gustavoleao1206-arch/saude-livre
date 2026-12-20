@@ -38,8 +38,10 @@ Conta bancária sem unidade: só a rede. Lançamento do banco: a conciliar, conc
 - CPF, e-mail e telefone do histórico do banco ficam mascarados.
 
 ## Testes
-Contratos: `bank-reconciliation.test.ts` (leitor de OFX, repetição e sugestões). API: `test/finance/bank-reconciliation.e2e.test.ts`, isolamento,
+Contratos: `bank-reconciliation.test.ts` (leitor de OFX, repetição e sugestões). API: `test/commerce/bank-reconciliation.e2e.test.ts`, isolamento,
 RLS, eliminação da rede e desempenho. Web: `tests/finance/reconciliation.test.tsx` e `e2e/reconciliation.spec.ts`.
 
 ## Histórico
 - 2026-12-20 — criada e iniciada (autorização do proprietário: "Pode começar")
+- 2026-12-20 — duas revisões independentes com 32 achados, todos tratados (`.ai/reports/etapa7-revisao.md`)
+- 2026-12-20 — concluída e integrada na `develop`, sem publicar

@@ -62,3 +62,15 @@ o dado da outra.
   (ADR-0059 §2.1). O extrato do mês inteiro recupera o que faltou.
 - **Hora do banco em outro fuso:** vale a data escrita no arquivo.
 - **Nenhum extrato real foi usado.** Os testes usam arquivos sintéticos. O primeiro envio de cada banco deve ser conferido na prévia.
+
+## 5. Testes e ensaio
+
+Depois de todas as correções e já com a `develop` junto:
+
+- **API:** 2.364 testes passaram, 39 foram pulados e nenhum falhou. **Contratos:** 644 de 644. **Telas:** 4.174 de 4.174.
+- **Navegador, com a API fictícia:** 398 testes passaram, 43 foram pulados e 3 esgotaram o tempo com a máquina ocupada (cartão do CNPJ e
+  correção da leitura de temperatura, que a etapa não mexe). Os dois arquivos, repetidos inteiros, passaram (101 de 101).
+- **Desempenho** (conta com 12 mil baixas em um ano e mil lançamentos do banco à espera): todas as medições na meta, incluídos o
+  envio de 5.000 lançamentos e 50 conciliações de uma vez (até 5 s).
+- **Ensaio da migração:** cinco conjuntos de dados gerados pela versão anterior (`9f99d1cd`) receberam a migração. Lançamentos, saldos e
+  transferências ficaram idênticos antes e depois, e a conferência do livro-razão deu o mesmo resultado.
