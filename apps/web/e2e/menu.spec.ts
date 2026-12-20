@@ -7,7 +7,7 @@ test.use({ reducedMotion: "reduce" });
 const GROUPS = [
   "Visão geral",
   "Atendimento",
-  "Comercial e marketing",
+  "Comercial",
   "Suprimentos e estoque",
   "Financeiro",
   "Fiscal",

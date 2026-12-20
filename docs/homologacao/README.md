@@ -33,7 +33,7 @@ Os roteiros foram escritos com o menu antigo. Onde o texto disser o caminho da e
 
 | No roteiro | No menu de hoje |
 |---|---|
-| Comercial → Vendas e caixa | Comercial e marketing → Vendas |
+| Comercial → Vendas e caixa | Comercial → Vendas |
 | Vendas e caixa → Caixa (ou "Meu caixa") | Financeiro → Frente de caixa |
 | Suprimentos → Estoque de vacinas | Suprimentos e estoque → Estoque e lotes |
 | Estoque → Transferências | Suprimentos e estoque → Transferências entre unidades |

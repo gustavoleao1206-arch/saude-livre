@@ -27,6 +27,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { hasAt, startOfDayIn, unitsWith } from '../purchases/purchase-rules.js';
 import { closeExpiredVialsByInventory } from './open-vials.js';
 import { activeRecallOf, holdForRecall, lockLotNumber, lockStockCosts, postStock } from './stock-ledger.js';
+import { mayZeroOnboarding } from './stock-onboarding.js';
 import { lockPendingItem } from './stock-pending-rules.js';
 import { requireUnit } from './stock-reads.service.js';
 import { dateColumn, dateOf, LOT_SELECT, stampOf, todayIn, toLotRef, unitOf, userNames } from './stock-views.js';
@@ -331,12 +332,11 @@ export class InventoriesService {
         if (!hasAt(auth.grants, inv.unitId, 'stock.adjust')) throw new ProblemException('access.forbidden');
         if (inv.status !== 'submitted') throw new ProblemException('stock.request_decided');
         const pendingCounts = await this.pendingCountsOf(tx, id);
-        if (
+        const ownCount =
           inv.counterIds.includes(me) ||
           inv.counts.some((c) => c.countedBy === me) ||
-          pendingCounts.some((c) => c.countedBy === me)
-        )
-          throw new ProblemException('stock.self_approval');
+          pendingCounts.some((c) => c.countedBy === me);
+        if (ownCount && !(await mayZeroOnboarding(tx, auth, inv))) throw new ProblemException('stock.self_approval');
         await lockStockCosts(tx, [inv.unitId]);
         let adjustments = 0;
         for (const c of [...inv.counts].sort((a, b) => a.lotId.localeCompare(b.lotId))) {
@@ -410,7 +410,11 @@ export class InventoriesService {
           where: { id },
           data: { status: 'approved', approvedAt: now, approvedBy: me, version: { increment: 1 } },
         });
-        await this.record(tx, auth, client, inv.unitId, 'stock.inventory_approved', id, { adjustments, closedVials });
+        await this.record(tx, auth, client, inv.unitId, 'stock.inventory_approved', id, {
+          adjustments,
+          closedVials,
+          ...(ownCount ? { selfApproval: 'implantacao' } : {}),
+        });
       } else {
         if (inv.status !== 'open' && inv.status !== 'submitted') throw new ProblemException('stock.request_decided');
         if (inv.status === 'open') {
@@ -737,7 +741,9 @@ export class InventoriesService {
       inv.counterIds.includes(auth.user.id) ||
       inv.counts.some((c) => c.countedBy === auth.user.id) ||
       pendingCounts.some((c) => c.countedBy === auth.user.id);
-    const reveal = status !== 'open' && hasAt(auth.grants, inv.unitId, 'stock.adjust') && !isCounter;
+    const approver = status !== 'open' && hasAt(auth.grants, inv.unitId, 'stock.adjust');
+    // Na implantação, quem contou zero aprova a própria contagem: só aí ele vê o esperado.
+    const reveal = approver && (!isCounter || (status === 'submitted' && (await mayZeroOnboarding(tx, auth, inv))));
     const names = await userNames(tx, [
       inv.openedBy,
       inv.submittedBy,
@@ -820,7 +826,7 @@ export class InventoriesService {
       cancelled: inv.cancelledAt
         ? { ...stampOf(names, inv.cancelledAt, inv.cancelledBy)!, reason: inv.cancelReason ?? '' }
         : null,
-      canApprove: status === 'submitted' && hasAt(auth.grants, inv.unitId, 'stock.adjust') && !isCounter,
+      canApprove: status === 'submitted' && reveal,
       version: inv.version,
     };
   }
