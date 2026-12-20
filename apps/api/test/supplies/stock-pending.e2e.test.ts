@@ -893,6 +893,133 @@ describe('ADR-0045: cadastro pendente do saldo inicial (sl_test)', () => {
     expect(stockMovements).toBe(0);
   });
 
+  it('implantação: o administrador da rede zera o saldo inicial que ele mesmo contou; fora disso, quem contou não aprova', async () => {
+    await approve(
+      (
+        await requestOpening({
+          unitId,
+          reason: 'Carga fictícia da implantação',
+          pendingLines: [
+            { vaccineId: hepA, sourceDescription: 'Hepatite A adulto', doses: 3, unitCostPerDose: '169.00' },
+            { vaccineId: pneumo, sourceDescription: 'Pneumo 20', doses: 9, unitCostPerDose: '399.00' },
+          ],
+        })
+      ).id,
+    );
+    const items = (await pendingPage()).items;
+    const count = async (who: TestBrowser, doses: number[]) => {
+      const opened = StockInventorySchema.parse((await who.post('/stock/inventories', { unitId }, chave())).body);
+      const saved = StockInventorySchema.parse(
+        (
+          await who.put(`/stock/inventories/${opened.id}/counts`, {
+            version: opened.version,
+            counts: items.map((i, n) => ({ pendingItemId: i.id, countedDoses: doses[n]! })),
+          })
+        ).body,
+      );
+      // Contagem cega enquanto está aberta, mesmo na implantação.
+      expect(saved.pendingCounts.every((c) => c.expectedDoses === null)).toBe(true);
+      const sent = await who.post(`/stock/inventories/${opened.id}/submit`, { version: saved.version });
+      expectStatus(sent, 200);
+      return StockInventorySchema.parse(sent.body);
+    };
+    const refuse = async (who: TestBrowser, inv: { id: string; version: number }) => {
+      expectProblem(
+        await who.post(`/stock/inventories/${inv.id}/approve`, { version: inv.version }),
+        403,
+        'stock.self_approval',
+      );
+    };
+    const cancel = async (who: TestBrowser, inv: { id: string; version: number }) => {
+      expectStatus(
+        await who.post(`/stock/inventories/${inv.id}/cancel`, { version: inv.version, reason: 'Refazer a contagem' }),
+        200,
+      );
+    };
+    /** A mesma aprovação direto no banco, sem passar pela API. */
+    const approveInDb = (inv: { id: string; version: number }, userId: string) =>
+      inTenant(owner, net.tenantId, (tx) =>
+        tx.stockInventory.update({
+          where: { id: inv.id },
+          data: { status: 'approved', approvedAt: new Date(), approvedBy: userId, version: inv.version + 1 },
+        }),
+      );
+
+    // Uma linha com doses: não é zerar o saldo. Nem a API nem o banco aceitam quem contou.
+    const partial = await count(admin, [0, 1]);
+    expect(partial.canApprove).toBe(false);
+    expect(partial.pendingCounts.every((c) => c.expectedDoses === null)).toBe(true);
+    await refuse(admin, partial);
+    await expect(approveInDb(partial, net.admin.id)).rejects.toThrow(/stock_inventories_approver_not_counter/);
+    await cancel(manager, partial);
+
+    // Quem não é o administrador da rede não aprova a própria contagem, nem zerando.
+    const byManager = await count(manager, [0, 0]);
+    expect(byManager.canApprove).toBe(false);
+    await refuse(manager, byManager);
+    await cancel(admin, byManager);
+
+    // O administrador da rede, com o gerente ativo, zera o saldo fictício e vê o que vai sair antes de aprovar.
+    const zero = await count(admin, [0, 0]);
+    expect(zero.canApprove).toBe(true);
+    expect(zero.pendingCounts.map((c) => c.difference).sort()).toEqual([-3, -9].sort());
+    const done = await admin.post(`/stock/inventories/${zero.id}/approve`, { version: zero.version });
+    expectStatus(done, 200);
+    expect(StockInventorySchema.parse(done.body)).toMatchObject({ status: 'approved', canApprove: false });
+    expect((await pendingPage()).totalDosesRemaining).toBe(0);
+    const center = StockCenterSchema.parse((await admin.get(`/stock/center?unitId=${unitId}`)).body);
+    expect(center.kpis.quantity).toMatchObject({ physical: 0, pendingRegistration: 0 });
+    const audit = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findFirstOrThrow({
+        where: { action: 'stock.inventory_approved', entityId: zero.id },
+        select: { changes: true },
+      }),
+    );
+    expect(audit.changes).toMatchObject({ adjustments: 2, selfApproval: 'implantacao' });
+  });
+
+  it('implantação: depois de outro movimento de lote na unidade, nem o administrador aprova a contagem zerada que fez', async () => {
+    await approve((await requestOpening()).id);
+    const lotId = (await balances())[0]!.lot.id;
+    const items = (await pendingPage()).items;
+    const zero = async (lots: object[]) => {
+      let inv = StockInventorySchema.parse((await admin.post('/stock/inventories', { unitId }, chave())).body);
+      for (const step of ['counts', 'submit'] as const) {
+        const res =
+          step === 'counts'
+            ? await admin.put(`/stock/inventories/${inv.id}/counts`, {
+                version: inv.version,
+                counts: [...items.map((i) => ({ pendingItemId: i.id, countedDoses: 0 })), ...lots],
+              })
+            : await admin.post(`/stock/inventories/${inv.id}/submit`, { version: inv.version });
+        expectStatus(res, 200);
+        inv = StockInventorySchema.parse(res.body);
+      }
+      expect(inv.canApprove).toBe(false);
+      expectProblem(
+        await admin.post(`/stock/inventories/${inv.id}/approve`, { version: inv.version }),
+        403,
+        'stock.self_approval',
+      );
+      return inv;
+    };
+    // Um lote real na contagem já pede outra pessoa.
+    const withLot = await zero([{ lotId, countedDoses: 0 }]);
+    expectStatus(
+      await manager.post(`/stock/inventories/${withLot.id}/cancel`, {
+        version: withLot.version,
+        reason: 'Refazer a contagem',
+      }),
+      200,
+    );
+    await inTenant(owner, net.tenantId, (tx) =>
+      postStock(tx, { unitId, lotId, kind: 'loss', onHand: -1, reason: 'broken', recordedBy: net.manager.id }),
+    );
+    const late = await zero([]);
+    expectStatus(await manager.post(`/stock/inventories/${late.id}/approve`, { version: late.version }), 200);
+    expect((await pendingPage()).totalDosesRemaining).toBe(0);
+  });
+
   it('a central, a composição, o gráfico e o assistente arredondam as pendências uma vez por unidade e vacina', async () => {
     const opening = await requestOpening({
       unitId,

@@ -58,3 +58,20 @@ export async function mayDecideOwnRequest(
   if (req.requestedBy !== auth.user.id || !ONBOARDING_SELF_DECISION_KINDS.includes(req.kind)) return false;
   return (await soleApproverUnits(tx, auth, [req.unitId])).length === 1;
 }
+
+/**
+ * Zerar o saldo inicial (adendo de 20/12/2026; decisão do proprietário: "o estoque é ficticio e nao precisa de aprovacao"). O
+ * administrador da rede aprova o inventário que ele mesmo contou só quando a contagem zera o cadastro pendente e a unidade não
+ * teve nenhum movimento de lote além do saldo inicial. O banco confere de novo (`stock_inventories_guard`).
+ */
+export async function mayZeroOnboarding(
+  tx: TenantTransactionClient,
+  auth: RequestAuth,
+  inventory: { id: string; unitId: string; scope: string },
+): Promise<boolean> {
+  if (!isNetworkAdmin(auth)) return false;
+  const [row] = await tx.$queryRaw<{ ok: boolean }[]>`
+    SELECT stock_inventory_zeroes_onboarding(${auth.session.tenantId}::uuid, ${inventory.id}::uuid, ${inventory.unitId}::uuid,
+                                             ${inventory.scope}::text) AS ok`;
+  return row?.ok ?? false;
+}

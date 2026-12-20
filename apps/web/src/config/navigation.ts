@@ -62,7 +62,7 @@ export type NavigationGroup = { label: string; items: NavigationItem[] };
 export const GROUPS = {
   overview: "Visão geral",
   care: "Atendimento",
-  commercial: "Comercial e marketing",
+  commercial: "Comercial",
   supplies: "Suprimentos e estoque",
   finance: "Financeiro",
   fiscal: "Fiscal",

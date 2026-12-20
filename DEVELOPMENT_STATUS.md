@@ -1,8 +1,30 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 19/12/2026 pelo Claude._
+_Atualizado em 20/12/2026 pelo Claude._
 
-## Construída, sem publicar (19/12/2026): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
+## Pronto, esperando a publicação: zerar o estoque fictício e o menu Comercial
+
+- **Zerar o saldo inicial na implantação** (ADR-0045, adendo de 20/12/2026): a pedido do proprietário, o administrador da rede aprova a
+  contagem que ele mesmo fez só quando ela zera o cadastro pendente de uma unidade sem outro movimento. É o caso da Ponta Verde (207
+  doses fictícias). As demais contagens continuam com outra pessoa.
+- **Menu:** o grupo "Comercial e marketing" passa a se chamar "Comercial", a pedido do proprietário.
+- **Migração** `20261220150000`, sem mudança de dados. Contratos continuam na 0.77.0.
+
+## Publicação 130 (20/12/2026, 08h36): etapas 8 e 6 do Lucro Real no ar
+
+producao `cee4f44a`, main `d9e55ad5`, develop `90b500c4`, contratos 0.77.0, com o backup e o OK do proprietário. Não repetir, nem as migrações
+`20261220120000`, `20261220130000` e `20261220140000`.
+
+- **Conferida sem sessão:** o contêiner subiu saudável, o que só acontece com as migrações aplicadas. As 140 rotas de leitura de contábil,
+  financeiro, fiscal, estoque, vendas, empresas e painel e as 72 telas desses grupos pedem login, sem erro.
+- **Validada:** o proprietário abriu Apuração, Retenções e Imobilizado em 20/12/2026 ("Abriram certas").
+- **Não conferido:** se a rede tem conta própria no Ativo não circulante. A migração não depende disso: usa o próximo
+  código livre e mantém a conta da rede, sem bem e sem depreciação.
+- **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal.
+- **Antes do primeiro fechamento:** o proprietário escolhe o mês de início do Contábil (recomendado: 01/2027).
+- **Faltam no plano do Lucro Real:** a etapa 7 (conciliação bancária e de cartões) e a etapa 9 (comercial). Cada uma só começa com novo OK.
+
+## No ar desde 20/12/2026 (publicação 130): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
 
 - **Tela nova, Imobilizado** (`/contabil/imobilizado`): câmaras frias, geradores, móveis e computadores, com a vida útil da Receita, a
   depreciação do mês, o valor contábil e a ficha de cada bem. O mapa do mês sai em CSV e Excel.
@@ -12,9 +34,9 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Mudança de unidade** (Matriz → Filial sem afetar o resultado da empresa) e **baixa** por venda, descarte ou perda, que pode ser desfeita.
 - **Painel gerencial:** a compra do bem sai das despesas; entram a depreciação e a baixa, como na DRE.
 - **Revisão independente** com 17 achados, todos tratados (`.ai/reports/etapa6-revisao.md`).
-- **Migração** `20261220140000`, aditiva. Publicar pede backup e o OK do proprietário.
+- **Migração** `20261220140000`, aditiva.
 
-## Construída, sem publicar (19/12/2026): etapa 8 do Lucro Real, Apuração de impostos (ADR-0057, contratos 0.76.0)
+## No ar desde 20/12/2026 (publicação 130): etapa 8 do Lucro Real, Apuração de impostos (ADR-0057, contratos 0.76.0)
 
 - **Tela nova, Apuração de CBS e IBS** (`/fiscal/apuracao`): débitos, créditos, ajustes e saldo do mês, por empresa e por CNPJ. Desde
   janeiro de 2027 o mês fecha em ordem e gera uma conta a pagar por imposto, que outra pessoa aprova. 2026 é só para consulta.
@@ -25,7 +47,7 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Vacina e aplicação separadas:** só a comparação do imposto, por CNPJ e mês. Não há como ligar (ADR-0057 §7).
 - **Contábil:** o fechamento do mês avisa quando a apuração ficou aberta, e a DRE recebe a CBS e o IBS.
 - **Revisão independente** com 12 achados, todos corrigidos (`.ai/reports/etapa8-revisao.md`).
-- **Migrações** `20261220120000` e `20261220130000`, aditivas. Publicar pede backup e o OK do proprietário.
+- **Migrações** `20261220120000` e `20261220130000`, aditivas.
 - **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal. O CRM não inventa alíquota.
 
 ## Publicação 129 (19/12/2026, 19h26): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
