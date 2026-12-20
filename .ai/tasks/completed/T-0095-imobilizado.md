@@ -43,3 +43,4 @@ Web: `tests/accounting/assets.test.tsx`, `tests/api/accounting-data-layer.test.t
 ## Histórico
 - 2026-12-19 — criada e iniciada (autorização do proprietário: "Etapa 8 e depois a 6")
 - 2026-12-19 — revisão independente com 17 achados, todos tratados (`.ai/reports/etapa6-revisao.md`)
+- 2026-12-19 — concluída e integrada na `develop`, sem publicar

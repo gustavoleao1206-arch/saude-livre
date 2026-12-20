@@ -2,6 +2,18 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
+## Construída, sem publicar (19/12/2026): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
+
+- **Tela nova, Imobilizado** (`/contabil/imobilizado`): câmaras frias, geradores, móveis e computadores, com a vida útil da Receita, a
+  depreciação do mês, o valor contábil e a ficha de cada bem. O mapa do mês sai em CSV e Excel.
+- **De onde vem o bem:** de uma conta a pagar na categoria "Compra de imobilizado" ou do que já era da empresa. Uma compra pode virar vários
+  bens, e a tela lista o que falta cadastrar.
+- **Depreciação** linear, por mês inteiro, calculada no diário: não há rotina para rodar. Uso na vacinação é custo; administrativo, despesa.
+- **Mudança de unidade** (Matriz → Filial sem afetar o resultado da empresa) e **baixa** por venda, descarte ou perda, que pode ser desfeita.
+- **Painel gerencial:** a compra do bem sai das despesas; entram a depreciação e a baixa, como na DRE.
+- **Revisão independente** com 17 achados, todos tratados (`.ai/reports/etapa6-revisao.md`).
+- **Migração** `20261220140000`, aditiva. Publicar pede backup e o OK do proprietário.
+
 ## Construída, sem publicar (19/12/2026): etapa 8 do Lucro Real, Apuração de impostos (ADR-0057, contratos 0.76.0)
 
 - **Tela nova, Apuração de CBS e IBS** (`/fiscal/apuracao`): débitos, créditos, ajustes e saldo do mês, por empresa e por CNPJ. Desde
