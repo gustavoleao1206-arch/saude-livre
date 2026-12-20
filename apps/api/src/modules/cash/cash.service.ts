@@ -52,7 +52,11 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
-import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from '../finance/finance-category-rules.js';
+import {
+  CATEGORY_RULE_SELECT,
+  expenseCategoryRefusal,
+  fixedAssetCategories,
+} from '../finance/finance-category-rules.js';
 import { balanceOf, postFinance } from '../finance/finance-ledger.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 
@@ -439,11 +443,12 @@ export class CashService {
         unitCashSettings(tx, unitId),
       ]);
       const busyIds = new Set(busy.map((b) => b.accountId));
+      const assets = await fixedAssetCategories(tx);
       return {
         registers: registers.map((r) => ({ ...r, busy: busyIds.has(r.id) })),
         acquirers,
         expenseCategories: categories
-          .filter((c) => expenseCategoryRefusal(c) === null)
+          .filter((c) => expenseCategoryRefusal(c, assets) === null)
           .map((c) => ({ id: c.id, name: c.name, parentName: c.parent?.name ?? null })),
         cashExpenseLimit: settings.expenseLimit,
         incomeCategories: incomeCategories
@@ -652,7 +657,7 @@ export class CashService {
         where: { id: input.categoryId },
         select: CATEGORY_RULE_SELECT,
       });
-      const refusal = expenseCategoryRefusal(category);
+      const refusal = expenseCategoryRefusal(category, await fixedAssetCategories(tx));
       if (refusal) throw fieldError('categoryId', refusal);
       const expense = await tx.cashExpense.create({
         data: {

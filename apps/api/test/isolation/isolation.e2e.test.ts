@@ -21,6 +21,7 @@ import {
   ehNa,
   PASSOS,
   apuracaoDe,
+  bemDe,
   contabilDe,
   cotacaoDe,
   pendenteDe,
@@ -134,6 +135,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     await contabilDe(m, m.B);
     await apuracaoDe(m, m.A);
     await apuracaoDe(m, m.B);
+    // ADR-0058: um bem do imobilizado de cada rede.
+    await bemDe(m, m.A);
+    await bemDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

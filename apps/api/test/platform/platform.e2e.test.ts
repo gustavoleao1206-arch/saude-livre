@@ -177,7 +177,22 @@ describe('plataforma (M15a e M15c)', () => {
       suspendTenant(owner, { slug: demoSlug, reason: 'De novo', operator: OPERATOR }),
     ).rejects.toBeInstanceOf(PlatformRefusedError);
 
+    // O que o sistema ganhou com a rede parada nasce na volta dela: aqui, uma conta e uma categoria (ADR-0058).
+    const faltando = () =>
+      runInTenantTransaction(owner, { tenantId: net.tenantId }, async (tx) => ({
+        contas: await tx.accountingAccount.count({ where: { systemKey: 'depreciation' } }),
+        categorias: await tx.financeCategory.count({ where: { systemKey: 'fixed_asset_sales' } }),
+      }));
+    await runInTenantTransaction(owner, { tenantId: net.tenantId }, async (tx) => {
+      await tx.accountingAccount.deleteMany({ where: { systemKey: 'depreciation' } });
+      await tx.$executeRaw`ALTER TABLE finance_categories DISABLE TRIGGER finance_categories_versioned_guard_on_delete`;
+      await tx.financeCategory.deleteMany({ where: { systemKey: 'fixed_asset_sales' } });
+      await tx.$executeRaw`ALTER TABLE finance_categories ENABLE TRIGGER finance_categories_versioned_guard_on_delete`;
+    });
+    expect(await faltando()).toEqual({ contas: 0, categorias: 0 });
+
     await reactivateTenant(owner, { slug: demoSlug, operator: OPERATOR });
+    expect(await faltando()).toEqual({ contas: 1, categorias: 1 });
     const back = new TestBrowser(t);
     await signIn(back, t.clock, { email: net.reception.email, password: PASSWORDS.reception });
     expectStatus(await back.get('/me'), 200);

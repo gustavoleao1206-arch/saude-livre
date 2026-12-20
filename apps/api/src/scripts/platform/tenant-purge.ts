@@ -47,6 +47,10 @@ const KEPT_TABLES: ReadonlySet<string> = new Set(['platform_events']);
  * (o teste da lista falha antes).
  */
 export const PURGE_STEPS: readonly (readonly string[])[] = [
+  // ADR-0058: a mudança aponta o bem; o bem, a conta a pagar, o equipamento, a unidade e quem gravou.
+  ['fixed_asset_moves'],
+  ['fixed_asset_undone_disposals'],
+  ['fixed_assets'],
   // ADR-0056: a linha aponta o lançamento, a conta e o centro de custo; o lançamento, o fechamento; o vínculo, a conta, o
   // centro, a categoria e a conta do Financeiro; as conferências, o título e o descarte.
   ['accounting_lines'],

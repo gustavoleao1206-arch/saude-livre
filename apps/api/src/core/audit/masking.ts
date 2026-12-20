@@ -13,6 +13,21 @@ export const MASK = '[oculto]';
  */
 /** (ADR-0057) A retenção na fonte, por tributo. */
 const WITHHOLDING_FIELDS = ['irrf', 'csll', 'pis', 'cofins', 'iss', 'inss'];
+/** (ADR-0058) O bem do imobilizado; a observação e os motivos são texto livre e ficam de fora. */
+const FIXED_ASSET_FIELDS = [
+  'name',
+  'kind',
+  'use',
+  'cost',
+  'acquiredOn',
+  'inServiceOn',
+  'lifeMonths',
+  'firstUsedOn',
+  'manufacturer',
+  'model',
+  'serialNumber',
+  'equipmentId',
+];
 /** (ADR-0022) O endereço da unidade. */
 const UNIT_ADDRESS_FIELDS = ['street', 'number', 'complement', 'district', 'postalCode'];
 const PRODUCT_FIELDS = [
@@ -257,6 +272,13 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'accounting.document_waived': ['titleId'],
   'accounting.document_waiver_revoked': ['titleId'],
   'accounting.loss_reviewed': ['disposalId', 'decision', 'reportNumber', 'reportOn'],
+  'accounting.asset_created': ['source', 'titleId', 'unitId', ...FIXED_ASSET_FIELDS],
+  'accounting.asset_updated': FIXED_ASSET_FIELDS.flatMap((f) => [`before.${f}`, `after.${f}`]),
+  'accounting.asset_moved': ['fromUnitId', 'unitId', 'movedOn'],
+  'accounting.asset_disposed': ['kind', 'disposedOn'],
+  'accounting.asset_disposal_undone': ['kind', 'disposedOn'],
+  'accounting.asset_cancelled': ['cost', 'titleId'],
+  'accounting.assets_exported': ['month', 'format', 'consolidated', 'rows', 'bytes', 'sha256'],
   'accounting.journal_exported': ['month', 'format', 'consolidated', 'provisional', 'rows', 'bytes', 'sha256'],
   'fiscal.accounting_exported': [
     'month',

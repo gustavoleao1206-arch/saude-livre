@@ -440,6 +440,46 @@ export async function contabilDe(
     return { contaId, centroId: centro.id, dispensaId: dispensa.id, fechamentoId: fechamento.id };
   });
 }
+/** (ADR-0058) Um bem do imobilizado de cada rede, gravado antes das fotografias. */
+export async function bemDe(m: Mundo, lado: Lado): Promise<string> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const bem =
+      (await tx.fixedAsset.findFirst({ select: { id: true } })) ??
+      (await tx.fixedAsset.create({
+        data: {
+          tenantId: lado.tenantId,
+          number: 1,
+          source: 'prior',
+          unitId: lado.unitId,
+          legalEntityId: lado.legalEntityId,
+          name: `Bem ${lado.nome}`,
+          kind: 'furniture',
+          use: 'administrative',
+          cost: '100.00',
+          acquiredOn: new Date('2026-01-01T00:00:00Z'),
+          lifeMonths: 120,
+          createdBy: lado.adminId,
+        },
+        select: { id: true },
+      }));
+    return bem.id;
+  });
+}
+const FICHA_DO_BEM = {
+  name: 'Invasão',
+  kind: 'furniture',
+  use: 'administrative',
+  cost: '100.00',
+  acquiredOn: '2026-01-01',
+  inServiceOn: null,
+  lifeMonths: 120,
+  firstUsedOn: null,
+  manufacturer: null,
+  model: null,
+  serialNumber: null,
+  equipmentId: null,
+  note: null,
+};
 /** (ADR-0057) A apuração de cada rede: um ajuste anulado e um fechamento já reaberto, gravados antes das fotografias. */
 export async function apuracaoDe(
   m: Mundo,
@@ -744,6 +784,8 @@ async function cursorAlheio(
     // ADR-0056: o diário e as perdas, por CNPJ (o atacante pede os do próprio).
     accounting_entries: `/accounting/entries?legalEntityId=${atk.legalEntityId}&month=${mesDe(m)}`,
     accounting_losses: `/accounting/losses?legalEntityId=${atk.legalEntityId}`,
+    // ADR-0058: os bens do imobilizado.
+    accounting_fixed_assets: `/accounting/fixed-assets?legalEntityId=${atk.legalEntityId}&month=${mesDe(m)}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -6826,6 +6868,178 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0058: o imobilizado; o bem, a unidade e o equipamento de outra rede são inexistentes.
+  'GET /accounting/fixed-assets': {
+    acesso: CTB_LER,
+    inocua: (m) => ({ caminho: `/accounting/fixed-assets?company=00000000&month=${mesDe(m)}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const bens = (id: string) => atk.admin.get(`/accounting/fixed-assets?legalEntityId=${id}&month=${mesDe(m)}`);
+      const res = await bens(atk.legalEntityId);
+      semIdsDe(v, 'GET /accounting/fixed-assets', res, vic);
+      const texto = JSON.stringify(res.body);
+      v.verdade('GET /accounting/fixed-assets', texto.includes(await bemDe(m, atk)), 'sem o bem da própria rede');
+      v.verdade('GET /accounting/fixed-assets', !texto.includes(await bemDe(m, vic)), 'bem de outro tenant');
+      await comoInexistente(v, 'bens do CNPJ de outro tenant', bens, vic.legalEntityId);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (imobilizado)',
+        atk,
+        vic,
+        'accounting_fixed_assets',
+        await bemDe(m, vic),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/fixed-assets/options': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/fixed-assets/options', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /accounting/fixed-assets/options', await atk.admin.get('/accounting/fixed-assets/options'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/fixed-assets/export': {
+    acesso: FISCAL_EXPORTAR,
+    csrfNaLeitura: true,
+    // O CNPJ inexistente é recusado antes de contar no limite e de auditar.
+    inocua: (m) => ({
+      caminho: `/accounting/fixed-assets/export?legalEntityId=${rnd()}&month=${mesDe(m)}&format=csv`,
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'mapa do imobilizado do CNPJ de outro tenant',
+        (id) => atk.admin.get(`/accounting/fixed-assets/export?legalEntityId=${id}&month=${mesDe(m)}&format=csv`),
+        vic.legalEntityId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/fixed-assets/{id}': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: `/accounting/fixed-assets/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'bem de outro tenant',
+        (id) => atk.admin.get(`/accounting/fixed-assets/${id}`),
+        await bemDe(m, vic),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/fixed-assets': {
+    acesso: CTB_GERIR,
+    inocua: () => ({ caminho: '/accounting/fixed-assets', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) => {
+      const criar = (resto: object) =>
+        atk.admin.post(
+          '/accounting/fixed-assets',
+          { ...FICHA_DO_BEM, source: 'prior', unitId: atk.unitId, ...resto },
+          chave(),
+        );
+      await comoInexistente(v, 'bem na unidade de outro tenant', (id) => criar({ unitId: id }), vic.unitId);
+      await comoInexistente(
+        v,
+        'bem com o equipamento de outro tenant',
+        (id) => criar({ equipmentId: id }),
+        vic.suprimentos.equipamentoId,
+      );
+      const titulo = await runInTenantTransaction(m.owner, { tenantId: vic.tenantId }, (tx) =>
+        tx.financeTitle.findFirstOrThrow({ where: { direction: 'payable' }, select: { id: true } }),
+      );
+      await comoInexistente(
+        v,
+        'bem da compra de outro tenant',
+        (id) => criar({ source: 'purchase', titleId: id }),
+        titulo.id,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /accounting/fixed-assets/{id}': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: `/accounting/fixed-assets/${rnd()}`,
+      corpo: { ...FICHA_DO_BEM, version: 1 },
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /accounting/fixed-assets/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/accounting/fixed-assets/${id}`,
+        await bemDe(m, vic),
+        { ...FICHA_DO_BEM, version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/fixed-assets/{id}/moves': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: `/accounting/fixed-assets/${rnd()}/moves`,
+      corpo: { unitId: rnd(), movedOn: '2026-02-01', reason: 'Invasão', version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) => {
+      const corpo = { unitId: atk.unitId, movedOn: '2026-02-01', reason: 'Invasão', version: 1 };
+      await semRastro(
+        v,
+        'POST /accounting/fixed-assets/{id}/moves',
+        atk.admin,
+        'post',
+        (id) => `/accounting/fixed-assets/${id}/moves`,
+        await bemDe(m, vic),
+        corpo,
+        true,
+      );
+      const meu = await bemDe(m, atk);
+      await comoInexistente(
+        v,
+        'mudança para a unidade de outro tenant',
+        (id) => atk.admin.post(`/accounting/fixed-assets/${meu}/moves`, { ...corpo, unitId: id }, chave()),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  ...Object.fromEntries(
+    (
+      [
+        ['disposal', { kind: 'lost', disposedOn: '2026-02-01', reason: 'Invasão', version: 1 }],
+        ['disposal/undo', { reason: 'Invasão', version: 1 }],
+        ['cancel', { reason: 'Invasão', version: 1 }],
+      ] as const
+    ).map(([acao, corpo]): [string, Rota] => [
+      `POST /accounting/fixed-assets/{id}/${acao}`,
+      {
+        acesso: CTB_GERIR,
+        inocua: () => ({
+          caminho: `/accounting/fixed-assets/${rnd()}/${acao}`,
+          corpo,
+          status: [404],
+          idempotente: true,
+        }),
+        tenant: async (m, v, atk, vic) =>
+          semRastro(
+            v,
+            `POST /accounting/fixed-assets/{id}/${acao}`,
+            atk.admin,
+            'post',
+            (id) => `/accounting/fixed-assets/${id}/${acao}`,
+            await bemDe(m, vic),
+            corpo,
+            true,
+          ),
+        contencao: na(SEM_ALVO),
+      },
+    ]),
+  ),
   // M13 — notas emitidas e recebidas no Ambiente Nacional (ADR-0050): o CNPJ e a nota de outra rede são inexistentes.
   'GET /fiscal/distribution': {
     acesso: FISCAL_LER_REDE,

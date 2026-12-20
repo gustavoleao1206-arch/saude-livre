@@ -83,8 +83,9 @@ export async function createFullTenantFixture(
     ...consumables,
     // ADR-0054 §14: o crédito confirmado do item da nota e a perda de insumo que estornou parte dele.
     ...(await addCreditRows(client, { ...base, ...nfe, ...consumables })),
-    // ADR-0056: o plano de contas, o centro de custo, o vínculo, a dispensa, a conferência da perda e um mês fechado.
-    ...(await addAccountingRows(client, owner, { ...base, ...sanitary })),
+    // ADR-0056 e ADR-0058: o plano de contas, o centro de custo, o vínculo, a dispensa, a conferência da perda, um mês fechado e
+    // um bem do imobilizado.
+    ...(await addAccountingRows(client, owner, { ...base, ...sanitary, ...transfers })),
     // ADR-0057: a retenção do contrato, um ajuste, os valores da Receita e uma apuração fechada.
     ...(await addAssessmentRows(client, owner, base)),
   };
