@@ -15,9 +15,11 @@ producao `a5aebd15`, main `803d3fdb`, develop `a4632c57`, contratos 0.79.0, com 
 - **Catálogo novo ligado só na Serraria em 20/12/2026 às 16h32**, por escolha do proprietário (`CATALOG_WORKSPACE_UNITS` com o id da
   unidade; reinício 133, mesma versão). Conferido no login dele, sem gravar nada: as mesmas 29 vacinas, estoque e preços iguais aos das telas
   de origem (zero nos dois), a busca por "gripe", as seis abas da ficha e o modo Atendimento. A Ponta Verde continua na tela anterior.
+- **Validado pelo proprietário em 20/12/2026 às 17h51** ("Abriu certo"): o catálogo novo fica ligado na Serraria. Ligar a Ponta Verde pede
+  novo OK.
 - **Ainda não conferido:** o catálogo com um login da Recepção, e com apresentações, saldo e preços reais, que a rede ainda não tem.
 
-## No ar desde 20/12/2026 (publicação 132), ligado na Serraria: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
+## No ar desde 20/12/2026 (publicação 132), ligado e validado na Serraria: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
 
 - **Onde:** `/catalogo`, o mesmo endereço. A tela nova só aparece com `CATALOG_WORKSPACE_UNITS` ligada (uma unidade, várias ou `*`). Vazia, vale a
   anterior. Como ligar, acompanhar e voltar: `docs/catalogo-vacinas/IMPLANTACAO.md`.
