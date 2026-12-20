@@ -22,6 +22,7 @@ import {
   unit,
 } from "./store";
 import { categoryFor, refreshTitle, settledCents, titleView } from "./titles";
+import { orderedWithholdings } from "./withholdings";
 export type SettlementOperations = Pick<
   FinanceData,
   | "createSettlement"
@@ -309,8 +310,16 @@ export function recordSettlement(s: C.SessionContext, input: C.SettlementBatchCr
       if (account.legalEntityId !== r.legalEntityId) fail("validation_failed", "accountId");
       if (account.unitId && account.unitId !== t.unitId)
         fail("validation_failed", "accountId", "O cofre só baixa títulos da própria unidade.");
-      if (t.direction === "payable" && cents(l.withheld) > 0n)
-        fail("validation_failed", `${path}.withheld`, "Retenção só na conta a receber.");
+      // ADR-0057 §5: do fornecedor só se retém o previsto e aprovado na conta, tributo a tributo.
+      for (const w of t.direction === "payable" ? l.withholdings : []) {
+        const planned = r.withholdings?.items.find((x) => x.tax === w.tax)?.amount ?? "0.00";
+        if (cents(w.amount) > cents(planned))
+          fail(
+            "finance.withholding_exceeds",
+            `${path}.withheld`,
+            `${C.WITHHOLDING_TAX_LABELS[w.tax]}: o previsto na conta ainda a reter é R$ ${planned.replace(".", ",")}`,
+          );
+      }
       if (t.origin === "acquirer_debit" && [l.interest, l.fine, l.discount, l.withheld].some((x) => cents(x) > 0n))
         fail("validation_failed", `${path}.principal`, "O débito do adquirente entra só com o principal.");
       const amount = C.settlementLineCents(l, t.origin === "acquirer_debit");
@@ -368,6 +377,7 @@ export function recordSettlement(s: C.SessionContext, input: C.SettlementBatchCr
         fine: money(cents(l.fine)),
         discount: money(cents(l.discount)),
         withheld: money(cents(l.withheld)),
+        withholdings: orderedWithholdings(l.withholdings),
       });
     });
     let adjustment: C.SettlementBatch["adjustment"] = null;

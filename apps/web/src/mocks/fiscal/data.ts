@@ -26,6 +26,8 @@ import {
   type FiscalDistributionStore,
 } from "@/mocks/fiscal/distribution";
 import { createFiscalAdvanceTaxesMock } from "@/mocks/fiscal/advance-taxes";
+import { createFiscalAssessmentsMock, resetAssessmentStore } from "@/mocks/fiscal/assessments";
+import { createFiscalWithholdingsMock } from "@/mocks/fiscal/withholdings";
 import { currentApplication } from "@/mocks/commerce/advances";
 import { doseToNote, freezePackageTimings, noteView, saleNoteAmount, saleNotesOf } from "@/mocks/fiscal/sale-notes";
 import { createFiscalCreditsMock, resetCreditStore } from "@/mocks/fiscal/credits";
@@ -57,6 +59,7 @@ export function resetFiscalStore() {
   stores.clear();
   resetNfeStore();
   resetCreditStore();
+  resetAssessmentStore();
 }
 export function getFiscalStore(session: C.SessionContext): FiscalStore {
   let store = stores.get(session.tenant.id);
@@ -215,6 +218,8 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     ...createNfeDocumentsMock(session),
     ...createFiscalCreditsMock(session, db),
     ...createFiscalAdvanceTaxesMock(session, db),
+    ...createFiscalAssessmentsMock(session),
+    ...createFiscalWithholdingsMock(session),
     settings: async () => {
       allow("fiscal.settings.manage", true);
       return parse(C.FiscalSettingsListSchema, clone({ items: db().settings }));

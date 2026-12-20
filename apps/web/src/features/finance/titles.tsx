@@ -10,6 +10,8 @@ import * as C from "@sl/contracts";
 import { Input } from "@/components/ui/input";
 import { DocumentReader, DocumentWarnings } from "./document-reader";
 import { matchSupplier } from "./document-reading-data";
+import { PaymentOnlyForm, paymentOnly } from "./title-payment";
+import { withholdingDefaults, WithholdingFields, withholdingFieldsSchema, withholdingText } from "./withholdings";
 import { Button } from "@/components/ui/button";
 import { createSuppliersData } from "@/features/suppliers/data";
 import { SupplierForm } from "@/features/suppliers/suppliers";
@@ -374,6 +376,8 @@ export function Flags({ flags }: { flags: C.FinanceTitleFlag[] }) {
   ) : null;
 }
 export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
+  const { network } = useCommerce();
+  const withheld = C.moneyToCents(t.withholdingAmount) > 0n;
   return (
     <div className="space-y-4">
       <p className="font-medium">{t.description}</p>
@@ -381,7 +385,16 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
         {[
           ["Contraparte", t.counterparty.name],
           ["Documento", t.documentNumber ?? "—"],
-          ["Valor", formatMoney(t.amount)],
+          [withheld ? "Valor bruto" : "Valor", formatMoney(t.amount)],
+          ...(withheld
+            ? [
+                ["Retenções previstas", formatMoney(t.withholdingAmount)],
+                [
+                  "Líquido do fornecedor",
+                  formatMoney(C.centsToMoney(C.moneyToCents(t.amount) - C.moneyToCents(t.withholdingAmount))),
+                ],
+              ]
+            : []),
           ["Vencimento", t.dueOn ? dateLabel(t.dueOn) : "Sem vencimento"],
           ["Competência", competenceLabel(t.competence)],
           ["Categoria", t.category?.name ?? "Não informada"],
@@ -397,6 +410,17 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
           </div>
         ))}
       </dl>
+      {t.withholdings && (
+        <p>
+          {t.withholdings.source === "contract" ? "O contrato sugere reter na próxima baixa" : "Falta reter"}:{" "}
+          {withholdingText(t.withholdings.items)}.
+        </p>
+      )}
+      {t.origin === "tax_assessment" && network("fiscal.assessment.read") && (
+        <Link className="inline-flex min-h-11 items-center underline" href="/fiscal/apuracao">
+          Abrir a apuração de CBS e IBS
+        </Link>
+      )}
       {t.origin === "intercompany" && (
         <p>
           {C.FINANCE_COUNTERPARTY_KIND_LABELS.legal_entity} ·{" "}
@@ -820,8 +844,9 @@ function TitleActions({
       ? "Não foi possível carregar o título. Abra o menu novamente para tentar."
       : "Carregando dados do título."
     : null;
+  const payment = paymentOnly(current);
   const editReason =
-    originReason ??
+    (payment ? null : originReason) ??
     (!canAt(current.unitId, "finance.write")
       ? "Sem permissão para alterar títulos nesta unidade."
       : current.status === "cancelled"
@@ -844,6 +869,10 @@ function TitleActions({
   const done = () => {
     setAction(null);
     onDone();
+  };
+  const conflict = () => {
+    setAction(null);
+    onConflict();
   };
   const settlement = t?.settlements.find((line) => !line.reversed);
   return (
@@ -877,16 +906,18 @@ function TitleActions({
       )}
       {action === "edit" && t && options && (
         <Modal title="Alterar título" onClose={() => setAction(null)}>
-          <TitleForm
-            title={t}
-            direction={t.direction}
-            options={options}
-            onDone={done}
-            onConflict={() => {
-              setAction(null);
-              onConflict();
-            }}
-          />
+          {payment ? (
+            <PaymentOnlyForm
+              title={t}
+              accounts={options.accounts}
+              onSave={async (changes) => {
+                await withConflict(finance.updateTitle(t.id, changes), conflict);
+                done();
+              }}
+            />
+          ) : (
+            <TitleForm title={t} direction={t.direction} options={options} onDone={done} onConflict={conflict} />
+          )}
         </Modal>
       )}
       {action === "delete" && t && (
@@ -965,6 +996,7 @@ const manualSchema = z
       .string()
       .nullable()
       .transform((v) => v || null),
+    withholdings: withholdingFieldsSchema,
   })
   .transform((v) => ({ ...v, paymentCode: v.installments > 1 ? null : v.paymentCode }))
   .transform(contractInput(C.FinanceTitleCreateRequestSchema));
@@ -985,6 +1017,7 @@ const editSchema = z
       .transform((v) => v || null),
     amount: brazilianMoneySchema(),
     competence: z.string().transform((v) => v || undefined),
+    withholdings: withholdingFieldsSchema,
   })
   .transform(contractInput(C.FinanceTitleUpdateRequestSchema));
 export function TitleForm({
@@ -1033,6 +1066,8 @@ export function TitleForm({
         suppliers: [...initialOptions.suppliers.filter((s) => s.id !== savedSupplier.id), savedSupplier],
       }
     : initialOptions;
+  // A retenção se prevê antes da aprovação: quem aprova vê o bruto e o líquido (ADR-0057 §5).
+  const canWithhold = direction === "payable" && (!title || ["to_review", "open"].includes(title.status));
   const filled = (field: C.FinanceDraftField) => !!draft?.filled.includes(field);
   const category = options.categories.find(
     (c) => c.id === draft?.categoryId && c.status === "active" && c.direction === "expense",
@@ -1071,6 +1106,7 @@ export function TitleForm({
                 dueOn: draft?.dueOn ?? title.dueOn ?? "",
                 paymentCode: C.formatDigitableLine(draft?.paymentCode ?? title.paymentCode ?? ""),
                 amount: moneyInput(title.status === "to_review" ? (draft?.amount ?? title.amount) : title.amount),
+                withholdings: withholdingDefaults(title.withholdings?.items),
                 expectedAccountId: title.expectedAccount?.id ?? "",
               }
             : {
@@ -1088,16 +1124,18 @@ export function TitleForm({
                 installments: 1,
                 competence: "",
                 expectedAccountId: "",
+                withholdings: withholdingDefaults(),
               })
         }
         label={title ? "Salvar título" : "Lançar títulos"}
         onSave={async (v) => {
           if (title) {
-            const { amount, paymentCode, ...editable } = C.FinanceTitleUpdateRequestSchema.parse(v);
+            const { amount, paymentCode, withholdings, ...editable } = C.FinanceTitleUpdateRequestSchema.parse(v);
             await withConflict(
               finance.updateTitle(title.id, {
                 ...editable,
                 ...(title.status === "to_review" ? { amount } : {}),
+                ...(canWithhold ? { withholdings } : {}),
                 ...(direction === "payable" ? { paymentCode } : {}),
               }),
               onConflict,
@@ -1176,6 +1214,13 @@ export function TitleForm({
             editing={!!title}
             read={filled("paymentCode")}
             amountEditable={!title || title.status === "to_review"}
+          />
+        )}
+        {canWithhold && (
+          <WithholdingFields
+            name="withholdings"
+            open={!!title?.withholdings}
+            help={`O que a empresa desconta do fornecedor e recolhe no nome dele. O valor da conta continua o bruto.${title ? "" : " Com parcelas, informe em cada conta depois de lançar."}`}
           />
         )}
         <ExpectedAccount options={options} />

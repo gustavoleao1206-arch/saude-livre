@@ -11,6 +11,7 @@ import { contractInput } from "@/features/sales/validation";
 import { LoadState, Result, Section } from "@/features/stock/shared";
 import { ProblemError } from "@/lib/api/problem";
 import { formatDate } from "@/lib/format";
+import { ReasonDialog } from "./reason-dialog";
 import { AccountingPage, linkClass, monthLabel, signedMoney, useAccounting } from "./shared";
 
 export function ClosingPage() {
@@ -141,12 +142,14 @@ const HELP: Partial<Record<C.AccountingClosingIssueKey, string>> = {
   doses_without_cost: "O custo entra como ajuste quando for informado em Custo médio.",
   purchases_to_match: "Compra sem entrada no estoque, ou entrada sem conta a pagar.",
   losses_without_report: "Ficam indedutíveis até a conferência do laudo em Perdas de vacina.",
+  tax_assessment_open: "Feche a apuração de CBS e IBS do mês para o imposto entrar na contabilidade.",
   cash_in_transit: "Depósito ou sangria sem confirmação até o fim do mês.",
 };
 type Item = C.AccountingClosingIssue["items"][number];
 const hrefOf = (item: Item): string | null => {
   if (item.target === "cash_session") return "/caixa";
   if (item.target === "disposal") return "/contabil/perdas";
+  if (item.target === "assessment") return "/fiscal/apuracao";
   if (item.target === "account") return "/contabil/plano-de-contas?aba=vinculos";
   if (!item.id) return null;
   if (item.target === "title") return `/financeiro/titulos/${item.id}`;
@@ -377,30 +380,6 @@ function CloseDialog({
         }}
       >
         <Field name="note" label="Observação (opcional)" type="textarea" />
-      </SupplyForm>
-    </Modal>
-  );
-}
-
-function ReasonDialog({
-  title,
-  description,
-  label,
-  schema,
-  onClose,
-  onSave,
-}: {
-  title: string;
-  description: string;
-  label: string;
-  schema: z.ZodType<{ reason: string }>;
-  onClose: () => void;
-  onSave: (reason: string) => Promise<void>;
-}) {
-  return (
-    <Modal title={title} description={description} onClose={onClose}>
-      <SupplyForm schema={schema} defaults={{ reason: "" }} label={label} onSave={({ reason }) => onSave(reason)}>
-        <Field name="reason" label="Motivo" type="textarea" required />
       </SupplyForm>
     </Modal>
   );

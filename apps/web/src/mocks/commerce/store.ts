@@ -126,6 +126,8 @@ export type Title = {
   amountChangedBy?: string;
   stockReceiptId?: string;
   invoiceTotal?: string;
+  /** ADR-0057: o que será retido do fornecedor, previsto na conta a pagar. */
+  planned?: C.Withholding[];
   feeRule: C.CardFeeRule | null;
 };
 export type StoredSession = C.CashSession & { expenses: C.CashExpense[]; openingReviewedCounted?: string };

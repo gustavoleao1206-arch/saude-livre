@@ -5,6 +5,7 @@ import { getStockState } from "@/mocks/supplies/stock-state";
 import { getSuppliesStore } from "@/mocks/supplies/store";
 import { recordSettlement } from "./settlements";
 import { installmentPreview } from "@/features/finance/calculations";
+import { orderedWithholdings, withholdingsLeft } from "./withholdings";
 import {
   atomic,
   authorize,
@@ -35,6 +36,33 @@ export function settledCents(db: CommerceStore, t: Title) {
       .filter((l) => l.titleId === t.id && !l.reversed)
       .map((l) => l.principal),
   );
+}
+/** ADR-0057 §3: a conta da apuração também pede a aprovação de outra pessoa, e só muda no que é do pagamento. */
+const paymentOnly = (t: Title) => C.FINANCE_TITLE_PAYMENT_ONLY_ORIGINS.some((origin) => origin === t.origin);
+const needsApproval = (t: Title) =>
+  t.direction === "payable" && (C.FINANCE_TITLE_EDITABLE_ORIGINS.some((o) => o === t.origin) || paymentOnly(t));
+/** O que falta reter na conta a pagar, ou a sugestão do contrato sobre o saldo da fatura da empresa. */
+function withholdingsOf(
+  db: CommerceStore,
+  t: Title,
+  contract: C.CompanyContract | undefined,
+  open: bigint,
+  today: string,
+): C.TitleWithholdings | null {
+  if (open <= 0n || !C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status)) return null;
+  const items =
+    t.direction === "payable"
+      ? withholdingsLeft(
+          t.planned ?? [],
+          db.batches
+            .flatMap((b) => b.lines)
+            .filter((l) => l.titleId === t.id && !l.reversed)
+            .map((l) => l.withholdings),
+        )
+      : contract?.withholding
+        ? C.suggestWithholdings(money(open), contract.withholding.rates, today)
+        : [];
+  return items.length ? { source: t.direction === "payable" ? "title" : "contract", items } : null;
 }
 export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.FinanceTitle {
   const sale = db.sales.find(
@@ -110,6 +138,8 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
           })),
       )
       .sort((a, b) => a.recorded.at.localeCompare(b.recorded.at) || a.id.localeCompare(b.id)),
+    withholdingAmount: C.centsToMoney(C.withholdingsCents(t.planned ?? [])),
+    withholdings: withholdingsOf(db, t, contract, open, day(s, t.unitId)),
     lateCharges: contract
       ? { finePercent: contract.lateFinePercent, interestPercentPerMonth: contract.lateInterestPercent }
       : null,
@@ -120,8 +150,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     overdue: C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status) && !!t.dueOn && t.dueOn < day(s, t.unitId) && open > 0n,
     approvalRequired:
       ["to_review", "open"].includes(t.status) &&
-      t.direction === "payable" &&
-      C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) &&
+      needsApproval(t) &&
       !t.meta?.approved &&
       !flags.includes("approval_waived"),
   });
@@ -132,6 +161,7 @@ export function newTitle(
   values: Partial<C.FinanceTitle> &
     Pick<C.FinanceTitle, "unitId" | "direction" | "origin" | "amount" | "description" | "counterparty">,
   contractId?: string,
+  planned: readonly C.Withholding[] = [],
 ) {
   const u = s.units.find((u) => u.id === values.unitId)!;
   const r = parse(C.FinanceTitleSchema, {
@@ -172,6 +202,8 @@ export function newTitle(
     amountChangedBy: null,
     paymentCode: null,
     note: null,
+    withholdingAmount: "0.00",
+    withholdings: null,
     settlements: [],
     lateCharges: null,
     ...values,
@@ -193,6 +225,7 @@ export function newTitle(
     status: r.status,
     dueOn: r.dueOn,
     feeRule: null,
+    planned: orderedWithholdings(planned),
     meta: r,
     contractId,
   };
@@ -477,12 +510,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         t.status = m.flags.includes("approval_waived") ? "approved" : "open";
       }
       if (kind === "approve") {
-        if (
-          t.direction !== "payable" ||
-          !C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) ||
-          t.status !== "open"
-        )
-          fail("finance.invalid_transition");
+        if (!needsApproval(t) || t.status !== "open") fail("finance.invalid_transition");
         if (m.created?.userId === s.user.id || m.reviewed?.userId === s.user.id || t.amountChangedBy === s.user.id)
           fail("finance.self_approval");
         m.approved = stamp(s);
@@ -598,7 +626,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
     },
     async createTitle(input) {
       await authorize(s, "finance.write");
-      const v = parse(C.FinanceTitleCreateRequestSchema, input);
+      const { withholdings, ...v } = parse(C.FinanceTitleCreateRequestSchema, input);
       return atomic(db(), () => {
         unit(s, v.unitId, "finance.write");
         const category = categoryFor(db(), v.categoryId, v.direction),
@@ -622,20 +650,26 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
             titleView(
               db(),
               s,
-              newTitle(db(), s, {
-                ...v,
-                ...p,
-                competence: v.competence ?? day(s, v.unitId).slice(0, 7),
-                origin: "manual",
-                counterparty,
-                category,
-                expectedAccount,
-                groupId,
-                description:
-                  v.installments > 1
-                    ? `${v.description} · parcela ${p.installment}/${v.installments}`.slice(0, 300)
-                    : v.description,
-              }),
+              newTitle(
+                db(),
+                s,
+                {
+                  ...v,
+                  ...p,
+                  competence: v.competence ?? day(s, v.unitId).slice(0, 7),
+                  origin: "manual",
+                  counterparty,
+                  category,
+                  expectedAccount,
+                  groupId,
+                  description:
+                    v.installments > 1
+                      ? `${v.description} · parcela ${p.installment}/${v.installments}`.slice(0, 300)
+                      : v.description,
+                },
+                undefined,
+                withholdings,
+              ),
             ),
           ),
         };
@@ -648,7 +682,10 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         const t = get(key, "finance.write"),
           m = metadata(t);
         version(m, v);
-        if (!C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) || t.status === "cancelled")
+        if (
+          (!C.FINANCE_TITLE_EDITABLE_ORIGINS.some((origin) => origin === t.origin) && !paymentOnly(t)) ||
+          t.status === "cancelled"
+        )
           fail("finance.invalid_transition");
         if (v.amount !== undefined && cents(v.amount) !== cents(t.gross) && t.status !== "to_review")
           fail("finance.invalid_transition", "amount", "O valor só muda na conferência.");
@@ -658,9 +695,31 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           if (key === "categoryId") return value !== current.category?.id;
           if (key === "expectedAccountId") return value !== (current.expectedAccount?.id ?? null);
           if (key === "amount") return cents(String(value)) !== cents(current.amount);
+          if (key === "withholdings")
+            return JSON.stringify(orderedWithholdings(v.withholdings ?? [])) !== JSON.stringify(t.planned ?? []);
           return value !== current[key as keyof C.FinanceTitle];
         });
         if (!changes.length) fail("validation_failed", undefined, "Nenhuma alteração foi informada.");
+        if (
+          paymentOnly(t) &&
+          changes.some(([key]) => !["dueOn", "expectedAccountId", "documentNumber", "paymentCode"].includes(key))
+        )
+          fail(
+            "finance.invalid_transition",
+            undefined,
+            "A conta da apuração só muda no vencimento, na conta prevista, no documento e no código de pagamento.",
+          );
+        const planned = v.withholdings && orderedWithholdings(v.withholdings);
+        const changesPlanned = changes.some(([key]) => key === "withholdings");
+        const items = planned ?? t.planned ?? [];
+        if (items.length && (changesPlanned || v.amount !== undefined)) {
+          if (t.direction !== "payable")
+            fail("validation_failed", "withholdings", "A retenção prevista é só da conta a pagar");
+          if (!["to_review", "open"].includes(t.status))
+            fail("finance.invalid_transition", undefined, "A retenção se informa antes da aprovação da conta.");
+          if (C.withholdingsCents(items) >= cents(v.amount ?? t.gross))
+            fail("validation_failed", "withholdings", "As retenções precisam ser menores que o valor da conta");
+        }
         // ADR-0056: depois da baixa, só a competência e o número do documento que faltava.
         const late = ([key]: [string, unknown]) =>
           key === "competence" || (key === "documentNumber" && current.documentNumber === null);
@@ -691,6 +750,11 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           t.amountChangedBy = s.user.id;
           m.amountChangedBy = { userId: s.user.id, name: s.user.name };
           t.gross = t.net = t.remaining = money(cents(v.amount));
+        }
+        if (planned && changesPlanned) {
+          t.planned = planned;
+          t.amountChangedBy = s.user.id;
+          m.amountChangedBy = { userId: s.user.id, name: s.user.name };
         }
         if (v.dueOn !== undefined) t.dueOn = m.dueOn = v.dueOn;
         if (v.description !== undefined) m.description = v.description;

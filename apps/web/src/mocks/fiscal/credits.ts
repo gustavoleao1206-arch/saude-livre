@@ -1,6 +1,7 @@
 import * as C from "@sl/contracts";
 import type { FiscalCreditsData } from "@/features/fiscal/data";
 import { clone, fail, find, id, page, parse, stamp, version } from "@/mocks/commerce/store";
+import { companyOpenMonth, creditMonth } from "./assessments";
 import type { FiscalDistributionStore } from "./distribution";
 import { getNfeStore } from "./nfe-store";
 
@@ -55,6 +56,7 @@ function suggest(store: FiscalCreditMockStore, credit: NewCredit, simples: boole
     balance: ZERO,
     noteCancelled: false,
     version: 1,
+    openMonth: C.FISCAL_ASSESSMENT_START,
     entries: [],
   });
 }
@@ -140,34 +142,51 @@ export function createFiscalCreditsMock(
     if (v !== undefined) version(credit, { version: v });
     return credit;
   };
+  const detail = (credit: C.FiscalCreditDetail) =>
+    parse(C.FiscalCreditDetailSchema, {
+      ...clone(credit),
+      openMonth: companyOpenMonth(session, credit.legalEntity.cnpj.slice(0, 8)),
+    });
   const post = (
     credit: C.FiscalCreditDetail,
     status: C.FiscalCreditStatus,
-    entry: Pick<C.FiscalCreditDetail["entries"][number], "kind" | "amounts" | "reason" | "note">,
+    entry: Pick<C.FiscalCreditDetail["entries"][number], "kind" | "amounts" | "reason" | "note" | "month">,
     balance: C.FiscalCreditAmounts,
   ) => {
     credit.entries.unshift({ id: id(), ...entry, recorded: stamp(session) });
     Object.assign(credit, { status, balance: status === "confirmed" ? balance : ZERO, version: credit.version + 1 });
-    return parse(C.FiscalCreditDetailSchema, clone(credit));
+    return detail(credit);
   };
   const within = (amounts: C.FiscalCreditAmounts, limit: C.FiscalCreditAmounts) => {
     for (const field of ["cbs", "ibs"] as const)
       if (cents(amounts[field]) > cents(limit[field])) fail("validation_failed", field);
   };
-  const confirm = (credit: C.FiscalCreditDetail, amounts: C.FiscalCreditAmounts, note: string | null) => {
+  const confirm = (
+    credit: C.FiscalCreditDetail,
+    amounts: C.FiscalCreditAmounts,
+    note: string | null,
+    asked: string | null,
+  ) => {
     if (credit.noteCancelled || ["ineligible", "confirmed"].includes(credit.status)) fail("fiscal.credit_state");
     const highlighted = sum([credit.highlighted]);
     within(amounts, highlighted);
     const differs = amounts.cbs !== highlighted.cbs || amounts.ibs !== highlighted.ibs;
     if (!note && (differs || credit.status === "refused" || credit.status === "reversed"))
       fail("validation_failed", "note");
-    return post(credit, "confirmed", { kind: "confirmation", amounts, reason: null, note }, amounts);
+    const month = creditMonth(session, {
+      cnpj: credit.legalEntity.cnpj,
+      first: credit.referenceOn.slice(0, 7),
+      month: asked,
+      kind: "confirmation",
+    });
+    return post(credit, "confirmed", { kind: "confirmation", amounts, reason: null, note, month }, amounts);
   };
   const reverse = (
     credit: C.FiscalCreditDetail,
     amounts: C.FiscalCreditAmounts,
     reason: C.FiscalCreditReversalReason,
     note: string | null,
+    asked: string | null,
   ) => {
     if (credit.status !== "confirmed") fail("fiscal.credit_state");
     within(amounts, credit.balance);
@@ -182,7 +201,13 @@ export function createFiscalCreditsMock(
       : reason === "correction"
         ? C.FISCAL_CREDIT_INITIAL_STATUS[credit.suggestion]
         : "reversed";
-    return post(credit, status, { kind: "reversal", amounts, reason, note }, left);
+    const month = creditMonth(session, {
+      cnpj: credit.legalEntity.cnpj,
+      first: credit.entries.find((e) => e.kind === "confirmation")!.month!,
+      month: asked,
+      kind: reason === "correction" ? "correction" : "reversal",
+    });
+    return post(credit, status, { kind: "reversal", amounts, reason, note, month }, left);
   };
   const losses = (unitId?: string): C.FiscalCreditLossList => {
     const store = open();
@@ -211,28 +236,28 @@ export function createFiscalCreditsMock(
         losses: losses(query.unitId).items.length,
       });
     },
-    credit: async (creditId) => parse(C.FiscalCreditDetailSchema, clone(find(scoped({}), creditId))),
+    credit: async (creditId) => detail(find(scoped({}), creditId)),
     confirmCredits: async (input) => {
-      const { credits } = parse(C.FiscalCreditBatchRequestSchema, input);
+      const { credits, month } = parse(C.FiscalCreditBatchRequestSchema, input);
       const rows = credits.map((c) => decidable(c.id, c.version));
       if (rows.some((c) => c.status !== "suggested" || c.noteCancelled)) fail("resource.version_conflict");
       const total = sum(rows.map((c) => c.highlighted));
-      for (const credit of rows) confirm(credit, sum([credit.highlighted]), null);
+      for (const credit of rows) confirm(credit, sum([credit.highlighted]), null, month);
       return parse(C.FiscalCreditBatchResultSchema, { ...total, count: rows.length });
     },
     confirmCredit: async (creditId, input) => {
-      const { cbs, ibs, note, version: v } = parse(C.FiscalCreditConfirmRequestSchema, input);
-      return confirm(decidable(creditId, v), { cbs, ibs }, note);
+      const { cbs, ibs, note, month, version: v } = parse(C.FiscalCreditConfirmRequestSchema, input);
+      return confirm(decidable(creditId, v), { cbs, ibs }, note, month);
     },
     refuseCredit: async (creditId, input) => {
       const { note, version: v } = parse(C.FiscalCreditRefuseRequestSchema, input);
       const credit = decidable(creditId, v);
       if (!["suggested", "review"].includes(credit.status)) fail("fiscal.credit_state");
-      return post(credit, "refused", { kind: "refusal", amounts: ZERO, reason: null, note }, ZERO);
+      return post(credit, "refused", { kind: "refusal", amounts: ZERO, reason: null, note, month: null }, ZERO);
     },
     reverseCredit: async (creditId, input) => {
-      const { cbs, ibs, reason, note, version: v } = parse(C.FiscalCreditReverseRequestSchema, input);
-      return reverse(decidable(creditId, v), { cbs, ibs }, reason, note);
+      const { cbs, ibs, reason, note, month, version: v } = parse(C.FiscalCreditReverseRequestSchema, input);
+      return reverse(decidable(creditId, v), { cbs, ibs }, reason, note, month);
     },
     creditLosses: async (query = {}) => losses(query.unitId),
     reviewCreditLoss: async (source, lossId, input) => {
@@ -244,7 +269,7 @@ export function createFiscalCreditsMock(
       if (review.outcome === "reversed") {
         const { cbs, ibs } = review.expected;
         if (cbs !== loss.proposal.cbs || ibs !== loss.proposal.ibs) fail("fiscal.credit_loss_changed");
-        for (const { part, credit } of rows) reverse(credit, { cbs: part.cbs, ibs: part.ibs }, "lost", null);
+        for (const { part, credit } of rows) reverse(credit, { cbs: part.cbs, ibs: part.ibs }, "lost", null, null);
       }
       store.losses = store.losses.filter((l) => l !== loss);
       return losses();

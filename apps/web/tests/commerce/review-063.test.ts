@@ -307,10 +307,12 @@ it("29: juros e multa exigem autorização suficiente, de outra pessoa", async (
   );
   expect((await settle(id, "60", { interest: "2", fine: "3" })).amount).toBe("65.00");
 });
+/** A retenção de um tributo só, com o total igual. */
+const withheld = (amount: string) => ({ withheld: amount, withholdings: [{ tax: "iss" as const, amount }] });
 it("29: desconto + retenções até 5 % livre; teto autorizado é o total, não o excedente", async () => {
   const id = cid(1060);
-  await settle(id, "50", { discount: "1", withheld: "1.50" });
-  await expect(settle(id, "10", { discount: "0.25", withheld: "0.26" })).rejects.toMatchObject(
+  await settle(id, "50", { discount: "1", ...withheld("1.50") });
+  await expect(settle(id, "10", { discount: "0.25", ...withheld("0.26") })).rejects.toMatchObject(
     field("finance.charges_not_authorized", "lines.0.discount"),
   );
   await a().authorizeTitleCharges(id, {
@@ -321,7 +323,7 @@ it("29: desconto + retenções até 5 % livre; teto autorizado é o total, não 
   await expect(settle(id, "10", { discount: "1.01" })).rejects.toMatchObject(
     field("finance.charges_not_authorized", "lines.0.discount"),
   );
-  expect((await settle(id, "10", { discount: "0.75", withheld: "0.25" })).amount).toBe("9.00");
+  expect((await settle(id, "10", { discount: "0.75", ...withheld("0.25") })).amount).toBe("9.00");
 });
 it.each(["manual", "stock_receipt", "legacy"] as const)(
   "31: abate saldo de %s com motivo, dupla conferência e sem reabrir",

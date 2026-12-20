@@ -256,7 +256,15 @@ it("baixa: principal, juros, multa, desconto e retenções; excesso atômico e c
     problem: { errors: [{ path: "accountId" }] },
   });
   const b = await settle([
-    { titleId: p.titleId, principal: "10.01", interest: "0.23", fine: "0.17", discount: "0.11", withheld: "0.03" },
+    {
+      titleId: p.titleId,
+      principal: "10.01",
+      interest: "0.23",
+      fine: "0.17",
+      discount: "0.11",
+      withheld: "0.03",
+      withholdings: [{ tax: "iss", amount: "0.03" }],
+    },
   ]);
   expect(b.amount).toBe("10.27");
   expect((await f().title(p.titleId)).settledAmount).toBe("10.01");

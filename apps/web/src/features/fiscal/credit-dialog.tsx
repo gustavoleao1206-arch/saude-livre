@@ -5,16 +5,21 @@ import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { SupplyForm } from "@/features/purchases/shared";
+import { monthLabel } from "@/features/accounting/shared";
 import { brazilianMoneySchema, moneyInput } from "@/features/purchases/money";
 import { ProblemError } from "@/lib/api/problem";
 import { formatDate } from "@/lib/format";
 import { creditMoney, useCreditDecision } from "./credit-shared";
-import { Field, LoadState, Modal, SupplyError, dateTime, formatMoney, useFiscal, useLoad } from "./shared";
+import { Field, Filter, LoadState, Modal, SupplyError, dateTime, formatMoney, useFiscal, useLoad } from "./shared";
 
 const linkClass = "font-medium text-link underline focus-visible:outline-2 focus-visible:outline-ring";
 /** LC 214/2025, arts. 47 e 48: o CRM não vê o recolhimento do fornecedor, e quem confirma precisa saber disso. */
 const PAYMENT_HINT =
   "O crédito depende do recolhimento da CBS e do IBS pelo fornecedor, que o CRM não acompanha. Confirme com o contador.";
+
+/** ADR-0057 §2.3: a regra do mês é da API; a tela explica o que acontece sem ele. */
+const MONTH_HINT =
+  "O mês da apuração em que o crédito entra. Em branco, vale o mês da nota; se ele já fechou, o primeiro mês aberto.";
 
 const total = (credits: readonly C.FiscalCredit[], field: "cbs" | "ibs") =>
   C.centsToMoney(credits.reduce((sum, c) => sum + C.moneyToCents(c.highlighted[field] ?? "0.00"), 0n));
@@ -35,6 +40,7 @@ export function ConfirmSelected({
   onStale: () => void;
 }) {
   const { api } = useFiscal();
+  const [month, setMonth] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const latch = useRef(false);
@@ -44,7 +50,10 @@ export function ConfirmSelected({
     setBusy(true);
     setError(undefined);
     try {
-      const done = await api.confirmCredits({ credits: credits.map(({ id, version }) => ({ id, version })) });
+      const done = await api.confirmCredits({
+        credits: credits.map(({ id, version }) => ({ id, version })),
+        month: month || null,
+      });
       onClose();
       onDecided(done.count === 1 ? "1 crédito confirmado." : `${done.count} créditos confirmados.`);
     } catch (error) {
@@ -65,6 +74,10 @@ export function ConfirmSelected({
         <Item label="CBS">{formatMoney(total(credits, "cbs"))}</Item>
         <Item label="IBS">{formatMoney(total(credits, "ibs"))}</Item>
       </dl>
+      <div className="max-w-xs space-y-2">
+        <Filter label="Mês do crédito (opcional)" type="month" value={month} onChange={setMonth} />
+        <p className="text-sm text-muted-foreground">{MONTH_HINT}</p>
+      </div>
       <p className="text-sm text-muted-foreground">{PAYMENT_HINT}</p>
       <SupplyError error={error} />
       <Button type="button" loading={busy} disabled={busy || !credits.length} onClick={() => void confirm()}>
@@ -223,6 +236,7 @@ function Detail({
                 {entry.kind !== "refusal" && (
                   <p className="tabular-nums">
                     CBS {formatMoney(entry.amounts.cbs)} · IBS {formatMoney(entry.amounts.ibs)}
+                    {entry.month && ` · apuração de ${monthLabel(entry.month)}`}
                   </p>
                 )}
                 {entry.note && <p>{entry.note}</p>}
@@ -244,6 +258,8 @@ interface FormProps {
   readonly onDecided: (text: string) => void;
 }
 const amounts = { cbs: brazilianMoneySchema(), ibs: brazilianMoneySchema() };
+/** Em branco, a API escolhe o mês. */
+const optionalMonth = z.string().transform((value) => value || null);
 /** A observação só é exigida em alguns casos: quem sabe é a API, e o campo vazio vai como nulo. */
 const optionalNote = z.string().transform((value) => value.trim() || null);
 
@@ -252,10 +268,11 @@ function ConfirmForm({ credit, onReload, onDecided }: FormProps) {
   const noteRequired = credit.status === "refused" || credit.status === "reversed";
   return (
     <SupplyForm
-      schema={z.object({ ...amounts, note: optionalNote })}
+      schema={z.object({ ...amounts, month: optionalMonth, note: optionalNote })}
       defaults={{
         cbs: moneyInput(credit.highlighted.cbs ?? "0.00"),
         ibs: moneyInput(credit.highlighted.ibs ?? "0.00"),
+        month: "",
         note: "",
       }}
       label="Confirmar crédito"
@@ -267,6 +284,7 @@ function ConfirmForm({ credit, onReload, onDecided }: FormProps) {
       }}
     >
       <Amounts />
+      <Field name="month" type="month" label="Mês do crédito (opcional)" help={MONTH_HINT} />
       <Field
         name="note"
         type="textarea"
@@ -308,12 +326,14 @@ function ReverseForm({ credit, onReload, onDecided }: FormProps) {
       schema={z.object({
         ...amounts,
         reason: C.FiscalCreditReversalReasonSchema,
+        month: optionalMonth,
         note: C.FiscalCreditRefuseRequestSchema.shape.note,
       })}
       defaults={{
         cbs: moneyInput(credit.balance.cbs),
         ibs: moneyInput(credit.balance.ibs),
         reason: credit.noteCancelled ? "cancelled" : "",
+        month: "",
         note: "",
       }}
       label="Estornar crédito"
@@ -326,6 +346,12 @@ function ReverseForm({ credit, onReload, onDecided }: FormProps) {
     >
       <Field name="reason" label="Motivo" options={C.FISCAL_CREDIT_REVERSAL_REASON_LABELS} required />
       <Amounts />
+      <Field
+        name="month"
+        type="month"
+        label="Mês do estorno (opcional)"
+        help="Em branco, o estorno entra no mês atual; na correção, no mês em que o crédito entrou."
+      />
       <Field name="note" type="textarea" label="O que aconteceu" required />
     </SupplyForm>
   );
