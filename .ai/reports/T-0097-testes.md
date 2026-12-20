@@ -5,18 +5,17 @@ saiu daqui. Banco próprio desta worktree (`sl_catalogo_test`), criado para isso
 
 ## 1. Comandos e resultados
 
+Números da última execução, **depois de juntar a `develop` em `9251b828`** (conciliação, contratos 0.78.0), no commit `79c741b4`.
+
 | O que | Resultado |
 |---|---|
-| `packages/contracts`: `vitest run` | 48 arquivos, 602 testes aprovados |
-| `apps/api`: `vitest run`, com PostgreSQL | 199 arquivos, 2.386 testes aprovados. 42 pulados por condição do próprio teste, como os de desempenho |
-| `catalog-workspace.e2e.test.ts`, depois de ganhar o teste de bloqueio e vencido | 14 de 14 |
-| `apps/web`: `vitest run` | 249 arquivos, 4.183 testes aprovados (59 do catálogo novo) |
-| E2E com API fictícia, build de produção, catálogo **ligado**, Chromium e Firefox | 506 aprovados e 1 teste reprovado nos dois navegadores, por erro do próprio teste (seção 3). Corrigido |
-| A mesma suíte, catálogo **desligado** | 450 aprovados, 71 pulados, nenhuma falha |
-| Reexecução final, build de produção, sem nova tentativa: catálogo, insumos e suprimentos no Chromium | 54 de 54 |
-| Reexecução final: catálogo novo no Firefox | 30 de 30 |
+| `packages/contracts`: `vitest run` | 49 arquivos, 665 testes aprovados |
+| `apps/api`: `vitest run`, com PostgreSQL | 200 arquivos, 2.413 testes aprovados. 43 pulados por condição do próprio teste, como os de desempenho |
+| `apps/web`: `vitest run` | 251 arquivos, 4.234 testes aprovados (59 do catálogo novo) |
+| E2E com API fictícia, build de produção, catálogo **ligado**, Chromium e Firefox | 513 aprovados, 42 pulados, nenhuma falha e nenhum instável |
+| A mesma suíte, catálogo **desligado** | 453 aprovados, 72 pulados, nenhuma falha |
 | Ponta a ponta com **API e banco de verdade**, catálogo novo (`catalogo-real.spec.ts`) | 20 de 20 |
-| Ponta a ponta com API e banco de verdade, todos os outros módulos | 97 aprovados, nenhuma falha. 6 pulados: três pedem a unidade aberta (hoje é domingo) e três, o e-mail simulado, desligado no modo de produção |
+| Ponta a ponta com API e banco de verdade, todos os outros módulos (antes da junção) | 97 aprovados, nenhuma falha. 6 pulados: três pedem a unidade aberta (hoje é domingo) e três, o e-mail simulado, desligado no modo de produção |
 | `format:check`, `lint`, `typecheck`, OpenAPI em dia | sem erro |
 | `gitleaks`, `pnpm audit --prod --audit-level high` | nenhum segredo; nenhum aviso novo |
 | Desempenho (`SL_PERF=1`, 600 vacinas e 1.200 apresentações) | 4 de 4 |
@@ -54,7 +53,7 @@ CI=1 WEB_PORT=3247 STOCK_CENTRAL_UNITS='*' CATALOG_WORKSPACE_UNITS='*' pnpm --fi
   registro profissional**. O ensaio passou a criar o responsável técnico, com papel próprio, segundo fator e registro, e ele publica no login
   dele. A regra entrou no roteiro de implantação.
 - **Uma execução dos fluxos reais** caiu porque rodei outra ao mesmo tempo, na mesma pasta de saída. Repetida sozinha, passou inteira.
-- **`tenant-purge.e2e.test.ts`** já falharia na `develop` em `a15b91c8`: contava 98 migrações e havia 99. Atualizado para 100.
+- **`tenant-purge.e2e.test.ts`** já falhava na `develop` em `a15b91c8`: contava 98 migrações e havia 99. A conciliação corrigiu; com esta são 101.
 
 ## 4. Antes e depois
 

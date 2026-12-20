@@ -76,9 +76,12 @@ conservação, com o mesmo texto dos dois lados. Corrigido.
 - **Arquivos sensíveis do web** (`CLAUDE.md`, seção 2): nenhum mudou. Nenhuma dependência nova.
 - **Conteúdo clínico:** nenhum foi escrito. Os textos dos testes são sintéticos e dizem isso.
 
-## 4. Fica para depois
+## 4. Junção com a `develop`
 
-- **Na junção com a conciliação (T-0096):** `tenant-purge.e2e.test.ts` confere o número de migrações. Ele dizia 98, e a `develop` em
-  `a15b91c8` já tinha 99: a `20261220150000` entrou sem atualizar o teste. Aqui ficou 100; com a `20261220160000`, passa a 101.
+A `develop` em `9251b828` (conciliação, T-0096) já está junta nesta branch. Sete arquivos conflitaram, todos por acréscimo dos dois lados:
+ficaram as duas partes, e os contratos na 0.79.0. As suítes foram repetidas depois.
+
+## 5. Fica para depois
+
 - **Volume de envios com erro:** o índice cobre, mas o teste de desempenho não cria envios.
 - **Catálogo muito grande:** a busca lê o cadastro inteiro da rede. Vale até alguns milhares de itens (ADR-0060, 2.2).
