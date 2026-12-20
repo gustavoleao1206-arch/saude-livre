@@ -194,7 +194,9 @@ export function createCashMock(s: C.SessionContext): CashData {
             (c) =>
               c.direction === "expense" &&
               c.status === "active" &&
-              !C.AUTOMATIC_EXPENSE_CATEGORY_KEYS.some((k) => k === c.systemKey),
+              ![...C.AUTOMATIC_EXPENSE_CATEGORY_KEYS, ...C.TITLE_ONLY_EXPENSE_CATEGORY_KEYS].some(
+                (k) => k === c.systemKey,
+              ),
           )
           .map((c) => ({ id: c.id, name: c.name, parentName: c.parentName })),
         cashExpenseLimit: settings(db(), s, q.unitId).cashExpenseLimit,

@@ -6,6 +6,12 @@ export const incomeCategoriesWithoutSales = (categories: C.FinanceCategory[]) =>
 /** As despesas que se lançam à mão: a conta de CBS e IBS nasce quando a apuração é fechada (ADR-0057). */
 export const manualExpenseCategories = (categories: C.FinanceCategory[]) =>
   categoriesWithout(categories, "expense", C.AUTOMATIC_EXPENSE_CATEGORY_KEYS);
+/** As despesas fora do Contas a pagar (ajuste de baixa e caixa): a compra de imobilizado só entra como conta (ADR-0058). */
+export const otherExpenseCategories = (categories: C.FinanceCategory[]) =>
+  categoriesWithout(categories, "expense", [
+    ...C.AUTOMATIC_EXPENSE_CATEGORY_KEYS,
+    ...C.TITLE_ONLY_EXPENSE_CATEGORY_KEYS,
+  ]);
 function categoriesWithout(
   categories: C.FinanceCategory[],
   direction: C.FinanceCategory["direction"],

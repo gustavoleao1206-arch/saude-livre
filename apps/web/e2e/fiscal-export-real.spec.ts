@@ -126,6 +126,7 @@ test("Contábil: as telas abrem com a API real e o diário sai em CSV e em Excel
     ["/contabil/lancamentos", "Lançamentos", /^Lançamentos de /],
     ["/contabil/balancete", "Balancete", /^Balancete de /],
     ["/contabil/perdas", "Perdas de vacina", "Perdas a resolver"],
+    ["/contabil/imobilizado", "Imobilizado", /^Bens em /],
     ["/contabil/fechamento", "Fechamento do mês", /^Mês a fechar: /],
     ["/contabil/plano-de-contas", "Plano de contas", "Contas"],
     ["/contabil/plano-de-contas?aba=vinculos", "Plano de contas", "Categorias do Financeiro"],

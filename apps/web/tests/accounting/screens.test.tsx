@@ -305,6 +305,10 @@ it("Contas: cria dentro de um grupo, recusa o código repetido e protege a conta
   await screen.findByRole("region", { name: "Plano de contas" });
   await userEvent.click(screen.getByRole("button", { name: "Nova conta" }));
   let dialog = within(screen.getByRole("dialog"));
+  // O Ativo não circulante usa só a conta Imobilizado (ADR-0058).
+  const groups = [...dialog.getByLabelText<HTMLSelectElement>("Grupo").options].map((o) => o.text);
+  expect(groups).toContain("1.1 Ativo circulante");
+  expect(groups).not.toContain("1.2 Ativo não circulante");
   await userEvent.selectOptions(dialog.getByLabelText("Grupo"), "5.3 Administrativas");
   await userEvent.type(dialog.getByLabelText("Código"), "5.3.03");
   await userEvent.type(dialog.getByLabelText("Nome"), "Cafezinho");

@@ -580,6 +580,40 @@ const ROUTES = [
     (a, [id], _q, b) => a.accounting.reviewDisposal(id!, b),
     IDEM,
   ),
+  // 0.77.0 (ADR-0058): o imobilizado. O mapa em arquivo fica nos testes de tela e da API.
+  route("GET", "accounting/fixed-assets", 200, (a, _i, q) => a.accounting.fixedAssets(q as never)),
+  route("GET", "accounting/fixed-assets/options", 200, (a) => a.accounting.fixedAssetOptions()),
+  route("GET", "accounting/fixed-assets/:id", 200, (a, [id]) => a.accounting.fixedAsset(id!)),
+  route("POST", "accounting/fixed-assets", 201, (a, _i, _q, b) => a.accounting.createFixedAsset(b), IDEM),
+  route("PATCH", "accounting/fixed-assets/:id", 200, (a, [id], _q, b) => a.accounting.updateFixedAsset(id!, b)),
+  route(
+    "POST",
+    "accounting/fixed-assets/:id/moves",
+    200,
+    (a, [id], _q, b) => a.accounting.moveFixedAsset(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "accounting/fixed-assets/:id/disposal",
+    200,
+    (a, [id], _q, b) => a.accounting.disposeFixedAsset(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "accounting/fixed-assets/:id/disposal/undo",
+    200,
+    (a, [id], _q, b) => a.accounting.undoFixedAssetDisposal(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "accounting/fixed-assets/:id/cancel",
+    200,
+    (a, [id], _q, b) => a.accounting.cancelFixedAsset(id!, b),
+    IDEM,
+  ),
   // ADR-0052: a tela Exportação contábil abre pelo menu; o arquivo fica no E2E contra a API real.
   route("GET", "fiscal/accounting-export/options", 200, (a) => a.fiscal.accountingExportOptions()),
   // 0.63.0 (ADR-0049 etapa 2): a tabela do IBPT. O CSV chega como arquivo (`fake-api.ts`).
