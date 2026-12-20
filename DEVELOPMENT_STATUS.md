@@ -2,7 +2,17 @@
 
 _Atualizado em 20/12/2026 pelo Claude._
 
-## Pronto, esperando a publicação: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
+## Publicação 132 (20/12/2026, 15h58): Conciliação e catálogo de vacinas novo (desligado)
+
+producao `a5aebd15`, main `803d3fdb`, develop `a4632c57`, contratos 0.79.0, com o backup e o OK do proprietário. Não repetir, nem as migrações
+`20261220160000` e `20261221090000`.
+
+- **Conferida sem sessão:** o contêiner subiu saudável, com as migrações aplicadas. As 165 rotas de leitura de financeiro, contábil, fiscal,
+  estoque, vendas e catálogo e as 146 telas pedem login, sem erro.
+- **Não conferido:** as telas com os dados reais e um extrato de banco de verdade.
+- **Catálogo novo desligado:** falta o proprietário dizer em qual unidade ligar primeiro (`CATALOG_WORKSPACE_UNITS`).
+
+## No ar desde 20/12/2026 (publicação 132), desligado: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
 
 - **Onde:** `/catalogo`, o mesmo endereço. A tela nova só aparece com `CATALOG_WORKSPACE_UNITS` ligada (uma unidade, várias ou `*`). Vazia, vale a
   anterior. Como ligar, acompanhar e voltar: `docs/catalogo-vacinas/IMPLANTACAO.md`.
@@ -15,7 +25,7 @@ _Atualizado em 20/12/2026 pelo Claude._
 - **Duas revisões independentes** (`.ai/reports/T-0097-review.md`) e os testes T01 a T11 (`.ai/reports/T-0097-testes.md`).
 - **Migração** `20261221090000_m04_catalogo_fichas`, só aditiva. Nenhum cadastro, preço ou saldo muda.
 
-## Pronta, esperando a publicação: etapa 7 do Lucro Real, Conciliação (ADR-0059, contratos 0.78.0)
+## No ar desde 20/12/2026 (publicação 132): etapa 7 do Lucro Real, Conciliação (ADR-0059, contratos 0.78.0)
 
 - **Tela nova, Conciliação bancária e cartões** (`/financeiro/conciliacao`), com três abas:
   - **Banco:** a pessoa envia o extrato do banco (arquivo OFX). O CRM compara com o que foi lançado, sugere os pares certos e explica a
@@ -56,7 +66,7 @@ producao `cee4f44a`, main `d9e55ad5`, develop `90b500c4`, contratos 0.77.0, com 
   código livre e mantém a conta da rede, sem bem e sem depreciação.
 - **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal.
 - **Antes do primeiro fechamento:** o proprietário escolhe o mês de início do Contábil (recomendado: 01/2027).
-- **No plano do Lucro Real:** a etapa 7 (conciliação) está pronta, no bloco acima. Falta a etapa 9 (comercial), que só começa com novo OK.
+- **No plano do Lucro Real:** a etapa 7 (conciliação) está no ar, no bloco acima. Falta a etapa 9 (comercial), que só começa com novo OK.
 
 ## No ar desde 20/12/2026 (publicação 130): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
 

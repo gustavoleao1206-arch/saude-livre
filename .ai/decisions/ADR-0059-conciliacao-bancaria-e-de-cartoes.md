@@ -1,7 +1,7 @@
 # ADR-0059 — Conciliação bancária e de cartões
 
-- **Situação:** aceita para construção. O proprietário autorizou a etapa 7 do Lucro Real em 20/12/2026 ("Pode começar"). Publicar ainda pede
-  backup e novo OK.
+- **Situação:** aceita para construção. O proprietário autorizou a etapa 7 do Lucro Real em 20/12/2026 ("Pode começar"). No ar
+  desde 20/12/2026 às 15h58 (publicação 132, `producao` a5aebd15), com o backup e o OK dele.
 - **Apoia-se em:** ADR-0052 (menu e plano do Lucro Real), ADR-0055 (dinheiro antes da dose), ADR-0056 (diário e fechamento) e
   `.ai/architecture/M05-M06-vendas-financeiro.md` (livro-razão do dinheiro).
 
