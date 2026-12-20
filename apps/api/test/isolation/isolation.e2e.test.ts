@@ -22,6 +22,7 @@ import {
   PASSOS,
   apuracaoDe,
   bemDe,
+  catalogoDe,
   contabilDe,
   cotacaoDe,
   pendenteDe,
@@ -138,6 +139,9 @@ describe('isolamento e contenção do M01 em todas as rotas do OpenAPI (sl_test)
     // ADR-0058: um bem do imobilizado de cada rede.
     await bemDe(m, m.A);
     await bemDe(m, m.B);
+    // ADR-0060: a foto, a bula e a ficha clínica de cada rede.
+    await catalogoDe(m, m.A);
+    await catalogoDe(m, m.B);
   }, 180_000);
 
   afterAll(async () => {

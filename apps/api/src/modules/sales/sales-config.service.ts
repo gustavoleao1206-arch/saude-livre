@@ -65,6 +65,29 @@ export interface CurrentPrice {
   readonly unitPriceOlderThanNetwork: boolean;
 }
 
+interface PriceRow {
+  readonly itemKind: string;
+  readonly vaccineId: string | null;
+  readonly serviceId: string | null;
+  readonly packageId: string | null;
+  readonly unitId: string | null;
+  readonly price: Prisma.Decimal;
+  readonly validFrom: Date;
+}
+export const PRICE_SELECT = {
+  itemKind: true,
+  vaccineId: true,
+  serviceId: true,
+  packageId: true,
+  unitId: true,
+  price: true,
+  validFrom: true,
+} as const satisfies Prisma.SalePriceSelect;
+export const PRICE_ORDER = [
+  { validFrom: 'desc' },
+  { id: 'desc' },
+] as const satisfies Prisma.SalePriceOrderByWithRelationInput[];
+
 /**
  * Lê os preços vigentes de uma unidade (uso também pela venda, C-13). Sem trava: a confirmação da
  * venda confere de novo (`sale.price_changed`).
@@ -76,19 +99,16 @@ export async function currentPrices(
 ): Promise<Map<string, CurrentPrice>> {
   const rows = await tx.salePrice.findMany({
     where: { validFrom: { lte: now }, cancelledAt: null, OR: [{ unitId }, { unitId: null }] },
-    orderBy: [{ validFrom: 'desc' }, { id: 'desc' }],
-    select: {
-      itemKind: true,
-      vaccineId: true,
-      serviceId: true,
-      packageId: true,
-      unitId: true,
-      price: true,
-      validFrom: true,
-    },
+    orderBy: [...PRICE_ORDER],
+    select: PRICE_SELECT,
   });
-  const network = new Map<string, (typeof rows)[number]>();
-  const unit = new Map<string, (typeof rows)[number]>();
+  return pickCurrentPrices(rows);
+}
+
+/** A escolha do preço vigente: linhas já em vigor, de UMA unidade e da rede, da mais nova para a mais antiga. */
+export function pickCurrentPrices(rows: readonly PriceRow[]): Map<string, CurrentPrice> {
+  const network = new Map<string, PriceRow>();
+  const unit = new Map<string, PriceRow>();
   for (const row of rows) {
     const key = `${row.itemKind}:${row.vaccineId ?? row.serviceId ?? row.packageId ?? ''}`;
     const target = row.unitId ? unit : network;

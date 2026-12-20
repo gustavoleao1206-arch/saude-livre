@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import {
   type ActiveStatus,
   gtin14,
+  type ImmunizerType,
   type ItemNoteHint,
   normalizeCatalogName,
   onlyDigits,
@@ -37,7 +38,7 @@ export type VaccineUpdateInput = z.output<typeof VaccineUpdateRequestSchema>;
 export type VaccineProductCreateInput = z.output<typeof VaccineProductCreateRequestSchema>;
 export type VaccineProductUpdateInput = z.output<typeof VaccineProductUpdateRequestSchema>;
 
-const VACCINE_SELECT = {
+export const VACCINE_SELECT = {
   id: true,
   name: true,
   nameKey: true,
@@ -46,6 +47,7 @@ const VACCINE_SELECT = {
   cardGroup: true,
   alsoCovers: true,
   sipniCode: true,
+  immunizerType: true,
   status: true,
   version: true,
   createdAt: true,
@@ -54,7 +56,7 @@ const VACCINE_SELECT = {
 } as const satisfies Prisma.VaccineSelect;
 type VaccineRow = Prisma.VaccineGetPayload<{ select: typeof VACCINE_SELECT }>;
 
-const PRODUCT_SELECT = {
+export const PRODUCT_SELECT = {
   id: true,
   vaccineId: true,
   manufacturer: true,
@@ -80,7 +82,7 @@ const PRODUCT_SELECT = {
 } as const satisfies Prisma.VaccineProductSelect;
 type ProductRow = Prisma.VaccineProductGetPayload<{ select: typeof PRODUCT_SELECT }>;
 
-const toVaccine = (row: VaccineRow): Vaccine => ({
+export const toVaccine = (row: VaccineRow): Vaccine => ({
   id: row.id,
   name: row.name,
   abbreviation: row.abbreviation,
@@ -88,6 +90,7 @@ const toVaccine = (row: VaccineRow): Vaccine => ({
   cardGroup: row.cardGroup as VaccineCardGroup | null,
   alsoCovers: row.alsoCovers as VaccineCardGroup[],
   sipniCode: row.sipniCode,
+  immunizerType: row.immunizerType as ImmunizerType | null,
   status: row.status as ActiveStatus,
   productCount: row._count.products,
   version: row.version,
@@ -95,7 +98,7 @@ const toVaccine = (row: VaccineRow): Vaccine => ({
   updatedAt: row.updatedAt.toISOString(),
 });
 
-const toProduct = (row: ProductRow): VaccineProduct => ({
+export const toProduct = (row: ProductRow): VaccineProduct => ({
   id: row.id,
   vaccineId: row.vaccineId,
   vaccineName: row.vaccine.name,
@@ -197,6 +200,7 @@ export class CatalogService {
       cardGroup: input.cardGroup,
       alsoCovers: input.alsoCovers,
       sipniCode: input.sipniCode,
+      immunizerType: input.immunizerType,
     };
     return this.db.run(async (tx) => {
       let row: VaccineRow;
@@ -246,6 +250,7 @@ export class CatalogService {
         cardGroup: string | null;
         alsoCovers: string[];
         sipniCode: string | null;
+        immunizerType: string | null;
       }>(
         {
           name: current.name,
@@ -254,6 +259,7 @@ export class CatalogService {
           cardGroup: current.cardGroup,
           alsoCovers: current.alsoCovers,
           sipniCode: current.sipniCode,
+          immunizerType: current.immunizerType,
         },
         {
           name: input.name,
@@ -262,6 +268,7 @@ export class CatalogService {
           cardGroup: input.cardGroup,
           alsoCovers: sameCovers ? undefined : input.alsoCovers,
           sipniCode: input.sipniCode,
+          immunizerType: input.immunizerType,
         },
       );
       if (!diff) throw noChanges();

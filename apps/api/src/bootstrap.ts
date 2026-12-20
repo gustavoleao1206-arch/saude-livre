@@ -5,6 +5,8 @@ import cookieParser from 'cookie-parser';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
 import {
+  CATALOG_IMAGE_MAX_BYTES,
+  CATALOG_IMAGE_TYPES,
   DATA_IMPORT_FILE_TYPES,
   DATA_IMPORT_MAX_BYTES,
   DOCUMENT_READING_FILE_TYPES,
@@ -53,6 +55,12 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   app.use(
     '/api/v1/settings/brand/logo',
     express.raw({ type: ['image/png', 'image/jpeg', 'image/webp'], limit: '256kb' }),
+  );
+  // (ADR-0060) A foto da apresentação chega como a própria imagem, só nesta rota e só nos tipos aceitos: até 500 KB
+  // (acima, 413). O serviço confere os bytes.
+  app.use(
+    '/api/v1/catalog/products/:id/image',
+    express.raw({ type: [...CATALOG_IMAGE_TYPES], limit: CATALOG_IMAGE_MAX_BYTES }),
   );
   // (ADR-0033) A planilha chega como o próprio arquivo, só nas duas rotas de envio e só nos dois tipos aceitos: até
   // 5 MB (acima, o leitor recusa com 413). O corpo nunca vai para o log (o pino só registra método, caminho e status).

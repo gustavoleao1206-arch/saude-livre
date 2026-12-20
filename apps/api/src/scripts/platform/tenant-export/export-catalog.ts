@@ -41,6 +41,8 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
   // ADR-0045 etapa 4: o conteúdo do arquivo do descarte, da avaliação técnica e da ocorrência do equipamento.
   'stock_attachments.data': 'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  // ADR-0060: a foto da apresentação.
+  'vaccine_product_images.data': 'foto da apresentação (a rede tem a original; o tipo, as dimensões e o SHA-256 saem)',
 };
 
 /**
@@ -79,6 +81,7 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'users.must_change_password',
   'users.password_changed_at',
   'users.temporary_password_expires_at',
+  'vaccine_aliases.alias_key',
   'vaccine_packages.name_key',
   'vaccines.name_key',
 ]);
