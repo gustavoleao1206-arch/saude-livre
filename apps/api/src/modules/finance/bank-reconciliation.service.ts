@@ -128,8 +128,14 @@ const LINE = sql`s.id, s.account_id, s.posted_on, s.amount, s.memo, s.reference,
 /** Os lançamentos do CRM da conta bancária, já sem o que foi estornado (`x.net`), e sem conciliação. */
 const freeMovements = (accountId: string): Sql => sql`
   finance_movements m
-  CROSS JOIN LATERAL (SELECT sum(p.amount) AS net FROM bank_movement_parts p
-                       WHERE p.account_id = m.account_id AND p.movement_id = m.id) x
+  -- O mesmo que somar bank_movement_parts, movimento a movimento e pelos índices.
+  CROSS JOIN LATERAL (
+    SELECT m.amount
+           + coalesce((SELECT sum(r.amount) FROM finance_movements r
+                        WHERE r.reverses_id = m.id AND r.account_id = m.account_id AND r.kind = 'reversal'), 0)
+           + coalesce((SELECT sum(r.amount) FROM finance_movements r
+                        WHERE m.kind = 'settlement' AND r.settlement_batch_id = m.settlement_batch_id
+                          AND r.account_id = m.account_id AND r.kind = 'settlement_reversal'), 0) AS net) x
  WHERE m.account_id = ${accountId}::uuid AND m.kind NOT IN ('opening', 'reversal', 'settlement_reversal') AND x.net <> 0
    AND NOT EXISTS (SELECT 1 FROM bank_reconciliation_items i WHERE i.movement_id = m.id AND i.active)`;
 const MOVEMENT = sql`m.id, m.kind, m.business_date, x.net AS amount, m.payment_id, m.refund_id, m.transfer_id, m.settlement_batch_id`;
