@@ -1,6 +1,7 @@
 import { normalizeHostname } from '@sl/contracts';
 import type { PrismaClient } from '../../generated/prisma/client.js';
 import { grantCodesIntroducedSince } from '../../core/access/permission-catalog.js';
+import { seedAccounting, seedFinanceSystemCategories } from '../../core/access/system-roles.js';
 import { runInTenantTransaction } from '../../core/tenancy/tenant-transaction.js';
 import type { BootstrapPlan } from '../bootstrap/bootstrap-plan.js';
 import { PlatformRefusedError } from './platform-errors.js';
@@ -239,6 +240,9 @@ export async function reactivateTenant(
     const granted = closing
       ? await grantCodesIntroducedSince(tx, tenant.id, new Date(closing.getTime() - 10 * 60_000))
       : 0;
+    // As categorias e as contas contábeis que o sistema ganhou enquanto a rede estava parada (ADR-0058).
+    await seedFinanceSystemCategories(tx, tenant.id);
+    await seedAccounting(tx, tenant.id);
     await tx.platformEvent.create({
       data: {
         operator,

@@ -1,4 +1,4 @@
-// Contábil (ADR-0056, contratos 0.75.0) com a API fictícia: DRE, lançamentos, balancete, perdas, fechamento e plano de contas.
+// Contábil (ADR-0056 e ADR-0058) com a API fictícia: DRE, lançamentos, balancete, perdas, imobilizado, fechamento e plano de contas.
 // A massa é de `src/mocks/accounting/data.ts`: o mês anterior a fechar e o corrente em andamento.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
@@ -11,6 +11,7 @@ async function axe(page: Page) {
 }
 const overflow = (page: Page) =>
   page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "America/Maceio" }).format(new Date());
 /** O mês anterior, no fuso das unidades: "novembro de 2026". */
 function previousMonth() {
   const [year, month] = new Intl.DateTimeFormat("en-CA", {
@@ -32,6 +33,7 @@ const SCREENS = [
   ["/contabil/lancamentos", "Lançamentos", /^Lançamentos de /],
   ["/contabil/balancete", "Balancete", /^Balancete de /],
   ["/contabil/perdas", "Perdas de vacina", "Perdas a resolver"],
+  ["/contabil/imobilizado", "Imobilizado", "Compras a cadastrar"],
   ["/contabil/fechamento", "Fechamento do mês", "Impedem o fechamento"],
   ["/contabil/plano-de-contas", "Plano de contas", "Contas"],
   ["/contabil/plano-de-contas?aba=vinculos", "Plano de contas", "Categorias do Financeiro"],
@@ -113,6 +115,45 @@ test("o Contábil confere o laudo e a perda passa a dedutível", async ({ page, 
   await dialog.getByRole("button", { name: "Gravar a decisão" }).click();
   await expect(page.getByText("Perda marcada como dedutível.")).toBeVisible();
   await expect(page.getByText(/Lote EX-02/)).toHaveCount(0);
+});
+
+test("a compra vira bem com a depreciação do tipo, e a ficha registra a baixa", async ({ page, context }) => {
+  test.setTimeout(120_000);
+  await useProfile(context, "financeiro");
+  await page.goto("/contabil/imobilizado");
+  await page.getByRole("button", { name: "Cadastrar o bem de Refrigerador e nobreak" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Nome do bem").fill("Nobreak da sala de vacina");
+  await dialog.getByLabel("Tipo", { exact: true }).selectOption({ label: "Gerador ou nobreak" });
+  await expect(dialog.getByLabel("Uso", { exact: true })).toHaveValue("service");
+  await expect(dialog.getByLabel("Vida útil, em meses")).toHaveValue("120");
+  await dialog.getByLabel("Custo").fill("6.000,00");
+  await dialog.getByLabel("Início do uso").fill(await dialog.getByLabel("Data da compra").inputValue());
+  await axe(page);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
+  await dialog.getByRole("button", { name: "Cadastrar o bem" }).click();
+  await expect(page.getByText("Bem cadastrado: 0004 · Nobreak da sala de vacina.")).toBeVisible();
+  await expect(page.getByText("R$ 12.000,00").first()).toBeVisible();
+
+  await page.getByRole("button", { name: "Ver ficha de 0004 · Nobreak da sala de vacina" }).click();
+  await expect(dialog.getByText("10 anos (120 meses)")).toBeVisible();
+  await dialog.getByText("Depreciação de cada ano", { exact: true }).click();
+  await expect(dialog.getByRole("table")).toBeVisible();
+  await axe(page);
+  await expect.poll(() => overflow(page)).toBeLessThanOrEqual(0);
+  await dialog.getByRole("button", { name: "Dar baixa" }).click();
+  await dialog.getByLabel("O que aconteceu").selectOption({ label: "Perda ou roubo" });
+  await dialog.getByLabel("Data da baixa").fill(today());
+  await dialog.getByLabel("Motivo").fill("Queimou na queda de energia");
+  await axe(page);
+  await dialog.getByRole("button", { name: "Registrar a baixa" }).click();
+  await expect(dialog.getByText("Baixado: perda ou roubo")).toBeVisible();
+  await page.keyboard.press("Escape");
+  // No mês da baixa o bem continua na lista, com a quota que está na DRE.
+  await expect(page.getByRole("row", { name: /0004 · Nobreak da sala de vacina/ })).toContainText("Baixado em");
+  await page.getByLabel("Situação", { exact: true }).selectOption({ label: "Em uso" });
+  await expect(page.getByRole("row", { name: /0004 · Nobreak da sala de vacina/ })).toHaveCount(0);
 });
 
 test("o Gerente de unidade não vê o Contábil no menu nem abre pelo endereço", async ({ page, context }) => {

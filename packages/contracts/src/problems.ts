@@ -491,6 +491,37 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Esta perda já foi decidida ou o valor do estorno mudou. Atualize a lista.',
   },
+  // (0.76.0, ADR-0057) A apuração de CBS e IBS e as retenções.
+  {
+    code: 'fiscal.assessment_month_closed',
+    status: 409,
+    message: 'A apuração deste mês já foi fechada. Escolha um mês aberto ou reabra o mês.',
+  },
+  {
+    code: 'fiscal.assessment_blocked',
+    status: 409,
+    message: 'A apuração tem pendências que impedem o fechamento. Atualize a tela e resolva o que falta.',
+  },
+  {
+    code: 'fiscal.assessment_changed',
+    status: 409,
+    message: 'O saldo ou os avisos mudaram desde que você abriu a tela. Confira de novo antes de fechar.',
+  },
+  {
+    code: 'fiscal.assessment_not_last',
+    status: 409,
+    message: 'Só o último mês fechado pode ser reaberto.',
+  },
+  {
+    code: 'fiscal.assessment_title_partial',
+    status: 409,
+    message: 'A conta da apuração deste mês foi paga em parte. Termine ou estorne a baixa e tente de novo.',
+  },
+  {
+    code: 'finance.withholding_exceeds',
+    status: 409,
+    message: 'A retenção passa do que foi previsto e aprovado nesta conta.',
+  },
   // (0.75.0, ADR-0056) Contábil.
   {
     code: 'accounting.month_closed',
@@ -544,6 +575,22 @@ export const PROBLEM_CODES = [
     status: 409,
     message:
       'Anexe o laudo da autoridade sanitária e a prova da inutilização ao descarte antes de marcar como dedutível.',
+  },
+  // (0.77.0, ADR-0058) Imobilizado.
+  {
+    code: 'accounting.asset_purchase_exceeded',
+    status: 409,
+    message: 'A soma dos bens passa do valor da compra. Confira o custo e os bens já cadastrados nela.',
+  },
+  {
+    code: 'accounting.asset_equipment_taken',
+    status: 409,
+    message: 'Este equipamento da cadeia de frio já está ligado a outro bem.',
+  },
+  {
+    code: 'accounting.asset_invalid_transition',
+    status: 409,
+    message: 'O bem já foi baixado ou excluído. Atualize a tela.',
   },
   {
     code: 'accounting.export_too_large',

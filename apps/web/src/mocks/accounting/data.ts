@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import type { AccountingData } from "@/features/accounting/data";
+import { type AssetStore, createAssetMock, seedAssets } from "./assets";
 import { clone, commerceId, day, fail, find, id, now, page, parse, stamp, version } from "@/mocks/commerce/store";
 
 /*
@@ -16,6 +17,8 @@ const CHART: Seed[] = [
   ["1.1.01", "Caixa", "asset", "cash", true, true],
   ["1.1.02", "Bancos conta movimento", "asset", "bank", true, true],
   ["1.1.09", "Estoque de vacinas", "asset", "stock_vaccines", true, true],
+  ["1.2", "Ativo não circulante", "asset", null],
+  ["1.2.01", "Imobilizado", "asset", "fixed_assets", true, true],
   ["2", "Passivo e patrimônio líquido", "liability", null],
   ["2.1", "Passivo circulante", "liability", null],
   ["2.1.01", "Fornecedores", "liability", "suppliers", true, true],
@@ -75,6 +78,8 @@ export interface AccountingStore {
   closings: Omit<C.AccountingClosing, "canReopen">[];
   waivers: (C.AccountingDocumentWaiver & { revoked: boolean })[];
   losses: (Omit<C.AccountingLoss, "situation"> & { legalEntityId: string })[];
+  /** (ADR-0058) O imobilizado, com as compras que o Contas a pagar já lançou. */
+  fixed: AssetStore;
   /** Controle de teste: avisos a mais no fechamento. */
   extraIssues: C.AccountingClosingIssue[];
 }
@@ -113,6 +118,7 @@ function seed(s: C.SessionContext): AccountingStore {
       deductible,
       automatic,
       unclassified: key === "expense_unclassified",
+      acceptsAccounts: key === null && code.includes(".") && code !== "1.2",
       status: "active",
       version: 1,
     };
@@ -245,6 +251,7 @@ function seed(s: C.SessionContext): AccountingStore {
       loss(2, "EX-03", ["sanitary_report"]),
       loss(3, "EX-04", null),
     ],
+    fixed: seedAssets(s, start),
     extraIssues: [],
   };
 }
@@ -462,6 +469,7 @@ export function createAccountingMock(session: C.SessionContext): AccountingData 
   };
 
   return {
+    ...createAssetMock(session, { db: () => db().fixed, allow, scope }),
     async context() {
       allow("accounting.read");
       return context();
@@ -484,6 +492,12 @@ export function createAccountingMock(session: C.SessionContext): AccountingData 
       const parent = db().accounts.find((a) => a.id === v.parentId);
       if (!parent || parent.postable || !parent.parentId)
         fail("validation_failed", "parentId", "Escolha um grupo do segundo nível do plano");
+      if (!parent!.acceptsAccounts)
+        fail(
+          "validation_failed",
+          "parentId",
+          "Este grupo usa só a conta Imobilizado, que acompanha o cadastro dos bens. Ligue a categoria a ela",
+        );
       if (db().accounts.some((a) => a.code === v.code)) fail("accounting.code_taken");
       const account: Account = {
         ...v,
@@ -493,6 +507,7 @@ export function createAccountingMock(session: C.SessionContext): AccountingData 
         postable: true,
         automatic: false,
         unclassified: false,
+        acceptsAccounts: false,
         status: "active",
         version: 1,
       };
@@ -546,7 +561,18 @@ export function createAccountingMock(session: C.SessionContext): AccountingData 
       v.items.forEach((item, i) => {
         const rows: { id: string }[] = item.target === "category" ? db().categories : db().financeAccounts;
         if (!rows.some((r) => r.id === item.id)) fail("validation_failed", `items.${i}.id`);
-        if (item.accountId) assertAccount(item.accountId, `items.${i}.accountId`);
+        if (!item.accountId) return;
+        const account = assertAccount(item.accountId, `items.${i}.accountId`);
+        const control = account.automatic && (account.section === "asset" || account.section === "liability");
+        if (
+          item.target === "category" &&
+          (account.unclassified || (control && !C.ACCOUNTING_CATEGORY_CONTROL_KEYS.includes(account.key ?? "")))
+        )
+          fail(
+            "validation_failed",
+            `items.${i}.accountId`,
+            "Escolha uma conta ativa que não seja de controle do sistema",
+          );
       });
       for (const item of v.items) {
         if (item.accountId) db().mappings[item.id] = { accountId: item.accountId, costCenterId: item.costCenterId };

@@ -8,6 +8,7 @@ import {
   type AccountingClosingIssueKey,
   type AccountingClosingOverview,
   type AccountingDocumentWaiver,
+  FISCAL_ASSESSMENT_START,
   STOCK_LOSS_REASONS_WITHOUT_DISPOSAL,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -252,6 +253,37 @@ export class AccountingClosingService {
          WHERE f.kind = 'transit'
          GROUP BY f.id, f.name
         HAVING sum(m.amount) <> 0
+        UNION ALL
+        -- A compra que ainda não virou bem.
+        SELECT 'assets_to_register', 'title', t.id::text, t.description || ' · ' || t.counterparty_name, t.day, p.total - p.registered
+          FROM fixed_asset_purchases p
+         CROSS JOIN LATERAL (
+           SELECT x.id, x.description, x.counterparty_name,
+                  accounting_title_date(x.competence_on, x.recurring_id IS NOT NULL, x.due_on, x.issued_on) AS day
+             FROM finance_titles x
+            WHERE x.tenant_id = p.tenant_id AND (x.id = p.purchase_id OR x.group_id = p.purchase_id)
+            ORDER BY x.status = 'cancelled', x.installment_number NULLS FIRST, x.id LIMIT 1) t
+         WHERE p.total > p.registered AND t.day < ${until}::date
+        UNION ALL
+        -- O bem de uma compra que depois foi cancelada, mudou de categoria ou diminuiu.
+        SELECT 'assets_over_purchase', 'none', p.purchase_id::text, b.label, b.day, p.registered - p.total
+          FROM fixed_asset_purchases p
+         CROSS JOIN LATERAL (
+           SELECT string_agg(lpad(a.number::text, 4, '0') || ' · ' || a.name, ', ' ORDER BY a.number) AS label, min(a.acquired_on) AS day
+             FROM fixed_assets a JOIN finance_titles x ON x.tenant_id = a.tenant_id AND x.id = a.title_id
+            WHERE a.cancelled_at IS NULL AND a.tenant_id = p.tenant_id AND (x.id = p.purchase_id OR x.group_id = p.purchase_id)) b
+         WHERE p.total < p.registered AND b.day < ${until}::date
+        UNION ALL
+        -- A despesa do caixa ou o ajuste de uma baixa numa categoria que depois foi ligada ao Imobilizado.
+        SELECT 'assets_outside_purchases', 'account', l.source_id::text, l.description, l.posted_on, l.amount
+          FROM line l
+         WHERE l.system_key = 'fixed_assets' AND l.rule LIKE 'category:%' AND l.kind NOT IN ('title', 'opening')
+        UNION ALL
+        SELECT 'tax_assessment_open', 'assessment', x.root, x.name, NULL, NULL
+          FROM (SELECT left(e.cnpj, 8) AS root, min(e.corporate_name) AS name FROM legal_entities e GROUP BY 1) x
+         WHERE ${from}::date >= ${monthStart(FISCAL_ASSESSMENT_START)}::date
+           AND NOT EXISTS (SELECT 1 FROM fiscal_assessments a
+                            WHERE a.company_root = x.root AND a.month = ${from}::date AND a.reopened_at IS NULL)
       ), ranked AS (
         SELECT f.*, row_number() OVER (PARTITION BY f.key ORDER BY f.day NULLS LAST, f.label, f.id) AS position,
                count(*) OVER (PARTITION BY f.key)::int AS count, sum(abs(f.amount)) OVER (PARTITION BY f.key) AS total

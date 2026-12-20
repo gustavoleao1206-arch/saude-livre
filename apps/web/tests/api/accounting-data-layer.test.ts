@@ -1,4 +1,4 @@
-// Camada de dados REAL do Contábil (ADR-0056), contra um fetch simulado. Confere em cada operação a rota, o método, os
+// Camada de dados REAL do Contábil (ADR-0056 e ADR-0058), contra um fetch simulado. Confere em cada operação a rota, o método, os
 // filtros, o X-Unit-Id, o anti-CSRF e a Idempotency-Key, e o nome do arquivo do diário.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as C from "@sl/contracts";
@@ -13,6 +13,21 @@ const last = () => fetchMock.mock.calls.at(-1)![0] as Request;
 const api = () => createAccountingData(session);
 type Api = ReturnType<typeof api>;
 const company = "11222333";
+const asset = {
+  name: "Câmara fria",
+  kind: "cold_chain",
+  use: "service",
+  cost: "12000.00",
+  acquiredOn: "2026-10-01",
+  inServiceOn: null,
+  lifeMonths: 120,
+  firstUsedOn: null,
+  manufacturer: null,
+  model: null,
+  serialNumber: null,
+  equipmentId: null,
+  note: null,
+} as const;
 
 interface Case {
   readonly name: keyof Api;
@@ -139,6 +154,62 @@ const CASES: readonly Case[] = [
     key: true,
     body: { decision: "nondeductible", reportNumber: null, reportOn: null, authority: null, note: "Sem laudo" },
   },
+  {
+    name: "fixedAssets",
+    call: (a) => a.fixedAssets({ company, month: "2026-11", kind: "power", situation: "waiting", limit: 30 }),
+    method: "GET",
+    path: "fixed-assets",
+    query: { company, month: "2026-11", kind: "power", situation: "waiting", limit: "30" },
+  },
+  { name: "fixedAssetOptions", call: (a) => a.fixedAssetOptions(), method: "GET", path: "fixed-assets/options" },
+  { name: "fixedAsset", call: (a) => a.fixedAsset(ID), method: "GET", path: `fixed-assets/${ID}` },
+  {
+    name: "createFixedAsset",
+    call: (a) => a.createFixedAsset({ ...asset, source: "purchase", titleId: ID, unitId: ID, note: " " }),
+    method: "POST",
+    path: "fixed-assets",
+    key: true,
+    body: { ...asset, source: "purchase", titleId: ID, unitId: ID },
+  },
+  {
+    name: "updateFixedAsset",
+    call: (a) => a.updateFixedAsset(ID, { ...asset, version: 3 }),
+    method: "PATCH",
+    path: `fixed-assets/${ID}`,
+    body: { ...asset, version: 3 },
+  },
+  {
+    name: "moveFixedAsset",
+    call: (a) => a.moveFixedAsset(ID, { unitId: ID, movedOn: "2026-11-01", reason: "Filial", version: 1 }),
+    method: "POST",
+    path: `fixed-assets/${ID}/moves`,
+    key: true,
+    body: { unitId: ID, movedOn: "2026-11-01", reason: "Filial", version: 1 },
+  },
+  {
+    name: "disposeFixedAsset",
+    call: (a) => a.disposeFixedAsset(ID, { kind: "sold", disposedOn: "2026-11-01", reason: "Venda", version: 1 }),
+    method: "POST",
+    path: `fixed-assets/${ID}/disposal`,
+    key: true,
+    body: { kind: "sold", disposedOn: "2026-11-01", reason: "Venda", version: 1 },
+  },
+  {
+    name: "undoFixedAssetDisposal",
+    call: (a) => a.undoFixedAssetDisposal(ID, { reason: "Engano", version: 2 }),
+    method: "POST",
+    path: `fixed-assets/${ID}/disposal/undo`,
+    key: true,
+    body: { reason: "Engano", version: 2 },
+  },
+  {
+    name: "cancelFixedAsset",
+    call: (a) => a.cancelFixedAsset(ID, { reason: "Em dobro", version: 2 }),
+    method: "POST",
+    path: `fixed-assets/${ID}/cancel`,
+    key: true,
+    body: { reason: "Em dobro", version: 2 },
+  },
 ];
 
 beforeEach(() => {
@@ -149,7 +220,9 @@ afterEach(() => vi.unstubAllGlobals());
 
 describe("fachada do Contábil (API real)", () => {
   it("cobre exatamente as operações da fachada", () => {
-    expect([...CASES.map((c) => c.name), "downloadJournal"].sort()).toEqual(Object.keys(api()).sort());
+    expect([...CASES.map((c) => c.name), "downloadJournal", "downloadFixedAssets"].sort()).toEqual(
+      Object.keys(api()).sort(),
+    );
   });
 
   it.each(CASES)("$name: rota, método, filtros, CSRF e idempotência", async (c) => {
@@ -168,21 +241,24 @@ describe("fachada do Contábil (API real)", () => {
     if (c.body !== undefined) expect(await request.clone().json()).toEqual(c.body);
   });
 
-  it("o diário baixa com o nome que a API deu", async () => {
+  it.each([
+    ["downloadJournal", "journal-export", "diario-contabil_11222333_2026-12.csv"],
+    ["downloadFixedAssets", "fixed-assets/export", "imobilizado_11222333_2026-12.csv"],
+  ] as const)("%s: o arquivo baixa com o nome que a API deu", async (name, path, fileName) => {
     fetchMock.mockImplementation(
       async () =>
         new Response("Data;Conta Débito", {
           headers: {
             "content-type": "text/csv; charset=utf-8",
-            "content-disposition": 'attachment; filename="diario-contabil_11222333_2026-12.csv"',
+            "content-disposition": `attachment; filename="${fileName}"`,
           },
         }),
     );
-    const file = await api().downloadJournal({ company, month: "2026-12", format: "csv" });
-    expect(file.fileName).toBe("diario-contabil_11222333_2026-12.csv");
+    const file = await api()[name]({ company, month: "2026-12", format: "csv" });
+    expect(file.fileName).toBe(fileName);
     expect(await file.blob.text()).toBe("Data;Conta Débito");
     const url = new URL(last().url);
-    expect(url.pathname).toBe("/api/v1/accounting/journal-export");
+    expect(url.pathname).toBe(`/api/v1/accounting/${path}`);
     expect(Object.fromEntries(url.searchParams)).toEqual({ company, month: "2026-12", format: "csv" });
     expect(last().headers.get(C.CSRF_HEADER)).toBe(C.CSRF_HEADER_VALUE);
   });

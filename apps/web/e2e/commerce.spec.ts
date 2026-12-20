@@ -87,6 +87,8 @@ for (const theme of ["light", "dark"] as const)
         ["/fiscal/creditos", "Créditos de CBS e IBS"],
         // ADR-0055
         ["/fiscal/antecipacao", "Antecipação de CBS e IBS"],
+        ["/fiscal/apuracao", "Apuração de CBS e IBS"],
+        ["/fiscal/retencoes", "Retenções na fonte"],
         ["/financeiro/adiantamentos", "Adiantamento de clientes"],
         // ADR-0052
         ["/contabil/exportacao", "Exportação contábil"],

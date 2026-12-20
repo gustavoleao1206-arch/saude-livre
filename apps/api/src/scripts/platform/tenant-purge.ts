@@ -47,6 +47,10 @@ const KEPT_TABLES: ReadonlySet<string> = new Set(['platform_events']);
  * (o teste da lista falha antes).
  */
 export const PURGE_STEPS: readonly (readonly string[])[] = [
+  // ADR-0058: a mudança aponta o bem; o bem, a conta a pagar, o equipamento, a unidade e quem gravou.
+  ['fixed_asset_moves'],
+  ['fixed_asset_undone_disposals'],
+  ['fixed_assets'],
   // ADR-0056: a linha aponta o lançamento, a conta e o centro de custo; o lançamento, o fechamento; o vínculo, a conta, o
   // centro, a categoria e a conta do Financeiro; as conferências, o título e o descarte.
   ['accounting_lines'],
@@ -66,6 +70,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['card_fee_rules'],
   ['cash_reversal_requests'],
   ['company_contract_prices'],
+  // ADR-0057: aponta o contrato e quem gravou.
+  ['company_contract_withholdings'],
   ['crm_contacts'],
   ['external_doses'],
   ['finance_balances'],
@@ -82,6 +88,10 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['fiscal_credit_entries'],
   ['fiscal_credits'],
   ['fiscal_credit_loss_reviews'],
+  // ADR-0057: só apontam quem gravou. A apuração fechada sai depois das contas que ela gerou.
+  ['fiscal_assessment_adjustments'],
+  ['fiscal_assessment_references'],
+  ['fiscal_assessment_entities'],
   // ADR-0054: os itens apontam a nota.
   ['nfe_document_items'],
   // ADR-0054: a pendência fiscal aponta a transferência.
@@ -185,6 +195,9 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['consent_terms'],
   ['finance_settlement_batches'],
   ['finance_titles', 'sale_payments', 'sale_refunds', 'sale_requests'],
+  // ADR-0057: a conta a pagar aponta a linha da apuração, que aponta a apuração.
+  ['fiscal_assessment_lines'],
+  ['fiscal_assessments'],
   // ADR-0054 §13: a conta a pagar aponta a nota recebida; as notas apontam os CNPJs, a unidade e quem enviou.
   ['fiscal_distribution_documents'],
   ['nfe_documents'],

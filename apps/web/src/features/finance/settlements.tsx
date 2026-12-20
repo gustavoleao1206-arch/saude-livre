@@ -25,17 +25,21 @@ import {
   optionsFor,
   allPages,
 } from "@/features/sales/shared";
+import { otherExpenseCategories } from "./category-options";
 import type { FinanceOptions } from "./titles";
 import { groupingIssue } from "./calculations";
 import { SignedMoney, unitToday } from "./shared";
-const lineSchema = z.object({
-  titleId: z.string(),
-  principal: brazilianMoneySchema(),
-  interest: brazilianMoneySchema(),
-  fine: brazilianMoneySchema(),
-  discount: brazilianMoneySchema(),
-  withheld: brazilianMoneySchema(),
-});
+import { WithheldAmount, withholdingDefaults, WithholdingFields, withholdingFieldsSchema } from "./withholdings";
+const lineSchema = z
+  .object({
+    titleId: z.string(),
+    principal: brazilianMoneySchema(),
+    interest: brazilianMoneySchema(),
+    fine: brazilianMoneySchema(),
+    discount: brazilianMoneySchema(),
+    withholdings: withholdingFieldsSchema,
+  })
+  .transform((v) => ({ ...v, withheld: C.centsToMoney(C.withholdingsCents(v.withholdings)) }));
 const settlementSchema = z.object({
   accountId: z.string(),
   settledOn: z.string(),
@@ -161,7 +165,7 @@ function SettlementEditor({
           interest: "0,00",
           fine: "0,00",
           discount: "0,00",
-          withheld: "0,00",
+          withholdings: withholdingDefaults(plannedOf(t)?.items),
         })),
       }}
       label="Confirmar baixa"
@@ -227,9 +231,7 @@ function SettlementEditor({
                   }
                 />
                 <Field name={`lines.${i}.discount`} label={`Desconto · linha ${i + 1}`} type="money" />
-                {t.direction === "receivable" && (
-                  <Field name={`lines.${i}.withheld`} label={`Retenções · linha ${i + 1}`} type="money" />
-                )}
+                <LineWithholdings title={t} index={i} />
               </>
             )}
           </div>
@@ -238,6 +240,28 @@ function SettlementEditor({
       {acquirer && <Field name="deposited" label="Valor depositado pelo adquirente" type="money" />}
       <SettlementTotal titles={titles} options={options} acquirer={acquirer} />
     </CommerceForm>
+  );
+}
+/** O que a conta prevê reter, ou o que o contrato sugere sobre o saldo. */
+const plannedOf = (t: C.FinanceTitleListItem) => ("withholdings" in t ? (t as C.FinanceTitle).withholdings : null);
+function LineWithholdings({ title: t, index }: { title: C.FinanceTitleListItem; index: number }) {
+  const planned = plannedOf(t);
+  // Do fornecedor só se retém o que a conta prevê, e que foi aprovado com ela.
+  if (t.direction === "payable" && !planned) return null;
+  return (
+    <WithholdingFields
+      name={`lines.${index}.withholdings`}
+      suffix={` · linha ${index + 1}`}
+      taxes={t.direction === "payable" ? planned!.items.map((w) => w.tax) : undefined}
+      open={!!planned}
+      help={
+        t.direction === "payable"
+          ? "Previsto na conta. O valor retido não sai para o fornecedor: é recolhido pela empresa. Numa baixa parcial, ajuste a parte desta baixa."
+          : planned
+            ? "Sugerido pelo contrato sobre o saldo. Ajuste ao que o cliente reteve de verdade."
+            : "O que o cliente descontou para recolher no nome dele. Deixe zerado se ele pagou o valor cheio."
+      }
+    />
   );
 }
 function ChargesLimit({ title, index }: { title: C.FinanceTitleListItem; index: number }) {
@@ -335,9 +359,9 @@ function SettlementTotal({
                 name="adjustmentCategoryId"
                 label="Categoria do ajuste"
                 options={optionsFor(
-                  options.categories.filter(
-                    (c) => c.status === "active" && c.direction === (adjustment < 0n ? "expense" : "income"),
-                  ),
+                  adjustment < 0n
+                    ? otherExpenseCategories(options.categories)
+                    : options.categories.filter((c) => c.status === "active" && c.direction === "income"),
                 )}
               />
               <Field
@@ -393,7 +417,7 @@ export function BatchResult({
               {formatMoney(l.interest)} / {formatMoney(l.fine)}
             </td>
             <td>
-              {formatMoney(l.discount)} / {formatMoney(l.withheld)}
+              {formatMoney(l.discount)} / <WithheldAmount value={l.withheld} items={l.withholdings} />
             </td>
             <td>
               <SignedMoney value={l.amount} />
@@ -493,7 +517,9 @@ export function TitleSettlements({ title, onChange }: { title: C.FinanceTitle; o
             <td>{formatMoney(line.interest)}</td>
             <td>{formatMoney(line.fine)}</td>
             <td>{formatMoney(line.discount)}</td>
-            <td>{formatMoney(line.withheld)}</td>
+            <td>
+              <WithheldAmount value={line.withheld} items={line.withholdings} />
+            </td>
             <td>
               <SignedMoney
                 value={title.direction === "payable" && !line.amount.startsWith("-") ? `-${line.amount}` : line.amount}

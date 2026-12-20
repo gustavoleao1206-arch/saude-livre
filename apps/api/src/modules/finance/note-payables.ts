@@ -7,10 +7,13 @@ import {
   type FinanceTitleStatus,
   INVOICE_TOTAL_TOLERANCE_CENTS,
   moneyToCents,
+  type Withholding,
+  withholdingsCents,
 } from '@sl/contracts';
 import type { actorOf } from '../../core/audit/actor.js';
 import type { AuditService } from '../../core/audit/audit.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { storedWithholdings } from './withholdings.js';
 
 /*
  * ADR-0054 §13: a nota recebida vira conta a pagar "a conferir", na origem `received_note`. A NFS-e do Ambiente Nacional
@@ -37,7 +40,9 @@ interface PayablePart {
   readonly documentNumber: string;
   readonly description: string;
   readonly dueOn: Date | null;
+  /** O bruto; `withholdings` é a parte dele que se retém do prestador (ADR-0057 §5). */
   readonly cents: bigint;
+  readonly withholdings?: readonly Withholding[];
 }
 interface PayableInput {
   readonly tenantId: string;
@@ -72,7 +77,9 @@ async function looksDuplicated(
     lte: new Date(input.issuedOn.getTime() + DUPLICATE_DAYS * DAY_MS),
   };
   const total = input.parts.reduce((sum, p) => sum + p.cents, 0n);
-  const amounts = [...new Set([total, ...input.parts.map((p) => p.cents)])].map(centsToMoney);
+  // A conta lançada à mão pode estar pelo líquido.
+  const net = input.parts.map((p) => p.cents - withholdingsCents(p.withholdings ?? []));
+  const amounts = [...new Set([total, ...input.parts.map((p) => p.cents), ...net])].map(centsToMoney);
   const sameAmount = { amount: { in: amounts }, OR: [{ dueOn: near }, { dueOn: null, issuedOn: near }] };
   const found = await tx.financeTitle.findFirst({
     where: {
@@ -127,6 +134,7 @@ async function issue(tx: TenantTransactionClient, audit: AuditService, input: Pa
     issuedOn: input.issuedOn,
     dueOn: part.dueOn,
     amount: centsToMoney(part.cents),
+    withholdings: storedWithholdings(part.withholdings ?? []),
     installmentNumber: i + 1,
     installmentCount: input.parts.length,
     groupId,
@@ -168,8 +176,8 @@ export interface ServiceNoteForPayable {
   /** `AAAA-MM-DD`, no horário de Brasília. */
   readonly issuedOn: string;
   readonly issuer: Issuer;
-  /** O que se paga ao prestador, já sem as retenções da nota. */
-  readonly payable: string;
+  /** O bruto, com as retenções que a nota traz. */
+  readonly payable: { readonly amount: string; readonly withholdings: readonly Withholding[] };
 }
 
 /** A conta da NFS-e recebida (uma, sem vencimento); nulo quando ela já tem conta, o valor é zero ou falta a unidade. */
@@ -179,7 +187,7 @@ export async function issueServiceNotePayable(
   note: ServiceNoteForPayable,
   by: { readonly userId: string; readonly actor: NotePayableActor } | null,
 ): Promise<'issued' | 'exists' | 'not_payable'> {
-  const amount = moneyToCents(note.payable);
+  const amount = moneyToCents(note.payable.amount);
   if (amount <= 0n) return 'not_payable';
   await lockNotePayables(tx, note.tenantId, note.accessKey);
   const existing = await tx.financeTitle.findFirst({
@@ -202,7 +210,13 @@ export async function issueServiceNotePayable(
     number: note.number,
     issuedOn: dateColumn(note.issuedOn),
     parts: [
-      { documentNumber: note.number, description: `Nota de serviço nº ${note.number}`, dueOn: null, cents: amount },
+      {
+        documentNumber: note.number,
+        description: `Nota de serviço nº ${note.number}`,
+        dueOn: null,
+        cents: amount,
+        withholdings: note.payable.withholdings,
+      },
     ],
     flags: [],
     source: { distributionDocumentId: note.id },

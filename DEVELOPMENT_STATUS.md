@@ -2,7 +2,33 @@
 
 _Atualizado em 19/12/2026 pelo Claude._
 
-## Em construção (19/12/2026): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
+## Construída, sem publicar (19/12/2026): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
+
+- **Tela nova, Imobilizado** (`/contabil/imobilizado`): câmaras frias, geradores, móveis e computadores, com a vida útil da Receita, a
+  depreciação do mês, o valor contábil e a ficha de cada bem. O mapa do mês sai em CSV e Excel.
+- **De onde vem o bem:** de uma conta a pagar na categoria "Compra de imobilizado" ou do que já era da empresa. Uma compra pode virar vários
+  bens, e a tela lista o que falta cadastrar.
+- **Depreciação** linear, por mês inteiro, calculada no diário: não há rotina para rodar. Uso na vacinação é custo; administrativo, despesa.
+- **Mudança de unidade** (Matriz → Filial sem afetar o resultado da empresa) e **baixa** por venda, descarte ou perda, que pode ser desfeita.
+- **Painel gerencial:** a compra do bem sai das despesas; entram a depreciação e a baixa, como na DRE.
+- **Revisão independente** com 17 achados, todos tratados (`.ai/reports/etapa6-revisao.md`).
+- **Migração** `20261220140000`, aditiva. Publicar pede backup e o OK do proprietário.
+
+## Construída, sem publicar (19/12/2026): etapa 8 do Lucro Real, Apuração de impostos (ADR-0057, contratos 0.76.0)
+
+- **Tela nova, Apuração de CBS e IBS** (`/fiscal/apuracao`): débitos, créditos, ajustes e saldo do mês, por empresa e por CNPJ. Desde
+  janeiro de 2027 o mês fecha em ordem e gera uma conta a pagar por imposto, que outra pessoa aprova. 2026 é só para consulta.
+- **Tela nova, Retenções na fonte** (`/fiscal/retencoes`): o que os clientes retiveram e o que a CCA reteve, por tributo, com o arquivo para
+  a EFD-Reinf em CSV e Excel. O contador transmite.
+- **Contrato da empresa** nasce sem retenção; ligar pede o motivo e fica na auditoria. **Baixa a receber e conta a pagar** separam a
+  retenção por tributo.
+- **Vacina e aplicação separadas:** só a comparação do imposto, por CNPJ e mês. Não há como ligar (ADR-0057 §7).
+- **Contábil:** o fechamento do mês avisa quando a apuração ficou aberta, e a DRE recebe a CBS e o IBS.
+- **Revisão independente** com 12 achados, todos corrigidos (`.ai/reports/etapa8-revisao.md`).
+- **Migrações** `20261220120000` e `20261220130000`, aditivas. Publicar pede backup e o OK do proprietário.
+- **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal. O CRM não inventa alíquota.
+
+## Publicação 129 (19/12/2026, 19h26): etapa 5 do Lucro Real, Contábil (ADR-0056, contratos 0.75.0)
 
 - **Seis telas novas no grupo Contábil**, só para Administrador, Financeiro e Auditor (o Gerente de unidade não vê):
   - **DRE** (`/contabil/dre`): por CNPJ ou consolidada, mês a mês, com os indedutíveis à parte. A transferência Matriz → Filial não
@@ -23,7 +49,13 @@ _Atualizado em 19/12/2026 pelo Claude._
 - **Migrações** `20261220100000` e `20261220110000`, aditivas. O início do Contábil é o mês da publicação e pode mudar até o primeiro
   fechamento.
 
-**Não publicada.** Antes: CI verde, backup e OK do proprietário.
+**Conferido em 19/12/2026:** API (2.272 testes), telas (4.064), navegador com a API fictícia (144), desempenho e ensaio das duas migrações
+sobre dados da versão que estava no ar, sem divergência.
+
+producao `503b6771`, main `d5a51ee6`, develop `3390a464`, com o backup e o OK do proprietário. Não repetir. Conferida sem sessão: o
+contêiner subiu saudável, o que só acontece com as migrações aplicadas, e as telas e as 124 rotas de leitura de contábil, financeiro,
+fiscal, estoque, vendas e painel pedem login. O proprietário validou as telas em 19/12/2026. Falta ele escolher o mês de início (recomendado:
+01/2027, antes do primeiro fechamento). A etapa 6 só começa com novo OK.
 
 ## Publicação 128 (19/12/2026, 13h41): etapa 4 do Lucro Real, pacotes: caixa x competência (ADR-0055, contratos 0.74.0)
 

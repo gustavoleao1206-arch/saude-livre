@@ -11,6 +11,7 @@ import { contractInput } from "@/features/sales/validation";
 import { LoadState, Result, Section } from "@/features/stock/shared";
 import { ProblemError } from "@/lib/api/problem";
 import { formatDate } from "@/lib/format";
+import { ReasonDialog } from "./reason-dialog";
 import { AccountingPage, linkClass, monthLabel, signedMoney, useAccounting } from "./shared";
 
 export function ClosingPage() {
@@ -139,14 +140,22 @@ const HELP: Partial<Record<C.AccountingClosingIssueKey, string>> = {
   cash_mismatch: "O saldo da contabilidade não bate com o do Financeiro. Avise o suporte antes de fechar.",
   sales_without_note: "Há receita no mês sem NFS-e autorizada.",
   doses_without_cost: "O custo entra como ajuste quando for informado em Custo médio.",
+  assets_to_register: "Cadastre o bem em Imobilizado para a depreciação entrar no mês.",
+  assets_over_purchase:
+    "A conta a pagar foi cancelada, mudou de categoria ou diminuiu depois do cadastro. Corrija o custo do bem ou cancele o cadastro.",
+  assets_outside_purchases:
+    "O valor não vira bem e não deprecia. Ligue a categoria a uma conta de despesa em Plano de contas, na aba Vínculos.",
   purchases_to_match: "Compra sem entrada no estoque, ou entrada sem conta a pagar.",
   losses_without_report: "Ficam indedutíveis até a conferência do laudo em Perdas de vacina.",
+  tax_assessment_open: "Feche a apuração de CBS e IBS do mês para o imposto entrar na contabilidade.",
   cash_in_transit: "Depósito ou sangria sem confirmação até o fim do mês.",
 };
 type Item = C.AccountingClosingIssue["items"][number];
-const hrefOf = (item: Item): string | null => {
+const hrefOf = (key: C.AccountingClosingIssueKey, item: Item): string | null => {
+  if (key === "assets_to_register" || key === "assets_over_purchase") return "/contabil/imobilizado";
   if (item.target === "cash_session") return "/caixa";
   if (item.target === "disposal") return "/contabil/perdas";
+  if (item.target === "assessment") return "/fiscal/apuracao";
   if (item.target === "account") return "/contabil/plano-de-contas?aba=vinculos";
   if (!item.id) return null;
   if (item.target === "title") return `/financeiro/titulos/${item.id}`;
@@ -178,7 +187,7 @@ function Issues({
               {HELP[issue.key] && <p className="text-muted-foreground">{HELP[issue.key]}</p>}
               <ul className="space-y-3">
                 {issue.items.map((item, i) => {
-                  const href = hrefOf(item);
+                  const href = hrefOf(issue.key, item);
                   return (
                     <li key={`${item.id ?? ""}:${i}`} className="flex flex-wrap items-center gap-x-4 gap-y-1">
                       <span className="min-w-0 flex-1 basis-56 [overflow-wrap:anywhere]">
@@ -377,30 +386,6 @@ function CloseDialog({
         }}
       >
         <Field name="note" label="Observação (opcional)" type="textarea" />
-      </SupplyForm>
-    </Modal>
-  );
-}
-
-function ReasonDialog({
-  title,
-  description,
-  label,
-  schema,
-  onClose,
-  onSave,
-}: {
-  title: string;
-  description: string;
-  label: string;
-  schema: z.ZodType<{ reason: string }>;
-  onClose: () => void;
-  onSave: (reason: string) => Promise<void>;
-}) {
-  return (
-    <Modal title={title} description={description} onClose={onClose}>
-      <SupplyForm schema={schema} defaults={{ reason: "" }} label={label} onSave={({ reason }) => onSave(reason)}>
-        <Field name="reason" label="Motivo" type="textarea" required />
       </SupplyForm>
     </Modal>
   );

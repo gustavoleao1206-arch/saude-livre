@@ -9,6 +9,9 @@ import {
   type CompanyContractPriceInput,
   type CompanyContractStatus,
   type CompanyContractUpdateRequestSchema,
+  CONTRACT_WITHHOLDING_TAXES,
+  type ContractWithholdingRates,
+  type ContractWithholdingUpdateRequestSchema,
   isContractInForce,
   type ProblemCode,
   type ContractItemKind,
@@ -29,9 +32,11 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { noChanges } from '../catalog/catalog.service.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
 import { companyLabel } from './client-companies.service.js';
+import { contractWithholdings } from './contract-withholdings.js';
 
 export type CompanyContractCreateInput = z.output<typeof CompanyContractCreateRequestSchema>;
 export type CompanyContractUpdateInput = z.output<typeof CompanyContractUpdateRequestSchema>;
+export type ContractWithholdingUpdateInput = z.output<typeof ContractWithholdingUpdateRequestSchema>;
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
@@ -211,7 +216,10 @@ export class CompanyContractsService {
       where: { contractId: row.id },
       select: { itemKind: true, vaccineId: true, serviceId: true, price: true },
     });
-    const userIds = [row.createdBy, row.activatedBy, row.endedBy, row.cancelledBy].filter((u): u is string => !!u);
+    const withholding = (await contractWithholdings(tx, [row.id])).get(row.id);
+    const userIds = [row.createdBy, row.activatedBy, row.endedBy, row.cancelledBy, withholding?.recordedBy].filter(
+      (u): u is string => !!u,
+    );
     const [users, vaccines, services] = await Promise.all([
       tx.user.findMany({ where: { id: { in: userIds } }, select: { id: true, name: true } }),
       tx.vaccine.findMany({
@@ -245,6 +253,15 @@ export class CompanyContractsService {
           };
         })
         .sort((a, b) => a.itemKind.localeCompare(b.itemKind) || a.itemName.localeCompare(b.itemName, 'pt-BR')),
+      withholding: withholding
+        ? {
+            sphere: withholding.sphere,
+            onSite: withholding.onSite,
+            rates: withholding.rates,
+            reason: withholding.reason,
+            recorded: stamp(withholding.recordedAt, withholding.recordedBy)!,
+          }
+        : null,
       created: stamp(row.createdAt, row.createdBy) as NonNullable<ReturnType<typeof stamp>>,
       activated: stamp(row.activatedAt, row.activatedBy),
       ended: reasonStamp(row.endedAt, row.endedBy, row.endReason),
@@ -283,6 +300,66 @@ export class CompanyContractsService {
     return this.db.run(async (tx) => {
       const row = await tx.companyContract.findUnique({ where: { id }, select: CONTRACT_SELECT });
       if (!row || !readable.includes(row.unitId)) throw new ProblemException('resource.not_found');
+      return this.detail(tx, auth, row);
+    });
+  }
+
+  // ---------------------------------------------------------------- retenção na fonte
+
+  /** ADR-0057 §4: cada mudança é uma linha nova; vale em rascunho e em contrato ativo, daqui para a frente. */
+  async updateWithholding(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: ContractWithholdingUpdateInput,
+  ): Promise<CompanyContract> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, id);
+      if (row.status !== 'draft' && row.status !== 'active') {
+        throw new ProblemException('contract.invalid_transition', {
+          detail: 'Contrato encerrado ou cancelado não muda a retenção.',
+        });
+      }
+      const rates = Object.fromEntries(
+        CONTRACT_WITHHOLDING_TAXES.map((tax) => [tax, percent(input.rates[tax])]),
+      ) as ContractWithholdingRates;
+      const current = (await contractWithholdings(tx, [id])).get(id);
+      const picked = { sphere: input.sphere, onSite: input.onSite, rates, reason: input.reason };
+      const before = current && {
+        sphere: current.sphere,
+        onSite: current.onSite,
+        rates: current.rates,
+        reason: current.reason,
+      };
+      if (JSON.stringify(before) === JSON.stringify(picked)) throw noChanges();
+      await tx.companyContractWithholding.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          contractId: id,
+          sphere: input.sphere,
+          onSite: input.onSite,
+          ...rates,
+          reason: input.reason,
+          recordedBy: auth.user.id,
+        },
+      });
+      const company = await tx.clientCompany.findUniqueOrThrow({
+        where: { id: row.companyId },
+        select: { cnpj: true },
+      });
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          unitId: row.unitId,
+          unitName: null,
+          action: 'company_contract.withholding_updated',
+          entityType: 'company_contract',
+          entityId: row.id,
+          entityLabel: this.label(row, company.cnpj),
+          changes: { ...(before ? { before } : {}), after: picked },
+        },
+        tx,
+      );
       return this.detail(tx, auth, row);
     });
   }

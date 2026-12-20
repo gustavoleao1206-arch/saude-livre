@@ -6,6 +6,8 @@ import { FiscalAccountingExportController } from './accounting-export/accounting
 import { FiscalAccountingExportService } from './accounting-export/accounting-export.service.js';
 import { FiscalAdvanceTaxesController } from './advance-taxes/fiscal-advance-taxes.controller.js';
 import { FiscalAdvanceTaxesService } from './advance-taxes/fiscal-advance-taxes.service.js';
+import { FiscalAssessmentsController } from './assessments/fiscal-assessments.controller.js';
+import { FiscalAssessmentsService } from './assessments/fiscal-assessments.service.js';
 import {
   DisabledFiscalProvider,
   FISCAL_PROVIDER,
@@ -30,6 +32,8 @@ import { IbptSyncJobService } from './ibpt/ibpt-sync-job.service.js';
 import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
 import { NfeDocumentsController } from './nfe/nfe-documents.controller.js';
 import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
+import { FiscalWithholdingsController } from './withholdings/fiscal-withholdings.controller.js';
+import { FiscalWithholdingsService } from './withholdings/fiscal-withholdings.service.js';
 
 /**
  * M13 — Fiscal (ADR-0015, ADR-0020, ADR-0032, ADR-0050 e ADR-0054): NFS-e na venda paga, o certificado A1 de cada CNPJ,
@@ -46,6 +50,8 @@ import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
     NfeDocumentsController,
     FiscalCreditsController,
     FiscalAdvanceTaxesController,
+    FiscalAssessmentsController,
+    FiscalWithholdingsController,
   ],
   providers: [
     FiscalService,
@@ -72,6 +78,9 @@ import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
     FiscalCreditsService,
     // ADR-0055 §3: CBS e IBS do pagamento antecipado.
     FiscalAdvanceTaxesService,
+    // ADR-0057: a apuração mensal de CBS e IBS e as retenções na fonte.
+    FiscalAssessmentsService,
+    FiscalWithholdingsService,
     // ADR-0020: o emissor nacional atende os CNPJs com ele ligado na configuração fiscal.
     NationalFiscalProvider,
     {

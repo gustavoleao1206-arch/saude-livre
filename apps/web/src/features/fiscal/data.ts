@@ -138,8 +138,42 @@ export interface FiscalAdvanceTaxesData {
   advanceTaxSales(query: C.FiscalAdvanceTaxSaleQuery): Promise<C.FiscalAdvanceTaxSalePage>;
 }
 
+/**
+ * Apuração mensal de CBS e IBS por empresa (0.76.0, ADR-0057 §2). Tudo é da rede: ler `fiscal.assessment.read`, mudar
+ * `fiscal.assessment.manage`. Toda mudança devolve a apuração do mês já atualizada.
+ */
+export interface FiscalAssessmentsData {
+  /** `GET /fiscal/assessments`: sem mês, o primeiro ainda aberto (em 2026, o mês corrente). */
+  assessment(query: C.FiscalAssessmentQuery): Promise<C.FiscalAssessment>;
+  /** `POST /fiscal/assessments/closings`. Recusas: `fiscal.assessment_blocked` e `fiscal.assessment_changed`. */
+  closeAssessment(input: C.AssessmentCloseRequest): Promise<C.FiscalAssessment>;
+  /** `POST …/closings/:id/reopen`. Recusas: `fiscal.assessment_not_last` e `fiscal.assessment_title_partial`. */
+  reopenAssessment(id: string, input: C.AssessmentReopenRequest): Promise<C.FiscalAssessment>;
+  /** `POST …/adjustments`: só em mês aberto, desde 2027. Recusa: `fiscal.assessment_month_closed`. */
+  adjustAssessment(input: C.AssessmentAdjustmentCreateRequest): Promise<C.FiscalAssessment>;
+  revokeAssessmentAdjustment(id: string, input: C.AssessmentAdjustmentRevokeRequest): Promise<C.FiscalAssessment>;
+  /** `PUT …/official`: o que a Receita mostrou. Vale o último informado. */
+  informOfficialAssessment(input: C.AssessmentOfficialUpdateRequest): Promise<C.FiscalAssessment>;
+  /** `GET …/split`: só comparação, com a vacina à parte e alíquota zero. */
+  assessmentSplit(query: C.AssessmentSplitQuery): Promise<C.AssessmentSplit>;
+}
+
+/** Retenções na fonte do mês, pela data do pagamento (0.76.0, ADR-0057 §6). */
+export interface FiscalWithholdingsData {
+  /** `GET /fiscal/withholdings` (`fiscal.read`, nas unidades da pessoa). */
+  withholdings(query: C.FiscalWithholdingQuery): Promise<C.FiscalWithholdingReport>;
+  /** `GET /fiscal/withholdings/export` (`fiscal.export`, rede). Auditado e com limite por hora. */
+  downloadWithholdings(query: C.FiscalWithholdingExportQuery): Promise<FiscalFile>;
+}
+
 export interface FiscalData
-  extends FiscalDistributionData, NfeDocumentsData, FiscalCreditsData, FiscalAdvanceTaxesData {
+  extends
+    FiscalDistributionData,
+    NfeDocumentsData,
+    FiscalCreditsData,
+    FiscalAdvanceTaxesData,
+    FiscalAssessmentsData,
+    FiscalWithholdingsData {
   /** `GET /fiscal/settings` (`fiscal.settings.manage`, rede): todos os CNPJs, com a configuração. */
   settings(): Promise<C.FiscalSettingsList>;
   /** `PUT /fiscal/settings/:legalEntityId`: `version` 0 cria; depois, a versão atual. */
@@ -619,6 +653,78 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
           params: { query: queryOf(C.FiscalAdvanceTaxSaleQuerySchema, query), header },
         }),
       ),
+    assessment: async (query) =>
+      parseData(
+        C.FiscalAssessmentSchema,
+        await browserApi.GET("/api/v1/fiscal/assessments", {
+          params: { query: queryOf(C.FiscalAssessmentQuerySchema, query), header },
+        }),
+      ),
+    closeAssessment: async (input) =>
+      parseData(
+        C.FiscalAssessmentSchema,
+        await browserApi.POST("/api/v1/fiscal/assessments/closings", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.AssessmentCloseRequestSchema, input),
+        }),
+      ),
+    reopenAssessment: async (id, input) =>
+      parseData(
+        C.FiscalAssessmentSchema,
+        await browserApi.POST("/api/v1/fiscal/assessments/closings/{id}/reopen", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.AssessmentReopenRequestSchema, input),
+        }),
+      ),
+    adjustAssessment: async (input) =>
+      parseData(
+        C.FiscalAssessmentSchema,
+        await browserApi.POST("/api/v1/fiscal/assessments/adjustments", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.AssessmentAdjustmentCreateRequestSchema, input),
+        }),
+      ),
+    revokeAssessmentAdjustment: async (id, input) =>
+      parseData(
+        C.FiscalAssessmentSchema,
+        await browserApi.POST("/api/v1/fiscal/assessments/adjustments/{id}/revoke", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.AssessmentAdjustmentRevokeRequestSchema, input),
+        }),
+      ),
+    informOfficialAssessment: async (input) =>
+      parseData(
+        C.FiscalAssessmentSchema,
+        await browserApi.PUT("/api/v1/fiscal/assessments/official", {
+          params: { header },
+          body: parseInput(C.AssessmentOfficialUpdateRequestSchema, input),
+        }),
+      ),
+    assessmentSplit: async (query) =>
+      parseData(
+        C.AssessmentSplitSchema,
+        await browserApi.GET("/api/v1/fiscal/assessments/split", {
+          params: { query: queryOf(C.AssessmentSplitQuerySchema, query), header },
+        }),
+      ),
+    withholdings: async (query) =>
+      parseData(
+        C.FiscalWithholdingReportSchema,
+        await browserApi.GET("/api/v1/fiscal/withholdings", {
+          params: { query: queryOf(C.FiscalWithholdingQuerySchema, query), header },
+        }),
+      ),
+    downloadWithholdings: async (query) => {
+      const result = await browserApi.GET("/api/v1/fiscal/withholdings/export", {
+        params: { query: queryOf(C.FiscalWithholdingExportQuerySchema, query), header },
+        parseAs: "blob",
+      });
+      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+      const fileName =
+        FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ??
+        C.withholdingExportFileName(query.side, query.month, query.format);
+      return { fileName, blob: result.data as Blob };
+    },
     credits: async (query) =>
       parseData(
         C.FiscalCreditPageSchema,

@@ -149,6 +149,12 @@ export const TENANT_TABLES = [
   'fiscal_credits',
   'fiscal_credit_entries',
   'fiscal_credit_loss_reviews',
+  'company_contract_withholdings',
+  'fiscal_assessments',
+  'fiscal_assessment_lines',
+  'fiscal_assessment_entities',
+  'fiscal_assessment_adjustments',
+  'fiscal_assessment_references',
   // ADR-0056: o Contábil
   'accounting_settings',
   'accounting_accounts',
@@ -159,6 +165,10 @@ export const TENANT_TABLES = [
   'accounting_lines',
   'accounting_document_waivers',
   'accounting_loss_reviews',
+  // ADR-0058: o imobilizado
+  'fixed_assets',
+  'fixed_asset_moves',
+  'fixed_asset_undone_disposals',
   // M11 modo A (ADR-0017)
   'crm_contacts',
   // M09 Pacotes (ADR-0016)

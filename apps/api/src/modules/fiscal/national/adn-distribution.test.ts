@@ -40,12 +40,69 @@ describe('o que se paga da NFS-e recebida (ADR-0054 §13)', () => {
 
   it('até 2026, o líquido; de 2027 em diante, o total com a CBS e o IBS por fora', () => {
     const total = { cbs: '10.00', ibs: '1.00', total: '961.00' };
-    expect(recebida('2026-12-10', { ...total, total: '950.00' })).toBe('950.00');
-    expect(recebida('2027-01-10', total)).toBe('961.00');
+    const semRetencao = (amount: string) => ({ amount, withholdings: [] });
+    expect(recebida('2026-12-10', { ...total, total: '950.00' })).toEqual(semRetencao('950.00'));
+    expect(recebida('2027-01-10', total)).toEqual(semRetencao('961.00'));
     // Sem o grupo novo, ou com um total menor que o líquido, vale o líquido.
-    expect(recebida('2027-01-10')).toBe('950.00');
-    expect(recebida('2027-01-10', { ...total, total: '10.00' })).toBe('950.00');
-    expect(serviceNotePayable('<quebrado', { competence: '2027-01-10', amount: '7.00', netAmount: null })).toBe('7.00');
+    expect(recebida('2027-01-10')).toEqual(semRetencao('950.00'));
+    expect(recebida('2027-01-10', { ...total, total: '10.00' })).toEqual(semRetencao('950.00'));
+    expect(serviceNotePayable('<quebrado', { competence: '2027-01-10', amount: '7.00', netAmount: null })).toEqual(
+      semRetencao('7.00'),
+    );
+  });
+
+  /** ADR-0057 §5: uma nota de R$ 1.000,00 com o líquido e as retenções informados. */
+  const retida = (net: string, over: Partial<Parameters<typeof noteXml>[0]>, competence = '2026-12-10') => {
+    const nota = noteXml({
+      number: 32,
+      provider: { cnpj: FORNECEDOR, name: 'Limpeza de Teste' },
+      taker: { cnpj: NOSSO },
+      amount: '1000.00',
+      net,
+      competence,
+      ...over,
+    });
+    expect(distributionXsdErrors(nota.xml, 'NFSe_v1.01.xsd')).toBe('');
+    const { amount, withholdings } = serviceNotePayable(nota.xml, { competence, amount: '1000.00', netAmount: net });
+    return [amount, ...withholdings.map((w) => `${w.tax} ${w.amount}`)];
+  };
+  const contribuicoes = (code: string, total: string) =>
+    `<piscofins><CST>01</CST><tpRetPisCofins>${code}</tpRetPisCofins></piscofins><vRetCSLL>${total}</vRetCSLL>`;
+
+  it('as retenções da nota viram a parte retida da conta; o bruto é o líquido mais o retido', () => {
+    expect(retida('950.00', { iss: '50.00', retention: 2 })).toEqual(['1000.00', 'iss 50.00']);
+    // ISS não retido não entra; o IRRF e o INSS, sim.
+    const federais = '<vRetCP>110.00</vRetCP><vRetIRRF>15.00</vRetIRRF>';
+    expect(retida('875.00', { iss: '50.00', federal: federais, totalRetained: '125.00' })).toEqual([
+      '1000.00',
+      'irrf 15.00',
+      'inss 110.00',
+    ]);
+  });
+
+  it('o campo da CSLL soma as contribuições: o código diz quais, e os percentuais da lei dividem', () => {
+    const tudo = ['1000.00', 'csll 10.00', 'pis 6.50', 'cofins 30.00'];
+    expect(retida('953.50', { federal: contribuicoes('3', '46.50') })).toEqual(tudo);
+    expect(retida('963.50', { federal: contribuicoes('4', '36.50') })).toEqual(['1000.00', 'pis 6.50', 'cofins 30.00']);
+    expect(retida('990.00', { federal: contribuicoes('8', '10.00') })).toEqual(['1000.00', 'csll 10.00']);
+    // O código antigo não fala da CSLL: o percentual da soma mostra se ela veio junto.
+    expect(retida('953.50', { federal: contribuicoes('1', '46.50') })).toEqual(tudo);
+    expect(retida('963.50', { federal: contribuicoes('1', '36.50') })).toEqual(['1000.00', 'pis 6.50', 'cofins 30.00']);
+    expect(retida('990.00', { federal: contribuicoes('1', '10.00') })).toEqual(['1000.00', 'csll 10.00']);
+  });
+
+  it('retenção que não fecha com a nota fica de fora, e a conta nasce pelo líquido', () => {
+    const irrf = '<vRetIRRF>15.00</vRetIRRF>';
+    expect(retida('985.00', { federal: irrf, totalRetained: '20.00' })).toEqual(['985.00']);
+    expect(retida('990.00', { federal: irrf })).toEqual(['990.00']);
+    // Em 2027 o líquido é o total com a CBS e o IBS por fora.
+    expect(
+      retida(
+        '985.00',
+        { federal: irrf, totalRetained: '15.00', ibsCbs: { cbs: '10.00', ibs: '1.00', total: '996.00' } },
+        '2027-01-10',
+      ),
+    ).toEqual(['1011.00', 'irrf 15.00']);
   });
 });
 

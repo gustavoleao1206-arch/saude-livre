@@ -159,7 +159,7 @@ function NewAccount({
   onSaved: () => void;
 }) {
   const { api } = useAccounting();
-  const groups = accounts.filter((a) => !a.postable && a.parentId !== null);
+  const groups = accounts.filter((a) => a.acceptsAccounts);
   return (
     <Modal
       title="Nova conta"

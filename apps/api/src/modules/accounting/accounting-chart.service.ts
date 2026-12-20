@@ -1,5 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import {
+  ACCOUNTING_CATEGORY_CONTROL_KEYS,
+  ACCOUNTING_CLOSED_GROUPS,
   type AccountingAccount,
   type AccountingAccountCreateRequest,
   type AccountingAccountList,
@@ -83,6 +85,7 @@ const accountView = (a: AccountRow): AccountingAccount => ({
   deductible: a.deductible,
   automatic: a.automatic,
   unclassified: a.systemKey !== null && UNCLASSIFIED.includes(a.systemKey),
+  acceptsAccounts: !a.postable && a.parentId !== null && !ACCOUNTING_CLOSED_GROUPS.includes(a.systemKey ?? ''),
   status: a.status as AccountingAccount['status'],
   version: a.version,
 });
@@ -209,6 +212,12 @@ export class AccountingChartService {
       const parent = await tx.accountingAccount.findUnique({ where: { id: input.parentId }, select: ACCOUNT_SELECT });
       if (!parent || parent.postable || parent.parentId === null) {
         throw invalid('parentId', 'Escolha um grupo do segundo nível do plano');
+      }
+      if (ACCOUNTING_CLOSED_GROUPS.includes(parent.systemKey ?? '')) {
+        throw invalid(
+          'parentId',
+          'Este grupo usa só a conta Imobilizado, que acompanha o cadastro dos bens. Ligue a categoria a ela',
+        );
       }
       const row = await refusing(
         () =>
@@ -552,14 +561,16 @@ export class AccountingChartService {
 
 /**
  * A categoria não aponta as contas de controle do ativo e do passivo (estoque, clientes, fornecedores…): o saldo delas é
- * conferido com o módulo de origem. A exceção é a devolução ao fornecedor: o reembolso em dinheiro entra por uma receita do
- * Financeiro. A conta do Financeiro só aponta caixa, banco ou uma conta da rede.
+ * conferido com o módulo de origem. As exceções são a devolução ao fornecedor, porque o reembolso em dinheiro entra por uma
+ * receita do Financeiro, e o Imobilizado, porque a compra do bem entra por uma conta a pagar (ADR-0058 §3). A conta do
+ * Financeiro só aponta caixa, banco ou uma conta da rede.
  */
 const usable = (target: 'category' | 'finance_account', account: AccountRow): boolean => {
   if (!account.postable || account.status !== 'active') return false;
   const control = account.automatic && ['asset', 'liability'].includes(account.section);
   if (target === 'category') {
-    return account.systemKey === 'supplier_returns' || (!control && !UNCLASSIFIED.includes(account.systemKey ?? ''));
+    const key = account.systemKey ?? '';
+    return ACCOUNTING_CATEGORY_CONTROL_KEYS.includes(key) || (!control && !UNCLASSIFIED.includes(key));
   }
   return (
     ['asset', 'liability'].includes(account.section) && (!control || FINANCE_KEYS.includes(account.systemKey ?? ''))

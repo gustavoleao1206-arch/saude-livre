@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   type CompanyContract,
@@ -11,6 +11,7 @@ import {
   CompanyContractReasonRequestSchema,
   CompanyContractSchema,
   CompanyContractUpdateRequestSchema,
+  ContractWithholdingUpdateRequestSchema,
   UuidSchema,
   type VersionedRequest,
   VersionedRequestSchema,
@@ -26,6 +27,7 @@ import {
   type CompanyContractCreateInput,
   CompanyContractsService,
   type CompanyContractUpdateInput,
+  type ContractWithholdingUpdateInput,
 } from './company-contracts.service.js';
 
 const MANAGE = { scope: 'network' } as const;
@@ -118,6 +120,24 @@ export class CompanyContractsController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<CompanyContract> {
     return this.contracts.update(auth, meta.client, id, body);
+  }
+
+  @Put(':id/withholding')
+  @RequirePermission('companies.manage', MANAGE)
+  @ApiOperation({
+    operationId: 'updateCompanyContractWithholding',
+    summary: 'Informa quem contrata e o que o cliente retém na fonte (rascunho ou ativo)',
+    description: 'ADR-0057 §4. Percentual maior que zero pede o motivo. Vale para as próximas baixas.',
+  })
+  @ResponseSchema(CompanyContractSchema, { description: 'Contrato com a retenção' })
+  @ApiProblems(...TRANSITION_PROBLEMS)
+  updateWithholding(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: ContractWithholdingUpdateRequestSchema }) body: ContractWithholdingUpdateInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<CompanyContract> {
+    return this.contracts.updateWithholding(auth, meta.client, id, body);
   }
 
   @Post(':id/activate')

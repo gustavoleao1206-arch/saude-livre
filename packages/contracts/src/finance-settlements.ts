@@ -14,6 +14,7 @@ import { FinanceAccountKindSchema, FinanceMovementKindSchema, SignedMoneyValueSc
 import { FinanceTitleDirectionSchema } from './finance-titles.js';
 import { MoneySchema, MoneyValueSchema, moneyToCents } from './money.js';
 import { IsoDateSchema } from './patients.js';
+import { WithholdingSchema, WithholdingsInputSchema, withholdingsCents } from './withholdings.js';
 
 /*
  * Baixas, transferências e extrato (M06, Etapa 4b, 0.6.0; `.ai/architecture/M05-M06-vendas-financeiro.md`,
@@ -34,7 +35,7 @@ const ZeroOrMoney = MoneySchema.default('0');
  * Linha da baixa: o principal abate o título (até o que falta baixar; no cartão, o líquido). Juros, multa
  * e desconto mudam só o dinheiro; as retenções (tributos retidos pela empresa) só se registram (N11).
  * Valor da linha = principal + juros + multa − desconto − retenções. O débito do adquirente entra negativo
- * na baixa do adquirente (só o principal).
+ * na baixa do adquirente (só o principal). (0.76.0, ADR-0057) `withheld` é o total, e `withholdings`, a parte de cada tributo.
  */
 export const SettlementLineInputSchema = z
   .object({
@@ -44,6 +45,11 @@ export const SettlementLineInputSchema = z
     fine: ZeroOrMoney,
     discount: ZeroOrMoney,
     withheld: ZeroOrMoney,
+    withholdings: WithholdingsInputSchema.default([]),
+  })
+  .refine((v) => withholdingsCents(v.withholdings) === moneyToCents(v.withheld), {
+    message: 'Separe a retenção por tributo',
+    path: ['withheld'],
   })
   .meta({ id: 'SettlementLineInput' });
 export type SettlementLineInput = z.input<typeof SettlementLineInputSchema>;
@@ -107,6 +113,8 @@ export const SettlementSchema = z
     fine: MoneyValueSchema,
     discount: MoneyValueSchema,
     withheld: MoneyValueSchema,
+    /** (0.76.0) A retenção por tributo; vazia na baixa antiga. */
+    withholdings: z.array(WithholdingSchema),
     /** Efeito no dinheiro do lote, com sinal (o débito do adquirente na baixa a receber, negativo). */
     amount: SignedMoneyValueSchema,
     reversed: ReasonStampSchema.nullable(),

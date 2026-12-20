@@ -440,6 +440,87 @@ export async function contabilDe(
     return { contaId, centroId: centro.id, dispensaId: dispensa.id, fechamentoId: fechamento.id };
   });
 }
+/** (ADR-0058) Um bem do imobilizado de cada rede, gravado antes das fotografias. */
+export async function bemDe(m: Mundo, lado: Lado): Promise<string> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const bem =
+      (await tx.fixedAsset.findFirst({ select: { id: true } })) ??
+      (await tx.fixedAsset.create({
+        data: {
+          tenantId: lado.tenantId,
+          number: 1,
+          source: 'prior',
+          unitId: lado.unitId,
+          legalEntityId: lado.legalEntityId,
+          name: `Bem ${lado.nome}`,
+          kind: 'furniture',
+          use: 'administrative',
+          cost: '100.00',
+          acquiredOn: new Date('2026-01-01T00:00:00Z'),
+          lifeMonths: 120,
+          createdBy: lado.adminId,
+        },
+        select: { id: true },
+      }));
+    return bem.id;
+  });
+}
+const FICHA_DO_BEM = {
+  name: 'Invasão',
+  kind: 'furniture',
+  use: 'administrative',
+  cost: '100.00',
+  acquiredOn: '2026-01-01',
+  inServiceOn: null,
+  lifeMonths: 120,
+  firstUsedOn: null,
+  manufacturer: null,
+  model: null,
+  serialNumber: null,
+  equipmentId: null,
+  note: null,
+};
+/** (ADR-0057) A apuração de cada rede: um ajuste anulado e um fechamento já reaberto, gravados antes das fotografias. */
+export async function apuracaoDe(
+  m: Mundo,
+  lado: Lado,
+): Promise<{ empresa: string; ajusteId: string; fechamentoId: string }> {
+  return runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
+    const empresa = lado.cnpj.slice(0, 8);
+    const base = { tenantId: lado.tenantId, companyRoot: empresa, month: new Date('2027-01-01T00:00:00Z') };
+    const ajuste =
+      (await tx.fiscalAssessmentAdjustment.findFirst({ select: { id: true } })) ??
+      (await tx.fiscalAssessmentAdjustment.create({
+        data: { ...base, tax: 'cbs', amount: '1.00', reason: `Ajuste ${lado.nome}`, recordedBy: lado.adminId },
+        select: { id: true },
+      }));
+    let fechamento = await tx.fiscalAssessment.findFirst({ select: { id: true } });
+    if (!fechamento) {
+      fechamento = await tx.fiscalAssessment.create({
+        data: {
+          ...base,
+          headLegalEntityId: lado.legalEntityId,
+          closedBy: lado.adminId,
+          reopenedAt: new Date(),
+          reopenedBy: lado.adminId,
+          reopenReason: 'Semente do isolamento',
+        },
+        select: { id: true },
+      });
+      const zero = { carriedIn: 0, debits: 0, credits: 0, adjustments: 0, payable: 0, carriedOut: 0 };
+      await tx.fiscalAssessmentLine.createMany({
+        data: ['cbs', 'ibs'].map((tax) => ({
+          ...zero,
+          tenantId: lado.tenantId,
+          assessmentId: fechamento!.id,
+          tax,
+          dueOn: new Date('2027-03-31T00:00:00Z'),
+        })),
+      });
+    }
+    return { empresa, ajusteId: ajuste.id, fechamentoId: fechamento.id };
+  });
+}
 const itemDaCotacao = async (m: Mundo, lado: Lado): Promise<string> =>
   runInTenantTransaction(m.owner, { tenantId: lado.tenantId }, async (tx) => {
     const item = await tx.purchaseQuoteItem.findFirstOrThrow({
@@ -482,6 +563,14 @@ const NOTA_ENVIAR = permissao(['stock.receive', 'stock.transfer', 'fiscal.write'
 const FISCAL_CONFIG = permissao('fiscal.settings.manage', 'network');
 // ADR-0032: a exportação contábil mensal por CNPJ.
 const FISCAL_EXPORTAR = permissao('fiscal.export', 'network');
+const SEM_RETENCAO = {
+  sphere: 'private',
+  onSite: false,
+  rates: { irrf: '0', csll: '0', pis: '0', cofins: '0', iss: '0' },
+};
+// ADR-0057: a apuração junta os CNPJs da empresa, só num vínculo de rede.
+const APURACAO_LER = permissao('fiscal.assessment.read', 'network');
+const APURACAO_GERIR = permissao('fiscal.assessment.manage', 'network');
 const CRM_LER = permissao('crm.read');
 const CRM_CONTATAR = permissao('crm.contact');
 const PACOTES_LER = permissao('packages.read');
@@ -695,6 +784,8 @@ async function cursorAlheio(
     // ADR-0056: o diário e as perdas, por CNPJ (o atacante pede os do próprio).
     accounting_entries: `/accounting/entries?legalEntityId=${atk.legalEntityId}&month=${mesDe(m)}`,
     accounting_losses: `/accounting/losses?legalEntityId=${atk.legalEntityId}`,
+    // ADR-0058: os bens do imobilizado.
+    accounting_fixed_assets: `/accounting/fixed-assets?legalEntityId=${atk.legalEntityId}&month=${mesDe(m)}`,
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -6777,6 +6868,178 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0058: o imobilizado; o bem, a unidade e o equipamento de outra rede são inexistentes.
+  'GET /accounting/fixed-assets': {
+    acesso: CTB_LER,
+    inocua: (m) => ({ caminho: `/accounting/fixed-assets?company=00000000&month=${mesDe(m)}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      const bens = (id: string) => atk.admin.get(`/accounting/fixed-assets?legalEntityId=${id}&month=${mesDe(m)}`);
+      const res = await bens(atk.legalEntityId);
+      semIdsDe(v, 'GET /accounting/fixed-assets', res, vic);
+      const texto = JSON.stringify(res.body);
+      v.verdade('GET /accounting/fixed-assets', texto.includes(await bemDe(m, atk)), 'sem o bem da própria rede');
+      v.verdade('GET /accounting/fixed-assets', !texto.includes(await bemDe(m, vic)), 'bem de outro tenant');
+      await comoInexistente(v, 'bens do CNPJ de outro tenant', bens, vic.legalEntityId);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (imobilizado)',
+        atk,
+        vic,
+        'accounting_fixed_assets',
+        await bemDe(m, vic),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/fixed-assets/options': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: '/accounting/fixed-assets/options', status: [200] }),
+    tenant: async (_m, v, atk, vic) =>
+      semIdsDe(v, 'GET /accounting/fixed-assets/options', await atk.admin.get('/accounting/fixed-assets/options'), vic),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/fixed-assets/export': {
+    acesso: FISCAL_EXPORTAR,
+    csrfNaLeitura: true,
+    // O CNPJ inexistente é recusado antes de contar no limite e de auditar.
+    inocua: (m) => ({
+      caminho: `/accounting/fixed-assets/export?legalEntityId=${rnd()}&month=${mesDe(m)}&format=csv`,
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'mapa do imobilizado do CNPJ de outro tenant',
+        (id) => atk.admin.get(`/accounting/fixed-assets/export?legalEntityId=${id}&month=${mesDe(m)}&format=csv`),
+        vic.legalEntityId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /accounting/fixed-assets/{id}': {
+    acesso: CTB_LER,
+    inocua: () => ({ caminho: `/accounting/fixed-assets/${rnd()}`, status: [404] }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'bem de outro tenant',
+        (id) => atk.admin.get(`/accounting/fixed-assets/${id}`),
+        await bemDe(m, vic),
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/fixed-assets': {
+    acesso: CTB_GERIR,
+    inocua: () => ({ caminho: '/accounting/fixed-assets', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) => {
+      const criar = (resto: object) =>
+        atk.admin.post(
+          '/accounting/fixed-assets',
+          { ...FICHA_DO_BEM, source: 'prior', unitId: atk.unitId, ...resto },
+          chave(),
+        );
+      await comoInexistente(v, 'bem na unidade de outro tenant', (id) => criar({ unitId: id }), vic.unitId);
+      await comoInexistente(
+        v,
+        'bem com o equipamento de outro tenant',
+        (id) => criar({ equipmentId: id }),
+        vic.suprimentos.equipamentoId,
+      );
+      const titulo = await runInTenantTransaction(m.owner, { tenantId: vic.tenantId }, (tx) =>
+        tx.financeTitle.findFirstOrThrow({ where: { direction: 'payable' }, select: { id: true } }),
+      );
+      await comoInexistente(
+        v,
+        'bem da compra de outro tenant',
+        (id) => criar({ source: 'purchase', titleId: id }),
+        titulo.id,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /accounting/fixed-assets/{id}': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: `/accounting/fixed-assets/${rnd()}`,
+      corpo: { ...FICHA_DO_BEM, version: 1 },
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PATCH /accounting/fixed-assets/{id}',
+        atk.admin,
+        'patch',
+        (id) => `/accounting/fixed-assets/${id}`,
+        await bemDe(m, vic),
+        { ...FICHA_DO_BEM, version: 1 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /accounting/fixed-assets/{id}/moves': {
+    acesso: CTB_GERIR,
+    inocua: () => ({
+      caminho: `/accounting/fixed-assets/${rnd()}/moves`,
+      corpo: { unitId: rnd(), movedOn: '2026-02-01', reason: 'Invasão', version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) => {
+      const corpo = { unitId: atk.unitId, movedOn: '2026-02-01', reason: 'Invasão', version: 1 };
+      await semRastro(
+        v,
+        'POST /accounting/fixed-assets/{id}/moves',
+        atk.admin,
+        'post',
+        (id) => `/accounting/fixed-assets/${id}/moves`,
+        await bemDe(m, vic),
+        corpo,
+        true,
+      );
+      const meu = await bemDe(m, atk);
+      await comoInexistente(
+        v,
+        'mudança para a unidade de outro tenant',
+        (id) => atk.admin.post(`/accounting/fixed-assets/${meu}/moves`, { ...corpo, unitId: id }, chave()),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  ...Object.fromEntries(
+    (
+      [
+        ['disposal', { kind: 'lost', disposedOn: '2026-02-01', reason: 'Invasão', version: 1 }],
+        ['disposal/undo', { reason: 'Invasão', version: 1 }],
+        ['cancel', { reason: 'Invasão', version: 1 }],
+      ] as const
+    ).map(([acao, corpo]): [string, Rota] => [
+      `POST /accounting/fixed-assets/{id}/${acao}`,
+      {
+        acesso: CTB_GERIR,
+        inocua: () => ({
+          caminho: `/accounting/fixed-assets/${rnd()}/${acao}`,
+          corpo,
+          status: [404],
+          idempotente: true,
+        }),
+        tenant: async (m, v, atk, vic) =>
+          semRastro(
+            v,
+            `POST /accounting/fixed-assets/{id}/${acao}`,
+            atk.admin,
+            'post',
+            (id) => `/accounting/fixed-assets/${id}/${acao}`,
+            await bemDe(m, vic),
+            corpo,
+            true,
+          ),
+        contencao: na(SEM_ALVO),
+      },
+    ]),
+  ),
   // M13 — notas emitidas e recebidas no Ambiente Nacional (ADR-0050): o CNPJ e a nota de outra rede são inexistentes.
   'GET /fiscal/distribution': {
     acesso: FISCAL_LER_REDE,
@@ -7025,6 +7288,135 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         atk,
         vic,
         'fiscal_advance_taxes',
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0057: a apuração da empresa e as retenções das unidades; a empresa de outra rede é inexistente.
+  'GET /fiscal/assessments': {
+    acesso: APURACAO_LER,
+    inocua: () => ({ caminho: '/fiscal/assessments', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const contexto = 'GET /fiscal/assessments';
+      semIdsDe(v, contexto, await atk.admin.get('/fiscal/assessments'), vic);
+      const [minha, dela] = [await apuracaoDe(m, atk), await apuracaoDe(m, vic)];
+      const res = await atk.admin.get(`/fiscal/assessments?company=${minha.empresa}`);
+      semIdsDe(v, contexto, res, vic);
+      const texto = JSON.stringify(res.body);
+      v.verdade(contexto, texto.includes(minha.fechamentoId), 'sem o fechamento da própria rede');
+      for (const id of [dela.fechamentoId, vic.legalEntityId, vic.cnpj]) {
+        v.verdade(contexto, !texto.includes(id), `traz ${id} de outro tenant`);
+      }
+      const alvo = await atk.admin.get(`/fiscal/assessments?company=${dela.empresa}`);
+      v.problema(contexto, alvo, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/assessments/split': {
+    acesso: APURACAO_LER,
+    inocua: (m) => ({
+      caminho: `/fiscal/assessments/split?company=00000000&month=${mesDe(m)}&applicationFee=10.00`,
+      status: [404],
+    }),
+    tenant: async (m, v, atk, vic) => {
+      const { empresa } = await apuracaoDe(m, vic);
+      const alvo = await atk.admin.get(
+        `/fiscal/assessments/split?company=${empresa}&month=${mesDe(m)}&applicationFee=10.00`,
+      );
+      v.problema('GET /fiscal/assessments/split', alvo, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/assessments/closings': {
+    acesso: APURACAO_GERIR,
+    inocua: () => ({ caminho: '/fiscal/assessments/closings', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (m, v, atk, vic) => {
+      const { empresa } = await apuracaoDe(m, vic);
+      const corpo = { company: empresa, month: '2026-01', expected: { cbs: '0.00', ibs: '0.00' } };
+      const alvo = await atk.admin.post('/fiscal/assessments/closings', corpo, chave());
+      v.problema('POST /fiscal/assessments/closings', alvo, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/assessments/closings/{id}/reopen': {
+    acesso: APURACAO_GERIR,
+    inocua: () => ({
+      caminho: `/fiscal/assessments/closings/${rnd()}/reopen`,
+      corpo: { reason: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /fiscal/assessments/closings/{id}/reopen',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/assessments/closings/${id}/reopen`,
+        (await apuracaoDe(m, vic)).fechamentoId,
+        { reason: 'Invasão' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/assessments/adjustments': {
+    acesso: APURACAO_GERIR,
+    inocua: () => ({ caminho: '/fiscal/assessments/adjustments', corpo: {}, status: [400], idempotente: true }),
+    tenant: na('A empresa vai pela raiz do CNPJ, e o ano de teste recusa antes; o banco recusa a empresa inexistente.'),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /fiscal/assessments/adjustments/{id}/revoke': {
+    acesso: APURACAO_GERIR,
+    inocua: () => ({
+      caminho: `/fiscal/assessments/adjustments/${rnd()}/revoke`,
+      corpo: { reason: 'Invasão' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /fiscal/assessments/adjustments/{id}/revoke',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/assessments/adjustments/${id}/revoke`,
+        (await apuracaoDe(m, vic)).ajusteId,
+        { reason: 'Invasão' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /fiscal/assessments/official': {
+    acesso: APURACAO_GERIR,
+    inocua: () => ({ caminho: '/fiscal/assessments/official', corpo: {}, status: [400] }),
+    tenant: na('A empresa vai pela raiz do CNPJ, e o ano de teste recusa antes; a empresa inexistente é recusada.'),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/withholdings': {
+    acesso: FISCAL_LER,
+    inocua: (m) => ({ caminho: `/fiscal/withholdings?month=${mesDe(m)}`, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(v, 'GET /fiscal/withholdings', await atk.admin.get(`/fiscal/withholdings?month=${mesDe(m)}`), vic);
+      await unidadeAlheia(
+        v,
+        'retenções da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/fiscal/withholdings?month=${mesDe(m)}&unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /fiscal/withholdings/export': {
+    acesso: FISCAL_EXPORTAR,
+    csrfNaLeitura: true,
+    // Sem o mês, a consulta é recusada antes de contar no limite e de auditar.
+    inocua: () => ({ caminho: '/fiscal/withholdings/export', status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'exportação das retenções da unidade de outro tenant',
+        (id) => atk.admin.get(`/fiscal/withholdings/export?month=${mesDe(m)}&side=made&format=csv&unitId=${id}`),
         vic.unitId,
       );
     },
@@ -10462,6 +10854,21 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         (id) => `/company-contracts/${id}`,
         vic.comercial.contratoId,
         { version: 1, paymentTermDays: 10 },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /company-contracts/{id}/withholding': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contracts/${rnd()}/withholding`, corpo: SEM_RETENCAO, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'PUT /company-contracts/:id/withholding',
+        atk.admin,
+        'put',
+        (id) => `/company-contracts/${id}/withholding`,
+        vic.comercial.contratoId,
+        SEM_RETENCAO,
       ),
     contencao: na(SEM_ALVO),
   },

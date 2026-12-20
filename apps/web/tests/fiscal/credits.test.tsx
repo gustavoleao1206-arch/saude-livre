@@ -1,10 +1,11 @@
 import { createRequire } from "node:module";
-import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { FiscalCreditsPage } from "@/features/fiscal/credits";
+import { commerceMockControls } from "@/mocks/commerce/store";
 import { getCreditStore } from "@/mocks/fiscal/credits";
 import { createFiscalMock, getFiscalStore } from "@/mocks/fiscal/data";
 import { runFiscalDistributionMock } from "@/mocks/fiscal/distribution";
@@ -35,7 +36,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   setup();
 });
+afterEach(() => vi.useRealTimers());
 
+const at = (iso: string) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(iso) });
+  commerceMockControls.now = iso;
+};
 const matriz = () => admin().units[0]!;
 const outra = () => admin().units.find((u) => u.legalEntityId !== matriz().legalEntityId)!;
 const money = (text: string) => new RegExp(text.replaceAll(/[.$]/g, "\\$&").replaceAll(" ", "\\s"));
@@ -179,6 +185,36 @@ describe("a decisão", () => {
     expect(history.getByText("Metade foi devolvida antes da entrada")).toBeVisible();
     expect(history.getByText(new RegExp(admin().user.name))).toBeVisible();
     expect(await violations(view.baseElement)).toEqual([]);
+  });
+
+  it("entra na apuração do mês escolhido; em branco, na do mês da nota", async () => {
+    at("2027-02-10T15:00:00Z");
+    await store(syringe(1));
+    await store(syringe(2));
+    const view = mount();
+    let dialog = await open(1);
+    await userEvent.click(await dialog.findByRole("button", { name: "Confirmar crédito", pressed: false }));
+    const month = dialog.getByLabelText(/^Mês do crédito/);
+    expect(month).toHaveValue("");
+    const submit = () => dialog.getAllByRole("button", { name: "Confirmar crédito" }).at(-1)!;
+    // Antes da nota não há crédito.
+    fireEvent.change(month, { target: { value: "2026-12" } });
+    await userEvent.click(submit());
+    await waitFor(() => expect(month).toBeInvalid());
+    fireEvent.change(month, { target: { value: "2027-02" } });
+    await userEvent.click(submit());
+    expect(await screen.findByText("Crédito confirmado.")).toBeVisible();
+    expect((await api().credit((await credit(1)).id)).entries).toMatchObject([{ month: "2027-02" }]);
+
+    await userEvent.click(screen.getByLabelText(/^Selecionar os? .*sugerido/));
+    await userEvent.click(screen.getByRole("button", { name: /^Confirmar selecionados/ }));
+    expect(within(screen.getByRole("dialog")).getByLabelText("Mês do crédito (opcional)")).toHaveValue("");
+    expect(await violations(view.baseElement)).toEqual([]);
+    await userEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: /^Confirmar crédito/ }));
+    expect(await screen.findByText("1 crédito confirmado.")).toBeVisible();
+    await show("confirmed");
+    dialog = await open(2);
+    expect(await dialog.findByText(/apuração de janeiro de 2027/)).toBeVisible();
   });
 
   it("recusa com o motivo e deixa confirmar depois, também com o motivo", async () => {

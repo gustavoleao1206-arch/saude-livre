@@ -1,7 +1,7 @@
-// Referência: M06, ADR-0056.
+// Referência: M06, ADR-0056 e ADR-0058.
 //
-// Fachada de dados do CONTÁBIL: plano de contas, DRE, diário, balancete, fechamento do mês e perdas de vacina. Tudo é da
-// rede (nunca de uma unidade): ler `accounting.read`, cadastrar e conferir `accounting.manage`, fechar e reabrir
+// Fachada de dados do CONTÁBIL: plano de contas, DRE, diário, balancete, fechamento do mês, perdas de vacina e
+// imobilizado. Tudo é da rede (nunca de uma unidade): ler `accounting.read`, cadastrar e conferir `accounting.manage`, fechar e reabrir
 // `accounting.close`, e baixar o diário `fiscal.export`.
 //
 // Pela API real, com o cliente do navegador e `Idempotency-Key` nova nas ações que a pedem. Nos testes de componente, o
@@ -58,6 +58,32 @@ export interface AccountingData {
   losses(query: C.AccountingLossQuery): Promise<C.AccountingLossPage>;
   /** `POST /accounting/losses/disposals/:id/review`. Recusa: `accounting.loss_documents_missing`. */
   reviewDisposal(id: string, input: C.AccountingLossReviewRequest): Promise<C.AccountingLossReview>;
+
+  /** `GET /accounting/fixed-assets` (cursor): os bens no fim do mês, com os totais do filtro. */
+  fixedAssets(query: C.FixedAssetQuery): Promise<C.FixedAssetPage>;
+  /** `GET /accounting/fixed-assets/options`: as compras sem bem e os equipamentos da cadeia de frio livres. */
+  fixedAssetOptions(): Promise<C.FixedAssetOptions>;
+  /** `GET /accounting/fixed-assets/:id`: a ficha, com os valores do mês corrente. */
+  fixedAsset(id: string): Promise<C.FixedAsset>;
+  /** `POST /accounting/fixed-assets` (`accounting.manage`) → 201. Recusas: `.asset_purchase_exceeded` e `.asset_equipment_taken`. */
+  createFixedAsset(input: C.FixedAssetCreateRequest): Promise<C.FixedAsset>;
+  /** `PATCH /accounting/fixed-assets/:id`: a ficha inteira. Recusas: as do cadastro e `.asset_invalid_transition`. */
+  updateFixedAsset(id: string, input: C.FixedAssetUpdateRequest): Promise<C.FixedAsset>;
+  /** `POST /accounting/fixed-assets/:id/moves`. Recusa: `accounting.asset_invalid_transition`. */
+  moveFixedAsset(id: string, input: C.FixedAssetMoveRequest): Promise<C.FixedAsset>;
+  /** `POST /accounting/fixed-assets/:id/disposal`. Recusa: `accounting.asset_invalid_transition`. */
+  disposeFixedAsset(id: string, input: C.FixedAssetDisposalRequest): Promise<C.FixedAsset>;
+  undoFixedAssetDisposal(id: string, input: C.FixedAssetReasonRequest): Promise<C.FixedAsset>;
+  /** `POST /accounting/fixed-assets/:id/cancel`: o cadastro errado sai das contas e fica no histórico. */
+  cancelFixedAsset(id: string, input: C.FixedAssetReasonRequest): Promise<C.FixedAsset>;
+  /** `GET /accounting/fixed-assets/export` (`fiscal.export`). Auditado e com limite por hora. Salve com `saveFiscalFile`. */
+  downloadFixedAssets(query: C.FixedAssetExportQuery): Promise<FiscalFile>;
+}
+
+function fileOf(result: { data?: unknown; response: Response }, fallback: string): FiscalFile {
+  if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
+  const fileName = FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? fallback;
+  return { fileName, blob: result.data as Blob };
 }
 
 export function createAccountingData(session: C.SessionContext): AccountingData {
@@ -155,11 +181,7 @@ export function createAccountingData(session: C.SessionContext): AccountingData 
         params: { query: queryOf(C.AccountingJournalExportQuerySchema, query), header },
         parseAs: "blob",
       });
-      if (!result.data) throw new ProblemError(problemFromCode("internal_error"));
-      const fileName =
-        FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ??
-        `diario-contabil.${query.format}`;
-      return { fileName, blob: result.data as Blob };
+      return fileOf(result, `diario-contabil.${query.format}`);
     },
     closings: async () =>
       parseData(
@@ -212,5 +234,74 @@ export function createAccountingData(session: C.SessionContext): AccountingData 
           body: parseInput(C.AccountingLossReviewRequestSchema, input),
         }),
       ),
+    fixedAssets: async (query) =>
+      parseData(
+        C.FixedAssetPageSchema,
+        await browserApi.GET("/api/v1/accounting/fixed-assets", {
+          params: { query: queryOf(C.FixedAssetQuerySchema, query), header },
+        }),
+      ),
+    fixedAssetOptions: async () =>
+      parseData(
+        C.FixedAssetOptionsSchema,
+        await browserApi.GET("/api/v1/accounting/fixed-assets/options", { params: { header } }),
+      ),
+    fixedAsset: async (id) =>
+      parseData(C.FixedAssetSchema, await browserApi.GET("/api/v1/accounting/fixed-assets/{id}", { params: byId(id) })),
+    createFixedAsset: async (input) =>
+      parseData(
+        C.FixedAssetSchema,
+        await browserApi.POST("/api/v1/accounting/fixed-assets", {
+          params: { header: creationHeaders(session) },
+          body: parseInput(C.FixedAssetCreateRequestSchema, input),
+        }),
+      ),
+    updateFixedAsset: async (id, input) =>
+      parseData(
+        C.FixedAssetSchema,
+        await browserApi.PATCH("/api/v1/accounting/fixed-assets/{id}", {
+          params: byId(id),
+          body: parseInput(C.FixedAssetUpdateRequestSchema, input),
+        }),
+      ),
+    moveFixedAsset: async (id, input) =>
+      parseData(
+        C.FixedAssetSchema,
+        await browserApi.POST("/api/v1/accounting/fixed-assets/{id}/moves", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FixedAssetMoveRequestSchema, input),
+        }),
+      ),
+    disposeFixedAsset: async (id, input) =>
+      parseData(
+        C.FixedAssetSchema,
+        await browserApi.POST("/api/v1/accounting/fixed-assets/{id}/disposal", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FixedAssetDisposalRequestSchema, input),
+        }),
+      ),
+    undoFixedAssetDisposal: async (id, input) =>
+      parseData(
+        C.FixedAssetSchema,
+        await browserApi.POST("/api/v1/accounting/fixed-assets/{id}/disposal/undo", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FixedAssetReasonRequestSchema, input),
+        }),
+      ),
+    cancelFixedAsset: async (id, input) =>
+      parseData(
+        C.FixedAssetSchema,
+        await browserApi.POST("/api/v1/accounting/fixed-assets/{id}/cancel", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.FixedAssetReasonRequestSchema, input),
+        }),
+      ),
+    downloadFixedAssets: async (query) => {
+      const result = await browserApi.GET("/api/v1/accounting/fixed-assets/export", {
+        params: { query: queryOf(C.FixedAssetExportQuerySchema, query), header },
+        parseAs: "blob",
+      });
+      return fileOf(result, `imobilizado.${query.format}`);
+    },
   };
 }

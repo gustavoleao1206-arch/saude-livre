@@ -116,7 +116,8 @@ it("receita extra mostra limite e grupo, valida campo e registra sem mostrar dup
   expect(screen.queryByText("Outro lançamento usa este comprovante")).not.toBeInTheDocument();
 });
 it("sem categorias de receita extra orienta o operador", async () => {
-  db().categories = db().categories.filter((c) => c.systemKey !== "other_income");
+  // "Venda de imobilizado" também serve ao caixa (ADR-0058).
+  db().categories = db().categories.filter((c) => !["other_income", "fixed_asset_sales"].includes(c.systemKey ?? ""));
   mount(<CashPage />, reception());
   await userEvent.click(await screen.findByRole("button", { name: "Receita extra" }));
   expect(screen.getByText("Nenhuma categoria de receita extra cadastrada. Peça ao Financeiro.")).toBeVisible();

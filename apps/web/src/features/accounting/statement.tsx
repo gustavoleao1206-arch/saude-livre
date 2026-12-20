@@ -182,8 +182,8 @@ function Statement({
           <dd className="font-semibold whitespace-nowrap tabular-nums">{signedMoney(s.nondeductible.total)}</dd>
         </dl>
         <p className="text-sm text-muted-foreground">
-          Os impostos entram pelas guias lançadas no contas a pagar: o CRM ainda não calcula a apuração. A receita fica
-          no CNPJ que vendeu, e o custo da vacina, no que aplicou.
+          A CBS e o IBS entram quando a apuração do mês é fechada em Fiscal; os outros impostos, pelas guias lançadas no
+          contas a pagar. A receita fica no CNPJ que vendeu, e o custo da vacina, no que aplicou.
         </p>
       </Section>
     </>

@@ -52,6 +52,11 @@ import type { ClientInfo } from '../../core/http/client-info.js';
 import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import {
+  CATEGORY_RULE_SELECT,
+  expenseCategoryRefusal,
+  fixedAssetCategories,
+} from '../finance/finance-category-rules.js';
 import { balanceOf, postFinance } from '../finance/finance-ledger.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 
@@ -427,7 +432,7 @@ export class CashService {
         }),
         tx.financeCategory.findMany({
           where: { direction: 'expense', status: 'active' },
-          include: { parent: { select: { name: true } } },
+          include: { parent: { select: { name: true, systemKey: true } } },
           orderBy: [{ nameKey: 'asc' }, { id: 'asc' }],
         }),
         tx.financeCategory.findMany({
@@ -438,10 +443,13 @@ export class CashService {
         unitCashSettings(tx, unitId),
       ]);
       const busyIds = new Set(busy.map((b) => b.accountId));
+      const assets = await fixedAssetCategories(tx);
       return {
         registers: registers.map((r) => ({ ...r, busy: busyIds.has(r.id) })),
         acquirers,
-        expenseCategories: categories.map((c) => ({ id: c.id, name: c.name, parentName: c.parent?.name ?? null })),
+        expenseCategories: categories
+          .filter((c) => expenseCategoryRefusal(c, assets) === null)
+          .map((c) => ({ id: c.id, name: c.name, parentName: c.parent?.name ?? null })),
         cashExpenseLimit: settings.expenseLimit,
         incomeCategories: incomeCategories
           .filter((c) => !isSaleCategory(c))
@@ -645,17 +653,19 @@ export class CashService {
           detail: `As despesas desta sessão passariam do teto de R$ ${centsToMoney(cap).replace('.', ',')} (3× o limite por lançamento).`,
         });
       }
-      const category = await tx.financeCategory.findUnique({ where: { id: input.categoryId } });
-      if (!category || category.direction !== 'expense' || category.status !== 'active') {
-        throw fieldError('categoryId', 'Selecione uma categoria de despesa ativa');
-      }
+      const category = await tx.financeCategory.findUnique({
+        where: { id: input.categoryId },
+        select: CATEGORY_RULE_SELECT,
+      });
+      const refusal = expenseCategoryRefusal(category, await fixedAssetCategories(tx));
+      if (refusal) throw fieldError('categoryId', refusal);
       const expense = await tx.cashExpense.create({
         data: {
           tenantId: auth.session.tenantId,
           sessionId: session.id,
           unitId: session.unitId,
           amount: input.amount,
-          categoryId: category.id,
+          categoryId: input.categoryId,
           description: input.description,
           documentNumber: input.documentNumber,
           recordedBy: auth.user.id,
@@ -670,7 +680,7 @@ export class CashService {
           action: 'cash.expense',
           entityType: 'cash_session',
           entityId: session.id,
-          changes: { expenseId: expense.id, amount: expense.amount.toFixed(2), categoryId: category.id },
+          changes: { expenseId: expense.id, amount: expense.amount.toFixed(2), categoryId: input.categoryId },
         },
         tx,
       );
@@ -713,7 +723,7 @@ export class CashService {
           sessionId: session.id,
           unitId: session.unitId,
           amount: input.amount,
-          categoryId: category.id,
+          categoryId: input.categoryId,
           description: input.description,
           documentNumber: input.documentNumber,
           recordedBy: auth.user.id,
@@ -728,7 +738,7 @@ export class CashService {
           action: 'cash.income',
           entityType: 'cash_session',
           entityId: session.id,
-          changes: { incomeId: income.id, amount: income.amount.toFixed(2), categoryId: category.id },
+          changes: { incomeId: income.id, amount: income.amount.toFixed(2), categoryId: input.categoryId },
         },
         tx,
       );

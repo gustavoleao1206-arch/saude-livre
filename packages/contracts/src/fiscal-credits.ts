@@ -9,6 +9,7 @@ import {
   VersionSchema,
 } from './common.js';
 import { ConsumableUnitSchema } from './consumables.js';
+import { FISCAL_EXPORT_MONTH_PATTERN } from './fiscal-export.js';
 import { centsToMoney, moneyToCents, MoneySchema, MoneyValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
 
@@ -300,8 +301,12 @@ export const FiscalCreditDetailSchema = FiscalCreditSchema.extend({
       reason: FiscalCreditReversalReasonSchema.nullable(),
       note: z.string().nullable(),
       recorded: PersonStampSchema,
+      /** (0.76.0, ADR-0057) O mês da apuração em que entra (`AAAA-MM`); nulo na recusa. */
+      month: z.string().nullable(),
     }),
   ),
+  /** (0.76.0) O primeiro mês ainda não fechado na apuração da empresa: antes dele não entra crédito nem estorno. */
+  openMonth: z.string(),
 }).meta({ id: 'FiscalCreditDetail' });
 export type FiscalCreditDetail = z.infer<typeof FiscalCreditDetailSchema>;
 
@@ -310,9 +315,17 @@ const amounts = { cbs: MoneySchema, ibs: MoneySchema };
 const someAmount = (v: { cbs: string; ibs: string }) => moneyToCents(v.cbs) + moneyToCents(v.ibs) > 0n;
 const AMOUNT_ERROR = { message: 'Informe a CBS ou o IBS', path: ['cbs'] };
 
+/**
+ * (0.76.0, ADR-0057 §2) O mês da apuração em que o crédito ou o estorno entra. Sem ele: no crédito, o mês da nota ou o primeiro
+ * aberto, o que vier depois; no estorno por engano, o mês em que o crédito entrou, se ainda aberto; nos outros, o mês corrente.
+ */
+const monthField = {
+  month: z.string().regex(FISCAL_EXPORT_MONTH_PATTERN, 'Use o mês no formato AAAA-MM').nullable().default(null),
+};
+
 /** `POST /fiscal/credits/:id/confirm`: até o valor destacado. Diferente do destacado, pede a observação. */
 export const FiscalCreditConfirmRequestSchema = z
-  .object({ ...amounts, note: noteField.nullable().default(null), version: VersionSchema })
+  .object({ ...amounts, ...monthField, note: noteField.nullable().default(null), version: VersionSchema })
   .refine(someAmount, AMOUNT_ERROR)
   .meta({ id: 'FiscalCreditConfirmRequest' });
 export type FiscalCreditConfirmRequest = z.input<typeof FiscalCreditConfirmRequestSchema>;
@@ -326,9 +339,10 @@ export const FiscalCreditBatchRequestSchema = z
       .min(1, 'Selecione pelo menos um crédito')
       .max(FISCAL_CREDIT_BATCH_LIMIT, `Selecione até ${String(FISCAL_CREDIT_BATCH_LIMIT)} créditos`)
       .refine((list) => new Set(list.map((c) => c.id)).size === list.length, 'O mesmo crédito aparece duas vezes'),
+    ...monthField,
   })
   .meta({ id: 'FiscalCreditBatchRequest' });
-export type FiscalCreditBatchRequest = z.infer<typeof FiscalCreditBatchRequestSchema>;
+export type FiscalCreditBatchRequest = z.input<typeof FiscalCreditBatchRequestSchema>;
 export const FiscalCreditBatchResultSchema = CreditAmountsSchema.extend({ count: z.number().int().min(1) }).meta({
   id: 'FiscalCreditBatchResult',
 });
@@ -342,10 +356,16 @@ export type FiscalCreditRefuseRequest = z.infer<typeof FiscalCreditRefuseRequest
 
 /** `POST /fiscal/credits/:id/reverse`: até o saldo. A correção estorna o saldo inteiro e o crédito volta à sugestão. */
 export const FiscalCreditReverseRequestSchema = z
-  .object({ ...amounts, reason: FiscalCreditReversalReasonSchema, note: noteField, version: VersionSchema })
+  .object({
+    ...amounts,
+    ...monthField,
+    reason: FiscalCreditReversalReasonSchema,
+    note: noteField,
+    version: VersionSchema,
+  })
   .refine(someAmount, AMOUNT_ERROR)
   .meta({ id: 'FiscalCreditReverseRequest' });
-export type FiscalCreditReverseRequest = z.infer<typeof FiscalCreditReverseRequestSchema>;
+export type FiscalCreditReverseRequest = z.input<typeof FiscalCreditReverseRequestSchema>;
 
 /** De onde veio a perda: registrada em Insumos, ou a falta de uma transferência dada como perdida. */
 export const FISCAL_CREDIT_LOSS_SOURCES = ['stock', 'transfer'] as const;

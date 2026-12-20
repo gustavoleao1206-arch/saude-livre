@@ -20,6 +20,8 @@ import {
   settlementLineCents,
   settlementTitleChargesCents,
   SETTLEMENT_ADJUSTMENT_NOTE_FROM,
+  type Withholding,
+  WITHHOLDING_TAX_LABELS,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -36,7 +38,9 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { CATEGORY_RULE_SELECT, expenseCategoryRefusal, fixedAssetCategories } from './finance-category-rules.js';
 import { balanceOf, postFinance } from './finance-ledger.js';
+import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
 export type SettlementBatchCreateInput = z.output<typeof SettlementBatchCreateRequestSchema>;
 export type FinanceTransferCreateInput = z.output<typeof FinanceTransferCreateRequestSchema>;
@@ -50,7 +54,15 @@ const SALE_LINKED = new Set<string>(['sale_invoice', 'sale_credit', 'refund', 'c
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
 const dateOf = (d: Date): string => d.toISOString().slice(0, 10);
 // M10c (ADR-0030): o título a pagar do acerto entre CNPJs também só é baixado depois da aprovação.
-const NEEDS_APPROVAL = new Set(['manual', 'stock_receipt', 'legacy', 'intercompany', 'received_note']);
+/** Contas a pagar que só se baixam depois da aprovação de outra pessoa (decisão 12). */
+export const TITLES_NEEDING_APPROVAL: ReadonlySet<string> = new Set([
+  'manual',
+  'stock_receipt',
+  'legacy',
+  'intercompany',
+  'received_note',
+  'tax_assessment',
+]);
 
 /**
  * Baixas, transferências e extrato (M06 2.4.10 a 2.4.12, Etapa 4b). Ordem das travas (ADR-0011 §6):
@@ -120,6 +132,7 @@ export class FinanceSettlementsService {
         fine: m2(l.fine),
         discount: m2(l.discount),
         withheld: m2(l.withheld),
+        withholdings: withholdingItems(l.withholdings),
         amount: m2(l.amount),
         reversed:
           l.reversedAt && l.reversedBy
@@ -213,7 +226,7 @@ export class FinanceSettlementsService {
             errors: [{ path: `${path}.titleId`, message: 'O título não está em aberto (confira, ou já foi baixado)' }],
           });
         }
-        if (title.direction === 'payable' && NEEDS_APPROVAL.has(title.origin) && title.status === 'open') {
+        if (title.direction === 'payable' && TITLES_NEEDING_APPROVAL.has(title.origin) && title.status === 'open') {
           throw new ProblemException('finance.title_not_approved', {
             errors: [{ path: `${path}.titleId`, message: 'Conta a pagar sem aprovação' }],
           });
@@ -253,9 +266,6 @@ export class FinanceSettlementsService {
         }
         if (account.unitId !== null && title.unitId !== account.unitId) {
           throw fieldError('accountId', 'O cofre é da unidade: baixe pela conta bancária');
-        }
-        if (title.direction === 'payable' && moneyToCents(line.withheld) > 0n) {
-          throw fieldError(`${path}.withheld`, 'Retenção só na conta a receber');
         }
         if (
           title.origin === 'acquirer_debit' &&
@@ -315,13 +325,13 @@ export class FinanceSettlementsService {
         adjustment = moneyToCents(input.adjustment.amount);
         const category = await tx.financeCategory.findUnique({
           where: { id: input.adjustment.categoryId },
-          select: { status: true, direction: true },
+          select: CATEGORY_RULE_SELECT,
         });
-        if (category?.status !== 'active' || category.direction !== (adjustment < 0n ? 'expense' : 'income')) {
-          throw fieldError(
-            'adjustment.categoryId',
-            adjustment < 0n ? 'Selecione uma categoria de despesa ativa' : 'Selecione uma categoria de receita ativa',
-          );
+        if (adjustment < 0n) {
+          const refusal = expenseCategoryRefusal(category, await fixedAssetCategories(tx));
+          if (refusal) throw fieldError('adjustment.categoryId', refusal);
+        } else if (category?.status !== 'active' || category.direction !== 'income') {
+          throw fieldError('adjustment.categoryId', 'Selecione uma categoria de receita ativa');
         }
         const abs = adjustment < 0n ? -adjustment : adjustment;
         if (abs > moneyToCents(SETTLEMENT_ADJUSTMENT_NOTE_FROM) && !input.adjustment.note) {
@@ -339,9 +349,25 @@ export class FinanceSettlementsService {
       // das baixas anteriores com a nova (o título está travado acima).
       const previous = await tx.financeSettlement.findMany({
         where: { titleId: { in: ids }, reversedAt: null },
-        select: { titleId: true, principal: true, interest: true, fine: true, discount: true, withheld: true },
+        select: {
+          titleId: true,
+          principal: true,
+          interest: true,
+          fine: true,
+          discount: true,
+          withheld: true,
+          withholdings: true,
+        },
       });
       for (const { line, title, path } of lines) {
+        // ADR-0057 §5: do fornecedor só se retém o previsto e aprovado na conta, tributo a tributo.
+        if (title.direction === 'payable' && line.withholdings.length > 0) {
+          const left = withholdingsLeft(
+            title.withholdings,
+            previous.filter((r) => r.titleId === title.id).map((r) => r.withholdings),
+          );
+          this.assertPlanned(line.withholdings, left, path);
+        }
         // Decisão 29: acima do livre, só com a autorização no título, de outra pessoa que não quem registra.
         if (title.origin !== 'acquirer_debit') {
           const direction = title.direction as FinanceTitleDirection;
@@ -410,6 +436,7 @@ export class FinanceSettlementsService {
               fine: centsToMoney(moneyToCents(line.fine)),
               discount: centsToMoney(moneyToCents(line.discount)),
               withheld: centsToMoney(moneyToCents(line.withheld)),
+              withholdings: storedWithholdings(line.withholdings),
               amount: centsToMoney(lineCents[i]!),
               recordedBy: auth.user.id,
             },
@@ -417,9 +444,9 @@ export class FinanceSettlementsService {
         }
         await postFinance(tx, 'settlement', batch.id, auth.user.id);
       } catch (error) {
-        if (databaseCodeOf(error) === 'finance_settlement_exceeds_open') {
-          throw new ProblemException('finance.settlement_exceeds_open');
-        }
+        const code = databaseCodeOf(error);
+        if (code === 'finance_settlement_exceeds_open') throw new ProblemException('finance.settlement_exceeds_open');
+        if (code === 'finance_withholding_exceeds') throw new ProblemException('finance.withholding_exceeds');
         throw error;
       }
       await this.audit.record(
@@ -450,6 +477,22 @@ export class FinanceSettlementsService {
       );
       return this.batchView(tx, batch.id);
     }
+  }
+
+  private assertPlanned(items: readonly Withholding[], left: readonly Withholding[], path: string): void {
+    const over = items.find(
+      (w) => moneyToCents(w.amount) > moneyToCents(left.find((x) => x.tax === w.tax)?.amount ?? '0'),
+    );
+    if (!over) return;
+    const planned = left.find((x) => x.tax === over.tax)?.amount ?? '0.00';
+    throw new ProblemException('finance.withholding_exceeds', {
+      errors: [
+        {
+          path: `${path}.withheld`,
+          message: `${WITHHOLDING_TAX_LABELS[over.tax]}: o previsto na conta ainda a reter é R$ ${planned.replace('.', ',')}`,
+        },
+      ],
+    });
   }
 
   /**
