@@ -51,9 +51,12 @@
 | 1 | Menu em oito grupos, Matriz ou Filial no menu, Frente de caixa separada de Vendas, acessos do Gerente e nota substituta | **No ar** (contratos 0.66.0, publicação 124) |
 | 2 | Custo médio por produto e CNPJ, congelado em cada saída | **No ar** desde 18/12, validada (ADR-0053, contratos 0.67.0, publicação 125) |
 | 3 | Entradas, catálogo fiscal, insumos e transferência da matriz para a filial com NF-e | **No ar** desde 19/12, validada (ADR-0054, em três partes, contratos 0.73.0, publicação 126) |
-| 4 | Pacotes: adiantamento, competência, antecipação e gatilho da NFS-e | Espera |
-| 5 | Plano de contas, lançamentos, DRE, fechamento, perdas com laudo e exportação | Espera |
-| 6 a 9 | Imobilizado, conciliação, apuração e retenções, comercial | Esperam |
+| 4 | Pacotes: adiantamento, competência, antecipação e gatilho da NFS-e | **No ar** desde 19/12, validada (ADR-0055, contratos 0.74.0, publicação 128) |
+| 5 | Plano de contas, lançamentos, DRE, fechamento, perdas com laudo e exportação | **No ar** desde 19/12, validada (ADR-0056, contratos 0.75.0, publicação 129) |
+| 6 | Imobilizado e depreciação | **No ar** desde 20/12, validada (ADR-0058, contratos 0.77.0, publicação 130) |
+| 7 | Conciliação bancária e de cartões | Espera a palavra do proprietário |
+| 8 | Apuração de CBS e IBS e retenções na fonte | **No ar** desde 20/12, validada (ADR-0057, contratos 0.76.0, publicação 130) |
+| 9 | Comercial: funil, orçamentos e campanhas | Espera a palavra do proprietário e o WhatsApp oficial |
 
 ## 3. Etapa 1: menu, Frente de caixa, acessos e nota substituta
 

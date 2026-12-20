@@ -9,10 +9,12 @@ producao `cee4f44a`, main `d9e55ad5`, develop `90b500c4`, contratos 0.77.0, com 
 
 - **Conferida sem sessão:** o contêiner subiu saudável, o que só acontece com as migrações aplicadas. As 140 rotas de leitura de contábil,
   financeiro, fiscal, estoque, vendas, empresas e painel e as 72 telas desses grupos pedem login, sem erro.
-- **Não conferido:** as telas com sessão e se a rede tem conta própria no Ativo não circulante. A migração não depende disso: usa o próximo
+- **Validada:** o proprietário abriu Apuração, Retenções e Imobilizado em 20/12/2026 ("Abriram certas").
+- **Não conferido:** se a rede tem conta própria no Ativo não circulante. A migração não depende disso: usa o próximo
   código livre e mantém a conta da rede, sem bem e sem depreciação.
 - **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal.
 - **Antes do primeiro fechamento:** o proprietário escolhe o mês de início do Contábil (recomendado: 01/2027).
+- **Faltam no plano do Lucro Real:** a etapa 7 (conciliação bancária e de cartões) e a etapa 9 (comercial). Cada uma só começa com novo OK.
 
 ## No ar desde 20/12/2026 (publicação 130): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
 
