@@ -43,7 +43,7 @@ jobs:
     name: Qualidade (lint, tipos, testes, contratos)
     runs-on: ubuntu-24.04
     # ~26 min em 14/12/2026 (até 23 min só nos testes).
-    timeout-minutes: 45
+    timeout-minutes: 60
     services:
       postgres:
         image: postgres:18.6-alpine3.24
