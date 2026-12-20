@@ -4,7 +4,9 @@ import {
   ApplicationOptionsSchema,
   assessmentBalance,
   AssessmentSplitSchema,
+  DashboardManagementSchema,
   DoseEntitlementPageSchema,
+  FinanceAlertListSchema,
   FinanceTitleSchema,
   type FiscalAssessment,
   FiscalAssessmentSchema,
@@ -128,7 +130,10 @@ describe('Apuração de CBS e IBS (ADR-0057, sl_test)', () => {
       chave(),
     );
     expectStatus(res, 201);
+    return (res.body as { lines: { id: string }[] }).lines[0]!.id;
   };
+  const estornar = (linha: string) =>
+    outro!.post(`/finance/settlements/${linha}/reversal`, { reason: 'Paguei a conta errada' }, chave());
 
   const ALIQUOTA = {
     validFrom: '2026-01-01',
@@ -350,14 +355,16 @@ describe('Apuração de CBS e IBS (ADR-0057, sl_test)', () => {
       competence: '2027-01',
       status: 'open',
     });
-    const editar = await admin.patch(`/finance/titles/${cbs.id}`, { version: conta1.version, amount: '1.00' });
-    expect(editar.status).toBeGreaterThanOrEqual(400);
-    const cancelar = await admin.post(
-      `/finance/titles/${cbs.id}/cancel`,
-      { version: conta1.version, reason: 'Não quero' },
-      chave(),
+    expectProblem(
+      await admin.patch(`/finance/titles/${cbs.id}`, { version: conta1.version, amount: '1.00' }),
+      409,
+      'finance.invalid_transition',
     );
-    expect(cancelar.status).toBeGreaterThanOrEqual(400);
+    expectProblem(
+      await admin.post(`/finance/titles/${cbs.id}/cancel`, { version: conta1.version, reason: 'Não quero' }, chave()),
+      409,
+      'finance.invalid_transition',
+    );
     expect((await titulo(cbs.id)).amount).toBe('9.64');
 
     // O mês fechado não recebe crédito, estorno nem ajuste; o estorno sem mês cai no aberto.
@@ -458,6 +465,107 @@ describe('Apuração de CBS e IBS (ADR-0057, sl_test)', () => {
       404,
       'resource.not_found',
     );
+  });
+
+  it('(revisão) a conta paga de um fechamento reaberto, se for estornada, não sobra ao lado da nova', async () => {
+    await cadastrarRegras();
+    await irPara('2027-02-03');
+    const primeira = lida(await fechar('2027-01'));
+    const [cbs] = primeira.titles;
+    const linha = await pagar(cbs!.id, '11.64');
+    lida(await reabrir(primeira.closings[0]!.id));
+    // Com a baixa estornada, a conta antiga volta a ficar em aberto num fechamento que não vale mais.
+    expectStatus(await estornar(linha), 200);
+    expect((await titulo(cbs!.id)).status).toBe('approved');
+
+    const segunda = lida(await fechar('2027-01'));
+    expect((await titulo(cbs!.id)).status).toBe('cancelled');
+    expect(segunda.titles.map((x) => [x.tax, x.status, x.amount])).toEqual([
+      ['cbs', 'open', '11.64'],
+      ['ibs', 'open', '5.82'],
+    ]);
+
+    // Paga em parte e já fora do fechamento que valia: o novo espera a baixa terminar ou ser estornada.
+    const nova = segunda.titles[0]!;
+    const inteira = await pagar(nova.id, '11.64');
+    lida(await reabrir(segunda.closings.find((c) => c.canReopen)!.id));
+    expectStatus(await estornar(inteira), 200);
+    const parte = await pagar(nova.id, '5.00');
+    expectProblem(await fechar('2027-01'), 409, 'fiscal.assessment_title_partial');
+    expectStatus(await estornar(parte), 200);
+    const terceira = lida(await fechar('2027-01'));
+    expect(terceira.titles.map((x) => [x.tax, x.status, x.amount])).toEqual([
+      ['cbs', 'open', '11.64'],
+      ['ibs', 'open', '5.82'],
+    ]);
+  });
+
+  it('(revisão) fechada depois da data da estimativa, a conta vence no prazo do saldo; a guia entra depois de paga', async () => {
+    await cadastrarRegras();
+    await irPara('2027-03-10');
+    const fechada = lida(await fechar('2027-01'));
+    expect(fechada.titles.map((x) => [x.tax, x.dueOn])).toEqual([
+      ['cbs', '2027-03-31'],
+      ['ibs', '2027-04-30'],
+    ]);
+    // Enquanto ninguém aprova, o Financeiro vê o aviso, como nas outras contas.
+    const avisosDe = async () =>
+      FinanceAlertListSchema.parse((await admin.get('/finance/alerts')).body)
+        .items.filter((a) => a.kind === 'payable_to_approve')
+        .map((a) => a.refId);
+    const cbs = fechada.titles[0]!;
+    expect(await avisosDe()).toContain(cbs.id);
+    await pagar(cbs.id, '11.64');
+    expect(await avisosDe()).not.toContain(cbs.id);
+
+    const guia = async (documentNumber: string | null) =>
+      admin.patch(`/finance/titles/${cbs.id}`, { version: (await titulo(cbs.id)).version, documentNumber });
+    expectStatus(await guia('07.01.27001.0000001-2'), 200);
+    expect((await titulo(cbs.id)).documentNumber).toBe('07.01.27001.0000001-2');
+    expectProblem(await guia('outro'), 409, 'finance.invalid_transition');
+    expect(
+      await dbError(
+        db((tx) => tx.$executeRaw`UPDATE finance_titles SET document_number = 'outro' WHERE id = ${cbs.id}::uuid`),
+      ),
+    ).toContain('finance_title_locked');
+  });
+
+  it('(revisão) a conta de CBS e IBS não se lança à mão, e o painel soma a da apuração sem a guia dos retidos', async () => {
+    await cadastrarRegras();
+    await irPara('2027-02-03');
+    const categoria = async (systemKey: string) =>
+      (await db((tx) => tx.financeCategory.findFirstOrThrow({ where: { systemKey } }))).id;
+    const lancar = async (systemKey: string, amount: string) =>
+      admin.post(
+        '/finance/titles',
+        {
+          direction: 'payable',
+          unitId: unidade,
+          counterparty: { kind: 'other', name: 'Receita Federal' },
+          categoryId: await categoria(systemKey),
+          description: 'Guia do mês',
+          documentNumber: 'DARF 1',
+          dueOn: '2027-02-20',
+          competence: '2027-01',
+          amount,
+        },
+        chave(),
+      );
+    const recusada = expectProblem(await lancar('consumption_taxes', '11.64'), 400, 'validation_failed');
+    expect(recusada.errors?.map((e) => e.path)).toEqual(['categoryId']);
+
+    const despesas = async () => {
+      const res = await admin.get('/dashboard/management?from=2027-01-01&to=2027-01-31');
+      expectStatus(res, 200);
+      return Number(
+        DashboardManagementSchema.parse(res.body).indicators.find((i) => i.key === 'expenses')!.current ?? '0',
+      );
+    };
+    const antes = await despesas();
+    expectStatus(await lancar('withheld_taxes', '40.00'), 201);
+    expect(await despesas()).toBe(antes);
+    lida(await fechar('2027-01'));
+    expect((await despesas()) - antes).toBeCloseTo(17.46, 2);
   });
 
   it('o saldo a recuperar passa para o mês seguinte, e só o último fechamento se reabre', async () => {

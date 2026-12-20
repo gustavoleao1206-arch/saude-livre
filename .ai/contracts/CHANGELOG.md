@@ -36,6 +36,10 @@ ADR-0057 (Lucro Real, etapa 8). Migrações `20261220120000_m06_retencoes_na_fon
 - A conta que nasce de uma nota de serviço recebida passa a ser pelo valor **bruto**, com as retenções da nota. Antes era pelo líquido.
 - O título de origem `tax_assessment` só muda no vencimento, na conta prevista, no documento e no código de pagamento.
 - A categoria "Tributos retidos" aponta para "Retenções na fonte a recolher", e não mais para despesa.
+- `AUTOMATIC_EXPENSE_CATEGORY_KEYS`: a categoria `consumption_taxes` é recusada em conta a pagar, despesa fixa, despesa do caixa e ajuste de
+  baixa lançados à mão, e não vem nas opções do caixa.
+- `GET /dashboard/management`: as despesas passam a somar a conta da apuração e a conta de serviço de nota recebida já conferida, e deixam de
+  somar a guia dos tributos retidos.
 
 ## 0.75.0 — 2026-12-19 (Contábil)
 

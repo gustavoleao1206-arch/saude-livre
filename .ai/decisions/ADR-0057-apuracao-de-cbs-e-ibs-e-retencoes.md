@@ -61,10 +61,13 @@ serviços listados na lei; órgão federal retém só o imposto de renda e a CSL
 ## 3. O que o fechamento gera
 
 11. **Conta a pagar, uma por imposto** com saldo, na unidade da Matriz (o menor CNPJ da empresa com unidade ativa): CBS para a Receita Federal, IBS para o Comitê Gestor. Nasce "em
-    aberto" e pede a aprovação de outra pessoa, como toda conta. O vencimento é o da estimativa, quando existe: pagar tudo até lá dispensa a
-    estimativa. O título não tem guia: a pessoa emite no portal e cola o código.
+    aberto" e pede a aprovação de outra pessoa, como toda conta. O vencimento é o da estimativa, quando existe e ainda não passou: pagar tudo
+    até lá dispensa a estimativa. Passada essa data, vale o vencimento do saldo. O título não tem guia: a pessoa emite no portal e cola o
+    código. O número da guia pode ser informado depois do pagamento, uma vez, como nas outras contas (ADR-0056).
 12. **Reabrir cancela** a conta que ainda não foi paga. Conta paga fica: ao fechar de novo, sai só a diferença. Se o novo saldo for menor que
-    o pago, a tela avisa do pagamento a maior. Conta paga em parte impede reabrir.
+    o pago, a tela avisa do pagamento a maior. Conta paga em parte impede reabrir e fechar de novo. **Fechar também cancela** a conta sem baixa
+    de um fechamento reaberto: se a baixa dela foi estornada, ela voltaria a ficar em aberto ao lado da nova, e o imposto seria pago duas
+    vezes.
 13. **Contábil:** o mês fechado vira lançamento no último dia dele.
 
 | CNPJ | Débito | Crédito |
@@ -74,6 +77,8 @@ serviços listados na lei; órgão federal retém só o imposto de renda e a CSL
 
     A diferença entre Filial e Matriz passa por "Transferências entre unidades", como no estoque. O pagamento da conta baixa "Tributos a
     recolher": o título não vira despesa de novo.
+    A categoria "CBS e IBS da apuração" não se escolhe numa conta, despesa fixa, despesa do caixa ou ajuste lançado à mão: o imposto seria
+    deduzido duas vezes. O **painel gerencial** soma a conta da apuração nas despesas do mês apurado.
 14. **O fechamento contábil avisa** quando a apuração do mês ainda não foi fechada, porque a DRE sairia sem o imposto.
 
 ## 4. Retenções que o cliente faz
@@ -98,7 +103,8 @@ serviços listados na lei; órgão federal retém só o imposto de renda e a CSL
     PIS e Cofins juntos: o código `tpRetPisCofins` diz quais, e a divisão segue as alíquotas da lei. Quando as partes não fecham com o
     líquido da nota, a conta nasce pelo líquido, como antes, e a pessoa confere.
 22. **A guia das retenções** é lançada como conta a pagar na categoria "Tributos retidos", que passa a apontar para "Retenções na fonte a
-    recolher", e não mais para despesa.
+    recolher", e não mais para despesa. Ela também sai das despesas do painel: a conta do fornecedor já entrou pelo bruto. A conta de
+    serviço que nasce de uma nota recebida, que o painel deixava de fora, passa a entrar depois de conferida, como na DRE.
 
 ## 6. Tela Retenções e base da EFD-Reinf
 
@@ -128,3 +134,5 @@ o Gerente nenhuma: a apuração mistura os CNPJs. A tela Retenções usa `fiscal
 6. Redução da CBS e do IBS nas vendas a órgão público (LC 214, arts. 472 e 473): o CRM não aplica.
 7. Pagamento dividido (*split payment*): ainda sem tratamento.
 8. Crédito destacado em nota de 2026: fica no ano de teste e não passa para janeiro de 2027.
+9. Conta de nota de serviço que nasceu pelo líquido antes desta versão: a parte retida não está na despesa, e a guia dela precisa de
+   conferência.

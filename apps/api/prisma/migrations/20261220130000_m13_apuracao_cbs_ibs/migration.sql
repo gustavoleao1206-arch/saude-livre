@@ -236,7 +236,8 @@ DO $$
 DECLARE
   t uuid;
 BEGIN
-  FOR t IN SELECT x.id FROM job_tenant_ids() AS x(id) LOOP
+  -- Também a rede suspensa, que pode voltar a operar. A que está em encerramento não muda.
+  FOR t IN SELECT x.id FROM tenants x WHERE x.closing_started_at IS NULL ORDER BY x.id LOOP
     PERFORM set_config('app.tenant_id', t::text, true);
     UPDATE fiscal_credit_entries e
        SET month = CASE
@@ -244,7 +245,7 @@ BEGIN
            THEN date_trunc('month', c.reference_on)::date
          ELSE greatest(date_trunc('month', c.reference_on), date_trunc('month', e.recorded_at AT TIME ZONE 'America/Maceio'))::date END
       FROM fiscal_credits c
-     WHERE e.tenant_id IN (SELECT j.id FROM job_tenant_ids() AS j(id)) AND c.tenant_id = e.tenant_id AND c.id = e.credit_id
+     WHERE e.tenant_id = t AND c.tenant_id = e.tenant_id AND c.id = e.credit_id
        AND e.kind <> 'refusal';
   END LOOP;
   PERFORM set_config('app.tenant_id', '', true);
@@ -252,7 +253,15 @@ END
 $$;
 ALTER TABLE "fiscal_credit_entries" ENABLE TRIGGER "fiscal_credit_entries_append_only";
 ALTER TABLE "fiscal_credit_entries" ADD CONSTRAINT "fiscal_credit_entries_month_check" CHECK (
-  ("kind" = 'refusal') = ("month" IS NULL) AND ("month" IS NULL OR EXTRACT(day FROM "month") = 1));
+  ("kind" = 'refusal') = ("month" IS NULL) AND ("month" IS NULL OR EXTRACT(day FROM "month") = 1)) NOT VALID;
+-- Só falha se houver crédito numa rede em encerramento, que não muda mais: a regra vale do mesmo jeito para o que entrar.
+DO $$
+BEGIN
+  ALTER TABLE "fiscal_credit_entries" VALIDATE CONSTRAINT "fiscal_credit_entries_month_check";
+EXCEPTION WHEN check_violation THEN
+  RAISE WARNING 'fiscal_credit_entries_month_check: há crédito sem mês numa rede em encerramento';
+END
+$$;
 CREATE INDEX "fiscal_credit_entries_month_idx" ON "fiscal_credit_entries" ("tenant_id", "month") WHERE "month" IS NOT NULL;
 
 -- A função ganha um parâmetro com padrão: quem chamava com nove continua chamando.
@@ -293,6 +302,14 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM public.job_tenant_ids() AS t(id) WHERE t.id = v_tenant) THEN
     RAISE EXCEPTION 'fiscal_credit_post: a rede não está operando' USING ERRCODE = 'insufficient_privilege';
   END IF;
+  IF p_kind IN ('confirmation', 'reversal') THEN
+    -- Espera a apuração que estiver fechando, e nenhuma fecha até o fim desta gravação. Vem antes da trava do crédito: a
+    -- confirmação em lote e a individual pegam as duas na mesma ordem.
+    SELECT left(e.cnpj, 8) INTO v_root FROM public.fiscal_credits c
+      JOIN public.legal_entities e ON e.tenant_id = c.tenant_id AND e.id = c.legal_entity_id
+     WHERE c.tenant_id = v_tenant AND c.id = p_credit_id;
+    PERFORM pg_advisory_xact_lock(hashtextextended('sl:assessment:' || v_tenant::text || ':' || v_root, 0)) WHERE v_root IS NOT NULL;
+  END IF;
   SELECT * INTO v_credit FROM public.fiscal_credits c WHERE c.tenant_id = v_tenant AND c.id = p_credit_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'fiscal_credit_not_found: crédito inexistente'
@@ -304,10 +321,6 @@ BEGIN
   END IF;
 
   IF p_kind IN ('confirmation', 'reversal') THEN
-    -- Espera a apuração que estiver fechando, e nenhuma fecha até o fim desta gravação.
-    SELECT left(e.cnpj, 8) INTO v_root FROM public.legal_entities e
-     WHERE e.tenant_id = v_tenant AND e.id = v_credit.legal_entity_id;
-    PERFORM pg_advisory_xact_lock(hashtextextended('sl:assessment:' || v_tenant::text || ':' || v_root, 0));
     v_open := public.fiscal_assessment_open_month(v_tenant, v_root);
     -- O crédito parte do mês da nota; o estorno, do mês em que o crédito entrou.
     v_first := date_trunc('month', v_credit.reference_on)::date;
@@ -468,18 +481,25 @@ BEGIN
       USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
   END IF;
   -- 4b: o conteúdo só muda nos títulos do Financeiro, sem baixa e não cancelados.
-  IF (NEW.description, NEW.document_number, NEW.category_id, NEW.due_on, NEW.expected_account_id, NEW.counterparty_kind,
+  IF (NEW.description, NEW.category_id, NEW.due_on, NEW.expected_account_id, NEW.counterparty_kind,
       NEW.counterparty_name, NEW.person_id, NEW.company_id, NEW.supplier_id, NEW.issued_on)
      IS DISTINCT FROM
-     (OLD.description, OLD.document_number, OLD.category_id, OLD.due_on, OLD.expected_account_id, OLD.counterparty_kind,
+     (OLD.description, OLD.category_id, OLD.due_on, OLD.expected_account_id, OLD.counterparty_kind,
       OLD.counterparty_name, OLD.person_id, OLD.company_id, OLD.supplier_id, OLD.issued_on)
      AND (OLD.origin NOT IN ('manual', 'stock_receipt', 'legacy', 'received_note', 'tax_assessment') OR OLD.settled_amount > 0
           OR OLD.status = 'cancelled'
-          -- ADR-0057: na conta da apuração, só o vencimento, a conta de pagamento e o número do documento.
+          -- ADR-0057: na conta da apuração, só o vencimento e a conta de pagamento mudam.
           OR (OLD.origin = 'tax_assessment' AND (NEW.description, NEW.category_id) IS DISTINCT FROM (OLD.description, OLD.category_id))
           OR NEW.counterparty_kind IS DISTINCT FROM OLD.counterparty_kind OR NEW.counterparty_name IS DISTINCT FROM OLD.counterparty_name
           OR NEW.person_id IS DISTINCT FROM OLD.person_id OR NEW.company_id IS DISTINCT FROM OLD.company_id
           OR NEW.supplier_id IS DISTINCT FROM OLD.supplier_id OR NEW.issued_on IS DISTINCT FROM OLD.issued_on) THEN
+    RAISE EXCEPTION 'finance_title_locked: este título muda pela origem (ou já tem baixa)'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
+  END IF;
+  -- ADR-0056: o documento que falta pode ser informado depois da baixa (o fechamento contábil cobra); o que já existe, não.
+  IF NEW.document_number IS DISTINCT FROM OLD.document_number
+     AND (OLD.origin NOT IN ('manual', 'stock_receipt', 'legacy', 'received_note', 'tax_assessment') OR OLD.status = 'cancelled'
+          OR (OLD.settled_amount > 0 AND OLD.document_number IS NOT NULL)) THEN
     RAISE EXCEPTION 'finance_title_locked: este título muda pela origem (ou já tem baixa)'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
   END IF;
@@ -1210,6 +1230,13 @@ BEGIN
   FOR t IN SELECT x.id FROM job_tenant_ids() AS x(id) LOOP
     PERFORM set_config('app.tenant_id', t::text, true);
     PERFORM accounting_seed(t);
+  END LOOP;
+  -- A categoria da conta da apuração: a lista de sistema só é gravada quando a rede nasce.
+  FOR t IN SELECT x.id FROM tenants x WHERE x.closing_started_at IS NULL ORDER BY x.id LOOP
+    PERFORM set_config('app.tenant_id', t::text, true);
+    INSERT INTO finance_categories (tenant_id, direction, name, name_key, system_key)
+    VALUES (t, 'expense', 'CBS e IBS da apuração', 'cbs e ibs da apuracao', 'consumption_taxes')
+    ON CONFLICT DO NOTHING;
   END LOOP;
   PERFORM set_config('app.tenant_id', '', true);
 END

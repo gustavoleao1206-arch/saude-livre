@@ -51,6 +51,7 @@ import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { addMonthsClamped } from '../sales/sale-invoice.js';
 import { contractWithholdings } from '../companies/contract-withholdings.js';
+import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
 import { FinanceSettlementsService, TITLES_NEEDING_APPROVAL } from './finance-settlements.service.js';
 import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
@@ -514,16 +515,13 @@ export class FinanceTitlesService {
   ): Promise<void> {
     const category = await tx.financeCategory.findUnique({
       where: { id: categoryId },
-      select: { status: true, direction: true },
+      select: CATEGORY_RULE_SELECT,
     });
-    const wanted = direction === 'receivable' ? 'income' : 'expense';
-    if (category?.status !== 'active' || category.direction !== wanted) {
-      throw fieldError(
-        'categoryId',
-        direction === 'receivable'
-          ? 'Selecione uma categoria de receita ativa'
-          : 'Selecione uma categoria de despesa ativa',
-      );
+    if (direction === 'payable') {
+      const refusal = expenseCategoryRefusal(category);
+      if (refusal) throw fieldError('categoryId', refusal);
+    } else if (category?.status !== 'active' || category.direction !== 'income') {
+      throw fieldError('categoryId', 'Selecione uma categoria de receita ativa');
     }
   }
 

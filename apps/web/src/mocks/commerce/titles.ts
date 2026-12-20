@@ -256,6 +256,13 @@ export function categoryFor(db: CommerceStore, key: string, direction: C.Finance
       path,
       `Selecione uma categoria de ${direction === "receivable" ? "receita" : "despesa"} ativa.`,
     );
+  const root = db.categories.find((p) => p.id === c.parentId);
+  if (C.AUTOMATIC_EXPENSE_CATEGORY_KEYS.some((k) => k === c.systemKey || k === root?.systemKey))
+    fail(
+      "validation_failed",
+      path,
+      "A conta de CBS e IBS nasce quando a apuração do mês é fechada. Selecione outra categoria",
+    );
   return { id: c.id, name: c.name };
 }
 export function extraIncomeCategory(db: CommerceStore, key: string): boolean {

@@ -18,6 +18,7 @@ import { ClockService } from '../../core/clock/clock.service.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
+import { TITLES_NEEDING_APPROVAL } from './finance-settlements.service.js';
 
 type Num = { toFixed(d: number): string } | null;
 const cents = (v: Num): bigint => (v === null ? 0n : moneyToCents(v.toFixed(2)));
@@ -219,7 +220,7 @@ export class FinanceReportsService {
         find({
           direction: 'payable',
           status: 'open',
-          origin: { in: ['manual', 'stock_receipt', 'legacy', 'received_note'] },
+          origin: { in: [...TITLES_NEEDING_APPROVAL] },
           NOT: { flags: { has: 'approval_waived' } },
         }),
         find({ status: { in: open }, dueOn: { lt: new Date(now.getTime() + DAY_MS) } }),
@@ -258,7 +259,7 @@ export class FinanceReportsService {
         if (
           t.direction === 'payable' &&
           t.status === 'open' &&
-          ['manual', 'stock_receipt', 'legacy', 'received_note'].includes(t.origin) &&
+          TITLES_NEEDING_APPROVAL.has(t.origin) &&
           !t.flags.includes('approval_waived')
         ) {
           out.push({ ...base, kind: 'payable_to_approve', message: `${t.description}: esperando a aprovação` });

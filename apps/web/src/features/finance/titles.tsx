@@ -42,6 +42,7 @@ import {
 } from "@/features/sales/shared";
 import { installmentPreview } from "./calculations";
 import { SignedMoney, unitToday, withConflict } from "./shared";
+import { incomeCategoriesWithoutSales, manualExpenseCategories } from "./category-options";
 import { SettlementForm, BatchResult, TitleSettlements } from "./settlements";
 import { CompetenceField, competenceLabel, LateTitleForm, lateTitleEditable } from "./title-competence";
 export function TitlesPage({
@@ -740,11 +741,11 @@ function TitleDetail({ id }: { id: string }) {
                       name="categoryId"
                       label="Categoria"
                       options={optionsFor(
-                        (options.data?.categories ?? []).filter(
-                          (c) =>
-                            c.direction === (t.direction === "receivable" ? "income" : "expense") &&
-                            c.status === "active",
-                        ),
+                        t.direction === "receivable"
+                          ? (options.data?.categories ?? []).filter(
+                              (c) => c.direction === "income" && c.status === "active",
+                            )
+                          : manualExpenseCategories(options.data?.categories ?? []),
                       )}
                       help="Escolha a categoria para conferir este título."
                     />
@@ -1186,9 +1187,9 @@ export function TitleForm({
           name="categoryId"
           label="Categoria"
           options={optionsFor(
-            options.categories.filter(
-              (c) => c.status === "active" && c.direction === (direction === "receivable" ? "income" : "expense"),
-            ),
+            direction === "receivable"
+              ? options.categories.filter((c) => c.status === "active" && c.direction === "income")
+              : manualExpenseCategories(options.categories),
           )}
         />
         <ReadField name="dueOn" label="Vencimento" type="date" read={filled("dueOn")} />
@@ -1356,21 +1357,6 @@ export function TitleFrontOne({ title: t }: { title: C.FinanceTitleListItem }) {
     </div>
   );
 }
-export function incomeCategoriesWithoutSales(categories: C.FinanceCategory[]) {
-  const blocked = new Set(
-    categories.filter((c) => C.SALE_INCOME_CATEGORY_KEYS.some((k) => k === c.systemKey)).map((c) => c.id),
-  );
-  let changed = true;
-  while (changed) {
-    changed = false;
-    for (const c of categories)
-      if (c.parentId && blocked.has(c.parentId) && !blocked.has(c.id)) {
-        blocked.add(c.id);
-        changed = true;
-      }
-  }
-  return categories.filter((c) => c.status === "active" && c.direction === "income" && !blocked.has(c.id));
-}
 function SettledTitleForm({
   direction,
   options,
@@ -1433,9 +1419,7 @@ function SettledTitleForm({
         name="categoryId"
         label="Categoria"
         options={optionsFor(
-          received
-            ? incomeCategoriesWithoutSales(options.categories)
-            : options.categories.filter((c) => c.direction === "expense" && c.status === "active"),
+          received ? incomeCategoriesWithoutSales(options.categories) : manualExpenseCategories(options.categories),
         )}
       />
       <Field name="documentNumber" label="Documento" />

@@ -515,7 +515,7 @@ export const PROBLEM_CODES = [
   {
     code: 'fiscal.assessment_title_partial',
     status: 409,
-    message: 'A conta desta apuração foi paga em parte. Termine ou estorne a baixa antes de reabrir.',
+    message: 'A conta da apuração deste mês foi paga em parte. Termine ou estorne a baixa e tente de novo.',
   },
   {
     code: 'finance.withholding_exceeds',

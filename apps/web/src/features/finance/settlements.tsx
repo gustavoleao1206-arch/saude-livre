@@ -25,6 +25,7 @@ import {
   optionsFor,
   allPages,
 } from "@/features/sales/shared";
+import { manualExpenseCategories } from "./category-options";
 import type { FinanceOptions } from "./titles";
 import { groupingIssue } from "./calculations";
 import { SignedMoney, unitToday } from "./shared";
@@ -358,9 +359,9 @@ function SettlementTotal({
                 name="adjustmentCategoryId"
                 label="Categoria do ajuste"
                 options={optionsFor(
-                  options.categories.filter(
-                    (c) => c.status === "active" && c.direction === (adjustment < 0n ? "expense" : "income"),
-                  ),
+                  adjustment < 0n
+                    ? manualExpenseCategories(options.categories)
+                    : options.categories.filter((c) => c.status === "active" && c.direction === "income"),
                 )}
               />
               <Field

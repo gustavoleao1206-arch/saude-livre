@@ -44,7 +44,7 @@ import type { TenantTransactionClient } from '../../../core/tenancy/tenant-trans
 import { companyRoot, currentMonth, monthOf, monthStart } from '../../accounting/accounting-scope.js';
 import { hasAt } from '../../purchases/purchase-rules.js';
 import { dateColumn, dateOf, stampOf, userNames } from '../../stock/stock-views.js';
-import { assessmentOpenMonth } from '../assessments/assessment-figures.js';
+import { assessmentOpenMonth, lockAssessment } from '../assessments/assessment-figures.js';
 
 type ConfirmInput = z.output<typeof FiscalCreditConfirmRequestSchema>;
 type BatchInput = z.output<typeof FiscalCreditBatchRequestSchema>;
@@ -296,6 +296,9 @@ export class FiscalCreditsService {
         orderBy: { id: 'asc' },
       });
       if (rows.length !== input.credits.length) throw new ProblemException('resource.not_found');
+      // As empresas do lote, também em ordem: a trava da apuração vem antes da do crédito.
+      const roots = [...new Set(rows.map((r) => companyRoot(r.legalEntity.cnpj)))].sort();
+      for (const root of roots) await lockAssessment(tx, auth.session.tenantId, root);
       const total = { cbs: 0n, ibs: 0n };
       for (const row of rows) {
         this.assertWriter(auth, row.legalEntityId);

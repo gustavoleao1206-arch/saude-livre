@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import * as C from "@sl/contracts";
 import { SessionProvider } from "@/lib/session/session-provider";
+import { manualExpenseCategories } from "@/features/finance/category-options";
 import { FiscalAssessmentsPage } from "@/features/fiscal/assessments";
 import { commerceMockControls, getCommerceStore } from "@/mocks/commerce/store";
 import { createFinanceMock } from "@/mocks/commerce/finance";
@@ -123,6 +124,53 @@ it("reabre só o último fechamento e cancela a conta ainda não paga", async ()
   expect(screen.getByText(/Reaberta por .*: Faltou uma nota/)).toBeVisible();
   expect(getCommerceStore(admin()).titles.find((t) => t.origin === "tax_assessment")!.status).toBe("cancelled");
   expect(screen.getByRole("button", { name: "Fechar a apuração de janeiro de 2027" })).toBeVisible();
+});
+
+it("fechada de novo depois de paga, não manda aprovar conta nenhuma; a guia se informa na conta paga", async () => {
+  january(["100.00", "0.00"], ["0.00", "0.00"]);
+  const close = {
+    company: company(),
+    month: "2027-01",
+    expected: { cbs: "100.00", ibs: "0.00" },
+    acknowledged: ["official_missing" as const],
+  };
+  const first = await api().closeAssessment(close);
+  const finance = createFinanceMock(getMockSession("financeiro"));
+  const read = () => finance.title(first.titles[0]!.id);
+  await finance.approveTitle(first.titles[0]!.id, { version: (await read()).version });
+  const account = getCommerceStore(admin()).accounts.find((a) => a.kind === "bank")!;
+  await finance.createSettlement({
+    accountId: account.id,
+    settledOn: "2027-02-10",
+    lines: [{ titleId: first.titles[0]!.id, principal: "100.00" }],
+  });
+  await api().reopenAssessment(first.closings[0]!.id, { reason: "Faltou uma nota" });
+  mount();
+  fireEvent.click(await screen.findByRole("button", { name: "Fechar a apuração de janeiro de 2027" }));
+  fireEvent.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Fechar a apuração" }));
+  expect(await screen.findByText(/apuração fechada\. O que já foi pago cobre o imposto do mês\./)).toBeVisible();
+  expect(
+    await finance.updateTitle(first.titles[0]!.id, { version: (await read()).version, documentNumber: "1-2" }),
+  ).toMatchObject({ status: "settled", documentNumber: "1-2" });
+});
+
+it("a conta de CBS e IBS não se escolhe nem se grava à mão", async () => {
+  const finance = createFinanceMock(admin());
+  const { items } = await finance.categories({});
+  const automatic = items.find((c) => c.systemKey === "consumption_taxes")!;
+  expect(manualExpenseCategories(items)).not.toContain(automatic);
+  expect(manualExpenseCategories(items).length).toBeGreaterThan(0);
+  await expect(
+    finance.createTitle({
+      direction: "payable",
+      unitId: admin().activeUnitId!,
+      counterparty: { kind: "other", name: "Receita Federal" },
+      categoryId: automatic.id,
+      description: "CBS do mês",
+      dueOn: "2027-02-26",
+      amount: "10.00",
+    }),
+  ).rejects.toMatchObject({ code: "validation_failed" });
 });
 
 it("ajusta, desfaz o ajuste e compara com os valores da Receita", async () => {

@@ -41,9 +41,9 @@ for (const [width, theme] of [
 
     // O contrato liga a retenção, com o motivo.
     await page.goto(`/empresas/contratos/${cid(1011)}`);
-    const section = page.getByRole("region", { name: "Retenção na fonte", exact: true });
-    await expect(section.getByText("Sem retenção: o cliente paga o valor cheio.")).toBeVisible();
-    await section.getByRole("button", { name: "Alterar retenção", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "Retenção na fonte", exact: true })).toBeVisible();
+    await expect(page.getByText("Sem retenção: o cliente paga o valor cheio.")).toBeVisible();
+    await page.getByRole("button", { name: "Alterar retenção", exact: true }).click();
     const dialog = page.getByRole("dialog");
     await dialog.getByLabel("Quem contrata", { exact: true }).selectOption("private");
     await dialog.getByLabel("Onde as doses são aplicadas", { exact: true }).selectOption("clinic");
@@ -52,7 +52,7 @@ for (const [width, theme] of [
     await axe(page);
     await shot("retenção do contrato");
     await dialog.getByRole("button", { name: "Salvar retenção", exact: true }).click();
-    await expect(section.getByText("O cliente retém CSLL 1,00%.")).toBeVisible();
+    await expect(page.getByText("O cliente retém CSLL 1,00%.")).toBeVisible();
     await axe(page);
 
     // A fatura da empresa traz a sugestão, e a baixa guarda o tributo retido.

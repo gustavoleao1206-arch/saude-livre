@@ -378,6 +378,13 @@ export class FiscalAssessmentsService {
             SELECT fiscal_assessment_close(${input.company}::text, ${monthStart(input.month)}::date, ${JSON.stringify(debits)}::jsonb,
                                            ${JSON.stringify(due)}::jsonb, ${balance.cbs}::numeric, ${balance.ibs}::numeric,
                                            ${input.note}::text, ${warnings}::text[], ${auth.user.id}::uuid)::text AS id`;
+          const month = { companyRoot: input.company, month: dateColumn(monthStart(input.month)) };
+          const cancelledTitleIds = await this.cancelUnpaidTitles(
+            tx,
+            auth,
+            month,
+            `Apuração de ${monthName(input.month)} fechada de novo`,
+          );
           const titleIds = await this.createTitles(tx, auth, row!.id);
           await this.audit.record(
             {
@@ -386,7 +393,14 @@ export class FiscalAssessmentsService {
               entityType: 'fiscal_assessment',
               entityId: row!.id,
               entityLabel: input.month,
-              changes: { company: input.company, month: input.month, ...balance, titleIds, warnings },
+              changes: {
+                company: input.company,
+                month: input.month,
+                ...balance,
+                titleIds,
+                cancelledTitleIds,
+                warnings,
+              },
             },
             tx,
           );
@@ -395,6 +409,40 @@ export class FiscalAssessmentsService {
         { timeout: TIMEOUT_MS },
       ),
     );
+  }
+
+  /**
+   * Cancela as contas do mês ainda sem baixa, também as de um fechamento reaberto cuja baixa foi estornada depois. A travada
+   * aqui não é paga nem estornada até o fim. Conta paga em parte impede: o resto dela continuaria a pagar ao lado da nova.
+   */
+  private async cancelUnpaidTitles(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    of: { companyRoot: string; month: Date },
+    reason: string,
+  ): Promise<string[]> {
+    const titles = await tx.$queryRaw<{ id: string; status: string }[]>`
+      SELECT t.id, t.status FROM finance_titles t
+        JOIN fiscal_assessments a ON a.tenant_id = t.tenant_id AND a.id = t.fiscal_assessment_id
+       WHERE a.company_root = ${of.companyRoot} AND a.month = ${of.month}::date AND t.status <> 'cancelled'
+       ORDER BY t.id FOR UPDATE OF t`;
+    if (titles.some((t) => t.status === 'partially_settled')) {
+      throw new ProblemException('fiscal.assessment_title_partial');
+    }
+    const ids = titles.filter((t) => t.status !== 'settled').map((t) => t.id);
+    for (const id of ids) {
+      await tx.financeTitle.update({
+        where: { id },
+        data: {
+          status: 'cancelled',
+          cancelledAt: this.clock.now(),
+          cancelledBy: auth.user.id,
+          cancelReason: reason.slice(0, 300),
+          version: { increment: 1 },
+        },
+      });
+    }
+    return ids;
   }
 
   /** Uma conta por imposto com saldo, menos o que um fechamento reaberto do mesmo mês já pagou. */
@@ -421,12 +469,13 @@ export class FiscalAssessmentsService {
       select: { id: true },
     });
     const month = monthOf(closing.month);
+    const today = unit && todayIn(unit.timezone, this.clock.now());
     const ids: string[] = [];
     for (const tax of ASSESSMENT_TAXES) {
       const line = closing.lines.find((l) => l.tax === tax)!;
       const amount = centsOf(line.payable) - paidBefore(paid, earlier, tax);
       if (amount <= 0n) continue;
-      if (!unit) {
+      if (!unit || !today) {
         throw new ProblemException('fiscal.assessment_blocked', {
           detail: 'A empresa não tem unidade ativa para receber a conta a pagar. Cadastre a unidade e feche de novo.',
         });
@@ -442,12 +491,13 @@ export class FiscalAssessmentsService {
           assessmentTax: tax,
           counterpartyKind: 'other',
           counterpartyName: ASSESSMENT_TAX_PAYEES[tax],
-          description: `${ASSESSMENT_TAX_LABELS[tax]} de ${month.slice(5)}/${month.slice(0, 4)}`,
+          description: `${ASSESSMENT_TAX_LABELS[tax]} de ${monthName(month)}`,
           categoryId: category?.id ?? null,
-          issuedOn: dateColumn(todayIn(unit.timezone, this.clock.now())),
+          issuedOn: dateColumn(today),
           competenceOn: closing.month,
-          // Pagar tudo até a data da estimativa dispensa a estimativa (Ato Conjunto RFB/CGIBS 15/2026, art. 4º, § 8º).
-          dueOn: line.estimateDueOn ?? line.dueOn,
+          // Pagar tudo até a data da estimativa dispensa a estimativa (Ato Conjunto RFB/CGIBS 15/2026, art. 4º, § 8º). Passada
+          // a data, vale o vencimento do saldo.
+          dueOn: line.estimateDueOn && dateOf(line.estimateDueOn) >= today ? line.estimateDueOn : line.dueOn,
           amount: centsToMoney(amount),
           status: 'open',
           createdBy: auth.user.id,
@@ -466,26 +516,13 @@ export class FiscalAssessmentsService {
           const closing = await tx.fiscalAssessment.findUnique({ where: { id } });
           if (!closing) throw new ProblemException('resource.not_found');
           await lockAssessment(tx, auth.session.tenantId, closing.companyRoot);
-          const titles = await tx.$queryRaw<{ id: string; status: string }[]>`
-            SELECT t.id, t.status FROM finance_titles t
-             WHERE t.fiscal_assessment_id = ${id}::uuid AND t.status NOT IN ('settled', 'cancelled')
-             ORDER BY t.id FOR UPDATE`;
-          if (titles.some((t) => t.status === 'partially_settled')) {
-            throw new ProblemException('fiscal.assessment_title_partial');
-          }
           const month = monthOf(closing.month);
-          for (const title of titles) {
-            await tx.financeTitle.update({
-              where: { id: title.id },
-              data: {
-                status: 'cancelled',
-                cancelledAt: this.clock.now(),
-                cancelledBy: auth.user.id,
-                cancelReason: `Apuração de ${month.slice(5)}/${month.slice(0, 4)} reaberta: ${reason}`.slice(0, 300),
-                version: { increment: 1 },
-              },
-            });
-          }
+          const cancelledTitleIds = await this.cancelUnpaidTitles(
+            tx,
+            auth,
+            closing,
+            `Apuração de ${monthName(month)} reaberta: ${reason}`,
+          );
           await tx.$executeRaw`SELECT fiscal_assessment_reopen(${id}::uuid, ${reason}::text, ${auth.user.id}::uuid)`;
           await this.audit.record(
             {
@@ -494,7 +531,7 @@ export class FiscalAssessmentsService {
               entityType: 'fiscal_assessment',
               entityId: id,
               entityLabel: month,
-              changes: { company: closing.companyRoot, month, cancelledTitleIds: titles.map((t) => t.id) },
+              changes: { company: closing.companyRoot, month, cancelledTitleIds },
             },
             tx,
           );
@@ -780,6 +817,9 @@ function closedFigures(closing: ClosingRow): Figures {
   });
   return { figures, debits, credits };
 }
+
+/** "2027-01" vira "01/2027". */
+const monthName = (month: string): string => `${month.slice(5)}/${month.slice(0, 4)}`;
 
 const paidBefore = (
   titles: readonly {

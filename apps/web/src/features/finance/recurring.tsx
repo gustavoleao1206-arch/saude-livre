@@ -27,6 +27,7 @@ import {
   moneyInput,
   brazilianMoneySchema,
 } from "@/features/sales/shared";
+import { manualExpenseCategories } from "./category-options";
 import { Filter, unitToday, withConflict, ResponsiveFinanceTable } from "./shared";
 import {
   useFinanceOptions,
@@ -445,7 +446,7 @@ function RecurringForm({
       <Field
         name="categoryId"
         label="Categoria de despesa"
-        options={optionsFor(options.categories.filter((c) => c.status === "active" && c.direction === "expense"))}
+        options={optionsFor(manualExpenseCategories(options.categories))}
       />
       <Field name="description" label="Descrição" />
       <Field name="documentNumber" label="Documento" />

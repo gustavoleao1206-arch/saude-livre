@@ -38,6 +38,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
+import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
 import { balanceOf, postFinance } from './finance-ledger.js';
 import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
@@ -324,13 +325,13 @@ export class FinanceSettlementsService {
         adjustment = moneyToCents(input.adjustment.amount);
         const category = await tx.financeCategory.findUnique({
           where: { id: input.adjustment.categoryId },
-          select: { status: true, direction: true },
+          select: CATEGORY_RULE_SELECT,
         });
-        if (category?.status !== 'active' || category.direction !== (adjustment < 0n ? 'expense' : 'income')) {
-          throw fieldError(
-            'adjustment.categoryId',
-            adjustment < 0n ? 'Selecione uma categoria de despesa ativa' : 'Selecione uma categoria de receita ativa',
-          );
+        if (adjustment < 0n) {
+          const refusal = expenseCategoryRefusal(category);
+          if (refusal) throw fieldError('adjustment.categoryId', refusal);
+        } else if (category?.status !== 'active' || category.direction !== 'income') {
+          throw fieldError('adjustment.categoryId', 'Selecione uma categoria de receita ativa');
         }
         const abs = adjustment < 0n ? -adjustment : adjustment;
         if (abs > moneyToCents(SETTLEMENT_ADJUSTMENT_NOTE_FROM) && !input.adjustment.note) {

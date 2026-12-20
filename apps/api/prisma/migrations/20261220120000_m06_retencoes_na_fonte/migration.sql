@@ -72,15 +72,22 @@ BEGIN
       USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
   END IF;
   -- 4b: o conteúdo só muda nos títulos do Financeiro, sem baixa e não cancelados.
-  IF (NEW.description, NEW.document_number, NEW.category_id, NEW.due_on, NEW.expected_account_id, NEW.counterparty_kind,
+  IF (NEW.description, NEW.category_id, NEW.due_on, NEW.expected_account_id, NEW.counterparty_kind,
       NEW.counterparty_name, NEW.person_id, NEW.company_id, NEW.supplier_id, NEW.issued_on)
      IS DISTINCT FROM
-     (OLD.description, OLD.document_number, OLD.category_id, OLD.due_on, OLD.expected_account_id, OLD.counterparty_kind,
+     (OLD.description, OLD.category_id, OLD.due_on, OLD.expected_account_id, OLD.counterparty_kind,
       OLD.counterparty_name, OLD.person_id, OLD.company_id, OLD.supplier_id, OLD.issued_on)
      AND (OLD.origin NOT IN ('manual', 'stock_receipt', 'legacy', 'received_note') OR OLD.settled_amount > 0 OR OLD.status = 'cancelled'
           OR NEW.counterparty_kind IS DISTINCT FROM OLD.counterparty_kind OR NEW.counterparty_name IS DISTINCT FROM OLD.counterparty_name
           OR NEW.person_id IS DISTINCT FROM OLD.person_id OR NEW.company_id IS DISTINCT FROM OLD.company_id
           OR NEW.supplier_id IS DISTINCT FROM OLD.supplier_id OR NEW.issued_on IS DISTINCT FROM OLD.issued_on) THEN
+    RAISE EXCEPTION 'finance_title_locked: este título muda pela origem (ou já tem baixa)'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
+  END IF;
+  -- ADR-0056: o documento que falta pode ser informado depois da baixa (o fechamento contábil cobra); o que já existe, não.
+  IF NEW.document_number IS DISTINCT FROM OLD.document_number
+     AND (OLD.origin NOT IN ('manual', 'stock_receipt', 'legacy', 'received_note') OR OLD.status = 'cancelled'
+          OR (OLD.settled_amount > 0 AND OLD.document_number IS NOT NULL)) THEN
     RAISE EXCEPTION 'finance_title_locked: este título muda pela origem (ou já tem baixa)'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'finance_title_locked';
   END IF;

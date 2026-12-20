@@ -71,6 +71,11 @@ export function shift(month: string, by: number): string {
   return new Date(Date.UTC(year, mon - 1 + by, 1)).toISOString().slice(0, 7);
 }
 const START = C.FISCAL_ASSESSMENT_START;
+/** "2027-01" vira "01/2027". */
+const monthName = (month: string) => `${month.slice(5)}/${month.slice(0, 4)}`;
+/** A data da estimativa enquanto não passou; depois dela, o vencimento do saldo. */
+const dueOnAt = (f: { dueOn: string | null; estimateDueOn: string | null }, today: string) =>
+  f.estimateDueOn && f.estimateDueOn >= today ? f.estimateDueOn : f.dueOn;
 const later = (a: string, b: string) => (a > b ? a : b);
 export const companyOpenMonth = (session: C.SessionContext, root: string): string => {
   const last = getAssessmentStore(session)
@@ -252,6 +257,19 @@ export function createFiscalAssessmentsMock(session: C.SessionContext): FiscalAs
         .map((c) => ({ ...c.view, canReopen: c === last })),
     });
   }
+  const titlesOf = (of: { company: string; month: string }) =>
+    db()
+      .closings.filter((c) => c.root === of.company && c.view.month === of.month)
+      .flatMap((c) => c.titles);
+  /** As contas do mês sem baixa saem, também as de um fechamento reaberto; a paga em parte impede. */
+  const cancelUnpaid = (of: { company: string; month: string }, reason: string) => {
+    const titles = titlesOf(of).map((t) => titleOf(t.id));
+    if (titles.some((t) => t.status === "partially_settled")) fail("fiscal.assessment_title_partial");
+    for (const title of titles.filter((t) => ["open", "approved"].includes(t.status))) {
+      title.status = "cancelled";
+      if (title.meta) title.meta.cancelled = { ...stamp(session), reason };
+    }
+  };
   /** Só o mês aberto, desde 2027. */
   const open = (root: string, month: string) => {
     if (month < START) fail("validation_failed", "month", "A apuração com recolhimento começa em janeiro de 2027");
@@ -275,10 +293,9 @@ export function createFiscalAssessmentsMock(session: C.SessionContext): FiscalAs
         .filter((u) => rootOf(u.legalEntityCnpj) === v.company)
         .sort((a, b) => a.legalEntityCnpj.localeCompare(b.legalEntityCnpj))[0]!;
       const { figures, rows } = compute(v.company, v.month);
+      cancelUnpaid(v, `Apuração de ${monthName(v.month)} fechada de novo`);
       const paid = (tax: C.AssessmentTax) =>
-        db()
-          .closings.filter((c) => c.root === v.company && c.view.month === v.month)
-          .flatMap((c) => c.titles)
+        titlesOf(v)
           .filter((t) => t.tax === tax)
           .reduce((sum, t) => sum + settledCents(getCommerceStore(session), titleOf(t.id)), 0n);
       const titles = C.ASSESSMENT_TAXES.flatMap((tax) => {
@@ -289,9 +306,9 @@ export function createFiscalAssessmentsMock(session: C.SessionContext): FiscalAs
           direction: "payable",
           origin: "tax_assessment",
           counterparty: { kind: "other", id: null, name: C.ASSESSMENT_TAX_PAYEES[tax] },
-          description: `${C.ASSESSMENT_TAX_LABELS[tax]} de ${v.month.slice(5)}/${v.month.slice(0, 4)}`,
+          description: `${C.ASSESSMENT_TAX_LABELS[tax]} de ${monthName(v.month)}`,
           competence: v.month,
-          dueOn: figures[tax].estimateDueOn ?? figures[tax].dueOn,
+          dueOn: dueOnAt(figures[tax], day(session)),
           amount: money(amount),
         });
         return [{ tax, id: title.id }];
@@ -319,14 +336,10 @@ export function createFiscalAssessmentsMock(session: C.SessionContext): FiscalAs
       const closing = db().closings.find((c) => c.view.id === key);
       if (!closing) return fail("resource.not_found");
       if (valid(closing.root)[0] !== closing) fail("fiscal.assessment_not_last");
-      const titles = closing.titles.map((t) => titleOf(t.id));
-      if (titles.some((t) => t.status === "partially_settled")) fail("fiscal.assessment_title_partial");
-      for (const title of titles.filter((t) => ["open", "approved"].includes(t.status))) {
-        title.status = "cancelled";
-        if (title.meta) title.meta.cancelled = { ...stamp(session), reason: `Apuração reaberta: ${reason}` };
-      }
+      const of = { company: closing.root, month: closing.view.month };
+      cancelUnpaid(of, `Apuração de ${monthName(of.month)} reaberta: ${reason}`);
       closing.view.reopened = { ...stamp(session), reason };
-      return read({ company: closing.root, month: closing.view.month });
+      return read(of);
     },
     adjustAssessment: async (input) => {
       allow("fiscal.assessment.manage");

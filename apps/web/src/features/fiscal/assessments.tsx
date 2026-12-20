@@ -161,9 +161,11 @@ function Assessments() {
                 done(
                   next,
                   `${capital(monthLabel(visible.month))}: apuração fechada.${
-                    next.titles.length
+                    next.titles.some((t) => t.status === "open")
                       ? " As contas a pagar já estão no Financeiro e esperam a aprovação de outra pessoa."
-                      : " Não há imposto a pagar."
+                      : next.titles.length
+                        ? " O que já foi pago cobre o imposto do mês."
+                        : " Não há imposto a pagar."
                   }`,
                 )
               }

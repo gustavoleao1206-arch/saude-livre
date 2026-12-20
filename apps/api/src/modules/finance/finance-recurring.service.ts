@@ -30,6 +30,7 @@ import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { addMonthsClamped } from '../sales/sale-invoice.js';
 import { RECONCILIATION_FIRST_RUN_MS, RECONCILIATION_INTERVAL_MS } from '../stock/stock-reconciliation.service.js';
+import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
 import { manualCounterparty } from './finance-titles.service.js';
 
 export type FinanceRecurringCreateInput = z.output<typeof FinanceRecurringCreateRequestSchema>;
@@ -259,11 +260,10 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
   private async assertCategory(tx: TenantTransactionClient, categoryId: string): Promise<void> {
     const c = await tx.financeCategory.findUnique({
       where: { id: categoryId },
-      select: { status: true, direction: true },
+      select: CATEGORY_RULE_SELECT,
     });
-    if (c?.status !== 'active' || c.direction !== 'expense') {
-      throw fieldError('categoryId', 'Selecione uma categoria de despesa ativa');
-    }
+    const refusal = expenseCategoryRefusal(c);
+    if (refusal) throw fieldError('categoryId', refusal);
   }
 
   private async assertAccount(

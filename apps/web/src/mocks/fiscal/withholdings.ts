@@ -72,7 +72,7 @@ export function createFiscalWithholdingsMock(session: C.SessionContext): FiscalW
       const made = sideOf(rowsOf(q, "made"));
       const [year, month] = q.month.split("-").map(Number) as [number, number];
       const dueOn = new Date(Date.UTC(year, month, 20)).toISOString().slice(0, 10);
-      const groups: C.WithholdingTax[][] = [["irrf"], ["csll", "pis", "cofins"], ["inss"], ["iss"]];
+      const groups: C.WithholdingTax[][] = [["irrf", "csll", "pis", "cofins"], ["inss"], ["iss"]];
       return parse(C.FiscalWithholdingReportSchema, {
         month: q.month,
         suffered: sideOf(rowsOf(q, "suffered")),

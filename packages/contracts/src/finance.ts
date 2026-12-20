@@ -379,6 +379,11 @@ export const SALE_INCOME_CATEGORY_KEYS: readonly FinanceSystemCategoryKey[] = [
   'acquirer_adjustment',
   'intercompany_income',
 ];
+/**
+ * (0.76.0, ADR-0057 §3) Categoria de despesa que só a apuração fechada usa: a conta de CBS e IBS lançada à mão deduziria o
+ * imposto duas vezes.
+ */
+export const AUTOMATIC_EXPENSE_CATEGORY_KEYS: readonly FinanceSystemCategoryKey[] = ['consumption_taxes'];
 
 export const FinanceCategorySchema = z
   .object({
