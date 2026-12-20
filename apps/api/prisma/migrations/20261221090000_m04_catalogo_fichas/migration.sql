@@ -1,6 +1,6 @@
 -- ADR-0060: catálogo de vacinas com nomes alternativos, foto, bula e ficha clínica revisada.
--- Só acrescenta: uma coluna opcional em "vaccines", um índice único em "vaccine_products" e quatro tabelas. Nenhum
--- cadastro existente muda.
+-- Só acrescenta: uma coluna opcional em "vaccines", um índice em "vaccine_products", um em "rnds_outbox" e quatro
+-- tabelas. Nenhum cadastro existente muda.
 BEGIN;
 SET LOCAL lock_timeout = '5s';
 
@@ -28,8 +28,11 @@ CREATE TABLE "vaccine_aliases" (
   CONSTRAINT "vaccine_aliases_alias_key_check" CHECK (char_length("alias_key") BETWEEN 1 AND 120),
   CONSTRAINT "vaccine_aliases_kind_check" CHECK ("kind" IN ('popular', 'commercial', 'technical', 'abbreviation')),
   CONSTRAINT "vaccine_aliases_vaccine_fkey" FOREIGN KEY ("tenant_id", "vaccine_id")
-    REFERENCES "vaccines" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
+    REFERENCES "vaccines" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_aliases_created_by_fkey" FOREIGN KEY ("tenant_id", "created_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+CREATE INDEX "vaccine_aliases_created_by_purge_idx" ON "vaccine_aliases" ("tenant_id", "created_by");
 CREATE UNIQUE INDEX "vaccine_aliases_tenant_id_id_key" ON "vaccine_aliases" ("tenant_id", "id");
 -- Também atende a chave estrangeira.
 CREATE UNIQUE INDEX "vaccine_aliases_vaccine_alias_key" ON "vaccine_aliases" ("tenant_id", "vaccine_id", "alias_key");
@@ -67,8 +70,11 @@ CREATE TABLE "vaccine_product_images" (
   CONSTRAINT "vaccine_product_images_sides_check" CHECK ("width" BETWEEN 64 AND 4096 AND "height" BETWEEN 64 AND 4096),
   CONSTRAINT "vaccine_product_images_rights_check" CHECK ("rights" IN ('manufacturer', 'own', 'licensed')),
   CONSTRAINT "vaccine_product_images_product_fkey" FOREIGN KEY ("tenant_id", "product_id")
-    REFERENCES "vaccine_products" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
+    REFERENCES "vaccine_products" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_product_images_updated_by_fkey" FOREIGN KEY ("tenant_id", "updated_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+CREATE INDEX "vaccine_product_images_updated_by_purge_idx" ON "vaccine_product_images" ("tenant_id", "updated_by");
 ALTER TABLE "vaccine_product_images" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "vaccine_product_images" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON "vaccine_product_images"
@@ -96,8 +102,11 @@ CREATE TABLE "vaccine_product_leaflets" (
   CONSTRAINT "vaccine_product_leaflets_url_check" CHECK ("url" ~* '^https://' AND char_length("url") <= 500),
   CONSTRAINT "vaccine_product_leaflets_edition_check" CHECK (char_length("edition") BETWEEN 1 AND 60),
   CONSTRAINT "vaccine_product_leaflets_product_fkey" FOREIGN KEY ("tenant_id", "product_id")
-    REFERENCES "vaccine_products" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
+    REFERENCES "vaccine_products" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_product_leaflets_verified_by_fkey" FOREIGN KEY ("tenant_id", "verified_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+CREATE INDEX "vaccine_product_leaflets_verified_by_purge_idx" ON "vaccine_product_leaflets" ("tenant_id", "verified_by");
 ALTER TABLE "vaccine_product_leaflets" ENABLE ROW LEVEL SECURITY;
 ALTER TABLE "vaccine_product_leaflets" FORCE ROW LEVEL SECURITY;
 CREATE POLICY tenant_isolation ON "vaccine_product_leaflets"
@@ -171,8 +180,26 @@ CREATE TABLE "vaccine_clinical_sheets" (
   CONSTRAINT "vaccine_clinical_sheets_vaccine_fkey" FOREIGN KEY ("tenant_id", "vaccine_id")
     REFERENCES "vaccines" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
   CONSTRAINT "vaccine_clinical_sheets_product_fkey" FOREIGN KEY ("tenant_id", "vaccine_id", "product_id")
-    REFERENCES "vaccine_products" ("tenant_id", "vaccine_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
+    REFERENCES "vaccine_products" ("tenant_id", "vaccine_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_clinical_sheets_created_by_fkey" FOREIGN KEY ("tenant_id", "created_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_clinical_sheets_updated_by_fkey" FOREIGN KEY ("tenant_id", "updated_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_clinical_sheets_submitted_by_fkey" FOREIGN KEY ("tenant_id", "submitted_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_clinical_sheets_returned_by_fkey" FOREIGN KEY ("tenant_id", "returned_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT "vaccine_clinical_sheets_published_by_fkey" FOREIGN KEY ("tenant_id", "published_by")
+    REFERENCES "users" ("tenant_id", "id") ON DELETE RESTRICT ON UPDATE RESTRICT
 );
+CREATE INDEX "vaccine_clinical_sheets_created_by_purge_idx" ON "vaccine_clinical_sheets" ("tenant_id", "created_by");
+CREATE INDEX "vaccine_clinical_sheets_updated_by_purge_idx" ON "vaccine_clinical_sheets" ("tenant_id", "updated_by");
+CREATE INDEX "vaccine_clinical_sheets_submitted_by_purge_idx" ON "vaccine_clinical_sheets" ("tenant_id", "submitted_by")
+  WHERE "submitted_by" IS NOT NULL;
+CREATE INDEX "vaccine_clinical_sheets_returned_by_purge_idx" ON "vaccine_clinical_sheets" ("tenant_id", "returned_by")
+  WHERE "returned_by" IS NOT NULL;
+CREATE INDEX "vaccine_clinical_sheets_published_by_purge_idx" ON "vaccine_clinical_sheets" ("tenant_id", "published_by")
+  WHERE "published_by" IS NOT NULL;
 CREATE UNIQUE INDEX "vaccine_clinical_sheets_tenant_id_id_key" ON "vaccine_clinical_sheets" ("tenant_id", "id");
 -- A numeração de cada ficha. Também atende as duas chaves estrangeiras.
 CREATE UNIQUE INDEX "vaccine_clinical_sheets_revision_key"
@@ -218,6 +245,14 @@ BEGIN
     RAISE EXCEPTION 'vaccine_clinical_sheets_transition: % → % não é permitido', OLD.status, NEW.status
       USING ERRCODE = 'check_violation', CONSTRAINT = 'vaccine_clinical_sheets_transition';
   END IF;
+  -- Na publicada, quem enviou e a última devolução também não mudam.
+  IF OLD.status = 'published'
+     AND (NEW.submitted_at, NEW.submitted_by, NEW.returned_at, NEW.returned_by, NEW.return_reason)
+     IS DISTINCT FROM
+     (OLD.submitted_at, OLD.submitted_by, OLD.returned_at, OLD.returned_by, OLD.return_reason) THEN
+    RAISE EXCEPTION 'vaccine_clinical_sheets_review: o envio e a devolução da publicada não mudam'
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'vaccine_clinical_sheets_review';
+  END IF;
   -- Quem publica é quem está gravando, e o registro da publicação não muda depois.
   IF (NEW.published_at, NEW.published_by, NEW.published_council, NEW.published_number, NEW.published_uf)
      IS DISTINCT FROM
@@ -253,5 +288,10 @@ CREATE POLICY tenant_purge_delete ON "vaccine_clinical_sheets" FOR DELETE TO sl_
   USING ("tenant_id" = (SELECT tenant_purge_target()));
 REVOKE ALL ON "vaccine_clinical_sheets" FROM sl_app, sl_readonly;
 GRANT SELECT, INSERT, UPDATE ON "vaccine_clinical_sheets" TO sl_app;
+
+-- =====================================================================
+-- 6. Os envios com erro, contados na lista e nos indicadores.
+-- =====================================================================
+CREATE INDEX "rnds_outbox_error_idx" ON "rnds_outbox" ("tenant_id", "unit_id") WHERE "status" = 'error';
 
 COMMIT;

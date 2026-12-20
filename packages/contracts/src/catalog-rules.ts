@@ -518,8 +518,9 @@ export function catalogIndicators(
     sources: facts.sources,
     registered: {
       total: scope.length,
-      active: scope.filter((v) => v.status === 'active').length,
-      inactive: scope.filter((v) => v.status === 'inactive').length,
+      // Da rede toda: com "Só as ativas", as desativadas não podem aparecer como zero.
+      active: facts.vaccines.filter((v) => v.status === 'active').length,
+      inactive: facts.vaccines.filter((v) => v.status === 'inactive').length,
     },
     inStock: countOf(F.inStock),
     withoutActivePresentation: {

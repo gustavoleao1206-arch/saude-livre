@@ -1953,14 +1953,14 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'DELETE /catalog/products/{id}/image': {
     acesso: CATALOGO_GERIR,
-    inocua: () => ({ caminho: `/catalog/products/${rnd()}/image`, status: [404] }),
+    inocua: () => ({ caminho: `/catalog/products/${rnd()}/image?seen=2026-01-01T00:00:00.000Z`, status: [404] }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
         'DELETE /catalog/products/{id}/image',
         atk.admin,
         'delete',
-        (id) => `/catalog/products/${id}/image`,
+        (id) => `/catalog/products/${id}/image?seen=2026-01-01T00:00:00.000Z`,
         vic.suprimentos.apresentacaoId,
       ),
     contencao: na(SEM_ALVO),
@@ -1982,14 +1982,14 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'DELETE /catalog/products/{id}/leaflet': {
     acesso: CATALOGO_GERIR,
-    inocua: () => ({ caminho: `/catalog/products/${rnd()}/leaflet`, status: [404] }),
+    inocua: () => ({ caminho: `/catalog/products/${rnd()}/leaflet?seen=2026-01-01T00:00:00.000Z`, status: [404] }),
     tenant: (_m, v, atk, vic) =>
       semRastro(
         v,
         'DELETE /catalog/products/{id}/leaflet',
         atk.admin,
         'delete',
-        (id) => `/catalog/products/${id}/leaflet`,
+        (id) => `/catalog/products/${id}/leaflet?seen=2026-01-01T00:00:00.000Z`,
         vic.suprimentos.apresentacaoId,
       ),
     contencao: na(SEM_ALVO),

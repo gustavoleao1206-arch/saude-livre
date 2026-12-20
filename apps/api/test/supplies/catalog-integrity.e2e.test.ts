@@ -77,16 +77,28 @@ describe('ADR-0060: gravações da ficha do catálogo (sl_test)', () => {
     ])
       expectProblem(await trocar(3, aliases), 400, 'validation_failed');
     expect((await auditoria('vaccine.aliases_updated')).at(-1)).toEqual({
-      before: { aliases: ['Nome do povo', 'VFX'] },
-      after: { aliases: ['Nome do povo'] },
+      before: { aliases: ['Nome do povo (nome popular)', 'VFX (sigla)'] },
+      after: { aliases: ['Nome do povo (nome popular)'] },
     });
+    // Só trocar o tipo também é alteração, e o histórico diz qual.
+    expectStatus(await trocar(3, [{ ...popular, kind: 'commercial' }]), 200);
+    expect((await auditoria('vaccine.aliases_updated')).at(-1)).toMatchObject({
+      after: { aliases: ['Nome do povo (nome comercial)'] },
+    });
+    // No Atendimento, o nome sem quem o cadastrou.
+    const atendimento = await admin.get(`/catalog/vaccines/${vacina}?unitId=${unidade()}`);
+    expect(CatalogVaccineDetailSchema.parse(atendimento.body).aliases).toEqual([
+      { alias: 'Nome do povo', kind: 'commercial', created: null },
+    ]);
     // O nome oficial não muda.
     expect((await detalhe()).row.name).toBe('Vacina fictícia');
   });
 
   it('foto: confere os bytes, guarda a autorização e serve só a quem vê o catálogo', async () => {
-    const enviar = (corpo: Buffer, tipo: string, direito = 'own') =>
-      admin.put(`/catalog/products/${produto}/image?rights=${direito}`, corpo, { headers: { 'Content-Type': tipo } });
+    const enviar = (corpo: Buffer, tipo: string, direito = 'own', visto?: string) =>
+      admin.put(`/catalog/products/${produto}/image?rights=${direito}${visto ? `&seen=${visto}` : ''}`, corpo, {
+        headers: { 'Content-Type': tipo },
+      });
     const png = fakePng(200, 100);
     for (const [corpo, tipo] of [
       [png, 'image/jpeg'],
@@ -107,18 +119,42 @@ describe('ADR-0060: gravações da ficha do catálogo (sl_test)', () => {
     res = await recepcao.get(caminho, { binary: true });
     expectStatus(res, 200);
     expect(res.headers['content-type']).toBe('image/png');
-    expect(res.headers['cache-control']).toContain('private');
+    expect(res.headers['cache-control']).toBe('private, max-age=31536000, immutable');
     expect(res.headers['x-content-type-options']).toBe('nosniff');
     expect(Buffer.compare(res.body as Buffer, png)).toBe(0);
     expect((await fetchSemSessao(caminho)).status).toBe(401);
 
-    // Trocar muda o endereço; tirar devolve 404.
-    res = await enviar(fakeJpeg(300, 300), 'image/jpeg', 'manufacturer');
+    // Quem não viu a foto que já está lá não passa por cima dela.
+    t.clock.advance(1000);
+    expectProblem(await enviar(fakeJpeg(300, 300), 'image/jpeg'), 409, 'resource.version_conflict');
+
+    // Trocar muda o endereço, e o que o celular grava junto (lugar, hora, aparelho) não é guardado.
+    const jpeg = fakeJpeg(300, 300);
+    const lugar = Buffer.from('\xff\xfe\x00\x12GPS -9.66 -35.73', 'latin1');
+    const doCelular = Buffer.concat([jpeg.subarray(0, 20), lugar, jpeg.subarray(20)]);
+    res = await enviar(doCelular, 'image/jpeg', 'manufacturer', foto.updated.at);
     expectStatus(res, 200);
-    expect(CatalogImageSchema.parse(res.body).url).not.toBe(foto.url);
-    expectStatus(await admin.delete(`/catalog/products/${produto}/image`), 204);
+    const nova = CatalogImageSchema.parse(res.body);
+    expect(nova.url).not.toBe(foto.url);
+    const guardada = await recepcao.get(nova.url.replace('/api/v1', ''), { binary: true });
+    expect(Buffer.compare(guardada.body as Buffer, jpeg)).toBe(0);
+    // O endereço antigo entrega a foto atual, mas não deixa o navegador guardá-la com o resumo errado.
+    for (const antigo of [caminho, `/catalog/products/${produto}/image`]) {
+      const velho = await recepcao.get(antigo, { binary: true });
+      expectStatus(velho, 200);
+      expect(velho.headers['cache-control']).toBe('private, no-store');
+    }
+
+    const tirar = (nav: TestBrowser, visto: string) =>
+      nav.delete(`/catalog/products/${produto}/image?seen=${encodeURIComponent(visto)}`);
+    expectProblem(
+      await recepcao.delete(`/catalog/products/${produto}/image?seen=${nova.updated.at}`),
+      403,
+      'access.forbidden',
+    );
+    expectProblem(await tirar(admin, foto.updated.at), 409, 'resource.version_conflict');
+    expectStatus(await tirar(admin, nova.updated.at), 204);
     expectProblem(await admin.get(caminho), 404, 'resource.not_found');
-    expectProblem(await recepcao.delete(`/catalog/products/${produto}/image`), 403, 'access.forbidden');
     expect(await auditoria('vaccine_product.image_updated')).toHaveLength(2);
   });
   const fetchSemSessao = (caminho: string) => admin.clone([]).get(caminho);
@@ -132,14 +168,27 @@ describe('ADR-0060: gravações da ficha do catálogo (sl_test)', () => {
       { ...bom, confirmed: true, url: 'http://bula.exemplo.test' },
       { ...bom, confirmed: true, url: 'javascript:alert(1)' },
       { ...bom, confirmed: true, url: 'https://usuario:senha@exemplo.test/' },
+      { ...bom, confirmed: true, url: 'https://bula.exemplo.test/\u0000' },
+      { ...bom, confirmed: true, documentDate: '0000-01-01' },
+      { ...bom, confirmed: true, documentDate: '2099-01-01' },
     ])
       expectProblem(await salvar(body), 400, 'validation_failed');
-    const res = await salvar({ ...bom, confirmed: true });
+    let res = await salvar({ ...bom, confirmed: true });
     expectStatus(res, 200);
-    expect(CatalogLeafletSchema.parse(res.body)).toMatchObject({ ...bom, verified: { userId: net.admin.id } });
+    const bula = CatalogLeafletSchema.parse(res.body);
+    expect(bula).toMatchObject({ ...bom, verified: { userId: net.admin.id } });
     expect((await detalhe()).products[0]!.leaflet).toMatchObject(bom);
-    expectStatus(await admin.delete(`/catalog/products/${produto}/leaflet`), 204);
-    expectProblem(await admin.delete(`/catalog/products/${produto}/leaflet`), 404, 'resource.not_found');
+    // Trocar ou tirar vale só sobre a bula que a pessoa viu.
+    t.clock.advance(1000);
+    const troca = { ...bom, confirmed: true, edition: 'v4' };
+    expectProblem(await salvar(troca), 409, 'resource.version_conflict');
+    res = await salvar({ ...troca, seen: bula.verified.at });
+    expectStatus(res, 200);
+    const tirar = (visto: string) => admin.delete(`/catalog/products/${produto}/leaflet?seen=${visto}`);
+    expectProblem(await tirar(bula.verified.at), 409, 'resource.version_conflict');
+    const { verified } = CatalogLeafletSchema.parse(res.body);
+    expectStatus(await tirar(verified.at), 204);
+    expectProblem(await tirar(verified.at), 404, 'resource.not_found');
   });
 
   describe('ficha clínica', () => {
@@ -303,6 +352,7 @@ describe('ADR-0060: gravações da ficha do catálogo (sl_test)', () => {
       expect(await tentar({ indications: 'Outro texto' })).toContain('só muda no rascunho');
       expect(await tentar({ status: 'draft' })).toContain('não é permitido');
       expect(await tentar({ status: 'superseded', publishedNumber: '999' })).toContain('de quem a grava');
+      expect(await tentar({ status: 'superseded', submittedAt: new Date(0) })).toContain('da publicada não mudam');
       expect(
         await dbError(
           inTenant(owner, net.tenantId, (tx) => tx.vaccineClinicalSheet.deleteMany({ where: { id: ficha.id } })),

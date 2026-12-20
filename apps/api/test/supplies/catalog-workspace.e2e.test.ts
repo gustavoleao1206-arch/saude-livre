@@ -216,7 +216,7 @@ describe('ADR-0060: lista, indicadores, ficha e comparação do catálogo (sl_te
       }
       if (status === 'active')
         expect(i).toMatchObject({
-          registered: { total: 3, active: 3, inactive: 0 },
+          registered: { total: 3, active: 3, inactive: 1 },
           inStock: 1,
           withoutActivePresentation: { total: 2, none: 1, inactive: 1 },
           integration: { total: 2, sipniMissing: 1, manufacturerMissing: 1, deliveryFailed: 0 },
@@ -266,6 +266,100 @@ describe('ADR-0060: lista, indicadores, ficha e comparação do catálogo (sl_te
     const indicadores = CatalogIndicatorsSchema.parse((await gerente.get(`/catalog/indicators?unitId=${mcz}`)).body);
     expect(indicadores).toMatchObject({ inStock: null, withoutPrice: 1, registered: { total: 3 } });
     expectStatus(await gerente.get(`/catalog/vaccines/${acwy}?unitId=${mcz}${GESTAO}`), 200);
+
+    // Na aba Comercial, contratos fora do ar não levam junto o preço, o custo e os pacotes.
+    vi.spyOn(CatalogFactsService.prototype, 'readContracts').mockRejectedValue(new Error('banco fora'));
+    const comercial = CatalogCommercialSchema.parse(
+      (await admin.get(`/catalog/vaccines/${acwy}/commercial?unitId=${mcz}${GESTAO}`)).body,
+    );
+    expect(comercial).toMatchObject({
+      sources: { costs: 'ok', packages: 'ok', contracts: 'unavailable' },
+      contracts: null,
+      packages: [],
+    });
+    expect(comercial.prices[0]).toMatchObject({ price: { amount: '320.00' }, cost: { perDose: '100.0000' } });
+  });
+
+  it('envios ao DataSUS: quem só os vê em outra unidade recebe "sem acesso", não zero', async () => {
+    const papel = async (name: string, permissions: string[]) => {
+      const res = await admin.post('/roles', { name, scope: 'unit', permissions });
+      expectStatus(res, 201);
+      return (res.body as { id: string }).id;
+    };
+    const memberships = [
+      { roleId: await papel('Só estoque', ['stock.read']), unitId: mcz },
+      { roleId: await papel('Estoque e sala', ['stock.read', 'applications.read']), unitId: rec },
+    ];
+    const nav = (await createUser(t, admin, { memberships }, { login: true })).browser!;
+    expect((await vacinas(nav, GESTAO)).sources.deliveries).toBe('restricted');
+    expect((await vacinas(nav, GESTAO, rec)).sources.deliveries).toBe('ok');
+    const integracoes = CatalogIntegrationsSchema.parse(
+      (await nav.get(`/catalog/vaccines/${acwy}/integrations?unitId=${mcz}`)).body,
+    );
+    expect(integracoes).toMatchObject({ deliveries: null, sources: { deliveries: 'restricted' } });
+  });
+
+  it('bloqueio, vencido e reserva saem do disponível, igual à Central do estoque; esgotado é zero de verdade', async () => {
+    await abrirSaldo(owner, net, {
+      unitId: mcz,
+      productId: alfa,
+      expiresOn: addDays(hoje, -1),
+      lotNumber: 'LOTE-VENCIDO',
+      doses: 7,
+    });
+    const { units } = CatalogStockSchema.parse(
+      (await gerente.get(`/catalog/vaccines/${acwy}/stock?unitId=${mcz}${GESTAO}`)).body,
+    );
+    const lote = units[0]!.products.flatMap((p) => p.lots ?? []).find((l) => l.lotNumber === 'LOTE-MCZ')!;
+    const bloquear = (doses: number) =>
+      admin.post(
+        '/stock/blocks',
+        { unitId: mcz, lotId: lote.lotId, doses, origin: 'manual', reason: 'Conferência sintética do estoque' },
+        chave(),
+      );
+    expectStatus(await bloquear(4), 201);
+
+    const conferir = async (disponivel: number, bloqueada: number) => {
+      const ficha = CatalogStockSchema.parse(
+        (await gerente.get(`/catalog/vaccines/${acwy}/stock?unitId=${mcz}${GESTAO}`)).body,
+      ).units[0]!;
+      expect(ficha).toMatchObject({
+        physical: 22,
+        reserved: 3,
+        blocked: bloqueada,
+        expired: 7,
+        available: disponivel,
+      });
+      const central = (await gerente.get(`/stock/center?unitId=${mcz}`)).body as {
+        rows: { vaccineId: string; available: number; physical: number }[];
+      };
+      expect(central.rows.find((r) => r.vaccineId === acwy)).toMatchObject({ physical: 22, available: disponivel });
+      return (await vacinas(gerente, GESTAO)).items.find((v) => v.id === acwy)!.availability;
+    };
+    expect(await conferir(8, 4)).toMatchObject({ state: 'available', doses: 8 });
+    expectStatus(await bloquear(8), 201);
+    expect(await conferir(0, 12)).toMatchObject({ state: 'none', doses: 0 });
+    expect(await nomes(gerente, `${GESTAO}&stock=available`)).not.toContain('Meningocócica ACWY');
+  });
+
+  it('dose com custo zero (bonificação) tem custo conhecido, e não "sem custo"', async () => {
+    const gama = await criarApresentacao(admin, pneumo, 'Gama');
+    await abrirSaldo(owner, net, {
+      unitId: mcz,
+      productId: gama,
+      expiresOn: addDays(hoje, 200),
+      lotNumber: 'LOTE-ZERO',
+      doses: 2,
+      unitCost: '0.0000',
+    });
+    expectStatus(
+      await admin.post('/sale-prices', { itemKind: 'vaccine', itemId: pneumo, unitId: null, price: '50.00' }, chave()),
+      201,
+    );
+    const { prices } = CatalogCommercialSchema.parse(
+      (await gerente.get(`/catalog/vaccines/${pneumo}/commercial?unitId=${mcz}${GESTAO}`)).body,
+    );
+    expect(prices[0]!.cost).toEqual({ perDose: '0.0000', uncostedDoses: 0, grossMarginPercent: 100 });
   });
 
   it('cada perfil recebe só o que pode: custo, pendência, lote e auditoria não saem da API', async () => {
@@ -289,6 +383,13 @@ describe('ADR-0060: lista, indicadores, ficha e comparação do catálogo (sl_te
     expect(comercial.prices).toHaveLength(1);
     expect(comercial.prices[0]).toMatchObject({ unitId: mcz, cost: null, price: { amount: '320.00' } });
     expectProblem(await recepcao.get(`/catalog/indicators?unitId=${mcz}`), 403, 'access.forbidden');
+    // Nem o filtro diz que existe apresentação desativada.
+    for (const filtro of ['none', 'inactive'])
+      expectProblem(
+        await recepcao.get(`/catalog/vaccines?unitId=${mcz}&presentation=${filtro}`),
+        400,
+        'validation_failed',
+      );
     expectProblem(await recepcao.get(`/catalog/similar?name=Febre`), 403, 'access.forbidden');
 
     // Nem o administrador recebe custo, lote ou cadastro no Atendimento.
@@ -353,9 +454,13 @@ describe('ADR-0060: lista, indicadores, ficha e comparação do catálogo (sl_te
       ['Meningocócica ACWY', '250.00', 'contract'],
     ]);
     expectProblem(await admin.get(`/catalog/vaccines?unitId=${rec}&contractId=${id}`), 400, 'validation_failed');
-    const comercial = CatalogCommercialSchema.parse(
-      (await admin.get(`/catalog/vaccines/${acwy}/commercial?unitId=${mcz}`)).body,
-    );
+    const abaComercial = async (modo = '') =>
+      CatalogCommercialSchema.parse(
+        (await admin.get(`/catalog/vaccines/${acwy}/commercial?unitId=${mcz}${modo}`)).body,
+      );
+    // A empresa e o preço combinado não aparecem no Atendimento, nem para quem pode ver contratos.
+    expect(await abaComercial()).toMatchObject({ contracts: null, sources: { contracts: 'restricted' } });
+    const comercial = await abaComercial(GESTAO);
     expect(comercial.contracts).toHaveLength(1);
     expect(comercial.contracts![0]).toMatchObject({
       id,

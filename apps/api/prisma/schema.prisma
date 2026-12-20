@@ -912,6 +912,7 @@ model VaccineAlias {
 
   @@unique([tenantId, id])
   @@unique([tenantId, vaccineId, aliasKey], map: "vaccine_aliases_vaccine_alias_key")
+  @@index([tenantId, createdBy], map: "vaccine_aliases_created_by_purge_idx")
   @@map("vaccine_aliases")
 }
 
@@ -933,6 +934,7 @@ model VaccineProductImage {
   product VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "vaccine_product_images_product_fkey")
 
   @@id([tenantId, productId])
+  @@index([tenantId, updatedBy], map: "vaccine_product_images_updated_by_purge_idx")
   @@map("vaccine_product_images")
 }
 
@@ -949,6 +951,7 @@ model VaccineProductLeaflet {
   product VaccineProduct @relation(fields: [tenantId, productId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "vaccine_product_leaflets_product_fkey")
 
   @@id([tenantId, productId])
+  @@index([tenantId, verifiedBy], map: "vaccine_product_leaflets_verified_by_purge_idx")
   @@map("vaccine_product_leaflets")
 }
 
@@ -992,6 +995,8 @@ model VaccineClinicalSheet {
   vaccine Vaccine @relation(fields: [tenantId, vaccineId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict, map: "vaccine_clinical_sheets_vaccine_fkey")
 
   @@unique([tenantId, id])
+  @@index([tenantId, createdBy], map: "vaccine_clinical_sheets_created_by_purge_idx")
+  @@index([tenantId, updatedBy], map: "vaccine_clinical_sheets_updated_by_purge_idx")
   @@map("vaccine_clinical_sheets")
 }
 

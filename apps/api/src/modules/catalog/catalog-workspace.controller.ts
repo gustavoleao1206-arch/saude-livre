@@ -36,6 +36,8 @@ import {
   CatalogHistoryPageSchema,
   CatalogHistoryQuerySchema,
   type CatalogImage,
+  type CatalogImageFileQuery,
+  CatalogImageFileQuerySchema,
   type CatalogImageQuery,
   CatalogImageQuerySchema,
   CatalogImageSchema,
@@ -50,6 +52,8 @@ import {
   CatalogLeafletSchema,
   type CatalogListQueryParsed,
   CatalogListQuerySchema,
+  type CatalogSeenQuery,
+  CatalogSeenQuerySchema,
   type CatalogProductPage,
   CatalogProductPageSchema,
   type CatalogSimilar,
@@ -85,6 +89,7 @@ import {
   type SheetCreateInput,
   type SheetUpdateInput,
 } from './catalog-records.service.js';
+import { imageVersion } from './catalog-facts.service.js';
 import { CatalogWorkspaceService } from './catalog-workspace.service.js';
 
 const NETWORK = { scope: 'network' } as const;
@@ -316,13 +321,19 @@ export class CatalogWorkspaceController {
   @ApiProduces(...CATALOG_IMAGE_TYPES)
   @ApiOkResponse({ description: 'A imagem (cache privado, ETag)', content: IMAGE_CONTENT })
   @ApiProblems(...READ, 'resource.not_found')
-  async image(@Param('id', { schema: UuidSchema }) id: string, @Res() res: Response): Promise<void> {
+  async image(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Query({ schema: CatalogImageFileQuerySchema }) { v }: CatalogImageFileQuery,
+    @Res() res: Response,
+  ): Promise<void> {
     const image = await this.records.image(id);
     if (!image) throw new ProblemException('resource.not_found');
     res.status(200);
     res.setHeader('Content-Type', image.contentType);
     res.setHeader('Content-Disposition', 'inline; filename="apresentacao"');
-    res.setHeader('Cache-Control', 'private, max-age=31536000, immutable');
+    // Só o endereço com o resumo desta foto pode ficar guardado: com outro, o navegador prenderia a foto errada.
+    const current = v === imageVersion(image.sha256);
+    res.setHeader('Cache-Control', current ? 'private, max-age=31536000, immutable' : 'private, no-store');
     res.setHeader('ETag', `"${image.sha256}"`);
     res.send(Buffer.from(image.data));
   }
@@ -333,13 +344,14 @@ export class CatalogWorkspaceController {
     operationId: 'replaceCatalogProductImage',
     summary: 'Troca a foto: o corpo é a própria imagem (PNG, JPEG ou WebP, até 500 KB, lados de 64 a 4096 px)',
     description:
-      '`rights` declara de onde vem a autorização de uso. O `Content-Type` precisa bater com os bytes. SVG não é ' +
-      'aceito (pode levar script).',
+      '`rights` declara de onde vem a autorização de uso, e `seen` é o `updated.at` da foto que estava na tela ' +
+      '(ausente quando não havia). O `Content-Type` precisa bater com os bytes. SVG não é aceito (pode levar ' +
+      'script). O lugar, a hora e o aparelho gravados no arquivo são retirados.',
   })
   @ApiConsumes(...CATALOG_IMAGE_TYPES)
   @ApiBody({ required: true, schema: { type: 'string', format: 'binary' } })
   @ResponseSchema(CatalogImageSchema, { description: 'Foto gravada' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'catalog.image_invalid')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict', 'catalog.image_invalid')
   replaceImage(
     @Param('id', { schema: UuidSchema }) id: string,
     @Query({ schema: CatalogImageQuerySchema }) query: CatalogImageQuery,
@@ -347,20 +359,21 @@ export class CatalogWorkspaceController {
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<CatalogImage> {
-    return this.records.replaceImage(auth, meta.client, id, query.rights, req.headers['content-type'], req.body);
+    return this.records.replaceImage(auth, meta.client, id, query, req.headers['content-type'], req.body);
   }
 
   @Delete('products/:id/image')
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermission('stock.catalog.manage', NETWORK)
   @ApiOperation({ operationId: 'removeCatalogProductImage', summary: 'Tira a foto da apresentação' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict')
   async removeImage(
     @Param('id', { schema: UuidSchema }) id: string,
+    @Query({ schema: CatalogSeenQuerySchema }) { seen }: CatalogSeenQuery,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<void> {
-    await this.records.removeImage(auth, meta.client, id);
+    await this.records.removeImage(auth, meta.client, id, seen);
   }
 
   @Put('products/:id/leaflet')
@@ -370,7 +383,7 @@ export class CatalogWorkspaceController {
     summary: 'Registra o link da bula, com quem conferiu e quando',
   })
   @ResponseSchema(CatalogLeafletSchema, { description: 'Bula registrada' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict')
   leaflet(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: CatalogLeafletRequestSchema }) body: LeafletInput,
@@ -384,13 +397,14 @@ export class CatalogWorkspaceController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermission('stock.catalog.manage', NETWORK)
   @ApiOperation({ operationId: 'removeCatalogProductLeaflet', summary: 'Tira o link da bula' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict')
   async removeLeaflet(
     @Param('id', { schema: UuidSchema }) id: string,
+    @Query({ schema: CatalogSeenQuerySchema }) { seen }: CatalogSeenQuery,
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<void> {
-    await this.records.removeLeaflet(auth, meta.client, id);
+    await this.records.removeLeaflet(auth, meta.client, id, seen);
   }
 
   // ---------------------------------------------------------------- ficha clínica

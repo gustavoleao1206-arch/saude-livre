@@ -258,7 +258,7 @@ export class CatalogWorkspaceService {
         aliases: rows.map((a): CatalogAlias => ({
           alias: a.alias,
           kind: a.kind as CatalogAliasKind,
-          created: stampOf(names, a.createdAt, a.createdBy)!,
+          created: scope.mode === 'management' ? stampOf(names, a.createdAt, a.createdBy) : null,
         })),
       };
     });
@@ -331,43 +331,61 @@ export class CatalogWorkspaceService {
       priceUnits.map((u) => u.id),
       [id],
     );
-    const costs = costUnitIds.length ? await this.costs(costUnitIds, id) : new Map<string, never>();
-    const contractUnits = auth.units.filter((u) => hasAt(auth.grants, u.id, 'companies.read'));
-    const unitNames = new Map(auth.units.map((u) => [u.id, u.name]));
+    // Cada parte é uma fonte: a que falha volta nula e o preço segue na tela.
+    const costs = await this.reads.source('custos', costUnitIds.length > 0, null, () => this.costs(costUnitIds, id));
+    const packages = await this.reads.source('pacotes', hasAt(auth.grants, unit.id, 'packages.read'), null, () =>
+      this.packages(id),
+    );
+    // A empresa e o preço combinado com ela são negociação: só na Gestão.
+    const contractUnits =
+      scope.mode === 'management' ? auth.units.filter((u) => hasAt(auth.grants, u.id, 'companies.read')) : [];
+    const contracts = await this.reads.source('contratos', contractUnits.length > 0, null, () =>
+      this.contracts(contractUnits, id),
+    );
     return {
       prices: priceUnits.map((u) => {
         const at = prices.get(u.id)!;
         const current = at.current.get(id);
-        const cost = costs.get(u.id);
+        const cost = costs.value?.get(u.id);
         return {
           unitId: u.id,
           unitName: u.name,
           price: catalogPrice('ok', current),
           olderThanNetwork: current?.olderThanNetwork ?? false,
           scheduled: at.scheduled.map(({ amount, source, validFrom }) => ({ amount, source, validFrom })),
-          cost: costUnitIds.includes(u.id)
-            ? {
-                perDose: cost?.ticks ? ticksToUnitPrice(cost.ticks) : null,
-                uncostedDoses: cost?.uncosted ?? 0,
-                grossMarginPercent: grossMarginPercent(current?.amount ?? null, cost?.ticks ?? null),
-              }
-            : null,
+          // Custo zero (bonificação) é custo conhecido; nulo é que não se sabe.
+          cost:
+            costs.value && costUnitIds.includes(u.id)
+              ? {
+                  perDose: cost && cost.ticks !== null ? ticksToUnitPrice(cost.ticks) : null,
+                  uncostedDoses: cost?.uncosted ?? 0,
+                  grossMarginPercent: grossMarginPercent(current?.amount ?? null, cost?.ticks ?? null),
+                }
+              : null,
         };
       }),
-      packages: hasAt(auth.grants, unit.id, 'packages.read') ? await this.packages(id) : null,
-      contracts: contractUnits.length
-        ? (await this.reads.readContracts(contractUnits, { vaccineId: id }))
-            .filter((c) => c.prices.has(id))
-            .map((c) => ({
-              id: c.id,
-              number: c.number,
-              companyName: c.companyName,
-              unitName: unitNames.get(c.unitId) ?? '',
-              amount: c.prices.get(id)!,
-              endsOn: c.endsOn,
-            }))
-        : null,
+      sources: { costs: costs.state, packages: packages.state, contracts: contracts.state },
+      packages: packages.value,
+      contracts: contracts.value,
     };
+  }
+
+  /** Os contratos em vigor nas unidades, com preço para a vacina. */
+  private async contracts(
+    units: RequestAuth['units'],
+    vaccineId: string,
+  ): Promise<NonNullable<CatalogCommercial['contracts']>> {
+    const unitNames = new Map(units.map((u) => [u.id, u.name]));
+    return (await this.reads.readContracts(units, { vaccineId }))
+      .filter((c) => c.prices.has(vaccineId))
+      .map((c) => ({
+        id: c.id,
+        number: c.number,
+        companyName: c.companyName,
+        unitName: unitNames.get(c.unitId)!,
+        amount: c.prices.get(vaccineId)!,
+        endsOn: c.endsOn,
+      }));
   }
 
   /** O custo médio da vacina no saldo de cada unidade (a média é a do CNPJ, ADR-0053) e as doses sem custo. */

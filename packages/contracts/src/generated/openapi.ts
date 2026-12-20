@@ -5442,7 +5442,7 @@ export interface paths {
     get: operations['getCatalogProductImage'];
     /**
      * Troca a foto: o corpo é a própria imagem (PNG, JPEG ou WebP, até 500 KB, lados de 64 a 4096 px)
-     * @description `rights` declara de onde vem a autorização de uso. O `Content-Type` precisa bater com os bytes. SVG não é aceito (pode levar script).
+     * @description `rights` declara de onde vem a autorização de uso, e `seen` é o `updated.at` da foto que estava na tela (ausente quando não havia). O `Content-Type` precisa bater com os bytes. SVG não é aceito (pode levar script). O lugar, a hora e o aparelho gravados no arquivo são retirados.
      */
     put: operations['replaceCatalogProductImage'];
     post?: never;
@@ -19676,7 +19676,7 @@ export interface components {
         /** Format: uuid */
         userId: string | null;
         name: string;
-      };
+      } | null;
     };
     CatalogProductCard: {
       /** Format: uuid */
@@ -19763,6 +19763,14 @@ export interface components {
           grossMarginPercent: number | null;
         } | null;
       }[];
+      sources: {
+        /** @enum {string} */
+        costs: 'ok' | 'unavailable' | 'restricted';
+        /** @enum {string} */
+        packages: 'ok' | 'unavailable' | 'restricted';
+        /** @enum {string} */
+        contracts: 'ok' | 'unavailable' | 'restricted';
+      };
       packages:
         | {
             /** Format: uuid */
@@ -20360,6 +20368,11 @@ export interface components {
       edition?: string | null;
       /** Format: date */
       documentDate?: string | null;
+      /**
+       * Format: date-time
+       * @default null
+       */
+      seen: string | null;
       /** @enum {boolean} */
       confirmed: true;
     };
@@ -52290,7 +52303,9 @@ export interface operations {
   };
   getCatalogProductImage: {
     parameters: {
-      query?: never;
+      query?: {
+        v?: string;
+      };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
         'x-unit-id'?: string;
@@ -52363,6 +52378,7 @@ export interface operations {
     parameters: {
       query: {
         rights: 'manufacturer' | 'own' | 'licensed';
+        seen?: string;
       };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
@@ -52430,6 +52446,16 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
       /** @description Problem (application/problem+json): `catalog.image_invalid` */
       422: {
         headers: {
@@ -52444,7 +52470,9 @@ export interface operations {
   };
   removeCatalogProductImage: {
     parameters: {
-      query?: never;
+      query: {
+        seen: string;
+      };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
         'x-unit-id'?: string;
@@ -52488,6 +52516,16 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
         headers: {
           [name: string]: unknown;
         };
@@ -52565,11 +52603,23 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   removeCatalogProductLeaflet: {
     parameters: {
-      query?: never;
+      query: {
+        seen: string;
+      };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
         'x-unit-id'?: string;
@@ -52613,6 +52663,16 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

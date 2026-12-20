@@ -108,7 +108,8 @@ describe('indicadores e filtros (T03 e T04)', () => {
 
   it('separa nenhuma apresentação de todas desativadas, e zero de preço ausente', () => {
     const result = catalogIndicators(facts(), 'active', '2026-12-20T12:00:00.000Z');
-    expect(result.registered).toEqual({ total: 5, active: 5, inactive: 0 });
+    // A desativada da rede aparece mesmo com a lista só das ativas.
+    expect(result.registered).toEqual({ total: 5, active: 5, inactive: 1 });
     expect(result.withoutActivePresentation).toEqual({ total: 2, none: 1, inactive: 1 });
     expect(result.incomplete).toEqual({ total: 3, withoutPresentation: 2, ncmMissing: 1 });
     expect(result.integration).toEqual({ total: 4, sipniMissing: 2, manufacturerMissing: 1, deliveryFailed: 1 });
@@ -217,9 +218,17 @@ describe('consultas e entradas', () => {
       status: 'active',
       limit: 25,
     });
-    for (const bad of [{ status: 'all' }, { registration: 'any' }, { integration: 'any' }])
+    for (const bad of [
+      { status: 'all' },
+      { registration: 'any' },
+      { integration: 'any' },
+      { presentation: 'none' },
+      { presentation: 'inactive' },
+    ])
       expect(CatalogListQuerySchema.safeParse({ unitId: UNIT, ...bad }).success).toBe(false);
-    expect(CatalogListQuerySchema.safeParse({ unitId: UNIT, mode: 'management', status: 'all' }).success).toBe(true);
+    expect(CatalogListQuerySchema.safeParse({ unitId: UNIT, presentation: 'without' }).success).toBe(true);
+    const management = { unitId: UNIT, mode: 'management', status: 'all', presentation: 'none' };
+    expect(CatalogListQuerySchema.safeParse(management).success).toBe(true);
   });
 
   it('a comparação aceita de 2 a 4 itens, sem repetir', () => {
@@ -238,9 +247,20 @@ describe('consultas e entradas', () => {
     expect(CatalogLeafletRequestSchema.parse({ ...ok, edition: '', documentDate: '' })).toMatchObject({
       edition: null,
       documentDate: null,
+      seen: null,
     });
-    for (const url of ['http://exemplo.com.br', 'javascript:alert(1)', 'https://a:b@exemplo.com', 'https://local', ''])
+    for (const url of [
+      'http://exemplo.com.br',
+      'javascript:alert(1)',
+      'https://a:b@exemplo.com',
+      'https://local',
+      '',
+      // Nulo e inversão da direção da leitura: invisíveis na tela, trocam o que a pessoa lê.
+      'https://exemplo.com.br/bula\u0000.pdf',
+      'https://exemplo.com.br/\u202Efdp.alub',
+    ])
       expect(CatalogLeafletRequestSchema.safeParse({ ...ok, url }).success).toBe(false);
+    expect(CatalogLeafletRequestSchema.safeParse({ ...ok, documentDate: '0000-01-01' }).success).toBe(false);
     expect(CatalogLeafletRequestSchema.safeParse({ url: ok.url, confirmed: false }).success).toBe(false);
   });
 

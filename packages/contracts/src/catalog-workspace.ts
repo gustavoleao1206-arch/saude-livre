@@ -16,6 +16,8 @@ import {
   cleanMultilineText,
   cleanText,
   CursorQuerySchema,
+  INVALID_TEXT_MESSAGE,
+  isCleanLine,
   IsoDateTimeSchema,
   nullableFormField,
   pageOf,
@@ -283,12 +285,14 @@ const listShape = {
   order: CatalogOrderSchema.optional(),
 };
 const managementOnly = (
-  v: { mode: CatalogMode; status: string; integration?: unknown; registration?: unknown },
+  v: { mode: CatalogMode; status: string; presentation?: unknown; integration?: unknown; registration?: unknown },
   ctx: z.RefinementCtx,
 ) => {
   if (v.mode === 'management') return;
   for (const path of ['integration', 'registration'] as const)
     if (v[path] !== undefined) ctx.addIssue({ code: 'custom', path: [path], message: 'Este filtro é da Gestão' });
+  if (v.presentation === 'none' || v.presentation === 'inactive')
+    ctx.addIssue({ code: 'custom', path: ['presentation'], message: 'Este filtro é da Gestão' });
   if (v.status !== 'active')
     ctx.addIssue({ code: 'custom', path: ['status'], message: 'O Atendimento mostra só os cadastros ativos' });
 };
@@ -334,6 +338,7 @@ export const CatalogIndicatorsSchema = z
     unitId: UuidSchema,
     status: z.enum(['active', 'inactive', 'all']),
     sources: CatalogSourcesSchema,
+    /** `total` = as da situação escolhida (o tamanho da lista); `active` e `inactive` são sempre da rede toda. */
     registered: z.object({ total: count, active: count, inactive: count }),
     inStock: count.nullable(),
     withoutActivePresentation: z.object({ total: count, none: count, inactive: count }),
@@ -371,7 +376,12 @@ export const CATALOG_ALIAS_KIND_LABELS: Record<CatalogAliasKind, string> = {
 };
 export const CATALOG_ALIASES_MAX = 20;
 export const CatalogAliasSchema = z
-  .object({ alias: z.string(), kind: CatalogAliasKindSchema, created: PersonStampSchema })
+  .object({
+    alias: z.string(),
+    kind: CatalogAliasKindSchema,
+    /** Quem cadastrou e quando; nulo no Atendimento. */
+    created: PersonStampSchema.nullable(),
+  })
   .meta({ id: 'CatalogAlias' });
 export type CatalogAlias = z.infer<typeof CatalogAliasSchema>;
 export const CatalogAliasesUpdateRequestSchema = z
@@ -387,6 +397,14 @@ export type CatalogAliasesUpdateRequest = z.input<typeof CatalogAliasesUpdateReq
 
 // foto e bula
 
+/**
+ * O que a pessoa viu antes de trocar ou tirar: o `updated.at` da foto ou o `verified.at` da bula, e ausente quando não
+ * havia nenhuma. Diferente do que está gravado, a API recusa com `resource.version_conflict`.
+ */
+const SeenSchema = IsoDateTimeSchema;
+export const CatalogSeenQuerySchema = z.object({ seen: SeenSchema });
+export type CatalogSeenQuery = z.input<typeof CatalogSeenQuerySchema>;
+
 export const CATALOG_IMAGE_TYPES = ['image/png', 'image/jpeg', 'image/webp'] as const;
 export const CATALOG_IMAGE_MAX_BYTES = 500 * 1024;
 export const CATALOG_IMAGE_MIN_SIDE = 64;
@@ -400,14 +418,17 @@ export const CATALOG_IMAGE_RIGHTS_LABELS: Record<CatalogImageRights, string> = {
   own: 'Foto feita pela clínica',
   licensed: 'Imagem com licença de uso',
 };
-export const CatalogImageQuerySchema = z.object({ rights: CatalogImageRightsSchema });
+export const CatalogImageQuerySchema = z.object({ rights: CatalogImageRightsSchema, seen: SeenSchema.optional() });
 export type CatalogImageQuery = z.input<typeof CatalogImageQuerySchema>;
 export const CatalogImageSchema = z
   .object({ url: z.string(), rights: CatalogImageRightsSchema, updated: PersonStampSchema })
   .meta({ id: 'CatalogImage' });
 export type CatalogImage = z.infer<typeof CatalogImageSchema>;
+/** O resumo da foto que vem em `url`: só com ele, e igual ao da foto atual, a resposta fica no cache do navegador. */
+export const CatalogImageFileQuerySchema = z.object({ v: searchText(64).optional() });
+export type CatalogImageFileQuery = z.input<typeof CatalogImageFileQuerySchema>;
 
-/** Link https, sem usuário e senha no endereço. */
+/** Link https, sem usuário e senha no endereço e sem caractere invisível. */
 export const HttpsLinkSchema = z
   .string()
   .trim()
@@ -415,7 +436,10 @@ export const HttpsLinkSchema = z
   .regex(
     /^https:\/\/(?:[a-z0-9-]+\.)+[a-z][a-z0-9-]+(?::\d{2,5})?(?:[/?#]\S*)?$/i,
     'Informe um link que comece com https://',
-  );
+  )
+  .refine(isCleanLine, INVALID_TEXT_MESSAGE);
+/** A data de um documento. A API também recusa a data que ainda não chegou. */
+export const CatalogDocumentDateSchema = IsoDateSchema.refine((v) => v >= '1900-01-01', 'Confira o ano da data');
 export const CatalogLeafletSchema = z
   .object({
     url: z.string(),
@@ -431,7 +455,9 @@ export const CatalogLeafletRequestSchema = z
   .object({
     url: HttpsLinkSchema,
     edition: nullableFormField(cleanText(1, 60)).default(null),
-    documentDate: nullableFormField(IsoDateSchema).default(null),
+    documentDate: nullableFormField(CatalogDocumentDateSchema).default(null),
+    /** O `verified.at` da bula que estava na tela; nulo quando não havia. */
+    seen: SeenSchema.nullable().default(null),
     confirmed: z.literal(true, { error: 'Abra o link e confirme que é a bula desta apresentação' }),
   })
   .meta({ id: 'CatalogLeafletRequest' });
@@ -564,7 +590,7 @@ export type CatalogClinical = z.infer<typeof CatalogClinicalSchema>;
 const clinicalSourceInput = {
   sourceTitle: nullableFormField(cleanText(3, 200)).default(null),
   sourceEdition: nullableFormField(cleanText(1, 60)).default(null),
-  sourceDate: nullableFormField(IsoDateSchema).default(null),
+  sourceDate: nullableFormField(CatalogDocumentDateSchema).default(null),
   sourceUrl: nullableFormField(HttpsLinkSchema).default(null),
 };
 export const CatalogClinicalCreateRequestSchema = z
@@ -668,9 +694,15 @@ export const CatalogCommercialSchema = z
           .nullable(),
       }),
     ),
+    /** Como está cada parte: a que falhou volta nula, e as outras seguem. */
+    sources: z.object({
+      costs: CatalogSourceStateSchema,
+      packages: CatalogSourceStateSchema,
+      contracts: CatalogSourceStateSchema,
+    }),
     /** Pacotes ativos com a vacina; nulo sem `packages.read`. */
     packages: z.array(z.object({ id: UuidSchema, name: z.string(), doses: z.number().int().min(1) })).nullable(),
-    /** Contratos em vigor com preço para a vacina; nulo sem `companies.read`. */
+    /** Contratos em vigor com preço para a vacina; nulo sem `companies.read` e no Atendimento. */
     contracts: z
       .array(
         z.object({

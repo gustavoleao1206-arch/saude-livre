@@ -39,7 +39,10 @@ export interface CatalogScope {
   readonly costUnitIds: readonly string[];
   /** Unidades com `stock.read`: os lotes. Vazio no Atendimento. */
   readonly lotUnitIds: readonly string[];
-  /** Unidades com `applications.read`: os envios, só em números. Vazio no Atendimento. */
+  /**
+   * Unidades com `applications.read`: os envios, só em números. Vazio no Atendimento e quando a da consulta não está
+   * entre elas: contar só as outras pareceria dizer que nesta não há erro.
+   */
   readonly deliveryUnitIds: readonly string[];
 }
 
@@ -57,6 +60,7 @@ export function catalogScope(auth: RequestAuth, unitId: string, mode: CatalogMod
   const first = (units: RequestAuth['units']) =>
     [...units].sort((a, b) => Number(b.id === unit.id) - Number(a.id === unit.id) || a.name.localeCompare(b.name));
   const only = (code: string) => (mode === 'management' ? auth.units.filter(anyOf([code])).map((u) => u.id) : []);
+  const deliveryUnitIds = only('applications.read');
   return {
     unit,
     mode,
@@ -64,13 +68,14 @@ export function catalogScope(auth: RequestAuth, unitId: string, mode: CatalogMod
     priceUnits: first(auth.units.filter(anyOf(['sales.read', 'stock.costs.read']))),
     costUnitIds: only('stock.costs.read'),
     lotUnitIds: only('stock.read'),
-    deliveryUnitIds: only('applications.read'),
+    deliveryUnitIds: deliveryUnitIds.includes(unit.id) ? deliveryUnitIds : [],
   };
 }
 
 /** A foto pela própria API, com o resumo no endereço (o cache do navegador troca junto com a foto). */
+export const imageVersion = (sha256: string): string => sha256.slice(0, 16);
 export const productImageUrl = (productId: string, sha256: string): string =>
-  `/api/v1/catalog/products/${productId}/image?v=${sha256.slice(0, 16)}`;
+  `/api/v1/catalog/products/${productId}/image?v=${imageVersion(sha256)}`;
 
 const VACCINE_FACT_SELECT = {
   id: true,

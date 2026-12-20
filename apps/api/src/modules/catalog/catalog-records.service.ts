@@ -1,11 +1,13 @@
 import { createHash } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
+  CATALOG_ALIAS_KIND_LABELS,
   CATALOG_CLINICAL_FIELDS,
   CATALOG_IMAGE_MAX_BYTES,
   CATALOG_IMAGE_MAX_SIDE,
   CATALOG_IMAGE_MIN_SIDE,
   type CatalogAliasesUpdateRequestSchema,
+  type CatalogAliasKind,
   type CatalogClinicalCreateRequestSchema,
   type CatalogClinicalSheet,
   type CatalogClinicalUpdateRequestSchema,
@@ -30,10 +32,11 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { Prisma } from '../../generated/prisma/client.js';
 import { inspectImage } from '../brand/image-inspect.js';
-import { dateColumn, dateOrNull } from '../stock/stock-views.js';
+import { dateColumn, dateOrNull, todayIn } from '../stock/stock-views.js';
 import { productImageUrl } from './catalog-facts.service.js';
 import { readSheets } from './catalog-sheets.js';
 import { noChanges, toVaccine, VACCINE_SELECT } from './catalog.service.js';
+import { stripImageMetadata } from './image-metadata.js';
 
 type AliasesInput = z.output<typeof CatalogAliasesUpdateRequestSchema>;
 type LeafletInput = z.output<typeof CatalogLeafletRequestSchema>;
@@ -49,6 +52,16 @@ export interface CatalogImageFile {
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
+/** A foto e a bula não têm `version`: vale o instante do que a pessoa viu na tela (nulo = não havia nada). */
+function assertSeen(current: Date | null, seen: string | null): void {
+  if ((current?.toISOString() ?? null) === (seen && new Date(seen).toISOString())) return;
+  throw new ProblemException('resource.version_conflict', {
+    errors: [{ path: 'seen', message: 'Este cadastro foi alterado por outra pessoa. Recarregue antes de salvar.' }],
+  });
+}
+/** Como o nome alternativo fica no histórico. */
+const aliasText = (a: { alias: string; kind: string }) =>
+  `${a.alias} (${CATALOG_ALIAS_KIND_LABELS[a.kind as CatalogAliasKind].toLowerCase()})`;
 const sheetData = (input: Omit<SheetUpdateInput, 'version'>) => ({
   indications: input.indications,
   ageRange: input.ageRange,
@@ -74,6 +87,13 @@ export class CatalogRecordsService {
     private readonly audit: AuditService,
     private readonly clock: ClockService,
   ) {}
+
+  /** O documento é de hoje ou de antes, pelo dia da unidade de quem grava. */
+  private assertNotFuture(auth: RequestAuth, path: string, date: string | null): void {
+    const unit = auth.units.find((u) => u.id === (auth.requestUnitId ?? auth.activeUnitId)) ?? auth.units[0];
+    if (date && date > todayIn(unit?.timezone ?? 'America/Sao_Paulo', this.clock.now()))
+      throw fieldError(path, 'A data não pode ser no futuro');
+  }
 
   // ---------------------------------------------------------------- nomes alternativos
 
@@ -125,8 +145,8 @@ export class CatalogRecordsService {
           entityId: id,
           entityLabel: row.name,
           changes: {
-            before: { aliases: current.map((a) => a.alias) },
-            after: { aliases: input.aliases.map((a) => a.alias) },
+            before: { aliases: current.map(aliasText) },
+            after: { aliases: input.aliases.map(aliasText) },
           },
         },
         tx,
@@ -164,17 +184,21 @@ export class CatalogRecordsService {
     return row;
   }
 
-  /** Troca a foto: o tipo declarado precisa bater com o dos bytes. SVG não é aceito (pode levar script). */
+  /**
+   * Troca a foto: o tipo declarado precisa bater com o dos bytes. SVG não é aceito (pode levar script). O que o celular
+   * grava junto (lugar, hora, aparelho) sai antes de guardar.
+   */
   async replaceImage(
     auth: RequestAuth,
     client: ClientInfo,
     id: string,
-    rights: CatalogImageRights,
+    { rights, seen = null }: { rights: CatalogImageRights; seen?: string | null | undefined },
     declaredType: string | undefined,
     body: unknown,
   ): Promise<CatalogImage> {
-    const bytes = Buffer.isBuffer(body) ? body : null;
-    const info = bytes && bytes.length > 0 && bytes.length <= CATALOG_IMAGE_MAX_BYTES ? inspectImage(bytes) : null;
+    const sent = Buffer.isBuffer(body) && body.length > 0 && body.length <= CATALOG_IMAGE_MAX_BYTES ? body : null;
+    const info = sent && inspectImage(sent);
+    const bytes = info && stripImageMetadata(sent, info.type);
     const type = (declaredType ?? '').split(';')[0]!.trim().toLowerCase();
     const fits = (side: number) => side >= CATALOG_IMAGE_MIN_SIDE && side <= CATALOG_IMAGE_MAX_SIDE;
     if (!bytes || !info || info.type !== type || !fits(info.width) || !fits(info.height))
@@ -183,6 +207,8 @@ export class CatalogRecordsService {
     const tenantId = auth.session.tenantId;
     return this.db.run(async (tx) => {
       const product = await this.lockProduct(tx, id);
+      const before = await tx.vaccineProductImage.findFirst({ where: { productId: id }, select: { updatedAt: true } });
+      assertSeen(before?.updatedAt ?? null, seen);
       const at = this.clock.now();
       const data = {
         contentType: info.type,
@@ -220,11 +246,15 @@ export class CatalogRecordsService {
     });
   }
 
-  async removeImage(auth: RequestAuth, client: ClientInfo, id: string): Promise<void> {
+  async removeImage(auth: RequestAuth, client: ClientInfo, id: string, seen: string): Promise<void> {
     await this.db.run(async (tx) => {
       const product = await this.lockProduct(tx, id);
-      const row = await tx.vaccineProductImage.findFirst({ where: { productId: id }, select: { sha256: true } });
+      const row = await tx.vaccineProductImage.findFirst({
+        where: { productId: id },
+        select: { sha256: true, updatedAt: true },
+      });
       if (!row) throw new ProblemException('resource.not_found');
+      assertSeen(row.updatedAt, seen);
       await tx.vaccineProductImage.deleteMany({ where: { productId: id } });
       await this.audit.record(
         {
@@ -243,10 +273,12 @@ export class CatalogRecordsService {
   // ---------------------------------------------------------------- bula
 
   async saveLeaflet(auth: RequestAuth, client: ClientInfo, id: string, input: LeafletInput): Promise<CatalogLeaflet> {
+    this.assertNotFuture(auth, 'documentDate', input.documentDate);
     const tenantId = auth.session.tenantId;
     return this.db.run(async (tx) => {
       const product = await this.lockProduct(tx, id);
       const before = await tx.vaccineProductLeaflet.findFirst({ where: { productId: id } });
+      assertSeen(before?.verifiedAt ?? null, input.seen);
       const at = this.clock.now();
       const data = {
         url: input.url,
@@ -287,11 +319,12 @@ export class CatalogRecordsService {
     });
   }
 
-  async removeLeaflet(auth: RequestAuth, client: ClientInfo, id: string): Promise<void> {
+  async removeLeaflet(auth: RequestAuth, client: ClientInfo, id: string, seen: string): Promise<void> {
     await this.db.run(async (tx) => {
       const product = await this.lockProduct(tx, id);
       const row = await tx.vaccineProductLeaflet.findFirst({ where: { productId: id } });
       if (!row) throw new ProblemException('resource.not_found');
+      assertSeen(row.verifiedAt, seen);
       await tx.vaccineProductLeaflet.deleteMany({ where: { productId: id } });
       await this.audit.record(
         {
@@ -315,6 +348,7 @@ export class CatalogRecordsService {
     vaccineId: string,
     input: SheetCreateInput,
   ): Promise<CatalogClinicalSheet> {
+    this.assertNotFuture(auth, 'sourceDate', input.sourceDate);
     return this.db.run(async (tx) => {
       const vaccine = await this.lockVaccine(tx, vaccineId);
       const { productId } = input;
@@ -358,6 +392,7 @@ export class CatalogRecordsService {
     id: string,
     input: SheetUpdateInput,
   ): Promise<CatalogClinicalSheet> {
+    this.assertNotFuture(auth, 'sourceDate', input.sourceDate);
     return this.change(auth, client, id, input.version, ['draft'], async (tx, sheet, stamp) => {
       const next = sheetData(input);
       const changed = (Object.keys(next) as (keyof typeof next)[]).filter((key) =>
