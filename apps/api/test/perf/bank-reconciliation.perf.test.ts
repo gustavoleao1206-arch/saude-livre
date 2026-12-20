@@ -72,7 +72,7 @@ describe.skipIf(!enabled)('desempenho da conciliação bancária (12 mil baixas 
   const criar = async (path: string, body: object) => {
     const res = await admin.post(path, body, chave());
     expectStatus(res, 201);
-    return (res.body as { id?: string; items?: { id: string }[] })!;
+    return res.body as { id?: string; items?: { id: string }[] };
   };
 
   beforeAll(async () => {
@@ -205,7 +205,7 @@ describe.skipIf(!enabled)('desempenho da conciliação bancária (12 mil baixas 
     await owner.$executeRaw`ANALYZE`;
   }, 900_000);
   afterAll(async () => {
-    console.log(resultados.join('\n'));
+    console.warn(resultados.join('\n'));
     await t?.close();
     await owner.$disconnect();
   });
@@ -223,7 +223,7 @@ describe.skipIf(!enabled)('desempenho da conciliação bancária (12 mil baixas 
   const ler = (path: string) => async () => {
     const res = await admin.get(path);
     expectStatus(res, 200);
-    return res.body;
+    return res.body as unknown;
   };
 
   it('mede as telas, as sugestões e o envio', async () => {
