@@ -12,9 +12,11 @@ _Atualizado em 21/12/2026 pelo Claude._
   necessário.
 - **Respostas do proprietário (ADR-0049 §7):** só o emissor nacional em Maceió (pedido em `docs/fiscal/pedido-prefeitura-emissor-nacional.md`), nota no
   pagamento e preço que já inclui a CBS e o IBS em 2027. O cálculo "por dentro" ainda não está no código: hoje a CBS e o IBS são calculados por fora.
-- **Publicação 135 (21/12/2026, 12h04) falhou na montagem da imagem** e não chegou ao ar: a checagem de tipos do `next build` passou do limite de 2 GB
-  de memória do Node na VPS. O site seguiu na versão `a5aebd15`. Os testes do site saíram da imagem (`.dockerignore`): eles eram checados ali sem
-  necessidade, e a CI continua a checá-los. No mesmo build, com o limite de 1.792 MB, antes estourava; agora termina até com 1.536 MB.
+- **No ar desde 21/12/2026, 13h09** (publicação 136, producao `ff1f1a23`, main `ba641a65`, develop `1b240299`). Não repetir. Conferida sem sessão: o
+  contêiner está saudável, o login abre e a rota nova pede login. A tela ainda não foi aberta no login do proprietário.
+- **A publicação 135 (12h04) falhou na montagem da imagem** e não chegou ao ar: a checagem de tipos do `next build` passou do limite de 2 GB de memória
+  do Node na VPS. Os testes do site saíram da imagem (`.dockerignore`): eles eram checados ali sem necessidade, e a CI continua a checá-los. No mesmo
+  build, com o limite de 1.792 MB, antes estourava; agora termina até com 1.536 MB.
 
 ## Publicação 132 (20/12/2026, 15h58): Conciliação e catálogo de vacinas novo
 
