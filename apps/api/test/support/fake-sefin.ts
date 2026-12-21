@@ -17,7 +17,7 @@ import { gunzipBase64, gzipBase64, SEFIN_FIELDS } from '../../src/modules/fiscal
  * constantes de `sefin-api.ts` que o adaptador: o primeiro envio real é que confirma os nomes. Nunca sai da máquina.
  */
 
-const XSD_DIR = resolve(import.meta.dirname, '../fixtures/nfse-xsd-1.01');
+const XSD_DIR = resolve(import.meta.dirname, '../fixtures/nfse-xsd-1.02');
 
 /** O que o próximo POST /nfse faz. `drop`: a Sefin gera a nota, mas a conexão cai antes da resposta. */
 export type FakeEmitBehavior = 'ok' | 'drop' | 'reject' | 'unavailable' | 'duplicate';
@@ -201,9 +201,10 @@ export async function startFakeSefin(): Promise<FakeSefin> {
     sequence += 1;
     const cMun = id.slice(3, 10);
     const cnpj = id.slice(11, 25);
-    const accessKey = `${cMun}22${cnpj}${String(sequence).padStart(13, '0')}2611${String(sequence).padStart(9, '0')}7`;
+    // A chave da v1.02 (NT 009, item 2.17): a série da DPS (5) e 4 caracteres com letras antes do dígito.
+    const accessKey = `${cMun}22${cnpj}${String(sequence).padStart(13, '0')}2611${id.slice(25, 30)}A7KZ7`;
     const xml =
-      `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infNFSe Id="NFS${accessKey}">` +
+      `<NFSe xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infNFSe Id="NFS${accessKey}">` +
       `<nNFSe>${sequence}</nNFSe><dhProc>${state.dhProc}</dhProc>` +
       `${/<toma>.*?<\/toma>/.exec(dpsXml)?.[0] ?? ''}</infNFSe></NFSe>`;
     state.issued.set(id, { accessKey, number: sequence, xml });
@@ -256,7 +257,7 @@ export async function startFakeSefin(): Promise<FakeSefin> {
       const body = chunks.length ? (JSON.parse(Buffer.concat(chunks).toString('utf8')) as Record<string, string>) : {};
       if (req.method === 'POST' && path === '/nfse') {
         const xml = gunzipBase64(body[SEFIN_FIELDS.dpsRequest] ?? '');
-        const errors = check(xml, 'DPS_v1.01.xsd', work, clientPem);
+        const errors = check(xml, 'DPS_v1.02.xsd', work, clientPem);
         if (errors.length) return reply(400, { erros: [{ codigo: 'E1235', descricao: errors.join(' | ') }] });
         state.dpsReceived.push({ xml, clientFingerprint });
         const behavior = state.emitPlan.shift() ?? 'ok';
@@ -288,7 +289,7 @@ export async function startFakeSefin(): Promise<FakeSefin> {
       }
       if (req.method === 'POST' && (m = /^\/nfse\/([0-9A-Z]+)\/eventos$/.exec(path))) {
         const xml = gunzipBase64(body[SEFIN_FIELDS.eventRequest] ?? '');
-        const errors = check(xml, 'pedRegEvento_v1.01.xsd', work, clientPem);
+        const errors = check(xml, 'pedRegEvento_v1.02.xsd', work, clientPem);
         if (errors.length) return reply(400, { erros: [{ codigo: 'E1235', descricao: errors.join(' | ') }] });
         state.eventsReceived.push({ xml, accessKey: m[1]! });
         if (state.eventBehavior === 'reject') {

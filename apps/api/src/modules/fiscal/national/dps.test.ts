@@ -11,16 +11,16 @@ import { buildCancelEvent, latin1Text } from './event.js';
 import { type NfseSignatureAlgorithm, signXml } from './xml-signer.js';
 
 /*
- * C-21b (ADR-0020): a DPS montada pela API passa no XSD oficial v1.01 da Produção Restrita, antes e depois da
+ * C-21b (ADR-0020): a DPS montada pela API passa no XSD oficial v1.02 da Produção Restrita, antes e depois da
  * assinatura, e a assinatura confere com o certificado do A1. Tudo SINTÉTICO: CNPJ, CPF e o A1 autoassinado.
  */
 
-const XSD_DIR = resolve(import.meta.dirname, '../../../../test/fixtures/nfse-xsd-1.01');
+const XSD_DIR = resolve(import.meta.dirname, '../../../../test/fixtures/nfse-xsd-1.02');
 const work = mkdtempSync(join(tmpdir(), 'sl-dps-'));
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 /** Valida com o xmllint (sem rede) e devolve o erro do esquema, se houver. */
-function schemaErrors(xml: string, xsd = 'DPS_v1.01.xsd'): string | null {
+function schemaErrors(xml: string, xsd = 'DPS_v1.02.xsd'): string | null {
   const file = join(work, `doc-${Math.random().toString(36).slice(2)}.xml`);
   writeFileSync(file, xml, 'utf8');
   try {
@@ -72,7 +72,7 @@ const verify = (xml: string): boolean => {
   }
 };
 
-describe('DPS v1.01 (C-21b): montagem', () => {
+describe('DPS v1.02 (C-21b): montagem', () => {
   it('monta o identificador de 45 posições: DPS + IBGE + 2 (CNPJ) + CNPJ + série (5) + número (15)', () => {
     const { id } = buildDps(base);
     expect(id).toBe('DPS270430221122233300018100001000000000000042');
@@ -85,7 +85,7 @@ describe('DPS v1.01 (C-21b): montagem', () => {
     expect(schemaErrors(xml)).toBeNull();
     expect(
       xml.startsWith(
-        '<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.01"><infDPS Id="DPS',
+        '<?xml version="1.0" encoding="UTF-8"?><DPS xmlns="http://www.sped.fazenda.gov.br/nfse" versao="1.02"><infDPS Id="DPS',
       ),
     ).toBe(true);
   });
@@ -186,7 +186,7 @@ describe('DPS v1.01 (C-21b): montagem', () => {
   });
 });
 
-describe('DPS v1.01 (ADR-0049): código municipal, informações complementares e ISS retido', () => {
+describe('DPS v1.02 (ADR-0049): código municipal, informações complementares e ISS retido', () => {
   it('cTribMun depois do cTribNac, infoCompl depois do cServ e tpRetISSQN 2 passam no XSD', () => {
     const { xml } = buildDps({
       ...base,
@@ -212,7 +212,7 @@ describe('DPS v1.01 (ADR-0049): código municipal, informações complementares 
   });
 });
 
-describe('DPS v1.01 (ADR-0049): NBS de vacinação por CNPJ, matriz e filial', () => {
+describe('DPS v1.02 (ADR-0049): NBS de vacinação por CNPJ, matriz e filial', () => {
   /** CNPJs fictícios (matriz /0001 e filial /0002 da mesma raiz, dígitos válidos); os reais só na tela de produção. */
   const estabelecimentos = [
     { nome: 'matriz', cnpj: '11222333000181', series: '10001' },
@@ -246,7 +246,7 @@ describe('DPS v1.01 (ADR-0049): NBS de vacinação por CNPJ, matriz e filial', (
   });
 });
 
-describe('DPS v1.01 (C-21b): assinatura XML-DSig com o A1', () => {
+describe('DPS v1.02 (C-21b): assinatura XML-DSig com o A1', () => {
   it.each<NfseSignatureAlgorithm>(['rsa-sha256', 'rsa-sha1'])(
     '%s: assina infDPS, passa no XSD e confere com o certificado',
     (algorithm) => {
@@ -293,8 +293,25 @@ describe('pedido de evento de cancelamento (C-21c)', () => {
     expect(id).toBe(`PRE${chave}101101`);
     expect(xml).toContain('<xMotivo>Erro na emissão - valor "errado" na nota</xMotivo>');
     const signed = signXml(xml, 'infPedReg', a1, 'rsa-sha256');
-    expect(schemaErrors(signed, 'pedRegEvento_v1.01.xsd')).toBeNull();
+    expect(schemaErrors(signed, 'pedRegEvento_v1.02.xsd')).toBeNull();
     expect(verify(signed)).toBe(true);
+  });
+
+  it('a chave da v1.02, com a série da DPS e letras, também cancela (NT 009, item 2.17)', () => {
+    // Município, ambiente e tipo · CNPJ · número · ano e mês · série da DPS · 4 caracteres sorteados e o dígito.
+    const accessKey = `270430222${CNPJ}0000000000042261210001A7KZ7`;
+    expect(accessKey).toHaveLength(50);
+    const { id, xml } = buildCancelEvent({
+      environment: 'homologation',
+      at: new Date('2026-12-21T18:00:00Z'),
+      appVersion: 'SaudeLivreCRM-1.0',
+      cnpj: CNPJ,
+      accessKey,
+      reasonCode: '1',
+      reason: 'Erro na emissão da nota',
+    });
+    expect(id).toBe(`PRE${accessKey}101101`);
+    expect(schemaErrors(signXml(xml, 'infPedReg', a1, 'rsa-sha256'), 'pedRegEvento_v1.02.xsd')).toBeNull();
   });
 
   it('texto do motivo só em Latin-1; motivo curto ou chave inválida recusam', () => {

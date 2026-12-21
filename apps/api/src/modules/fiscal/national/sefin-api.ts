@@ -46,6 +46,13 @@ export const SEFIN_FIELDS = {
   errorDetail: ['complemento', 'Complemento'],
 } as const;
 
+/**
+ * A chave de acesso da NFS-e (50 posições): município (7), ambiente (1), tipo de inscrição (1), inscrição (14), número da
+ * nota (13), ano e mês (4) e o fim. Até a v1.01, o fim eram 9 números sorteados; na v1.02 (NT 009, item 2.17), a série da
+ * DPS (5) e 4 caracteres sorteados com letras. Depois, o dígito verificador. Aceita as duas.
+ */
+export const NFSE_ACCESS_KEY = /^\d{9}[0-9A-Z]{14}\d{22}[0-9A-Z]{4}\d$/;
+
 /** Compacta (GZip) e codifica em Base64, como a Sefin espera o XML. */
 export const gzipBase64 = (xml: string): string => gzipSync(Buffer.from(xml, 'utf8')).toString('base64');
 export const gunzipBase64 = (b64: string): string =>

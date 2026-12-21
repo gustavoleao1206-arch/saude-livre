@@ -25,7 +25,15 @@ ADR-0049 §4.11, contratos 0.80.0, sem migração.
 - Suíte inteira: contratos 667 de 667; site 4.239 de 4.239; API 2.418 de 2.419, com a única falha na data fixa citada acima. Corrigida, os dois
   arquivos passaram (22 de 22).
 
+## Primeiro envio real e o leiaute v1.02 (21/12/2026, à tarde)
+
+- Serraria, 15h21, DPS 10001/1: recusada com E1235, porque o ambiente de testes só aceita a versão 1.02. O certificado e o pedido foram aceitos.
+- Correção: DPS e cancelamento na v1.02; chave de acesso com letras (NT 009 v1.02, item 2.17) aceita na emissão, no cancelamento e na busca do ADN;
+  regra do banco alargada pela migração `20261221160000_m13_chave_da_nfse_v1_02`.
+- Testes: os novos falharam no código antigo com o mesmo erro do governo. Depois da correção, 86 de 86 nos testes de unidade do fiscal e 45 de 45 nos
+  de ponta a ponta do emissor, da nota de teste, da busca e das contas a pagar (`sl_test`), com os XSD oficiais de 08/12/2026.
+
 ## Não verificado
 
-- O envio à Produção Restrita de verdade: falta o tributo aproximado na Serraria e o A1 na Ponta Verde.
+- A nota de teste aceita, ou recusada só pela E0039: falta repetir o envio com a v1.02 no ar. Na Ponta Verde faltam o A1, o token do IBPT e a série.
 - Varredura HawkScan: a máquina não tem a chave (`HAWK_API_KEY`).
