@@ -281,8 +281,12 @@ for (const [where, size] of [
     await step(page, /Revisão/).click();
     await expect(page.getByLabel("Temperatura (°C)")).toHaveValue("6");
     await expect(page.getByText("Item 3: a nota traz 10 UN e a entrada, 9.")).toBeVisible();
+    // Ainda sem conexão, a conferência aberta de novo tenta guardar e diz que não deu. Só depois a conexão volta: no
+    // build de produção a tela é rápida, e a tentativa (0,7 s depois de abrir) já acharia a conexão de volta.
+    const retry = page.getByRole("button", { name: "Tentar de novo" });
+    await expect(retry).toBeVisible();
     await page.unroute("**/api/v1/stock/receipt-drafts/*");
-    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    await retry.click();
     await expect(page.getByText("Guardada", { exact: true })).toBeVisible();
     await page.reload();
     await expect(page.getByLabel("Temperatura (°C)")).toHaveValue("6");
