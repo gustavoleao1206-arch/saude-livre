@@ -310,7 +310,12 @@ Situação em 21/12/2026. As respostas são do proprietário; o que é do contad
 3. **Aberta, com o contador — códigos e ISS:** o 04.03.03 vale para vacinação? O código municipal é mesmo "004"? O ISS é 3%?
 4. **Aberta, com o contador — PIS e COFINS na nota de 2026:** vão informados? Se forem, a base do IBS/CBS fica menor que a do exemplo.
 5. ~~**2027:** o preço de tabela passa a incluir a CBS e o IBS ou o valor soma por fora?~~ **Respondida em 21/12/2026: o preço já inclui.** O
-   paciente paga o mesmo valor. A confirmar com o contador.
+   paciente paga o mesmo valor, e o imposto sai de dentro dele. **Falta no código:** `noteTaxes` ainda calcula a CBS e o IBS por fora, sobre o
+   preço inteiro menos o ISS, e a opção "Soma ao total da nota" da regra só é exibida. A mesma conta alimenta a prévia da nota, a antecipação
+   (ADR-0055) e a apuração (ADR-0057), então ela muda uma vez para todas, antes do primeiro fechamento de 2027.
+   **Aberta, com o contador:** em 2027 o ISS incide sobre o preço inteiro ou sobre o preço sem a CBS e o IBS? A LC 214/2025 tira o ISS da base da
+   CBS e do IBS até 2032, mas não há regra federal no sentido contrário. Os fiscos divergem, há sentenças contra a inclusão, e a posição de
+   Maceió é **não confirmada** (pesquisa de 21/12/2026, em fontes secundárias).
 6. **Com o proprietário — IBPT:** ele faz o cadastro gratuito e cola o token na tela, um por CNPJ.
 7. ~~**Quando a nota sai na venda para aplicar na hora?**~~ **Respondida em 21/12/2026: no pagamento, como hoje** (espera de 0 minuto). A nota
    pode sair sem o lote.

@@ -22,7 +22,7 @@ pedimos:
 3. A confirmação dos dados do serviço de vacinação nesse emissor:
    - código de tributação nacional 04.03.03 (item 4.03 da lista de serviços);
    - código de tributação municipal, se o município exigir;
-   - alíquota do ISS;
+   - alíquota do ISS, e se a base do ISS em 2027 inclui a CBS e o IBS;
    - série e número inicial da DPS, para continuar sem repetir as notas já emitidas no GISS Online.
 4. A orientação sobre as notas já emitidas no GISS Online no mês da mudança e sobre o cancelamento e a substituição delas.
 
