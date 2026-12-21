@@ -9,7 +9,11 @@ _Atualizado em 21/12/2026 pelo Claude._
 - **O que muda:** a DPS e o pedido de cancelamento saem na v1.02. A chave de acesso da v1.02 traz a série da DPS e 4 caracteres com letras, e o
   sistema passa a aceitá-la na emissão, no cancelamento e na busca das notas recebidas (antes, uma nota assim virava "arquivo não lido").
 - **Migração `20261221160000_m13_chave_da_nfse_v1_02`:** só alarga a regra da chave em `fiscal_distribution_documents`. Nenhuma linha muda.
-- **Ainda não está no ar.** Depois da publicação, repetir a nota de teste da Serraria.
+- **No ar desde 17h33** (publicação 141, producao `40d98390`, main `aa185fb3`), com a migração aplicada. Não repetir. A CI da develop falhou uma
+  vez porque o teste das redes encerradas conta as migrações novas; corrigido em `0b7af6bd` (CI 50877929550 verde).
+- **Nota de teste repetida (18h24, Serraria, DPS 10001/2):** passou pela conferência do leiaute e foi recusada com **E0037**: Maceió (IBGE
+  2704302) não está no cadastro de convênio municipal do sistema nacional, na Produção Restrita. Essa regra vem antes da E0038 (convênio ativo) e
+  da E0039 (município liberado para o emissor nacional). Depende da prefeitura; o pedido em Word já cita o erro.
 
 ## IBPT ligado na Serraria (21/12/2026, 15h18)
 
