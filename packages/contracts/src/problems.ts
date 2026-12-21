@@ -693,6 +693,19 @@ export const PROBLEM_CODES = [
     status: 409,
     message: 'Não há preenchimento manual em uso neste CNPJ.',
   },
+  /** (0.80.0, ADR-0049 §4.11) Teste do XML na Produção Restrita. */
+  {
+    code: 'fiscal.national_test_certificate',
+    status: 422,
+    message:
+      'Este CNPJ não tem certificado A1 válido. Envie o certificado na aba "Certificado digital" antes de testar.',
+  },
+  {
+    code: 'fiscal.national_test_incomplete',
+    status: 422,
+    message:
+      'Faltam dados na configuração fiscal deste CNPJ para montar a nota de teste. Preencha o que a lista mostra.',
+  },
   /** (0.12.0, ADR-0017) CRM, lista de contatos da recepção. */
   {
     code: 'crm.not_in_list',

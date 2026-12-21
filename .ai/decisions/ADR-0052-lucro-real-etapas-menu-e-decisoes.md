@@ -54,7 +54,7 @@
 | 4 | Pacotes: adiantamento, competência, antecipação e gatilho da NFS-e | **No ar** desde 19/12, validada (ADR-0055, contratos 0.74.0, publicação 128) |
 | 5 | Plano de contas, lançamentos, DRE, fechamento, perdas com laudo e exportação | **No ar** desde 19/12, validada (ADR-0056, contratos 0.75.0, publicação 129) |
 | 6 | Imobilizado e depreciação | **No ar** desde 20/12, validada (ADR-0058, contratos 0.77.0, publicação 130) |
-| 7 | Conciliação bancária e de cartões | Pronta, esperando o backup e o OK para publicar (ADR-0059, contratos 0.78.0) |
+| 7 | Conciliação bancária e de cartões | No ar desde 20/12/2026, publicação 132 (ADR-0059, contratos 0.78.0) |
 | 8 | Apuração de CBS e IBS e retenções na fonte | **No ar** desde 20/12, validada (ADR-0057, contratos 0.76.0, publicação 130) |
 | 9 | Comercial: funil, orçamentos e campanhas | Espera a palavra do proprietário e o WhatsApp oficial |
 

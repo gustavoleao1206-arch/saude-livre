@@ -59,6 +59,7 @@ export * from './fiscal.js';
 export * from './fiscal-description.js';
 export * from './fiscal-config.js';
 export * from './fiscal-ibpt.js';
+export * from './fiscal-national-test.js';
 export * from './fiscal-export.js';
 export * from './fiscal-distribution.js';
 export * from './nfe-documents.js';

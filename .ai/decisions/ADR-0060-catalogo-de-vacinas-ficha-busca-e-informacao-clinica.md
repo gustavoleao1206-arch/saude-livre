@@ -1,7 +1,9 @@
 # ADR-0060 — Catálogo de vacinas: ficha, busca e informação clínica
 
 - **Situação:** aceita para construção. O proprietário pediu a modernização do catálogo em 20/12/2026 (arquivo
-  `Prompt_Catalogo_Vacinas_CCA_Saude.txt`). Publicar ainda pede backup e novo OK.
+  `Prompt_Catalogo_Vacinas_CCA_Saude.txt`). No ar desde 20/12/2026 às 15h58 (publicação 132,
+  `producao` a5aebd15), com o backup e o OK dele, e ligado
+  na Serraria às 16h32 do mesmo dia, por escolha dele, e validado por ele às 17h51. Ligado também na Ponta Verde às 18h33, com o OK dele.
 - **Apoia-se em:** ADR-0045 (Central do estoque), ADR-0053 (custo médio por CNPJ), ADR-0054 (catálogo fiscal e insumos), ADR-0013 e ADR-0014
   (aplicação e envio à RNDS).
 - **Diagnóstico e matriz de equivalência:** `.ai/reports/T-0097-diagnostico.md`.
