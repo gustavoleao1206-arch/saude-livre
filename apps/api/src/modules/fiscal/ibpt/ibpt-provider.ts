@@ -123,11 +123,23 @@ const ServiceSchema = z.object({
   Chave: z.string().nullish(),
 });
 
-/** A resposta da API como percentuais conferidos: uma lista, com a linha do código e do estado pedidos. */
+/** Sem o código na tabela, a API devolve 200 com o serviço vazio: código, estado, vigência e versão nulos e tudo zerado. */
+const EmptyServiceSchema = z.object({
+  Codigo: z.literal('').nullable(),
+  UF: z.literal('').nullable(),
+  Nacional: z.literal(0),
+  Versao: z.literal('').nullable(),
+});
+
+/**
+ * A resposta da API como percentuais conferidos: a linha do código e do estado pedidos. O Swagger oficial promete uma
+ * lista, mas quem usa a API recebe UM objeto, e a nossa primeira consulta real (21/12/2026) foi recusada por isso. Lê os
+ * dois.
+ */
 export function quoteFromApi(request: Pick<IbptRequest, 'serviceCode' | 'uf'>, payload: unknown): IbptQuote {
-  if (!Array.isArray(payload)) throw new IbptError('invalid_response');
-  if (payload.length === 0) throw new IbptError('code_not_found');
-  for (const item of payload) {
+  const items: unknown[] = Array.isArray(payload) ? payload : [payload];
+  if (items.every((item) => EmptyServiceSchema.safeParse(item).success)) throw new IbptError('code_not_found');
+  for (const item of items) {
     const parsed = ServiceSchema.safeParse(item);
     if (!parsed.success) continue;
     const s = parsed.data;
