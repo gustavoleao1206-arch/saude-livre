@@ -7,7 +7,14 @@ _Atualizado em 21/12/2026 pelo Claude._
 - **Por quê:** a nota de teste da Serraria voltou com E0037 (Maceió fora do convênio do sistema nacional), e a tela só explicava a E0039.
 - **O que muda:** recusa só com E0037, E0038 ou E0039 é do município. A tela diz o que falta pela primeira delas (aderir ao convênio, ativá-lo ou
   liberar o emissor) e manda pedir à prefeitura. Nas notas de verdade, E0037 e E0038 ganham orientação local. Sem migração.
-- **Ainda não está no ar.** A develop tem junto o estoque novo (T-0098), com migração: a publicação pede backup e OK do Luis.
+- **Ainda não está no ar.** A sessão principal publica junto com o estoque novo (T-0098, com migração) e o catálogo, com backup e OK do Luis.
+
+## Catálogo: os quadrados de marcar passam por baixo da barra da busca (21/12/2026, sem contrato nem migração)
+
+- **Por quê:** pedido do proprietário de 21/12/2026, com uma imagem. Ao rolar, a caixa de marcar e as ações de cada linha (z-10) apareciam por cima
+  da barra presa da busca, também z-10, e atrapalhavam a leitura.
+- **Correção:** a lista e a grade de cartões isolam o próprio empilhamento (`isolate`). O teste novo em `e2e/catalog-workspace.spec.ts` rola a lista e
+  os cartões em 1366 px e 360 px e confere que nenhum controle fica por cima da barra. Sem a correção, falhava com 6.
 
 ## Estoque: tela nova, entrada por etapas e conferência guardada (21/12/2026, contratos 0.81.0, ADR-0061, T-0098)
 
@@ -20,7 +27,8 @@ _Atualizado em 21/12/2026 pelo Claude._
 - **Desligada por padrão.** `STOCK_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`), só onde a Central já está ligada. A tela
   anterior continua, e cada pessoa pode voltar a ela. Como ligar e conferir: `docs/estoque-cca/TELA-NOVA.md`.
 - **Migração `20261221180000_estoque_conferencia_da_nota`:** só cria a tabela `stock_receipt_drafts`. Nenhum saldo, lote, custo ou cadastro muda.
-- **Ainda não está no ar.** A publicação tem migração: pede backup e o OK do proprietário. Parecer e testes em `.ai/reports/T-0098-review.md`.
+- **Na `develop` desde 21/12/2026, com o OK do proprietário ("Pode juntar"). Ainda não está no ar.** A publicação tem migração: pede backup e o
+  OK do proprietário. Parecer e testes em `.ai/reports/T-0098-review.md`.
 
 ## Emissor nacional no leiaute v1.02 (21/12/2026, sem mudar os contratos, ADR-0049 §3 e ADR-0050)
 
