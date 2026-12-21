@@ -351,6 +351,8 @@ export const AUDIT_ACTIONS = [
   'fiscal.ibpt_checked',
   'fiscal.ibpt_rate_saved',
   'fiscal.ibpt_rate_restored',
+  // 0.80.0 (ADR-0049 §4.11): teste do XML na Produção Restrita.
+  'fiscal.national_test_sent',
   // M11 modo A (0.12.0, ADR-0017).
   'crm.contact_list_viewed',
   'crm.contact_registered',
@@ -849,6 +851,7 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'fiscal.ibpt_checked': 'Consulta ao IBPT pedida na hora',
   'fiscal.ibpt_rate_saved': 'Tributos aproximados (IBPT) guardados',
   'fiscal.ibpt_rate_restored': 'Tributos aproximados de volta à tabela automática',
+  'fiscal.national_test_sent': 'Nota de teste enviada à Produção Restrita',
   'crm.contact_list_viewed': 'Lista de contatos do CRM aberta',
   'crm.contact_registered': 'Contato do CRM registrado',
   'crm.contact_voided': 'Registro de contato do CRM anulado',

@@ -1,6 +1,17 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 20/12/2026 pelo Claude._
+_Atualizado em 21/12/2026 pelo Claude._
+
+## Nota de teste na Produção Restrita, por CNPJ (21/12/2026, contratos 0.80.0, ADR-0049 §4.11)
+
+- **Onde:** Fiscal, Configuração fiscal, aba Integrações, "Enviar nota de teste". Só o administrador da rede. Sem migração.
+- **O que faz:** envia ao ambiente de testes do governo uma nota fictícia de R$ 1,00, sem paciente, com a configuração salva e o A1 do CNPJ. Não muda
+  o ambiente, a emissão automática nem a numeração de produção.
+- **Falta para testar de verdade:** os tributos aproximados na Serraria (token do IBPT ou percentuais digitados) e o A1 na Ponta Verde.
+- **NBS 123019900** gravada nos dois CNPJs em 21/12/2026, pela tela. O script `infra/production/correcoes/20261215-nbs-vacinacao.sql` não é mais
+  necessário.
+- **Respostas do proprietário (ADR-0049 §7):** só o emissor nacional em Maceió (pedido em `docs/fiscal/pedido-prefeitura-emissor-nacional.md`), nota no
+  pagamento e preço que já inclui a CBS e o IBS em 2027. O cálculo "por dentro" ainda não está no código: hoje a CBS e o IBS são calculados por fora.
 
 ## Publicação 132 (20/12/2026, 15h58): Conciliação e catálogo de vacinas novo
 

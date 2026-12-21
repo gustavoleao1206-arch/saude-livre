@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.80.0 — 2026-12-21 (Nota de teste na Produção Restrita, por CNPJ)
+
+ADR-0049 §4.11. Sem migração e sem mudança nos campos que já existem.
+
+### Novo
+- `POST /fiscal/settings/:legalEntityId/national-test` (`fiscal.settings.manage`, rede; `Idempotency-Key` obrigatória; sem corpo) →
+  `FiscalNationalTest`: monta uma DPS fictícia de R$ 1,00 com a configuração salva do CNPJ, sem tomador, assina com o A1 dele e envia à
+  Produção Restrita da Sefin Nacional. Não cria nota, não passa pela fila e não muda o ambiente, a emissão automática nem a numeração de
+  produção. Cada envio gasta um número da série de homologação.
+- `outcome`: `accepted` (com a chave e o número), `rejected` (com os códigos e a descrição da Sefin em `errors`) ou `unavailable`. A recusa é um
+  resultado, não um erro HTTP. `municipalityBlocked` é verdadeiro quando a Sefin só apontou a E0039 (`fiscalMunicipalityBlocked`).
+- Problemas `fiscal.national_test_certificate` e `fiscal.national_test_incomplete` (422; o segundo traz em `errors` o que falta). Sem
+  tributos aproximados (IBPT ou digitados) nada é enviado: percentual zerado ou inventado não entra na DPS.
+- Ação de auditoria `fiscal.national_test_sent`, com o resultado, o Id da DPS e os códigos.
+
 ## 0.79.0 — 2026-12-20 (Catálogo de vacinas: lista, indicadores, ficha, comparação e informação clínica)
 
 ADR-0060, T-0097. Migração `20261221090000_m04_catalogo_fichas`, só de acréscimo: uma coluna opcional, dois índices e quatro tabelas.

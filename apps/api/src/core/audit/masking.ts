@@ -252,6 +252,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'reason',
   ],
   'fiscal.ibpt_rate_restored': ['rateId', 'reason', 'tableVersion'],
+  // ADR-0049 §4.11: o Id da DPS de teste traz só o município, o CNPJ, a série e o número.
+  'fiscal.national_test_sent': ['result', 'dpsId', 'errorCodes'],
   'fiscal.document_queued': ['amount'],
   'fiscal.document_authorized': ['number', 'environment'],
   'fiscal.document_rejected': ['code'],

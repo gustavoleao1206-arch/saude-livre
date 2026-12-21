@@ -245,14 +245,32 @@ gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com
   refaz as cópias com a rede definida, uma de cada vez, só nas redes que operam. Ela pode rodar mais de uma vez: preenche
   só o ambiente vazio, e a sequência só sobe. O script da NBS segue o mesmo jeito.
 
+### 4.11 Nota de teste na Produção Restrita, por CNPJ (21/12/2026)
+
+O proprietário autorizou em 21/12/2026 validar o XML de cada CNPJ em homologação. Trocar o ambiente do CNPJ para Produção Restrita não serve
+para isso: a emissão automática da Serraria está ligada, e as vendas pagas, com o nome do paciente, iriam para o ambiente de testes do governo.
+
+- **Ação separada**, na aba Integrações: "Enviar nota de teste". Uma DPS fictícia de R$ 1,00, sem tomador, com a descrição começando por
+  "TESTE DE INTEGRAÇÃO - SEM VALOR FISCAL.", a configuração salva e o A1 do CNPJ. Só o administrador da rede, com confirmação.
+- **O destino é sempre a Produção Restrita** (`NFSE_SEFIN_URL_HOMOLOGATION`, `tpAmb` 2). O serviço nem lê o endereço de produção.
+- **Nada muda no CNPJ:** não cria nota, não usa a fila, não mexe no ambiente, na emissão automática nem na numeração de produção. O número sai da
+  sequência de homologação e é gasto antes do envio: um teste sem resposta não reusa o número.
+- **Sem inventar:** faltando o A1, um código da configuração ou os tributos aproximados (IBPT ou digitados), nada é enviado e a tela lista o que
+  falta.
+- **A descrição do erro da Sefin aparece na tela** só aqui, porque a DPS não leva dado pessoal (mesmo assim, sequências de 11 dígitos saem
+  mascaradas). Nas notas de verdade continua só o código com a orientação local.
+- **E0039 sozinha** quer dizer que o município não aceita o emissor nacional para o CNPJ. A tela diz isso e avisa que outras regras só podem ser
+  conferidas depois da liberação.
+- A auditoria guarda quem testou, o resultado, o Id da DPS e os códigos. O XML volta na resposta, para baixar, e não é gravado como nota.
+
 ## 5. Etapas e prazos
 
 | Etapa | Conteúdo | Depende de | Prazo |
 |---|---|---|---|
 | 1 | Dados do estabelecimento, descrição automática, retrato, prévia, série por ambiente, IBS/CBS por vigência, diagnóstico. Contratos 0.60.0, migração, API e testes (Claude); telas em abas T-0090 (Codex) | nada | API 16/12; telas 17/12; `develop`/`main` 18/12 |
 | 2 | IBPT: estrutura, CSV, manual autorizado, consulta à API e rotina (contratos 0.63.0, prontos em 18/12); tela T-0093 | cadastro gratuito e token (pergunta 6) | API e tela 18/12; teste real quando o token estiver na tela |
-| 3 | Lote na venda e espera da aplicação | perguntas 7 e 8 | 2 dias depois das respostas |
-| 4 | Emissor em Maceió: GISS Online, ou nacional quando liberado | pergunta 1 e manual oficial | a estimar com o manual |
+| 3 | Lote na venda e espera da aplicação: **cancelada** pela resposta 7 (a nota sai no pagamento) | — | — |
+| 4 | Emissor em Maceió: só o nacional, quando a prefeitura liberar. A nota de teste por CNPJ (4.11) confere o caminho | liberação da prefeitura | sem data |
 
 Produção restrita do emissor, homologação e produção: só com o OK do proprietário. Nada é publicado no ccasaude.com por
 esta sessão.
@@ -283,24 +301,23 @@ nos testes da API, no banco de teste.
 
 ## 7. Perguntas ao proprietário (com o contador)
 
-1. **Maceió:** a prefeitura hoje só aceita nota do Lucro Real pelo GISS Online. Qual caminho? (a) continuar emitindo no
-   sistema atual enquanto o CRM prepara tudo; (b) ligar o CRM ao GISS Online (precisa do manual do webservice e do acesso
-   de homologação da prefeitura; ver se tem custo); (c) pedir à prefeitura a liberação do emissor nacional. Recomendação:
-   (b) e (c) juntos, pelo contador.
-2. ~~**NBS:** 1.2301.19.00 ou 1.2301.99.00?~~ **Respondida em 15/12/2026:** 1.2301.99.00 (`123019900`), Anexo III,
-   item 20 (ver 4.10).
-3. **Códigos e ISS:** o 04.03.03 vale para vacinação? O código municipal é mesmo "004"? O ISS é 3%?
-4. **PIS e COFINS na nota:** vão informados? Se forem, a base do IBS/CBS fica menor que a do exemplo.
-5. **2027:** a partir de 01/01/2027 a CBS e o IBS somam ao total da nota. O preço de tabela passa a incluir ou o valor
-   soma por fora?
-6. **IBPT:** o cadastro é gratuito, com o CNPJ e um e-mail, e dá um token por CNPJ. Quem faz? O token é colado na tela,
-   nunca no chat.
-7. **Quando a nota sai, na venda para aplicar na hora:** no pagamento, como hoje (sem lote se ainda não aplicou), ou
-   esperar a aplicação até um tempo, para sair com o lote? Recomendação: esperar até 2 horas.
-8. **Lote na venda:** só sugerir o lote (por FEFO) e a aplicação já vir com ele marcado, ou reservar o estoque na venda?
-   Recomendação: só sugerir. Reservar mexe no estoque e pode prender dose de quem não aplicou.
-9. **Pacote e venda antecipada:** confirmar a nota no pagamento com "VACINAS CONTRATADAS", sem lote, uma nota só.
-10. **Ordem:** etapa 1 já; depois a 2 (IBPT), a 3 (lote na venda) e a 4 (Maceió)?
+Situação em 21/12/2026. As respostas são do proprietário; o que é do contador continua aberto.
+
+1. ~~**Maceió:** qual caminho?~~ **Respondida em 21/12/2026: só o emissor nacional.** Pedir à prefeitura a liberação e não integrar o GISS
+   Online. Até lá, as notas continuam saindo pelo sistema da prefeitura. Texto do pedido: `docs/fiscal/pedido-prefeitura-emissor-nacional.md`.
+2. ~~**NBS:** 1.2301.19.00 ou 1.2301.99.00?~~ **Respondida em 15/12/2026:** 1.2301.99.00 (`123019900`), Anexo III, item 20 (ver 4.10). Gravada
+   nos dois CNPJs pela tela em 21/12/2026, com o histórico de quem mudou; o script de correção não é mais necessário.
+3. **Aberta, com o contador — códigos e ISS:** o 04.03.03 vale para vacinação? O código municipal é mesmo "004"? O ISS é 3%?
+4. **Aberta, com o contador — PIS e COFINS na nota de 2026:** vão informados? Se forem, a base do IBS/CBS fica menor que a do exemplo.
+5. ~~**2027:** o preço de tabela passa a incluir a CBS e o IBS ou o valor soma por fora?~~ **Respondida em 21/12/2026: o preço já inclui.** O
+   paciente paga o mesmo valor. A confirmar com o contador.
+6. **Com o proprietário — IBPT:** ele faz o cadastro gratuito e cola o token na tela, um por CNPJ.
+7. ~~**Quando a nota sai na venda para aplicar na hora?**~~ **Respondida em 21/12/2026: no pagamento, como hoje** (espera de 0 minuto). A nota
+   pode sair sem o lote.
+8. ~~**Lote na venda?**~~ Segue a resposta 7: a venda não sugere nem reserva lote.
+9. ~~**Pacote e venda antecipada?**~~ **Respondida em 19/12/2026 (ADR-0055 §4):** no pagamento, "VACINAS CONTRATADAS", sem lote, uma nota só;
+   o momento é configurável por CNPJ.
+10. ~~**Ordem das etapas?**~~ Superada pelo plano do Lucro Real (ADR-0052). A etapa do GISS sai pela resposta 1.
 
 ## 8. Riscos
 

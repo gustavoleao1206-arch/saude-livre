@@ -272,6 +272,14 @@ export interface FiscalData
   /** `GET /fiscal/diagnostics` (`fiscal.settings.manage`, rede): o painel 🟢🟡🔴⚪ de cada CNPJ (só conferências locais). */
   diagnostics(): Promise<C.FiscalDiagnostics>;
 
+  /**
+   * `POST /fiscal/settings/:legalEntityId/national-test` (`fiscal.settings.manage`, rede; `Idempotency-Key`) → 200: envia
+   * uma DPS fictícia de R$ 1,00, sem tomador, à Produção Restrita (0.80.0, ADR-0049 §4.11). A recusa da Sefin vem no
+   * resultado (`rejected`). Recusas daqui: `fiscal.national_test_certificate` e `fiscal.national_test_incomplete`, esta
+   * com a lista do que falta. Cada chamada gasta um número de teste.
+   */
+  sendNationalTest(legalEntityId: string): Promise<C.FiscalNationalTest>;
+
   // ------------------------------------------------------------ 0.63.0 (ADR-0049 etapa 2): tabela do IBPT
 
   /**
@@ -579,6 +587,13 @@ export function createFiscalData(session: C.SessionContext): FiscalData {
       const fileName = FILE_NAME.exec(result.response.headers.get("content-disposition") ?? "")?.[1] ?? "NFe.xml";
       return { fileName, blob: result.data };
     },
+    sendNationalTest: async (legalEntityId) =>
+      parseData(
+        C.FiscalNationalTestSchema,
+        await browserApi.POST("/api/v1/fiscal/settings/{legalEntityId}/national-test", {
+          params: { path: { legalEntityId: pathId(legalEntityId) }, header: creationHeaders(session) },
+        }),
+      ),
     ibpt: async (legalEntityId) =>
       parseData(
         C.FiscalIbptStateSchema,

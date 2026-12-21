@@ -6311,6 +6311,7 @@
                 "fiscal.ibpt_checked",
                 "fiscal.ibpt_rate_saved",
                 "fiscal.ibpt_rate_restored",
+                "fiscal.national_test_sent",
                 "crm.contact_list_viewed",
                 "crm.contact_registered",
                 "crm.contact_voided",
@@ -53687,6 +53688,149 @@
         ]
       }
     },
+    "/api/v1/fiscal/settings/{legalEntityId}/national-test": {
+      "post": {
+        "description": "A DPS sai com a configuração gravada do CNPJ e o A1 dele, sem tomador, de R$ 1,00. Não cria nota, não passa pela fila e não muda o ambiente nem a emissão automática. A recusa da Sefin é um resultado (`rejected`), não um erro.",
+        "operationId": "sendFiscalNationalTest",
+        "parameters": [
+          {
+            "name": "legalEntityId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "O que a Sefin respondeu, com os códigos e a DPS enviada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FiscalNationalTest"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Problem (application/problem+json): `resource.not_found`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Problem (application/problem+json): `fiscal.national_test_certificate`, `fiscal.national_test_incomplete`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Envia uma DPS de teste do CNPJ à Produção Restrita da Sefin Nacional (sem valor fiscal)",
+        "tags": [
+          "fiscal"
+        ]
+      }
+    },
     "/api/v1/fiscal/accounting-export/options": {
       "get": {
         "operationId": "getFiscalAccountingExportOptions",
@@ -74989,6 +75133,8 @@
               "fiscal.ibpt_file_other_uf",
               "fiscal.ibpt_table_expired",
               "fiscal.ibpt_no_manual_rate",
+              "fiscal.national_test_certificate",
+              "fiscal.national_test_incomplete",
               "crm.not_in_list",
               "crm.void_not_allowed",
               "crm.channel_not_allowed",
@@ -78219,6 +78365,7 @@
               "fiscal.ibpt_checked",
               "fiscal.ibpt_rate_saved",
               "fiscal.ibpt_rate_restored",
+              "fiscal.national_test_sent",
               "crm.contact_list_viewed",
               "crm.contact_registered",
               "crm.contact_voided",
@@ -113726,6 +113873,7 @@
               "fiscal.ibpt_checked",
               "fiscal.ibpt_rate_saved",
               "fiscal.ibpt_rate_restored",
+              "fiscal.national_test_sent",
               "crm.contact_list_viewed",
               "crm.contact_registered",
               "crm.contact_voided",
@@ -120954,6 +121102,113 @@
         "required": [
           "reason"
         ]
+      },
+      "FiscalNationalTest": {
+        "type": "object",
+        "properties": {
+          "legalEntityId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "homologation"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "accepted",
+              "rejected",
+              "unavailable"
+            ]
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "dpsId": {
+            "type": "string",
+            "pattern": "^DPS\\d{7}2[0-9A-Z]{14}\\d{20}$"
+          },
+          "series": {
+            "type": "string",
+            "pattern": "^\\d{1,5}$"
+          },
+          "number": {
+            "type": "string",
+            "pattern": "^\\d{1,15}$"
+          },
+          "accessKey": {
+            "nullable": true,
+            "type": "string"
+          },
+          "nfseNumber": {
+            "nullable": true,
+            "type": "string"
+          },
+          "errors": {
+            "maxItems": 20,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FiscalNationalTestError"
+            }
+          },
+          "municipalityBlocked": {
+            "type": "boolean"
+          },
+          "approximateSource": {
+            "type": "string",
+            "maxLength": 120
+          },
+          "dpsXml": {
+            "type": "string",
+            "maxLength": 100000
+          }
+        },
+        "required": [
+          "legalEntityId",
+          "environment",
+          "outcome",
+          "sentAt",
+          "dpsId",
+          "series",
+          "number",
+          "accessKey",
+          "nfseNumber",
+          "errors",
+          "municipalityBlocked",
+          "approximateSource",
+          "dpsXml"
+        ],
+        "additionalProperties": false
+      },
+      "FiscalNationalTestError": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "maxLength": 20
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "detail": {
+            "nullable": true,
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "detail"
+        ],
+        "additionalProperties": false
       },
       "FiscalExportOptions": {
         "type": "object",
