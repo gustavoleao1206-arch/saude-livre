@@ -373,7 +373,7 @@ describe('ADR-0061: conferência da nota em andamento (banco de teste)', () => {
       }),
     );
     expect(events.map((e) => e.action)).toEqual(['stock.receipt_draft_started', 'stock.receipt_draft_discarded']);
-    expect(events[1]).toMatchObject({ entityLabel: 'NF 512', unitId });
+    expect(events[1]).toMatchObject({ entityLabel: 'NF 512', unitId, changes: { invoiceNumber: 512 } });
     expect(JSON.stringify(events)).not.toContain('1234.50');
   });
 
