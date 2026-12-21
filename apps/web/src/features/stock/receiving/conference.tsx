@@ -47,7 +47,7 @@ import {
 } from "./model";
 import { NoteStep } from "./note-step";
 import { useOrderPrices } from "./prices";
-import { dataOf, useSupplier, type Registry } from "./registry";
+import { dataOf, deniedMessage, useSupplier, type Registry, type Remote } from "./registry";
 import { ReviewStep } from "./review-step";
 
 /** Uma nota aberta na tela: a guardada na API ou a que ainda não deu para guardar. */
@@ -169,7 +169,9 @@ export function Conference({
     status: "done",
   });
   const [attempt, setAttempt] = useState(0);
-  const matching = !!opened.note?.items.length && known !== null && productsReady && match.key !== known;
+  const matching =
+    !!opened.note?.items.length &&
+    (registry.products.status === "loading" || (known !== null && productsReady && match.key !== known));
   const draftId = opened.draft?.id ?? null;
   const latest = useRef({ products, onDone, draftId });
   useEffect(() => {
@@ -483,6 +485,12 @@ export function Conference({
             </div>
           </header>
           <SaveNotice state={save.state} reload={onReload} back={back} />
+          {step !== "nota" && values.items.length > 0 && (
+            <RegistryNotice remote={registry.products} what="as apresentações de vacina" />
+          )}
+          {step !== "nota" && values.consumables.length > 0 && (
+            <RegistryNotice remote={registry.consumables} what="os insumos" />
+          )}
           {match.status === "error" && match.key === known && (
             <Alert>
               <p>
@@ -591,6 +599,24 @@ function SaveBadge({ state, retry }: { state: SaveState; retry: () => void }) {
       />
       {state.status === "saved" ? "Guardada" : "Guardando…"}
     </span>
+  );
+}
+/** Sem o cadastro na tela, "sem apresentação" pode ser só a consulta que falhou: a lista diz qual é o caso. */
+function RegistryNotice({ remote, what }: { remote: Remote<unknown[]>; what: string }) {
+  if (remote.status !== "error") return null;
+  return (
+    <Alert>
+      <p>
+        {remote.denied
+          ? deniedMessage(what)
+          : `Não foi possível carregar ${what}. O que já foi escolhido continua guardado.`}
+      </p>
+      {!remote.denied && (
+        <Button type="button" variant="outline" size="sm" onClick={remote.reload}>
+          Tentar de novo
+        </Button>
+      )}
+    </Alert>
   );
 }
 function Alert({ children }: { children: ReactNode }) {

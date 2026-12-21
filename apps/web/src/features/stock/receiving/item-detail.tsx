@@ -248,7 +248,7 @@ function VaccineFields({ index }: { index: number }) {
     <>
       {source && <FromNote source={source} />}
       <Block title="Apresentação" plain>
-        {matching && !product && (
+        {matching && !product && registry.products.status === "ready" && (
           <p role="status" className="text-sm text-muted-foreground">
             Procurando a apresentação pelos códigos da nota…
           </p>

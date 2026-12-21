@@ -20,6 +20,9 @@ export function remoteOf<T>(state: { data?: T; error?: unknown; loading: boolean
   if (error === undefined) return { status: "loading", reload };
   return { status: "error", denied: error instanceof ProblemError && DENIED.includes(error.code), error, reload };
 }
+/** `what` com o artigo: "as apresentações" vira "às apresentações". */
+export const deniedMessage = (what: string) =>
+  `Seu perfil não tem acesso ${what.replace(/^as /, "às ").replace(/^os /, "aos ")}. Peça a quem administra a rede.`;
 export const dataOf = <T>(remote: Remote<T[]>): T[] => (remote.status === "ready" ? remote.data : []);
 
 export interface Registry {

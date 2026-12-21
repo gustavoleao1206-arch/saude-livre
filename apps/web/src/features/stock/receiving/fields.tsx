@@ -11,7 +11,7 @@ import { problemMessage } from "@/lib/api/problem";
 import { focusClass } from "../center/common";
 import { selectClass } from "../shared";
 import { maskMoney, type ReceiptValues } from "./form";
-import type { Remote } from "./registry";
+import { deniedMessage, type Remote } from "./registry";
 
 export type Name = FieldPath<ReceiptValues>;
 /** Marca o controle do campo: os avisos e a revisão levam o foco até ele (`focusField`). */
@@ -211,7 +211,7 @@ export function RemoteSelect<T>({
       ? `Carregando ${what}…`
       : remote.status === "error"
         ? remote.denied
-          ? `Seu perfil não tem acesso a ${what}. Peça a quem administra a rede.`
+          ? deniedMessage(what)
           : `Não foi possível carregar ${what}. ${problemMessage(remote.error)}`
         : none
           ? empty

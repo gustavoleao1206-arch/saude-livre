@@ -174,6 +174,8 @@ describe("os cadastros que os campos consultam", () => {
     });
     const { user } = mount();
     await upload(one);
+    // A lista dos itens já diz que é a consulta que falhou, e não que falta apresentação.
+    expect(await screen.findByText(/Não foi possível carregar as apresentações de vacina/)).toBeVisible();
     const panel = await openItem(user, /VACINA SINTETICA UM/);
     const field = within(panel).getByLabelText("Apresentação que chegou");
     expect(field).toHaveDisplayValue("Lista indisponível");
@@ -186,13 +188,14 @@ describe("os cadastros que os campos consultam", () => {
     await waitFor(() => expect(field).not.toHaveDisplayValue("Lista indisponível"));
     expect(within(panel).getByLabelText("Lote 1")).toHaveValue("OUTRO-1");
     await waitFor(() => expect(field).toHaveValue(supplyId(101)));
+    expect(screen.queryByText(/Não foi possível carregar as apresentações/)).toBeNull();
   });
   it("sem acesso é diferente de falha: não oferece tentar de novo", async () => {
     withCatalog({ listProducts: () => Promise.reject(problem("access.forbidden")) });
     const { user } = mount();
     await upload(one);
     const panel = await openItem(user, /VACINA SINTETICA UM/);
-    expect(within(panel).getByText(/Seu perfil não tem acesso a as apresentações|não tem acesso/)).toBeVisible();
+    expect(within(panel).getByText(/Seu perfil não tem acesso às apresentações/)).toBeVisible();
     expect(within(panel).queryByRole("button", { name: "Tentar de novo" })).toBeNull();
   });
   it("sem nenhum cadastro, a tela diz isso e cadastra dali, sem sair da conferência", async () => {

@@ -270,6 +270,7 @@ export function StockHomePage() {
             )}
             {stocked.length === 0 && (
               <NothingHere
+                everywhere={!unit}
                 filtered={!!(filter || search)}
                 inEmpty={empty.length > 0 && !!search}
                 next={
@@ -417,7 +418,17 @@ function EmptyVaccines({
     </details>
   );
 }
-function NothingHere({ filtered, inEmpty, next }: { filtered: boolean; inEmpty: boolean; next: ReactNode }) {
+function NothingHere({
+  everywhere,
+  filtered,
+  inEmpty,
+  next,
+}: {
+  everywhere: boolean;
+  filtered: boolean;
+  inEmpty: boolean;
+  next: ReactNode;
+}) {
   if (filtered)
     return (
       <p className="px-4 py-8 text-center text-sm text-muted-foreground">
@@ -426,7 +437,7 @@ function NothingHere({ filtered, inEmpty, next }: { filtered: boolean; inEmpty: 
     );
   return (
     <div className="flex flex-col items-center gap-3 px-4 py-8 text-center">
-      <p className="font-semibold">Nenhuma dose nesta unidade</p>
+      <p className="font-semibold">{everywhere ? "Nenhuma dose nas unidades" : "Nenhuma dose nesta unidade"}</p>
       {next}
     </div>
   );
