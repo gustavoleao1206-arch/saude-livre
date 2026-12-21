@@ -365,7 +365,7 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 99: a função que confere a contagem zerada da implantação (adendo do ADR-0045), sem DML.
     // 100: a conciliação bancária (ADR-0059): tabelas, visões, colunas e funções, sem DML nos dados que existem.
     // 101: as fichas do catálogo (ADR-0060): uma coluna opcional, dois índices e quatro tabelas novas, sem DML.
-    // 102: a chave de acesso da NFS-e na v1.02 (ADR-0050), só a restrição, sem DML.
+    // 102: a chave da NFS-e na v1.02 (ADR-0050): só alarga a regra do formato em fiscal_distribution_documents, sem DML.
     // 103: a conferência da nota (ADR-0061): uma tabela nova, sem DML.
     expect(names.length).toBe(103);
     for (const name of names) {
