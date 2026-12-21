@@ -38,6 +38,10 @@ navegador ──► Traefik (TLS, Let's Encrypt) ──► web :3100 ──► A
 | Recursos | memória 1280 MiB, 1,5 CPU |
 | Labels | gerados pelo Coolify (sem labels customizados) |
 
+**Memória da montagem.** O `next build` checa os tipos de tudo o que está na imagem, e o Node da VPS para em 2 GB. Por isso os testes do site ficam
+de fora (`.dockerignore`). Se a publicação falhar com `JavaScript heap out of memory`, o site segue na versão anterior. Meça com
+`NODE_OPTIONS=--max-old-space-size=1536 pnpm --filter @sl/web build` antes de pensar em aumentar o limite: a máquina também atende o banco.
+
 Variáveis (runtime, **sem interpolação**, nenhuma de build):
 
 | Variável | Produção |
