@@ -77,9 +77,11 @@ export function receive(
       doses = dosesPerUnit * item.quantity;
     if (!Number.isSafeInteger(doses) || item.lots.reduce((n, l) => n + l.doses, 0) !== doses)
       fail("stock.conversion_invalid", `${path}.lots.0.doses`);
-    const cost = C.acquisitionCostCents(item.costs);
-    if (cost < 0n || (item.isBonus && cost !== 0n)) fail("validation_failed", `${path}.costs.product`);
-    total += cost;
+    const invoiceCents = C.acquisitionCostCents(item.costs);
+    if (invoiceCents < 0n) fail("validation_failed", `${path}.costs.discount`);
+    // Como na API: a bonificação conta no total da nota, e o custo da dose fica zero.
+    total += invoiceCents;
+    const cost = item.isBonus ? 0n : invoiceCents;
     const unitCost = C.costPerDoseTicks(cost, doses);
     let orderNumber: number | null = null,
       priceVariancePercent: number | null = null;

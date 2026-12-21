@@ -64,7 +64,7 @@ export interface RawBody {
   readonly bytes: Uint8Array<ArrayBuffer>;
   readonly type: string;
 }
-type Handler = (api: Apis, ids: string[], query: Query, body: never) => Promise<unknown>;
+type Handler = (api: Apis, ids: string[], query: Query, body: never, idempotencyKey?: string) => Promise<unknown>;
 /** O arquivo que a rota devolve como binário (o download do arquivo sanitário). */
 interface FileResult {
   readonly blob: Blob;
@@ -234,7 +234,13 @@ const ROUTES = [
   route("GET", "stock/profitability", 200, (a, _i, q) => a.stock.profitability(q)),
   route("GET", "stock/abc", 200, (a, _i, q) => a.stock.abc(q)),
   route("GET", "stock/receipts", 200, (a, _i, q) => a.stock.receipts(q)),
-  route("POST", "stock/receipts", 201, (a, _i, _q, b) => a.stock.createReceipt(b), true),
+  route("POST", "stock/receipts", 201, (a, _i, _q, b, key) => a.stock.createReceipt(b, key), true),
+  // ADR-0061 (0.81.0): a conferência da nota em andamento.
+  route("GET", "stock/receipt-drafts", 200, (a, _i, q) => a.stock.receiptDrafts(q as never)),
+  route("POST", "stock/receipt-drafts", 201, (a, _i, _q, b) => a.stock.createReceiptDraft(b), true),
+  route("GET", "stock/receipt-drafts/:id", 200, (a, [id]) => a.stock.receiptDraft(id!)),
+  route("PUT", "stock/receipt-drafts/:id", 200, (a, [id], _q, b) => a.stock.updateReceiptDraft(id!, b)),
+  route("DELETE", "stock/receipt-drafts/:id", 204, (a, [id]) => a.stock.discardReceiptDraft(id!)),
   // (ADR-0037, etapa 2) O corpo é o próprio arquivo: o servidor fictício o entrega como `{ bytes, type }`.
   route("POST", "stock/receipts/read-document", 200, (a, _i, _q, b: RawBody) =>
     a.stock.readReceiptDocument(new File([b.bytes], "documento", { type: b.type })),
@@ -437,7 +443,7 @@ export function createFakeSuppliesApi() {
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const query = Object.fromEntries(request.search);
-    const result = await found.r.handler(apis, ids, query, request.body as never);
+    const result = await found.r.handler(apis, ids, query, request.body as never, request.idempotencyKey ?? undefined);
     if (found.r.binary) {
       const file = result as FileResult;
       return {

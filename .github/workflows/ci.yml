@@ -180,6 +180,8 @@ jobs:
       SALES_DESK_UNITS: '*'
       PACKAGE_WORKSPACE_UNITS: '*'
       STOCK_CENTRAL_UNITS: '*'
+      # A tela nova do estoque (ADR-0061). O job e2e continua conferindo a central anterior.
+      STOCK_REDESIGN_UNITS: '*'
       CATALOG_WORKSPACE_UNITS: '*'
     services:
       postgres:
@@ -216,7 +218,7 @@ jobs:
         run: pnpm --filter @sl/web exec playwright install --with-deps chromium
 
       - name: Balcão, teclado, filtros, recuperação e acessibilidade
-        run: pnpm --filter @sl/web test:e2e vendas-balcao quick-sale vendas-tempo packages-plan packages-workspace packages-coverage packages.spec.ts --project=chromium --workers=1 --retries=0 --reporter=list
+        run: pnpm --filter @sl/web test:e2e vendas-balcao quick-sale vendas-tempo packages-plan packages-workspace packages-coverage packages.spec.ts stock-redesign --project=chromium --workers=1 --retries=0 --reporter=list
 
       - name: Venda, recebimento e fechamento com API e PostgreSQL de teste
         run: bash scripts/e2e-fullstack.sh --project=fullstack-desk --project=fullstack-packages --project=fullstack-catalog --workers=1 --retries=0 --reporter=list

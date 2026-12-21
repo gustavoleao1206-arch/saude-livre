@@ -100,7 +100,7 @@ export function postConsumable(db: StockState, supplies: SuppliesStore, s: C.Ses
 export function matchConsumable(
   db: StockState,
   supplies: SuppliesStore,
-  supplierId: string,
+  supplierId: string | null,
   item: { supplierCode: string | null; gtin: string | null },
   vaccineLinkUsedAt: string | null,
   isVaccine: boolean,

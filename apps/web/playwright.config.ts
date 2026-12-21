@@ -56,6 +56,7 @@ const PASSWORD_RESET_REAL_SPEC = /password-reset-real\.spec\.ts$/;
 // No Firefox (com a API fictícia): o login, a sessão e a navegação básica.
 const FIREFOX_SPECS = [/auth\.spec\.ts$/, /sessao\.spec\.ts$/, /credenciais\.spec\.ts$/, /smoke\.spec\.ts$/];
 if (process.env.STOCK_CENTRAL_UNITS === "*") FIREFOX_SPECS.push(/stock-workspace\.spec\.ts$/);
+if (process.env.STOCK_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/stock-redesign\.spec\.ts$/);
 if (process.env.CATALOG_WORKSPACE_UNITS === "*") FIREFOX_SPECS.push(/catalog-workspace\.spec\.ts$/);
 
 export default defineConfig({

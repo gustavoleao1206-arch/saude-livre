@@ -11,6 +11,7 @@ import { createPurchasesData } from "@/features/purchases/data";
 import { createPurchaseQuotesData } from "@/features/purchases/quotes-data";
 import { createColdChainData } from "@/features/stock/cold-chain-data";
 import { createStockData } from "@/features/stock/data";
+import { blankReceipt, draftForm } from "@/features/stock/receiving/form";
 import { createSuppliersData } from "@/features/suppliers/data";
 import { createStockMock } from "@/mocks/supplies/stock";
 import { getMockSession } from "@/mocks/session";
@@ -90,6 +91,14 @@ interface Case {
 }
 
 const reason = { reason: "Motivo sintético" };
+/** A conferência em branco: o que importa aqui é a requisição. */
+const RECEIPT_DRAFT: C.StockReceiptDraftCreateRequest = {
+  unitId,
+  source: null,
+  fromXml: false,
+  form: draftForm(blankReceipt(unitId, "11222333000181")),
+  pendingCount: 2,
+};
 const CASES: readonly Case[] = [
   // --- catálogo
   {
@@ -612,6 +621,41 @@ const CASES: readonly Case[] = [
     method: "POST",
     path: "stock/receipts",
     creation: true,
+  },
+  {
+    name: "stock.receiptDrafts",
+    call: (a) => a.stock.receiptDrafts({ unitId }),
+    method: "GET",
+    path: "stock/receipt-drafts",
+    query: { unitId },
+  },
+  {
+    name: "stock.receiptDraft",
+    call: (a) => a.stock.receiptDraft(ID),
+    method: "GET",
+    path: `stock/receipt-drafts/${ID}`,
+  },
+  {
+    name: "stock.createReceiptDraft",
+    call: (a) => a.stock.createReceiptDraft(RECEIPT_DRAFT),
+    method: "POST",
+    path: "stock/receipt-drafts",
+    creation: true,
+    body: RECEIPT_DRAFT,
+  },
+  {
+    name: "stock.updateReceiptDraft",
+    call: (a) => a.stock.updateReceiptDraft(ID, { version: 3, form: RECEIPT_DRAFT.form, pendingCount: 1 }),
+    method: "PUT",
+    path: `stock/receipt-drafts/${ID}`,
+    body: { version: 3, form: RECEIPT_DRAFT.form, pendingCount: 1 },
+  },
+  {
+    name: "stock.discardReceiptDraft",
+    call: (a) => a.stock.discardReceiptDraft(ID),
+    method: "DELETE",
+    path: `stock/receipt-drafts/${ID}`,
+    noContent: true,
   },
   {
     name: "stock.readReceiptDocument",
