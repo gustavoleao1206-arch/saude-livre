@@ -21,6 +21,8 @@ Estão em `~/Desktop/NFSE-DOC`, baixadas em 27/11 de gov.br/nfse:
 - os XSD da Produção Restrita, de 24/11/2026;
 - a NT 009, v1.01.
 
+Desde 21/12/2026 o emissor usa o leiaute **v1.02** (Anexo I de 10/12/2026, XSD de 08/12/2026 e NT 009 v1.02): ver o ADR-0049.
+
 ## Decisão
 
 ### 1. Certificado A1 (`fiscal_certificates`)
@@ -44,7 +46,7 @@ Estão em `~/Desktop/NFSE-DOC`, baixadas em 27/11 de gov.br/nfse:
 ### 2. Emissor nacional (próximo passo, C-21b e C-21c)
 
 - O adaptador `national` implementa o `FiscalProvider`. O ambiente vem da configuração do CNPJ: `disabled`, depois `homologation` (Produção Restrita) e, por fim, `production`.
-- A DPS é montada pelo leiaute v1.01 e validada contra os XSD nos testes. É assinada em XML-DSig, de forma envelopada sobre `infDPS`, com a chave do A1. Depois é compactada (GZip), codificada em Base64 e enviada em `POST /nfse` à Sefin Nacional, com TLS mútuo feito com o próprio A1.
+- A DPS é montada pelo leiaute v1.02 e validada contra os XSD nos testes. É assinada em XML-DSig, de forma envelopada sobre `infDPS`, com a chave do A1. Depois é compactada (GZip), codificada em Base64 e enviada em `POST /nfse` à Sefin Nacional, com TLS mútuo feito com o próprio A1.
 - O cancelamento é um pedido de evento assinado, em `POST /nfse/{chave}/eventos`.
 - O número da DPS é sequencial por CNPJ e série, e o identificador segue o manual. Assim, o reenvio depois de uma falha de rede consulta `/dps/{id}` antes de emitir de novo, sem nota duplicada.
 - A produção só liga com o proprietário. O simulado continua fora de produção, e o emissor desligado é o padrão.
@@ -54,7 +56,7 @@ Estão em `~/Desktop/NFSE-DOC`, baixadas em 27/11 de gov.br/nfse:
 - **Configuração** (`fiscal_settings`, grupo `national` do contrato): ambiente (`disabled`, `homologation`, `production`), NBS, regime especial, série e próximo número da DPS, alíquota na DPS (só sem convênio ativo, E0617 e E0619), tributos aproximados (pTotTrib) e o IBS/CBS (CST, cClassTrib e cIndOp, sugerido `030101`). Ligar exige o A1 ativo; a produção exige ainda `NFSE_PRODUCTION_ENABLED=true` no servidor. Na mesma série, o próximo número só avança.
 - **Montagem** (`modules/fiscal/national/dps.ts`): a clínica como prestadora (tpEmit 1), não optante (Lucro Real, F7), serviço tributável no município do CNPJ, sem retenção. O prestador vai só com o CNPJ, a inscrição e o regime (E0218); o tomador, com o CPF ou o CNPJ e o nome, sem endereço. O grupo IBS/CBS vai sempre (obrigatório desde a competência 01/10/2026, E0855). Fora da v1: Simples Nacional, retenções, descontos, PIS/COFINS, substituição e intermediário.
 - **Assinatura** (`xml-signer.ts`): XML-DSig envelopada sobre `infDPS`, C14N 1.0, certificado em `X509Data`, sem prefixo de namespace (E1228). O algoritmo fica em `NFSE_SIGNATURE_ALGORITHM` (`rsa-sha256`, padrão, ou `rsa-sha1`): a documentação aberta não o fixa, e o primeiro envio confirma (E0714).
-- **Testes:** a DPS, antes e depois de assinar, passa no XSD oficial v1.01 (`apps/api/test/fixtures/nfse-xsd-1.01`, validado com o `xmllint`), e a assinatura confere com o A1 sintético. Qualquer mudança depois de assinar a invalida.
+- **Testes:** a DPS, antes e depois de assinar, passa no XSD oficial v1.02 (`apps/api/test/fixtures/nfse-xsd-1.02`, validado com o `xmllint`), e a assinatura confere com o A1 sintético. Qualquer mudança depois de assinar a invalida.
 - **A confirmar com o contador** antes da Produção Restrita: o cTribNac e o NBS da vacinação, o CST e o cClassTrib do IBS/CBS, o cIndOp, os percentuais aproximados, a série da faixa do aplicativo próprio (E0010) e se o convênio de Maceió está ativo (decide a alíquota na DPS).
 
 ### 4. O envio (C-21c, 29/11/2026)

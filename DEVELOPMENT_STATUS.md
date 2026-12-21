@@ -2,12 +2,28 @@
 
 _Atualizado em 21/12/2026 pelo Claude._
 
+## Emissor nacional no leiaute v1.02 (21/12/2026, sem mudar os contratos, ADR-0049 §3 e ADR-0050)
+
+- **Por quê:** a primeira nota de teste da Serraria (15h21, DPS 10001/1) chegou ao governo, com o certificado aceito, e foi recusada com E1235: o
+  ambiente de testes só aceita a versão 1.02. Nada foi emitido.
+- **O que muda:** a DPS e o pedido de cancelamento saem na v1.02. A chave de acesso da v1.02 traz a série da DPS e 4 caracteres com letras, e o
+  sistema passa a aceitá-la na emissão, no cancelamento e na busca das notas recebidas (antes, uma nota assim virava "arquivo não lido").
+- **Migração `20261221160000_m13_chave_da_nfse_v1_02`:** só alarga a regra da chave em `fiscal_distribution_documents`. Nenhuma linha muda.
+- **Ainda não está no ar.** Depois da publicação, repetir a nota de teste da Serraria.
+
+## IBPT ligado na Serraria (21/12/2026, 15h18)
+
+- **No ar desde 15h17** (publicação 140, producao `4734c910`, main `5efcb33b`, develop `b8b4232e`), sem migração. Não repetir. Corrigiu o leitor da
+  resposta real do IBPT.
+- **Tabela oficial carregada** com o token do proprietário: federal 13,45%, estadual 0%, municipal 5%, versão 26.2.D, até 31/12/2026. O sistema
+  consulta de novo todo dia. A Ponta Verde ainda precisa do token dela (é um por CNPJ).
+
 ## Nota de teste na Produção Restrita, por CNPJ (21/12/2026, contratos 0.80.0, ADR-0049 §4.11)
 
 - **Onde:** Fiscal, Configuração fiscal, aba Integrações, "Enviar nota de teste". Só o administrador da rede. Sem migração.
 - **O que faz:** envia ao ambiente de testes do governo uma nota fictícia de R$ 1,00, sem paciente, com a configuração salva e o A1 do CNPJ. Não muda
   o ambiente, a emissão automática nem a numeração de produção.
-- **Falta para testar de verdade:** os tributos aproximados na Serraria (token do IBPT ou percentuais digitados) e o A1 na Ponta Verde.
+- **Série da DPS 10001** gravada na Serraria em 21/12/2026, 15h21, com o OK do proprietário. **Falta na Ponta Verde:** o A1, o token do IBPT e a série.
 - **NBS 123019900** gravada nos dois CNPJs em 21/12/2026, pela tela. O script `infra/production/correcoes/20261215-nbs-vacinacao.sql` não é mais
   necessário.
 - **Respostas do proprietário (ADR-0049 §7):** só o emissor nacional em Maceió (pedido em `docs/fiscal/pedido-prefeitura-emissor-nacional.md`), nota no

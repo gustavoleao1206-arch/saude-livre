@@ -24,7 +24,7 @@ import { reserveDpsNumber } from '../fiscal-dps-sequence.js';
 import { approximateRatesFor, IBPT_TIMEZONE } from '../ibpt/ibpt-rates.js';
 import { buildDps, DpsInputError } from './dps.js';
 import { NFSE_APP_VERSION } from './national-fiscal-provider.js';
-import { gzipBase64, SEFIN_FIELDS, SEFIN_PATHS, sefinString, sefinTestErrors } from './sefin-api.js';
+import { gzipBase64, NFSE_ACCESS_KEY, SEFIN_FIELDS, SEFIN_PATHS, sefinString, sefinTestErrors } from './sefin-api.js';
 import { SefinClient, SefinTransportError, type SefinResponse, type SefinTls } from './sefin-client.js';
 import { signXml } from './xml-signer.js';
 
@@ -223,7 +223,7 @@ export class FiscalNationalTestService {
       // A chave traz o município e o CNPJ do prestador: só aceita a deste CNPJ.
       if (
         !accessKey ||
-        !/^[0-9]{9}[A-Z0-9]{12}[0-9]{29}$/.test(accessKey) ||
+        !NFSE_ACCESS_KEY.test(accessKey) ||
         accessKey.slice(0, 7) !== prepared.dpsId.slice(3, 10) ||
         accessKey.slice(9, 23) !== prepared.cnpj
       ) {

@@ -32,7 +32,7 @@ export const FISCAL_DISTRIBUTION_NOTE_STATUS_LABELS: Record<FiscalDistributionNo
   substituted: 'Substituída',
 };
 
-/** Eventos do leiaute nacional v1.01 (`tiposEventos_v1.01.xsd`). */
+/** Eventos dos leiautes nacionais v1.01 e v1.02 (`tiposEventos_v1.02.xsd`, com os mesmos códigos). */
 export const FISCAL_DISTRIBUTION_EVENT_LABELS: Readonly<Record<string, string>> = {
   '101101': 'Cancelamento',
   '105102': 'Cancelamento por substituição',

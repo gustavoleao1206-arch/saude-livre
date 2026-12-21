@@ -17,7 +17,7 @@
 |---|---|
 | Configuração por CNPJ (`fiscal_settings`) | Regime, município, código de serviço, ISS, CBS e IBS com alíquota fixa, ambiente nacional (`disabled`, `homologation`, `production`), NBS, regime especial, série e próximo número da DPS, alíquota na DPS, tributos aproximados (pTotTrib), CST, cClassTrib e cIndOp. Auditoria `fiscal.settings_updated` |
 | Fila | A venda paga entra na fila pelo gatilho `fiscal_enqueue_paid_sale` (F4: emissão no pagamento). Uma nota ativa por venda. Tentativas com espera 1/5/15/60 min |
-| Emissores | `disabled` (padrão), `simulated` (fora de produção) e `national` (Sefin Nacional, leiaute v1.01). Produção só com `NFSE_PRODUCTION_ENABLED=true` |
+| Emissores | `disabled` (padrão), `simulated` (fora de produção) e `national` (Sefin Nacional, leiaute v1.02 desde 21/12/2026). Produção só com `NFSE_PRODUCTION_ENABLED=true` |
 | DPS | Número reservado com trava por CNPJ, Id reusado no reenvio, consulta `/dps/{id}` antes de reenviar, cancelamento pelo evento 101101 |
 | Nota | `fiscal_documents` imutável depois de autorizada (`fiscal_documents_guard`). XML cifrado. DANFSe do ADN |
 | Certificado A1 | Cifrado (`sl:fiscal-cert:v1`), nunca devolvido, vencimento avisado |
@@ -103,8 +103,12 @@
   arquivo real confirma.
 
 **Leiaute da NFS-e nacional.** A v1.02 (NT 009) está em produção desde 08/12/2026; a v1.01 continua, sem data de fim, e o
-gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com até 2000 caracteres nas duas. Nosso emissor
-é v1.01. Só importa se o canal for o nacional.
+gov.br recomenda adequar até 01/01/2027. A descrição (xDescServ) continua com até 2000 caracteres nas duas. **A Produção
+Restrita só aceita a v1.02** (4.11), e o emissor passou para ela em 21/12/2026:
+
+- A DPS que emitimos não muda de campos, só a versão. No XSD, o que é novo (`emitRepres`) é opcional.
+- **A chave de acesso muda** (NT 009 v1.02, item 2.17): no lugar dos 9 números sorteados do fim vêm a série da DPS (5) e 4
+  caracteres que podem ter letras. O sistema aceita as duas formas na emissão, no cancelamento e na busca do ADN (ADR-0050).
 
 ## 4. Decisão
 
@@ -267,6 +271,9 @@ para isso: a emissão automática da Serraria está ligada, e as vendas pagas, c
 - **E0039 sozinha** quer dizer que o município não aceita o emissor nacional para o CNPJ. A tela diz isso e avisa que outras regras só podem ser
   conferidas depois da liberação.
 - A auditoria guarda quem testou, o resultado, o Id da DPS e os códigos. O XML volta na resposta, para baixar, e não é gravado como nota.
+- **Primeiro envio real (21/12/2026, 15h21, Serraria, DPS 10001/1):** o certificado foi aceito, e a Sefin leu o pedido e recusou com
+  **E1235**, porque o XSD dela só tem a versão 1.02. Isso confirmou o caminho `POST /nfse`, o campo `dpsXmlGZipB64` e os nomes `erros`,
+  `codigo`, `descricao` e `complemento` de `sefin-api.ts`. Os campos da nota autorizada ainda não foram confirmados.
 
 ## 5. Etapas e prazos
 
@@ -333,7 +340,8 @@ Situação em 21/12/2026. As respostas são do proprietário; o que é do contad
 
 - **Sem emissão real em Maceió** até a prefeitura liberar o nacional ou o GISS ser integrado. A etapa 1 vale para os dois
   caminhos.
-- **Leiaute v1.02:** se o canal for o nacional, o emissor precisa migrar até a data de fim da v1.01 (ainda sem data).
+- ~~**Leiaute v1.02:** o emissor precisa migrar até a data de fim da v1.01.~~ Resolvido em 21/12/2026 (3, "Leiaute da NFS-e
+  nacional").
 - **IBPT sem garantia de disponibilidade:** cache com vigência, aviso de tabela vencida e preenchimento manual autorizado.
 - **Classificação errada (cTribNac, código municipal e ISS):** a nota pode sair com o enquadramento errado. Por isso a
   pergunta 3 vem antes da produção. A NBS já foi decidida (pergunta 2).

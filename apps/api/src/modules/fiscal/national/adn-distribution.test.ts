@@ -225,6 +225,19 @@ describe('distribuição do ADN: o documento (ADR-0050)', () => {
     expect(ler(eventXml('999999', chave, NOSSO), null)).toMatchObject({ kind: 'event', code: '999999' });
   });
 
+  it('nota e evento da v1.02: a chave com a série da DPS e letras (NT 009, item 2.17)', () => {
+    const nota = noteXml({ number: 8, provider: { cnpj: FORNECEDOR }, taker: { cnpj: NOSSO }, layout: '1.02' });
+    expect(nota.accessKey).toBe(`270430222${FORNECEDOR}0000000000008261200001K7ZB7`);
+    expect(distributionXsdErrors(nota.xml, 'NFSe_v1.02.xsd')).toBe('');
+    expect(ler(nota.xml, nota.accessKey)).toMatchObject({ kind: 'note', role: 'received', accessKey: nota.accessKey });
+    const cancelamento = eventXml('101101', nota.accessKey, FORNECEDOR, undefined, '1.02');
+    expect(distributionXsdErrors(cancelamento, 'evento_v1.02.xsd')).toBe('');
+    expect(ler(cancelamento, nota.accessKey)).toMatchObject({ kind: 'event', accessKey: nota.accessKey });
+    // Letras só nos 4 caracteres sorteados: no número da nota a chave continua inválida.
+    const errada = nota.accessKey.replace('0000000000008', '000000000000A');
+    expect(ler(nota.xml.replace(nota.accessKey, errada), null).kind).toBe('unreadable');
+  });
+
   it('o que não é lido vira documento ilegível com o conteúdo, sem lançar', () => {
     const nota = noteXml({ number: 6, provider: { cnpj: NOSSO } });
     const outra = noteKey(NOSSO, 7);

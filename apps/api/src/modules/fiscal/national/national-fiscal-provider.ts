@@ -19,6 +19,7 @@ import {
   ADN_PATHS,
   gunzipBase64,
   gzipBase64,
+  NFSE_ACCESS_KEY,
   nfseSummary,
   SEFIN_FIELDS,
   SEFIN_PATHS,
@@ -466,7 +467,7 @@ export class NationalFiscalProvider implements FiscalProvider {
     if (!accessKey) return retry('sefin_no_key', 'A Sefin respondeu sem a chave de acesso; nova consulta em seguida.');
     // A chave de 50 posições identifica o município e o prestador. Não atribua a resposta a outro CNPJ.
     if (
-      !/^[0-9]{9}[A-Z0-9]{12}[0-9]{29}$/.test(accessKey) ||
+      !NFSE_ACCESS_KEY.test(accessKey) ||
       accessKey.slice(0, 7) !== prepared.dpsId.slice(3, 10) ||
       accessKey.slice(9, 23) !== prepared.dpsId.slice(11, 25)
     ) {

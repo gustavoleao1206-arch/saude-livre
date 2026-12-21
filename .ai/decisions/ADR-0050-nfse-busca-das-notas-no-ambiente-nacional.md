@@ -50,6 +50,9 @@ quatro bibliotecas abertas. **A primeira busca real confirma.** Tudo o que depen
   sem repetir nem pular nota.
 - **Uma busca por vez** em cada CNPJ, com reserva no banco e prazo. Vale com mais de uma API no ar.
 - **Documento ilegível** não trava a fila: fica guardado cifrado, contado na tela, e a fila segue.
+- **Chave da v1.02** (21/12/2026, NT 009 v1.02, item 2.17): o fim da chave traz a série da DPS e 4 caracteres com letras. Antes, a nota
+  com letras na chave virava documento ilegível. Mudaram juntos o leitor e a regra do banco (`20261221160000_m13_chave_da_nfse_v1_02`).
+  Um documento já guardado como ilegível continua assim: a tabela é só de inclusão.
 - **Cancelada ou substituída:** vem dos eventos 101101, 105102, 105104 e 305101, mesmo que cheguem antes da nota.
 - **Nota emitida pelo CRM:** reconhecida pela chave de acesso, com o atalho para a nota da venda. Nada é mudado nela.
 
