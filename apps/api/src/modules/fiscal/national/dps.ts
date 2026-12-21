@@ -2,8 +2,9 @@ import { fiscalInfoLine } from '@sl/contracts';
 import { cleanText, group, leaf, NFSE_NAMESPACE, XML_DECLARATION } from './xml.js';
 
 /*
- * DPS (Declaração de Prestação de Serviço), leiaute v1.01 da Produção Restrita (ADR-0020, C-21b). Fontes: o XSD
- * `DPS_v1.01.xsd` e o Anexo I (leiaute e regras), de 24/11/2026; a NT 009 v1.01 (IBS e CBS).
+ * DPS (Declaração de Prestação de Serviço), leiaute v1.02 (ADR-0020, C-21b). Fontes: o XSD `DPS_v1.02.xsd`
+ * (08/12/2026), o Anexo I v1.02 (10/12/2026) e a NT 009 v1.02 (IBS e CBS). A Produção Restrita só aceita a v1.02: em
+ * 21/12/2026 ela recusou a v1.01 (E1235).
  *
  * O que a v1 declara, para a clínica emitindo como prestadora (tpEmit = 1), Lucro Real (F7):
  * - prestador: só CNPJ, inscrição municipal e regime (com tpEmit = 1 o nome não vai, E0218; o endereço vem do
@@ -22,7 +23,7 @@ import { cleanText, group, leaf, NFSE_NAMESPACE, XML_DECLARATION } from './xml.j
  * intermediário.
  */
 
-export const DPS_VERSION = '1.01';
+export const DPS_VERSION = '1.02';
 /** Brasil sem horário de verão desde 2019: as unidades estão em UTC−3. */
 const BRASILIA_OFFSET_MINUTES = -180;
 

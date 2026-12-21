@@ -162,6 +162,31 @@ describe('fiscal: notas emitidas e recebidas no Ambiente Nacional', () => {
     return { emitida, recebida, cancelada };
   };
 
+  it('nota da v1.02, com letras na chave, entra junto com a da v1.01, e o cancelamento dela também', async () => {
+    const nova = noteXml({
+      number: 901,
+      provider: { cnpj: FORNECEDOR, name: 'Limpeza & Cia' },
+      taker: { cnpj: empresa.cnpj },
+      layout: '1.02',
+    });
+    expect(nova.accessKey).toMatch(/K7ZB7$/);
+    const antiga = noteXml({ number: 902, provider: { cnpj: FORNECEDOR }, taker: { cnpj: empresa.cnpj } });
+    const cancelamento = eventXml('101101', nova.accessKey, FORNECEDOR, undefined, '1.02');
+    sefin.distribution.queue.push(
+      { nsu: 1, type: 'NFSE', ...nova },
+      { nsu: 2, type: 'NFSE', ...antiga },
+      { nsu: 3, type: 'EVENTO', accessKey: nova.accessKey, xml: cancelamento },
+    );
+    await enviarCertificado();
+    await ligar();
+    expect(await buscar()).toMatchObject({ runs: 1, notes: 2, events: 1, unreadable: 0, failed: 0 });
+    const { items } = await notas();
+    expect(items.map((n) => [n.number, n.status]).sort()).toEqual([
+      ['901', 'cancelled'],
+      ['902', 'active'],
+    ]);
+  });
+
   it('liga com o certificado, busca a fila inteira e mostra emitidas e recebidas, com a cancelada fora da soma', async () => {
     const { emitida, recebida } = semearFila();
     expect(await situacao()).toMatchObject({ enabled: false, status: 'off', version: 0, environment: 'homologation' });

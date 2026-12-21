@@ -1,13 +1,14 @@
 import { brasiliaDateTime, DpsInputError, type DpsEnvironment } from './dps.js';
+import { NFSE_ACCESS_KEY } from './sefin-api.js';
 import { cleanText, group, leaf, NFSE_NAMESPACE, XML_DECLARATION } from './xml.js';
 
 /*
- * Pedido de registro de evento de cancelamento (evento 101101), leiaute v1.01 (`pedRegEvento_v1.01.xsd` e Anexo II,
+ * Pedido de registro de evento de cancelamento (evento 101101), leiaute v1.02 (`pedRegEvento_v1.02.xsd` e Anexo II,
  * ADR-0020, C-21c). Assinado sobre `infPedReg` e enviado em `POST /nfse/{chave}/eventos`. O autor é o CNPJ do
  * prestador, o mesmo do certificado da assinatura (E0812).
  */
 
-export const EVENT_VERSION = '1.01';
+export const EVENT_VERSION = '1.02';
 export const CANCEL_EVENT_CODE = '101101';
 
 export interface CancelEventInput {
@@ -48,7 +49,7 @@ export function cancelEventId(accessKey: string): string {
 }
 
 export function buildCancelEvent(input: CancelEventInput): { id: string; xml: string } {
-  if (!/^\d{6}[0-9A-Z]{14}\d{30}$/.test(input.accessKey)) {
+  if (!NFSE_ACCESS_KEY.test(input.accessKey)) {
     throw new DpsInputError('accessKey', 'Chave de acesso da NFS-e inválida');
   }
   if (!/^[0-9A-Z]{14}$/.test(input.cnpj)) throw new DpsInputError('cnpj', 'CNPJ do autor inválido');

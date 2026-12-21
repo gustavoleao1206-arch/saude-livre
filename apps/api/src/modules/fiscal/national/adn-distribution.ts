@@ -195,10 +195,11 @@ export interface UnreadableDocument {
 export type DistributedDocument = DistributedNote | DistributedEvent | UnreadableDocument;
 
 /**
- * Os dois padrões do XSD não coincidem com o CNPJ alfanumérico (`TSIdNFSe` e `TSChaveNFSe` põem as letras em posições
- * diferentes): aceita os dois.
+ * Mais larga que `NFSE_ACCESS_KEY`: na v1.01, os dois padrões do XSD não coincidem com o CNPJ alfanumérico (`TSIdNFSe` e
+ * `TSChaveNFSe` põem as letras em posições diferentes), e aqui valem os dois. O fim é o da v1.02, que contém o da v1.01.
+ * O banco confere o mesmo formato (`fiscal_distribution_documents_check`).
  */
-const KEY = /^\d{6}[0-9A-Z]{17}\d{27}$/;
+const KEY = /^\d{6}[0-9A-Z]{17}\d{22}[0-9A-Z]{4}\d$/;
 const validKey = (value: string | null | undefined): string | null => (value && KEY.test(value) ? value : null);
 
 const moneyOf = (value: string | null): string | null => {
@@ -335,7 +336,7 @@ export const brasiliaDay = (at: Date): string => new Date(at.getTime() - 3 * 60 
 /** Lei 10.833/2003, art. 31: o campo `vRetCSLL` soma as contribuições retidas, e estes percentuais separam a soma. */
 const CONTRIBUTION_WEIGHTS = { csll: 100n, pis: 65n, cofins: 300n } as const;
 type Contribution = keyof typeof CONTRIBUTION_WEIGHTS;
-/** `tpRetPisCofins` do leiaute 1.01: quais contribuições foram retidas. Os códigos 0 a 2 não dizem da CSLL. */
+/** `tpRetPisCofins` dos leiautes 1.01 e 1.02: quais contribuições foram retidas. Os códigos 0 a 2 não dizem da CSLL. */
 const RETAINED_CONTRIBUTIONS: Readonly<Record<string, readonly Contribution[]>> = {
   '3': ['csll', 'pis', 'cofins'],
   '4': ['pis', 'cofins'],
