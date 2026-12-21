@@ -180,7 +180,9 @@ export function ResultList({ rows, view, ambiguous, stale, shortcuts, onOpen, on
     ? "lg:grid-cols-[2rem_minmax(0,1fr)_11rem_7rem_11rem_5rem] 2xl:grid-cols-[2rem_minmax(0,1.2fr)_minmax(0,1fr)_13rem_9rem_14rem_5rem]"
     : "lg:grid-cols-[2rem_minmax(0,1fr)_13rem_9rem_5rem] 2xl:grid-cols-[2rem_minmax(0,1.2fr)_minmax(0,1fr)_14rem_11rem_5rem]";
   return (
-    <div className={`overflow-clip rounded-xl border bg-card transition-opacity ${stale ? "opacity-60" : ""}`}>
+    // `isolate`: a caixa de marcar e as ações ficam acima da linha (z-10), mas a lista inteira passa por baixo da barra
+    // presa da busca ao rolar.
+    <div className={`isolate overflow-clip rounded-xl border bg-card transition-opacity ${stale ? "opacity-60" : ""}`}>
       <div
         aria-hidden="true"
         className={`hidden h-7 items-center gap-3 border-b bg-muted px-3 text-xs font-medium text-muted-foreground lg:grid ${columns}`}
@@ -309,7 +311,8 @@ export function ResultCards({ rows, view, ambiguous, stale, shortcuts, onOpen, o
   return (
     <ul
       aria-label="Resultados"
-      className={`grid gap-4 transition-opacity sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 ${reachable} ${stale ? "opacity-60" : ""}`}
+      // `isolate`, como na lista: os cartões passam por baixo da barra presa da busca ao rolar.
+      className={`isolate grid gap-4 transition-opacity sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 ${reachable} ${stale ? "opacity-60" : ""}`}
     >
       {rows.map((row) => (
         <ResultCard

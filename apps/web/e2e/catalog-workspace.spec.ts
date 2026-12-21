@@ -805,6 +805,43 @@ test.describe("T09 · larguras, temas, teclado e toque", () => {
     expect(hidden).toEqual([]);
   });
 
+  test("ao rolar, a caixa de marcar e as ações passam por baixo da barra da busca", async ({ page }) => {
+    // Pedido do proprietário de 21/12/2026: os quadrados de marcar apareciam por cima da barra presa e atrapalhavam a leitura.
+    await start(page);
+    for (const [width, height, layout] of [
+      [1366, 768, "lista"],
+      [1366, 768, "cartoes"],
+      [360, 780, "lista"],
+      [360, 780, "cartoes"],
+    ] as const) {
+      await page.setViewportSize({ width, height });
+      await go(page, `/catalogo?exibir=${layout}`);
+      await expect(rows(page).first()).toBeVisible();
+      const over = await page.evaluate(() => {
+        // Onde termina a barra presa mais baixa (no celular, só a busca fica presa): o topo dela mais a altura.
+        const bottom = Math.max(
+          ...[...document.querySelectorAll<HTMLElement>("body *")]
+            .map((e) => getComputedStyle(e))
+            .filter((c) => c.position === "sticky" && c.top !== "auto")
+            .map((c) => parseFloat(c.top) + parseFloat(c.height))
+            .filter(Number.isFinite),
+        );
+        const first = document.querySelector("[data-catalog-row]")!.getBoundingClientRect().top;
+        // Os primeiros 120 px da lista ficam atrás da barra.
+        window.scrollBy({ top: first - bottom + 120, behavior: "instant" });
+        const under = [...document.querySelectorAll<HTMLElement>("[data-catalog-row] :is(input, button)")]
+          .map((e) => e.getBoundingClientRect())
+          .filter((r) => r.width > 0 && r.top + r.height / 2 > 0 && r.top + r.height / 2 < bottom - 2);
+        const shown = under.filter((r) =>
+          document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)?.closest("[data-catalog-row]"),
+        );
+        return { under: under.length, shown: shown.length };
+      });
+      expect(over.under, `${width} px ${layout}: nenhum controle passou por baixo da barra`).toBeGreaterThan(0);
+      expect(over.shown, `${width} px ${layout}`).toBe(0);
+    }
+  });
+
   test("ninguém perde o que digitou: fechar com alteração pede confirmação", async ({ page }) => {
     await start(page);
     await page.getByRole("button", { name: "Nova vacina" }).click();
