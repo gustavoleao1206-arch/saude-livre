@@ -102,6 +102,9 @@ A tela de `/vendas/precos` ficava difícil de ler a 1300 px com o menu aberto (S
 
 - `PRICES_REDESIGN_UNITS`: ids separados por vírgula, ou `*`. Só o servidor do web lê; ao navegador vão apenas os ids das unidades da própria
   sessão. Vazio ou ausente, vale a tela anterior. As duas telas gravam nas mesmas rotas e mostram os mesmos dados.
+- Em produção, o web sobe com `env -i` e uma lista fechada (`infra/production/supervise.sh`): a variável entrou nela e na tabela do
+  `infra/production/README.md`. O teste `apps/web/tests/infra/production-web-env.test.ts` falha se o web ler uma variável que o supervisor não
+  repassa.
 - **Sem botão de "visão clássica" por pessoa** (diferente do estoque): a tela anterior não tem fluxo que a nova não cubra, e um segundo caminho
   por pessoa dobraria os testes sem ganho. Se o proprietário quiser, a variável volta a unidade à tela anterior na hora.
 - Na CI, o job do balcão liga a tela nova (Chromium, Firefox e a API real); o job E2E continua conferindo a tela anterior.
