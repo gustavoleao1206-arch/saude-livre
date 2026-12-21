@@ -38,3 +38,13 @@ apps/api/src/generated
 apps/web/next-env.d.ts
 apps/web/test-results
 apps/web/playwright-report
+
+# Testes do site: quem os executa e checa é a CI. Na imagem, só pesavam no `next build`, que checa os tipos de tudo o que
+# encontra e passou do limite de 2 GB de memória do Node na VPS (publicação 135, 21/12/2026).
+apps/web/tests
+apps/web/e2e
+apps/web/src/test
+apps/web/playwright.config.ts
+apps/web/vitest.config.ts
+apps/web/src/**/*.test.ts
+apps/web/src/**/*.test.tsx
