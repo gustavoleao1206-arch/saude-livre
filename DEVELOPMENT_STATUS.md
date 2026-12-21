@@ -11,7 +11,10 @@ producao `a5aebd15`, main `803d3fdb`, develop `a4632c57`, contratos 0.79.0, com 
   estoque, vendas e catálogo e as 146 telas pedem login, sem erro.
 - **Aberta no login do proprietário (16h15):** a Conciliação abre na Ponta Verde sem erro e avisa que não há conta bancária cadastrada; o
   catálogo continua na tela antiga, como combinado.
-- **Não conferido:** a Conciliação com uma conta e um extrato de banco de verdade.
+- **Extrato real conferido em 21/12/2026:** o proprietário cadastrou a conta do PagBank (290) na Serraria e enviou o primeiro OFX. Entraram os
+  57 lançamentos do arquivo, de 01/12 a 21/12, todos a conciliar, e o arquivo não trouxe o saldo do banco. Nada foi conciliado ainda: antes da
+  primeira conciliação, o proprietário decide se a conta começa pelo saldo inicial (só pode ser pedido antes do primeiro movimento, com a
+  aprovação de outra pessoa; os lançamentos até o dia da aprovação passam a ignorados).
 - **Catálogo novo ligado só na Serraria em 20/12/2026 às 16h32**, por escolha do proprietário (`CATALOG_WORKSPACE_UNITS` com o id da
   unidade; reinício 133, mesma versão). Conferido no login dele, sem gravar nada: as mesmas 29 vacinas, estoque e preços iguais aos das telas
   de origem (zero nos dois), a busca por "gripe", as seis abas da ficha e o modo Atendimento. A Ponta Verde continua na tela anterior.
