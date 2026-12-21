@@ -19,6 +19,14 @@ const OUTCOME: Record<C.FiscalNationalTestOutcome, { label: string; icon: Lucide
   unavailable: { label: "Sem resposta", icon: Clock3, tone: "bg-warning-soft text-warning" },
 };
 
+/** O que falta do lado do município, pela primeira regra dele na recusa (Anexo I v1.02, regras 173 a 175). */
+const MUNICIPALITY: Record<C.FiscalMunicipalityBlockCode, string> = {
+  E0037:
+    "O município ainda não aderiu ao convênio do emissor nacional. Depois da adesão, a prefeitura ainda precisa ativar o convênio e liberar o emissor para este CNPJ.",
+  E0038: "O convênio do município com o emissor nacional existe, mas não está ativo. A prefeitura precisa ativá-lo.",
+  E0039: "O município ainda não aceita notas do emissor nacional para este CNPJ.",
+};
+
 export function NationalTest({ id, certificateConfigured }: { id: string; certificateConfigured: boolean }) {
   const { api } = useFiscal();
   const {
@@ -139,8 +147,8 @@ function Answer({ result }: { result: C.FiscalNationalTest }) {
       )}
       {result.municipalityBlocked && (
         <p>
-          O município ainda não aceita notas do emissor nacional para este CNPJ. A recusa não aponta erro na
-          configuração, mas outras regras só podem ser conferidas depois da liberação. Peça a liberação à prefeitura.
+          {MUNICIPALITY[C.fiscalMunicipalityBlock(result.errors) ?? "E0039"]} A recusa não aponta erro na configuração,
+          mas outras regras só podem ser conferidas depois da liberação. Peça a liberação à prefeitura.
         </p>
       )}
       {result.errors.length > 0 && (

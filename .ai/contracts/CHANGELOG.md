@@ -1,5 +1,17 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.82.0 — 2026-12-21 (Nota de teste: as três regras do município)
+
+ADR-0049 §4.11. Sem migração e sem rota nova. A nota de teste da Serraria de 21/12/2026 voltou com E0037, e a tela só explicava a E0039.
+
+### Mudou
+- `FiscalNationalTest.municipalityBlocked` vale quando a recusa só traz regras do município emissor: E0037 (fora do cadastro de convênio do sistema
+  nacional), E0038 (convênio não ativo) ou E0039 (município sem os emissores nacionais). Antes, só a E0039.
+- `FISCAL_MUNICIPALITY_BLOCK_CODE` (só a E0039) deu lugar a `FISCAL_MUNICIPALITY_BLOCK_CODES` e ao tipo `FiscalMunicipalityBlockCode`.
+
+### Novo
+- `fiscalMunicipalityBlock(errors)`: a primeira regra do município na recusa, na ordem do Anexo I v1.02, para a tela dizer o que falta à prefeitura.
+
 ## 0.81.0 — 2026-12-21 (Conferência da nota de entrada guardada até a confirmação)
 
 ADR-0061, T-0098. Migração `20261221180000_estoque_conferencia_da_nota`, só de acréscimo: a tabela `stock_receipt_drafts`.

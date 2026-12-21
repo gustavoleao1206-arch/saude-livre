@@ -2,6 +2,13 @@
 
 _Atualizado em 21/12/2026 pelo Claude._
 
+## Nota de teste: a tela explica as três regras do município (21/12/2026, contratos 0.82.0, ADR-0049 §4.11)
+
+- **Por quê:** a nota de teste da Serraria voltou com E0037 (Maceió fora do convênio do sistema nacional), e a tela só explicava a E0039.
+- **O que muda:** recusa só com E0037, E0038 ou E0039 é do município. A tela diz o que falta pela primeira delas (aderir ao convênio, ativá-lo ou
+  liberar o emissor) e manda pedir à prefeitura. Nas notas de verdade, E0037 e E0038 ganham orientação local. Sem migração.
+- **Ainda não está no ar.** A develop tem junto o estoque novo (T-0098), com migração: a publicação pede backup e OK do Luis.
+
 ## Estoque: tela nova, entrada por etapas e conferência guardada (21/12/2026, contratos 0.81.0, ADR-0061, T-0098)
 
 - **Por quê:** pedido do proprietário de 21/12/2026. A tela de estoque estava confusa, a entrada da nota era uma página só com todos os campos, e os

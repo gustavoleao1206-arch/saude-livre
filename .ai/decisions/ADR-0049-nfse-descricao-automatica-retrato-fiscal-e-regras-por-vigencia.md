@@ -268,8 +268,9 @@ para isso: a emissão automática da Serraria está ligada, e as vendas pagas, c
   falta.
 - **A descrição do erro da Sefin aparece na tela** só aqui, porque a DPS não leva dado pessoal (mesmo assim, sequências de 11 dígitos saem
   mascaradas). Nas notas de verdade continua só o código com a orientação local.
-- **E0039 sozinha** quer dizer que o município não aceita o emissor nacional para o CNPJ. A tela diz isso e avisa que outras regras só podem ser
-  conferidas depois da liberação.
+- **Só regras do município** (E0037, E0038 ou E0039, contratos 0.82.0) quer dizer que o município ainda não aceita o emissor nacional para o CNPJ:
+  fora do convênio, convênio inativo ou emissor não liberado. A tela diz o que falta pela primeira delas e avisa que outras regras só podem ser
+  conferidas depois da liberação. Até 0.81.0, só a E0039 sozinha.
 - A auditoria guarda quem testou, o resultado, o Id da DPS e os códigos. O XML volta na resposta, para baixar, e não é gravado como nota.
 - **Primeiro envio real (21/12/2026, 15h21, Serraria, DPS 10001/1):** o certificado foi aceito, e a Sefin leu o pedido e recusou com
   **E1235**, porque o XSD dela só tem a versão 1.02. Isso confirmou o caminho `POST /nfse`, o campo `dpsXmlGZipB64` e os nomes `erros`,
@@ -277,7 +278,7 @@ para isso: a emissão automática da Serraria está ligada, e as vendas pagas, c
 - **Segundo envio (21/12/2026, 18h24, Serraria, DPS 10001/2), com a v1.02 no ar (publicação 141):** sem E1235, e a Sefin recusou com
   **E0037**: o município emissor (`cLocEmi` 2704302, Maceió) não existe no cadastro de convênio municipal do sistema nacional. No Anexo I v1.02
   (regras 173 a 175), E0037, E0038 e E0039 são as regras do município, nessa ordem. Maceió não está conveniado na Produção Restrita; se está em
-  produção, **não confirmado**. A tela mostra a descrição da Sefin, mas a orientação de "município não liberado" só cobre a E0039 sozinha.
+  produção, **não confirmado**. Com isso, a tela passou a explicar também a E0037 e a E0038 (contratos 0.82.0).
 
 ## 5. Etapas e prazos
 
