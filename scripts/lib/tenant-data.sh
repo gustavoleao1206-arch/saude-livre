@@ -44,7 +44,7 @@ sl_wipe_tenant_data() {
       "usage_counters", "usage_subjects",
       "vaccines", "vaccine_products", "vaccine_aliases", "vaccine_product_images", "vaccine_product_leaflets",
       "vaccine_clinical_sheets", "suppliers", "purchase_approval_limits", "purchase_orders",
-      "purchase_order_items", "stock_lots", "stock_recalls", "stock_receipts", "stock_receipt_items",
+      "purchase_order_items", "stock_lots", "stock_recalls", "stock_receipts", "stock_receipt_drafts", "stock_receipt_items",
       "stock_receipt_item_lots", "stock_receipt_refusals", "stock_supplier_codes", "purchase_quotes", "purchase_quote_items",
       "purchase_quote_suppliers", "purchase_quote_prices", "stock_margin_settings", "stock_block_evaluations",
       "stock_block_appointment_items", "cold_equipment_events", "stock_lot_locations", "stock_disposals",

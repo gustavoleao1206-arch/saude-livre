@@ -1205,6 +1205,37 @@ model StockReceipt {
   @@map("stock_receipts")
 }
 
+/// (ADR-0061) Conferência da nota em andamento. Não movimenta o estoque: some quando a entrada é confirmada ou descartada.
+model StockReceiptDraft {
+  tenantId      String    @map("tenant_id") @db.Uuid
+  id            String    @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId        String    @map("unit_id") @db.Uuid
+  invoiceKey    String?   @map("invoice_key") @db.Char(44)
+  invoiceNumber Int?      @map("invoice_number")
+  issuerCnpj    String?   @map("issuer_cnpj") @db.Char(14)
+  issuerName    String    @default("") @map("issuer_name")
+  issuedOn      DateTime? @map("issued_on") @db.Date
+  invoiceTotal  Decimal?  @map("invoice_total") @db.Decimal(14, 2)
+  itemCount     Int       @map("item_count")
+  pendingCount  Int       @map("pending_count")
+  fromXml       Boolean   @map("from_xml")
+  /// A nota lida: não muda.
+  source        Json?
+  form          Json
+  version       Int       @default(1)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy     String    @map("created_by") @db.Uuid
+  updatedAt     DateTime  @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy     String    @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId, invoiceKey], map: "stock_receipt_drafts_invoice_key")
+  @@index([tenantId, unitId, updatedAt(sort: Desc)], map: "stock_receipt_drafts_unit_updated_idx")
+  @@index([tenantId, createdBy], map: "stock_receipt_drafts_created_by_purge_idx")
+  @@index([tenantId, updatedBy], map: "stock_receipt_drafts_updated_by_purge_idx")
+  @@map("stock_receipt_drafts")
+}
+
 /// Item da nota: unidade comercial, fatores copiados, custo de aquisição e variação de preço.
 model StockReceiptItem {
   tenantId          String   @map("tenant_id") @db.Uuid

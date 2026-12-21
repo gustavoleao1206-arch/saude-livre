@@ -38,6 +38,7 @@ import type { Suprimentos } from '../support/supplies.js';
 import { idsSanitarios, PDF_SINTETICO, type Sanitario } from '../support/sanitary-api.js';
 import { boletoBarcode, syntheticPdf } from '../support/documents.js';
 import type { InsumosSemeados } from '../support/consumables.js';
+import { formularioDaConferencia } from '../support/receipt-drafts.js';
 import { fakePng } from '../support/images.js';
 import { nfeXml } from '../support/nfe.js';
 import type { AgendaSemeada } from '../support/appointments.js';
@@ -993,6 +994,7 @@ function semIdsDe(v: Verificador, contexto: string, res: Resposta, vic: Lado): v
     s.apresentacaoId,
     s.fornecedorId,
     ...(s.codigoFornecedorId ? [s.codigoFornecedorId] : []),
+    s.conferenciaId,
     // ADR-0045 etapa 4: quarentena, avaliação, perda, descarte, arquivo e ocorrência da outra rede.
     ...idsSanitarios(vic.sanitario),
     // ADR-0045 etapa 5: a execução da rotina e o relatório programado da outra rede.
@@ -3065,6 +3067,13 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         await atk.admin.post('/stock/receipts/match', corpo(atk.unitId, atk.suprimentos.fornecedorId)),
         vic,
       );
+      // (ADR-0061) Sem o fornecedor cadastrado, o cadastro da outra rede também não aparece.
+      semIdsDe(
+        v,
+        'POST /stock/receipts/match sem fornecedor, com os códigos de outro tenant',
+        await atk.admin.post('/stock/receipts/match', { ...corpo(atk.unitId, rnd()), supplierId: null }),
+        vic,
+      );
       const alvo = await comoInexistente(
         v,
         'POST /stock/receipts/match com o fornecedor de outro tenant',
@@ -3311,6 +3320,74 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       );
       v.problema('recebimento com o fornecedor de outro tenant', alvo, 'validation_failed', 'supplierId');
     },
+    contencao: na(SEM_ALVO),
+  },
+  // (ADR-0061) A conferência da nota em andamento.
+  'GET /stock/receipt-drafts': {
+    acesso: EST_LER,
+    inocua: () => ({ caminho: `/stock/receipt-drafts?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /stock/receipt-drafts', (unitId) => `/stock/receipt-drafts?unitId=${unitId}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /stock/receipt-drafts': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: '/stock/receipt-drafts', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'conferência na unidade de outro tenant',
+        (unitId) =>
+          atk.admin.post(
+            '/stock/receipt-drafts',
+            { unitId, source: null, fromXml: false, pendingCount: 1, form: formularioDaConferencia() },
+            chave(),
+          ),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /stock/receipt-drafts/{id}': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: `/stock/receipt-drafts/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /stock/receipt-drafts/:id',
+      'get',
+      (id) => `/stock/receipt-drafts/${id}`,
+      (vic) => vic.suprimentos.conferenciaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /stock/receipt-drafts/{id}': {
+    acesso: EST_RECEBER,
+    inocua: () => ({
+      caminho: `/stock/receipt-drafts/${rnd()}`,
+      corpo: { version: 1, pendingCount: 1, form: formularioDaConferencia() },
+      status: [404],
+    }),
+    tenant: porId(
+      'PUT /stock/receipt-drafts/:id',
+      'put',
+      (id) => `/stock/receipt-drafts/${id}`,
+      (vic) => vic.suprimentos.conferenciaId,
+      () => ({ version: 1, pendingCount: 1, form: formularioDaConferencia() }),
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'DELETE /stock/receipt-drafts/{id}': {
+    acesso: EST_RECEBER,
+    inocua: () => ({ caminho: `/stock/receipt-drafts/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'DELETE /stock/receipt-drafts/:id',
+      'delete',
+      (id) => `/stock/receipt-drafts/${id}`,
+      (vic) => vic.suprimentos.conferenciaId,
+      undefined,
+      false,
+    ),
     contencao: na(SEM_ALVO),
   },
   'POST /stock/receipts/{id}/reversal': {
