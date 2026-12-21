@@ -335,6 +335,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_scheduled_reports',
       // ADR-0060: o nome alternativo não muda (sai e entra de novo).
       'vaccine_aliases',
+      // ADR-0061: na conferência da nota muda só o preenchimento (privilégio por coluna).
+      'stock_receipt_drafts',
     ];
     // M05/M06: só a alçada de desconto, os itens do rascunho e os preços do contrato em rascunho se apagam.
     const M05_NO_DELETE: TenantTable[] = [
@@ -352,7 +354,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
           // ADR-0034: o guardado sai quando é aplicado.
           t !== 'held_message_events' &&
           // ADR-0060: trocar a lista de nomes tira os que saíram.
-          t !== 'vaccine_aliases',
+          t !== 'vaccine_aliases' &&
+          // ADR-0061: a conferência sai quando a nota entra ou é descartada.
+          t !== 'stock_receipt_drafts',
       ),
       // ADR-0060: a ficha clínica não se apaga (descarta-se).
       'vaccine_clinical_sheets',
@@ -472,6 +476,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         stock_lots: 3,
         stock_recalls: 1,
         stock_receipts: 1,
+        stock_receipt_drafts: 1,
         stock_receipt_items: 1,
         stock_receipt_item_lots: 1,
         stock_receipt_refusals: 1,
@@ -1017,6 +1022,13 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.unitId,
         t.supplierId,
         fakeInvoiceKey(2),
+        t.userId,
+      ],
+      stock_receipt_drafts: (t) => [
+        `INSERT INTO stock_receipt_drafts (tenant_id, unit_id, item_count, pending_count, from_xml, form, created_by, updated_by)
+         VALUES ($1::uuid, $2::uuid, 0, 0, false, '{}', $3::uuid, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
         t.userId,
       ],
       stock_receipt_items: (t) => [

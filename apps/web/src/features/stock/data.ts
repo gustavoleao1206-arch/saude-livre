@@ -190,8 +190,22 @@ export interface StockData {
    * fonte do formulário de recebimento: o Aplicador não lê fornecedores nem compras (2.3).
    */
   receiptOptions(query: C.StockReceiptOptionsQuery): Promise<C.StockReceiptOptions>;
-  /** `POST /stock/receipts` → 201 (`Idempotency-Key`; uma transação com lotes, entradas e recusas). */
-  createReceipt(input: C.StockReceiptCreateRequest): Promise<C.StockReceipt>;
+  /**
+   * `POST /stock/receipts` → 201 (`Idempotency-Key`; uma transação com lotes, entradas e recusas). `key` repete a chave
+   * do envio anterior quando a resposta se perdeu: a API devolve a mesma entrada, sem lançar as doses duas vezes.
+   */
+  createReceipt(input: C.StockReceiptCreateRequest, key?: string): Promise<C.StockReceipt>;
+  // --- Conferência em andamento (0.81.0, ADR-0061): não movimenta o estoque ---
+  /** `GET /stock/receipt-drafts?unitId=` (`stock.read`): as notas em conferência; abrir só com `canResume`. */
+  receiptDrafts(query: C.StockReceiptDraftListQuery): Promise<C.StockReceiptDraftList>;
+  /** `GET /stock/receipt-drafts/:id` (`stock.receive`): a conferência completa, para continuar. */
+  receiptDraft(id: string): Promise<C.StockReceiptDraft>;
+  /** `POST /stock/receipt-drafts` → 201 (`stock.receipt_draft_exists`, com `existingId` quando a pessoa pode abrir). */
+  createReceiptDraft(input: C.StockReceiptDraftCreateRequest, key?: string): Promise<C.StockReceiptDraft>;
+  /** `PUT /stock/receipt-drafts/:id` com a versão lida (`resource.version_conflict`: outra tela salvou antes). */
+  updateReceiptDraft(id: string, input: C.StockReceiptDraftUpdateRequest): Promise<C.StockReceiptDraft>;
+  /** `DELETE /stock/receipt-drafts/:id?version=` → 204: descarta a versão vista (auditado), sem mexer no estoque. */
+  discardReceiptDraft(id: string, version: number): Promise<void>;
   /**
    * `POST /stock/receipts/read-document` (`stock.receive` na unidade ativa; ADR-0037, etapa 2): lê a foto ou o PDF da
    * DANFE e devolve o RASCUNHO do recebimento, sem receber nada. Preencha o formulário com
@@ -654,14 +668,47 @@ export function createStockData(session: C.SessionContext): StockData {
           params: { query: queryOf(C.StockReceiptOptionsQuerySchema, query), header },
         }),
       ),
-    createReceipt: async (input) =>
+    createReceipt: async (input, key) =>
       parseData(
         C.StockReceiptSchema,
         await browserApi.POST("/api/v1/stock/receipts", {
-          params: { header: creationHeaders(session) },
+          params: { header: { ...creationHeaders(session), ...(key ? { "Idempotency-Key": key } : {}) } },
           body: parseInput(C.StockReceiptCreateRequestSchema, input),
         }),
       ),
+    receiptDrafts: async (query) =>
+      parseData(
+        C.StockReceiptDraftListSchema,
+        await browserApi.GET("/api/v1/stock/receipt-drafts", {
+          params: { query: queryOf(C.StockReceiptDraftListQuerySchema, query), header },
+        }),
+      ),
+    receiptDraft: async (id) =>
+      parseData(
+        C.StockReceiptDraftSchema,
+        await browserApi.GET("/api/v1/stock/receipt-drafts/{id}", { params: byId(id) }),
+      ),
+    createReceiptDraft: async (input, key) =>
+      parseData(
+        C.StockReceiptDraftSchema,
+        await browserApi.POST("/api/v1/stock/receipt-drafts", {
+          params: { header: { ...creationHeaders(session), ...(key ? { "Idempotency-Key": key } : {}) } },
+          body: parseInput(C.StockReceiptDraftCreateRequestSchema, input),
+        }),
+      ),
+    updateReceiptDraft: async (id, input) =>
+      parseData(
+        C.StockReceiptDraftSchema,
+        await browserApi.PUT("/api/v1/stock/receipt-drafts/{id}", {
+          params: byId(id),
+          body: parseInput(C.StockReceiptDraftUpdateRequestSchema, input),
+        }),
+      ),
+    discardReceiptDraft: async (id, version) => {
+      await browserApi.DELETE("/api/v1/stock/receipt-drafts/{id}", {
+        params: { ...byId(id), query: queryOf(C.StockReceiptDraftDiscardQuerySchema, { version }) },
+      });
+    },
     readReceiptDocument: async (file) => {
       const problem = receiptDocumentFileProblem(file);
       if (problem) throw new ProblemError(problemFromCode("document.file_invalid", { detail: problem }));

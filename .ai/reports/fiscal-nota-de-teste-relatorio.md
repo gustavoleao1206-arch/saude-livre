@@ -32,8 +32,13 @@ ADR-0049 §4.11, contratos 0.80.0, sem migração.
   regra do banco alargada pela migração `20261221160000_m13_chave_da_nfse_v1_02`.
 - Testes: os novos falharam no código antigo com o mesmo erro do governo. Depois da correção, 86 de 86 nos testes de unidade do fiscal e 45 de 45 nos
   de ponta a ponta do emissor, da nota de teste, da busca e das contas a pagar (`sl_test`), com os XSD oficiais de 08/12/2026.
+- A CI da develop parou uma vez no teste das redes encerradas, que exige contar cada migração nova (101 → 102; a nova não grava dados). Corrigido em
+  `0b7af6bd`: 22 de 22 nesse arquivo no `sl_test`, CI 50877929550 verde. Publicação 141 às 17h33 (producao `40d98390`), migração aplicada.
+- Serraria, 18h24, DPS 10001/2, com a v1.02 no ar: passou pela conferência do leiaute e foi recusada com E0037 (Maceió, 2704302, fora do cadastro
+  de convênio municipal do sistema nacional, na Produção Restrita). O código do município na configuração está certo.
 
 ## Não verificado
 
-- A nota de teste aceita, ou recusada só pela E0039: falta repetir o envio com a v1.02 no ar. Na Ponta Verde faltam o A1, o token do IBPT e a série.
+- A nota de teste aceita: depende de Maceió entrar no convênio do sistema nacional (E0037), com ele ativo (E0038), e liberar o emissor (E0039).
+  Os campos da nota autorizada continuam não confirmados. Na Ponta Verde faltam o A1, o token do IBPT e a série.
 - Varredura HawkScan: a máquina não tem a chave (`HAWK_API_KEY`).

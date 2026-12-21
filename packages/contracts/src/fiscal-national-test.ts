@@ -20,8 +20,13 @@ import { IsoDateTimeSchema, UuidSchema } from './common.js';
 export const FISCAL_NATIONAL_TEST_AMOUNT = '1.00';
 /** O começo da descrição da DPS de teste. */
 export const FISCAL_NATIONAL_TEST_PREFIX = 'TESTE DE INTEGRAÇÃO - SEM VALOR FISCAL.';
-/** A regra da Sefin que recusa o município sem os emissores nacionais (Anexo I, v1.02). */
-export const FISCAL_MUNICIPALITY_BLOCK_CODE = 'E0039';
+/**
+ * (0.82.0) As regras da Sefin que recusam pelo município emissor, na ordem do Anexo I v1.02 (regras 173 a 175): E0037, o município
+ * não está no cadastro de convênio do sistema nacional; E0038, o convênio não está ativo; E0039, o município não liberou os
+ * emissores públicos nacionais. Nenhuma delas aponta erro na configuração do CNPJ.
+ */
+export const FISCAL_MUNICIPALITY_BLOCK_CODES = ['E0037', 'E0038', 'E0039'] as const;
+export type FiscalMunicipalityBlockCode = (typeof FISCAL_MUNICIPALITY_BLOCK_CODES)[number];
 
 /** `accepted`: a Sefin gerou a NFS-e de teste. `rejected`: recusou, com os códigos. `unavailable`: não respondeu. */
 export const FiscalNationalTestOutcomeSchema = z.enum(['accepted', 'rejected', 'unavailable']);
@@ -52,7 +57,7 @@ export const FiscalNationalTestSchema = z
     /** O número da NFS-e de teste, quando aceita. */
     nfseNumber: z.string().nullable(),
     errors: z.array(FiscalNationalTestErrorSchema).max(20),
-    /** A Sefin só apontou a E0039: o município não aceita os emissores nacionais para este contribuinte. */
+    /** A Sefin só apontou regras do município (E0037, E0038 ou E0039): ele ainda não aceita o emissor nacional. */
     municipalityBlocked: z.boolean(),
     /** De onde vieram os tributos aproximados (IBPT ou a tabela informada pelo administrador). */
     approximateSource: z.string().max(120),
@@ -62,7 +67,15 @@ export const FiscalNationalTestSchema = z
   .meta({ id: 'FiscalNationalTest' });
 export type FiscalNationalTest = z.infer<typeof FiscalNationalTestSchema>;
 
-/** Só a E0039 na recusa: o XML não foi apontado por nenhuma outra regra. */
+const isMunicipalityBlock = (code: string): code is FiscalMunicipalityBlockCode =>
+  (FISCAL_MUNICIPALITY_BLOCK_CODES as readonly string[]).includes(code);
+
+/** Só regras do município na recusa: o XML não foi apontado por nenhuma outra regra. */
 export function fiscalMunicipalityBlocked(errors: readonly { code: string }[]): boolean {
-  return errors.length > 0 && errors.every((e) => e.code === FISCAL_MUNICIPALITY_BLOCK_CODE);
+  return errors.length > 0 && errors.every((e) => isMunicipalityBlock(e.code));
+}
+
+/** A primeira regra do município na recusa, na ordem do Anexo I: é a que a prefeitura precisa resolver antes. */
+export function fiscalMunicipalityBlock(errors: readonly { code: string }[]): FiscalMunicipalityBlockCode | null {
+  return FISCAL_MUNICIPALITY_BLOCK_CODES.find((code) => errors.some((e) => e.code === code)) ?? null;
 }

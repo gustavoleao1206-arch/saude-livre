@@ -175,6 +175,20 @@ describe('fiscal: DPS de teste na Produção Restrita', () => {
     expect(outra).toMatchObject({ outcome: 'rejected', municipalityBlocked: false, number: '2' });
   });
 
+  it('recusada só pela E0037 (a resposta real de 21/12/2026): o município fora do convênio também é do município', async () => {
+    await configurar();
+    await enviarCertificado();
+    sefin.rejection = {
+      codigo: 'E0037',
+      descricao:
+        'O código do município emissor informado na DPS é inexistente no cadastro de convênio municipal do sistema nacional.',
+    };
+    sefin.emitPlan.push('reject');
+    const corpo = FiscalNationalTestSchema.parse((await testar()).body);
+    expect(corpo).toMatchObject({ outcome: 'rejected', municipalityBlocked: true, accessKey: null });
+    expect(corpo.errors.map((e) => e.code)).toEqual(['E0037']);
+  });
+
   it('sem resposta da Sefin: diz que não respondeu e não reusa o número', async () => {
     await configurar();
     await enviarCertificado();

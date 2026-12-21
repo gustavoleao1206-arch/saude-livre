@@ -154,14 +154,6 @@ describe("recebimentos e livro-razão", () => {
       "validation_failed",
       "withoutOrderReason",
     ],
-    [
-      "bonificação com custo",
-      (r: C.StockReceiptCreateRequestParsed) => {
-        r.items[0]!.isBonus = true;
-      },
-      "validation_failed",
-      "items.0.costs.product",
-    ],
   ])("recusa %s no campo certo e desfaz todas as linhas", async (_name, change, code, path) => {
     const input = receipt(),
       before = structuredClone(getStockState(admin()));
@@ -212,6 +204,12 @@ describe("recebimentos e livro-razão", () => {
     w.invoice.total = "999.00";
     w.refusals = [{ productId: supplyId(101), commercialUnit: "dose", quantity: 1, reason: "damaged", note: null }];
     await api.createReceipt(w);
+  });
+  it("a bonificação com valor na nota conta no total dela e entra com custo zero, como na API", async () => {
+    const v = receipt();
+    v.items[0]!.isBonus = true;
+    const r = await api.createReceipt(v);
+    expect(r.items[0]).toMatchObject({ isBonus: true, acquisitionCost: "0.00", unitCostPerDose: "0.0000" });
   });
   it("bonificação custa zero, não usa pedido e exige justificativa (decisão 16)", async () => {
     const v = receipt();

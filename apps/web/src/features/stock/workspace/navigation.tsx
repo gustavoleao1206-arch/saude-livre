@@ -19,7 +19,8 @@ export function UnitGuard() {
     const mark = (e: Event) => {
       if (e.target instanceof HTMLElement) {
         const form = e.target.closest<HTMLElement>("form,[data-stock-draft]");
-        if (form?.closest("[data-stock-page]")) dirty.current = form;
+        // A conferência da nota se guarda sozinha e avisa por conta própria quando algo ficou por guardar (ADR-0061).
+        if (form?.closest("[data-stock-page]") && !form.hasAttribute("data-stock-autosave")) dirty.current = form;
       }
     };
     const checking = () => !!dirty.current?.isConnected;

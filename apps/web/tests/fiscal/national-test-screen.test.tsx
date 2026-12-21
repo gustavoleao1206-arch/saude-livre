@@ -97,6 +97,19 @@ it("recusa só da E0039: mostra o código e manda pedir a liberação à prefeit
   expect(await result()).not.toHaveTextContent("Peça a liberação à prefeitura");
 });
 
+it("recusa só da E0037: diz que o município ainda não aderiu ao convênio", async () => {
+  await prepare();
+  getFiscalStore(admin()).nationalTestAnswers[id()] = [
+    { code: "E0037", message: "Município inexistente no cadastro de convênio.", detail: null },
+  ];
+  mount();
+  await confirm();
+  const answer = await result();
+  expect(answer).toHaveTextContent("O município ainda não aderiu ao convênio do emissor nacional.");
+  expect(answer).toHaveTextContent("Peça a liberação à prefeitura");
+  expect(answer).toHaveTextContent("E0037: Município inexistente no cadastro de convênio.");
+});
+
 it("sem resposta: não diz que a configuração está certa nem errada", async () => {
   await prepare();
   getFiscalStore(admin()).nationalTestAnswers[id()] = "unavailable";

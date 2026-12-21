@@ -25,6 +25,8 @@ export * from './consumables.js';
 export * from './suppliers.js';
 export * from './purchases.js';
 export * from './stock.js';
+// (0.81.0, ADR-0061) A conferência da nota em andamento, para sair da tela e continuar depois.
+export * from './stock-receipt-drafts.js';
 export * from './stock-transfers.js';
 // (0.50.0, ADR-0045) Central do estoque: painel, situação por unidade × vacina, validade e lotes.
 export * from './stock-center.js';

@@ -596,6 +596,9 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'arrivalOutOfRange',
     'priceAboveOrder',
   ],
+  // ADR-0061: a conferência guardada só registra o número da nota e quantos itens tem; fornecedor e valores ficam fora.
+  'stock.receipt_draft_started': ['invoiceNumber', 'itemCount'],
+  'stock.receipt_draft_discarded': ['invoiceNumber', 'itemCount'],
   // ADR-0038: a perda que fecha o frasco multidose aberto diz qual.
   'stock.request_created': ['kind', 'doses', 'lossReason', 'receiptId', 'reason', 'openVialId'],
   // (0.57.0) `pendingDoses` e `pendingItemId`: as doses do cadastro pendente. (ADR-0045, adendo de 15/12)

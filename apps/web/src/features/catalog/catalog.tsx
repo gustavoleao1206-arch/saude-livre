@@ -2,7 +2,7 @@
 import { RecordControls } from "@/components/ds/record-controls";
 import { useCallback, useId, useState } from "react";
 import * as C from "@sl/contracts";
-import { useController, useFormContext, useWatch } from "react-hook-form";
+import { useController, useFormContext, useWatch, type FieldValues } from "react-hook-form";
 import { FormField } from "@/components/ds/form-field";
 import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
@@ -432,13 +432,16 @@ export function VaccineForm({
 export function ProductForm({
   product,
   vaccines,
+  initial,
   onSaved,
   onReload,
 }: {
   product?: C.VaccineProduct;
   vaccines: C.Vaccine[];
-  onSaved: () => void;
-  onReload: () => void;
+  /** O que a nota já diz da apresentação nova. O que ela não diz (doses, conservação) quem cadastra informa. */
+  initial?: FieldValues;
+  onSaved: (saved?: C.VaccineProduct) => void;
+  onReload?: () => void;
 }) {
   const { catalog } = useSupplies();
   const id = product?.id;
@@ -462,6 +465,7 @@ export function ProductForm({
           openVialHours: null,
           storageMinC: 2,
           storageMaxC: 8,
+          ...initial,
         }
       }
       onReload={onReload}
@@ -470,8 +474,8 @@ export function ProductForm({
           const { vaccineId: _vaccineId, ...fields } = data;
           void _vaccineId;
           await catalog.updateProduct(product.id, { ...fields, version: product.version });
-        } else await catalog.createProduct(data);
-        onSaved();
+          onSaved();
+        } else onSaved(await catalog.createProduct(data));
       }}
     >
       {product?.locked && <Notice>{lockedMessage}</Notice>}

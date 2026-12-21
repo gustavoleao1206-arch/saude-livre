@@ -980,6 +980,18 @@ export const PROBLEM_CODES = [
     message: 'Esta nota fiscal já foi recebida.',
     field: 'invoice.accessKey',
   },
+  /** (0.81.0, ADR-0061) `existingId` traz a conferência aberta, quando a pessoa pode continuá-la. */
+  {
+    code: 'stock.receipt_draft_exists',
+    status: 409,
+    message: 'Esta nota já está em conferência nesta unidade.',
+    field: 'form.invoice.accessKey',
+  },
+  {
+    code: 'stock.receipt_draft_limit',
+    status: 409,
+    message: 'Há conferências demais abertas nesta unidade. Conclua ou descarte alguma antes de começar outra.',
+  },
   {
     code: 'stock.receipt_not_reversible',
     status: 409,

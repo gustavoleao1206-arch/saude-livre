@@ -146,6 +146,23 @@ describe('M04: estoque — recebimento, razão, controle duplo, perdas, bloqueio
   };
 
   describe('recebimento', () => {
+    it('a bonificação que vem com valor na nota conta no total dela, e a dose entra com custo zero', async () => {
+      const bonus = await receive({ items: [{ ...receiptBody().items[0], isBonus: true }] });
+      expect(bonus).toMatchObject({ withoutOrder: false });
+      expect(bonus.items[0]).toMatchObject({
+        isBonus: true,
+        doses: 20,
+        acquisitionCost: '0.00',
+        unitCostPerDose: '0.0000',
+      });
+      const mismatch = await admin.post(
+        '/stock/receipts',
+        receiptBody({ items: [{ ...receiptBody().items[0], isBonus: true, costs: { product: '0.00' } }] }, 1002),
+        chave(),
+      );
+      expectProblem(mismatch, 422, 'stock.invoice_total_mismatch');
+    });
+
     it('recebe dois lotes, converte frascos em doses, calcula o custo por dose e mantém saldo = razão', async () => {
       const receipt = await receive();
       expect(receipt).toMatchObject({ withoutOrder: true, quarantine: false, arrivalOutOfRange: false });
