@@ -23,11 +23,14 @@ export function StockPage({
   children,
   permission = "stock.read",
   network = false,
+  ownHeading = false,
 }: {
   title: string;
   children: ReactNode;
   permission?: C.PermissionCode;
   network?: boolean;
+  /** A tela traz o próprio título, com a ação principal ao lado. */
+  ownHeading?: boolean;
 }) {
   const session = useSession();
   const { pathname, params } = useStockLocation();
@@ -60,7 +63,7 @@ export function StockPage({
       >
         <UnitGuard />
         <StockTabs />
-        {(!home || params.get("painel") === "indicadores") && (
+        {!ownHeading && (!home || params.get("painel") === "indicadores") && (
           <div className="flex items-center gap-4">
             <Link href="/estoque" className="text-sm text-link hover:underline">
               Estoque

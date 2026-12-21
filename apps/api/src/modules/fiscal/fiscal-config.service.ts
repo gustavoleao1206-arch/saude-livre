@@ -86,12 +86,13 @@ const OWN_APP_SERIES = /^(?:\d{1,4}|[0-4]\d{4})$/;
 
 /**
  * Observações de município vindas de fonte oficial (ADR-0049 §3). Só o que foi confirmado; o resto fica com a
- * conferência genérica. Maceió: FAQ da SEFAZ Maceió V.01.2026 (o GISS Online segue como emissor) e a regra E0039 do
- * Anexo I da NFS-e Nacional (DPS de contribuinte fora do Simples em município não parametrizado é recusada).
+ * conferência genérica. Maceió: FAQ da SEFAZ Maceió V.01.2026 (o GISS Online segue como emissor), as regras E0037 a E0039 do
+ * Anexo I da NFS-e Nacional (DPS de contribuinte fora do Simples em município fora do convênio ou não parametrizado é
+ * recusada) e a nota de teste de 21/12/2026, recusada na Produção Restrita com E0037.
  */
 const MUNICIPALITY_NOTES: Record<string, string> = {
   '2704302':
-    'Maceió: a SEFAZ informa que o GISS Online segue como emissor, e a Sefin Nacional recusa a DPS de contribuinte do Lucro Real em município não parametrizado (regra E0039). Confirme com a prefeitura antes de ligar a produção.',
+    'Maceió: a SEFAZ informa que o GISS Online segue como emissor, e a Sefin Nacional recusa a DPS de contribuinte do Lucro Real em município fora do convênio ou não parametrizado (regras E0037 a E0039; a nota de teste de 21/12/2026 voltou com E0037). Confirme com a prefeitura antes de ligar a produção.',
 };
 
 const WORST: Record<FiscalDiagnosticStatus, number> = { disabled: 0, ok: 1, warning: 2, error: 3 };

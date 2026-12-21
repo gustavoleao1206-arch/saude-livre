@@ -238,6 +238,8 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['patients'],
   ['purchase_order_items'],
   ['stock_receipts', 'stock_requests'],
+  // ADR-0061: a conferência da nota em andamento.
+  ['stock_receipt_drafts'],
   ['vaccine_packages'],
   ['vaccine_aliases'],
   ['vaccine_product_images'],

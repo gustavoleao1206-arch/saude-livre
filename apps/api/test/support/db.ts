@@ -40,6 +40,8 @@ export const TENANT_TABLES = [
   'stock_lots',
   'stock_recalls',
   'stock_receipts',
+  // ADR-0061: a conferência da nota em andamento.
+  'stock_receipt_drafts',
   'stock_receipt_items',
   'stock_receipt_item_lots',
   'stock_receipt_refusals',

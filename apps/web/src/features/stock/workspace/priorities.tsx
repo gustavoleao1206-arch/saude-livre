@@ -9,7 +9,7 @@ import { alertHref } from "../center/alert-href";
 import { number, count, day } from "../center/common";
 import { colors, priorityURL, unitName, uiScope } from "./model";
 
-type Issue = {
+export type Issue = {
   key: string;
   unit: string | null;
   kind: C.StockAlertKind | "cost";

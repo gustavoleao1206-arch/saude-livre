@@ -372,6 +372,20 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         receivedBy: user.id,
       },
     });
+    await tx.stockReceiptDraft.create({
+      data: {
+        tenantId,
+        unitId: unit.id,
+        invoiceKey: fakeInvoiceKey(9),
+        invoiceNumber: 9,
+        itemCount: 1,
+        pendingCount: 1,
+        fromXml: true,
+        form: {},
+        createdBy: user.id,
+        updatedBy: user.id,
+      },
+    });
     const receiptItem = await tx.stockReceiptItem.create({
       data: {
         tenantId,

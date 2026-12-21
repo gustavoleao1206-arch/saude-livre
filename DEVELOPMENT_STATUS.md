@@ -2,6 +2,34 @@
 
 _Atualizado em 21/12/2026 pelo Claude._
 
+## Nota de teste: a tela explica as três regras do município (21/12/2026, contratos 0.82.0, ADR-0049 §4.11)
+
+- **Por quê:** a nota de teste da Serraria voltou com E0037 (Maceió fora do convênio do sistema nacional), e a tela só explicava a E0039.
+- **O que muda:** recusa só com E0037, E0038 ou E0039 é do município. A tela diz o que falta pela primeira delas (aderir ao convênio, ativá-lo ou
+  liberar o emissor) e manda pedir à prefeitura. Nas notas de verdade, E0037 e E0038 ganham orientação local. Sem migração.
+- **Ainda não está no ar.** A sessão principal publica junto com o estoque novo (T-0098, com migração) e o catálogo, com backup e OK do Luis.
+
+## Catálogo: os quadrados de marcar passam por baixo da barra da busca (21/12/2026, sem contrato nem migração)
+
+- **Por quê:** pedido do proprietário de 21/12/2026, com uma imagem. Ao rolar, a caixa de marcar e as ações de cada linha (z-10) apareciam por cima
+  da barra presa da busca, também z-10, e atrapalhavam a leitura.
+- **Correção:** a lista e a grade de cartões isolam o próprio empilhamento (`isolate`). O teste novo em `e2e/catalog-workspace.spec.ts` rola a lista e
+  os cartões em 1366 px e 360 px e confere que nenhum controle fica por cima da barra. Sem a correção, falhava com 6.
+
+## Estoque: tela nova, entrada por etapas e conferência guardada (21/12/2026, contratos 0.81.0, ADR-0061, T-0098)
+
+- **Por quê:** pedido do proprietário de 21/12/2026. A tela de estoque estava confusa, a entrada da nota era uma página só com todos os campos, e os
+  campos de fornecedor e apresentação mostravam só "Selecione", sem dizer se era falha, falta de acesso ou falta de cadastro.
+- **Estoque:** três números (disponíveis, reservadas e a vencer em 30 dias) que filtram a lista por vacina; a linha abre a composição do saldo; o que
+  está sem saldo fica recolhido; as notas em conferência aparecem no alto.
+- **Nova entrada:** Nota, Itens e Revisão. Um item por vez, com as pendências juntas e filtráveis. "UN" e "SER" nunca viram dose sem escolha da pessoa.
+  A conferência se guarda sozinha na API e continua em outro computador. O saldo só muda na confirmação.
+- **Desligada por padrão.** `STOCK_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`), só onde a Central já está ligada. A tela
+  anterior continua, e cada pessoa pode voltar a ela. Como ligar e conferir: `docs/estoque-cca/TELA-NOVA.md`.
+- **Migração `20261221180000_estoque_conferencia_da_nota`:** só cria a tabela `stock_receipt_drafts`. Nenhum saldo, lote, custo ou cadastro muda.
+- **Na `develop` desde 21/12/2026, com o OK do proprietário ("Pode juntar"). Ainda não está no ar.** A publicação tem migração: pede backup e o
+  OK do proprietário. Parecer e testes em `.ai/reports/T-0098-review.md`.
+
 ## Emissor nacional no leiaute v1.02 (21/12/2026, sem mudar os contratos, ADR-0049 §3 e ADR-0050)
 
 - **Por quê:** a primeira nota de teste da Serraria (15h21, DPS 10001/1) chegou ao governo, com o certificado aceito, e foi recusada com E1235: o
@@ -9,7 +37,11 @@ _Atualizado em 21/12/2026 pelo Claude._
 - **O que muda:** a DPS e o pedido de cancelamento saem na v1.02. A chave de acesso da v1.02 traz a série da DPS e 4 caracteres com letras, e o
   sistema passa a aceitá-la na emissão, no cancelamento e na busca das notas recebidas (antes, uma nota assim virava "arquivo não lido").
 - **Migração `20261221160000_m13_chave_da_nfse_v1_02`:** só alarga a regra da chave em `fiscal_distribution_documents`. Nenhuma linha muda.
-- **Ainda não está no ar.** Depois da publicação, repetir a nota de teste da Serraria.
+- **No ar desde 17h33** (publicação 141, producao `40d98390`, main `aa185fb3`), com a migração aplicada. Não repetir. A CI da develop falhou uma
+  vez porque o teste das redes encerradas conta as migrações novas; corrigido em `0b7af6bd` (CI 50877929550 verde).
+- **Nota de teste repetida (18h24, Serraria, DPS 10001/2):** passou pela conferência do leiaute e foi recusada com **E0037**: Maceió (IBGE
+  2704302) não está no cadastro de convênio municipal do sistema nacional, na Produção Restrita. Essa regra vem antes da E0038 (convênio ativo) e
+  da E0039 (município liberado para o emissor nacional). Depende da prefeitura; o pedido em Word já cita o erro.
 
 ## IBPT ligado na Serraria (21/12/2026, 15h18)
 

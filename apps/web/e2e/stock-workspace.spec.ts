@@ -5,6 +5,7 @@ import { StockCenterSchema } from "@sl/contracts";
 import { useProfile } from "./support/env";
 
 test.skip(process.env.STOCK_CENTRAL_UNITS !== "*", "Ativar a central para as unidades de demonstração");
+test.skip(process.env.STOCK_REDESIGN_UNITS === "*", "A tela nova (ADR-0061) tem o seu: stock-redesign.spec.ts");
 test.use({ reducedMotion: "reduce" });
 
 async function shot(page: Page, name: string) {

@@ -169,14 +169,17 @@ export function createStockAutomationMock(
       await authorize(session, "stock.receive");
       const data = parse(C.StockReceiptMatchRequestSchema, input);
       inputUnit(data.unitId, "stock.receive");
+      // Sem fornecedor cadastrado (0.81.0), a busca segue pelo GTIN, pelo registro na Anvisa e pelo nome.
       const supplier =
-        supplies.suppliers.find((v) => v.id === data.supplierId) ?? fail("validation_failed", "supplierId");
+        data.supplierId === null
+          ? null
+          : (supplies.suppliers.find((v) => v.id === data.supplierId) ?? fail("validation_failed", "supplierId"));
       const products = supplies.products.filter((p) => p.status === "active");
       const byId = new Map(products.map((p) => [p.id, p]));
       const named = products.map((p) => ({ product: p, words: new Set(words(`${p.tradeName} ${p.vaccineName}`)) }));
       const items = data.items.map((item) => {
         const link = item.supplierCode
-          ? db.supplierCodes.find((c) => c.supplierId === supplier.id && c.code === item.supplierCode)
+          ? db.supplierCodes.find((c) => c.supplierId === supplier?.id && c.code === item.supplierCode)
           : undefined;
         const byCode = link && byId.has(link.productId) ? link.productId : null;
         const gtin = C.gtin14(item.gtin);
@@ -191,7 +194,7 @@ export function createStockAutomationMock(
         const consumable = matchConsumable(
           db,
           supplies,
-          supplier.id,
+          supplier?.id ?? null,
           item,
           byCode ? link!.lastUsedAt : null,
           distinct.length > 0,
@@ -260,15 +263,16 @@ export function createStockAutomationMock(
             )
           : undefined;
       const aboveOrder = data.orderChecks?.map((i) => {
+        if (!supplier) fail("validation_failed", "supplierId");
         const order = supplies.orders.find(
           (o) =>
-            o.supplier.id === supplier.id &&
+            o.supplier.id === supplier!.id &&
             o.unitId === data.unitId &&
             C.RECEIVABLE_PURCHASE_ORDER_STATUSES.includes(o.status) &&
             o.items.some((line) => line.id === i.orderItemId),
         );
         const oi = order?.items.find((o) => o.id === i.orderItemId && o.productId === i.productId);
-        if (supplier.status !== "active" || !oi || oi.receivedDoses >= oi.doses) return null;
+        if (supplier!.status !== "active" || !oi || oi.receivedDoses >= oi.doses) return null;
         const percent = C.priceVariancePercent(
           C.unitPriceToTicks(i.unitCostPerDose) * BigInt(oi.dosesPerPack),
           C.unitPriceToTicks(oi.packPrice),

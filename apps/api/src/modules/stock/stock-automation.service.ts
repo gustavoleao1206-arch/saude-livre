@@ -252,8 +252,11 @@ export class StockAutomationService {
   async match(auth: RequestAuth, body: StockReceiptMatchRequestParsed): Promise<StockReceiptMatch> {
     requireUnit(auth, body.unitId, 'stock.receive', 'receber vacinas');
     return this.db.run(async (tx) => {
-      const supplier = await tx.supplier.findFirst({ where: { id: body.supplierId }, select: { id: true } });
-      if (!supplier) {
+      // (ADR-0061) Sem o fornecedor cadastrado, a nota ainda é identificada pelo GTIN, pelo registro e pelo nome.
+      const supplier = body.supplierId
+        ? await tx.supplier.findFirst({ where: { id: body.supplierId }, select: { id: true } })
+        : null;
+      if (body.supplierId && !supplier) {
         throw new ProblemException('validation_failed', {
           errors: [{ path: 'supplierId', message: 'Selecione um fornecedor cadastrado' }],
         });
@@ -261,7 +264,7 @@ export class StockAutomationService {
       // O perfil de recebimento precisa do aviso, inclusive quando não pode consultar o preço.
       // Uma leitura de pedidos e uma de saldos para toda a nota. Nenhum valor sai na resposta.
       const checks: Pick<StockReceiptMatch, 'aboveOrder'> = {};
-      if (body.orderChecks?.length) {
+      if (supplier && body.orderChecks?.length) {
         const rows = await tx.purchaseOrderItem.findMany({
           where: {
             id: { in: body.orderChecks.map((i) => i.orderItemId) },
@@ -297,14 +300,15 @@ export class StockAutomationService {
       });
       const productOf = new Map(products.map((p) => [p.id, p]));
       const wanted = [...new Set(body.items.map((i) => i.supplierCode).filter((c): c is string => !!c))];
-      const links = wanted.length
-        ? await tx.stockSupplierCode.findMany({
-            where: { supplierId: supplier.id, code: { in: wanted } },
-            select: { code: true, productId: true, commercialUnit: true, lastUsedAt: true },
-          })
-        : [];
+      const links =
+        supplier && wanted.length
+          ? await tx.stockSupplierCode.findMany({
+              where: { supplierId: supplier.id, code: { in: wanted } },
+              select: { code: true, productId: true, commercialUnit: true, lastUsedAt: true },
+            })
+          : [];
       const linkOf = new Map(links.map((l) => [l.code, l]));
-      const consumableOf = await this.consumableMatcher(tx, supplier.id, body.items);
+      const consumableOf = await this.consumableMatcher(tx, supplier?.id ?? null, body.items);
       const named = products.map((p) => ({ product: p, words: new Set(words(`${p.tradeName} ${p.vaccine.name}`)) }));
 
       const items = body.items.map((item): StockReceiptMatch['items'][number] => {
@@ -393,7 +397,7 @@ export class StockAutomationService {
               where: {
                 invoiceKey: body.invoiceKey,
                 unitId: body.unitId,
-                supplierId: body.supplierId,
+                ...(supplier ? { supplierId: supplier.id } : {}),
                 reversedAt: null,
               },
               select: { id: true },
@@ -406,16 +410,17 @@ export class StockAutomationService {
   /** (ADR-0054 §11) O insumo de cada item da nota: pelo código memorizado do fornecedor ou pelo GTIN do cadastro. */
   private async consumableMatcher(
     tx: TenantTransactionClient,
-    supplierId: string,
+    supplierId: string | null,
     items: StockReceiptMatchRequestParsed['items'],
   ) {
     const codes = [...new Set(items.map((i) => i.supplierCode).filter((c): c is string => !!c))];
-    const links = codes.length
-      ? await tx.consumableSupplierCode.findMany({
-          where: { supplierId, code: { in: codes }, consumable: { status: 'active' } },
-          select: { code: true, consumableId: true, unitsPerPackage: true, confirmedAt: true },
-        })
-      : [];
+    const links =
+      supplierId && codes.length
+        ? await tx.consumableSupplierCode.findMany({
+            where: { supplierId, code: { in: codes }, consumable: { status: 'active' } },
+            select: { code: true, consumableId: true, unitsPerPackage: true, confirmedAt: true },
+          })
+        : [];
     const linkOf = new Map(links.map((l) => [l.code, l]));
     const withGtin = items.some((i) => gtin14(i.gtin))
       ? await tx.consumable.findMany({

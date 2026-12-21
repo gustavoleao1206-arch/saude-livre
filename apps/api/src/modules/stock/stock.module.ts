@@ -6,6 +6,8 @@ import { ConsumableStockService } from './consumable-stock.service.js';
 import { InventoriesService } from './inventories.service.js';
 import { ReceiptDocumentReadingController } from './receipt-document-reading.controller.js';
 import { ReceiptDocumentReadingService } from './receipt-document-reading.service.js';
+import { ReceiptDraftsController } from './receipt-drafts.controller.js';
+import { ReceiptDraftsService } from './receipt-drafts.service.js';
 import { ReceiptsService } from './receipts.service.js';
 import { StockController } from './stock.controller.js';
 import { ColdEquipmentsController, StockInventoriesController } from './stock-more.controller.js';
@@ -45,6 +47,8 @@ import { StockTransfersService } from './stock-transfers.service.js';
     ReceiptDocumentReadingController,
     // ADR-0045 (etapa 2): `receipts/match` também antes do StockController.
     StockAutomationController,
+    // ADR-0061: a conferência da nota em andamento.
+    ReceiptDraftsController,
     StockController,
     StockInventoriesController,
     ColdEquipmentsController,
@@ -67,6 +71,7 @@ import { StockTransfersService } from './stock-transfers.service.js';
   providers: [
     StockReadsService,
     ReceiptsService,
+    ReceiptDraftsService,
     ReceiptDocumentReadingService,
     StockOpsService,
     StockPendingService,

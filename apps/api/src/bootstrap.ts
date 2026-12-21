@@ -19,6 +19,7 @@ import {
   NFE_DOCUMENT_MAX_BYTES,
   STOCK_ATTACHMENT_MAX_BYTES,
   STOCK_ATTACHMENT_TYPES,
+  STOCK_RECEIPT_DRAFT_MAX_BYTES,
 } from '@sl/contracts';
 import { Logger } from 'nestjs-pino';
 import type { Env } from './core/config/env.js';
@@ -93,6 +94,12 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   // (ADR-0054) O XML da NF-e de entrada chega como o próprio arquivo, só nesta rota e só nesse tipo: até 2 MB (acima,
   // 413). O serviço lê sem DTD e guarda cifrado; o corpo nunca vai para o log.
   app.use('/api/v1/fiscal/nfe-documents', express.raw({ type: NFE_DOCUMENT_FILE_TYPE, limit: NFE_DOCUMENT_MAX_BYTES }));
+  // (ADR-0061) A conferência de uma nota grande passa dos 100 KB do leitor padrão: até 512 KB, só nesta rota (acima, 413).
+  // O leitor vai dentro de outra função porque o Nest deixa de registrar o dele quando já encontra um `jsonParser`.
+  const receiptDraftBody = express.json({ limit: STOCK_RECEIPT_DRAFT_MAX_BYTES });
+  app.use('/api/v1/stock/receipt-drafts', (req: Request, res: Response, next: NextFunction) => {
+    receiptDraftBody(req, res, next);
+  });
   // (ADR-0059) O extrato OFX do banco, só nesta rota e só nesse tipo: até 2 MB (acima, 413). O arquivo não é guardado.
   app.use(
     '/api/v1/finance/bank-reconciliation/statements',

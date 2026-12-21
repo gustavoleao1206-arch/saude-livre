@@ -28,12 +28,23 @@ const FORBIDDEN_SINGLE_LINE =
 const FORBIDDEN_MULTILINE =
   // eslint-disable-next-line no-control-regex -- intencional: rejeitar caracteres de controle
   /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u00AD\u200B-\u200F\u2028-\u202E\u2060-\u2064\u2066-\u2069\uFEFF]/;
+const FORBIDDEN_ANYWHERE = new RegExp(FORBIDDEN_MULTILINE.source, 'g');
 const HAS_LETTER_OR_DIGIT = /[\p{L}\p{N}]/u;
 
 export const INVALID_TEXT_MESSAGE = 'Texto contém caracteres inválidos';
 const NEEDS_LETTER_MESSAGE = 'Informe um texto com letras ou números';
 /** O texto não tem caractere de controle, invisível ou que inverte a direção da leitura. */
 export const isCleanLine = (value: string): boolean => !FORBIDDEN_SINGLE_LINE.test(value);
+
+/**
+ * Texto guardado pela metade (rascunho): em vez de recusar, tira o que um campo de texto não deve ter. O Postgres não
+ * aceita U+0000, e um caractere invisível colado numa caixa não pode impedir de salvar.
+ */
+export const draftText = (max: number) =>
+  z
+    .string()
+    .overwrite((v) => v.replace(FORBIDDEN_ANYWHERE, ''))
+    .max(max, `Use no máximo ${String(max)} caracteres`);
 
 const minMessage = (min: number) => (min <= 1 ? 'Campo obrigatório' : `Informe ao menos ${min} caracteres`);
 

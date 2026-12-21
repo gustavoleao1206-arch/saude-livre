@@ -1,5 +1,7 @@
 # Execução local, homologação e reversão
 
+> A tela nova do estoque e da entrada de notas (ADR-0061) tem guia próprio: [Tela nova do estoque](./TELA-NOVA.md).
+
 A versão do estoque está em uma área de trabalho local com base em `fa463cce91c1a2a30072e01c14186d0cbf410a73`. A migração e as rotinas foram exercitadas apenas com dados de demonstração. A implantação em produção depende de nova autorização expressa do responsável.
 
 ## Abrir a central localmente

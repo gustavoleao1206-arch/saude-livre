@@ -25,6 +25,8 @@ const COMMERCE_REAL_SPEC = /commerce-real\.spec\.ts$/;
 const PACKAGES_REAL_SPEC = /pacotes-real\.spec\.ts$/;
 // ADR-0060 (T-0097): o catálogo novo, com a conta do administrador. Roda no job do balcão, com o banco próprio.
 const CATALOG_REAL_SPEC = /catalogo-real\.spec\.ts$/;
+// ADR-0061 (T-0098): a entrada da nota na tela nova do estoque. Também no job do balcão.
+const STOCK_REDESIGN_REAL_SPEC = /stock-redesign-real\.spec\.ts$/;
 const DESK_REAL_SPEC = /vendas-balcao-real\.spec\.ts$/;
 // O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
 if (FULLSTACK && process.env.SALES_DESK_UNITS === "*" && process.env.CCA_EVIDENCE)
@@ -56,6 +58,7 @@ const PASSWORD_RESET_REAL_SPEC = /password-reset-real\.spec\.ts$/;
 // No Firefox (com a API fictícia): o login, a sessão e a navegação básica.
 const FIREFOX_SPECS = [/auth\.spec\.ts$/, /sessao\.spec\.ts$/, /credenciais\.spec\.ts$/, /smoke\.spec\.ts$/];
 if (process.env.STOCK_CENTRAL_UNITS === "*") FIREFOX_SPECS.push(/stock-workspace\.spec\.ts$/);
+if (process.env.STOCK_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/stock-redesign\.spec\.ts$/);
 if (process.env.CATALOG_WORKSPACE_UNITS === "*") FIREFOX_SPECS.push(/catalog-workspace\.spec\.ts$/);
 
 export default defineConfig({
@@ -128,6 +131,17 @@ export default defineConfig({
               {
                 name: "fullstack-catalog",
                 testMatch: CATALOG_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
+        ...(process.env.STOCK_REDESIGN_UNITS === "*" && process.env.SALES_DESK_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-stock-redesign",
+                testMatch: STOCK_REDESIGN_REAL_SPEC,
                 dependencies: ["fullstack-admin"],
                 retries: 0,
                 use: { ...devices["Desktop Chrome"] },
@@ -244,6 +258,7 @@ export default defineConfig({
             DESK_REAL_SPEC,
             PACKAGES_REAL_SPEC,
             CATALOG_REAL_SPEC,
+            STOCK_REDESIGN_REAL_SPEC,
             FINANCE_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,
             APPOINTMENTS_REAL_SPEC,

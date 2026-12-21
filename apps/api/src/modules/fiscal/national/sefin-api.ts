@@ -85,6 +85,8 @@ export function sefinErrors(body: unknown, status: number): SefinError[] {
       const help: Record<string, string> = {
         E0010: 'Confira a série configurada para emissão por aplicativo próprio.',
         E0014: 'A DPS já foi convertida. Consulte o documento antes de reenviar.',
+        E0037: 'O município ainda não aderiu ao convênio do emissor nacional. Fale com a prefeitura.',
+        E0038: 'O convênio do município com o emissor nacional não está ativo. Fale com a prefeitura.',
         E0039: 'Confira a autorização desta competência e o canal de emissão do município.',
         E0310: 'Confira o código nacional de tributação do serviço.',
         E0855: 'Confira os dados de IBS e CBS vigentes na competência.',

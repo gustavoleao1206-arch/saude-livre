@@ -74,6 +74,7 @@ export const ALLOWED_SECRET_LOOKING: ReadonlySet<string> = new Set([
   'roles.system_key',
   'sale_refunds.payment_key_hint',
   'sale_services.name_key',
+  'stock_receipt_drafts.invoice_key',
   'stock_receipts.invoice_key',
   'stock_requests.return_invoice_key',
   'stock_routine_runs.period_key',
