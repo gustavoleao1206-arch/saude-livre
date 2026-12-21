@@ -38,11 +38,14 @@ export function CommercePage({
   children,
   permission = "sales.read",
   finance = false,
+  consult = false,
 }: {
   title: string;
   children: ReactNode;
   permission?: C.PermissionCode;
   finance?: boolean;
+  /** (ADR-0062) Consulta de preços: a unidade em destaque e os atalhos de venda e caixa com menos peso. */
+  consult?: boolean;
 }) {
   const session = useSession();
   const pathname = usePathname();
@@ -61,6 +64,7 @@ export function CommercePage({
           session.networkPermissions.join(),
         ].join(":")}
         title={title}
+        consult={consult}
       >
         {children}
       </DeskShell>
@@ -106,13 +110,15 @@ export function CommercePage({
       <PageHeader
         title={title}
         description={
-          companies
-            ? "Empresas clientes e contratos da rede"
-            : finance
-              ? "Movimentos, títulos e planejamento financeiro"
-              : cash
-                ? "Abertura, recebimentos e fechamento do caixa da unidade ativa"
-                : "Vendas da unidade ativa"
+          consult
+            ? `Unidade ${session.units.find((u) => u.id === session.activeUnitId)?.name ?? ""}`
+            : companies
+              ? "Empresas clientes e contratos da rede"
+              : finance
+                ? "Movimentos, títulos e planejamento financeiro"
+                : cash
+                  ? "Abertura, recebimentos e fechamento do caixa da unidade ativa"
+                  : "Vendas da unidade ativa"
         }
         breadcrumb={[{ label: finance || cash ? GROUPS.finance : GROUPS.commercial }, { label: title }]}
       />

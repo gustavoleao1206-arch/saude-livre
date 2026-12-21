@@ -14,6 +14,10 @@ import {
   type SalePriceHistoryPage,
   SalePriceHistoryPageSchema,
   SalePriceHistoryQuerySchema,
+  type SalePriceTable,
+  type SalePriceTableQuery,
+  SalePriceTableQuerySchema,
+  SalePriceTableSchema,
   type SaleService,
   SaleServiceCreateRequestSchema,
   SaleServiceListQuerySchema,
@@ -182,6 +186,21 @@ export class SalePricesController {
     @Query({ schema: SalePriceHistoryQuerySchema }) query: SalePriceHistoryQueryParsed,
   ): Promise<SalePriceHistoryPage> {
     return this.sales.priceHistory(auth, query);
+  }
+
+  // (0.83.0, ADR-0062) Antes de qualquer rota com `:id`.
+  @Get('table')
+  @ApiOperation({
+    operationId: 'getSalePriceTable',
+    summary: 'Tabela da tela de preços: o vigente (mesma regra da venda), a próxima troca agendada e a busca',
+  })
+  @ResponseSchema(SalePriceTableSchema, { description: 'Itens com preço vigente ou agendado, em ordem de nome' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  table(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: SalePriceTableQuerySchema }) query: SalePriceTableQuery,
+  ): Promise<SalePriceTable> {
+    return this.sales.priceTable(auth, query.unitId);
   }
 
   @Post()

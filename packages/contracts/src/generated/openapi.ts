@@ -4662,6 +4662,23 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/sale-prices/table': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Tabela da tela de preços: o vigente (mesma regra da venda), a próxima troca agendada e a busca */
+    get: operations['getSalePriceTable'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/sale-prices': {
     parameters: {
       query?: never;
@@ -18822,6 +18839,73 @@ export interface components {
         userId: string | null;
         name: string;
       } | null;
+    };
+    SalePriceTable: {
+      /** Format: uuid */
+      unitId: string;
+      /** Format: date-time */
+      evaluatedAt: string;
+      items: components['schemas']['SalePriceTableRow'][];
+    };
+    SalePriceTableRow: {
+      /** @enum {string} */
+      itemKind: 'vaccine' | 'service' | 'package';
+      /** Format: uuid */
+      itemId: string;
+      itemName: string;
+      current: {
+        price: string;
+        /** @enum {string} */
+        source: 'unit' | 'network';
+        /** Format: date-time */
+        validFrom: string;
+        unitPriceOlderThanNetwork: boolean;
+      } | null;
+      scheduled: components['schemas']['SalePriceTableValue'] | null;
+      catalog: components['schemas']['SalePriceTableCatalog'] | null;
+    };
+    SalePriceTableValue: {
+      price: string;
+      /** @enum {string} */
+      source: 'unit' | 'network';
+      /** Format: date-time */
+      validFrom: string;
+    };
+    SalePriceTableCatalog: {
+      abbreviation: string | null;
+      aliases: string[];
+      /** @enum {string|null} */
+      cardGroup:
+        | 'bcg'
+        | 'hepatitis_b'
+        | 'hexa_penta'
+        | 'pneumococcal'
+        | 'rotavirus'
+        | 'yellow_fever'
+        | 'meningo_acwy'
+        | 'meningo_b'
+        | 'hepatitis_a'
+        | 'mmr'
+        | 'varicella'
+        | 'dtpa_ipv'
+        | 'hpv'
+        | 'zoster'
+        | 'pneumo23'
+        | 'dengue'
+        | 'rsv'
+        | 'influenza'
+        | 'covid'
+        | 'dtpa_adult'
+        | 'campaign'
+        | null;
+      sipniCode: string | null;
+      products: {
+        tradeName: string;
+        manufacturer: string;
+        gtin: string | null;
+        anvisaRegistration: string;
+        sipniCode: string | null;
+      }[];
     };
     SalePriceCreateRequest: {
       /** @enum {string} */
@@ -49816,6 +49900,61 @@ export interface operations {
         };
         content: {
           'application/json': components['schemas']['SalePriceHistoryPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getSalePriceTable: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Itens com preço vigente ou agendado, em ordem de nome */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SalePriceTable'];
         };
       };
       /** @description Problem (application/problem+json): `validation_failed` */

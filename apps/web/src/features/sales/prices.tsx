@@ -3,8 +3,7 @@ import { RecordControls } from "@/components/ds/record-controls";
 import { RecordActions } from "@/components/ds/record-actions";
 import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { Badge } from "@/components/ui/badge";
-import { usePackages } from "@/features/packages/shared";
-import { SupplyForm, CommerceForm } from "@/features/sales/form-errors";
+import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
 import { useSearchParams } from "next/navigation";
 import { suggestedPrice, suggestPrice } from "@/features/packages/price-transfer";
@@ -16,6 +15,9 @@ import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ValidityField } from "./validity-field";
+import { PricesWorkspaceStart } from "./price-table/workspace";
+import { futureDate, ServiceForm, ServiceStatusForm, PackagePriceItem, DiscountLimits } from "./price-parts";
+import { useSession } from "@/lib/session/session-provider";
 import { Button } from "@/components/ui/button";
 import {
   CommercePage,
@@ -36,12 +38,13 @@ import {
   moneyInput,
   allPages,
 } from "./shared";
-export function PricesPage() {
+export function PricesPage({ redesignUnits = [] }: { redesignUnits?: readonly string[] }) {
+  const session = useSession();
+  // (ADR-0062) A tela nova liga por unidade (`PRICES_REDESIGN_UNITS`); as duas gravam nas mesmas rotas.
+  const redesign = !!session.activeUnitId && redesignUnits.includes(session.activeUnitId);
   return (
-    <CommercePage title="Preços e serviços">
-      <Suspense fallback={<p>Carregando tabela…</p>}>
-        <Prices />
-      </Suspense>
+    <CommercePage title="Preços e serviços" consult={redesign}>
+      <Suspense fallback={<p>Carregando tabela…</p>}>{redesign ? <PricesWorkspaceStart /> : <Prices />}</Suspense>
     </CommercePage>
   );
 }
@@ -217,25 +220,14 @@ function PricesTable({ target, vaccineId }: { target?: string; vaccineId?: strin
       )}
       {service && (
         <Modal title={service === "new" ? "Novo serviço" : "Editar serviço"} onClose={() => setService(null)}>
-          <SupplyForm
-            schema={C.SaleServiceCreateRequestSchema}
-            defaults={
-              service === "new"
-                ? { name: "", description: null }
-                : { name: service.name, description: service.description }
-            }
-            label="Salvar serviço"
-            onSave={async (v) => {
-              if (service === "new") await sales.createService(v);
-              else await sales.updateService(service.id, { ...v, version: service.version });
+          <ServiceForm
+            service={service}
+            onDone={() => {
               setService(null);
               services.reload();
               setResult("Serviço salvo.");
             }}
-          >
-            <Field name="name" label="Nome do serviço" />
-            <Field name="description" label="Descrição" type="textarea" />
-          </SupplyForm>
+          />
         </Modal>
       )}
       {toggle && (
@@ -243,19 +235,15 @@ function PricesTable({ target, vaccineId }: { target?: string; vaccineId?: strin
           title={toggle.status === "active" ? "Desativar serviço" : "Reativar serviço"}
           onClose={() => setToggle(null)}
         >
-          <CommerceForm
-            schema={C.SaleVersionRequestSchema}
-            defaults={{ version: toggle.version }}
-            onSave={async (v) => {
-              await sales[toggle.status === "active" ? "deactivateService" : "reactivateService"](toggle.id, v);
+          <ServiceStatusForm
+            service={toggle}
+            onDone={() => {
               setToggle(null);
               services.reload();
               state.reload();
               setResult("Situação do serviço atualizada.");
             }}
-          >
-            <p>{toggle.name}</p>
-          </CommerceForm>
+          />
         </Modal>
       )}
     </>
@@ -348,15 +336,7 @@ function PriceHistory({
     </>
   );
 }
-export const futureDate = z.string().transform((v, ctx) => {
-  if (!v) return null;
-  const d = new Date(v);
-  if (Number.isNaN(d.getTime())) {
-    ctx.addIssue({ code: "custom", message: "Selecione uma data e hora válidas." });
-    return z.NEVER;
-  }
-  return d.toISOString();
-});
+export { futureDate };
 function PriceForm({
   initial,
   onDone,
@@ -458,60 +438,5 @@ function PriceItem({ vaccines, services }: { vaccines: C.Vaccine[]; services: C.
       label="Item"
       options={Object.fromEntries((kind === "vaccine" ? vaccines : services).map((v) => [v.id, v.name]))}
     />
-  );
-}
-function PackagePriceItem() {
-  const api = usePackages();
-  const state = useLoad(
-    useCallback(() => allPages((cursor) => api.list({ status: "active", cursor, limit: 100 })), [api]),
-  );
-  return (
-    <>
-      <LoadState state={state} />
-      <Field name="itemId" label="Item" options={Object.fromEntries((state.data ?? []).map((p) => [p.id, p.name]))} />
-    </>
-  );
-}
-function DiscountLimits() {
-  const { sales } = useCommerce();
-  const state = useLoad(useCallback(() => sales.discountLimits(), [sales]));
-  const [result, setResult] = useState("");
-  const schema = z
-    .object({ limits: z.array(z.object({ roleId: z.string(), maxPercent: brazilianMoneySchema() })) })
-    .transform(contractInput(C.SaleDiscountLimitsUpdateRequestSchema));
-  return (
-    <Section title="Alçadas de desconto">
-      <LoadState state={state} />
-      <Result>{result}</Result>
-      <Notice>
-        Salvar substitui a tabela inteira. Papéis sem limite configurado têm alçada de 0%. Vale o maior limite entre os
-        papéis da pessoa na unidade e na rede.
-      </Notice>
-      {state.data && (
-        <CommerceForm
-          key={JSON.stringify(state.data)}
-          schema={schema}
-          defaults={{
-            limits: state.data.items.map((r) => ({ roleId: r.roleId, maxPercent: moneyInput(r.maxPercent ?? "0.00") })),
-          }}
-          label="Salvar tabela de alçadas"
-          onSave={async (v) => {
-            await sales.updateDiscountLimits(v);
-            state.reload();
-            setResult("Tabela de alçadas substituída.");
-          }}
-        >
-          {state.data.items.map((r, i) => (
-            <Field
-              key={r.roleId}
-              name={`limits.${i}.maxPercent`}
-              label={`${r.roleName} · ${r.scope === "network" ? "rede" : "unidade"} (%)`}
-              type="money"
-              help="Percentual de 0 a 100, com até duas casas decimais."
-            />
-          ))}
-        </CommerceForm>
-      )}
-    </Section>
   );
 }

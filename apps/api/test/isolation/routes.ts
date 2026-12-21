@@ -10351,6 +10351,25 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  'GET /sale-prices/table': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sale-prices/table?unitId=${rnd()}`, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /sale-prices/table (própria unidade)',
+        await atk.admin.get(`/sale-prices/table?unitId=${atk.unitId}`),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'tabela de preços da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/sale-prices/table?unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /sale-prices/history': {
     acesso: VENDAS_LER,
     inocua: () => ({ caminho: `/sale-prices/history?itemKind=vaccine&itemId=${rnd()}`, status: [200] }),

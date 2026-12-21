@@ -2,6 +2,21 @@
 
 _Atualizado em 21/12/2026 pelo Claude._
 
+## Preços e serviços: tela nova (21/12/2026, contratos 0.83.0, ADR-0062, T-0099)
+
+- **Por quê:** pedido do proprietário de 21/12/2026. A 1300 px com o menu aberto, a coluna das ações ocupava mais da metade da tabela (os botões
+  repetiam o nome inteiro do item), as linhas tinham alturas diferentes e o "R$" se separava do valor.
+- **Preços:** título, contagem e "Novo preço" numa linha; busca sem acento (nome, marca, fabricante, sigla, código) e filtro de origem; ordem por
+  nome, valor ou vigência; ações "Histórico" e "Novo preço", só com ícone quando falta espaço; cartões no celular. Histórico em painel lateral.
+  O preço novo mostra a diferença em reais e em percentual, onde e quando vale, antes de gravar. A troca agendada entra sozinha, sem F5.
+- **Mesma regra da venda:** a rota nova `GET /sale-prices/table` usa a mesma função do balcão para o vigente e mostra a próxima troca. Nada
+  ausente vira R$ 0,00. As gravações são as de sempre.
+- **Serviços e Alçadas:** as mesmas operações, no mesmo padrão de leitura.
+- **Desligada por padrão.** `PRICES_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`). Vazia, continua a tela anterior, com os
+  mesmos dados. Sem migração. Capturas antes e depois em `docs/precos-servicos/capturas/`.
+- **Na branch `feature/claude-precos-servicos`, esperando a integração da sessão principal. Ainda não está no ar.** Parecer e testes em
+  `.ai/reports/T-0099-review.md`.
+
 ## Nota de teste: a tela explica as três regras do município (21/12/2026, contratos 0.82.0, ADR-0049 §4.11)
 
 - **Por quê:** a nota de teste da Serraria voltou com E0037 (Maceió fora do convênio do sistema nacional), e a tela só explicava a E0039.

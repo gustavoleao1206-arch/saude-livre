@@ -40,6 +40,8 @@ export * from './stock-pending.js';
 export * from './gs1.js';
 export * from './finance.js';
 export * from './sales.js';
+// (0.83.0, ADR-0062) A tabela da tela de preços: o vigente, o agendado e a busca de cada item.
+export * from './sale-price-table.js';
 export * from './cash.js';
 export * from './companies.js';
 export * from './finance-titles.js';
