@@ -144,7 +144,11 @@ export const StockReceiptMatchRequestSchema = z
       .max(50)
       .optional(),
     unitId: z.uuid({ error: 'Selecione a unidade' }),
-    supplierId: z.uuid({ error: 'Selecione o fornecedor' }),
+    /**
+     * (0.81.0, ADR-0061) Nulo enquanto o fornecedor da nota não está cadastrado: valem o GTIN, o registro ANVISA e o nome,
+     * sem os códigos memorizados do fornecedor.
+     */
+    supplierId: z.uuid({ error: 'Selecione o fornecedor' }).nullable(),
     items: z
       .array(
         z.object({
@@ -154,11 +158,16 @@ export const StockReceiptMatchRequestSchema = z
           description: z.string().max(500).default(''),
         }),
       )
-      .max(50),
+      // (0.81.0) 100: vacinas e insumos da mesma nota são procurados juntos; cada um tem até 50 na entrada.
+      .max(100),
   })
   .refine((v) => v.items.length > 0 || !!v.orderChecks?.length, {
     path: ['items'],
     message: 'Informe os itens da nota',
+  })
+  .refine((v) => v.supplierId !== null || !v.orderChecks?.length, {
+    path: ['supplierId'],
+    message: 'Selecione o fornecedor',
   })
   .meta({ id: 'StockReceiptMatchRequest' });
 export type StockReceiptMatchRequest = z.input<typeof StockReceiptMatchRequestSchema>;

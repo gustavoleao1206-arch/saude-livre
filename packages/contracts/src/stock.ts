@@ -400,6 +400,9 @@ export const SupplierProductCodeSchema = z
   .max(60, 'Use no máximo 60 caracteres')
   .regex(/^[\x21-\x7E]+(?: [\x21-\x7E]+)*$/, 'Use só letras, números e símbolos, sem acentos');
 
+/** Lotes em um item da entrada. */
+export const MAX_RECEIPT_LOTS = 20;
+
 export const StockReceiptItemRequestSchema = z.object({
   productId: z.uuid({ error: 'Selecione a apresentação' }),
   /** (0.68.0, ADR-0054) O item da nota (`nItem`), para ligar a entrada aos impostos dele. Nulo sem o XML. */
@@ -423,7 +426,7 @@ export const StockReceiptItemRequestSchema = z.object({
   lots: z
     .array(StockReceiptLotRequestSchema)
     .min(1, 'Informe ao menos um lote')
-    .max(20)
+    .max(MAX_RECEIPT_LOTS)
     .refine((lots) => hasNoDuplicates(lots.map((l) => l.lotNumber)), 'Cada lote aparece uma vez no item'),
   /** Confirma lote com validade abaixo de 30 dias (decisão 11). */
   confirmShortExpiry: z.boolean().default(false),
@@ -486,6 +489,8 @@ export const StockReceiptInstallmentSchema = z
   .meta({ id: 'StockReceiptInstallment' });
 export type StockReceiptInstallment = z.input<typeof StockReceiptInstallmentSchema>;
 export const MAX_RECEIPT_INSTALLMENTS = 120;
+/** Vacinas em uma entrada; os insumos da mesma nota têm o mesmo limite, à parte. */
+export const MAX_RECEIPT_LINES = 50;
 
 /**
  * `POST /stock/receipts` (`stock.receive` na unidade). Uma transação: confere a chave, o emitente
@@ -516,10 +521,10 @@ export const StockReceiptCreateRequestSchema = z
      */
     branchReason: nullableFormField(cleanMultilineText(3, 500)).default(null),
     /** As vacinas da nota. Vazio só quando ela traz apenas insumos (0.70.0). */
-    items: z.array(StockReceiptItemRequestSchema).max(50),
+    items: z.array(StockReceiptItemRequestSchema).max(MAX_RECEIPT_LINES),
     refusals: z.array(StockReceiptRefusalRequestSchema).max(50).default([]),
     /** (0.70.0, ADR-0054 §11) Os insumos da mesma nota. */
-    consumables: z.array(StockReceiptConsumableRequestSchema).max(50).default([]),
+    consumables: z.array(StockReceiptConsumableRequestSchema).max(MAX_RECEIPT_LINES).default([]),
     /**
      * (4b) Duplicatas da nota: uma conta a pagar por duplicata; sem duplicatas, uma com o total dos itens
      * aceitos e sem vencimento. A soma não passa do total da nota (tolerância de R$ 0,05).

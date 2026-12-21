@@ -1,6 +1,7 @@
 import { nfeAccessKeyCheckDigit } from '@sl/contracts';
 import type { TestBrowser } from './auth-app.js';
 import { chave } from './patients.js';
+import { formularioDaConferencia } from './receipt-drafts.js';
 
 /** (M03/M04) Vacina, apresentação e fornecedor de uma rede, criados pela API (alvos do isolamento). */
 export interface Suprimentos {
@@ -28,6 +29,8 @@ export interface Suprimentos {
   readonly transferenciaId: string | null;
   /** (ADR-0045 etapa 2) O código do produto no fornecedor que o recebimento ensinou (nulo sem `stock.catalog.manage`). */
   readonly codigoFornecedorId: string | null;
+  /** (ADR-0061) Uma nota em conferência na unidade, sem entrada no estoque. */
+  readonly conferenciaId: string;
 }
 
 /** GTIN-13 válido a partir de 12 dígitos (dígito verificador módulo 10). */
@@ -154,6 +157,14 @@ export async function semearSuprimentos(
     ),
     'leitura',
   );
+  const conferencia = await created<{ id: string }>(
+    nav.post(
+      '/stock/receipt-drafts',
+      { unitId, source: null, fromXml: false, pendingCount: 1, form: formularioDaConferencia() },
+      chave(),
+    ),
+    'conferência da nota',
+  );
   // M10a: um pedido de transferência (a unidade pede à outra), alvo das provas de acesso cruzado.
   const transferencia = outraUnidadeId
     ? await created<{ id: string }>(
@@ -168,6 +179,7 @@ export async function semearSuprimentos(
   return {
     transferenciaId: transferencia?.id ?? null,
     codigoFornecedorId,
+    conferenciaId: conferencia.id,
     recebimentoId: recebimento.id,
     loteId,
     pedidoEstoqueId: perda.request.id,

@@ -1734,6 +1734,43 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/stock/receipt-drafts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Notas em conferência na unidade, com os itens pendentes e quem pode continuar */
+    get: operations['listStockReceiptDrafts'];
+    put?: never;
+    /** Guarda a conferência de uma nota, sem movimentar o estoque */
+    post: operations['createStockReceiptDraft'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/stock/receipt-drafts/{id}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** A conferência completa, para continuar */
+    get: operations['getStockReceiptDraft'];
+    /** Salva o preenchimento da conferência; recusa quando outra tela salvou antes */
+    put: operations['updateStockReceiptDraft'];
+    post?: never;
+    /** Descarta a versão vista da conferência; o estoque não muda */
+    delete: operations['discardStockReceiptDraft'];
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/stock/summary': {
     parameters: {
       query?: never;
@@ -9540,6 +9577,8 @@ export interface components {
         | 'stock.short_expiry_unconfirmed'
         | 'stock.conversion_invalid'
         | 'stock.receipt_duplicate'
+        | 'stock.receipt_draft_exists'
+        | 'stock.receipt_draft_limit'
         | 'stock.receipt_not_reversible'
         | 'stock.receipt_recipient_mismatch'
         | 'stock.receipt_issuer_mismatch'
@@ -10964,6 +11003,8 @@ export interface components {
         | 'purchase_order.cancelled'
         | 'purchase_order.closed'
         | 'stock.received'
+        | 'stock.receipt_draft_started'
+        | 'stock.receipt_draft_discarded'
         | 'stock.request_created'
         | 'stock.request_approved'
         | 'stock.request_rejected'
@@ -11266,6 +11307,7 @@ export interface components {
         | 'supplier'
         | 'purchase_order'
         | 'stock_receipt'
+        | 'stock_receipt_draft'
         | 'stock_request'
         | 'stock_block'
         | 'stock_transfer'
@@ -12656,7 +12698,7 @@ export interface components {
       /** Format: uuid */
       unitId: string;
       /** Format: uuid */
-      supplierId: string;
+      supplierId: string | null;
       items: {
         /** @default null */
         supplierCode: string | null;
@@ -12843,6 +12885,220 @@ export interface components {
       unitCost: string | null;
       cost: string | null;
       dosesWithoutCost: number;
+    };
+    StockReceiptDraftList: {
+      items: components['schemas']['StockReceiptDraftSummary'][];
+    };
+    StockReceiptDraftSummary: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      invoiceNumber: number | null;
+      supplierName: string;
+      issuerCnpj: string | null;
+      /** Format: date */
+      issuedOn: string | null;
+      total: string | null;
+      itemCount: number;
+      pendingCount: number;
+      canResume: boolean;
+      started: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      version: number;
+    };
+    StockReceiptDraft: {
+      /** Format: uuid */
+      id: string;
+      /** Format: uuid */
+      unitId: string;
+      invoiceNumber: number | null;
+      supplierName: string;
+      issuerCnpj: string | null;
+      /** Format: date */
+      issuedOn: string | null;
+      total: string | null;
+      itemCount: number;
+      pendingCount: number;
+      canResume: boolean;
+      started: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      updated: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      version: number;
+      source: components['schemas']['StockReceiptDraftSource'] | null;
+      fromXml: boolean;
+      form: components['schemas']['StockReceiptDraftForm'];
+    };
+    StockReceiptDraftSource: {
+      accessKey: string;
+      number: number;
+      series: number;
+      issuedOn: string;
+      issuerCnpj: string;
+      issuerName: string;
+      recipientCnpj: string;
+      total: string;
+      items: {
+        itemNumber: number;
+        gtin: string | null;
+        supplierCode?: string | null;
+        ncm?: string | null;
+        cfop?: string | null;
+        description: string;
+        anvisaCode: string | null;
+        commercialUnitText: string;
+        quantity: string;
+        unitPrice: string;
+        productValue: string;
+        discount: string;
+        freight: string;
+        insurance: string;
+        other: string;
+        ipi: string;
+        icmsSt: string;
+        taxDetails?: {
+          label: string;
+          amount: string;
+        }[];
+        lots: {
+          lotNumber: string;
+          quantity: string;
+          manufacturedOn: string | null;
+          expiresOn: string;
+        }[];
+      }[];
+      installments: {
+        number: string;
+        dueOn: string;
+        amount: string;
+      }[];
+      warnings: string[];
+    };
+    StockReceiptDraftForm: {
+      supplierId: string | null;
+      matchedWith: string | null;
+      invoice: {
+        accessKey: string;
+        number: number | null;
+        series: number | null;
+        issuedOn: string;
+        issuerCnpj: string;
+        recipientCnpj: string;
+        total: string;
+      };
+      arrivalTemperatureC: number | null;
+      storageEquipmentId: string | null;
+      withoutOrderReason: string;
+      branchReason: string;
+      items: {
+        sourceNumber: number | null;
+        invoiceItemNumber: number | null;
+        supplierCode: string | null;
+        gtin: string | null;
+        ncm: string | null;
+        cfop: string | null;
+        productId: string | null;
+        orderItemId: string | null;
+        /** @enum {string} */
+        commercialUnit: '' | 'pack' | 'vial' | 'dose';
+        quantity: number | null;
+        isBonus: boolean;
+        costs: {
+          product: string;
+          discount: string;
+          freight: string;
+          insurance: string;
+          other: string;
+          ipi: string;
+          icmsSt: string;
+        };
+        confirmShortExpiry: boolean;
+        lots: {
+          lotNumber: string;
+          expiresOn: string;
+          manufacturedOn: string | null;
+          doses: number | null;
+          held: boolean;
+          holdReason: string | null;
+          checkedSignature: string | null;
+        }[];
+      }[];
+      consumables: {
+        sourceNumber: number | null;
+        invoiceItemNumber: number | null;
+        supplierCode: string | null;
+        gtin: string | null;
+        ncm: string | null;
+        cfop: string | null;
+        consumableId: string | null;
+        quantity: number | null;
+        unitsPerPackage: number | null;
+        isBonus: boolean;
+        costs: {
+          product: string;
+          discount: string;
+          freight: string;
+          insurance: string;
+          other: string;
+          ipi: string;
+          icmsSt: string;
+        };
+        refused: boolean;
+        refusedQuantity: number | null;
+        refusalReason: ('damaged' | 'temperature' | 'divergence' | 'expired' | 'other') | '';
+        refusalNote: string | null;
+        lotNumber: string | null;
+        expiresOn: string | null;
+      }[];
+      refusals: {
+        productId: string | null;
+        /** @enum {string} */
+        commercialUnit: '' | 'pack' | 'vial' | 'dose';
+        quantity: number | null;
+        reason: ('damaged' | 'temperature' | 'divergence' | 'expired' | 'other') | '';
+        note: string | null;
+      }[];
+      installments: {
+        number: string;
+        dueOn: string;
+        amount: string;
+      }[];
+    };
+    StockReceiptDraftCreateRequest: {
+      /** Format: uuid */
+      unitId: string;
+      source: components['schemas']['StockReceiptDraftSource'] | null;
+      fromXml: boolean;
+      form: components['schemas']['StockReceiptDraftForm'];
+      pendingCount: number;
+    };
+    StockReceiptDraftUpdateRequest: {
+      version: number;
+      form: components['schemas']['StockReceiptDraftForm'];
+      pendingCount: number;
     };
     StockSummaryList: {
       items: components['schemas']['StockVaccineSummary'][];
@@ -20795,6 +21051,8 @@ export interface components {
         | 'purchase_order.cancelled'
         | 'purchase_order.closed'
         | 'stock.received'
+        | 'stock.receipt_draft_started'
+        | 'stock.receipt_draft_discarded'
         | 'stock.request_created'
         | 'stock.request_approved'
         | 'stock.request_rejected'
@@ -21087,6 +21345,7 @@ export interface components {
         | 'supplier'
         | 'purchase_order'
         | 'stock_receipt'
+        | 'stock_receipt_draft'
         | 'stock_request'
         | 'stock_block'
         | 'stock_transfer'
@@ -31463,6 +31722,8 @@ export interface operations {
           | 'purchase_order.cancelled'
           | 'purchase_order.closed'
           | 'stock.received'
+          | 'stock.receipt_draft_started'
+          | 'stock.receipt_draft_discarded'
           | 'stock.request_created'
           | 'stock.request_approved'
           | 'stock.request_rejected'
@@ -31757,6 +32018,7 @@ export interface operations {
           | 'supplier'
           | 'purchase_order'
           | 'stock_receipt'
+          | 'stock_receipt_draft'
           | 'stock_request'
           | 'stock_block'
           | 'stock_transfer'
@@ -35699,6 +35961,349 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listStockReceiptDrafts: {
+    parameters: {
+      query: {
+        unitId: string;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Notas em conferência */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockReceiptDraftList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  createStockReceiptDraft: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockReceiptDraftCreateRequest'];
+      };
+    };
+    responses: {
+      /** @description Conferência guardada */
+      201: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockReceiptDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `stock.receipt_duplicate`, `stock.receipt_draft_exists`, `stock.receipt_draft_limit` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getStockReceiptDraft: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conferência */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockReceiptDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  updateStockReceiptDraft: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['StockReceiptDraftUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description Conferência salva */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['StockReceiptDraft'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.receipt_draft_exists`, `stock.receipt_duplicate` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  discardStockReceiptDraft: {
+    parameters: {
+      query: {
+        version: number;
+      };
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Conferência descartada */
+      204: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content?: never;
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

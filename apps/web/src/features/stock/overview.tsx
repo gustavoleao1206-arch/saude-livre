@@ -5,6 +5,7 @@ import { StockPage } from "./shared";
 import { StockDashboard } from "./center/dashboard";
 import { useWorkspace } from "./workspace/rollout";
 import { StockWorkspacePage } from "./workspace/page";
+import { StockHomePage } from "./home/page";
 import { useStockLocation } from "./center/url";
 export { alertHref } from "./center/alert-href";
 export function OverviewPage({ lotId }: { lotId?: string }) {
@@ -13,7 +14,13 @@ export function OverviewPage({ lotId }: { lotId?: string }) {
   if (lotId && UuidSchema.safeParse(lotId).success) redirect(`/estoque/lotes?lote=${lotId}`);
   return (
     <StockPage title="Central do estoque">
-      {view.enabled && params.get("painel") !== "indicadores" ? <StockWorkspacePage /> : <StockDashboard />}
+      {!view.enabled || params.get("painel") === "indicadores" ? (
+        <StockDashboard />
+      ) : view.redesign ? (
+        <StockHomePage />
+      ) : (
+        <StockWorkspacePage />
+      )}
     </StockPage>
   );
 }

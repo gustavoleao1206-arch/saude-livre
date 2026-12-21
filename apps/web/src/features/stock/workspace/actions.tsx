@@ -25,7 +25,7 @@ export function Actions({
 }) {
   const { session, unitId, can } = useStock();
   const { params } = useStockLocation();
-  const { toggle } = useWorkspace();
+  const { toggle, redesignAvailable, show } = useWorkspace();
   const ready = unit === unitId;
   const allowed = (key: PermissionCode) =>
     ready
@@ -161,6 +161,9 @@ export function Actions({
                 {can("reports.export") ? "Histórico e exportação" : "Histórico"}
               </Link>
             </DropdownMenuItem>
+            {redesignAvailable && (
+              <DropdownMenuItem onSelect={() => show("redesign")}>Usar a tela nova do estoque</DropdownMenuItem>
+            )}
             <DropdownMenuItem onSelect={toggle}>Usar visão clássica</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

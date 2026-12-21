@@ -1,5 +1,6 @@
 import * as C from "@sl/contracts";
 import { receive, type StoredReceipt } from "./stock-receipts";
+import type { MockReceiptDraft } from "./stock-receipt-drafts";
 import { fail, getSuppliesStore, now, supplyId, today, type SuppliesStore } from "./store";
 
 export interface StockState {
@@ -8,6 +9,10 @@ export interface StockState {
   movements: C.StockMovement[];
   blocks: C.StockBlock[];
   receipts: StoredReceipt[];
+  /** (0.81.0, ADR-0061) Conferências de nota em andamento; não movimentam o razão. */
+  receiptDrafts: MockReceiptDraft[];
+  /** As respostas guardadas por `Idempotency-Key`. */
+  idempotency: Record<string, { body: string; result: unknown }>;
   requests: C.StockRequest[];
   openings: Record<string, C.StockOpeningRequest & { expectedMovementCount?: number }>;
   inventories: C.StockInventory[];
@@ -495,6 +500,8 @@ export function getStockState(s: C.SessionContext): StockState {
     movements: [],
     blocks: [],
     receipts: [],
+    receiptDrafts: [],
+    idempotency: {},
     requests: [],
     openings: {},
     inventories: [],

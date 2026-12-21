@@ -366,7 +366,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 100: a conciliação bancária (ADR-0059): tabelas, visões, colunas e funções, sem DML nos dados que existem.
     // 101: as fichas do catálogo (ADR-0060): uma coluna opcional, dois índices e quatro tabelas novas, sem DML.
     // 102: a chave da NFS-e na v1.02 (ADR-0050): só alarga a regra do formato em fiscal_distribution_documents, sem DML.
-    expect(names.length).toBe(102);
+    // 103: a conferência da nota (ADR-0061): uma tabela nova, sem DML.
+    expect(names.length).toBe(103);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));
