@@ -93,6 +93,11 @@
 - Tabela vigente 26.2.D, até 31/12/2026. O código de serviço aceito é a NBS ou o item da LC 116 (Swagger oficial, parâmetro
   `codigo`, conferido em 18/12/2026). **Não confirmado** até o primeiro teste com o token: os status de erro e o formato das
   datas. O leitor aceita a data brasileira e a ISO, e recusa o resto.
+- **Primeira consulta real (21/12/2026, Serraria):** o token foi aceito, e o leitor recusou a resposta. Token ou CNPJ errado dá
+  403 (conferido com dados falsos). O Swagger promete uma lista, mas as bibliotecas que usam a API (`nfephp-org/sped-ibpt`,
+  `OCA/l10n-brazil`) leem **um objeto só**, com a data brasileira; código ausente vem com 200 e o serviço vazio, zerado. O
+  leitor passou a aceitar o objeto e a tratar o vazio como "código ausente". O IBPT também estende a vigência sem mudar a versão
+  (a 26.2.D passou de 20/12 para 31/12/2026): a vigência nova entra como outra linha do histórico.
 - CSV oficial ("TabelaIBPTax" + estado + versão): 13 colunas separadas por ponto e vírgula; `tipo` 0 = NCM, 1 = NBS e
   2 = LC 116. O estado só aparece no nome do arquivo. Fonte: guia de importação da Senior, não do próprio IBPT; o primeiro
   arquivo real confirma.

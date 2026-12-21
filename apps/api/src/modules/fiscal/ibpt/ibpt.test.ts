@@ -36,7 +36,53 @@ const motivo = async (p: Promise<unknown>): Promise<string> => {
 };
 const motivoDe = (payload: unknown) => motivo(Promise.resolve().then(() => quoteFromApi(pedido, payload)));
 
+/** O serviço como a API devolve de verdade: um objeto só, com o valor calculado que não usamos. */
+const servicoReal = (extra: object = {}) =>
+  servico({
+    Fonte: 'IBPT/empresometro.com.br',
+    Valor: 1,
+    ValorTributoNacional: 0.11,
+    ValorTributoEstadual: 0,
+    ValorTributoImportado: 0.33,
+    ValorTributoMunicipal: 0.02,
+    ...extra,
+  });
+const servicoVazio = {
+  Codigo: null,
+  UF: null,
+  Descricao: null,
+  Tipo: null,
+  Nacional: 0,
+  Estadual: 0,
+  Municipal: 0,
+  Importado: 0,
+  VigenciaInicio: null,
+  VigenciaFim: null,
+  Chave: null,
+  Versao: null,
+  Fonte: null,
+  Valor: 1,
+};
+
 describe('IBPT: leitura da resposta', () => {
+  it('lê o objeto único que a API devolve (o Swagger promete uma lista)', () => {
+    expect(quoteFromApi(pedido, servicoReal())).toEqual(quoteFromApi(pedido, [servico()]));
+    expect(quoteFromApi(pedido, servicoReal())).toMatchObject({ federal: '11.11', municipal: '2.22' });
+  });
+
+  it('serviço vazio, com 200: o código não está na tabela; o zero nunca vira percentual', async () => {
+    for (const vazio of [servicoVazio, { ...servicoVazio, Codigo: '', UF: '', Versao: '' }, [servicoVazio]]) {
+      expect(await motivoDe(vazio)).toBe('code_not_found');
+    }
+    // Vazio pela metade não é "código ausente": é resposta estranha.
+    for (const estranho of [
+      { ...servicoVazio, Nacional: 11.11 },
+      { ...servicoVazio, Codigo: '123019900' },
+    ]) {
+      expect(await motivoDe(estranho)).toBe('invalid_response');
+    }
+  });
+
   it('lê a linha do código e do estado, com 2 casas; a alíquota de importado não entra', () => {
     expect(quoteFromApi(pedido, [servico({ UF: 'SP', Nacional: 99 }), servico()])).toEqual({
       serviceCode: '123019900',
@@ -68,6 +114,7 @@ describe('IBPT: leitura da resposta', () => {
       { UF: 'SP' },
     ]) {
       expect(await motivoDe([servico(ruim)]), JSON.stringify(ruim)).toBe('invalid_response');
+      expect(await motivoDe(servicoReal(ruim)), JSON.stringify(ruim)).toBe('invalid_response');
     }
     for (const payload of [null, {}, 'texto', { erro: 'x' }]) expect(await motivoDe(payload)).toBe('invalid_response');
   });
@@ -83,8 +130,8 @@ describe('IBPT: leitura da resposta', () => {
 
 describe('IBPT: cliente da API', () => {
   it('manda só o token, o CNPJ, o NBS e o estado; o resto é genérico; não segue redirecionamento', async () => {
-    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(resposta(200, [servico()]));
-    await new HttpIbptProvider(fetchFn).quote(pedido);
+    const fetchFn = vi.fn<typeof fetch>().mockResolvedValue(resposta(200, servicoReal()));
+    expect(await new HttpIbptProvider(fetchFn).quote(pedido)).toMatchObject({ tableVersion: '26.2.D' });
     const [url, init] = fetchFn.mock.calls[0]!;
     const u = new URL(url as string);
     expect(u.origin + u.pathname).toBe('https://apidoni.ibpt.org.br/api/v1/servicos');
