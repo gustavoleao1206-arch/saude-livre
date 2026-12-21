@@ -14,7 +14,7 @@ _Atualizado em 21/12/2026 pelo Claude._
 - **Serviços e Alçadas:** as mesmas operações, no mesmo padrão de leitura.
 - **Desligada por padrão.** `PRICES_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`). Vazia, continua a tela anterior, com os
   mesmos dados. Sem migração. Capturas antes e depois em `docs/precos-servicos/capturas/`.
-- **Na branch `feature/claude-precos-servicos`, esperando a integração da sessão principal. Ainda não está no ar.** Parecer e testes em
+- **Na `develop` desde 21/12/2026, com o OK do proprietário ("Pode juntar"). Ainda não está no ar.** Parecer e testes em
   `.ai/reports/T-0099-review.md`.
 
 ## Nota de teste: a tela explica as três regras do município (21/12/2026, contratos 0.82.0, ADR-0049 §4.11)
