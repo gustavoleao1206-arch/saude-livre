@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ArrowRight, CircleCheck, FileText, PencilLine, X } from "lucide-react";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
+import { idempotencyKey } from "@/lib/api/idempotency";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
 import { formatMoney, StockPage, SupplyError, dateTime, useLoad, useStock } from "../shared";
 import { count, focusClass } from "../center/common";
@@ -16,9 +17,11 @@ import { blankReceipt, draftForm, valuesFromDraft, valuesFromNote, type ReceiptV
 import { linesOf, progressOf } from "./model";
 import { NoteUpload, type ReadNote } from "./note-upload";
 import { dataOf, useRegistry } from "./registry";
+import { forget, keep, useUnsaved, type Unsaved } from "./unsaved";
 
 /** O endereço da nota que ainda não tem número na API: a digitada ou a que não deu para guardar. */
 const LOCAL = "nova";
+const ALREADY_OPEN = "Esta nota já estava em conferência. Ela continua na lista.";
 
 export function NewEntryPage() {
   const view = useWorkspace();
@@ -53,10 +56,15 @@ function ReceivingDesk() {
   const [done, setDone] = useState<Done | null>(null);
   const [files, setFiles] = useState<FileNote[]>([]);
   const [notice, setNotice] = useState<string | null>(null);
-  const sequence = useRef(0);
   const kept = useRef<ReceiptValues | null>(null);
   // O último envio de quem saiu de uma conferência: a lista e a nota só são lidas depois dele.
-  const leaving = useRef<Promise<void>>(Promise.resolve());
+  const leaving = useRef<Promise<unknown>>(Promise.resolve());
+  // O que a API não conseguiu guardar continua nesta aba, à espera de quem o abra de novo.
+  const ownerOf = (unit: string) => [session.tenant.id, session.user.id, unit].join(":");
+  const unsaved = useUnsaved(ownerOf(unitId));
+  const showing = useRef<string | null>(null);
+  /** Encerrada de propósito (entrada, descarte, versão mais nova): o que ficou nela não volta. */
+  const finished = useRef<string | null>(null);
 
   const drafts = useLoad(
     useCallback(async () => {
@@ -71,20 +79,30 @@ function ReceivingDesk() {
   const drop = (draftId: string | null) => draftId && setClosed((old) => [...old, draftId]);
   const [attempt, setAttempt] = useState(0);
   const missing = !!id && opened?.draft?.id !== id;
+  // Parte desta conferência ficou só nesta aba: ela volta dali, com a versão de antes. Se outra tela salvou no meio, a
+  // pessoa é avisada e escolhe.
+  const left = missing ? unsaved.find((u) => u.key === id) : undefined;
   const stored = useLoad(
     useCallback(async () => {
       void attempt;
-      if (!missing || !id) return null;
+      if (!missing || left || !id) return null;
       await leaving.current;
       return stock.receiptDraft(id);
-    }, [stock, id, missing, attempt]),
+    }, [stock, id, missing, left, attempt]),
   );
-  const nextKey = useCallback(() => `conferencia-${String(++sequence.current)}`, []);
   const otherUnit = !!id && !!stored.data && stored.data.unitId !== unitId;
   // Saiu desta nota: ao voltar, ela é lida de novo do que ficou guardado.
   if (opened?.draft && wanted !== opened.draft.id && wanted !== LOCAL) setOpened(null);
+  if (left) setOpened({ ...left.opened, key: `retomada-${left.key}-${String(attempt)}`, local: false });
+  const openedKey = opened?.key;
+  const openedId = opened?.draft?.id;
+  useEffect(() => {
+    // Aberta de novo: quem cuida do que falta guardar volta a ser a conferência.
+    if (openedKey) forget(openedKey);
+    if (openedId) forget(openedId);
+  }, [openedKey, openedId]);
   // A nota pedida no endereço chegou: vira a conferência aberta (padrão de ajuste durante a renderização).
-  if (missing && stored.data?.id === id && stored.data.unitId === unitId) {
+  if (missing && !left && stored.data?.id === id && stored.data.unitId === unitId) {
     const d = stored.data;
     setOpened({
       key: `guardada-${d.id}-${String(d.version)}-${String(attempt)}`,
@@ -121,10 +139,11 @@ function ReceivingDesk() {
     reloadDrafts();
     window.requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-desk-title]")?.focus());
   }
-  function openLocal(next: LocalNote, passo: string) {
+  const newKey = () => `conferencia-${idempotencyKey()}`;
+  function openLocal(next: LocalNote, passo: string, key = newKey()) {
     kept.current = next.values;
     setDone(null);
-    setOpened({ ...next, local: true, key: nextKey() });
+    setOpened({ ...next, local: true, key });
     go(LOCAL, passo);
   }
   const blank = () => {
@@ -147,7 +166,7 @@ function ReceivingDesk() {
   async function receive(notes: ReadNote[], problems: FileNote[]) {
     const messages = [...problems];
     let first: { kind: "stored"; draft: C.StockReceiptDraft } | { kind: "local"; next: LocalNote } | null = null;
-    let resumed: string | null = null;
+    let resumed: { id: string; file: string } | null = null;
     for (const { file, note, fromXml, warnings } of notes) {
       const values = valuesFromNote(blankReceipt(unitId, unit.legalEntityCnpj), note, products, fromXml);
       const lines = linesOf(values, {
@@ -172,18 +191,34 @@ function ReceivingDesk() {
         const existing = error instanceof ProblemError ? error.problem.existingId : undefined;
         if (code === "stock.receipt_duplicate")
           messages.push({ file, message: "Esta nota já deu entrada.", receiptId: existing ?? undefined });
-        else if (code === "stock.receipt_draft_exists" && existing) resumed ??= existing;
-        else if (code === "stock.receipt_draft_exists")
-          messages.push({ file, message: "Outra pessoa já está conferindo esta nota." });
+        else if (code === "stock.receipt_draft_exists" && existing) {
+          if (resumed) messages.push({ file, message: ALREADY_OPEN });
+          else resumed = { id: existing, file };
+        } else if (code === "stock.receipt_draft_exists")
+          messages.push({ file, message: "Outra pessoa já está com esta nota em conferência." });
         else if (code === "stock.receipt_draft_limit") messages.push({ file, message: problemMessage(error) });
-        else if (!first)
-          first = {
-            kind: "local",
-            next: { draft: null, note, fromXml, values, saved: false, warnings, blocked: { status: "error", error } },
+        else {
+          const next: LocalNote = {
+            draft: null,
+            note,
+            fromXml,
+            values,
+            saved: false,
+            warnings,
+            blocked: { status: "error", error },
           };
-        else messages.push({ file, message: `A conferência não foi guardada. ${problemMessage(error)}` });
+          if (!first) first = { kind: "local", next };
+          else {
+            keep({ owner: ownerOf(unitId), key: newKey(), opened: next });
+            messages.push({
+              file,
+              message: `Lida, mas ainda não guardada: está só nesta aba. ${problemMessage(error)}`,
+            });
+          }
+        }
       }
     }
+    if (first && resumed) messages.push({ file: resumed.file, message: ALREADY_OPEN });
     setFiles(messages);
     setDone(null);
     reloadDrafts();
@@ -199,12 +234,19 @@ function ReceivingDesk() {
     }
     if (resumed) {
       setNotice("Esta nota já estava em conferência. Continue de onde parou.");
-      go(resumed, "itens");
+      go(resumed.id, "itens");
     }
   }
 
   // ---------------------------------------------------------------- o que aparece
   const current = wanted === LOCAL ? (opened?.local ? opened : null) : id && opened?.draft?.id === id ? opened : null;
+  const currentKey = current?.key ?? null;
+  useEffect(() => {
+    showing.current = currentKey;
+    return () => {
+      showing.current = null;
+    };
+  }, [currentKey]);
   const others = (list ?? []).filter((d) => d.canResume && d.id !== current?.draft?.id);
   const messages = <FileMessages files={files} notice={notice} clear={() => (setFiles([]), setNotice(null))} />;
   if (current)
@@ -222,17 +264,35 @@ function ReceivingDesk() {
             kept.current = values;
           }}
           onCreated={(draft) => {
-            setOpened((old) => old && { ...old, draft: { id: draft.id, version: draft.version } });
+            setOpened((old) =>
+              old?.key === current.key ? { ...old, draft: { id: draft.id, version: draft.version } } : old,
+            );
             reloadDrafts();
           }}
           onLeave={(last) => {
-            leaving.current = last;
-            // A volta à mesma nota recomeça do que ficou guardado; a que não tem número na API, do que estava na tela.
-            const values = kept.current;
-            setOpened((old) => (old && !old.draft && values ? { ...old, values, saved: false } : old));
-            void last.then(reloadDrafts);
+            const { key } = current;
+            const values = kept.current ?? current.values;
+            const gone = () => showing.current !== key;
+            // Depois dos efeitos desta troca de tela: a nota sem número na API também recomeça do que ficou guardado.
+            void Promise.resolve().then(() => gone() && setOpened((old) => (old?.key === key ? null : old)));
+            leaving.current = last.then((unsent) => {
+              if (unsent && gone() && finished.current !== key)
+                keep({
+                  owner: ownerOf(values.unitId),
+                  key: unsent.id ?? key,
+                  opened: {
+                    ...current,
+                    draft: unsent.id === null ? null : { id: unsent.id, version: unsent.version! },
+                    values,
+                    saved: false,
+                    unsent,
+                  },
+                });
+              reloadDrafts();
+            });
           }}
           onDone={(result) => {
+            finished.current = current.key;
             drop(result.draftId);
             setDone(result);
             setOpened(null);
@@ -242,12 +302,18 @@ function ReceivingDesk() {
             reloadDrafts();
           }}
           onReload={() => {
+            finished.current = current.key;
             setOpened(null);
             setAttempt((n) => n + 1);
           }}
-          onDiscard={async (draftId) => {
-            if (draftId) await stock.discardReceiptDraft(draftId);
-            drop(draftId);
+          onDiscard={async (saved) => {
+            if (saved)
+              await stock.discardReceiptDraft(saved.id, saved.version).catch((error: unknown) => {
+                // Já não estava mais guardada: é o que a pessoa queria.
+                if (!(error instanceof ProblemError) || error.code !== "resource.not_found") throw error;
+              });
+            finished.current = current.key;
+            drop(saved?.id ?? null);
             setOpened(null);
             setNotice("Conferência descartada. O estoque não mudou.");
             go(undefined, undefined, true);
@@ -291,7 +357,10 @@ function ReceivingDesk() {
       </Message>
     );
   }
-  const unsaved = opened && !opened.draft && !opened.saved ? opened : null;
+  // As que só existem nesta aba e, quando a lista não chega, também as que a lista mostraria com o aviso.
+  const local = unsaved.filter(
+    (u) => !u.opened.draft || (list ? !list.some((d) => d.id === u.key) : drafts.error !== undefined),
+  );
   return (
     <div className="space-y-4">
       {messages}
@@ -336,21 +405,31 @@ function ReceivingDesk() {
             Consultando as notas…
           </p>
         )}
-        {unsaved && (
+        {local.map((u) => (
           <DraftRow
-            title={`${unsaved.note ? `NF ${String(unsaved.note.number)}` : "Nota digitada"} · ainda não guardada`}
-            detail="Está só nesta tela."
+            key={u.key}
+            title={`${numberOf(u) ? `NF ${String(numberOf(u))}` : "Nota digitada"} · ainda não guardada`}
+            detail="Está só nesta aba do navegador. Abra para guardar de novo."
             action={
-              <Button size="sm" onClick={() => go(LOCAL, unsaved.note ? "itens" : "nota")}>
+              <Button
+                size="sm"
+                onClick={() => {
+                  const passo = u.opened.note ? "itens" : "nota";
+                  if (!u.opened.draft) return openLocal(u.opened, passo, u.key);
+                  setDone(null);
+                  go(u.key, passo);
+                }}
+              >
                 Continuar
               </Button>
             }
           />
-        )}
+        ))}
         {list?.map((d) => (
           <DraftRow
             key={d.id}
             title={`${d.invoiceNumber === null ? "Nota sem número" : `NF ${String(d.invoiceNumber)}`}${d.supplierName ? ` · ${d.supplierName}` : ""}`}
+            warning={unsaved.some((u) => u.key === d.id) ? "Parte ainda não guardada: está só nesta aba." : undefined}
             detail={`${itemsLeft(d)}${d.total ? ` · ${formatMoney(d.total)}` : ""} · ${d.updated.name ?? "Alguém"}, ${dateTime(d.updated.at, timezone)}`}
             action={
               d.canResume ? (
@@ -370,7 +449,7 @@ function ReceivingDesk() {
             }
           />
         ))}
-        {list?.length === 0 && !unsaved && (
+        {list?.length === 0 && !local.length && (
           <p className="px-4 py-4 text-sm text-muted-foreground">Nenhuma nota esperando conferência.</p>
         )}
       </section>
@@ -378,13 +457,26 @@ function ReceivingDesk() {
   );
 }
 
-function DraftRow({ title, detail, action }: { title: string; detail: string; action: ReactNode }) {
+const numberOf = (u: Unsaved) => u.opened.values.invoice.number ?? u.opened.note?.number;
+
+function DraftRow({
+  title,
+  detail,
+  warning,
+  action,
+}: {
+  title: string;
+  detail: string;
+  warning?: string;
+  action: ReactNode;
+}) {
   return (
     <article className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-4 py-3 last:border-b-0">
       <FileText className="size-5 shrink-0 text-primary" aria-hidden="true" />
       <div className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
         <h3 className="text-sm font-semibold">{title}</h3>
         <p className="text-xs text-muted-foreground">{detail}</p>
+        {warning && <p className="text-xs font-medium text-warning">{warning}</p>}
       </div>
       {action}
     </article>
@@ -441,8 +533,8 @@ function Finished({ done, next, open }: { done: Done; next?: C.StockReceiptDraft
           {done.duplicate
             ? "Nada foi lançado de novo."
             : [
-                done.doses > 0 && `${count(free, "dose", "doses")} no estoque`,
-                done.held > 0 && `${count(done.held, "dose retida", "doses retidas")}`,
+                free > 0 && `${count(free, "dose liberada", "doses liberadas")}`,
+                done.held > 0 && `${count(done.held, "dose bloqueada", "doses bloqueadas")}`,
                 done.consumables > 0 && count(done.consumables, "insumo", "insumos"),
               ]
                 .filter(Boolean)

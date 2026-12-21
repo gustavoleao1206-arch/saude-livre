@@ -237,10 +237,10 @@ const ROUTES = [
   route("POST", "stock/receipts", 201, (a, _i, _q, b, key) => a.stock.createReceipt(b, key), true),
   // ADR-0061 (0.81.0): a conferência da nota em andamento.
   route("GET", "stock/receipt-drafts", 200, (a, _i, q) => a.stock.receiptDrafts(q as never)),
-  route("POST", "stock/receipt-drafts", 201, (a, _i, _q, b) => a.stock.createReceiptDraft(b), true),
+  route("POST", "stock/receipt-drafts", 201, (a, _i, _q, b, key) => a.stock.createReceiptDraft(b, key), true),
   route("GET", "stock/receipt-drafts/:id", 200, (a, [id]) => a.stock.receiptDraft(id!)),
   route("PUT", "stock/receipt-drafts/:id", 200, (a, [id], _q, b) => a.stock.updateReceiptDraft(id!, b)),
-  route("DELETE", "stock/receipt-drafts/:id", 204, (a, [id]) => a.stock.discardReceiptDraft(id!)),
+  route("DELETE", "stock/receipt-drafts/:id", 204, (a, [id], q) => a.stock.discardReceiptDraft(id!, Number(q.version))),
   // (ADR-0037, etapa 2) O corpo é o próprio arquivo: o servidor fictício o entrega como `{ bytes, type }`.
   route("POST", "stock/receipts/read-document", 200, (a, _i, _q, b: RawBody) =>
     a.stock.readReceiptDocument(new File([b.bytes], "documento", { type: b.type })),

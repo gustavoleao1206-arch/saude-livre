@@ -21,7 +21,17 @@ import {
   type ReceiptValues,
   type SourceItem,
 } from "./form";
-import { isoExpiry, isShort, nextPending, noteNumber, sourceOf, type Line } from "./model";
+import {
+  isoExpiry,
+  isShort,
+  MAX_HOLD_REASON,
+  MAX_REASON,
+  nextPending,
+  noteNumber,
+  sourceOf,
+  type Line,
+  type LineRef,
+} from "./model";
 import { dataOf } from "./registry";
 import { RegisterConsumable, RegisterProduct } from "./register";
 
@@ -57,7 +67,12 @@ export function LineSheet({ line, field, close }: { line: Line; field?: string; 
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
-          document.querySelector<HTMLElement>(`[data-line="${line.key}"]`)?.focus();
+          // O item saiu da entrada: o foco vai para "Pôr de volta" ou, sem ele, para a lista.
+          (
+            document.querySelector<HTMLElement>(`[data-line="${line.key}"]`) ??
+            document.querySelector<HTMLElement>("[data-outside] button") ??
+            document.querySelector<HTMLElement>("[data-line]")
+          )?.focus();
         }}
       >
         <header className="space-y-1 border-b px-4 py-3 pr-12 sm:px-6">
@@ -152,6 +167,15 @@ function FromNote({ source }: { source: SourceItem }) {
     </section>
   );
 }
+function Differs({ kind, index }: LineRef) {
+  const line = useDesk().lines.find((l) => l.kind === kind && l.index === index);
+  return line?.differs ? (
+    <p role="status" className="flex items-start gap-2 text-sm font-medium text-warning">
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden="true" />A nota traz {line.quantity}. Confira a
+      quantidade.
+    </p>
+  ) : null;
+}
 /** `plain`: o rótulo do primeiro campo já diz o assunto, e o título não se repete na tela. */
 function Block({
   title,
@@ -209,7 +233,7 @@ function CostFields({ name, source }: { name: `items.${number}` | `consumables.$
 
 function VaccineFields({ index }: { index: number }) {
   const { control, getValues, setValue } = useFormContext<ReceiptValues>();
-  const { registry, ctx, prices, matching, toConsumable, removeLine, lines } = useDesk();
+  const { registry, ctx, prices, retryPrices, matching, toConsumable, removeLine, lines } = useDesk();
   const { session, can } = useStock();
   const [creating, setCreating] = useState(false);
   const name = `items.${index}` as const;
@@ -222,6 +246,11 @@ function VaccineFields({ index }: { index: number }) {
   const match = item._match;
   const factor = factorOf(item, product);
   const total = dosesOf(item, product);
+  // O que este fornecedor usou da última vez, só quando a nota não diz: a pessoa confirma com um toque.
+  const before =
+    match?.commercialUnit && product && match.productId === product.id && !item.commercialUnit
+      ? match.commercialUnit
+      : null;
   const orders = ctx.orders.filter((o) => o.productId === item.productId);
   // O que a tela mostrava antes da mudança: o formulário troca os valores no próprio objeto.
   const shown = { productId: item.productId, commercialUnit: item.commercialUnit, quantity: item.quantity };
@@ -324,6 +353,24 @@ function VaccineFields({ index }: { index: number }) {
           }))}
           onPick={() => convert({ commercialUnit: shown.commercialUnit })}
         />
+        {before && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm">
+            <p>
+              Na última entrada deste código, era <strong>{C.COMMERCIAL_UNIT_LABELS[before].toLowerCase()}</strong>.
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setValue(`${name}.commercialUnit`, before, { shouldDirty: true });
+                convert({ commercialUnit: shown.commercialUnit });
+              }}
+            >
+              Usar {C.COMMERCIAL_UNIT_LABELS[before].toLowerCase()}
+            </Button>
+          </div>
+        )}
         <TextField
           name={`${name}.quantity`}
           label="Quantidade da nota"
@@ -332,6 +379,7 @@ function VaccineFields({ index }: { index: number }) {
           onEdit={() => convert({ quantity: shown.quantity })}
           required
         />
+        <Differs index={index} kind="items" />
         <p aria-live="polite" className="rounded-lg border px-3 py-2 text-sm">
           {factor && total !== null ? (
             <>
@@ -383,7 +431,12 @@ function VaccineFields({ index }: { index: number }) {
           </p>
         )}
         {prices.get(index) === null && (
-          <p className="text-sm text-warning">Não foi possível comparar o preço com o pedido.</p>
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-sm text-warning">
+            <p>Não foi possível comparar o preço com o pedido.</p>
+            <Button type="button" variant="outline" size="sm" onClick={retryPrices}>
+              Tentar de novo
+            </Button>
+          </div>
         )}
       </Block>
       <Fold title="Valores, despesas e tributos" hint={can("stock.costs.read") ? undefined : "da nota"}>
@@ -584,36 +637,47 @@ function Lots({
           if (!lot) return null;
           const at = `${name}.${j}` as const;
           return (
-            <li key={f.id} className="space-y-3 rounded-lg border p-3">
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_6rem]">
-                <TextField
-                  name={`${at}.lotNumber`}
-                  label={`Lote ${String(j + 1)}`}
-                  format={C.normalizeLotNumber}
-                  required
-                />
-                <ExpiryField name={`${at}.expiresOn`} required />
-                <TextField name={`${at}.doses`} label="Doses" type="number" inputMode="numeric" required />
-              </div>
-              {lot.checkedSignature === signature(lot) && <SupplyBadge>Conferido pelo leitor</SupplyBadge>}
-              <CheckField name={`${at}.held`} label="Reter este lote: as doses entram bloqueadas" />
-              {lot.held && <TextField name={`${at}.holdReason`} label="Motivo da retenção" type="textarea" required />}
-              <div className="flex flex-wrap items-end justify-between gap-2">
-                <details className="min-w-0 text-sm">
-                  <summary className={`cursor-pointer rounded text-link ${focusClass}`}>
-                    Fabricação{lot.manufacturedOn ? ` ${dateLabel(lot.manufacturedOn)}` : ""}
-                  </summary>
-                  <div className="pt-2">
-                    <TextField name={`${at}.manufacturedOn`} label="Data de fabricação" type="date" />
-                  </div>
-                </details>
-                {fields.length > 1 && (
-                  <Button type="button" variant="ghost" size="sm" onClick={() => remove(j)}>
-                    <Trash2 />
-                    Tirar o lote {j + 1}
-                  </Button>
+            <li key={f.id} className="rounded-lg border p-3">
+              <fieldset className="min-w-0 space-y-3">
+                <legend className="sr-only">Dados do lote {j + 1}</legend>
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-[minmax(0,1.3fr)_minmax(0,1.2fr)_6rem]">
+                  <TextField
+                    name={`${at}.lotNumber`}
+                    label={`Lote ${String(j + 1)}`}
+                    format={C.normalizeLotNumber}
+                    required
+                  />
+                  <ExpiryField name={`${at}.expiresOn`} required />
+                  <TextField name={`${at}.doses`} label="Doses" type="number" inputMode="numeric" required />
+                </div>
+                {lot.checkedSignature === signature(lot) && <SupplyBadge>Conferido pelo leitor</SupplyBadge>}
+                <CheckField name={`${at}.held`} label="Reter este lote: as doses entram bloqueadas" />
+                {lot.held && (
+                  <TextField
+                    name={`${at}.holdReason`}
+                    label="Motivo da retenção"
+                    type="textarea"
+                    maxLength={MAX_HOLD_REASON}
+                    required
+                  />
                 )}
-              </div>
+                <div className="flex flex-wrap items-end justify-between gap-2">
+                  <details className="min-w-0 text-sm">
+                    <summary className={`cursor-pointer rounded text-link ${focusClass}`}>
+                      Fabricação{lot.manufacturedOn ? ` ${dateLabel(lot.manufacturedOn)}` : ""}
+                    </summary>
+                    <div className="pt-2">
+                      <TextField name={`${at}.manufacturedOn`} label="Data de fabricação" type="date" />
+                    </div>
+                  </details>
+                  {fields.length > 1 && (
+                    <Button type="button" variant="ghost" size="sm" onClick={() => remove(j)}>
+                      <Trash2 />
+                      Tirar o lote {j + 1}
+                    </Button>
+                  )}
+                </div>
+              </fieldset>
             </li>
           );
         })}
@@ -718,6 +782,7 @@ function SupplyFields({ index }: { index: number }) {
             required
           />
         </div>
+        <Differs index={index} kind="consumables" />
         <p aria-live="polite" className="rounded-lg border px-3 py-2 text-sm">
           {item && counted ? (
             <>
@@ -733,7 +798,12 @@ function SupplyFields({ index }: { index: number }) {
           <div className="grid gap-3 sm:grid-cols-2">
             <TextField name={`${name}.refusedQuantity`} label={`Recusadas (${word})`} type="number" required />
             <ReasonSelect name={`${name}.refusalReason`} />
-            <TextField name={`${name}.refusalNote`} label="Descrição da recusa (opcional)" type="textarea" />
+            <TextField
+              name={`${name}.refusalNote`}
+              label="Descrição da recusa (opcional)"
+              type="textarea"
+              maxLength={MAX_REASON}
+            />
           </div>
         )}
       </Block>

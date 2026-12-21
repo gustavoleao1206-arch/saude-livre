@@ -118,20 +118,22 @@ export function createReceiptDraftsMock(
       await wait(latency());
       return full(resumable(id));
     },
-    async createReceiptDraft(input) {
+    async createReceiptDraft(input, key) {
       await wait(latency());
       const data = parse(C.StockReceiptDraftCreateRequestSchema, input);
       if (!hasAt(session, data.unitId, "stock.receive")) fail("access.forbidden");
-      assertFree(data.unitId, C.receiptDraftHeader(data.form).invoiceKey);
-      const draft: MockReceiptDraft = {
-        ...structuredClone(data),
-        id: stockId(db),
-        version: 1,
-        started: stamp(session),
-        updated: stamp(session),
-      };
-      db.receiptDrafts.push(draft);
-      return full(draft);
+      return replayable(db, "receipt-draft", key, data, () => {
+        assertFree(data.unitId, C.receiptDraftHeader(data.form).invoiceKey);
+        const draft: MockReceiptDraft = {
+          ...structuredClone(data),
+          id: stockId(db),
+          version: 1,
+          started: stamp(session),
+          updated: stamp(session),
+        };
+        db.receiptDrafts.push(draft);
+        return full(draft);
+      });
     },
     async updateReceiptDraft(id, input) {
       await wait(latency());
@@ -147,9 +149,10 @@ export function createReceiptDraftsMock(
       });
       return full(draft);
     },
-    async discardReceiptDraft(id) {
+    async discardReceiptDraft(id, version) {
       await wait(latency());
       const draft = resumable(id);
+      if (draft.version !== version) fail("resource.version_conflict");
       db.receiptDrafts = db.receiptDrafts.filter((d) => d !== draft);
     },
   };

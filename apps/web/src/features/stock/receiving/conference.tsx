@@ -1,5 +1,6 @@
 "use client";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { FormProvider, useForm, useWatch } from "react-hook-form";
 import {
   ArrowLeft,
@@ -25,13 +26,13 @@ import { count, focusClass } from "../center/common";
 import { useStockLocation } from "../center/url";
 import { receiptFormSchema } from "../receipt-form";
 import { dateLabel, formatMoney, Modal, useStock } from "../shared";
-import { useAutosave, type SaveState } from "./autosave";
+import { useAutosave, type SaveState, type Unsent } from "./autosave";
 import { DeskContext, type Desk } from "./desk";
 import { focusField, type Name } from "./fields";
 import { draftForm, itemFromNote, supplyFromNote, type ReceiptValues } from "./form";
 import { ItemsStep } from "./items-step";
 import { LineSheet } from "./item-detail";
-import { applyMatch, matchRequest } from "./match";
+import { applyMatch, matchRequest, relocate } from "./match";
 import {
   impedimentsOf,
   linesOf,
@@ -64,6 +65,8 @@ export interface Opened {
   saved: boolean;
   warnings: string[];
   blocked?: SaveState;
+  /** O que faltava guardar quando a pessoa saiu daqui sem conexão. */
+  unsent?: Unsent;
 }
 export interface Done {
   /** A conferência que se encerrou, para sair da lista antes mesmo da próxima consulta. */
@@ -73,9 +76,14 @@ export interface Done {
   number: number | null;
   doses: number;
   consumables: number;
+  /** Doses que a API bloqueou: retenção, temperatura fora da faixa e o que mais ela decidir. */
   held: number;
   reservationsLater: boolean;
 }
+type Removed = { key: string; title: string } & (
+  | { kind: "items"; value: ReceiptValues["items"][number] }
+  | { kind: "consumables"; value: ReceiptValues["consumables"][number] }
+);
 const labels: Record<Step, string> = { nota: "Nota", itens: "Itens", revisao: "Revisão" };
 
 export function Conference({
@@ -98,11 +106,11 @@ export function Conference({
   others: number;
   back: () => void;
   onCreated: (draft: C.StockReceiptDraft) => void;
-  onLeave: (last: Promise<void>) => void;
+  onLeave: (last: Promise<Unsent | null>) => void;
   onDone: (done: Done) => void;
   /** Abre de novo do que está guardado. */
   onReload: () => void;
-  onDiscard: (id: string | null) => Promise<void>;
+  onDiscard: (saved: { id: string; version: number } | null) => Promise<void>;
   /** Guarda na memória da página o que está preenchido, para voltar sem perder. */
   remember: (values: ReceiptValues) => void;
 }) {
@@ -120,9 +128,8 @@ export function Conference({
   const lines = linesOf(values, ctx);
   const progress = progressOf(lines);
   const doc = { supplier: supplier.state, branchPurchase: !!supplier.branchPurchase, unitCnpj: unit.legalEntityCnpj };
-  const impediments = impedimentsOf(values, lines, ctx, doc);
   const noteProblems = noteImpediments(values, doc);
-  const prices = useOrderPrices(values, supplierId, products, supplier.orders);
+  const { prices, retryPrices } = useOrderPrices(values, supplierId, products, supplier.orders);
 
   const save = useAutosave({
     stock,
@@ -132,19 +139,34 @@ export function Conference({
     saved: opened.saved,
     form: draftForm(values),
     pendingCount: progress.pending,
-    create: (body, pendingCount) =>
-      stock.createReceiptDraft({
-        unitId,
-        source: opened.note ? C.receiptDraftSource(opened.note) : null,
-        fromXml: opened.fromXml,
-        form: body,
-        pendingCount,
-      }),
+    create: (body, pendingCount, key) =>
+      stock.createReceiptDraft(
+        {
+          unitId,
+          source: opened.note ? C.receiptDraftSource(opened.note) : null,
+          fromXml: opened.fromXml,
+          form: body,
+          pendingCount,
+        },
+        key,
+      ),
     onCreated,
     onLeave,
+    unsent: opened.unsent,
     blocked: opened.blocked,
   });
   useEffect(() => remember(values), [remember, values]);
+  // O erro da última tentativa vale até a pessoa mexer no item ou no campo: aqui nada é validado a cada letra.
+  useEffect(
+    () =>
+      form.subscribe({
+        formState: { values: true },
+        callback: ({ name }) => {
+          if (name) clearErrors((/^(?:items|consumables|refusals)\.\d+/.exec(name)?.[0] ?? name) as Name);
+        },
+      }),
+    [form, clearErrors],
+  );
 
   // ---------------------------------------------------------------- fornecedor, pedido e apresentações
   useEffect(() => {
@@ -172,10 +194,21 @@ export function Conference({
   const matching =
     !!opened.note?.items.length &&
     (registry.products.status === "loading" || (known !== null && productsReady && match.key !== known));
+  const impediments = impedimentsOf(values, lines, ctx, doc);
+  if (matching)
+    impediments.unshift({
+      key: "matching",
+      message: "Aguarde: as apresentações da nota ainda estão sendo procuradas.",
+      target: { step: "itens", field: "" },
+    });
   const draftId = opened.draft?.id ?? null;
-  const latest = useRef({ products, onDone, draftId });
+  const asked = params.get("passo");
+  const step: Step = STEPS.includes(asked as Step) ? (asked as Step) : opened.note ? "itens" : "nota";
+  const m = /^(items|consumables)\.(\d+)$/.exec(params.get("item") ?? "");
+  const line = m && step === "itens" ? lines.find((l) => l.kind === m[1] && l.index === Number(m[2])) : undefined;
+  const latest = useRef({ products, onDone, draftId, line, update });
   useEffect(() => {
-    latest.current = { products, onDone, draftId };
+    latest.current = { products, onDone, draftId, line, update };
   });
   useEffect(() => {
     if (!note?.items.length || known === null || !productsReady) return;
@@ -196,7 +229,13 @@ export function Conference({
           });
           return;
         }
-        const next = applyMatch(getValues(), note, result, known, latest.current.products);
+        const before = getValues();
+        const next = applyMatch(before, note, result, known, latest.current.products);
+        // Um item reconhecido como insumo muda de lista: o painel aberto continua no mesmo item da nota.
+        const { line: showing, update: go } = latest.current;
+        const moved = showing && relocate(before, next, showing);
+        if (moved && (moved.kind !== showing.kind || moved.index !== showing.index))
+          go({ item: `${moved.kind}.${String(moved.index)}` }, true);
         setValue("items", next.items);
         setValue("consumables", next.consumables);
         setValue("matchedWith", next.matchedWith);
@@ -210,10 +249,6 @@ export function Conference({
   }, [note, known, productsReady, stock, unitId, getValues, setValue, attempt]);
 
   // ---------------------------------------------------------------- etapas, itens e foco
-  const asked = params.get("passo");
-  const step: Step = STEPS.includes(asked as Step) ? (asked as Step) : opened.note ? "itens" : "nota";
-  const m = /^(items|consumables)\.(\d+)$/.exec(params.get("item") ?? "");
-  const line = m && step === "itens" ? lines.find((l) => l.kind === m[1] && l.index === Number(m[2])) : undefined;
   const [field, setField] = useState<string>();
   const title = useRef<HTMLHeadingElement>(null);
   function goStep(next: Step) {
@@ -236,13 +271,40 @@ export function Conference({
     else window.requestAnimationFrame(() => title.current?.focus({ preventScroll: true }));
   }
   const change = () => setValue("confirmation", false);
+  // As linhas tiradas agora voltam como estavam; um item da nota retirado antes volta como veio na nota.
+  const [removed, setRemoved] = useState<Removed[]>([]);
+  const inside = new Set([...values.items, ...values.consumables].map((l) => l._sourceNumber));
+  const outside: Desk["outside"] = [
+    ...(note?.items ?? [])
+      .filter((source) => !inside.has(source.itemNumber))
+      .map((source) => {
+        const was = removed.find((r) => r.value._sourceNumber === source.itemNumber);
+        return {
+          key: `nota:${String(source.itemNumber)}`,
+          title: `Item ${String(source.itemNumber)}: ${source.description}`,
+          restore: () =>
+            put(was ?? { key: "", title: "", kind: "items", value: itemFromNote(source, products, opened.fromXml) }),
+        };
+      }),
+    ...removed
+      .filter((r) => r.value._sourceNumber === undefined)
+      .map((r) => ({ key: r.key, title: r.title, restore: () => put(r) })),
+  ];
+  function put(line: Removed) {
+    if (line.kind === "items") setValue("items", [...getValues("items"), line.value]);
+    else setValue("consumables", [...getValues("consumables"), line.value]);
+    setRemoved((old) => old.filter((r) => r.key !== line.key));
+    change();
+  }
   const desk: Desk = {
     registry,
     ctx,
     lines,
     supplier: supplier.state,
     prices,
+    retryPrices,
     matching,
+    outside,
     goTo,
     openLine: (ref) => openLine(ref),
     toConsumable(index) {
@@ -278,6 +340,13 @@ export function Conference({
       update({ item: `items.${String(next)}` }, true);
     },
     removeLine(ref) {
+      const title = lines.find((l) => l.kind === ref.kind && l.index === ref.index)?.title ?? "Item";
+      const value = getValues(ref.kind)[ref.index];
+      if (!value) return;
+      setRemoved((old) => [
+        ...old.filter((r) => value._sourceNumber === undefined || r.value._sourceNumber !== value._sourceNumber),
+        { key: idempotencyKey(), title, kind: ref.kind, value: structuredClone(value) } as Removed,
+      ]);
       if (ref.kind === "items")
         setValue(
           "items",
@@ -320,9 +389,9 @@ export function Conference({
     let closing = draftId;
     try {
       // O último salvamento termina antes: a conferência não volta a existir depois da entrada.
-      closing = await save.settle();
+      closing = (await save.settle())?.id ?? null;
       const receipt = await stock.createReceipt(parsed.data, sent.current.key);
-      const lots = parsed.data.items.flatMap((i) => i.lots);
+      const lots = receipt.items.flatMap((i) => i.lots);
       onDone({
         draftId: closing,
         receiptId: receipt.id,
@@ -330,7 +399,7 @@ export function Conference({
         number: parsed.data.invoice.number,
         doses: lots.reduce((n, l) => n + l.doses, 0),
         consumables: parsed.data.consumables?.length ?? 0,
-        held: lots.reduce((n, l) => n + (l.holdReason ? l.doses : 0), 0),
+        held: lots.reduce((n, l) => n + l.blockedDoses, 0),
         reservationsLater: receipt.reservationSyncPending ?? false,
       });
     } catch (error) {
@@ -592,7 +661,8 @@ function SaveBadge({ state, retry }: { state: SaveState; retry: () => void }) {
   if (state.status !== "saved" && state.status !== "saving") return null;
   const Icon = state.status === "saved" ? CloudCheck : LoaderCircle;
   return (
-    <span role="status" className="inline-flex items-center gap-1.5 text-muted-foreground">
+    // Sem anunciar no leitor de tela: guarda sozinha a cada pausa. Só a falha interrompe.
+    <span className="inline-flex items-center gap-1.5 text-muted-foreground">
       <Icon
         className={`size-3.5 ${state.status === "saving" ? "animate-spin motion-reduce:animate-none" : ""}`}
         aria-hidden="true"
@@ -631,6 +701,16 @@ function Alert({ children }: { children: ReactNode }) {
   );
 }
 function SaveNotice({ state, reload, back }: { state: SaveState; reload: () => void; back: () => void }) {
+  // Recusada pela API, e não por falta de conexão: tentar de novo não resolve, e a pessoa precisa saber o motivo.
+  if (state.status === "error" && state.error instanceof ProblemError && state.error.status < 500)
+    return (
+      <Alert>
+        <p>
+          A conferência não pôde ser guardada. {problemMessage(state.error)}
+          {(state.error.problem.errors ?? []).slice(0, 3).map((e) => ` ${e.message.replace(/\.$/, "")}.`)}
+        </p>
+      </Alert>
+    );
   if (state.status === "conflict")
     return (
       <Alert>
@@ -652,12 +732,25 @@ function SaveNotice({ state, reload, back }: { state: SaveState; reload: () => v
   if (state.status === "taken")
     return (
       <Alert>
-        <p>Outra pessoa já está conferindo esta nota. O que for preenchido aqui não fica guardado.</p>
+        <p>Esta nota já está em conferência em outra tela. O que for preenchido aqui não fica guardado.</p>
         <Button type="button" variant="outline" size="sm" onClick={back}>
           Ver as notas em conferência
         </Button>
       </Alert>
     );
+  if (state.status === "received") {
+    const receipt = state.error instanceof ProblemError ? state.error.problem.existingId : undefined;
+    return (
+      <Alert>
+        <p>A nota com esta chave de acesso já deu entrada. Confira a chave ou descarte a conferência.</p>
+        {receipt && (
+          <Button asChild variant="outline" size="sm">
+            <Link href={`/estoque/recebimentos/${receipt}`}>Ver o recebimento</Link>
+          </Button>
+        )}
+      </Alert>
+    );
+  }
   return null;
 }
 export const itemsLeft = (d: Pick<C.StockReceiptDraftSummary, "itemCount" | "pendingCount">) =>

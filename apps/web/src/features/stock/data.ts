@@ -201,11 +201,11 @@ export interface StockData {
   /** `GET /stock/receipt-drafts/:id` (`stock.receive`): a conferência completa, para continuar. */
   receiptDraft(id: string): Promise<C.StockReceiptDraft>;
   /** `POST /stock/receipt-drafts` → 201 (`stock.receipt_draft_exists`, com `existingId` quando a pessoa pode abrir). */
-  createReceiptDraft(input: C.StockReceiptDraftCreateRequest): Promise<C.StockReceiptDraft>;
+  createReceiptDraft(input: C.StockReceiptDraftCreateRequest, key?: string): Promise<C.StockReceiptDraft>;
   /** `PUT /stock/receipt-drafts/:id` com a versão lida (`resource.version_conflict`: outra tela salvou antes). */
   updateReceiptDraft(id: string, input: C.StockReceiptDraftUpdateRequest): Promise<C.StockReceiptDraft>;
-  /** `DELETE /stock/receipt-drafts/:id` → 204: descarta a conferência (auditado), sem mexer no estoque. */
-  discardReceiptDraft(id: string): Promise<void>;
+  /** `DELETE /stock/receipt-drafts/:id?version=` → 204: descarta a versão vista (auditado), sem mexer no estoque. */
+  discardReceiptDraft(id: string, version: number): Promise<void>;
   /**
    * `POST /stock/receipts/read-document` (`stock.receive` na unidade ativa; ADR-0037, etapa 2): lê a foto ou o PDF da
    * DANFE e devolve o RASCUNHO do recebimento, sem receber nada. Preencha o formulário com
@@ -688,11 +688,11 @@ export function createStockData(session: C.SessionContext): StockData {
         C.StockReceiptDraftSchema,
         await browserApi.GET("/api/v1/stock/receipt-drafts/{id}", { params: byId(id) }),
       ),
-    createReceiptDraft: async (input) =>
+    createReceiptDraft: async (input, key) =>
       parseData(
         C.StockReceiptDraftSchema,
         await browserApi.POST("/api/v1/stock/receipt-drafts", {
-          params: { header: creationHeaders(session) },
+          params: { header: { ...creationHeaders(session), ...(key ? { "Idempotency-Key": key } : {}) } },
           body: parseInput(C.StockReceiptDraftCreateRequestSchema, input),
         }),
       ),
@@ -704,8 +704,10 @@ export function createStockData(session: C.SessionContext): StockData {
           body: parseInput(C.StockReceiptDraftUpdateRequestSchema, input),
         }),
       ),
-    discardReceiptDraft: async (id) => {
-      await browserApi.DELETE("/api/v1/stock/receipt-drafts/{id}", { params: byId(id) });
+    discardReceiptDraft: async (id, version) => {
+      await browserApi.DELETE("/api/v1/stock/receipt-drafts/{id}", {
+        params: { ...byId(id), query: queryOf(C.StockReceiptDraftDiscardQuerySchema, { version }) },
+      });
     },
     readReceiptDocument: async (file) => {
       const problem = receiptDocumentFileProblem(file);

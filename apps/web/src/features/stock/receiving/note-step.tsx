@@ -10,6 +10,7 @@ import { dateLabel, useStock } from "../shared";
 import { useDesk } from "./desk";
 import { Fact, fieldId, MoneyField, TextField } from "./fields";
 import type { ReceiptValues } from "./form";
+import { MAX_REASON } from "./model";
 import { RegisterSupplier } from "./register";
 
 /** Quem emitiu e os dados da nota. O que veio do XML é o documento fiscal: a tela mostra e não deixa trocar. */
@@ -46,7 +47,13 @@ export function NoteStep({
             <p className="text-sm text-warning">
               As compras entram pela Matriz ({branchPurchase}). Para lançar nesta Filial, explique o motivo.
             </p>
-            <TextField name="branchReason" label="Motivo da compra na Filial" type="textarea" required />
+            <TextField
+              name="branchReason"
+              label="Motivo da compra na Filial"
+              type="textarea"
+              maxLength={MAX_REASON}
+              required
+            />
           </div>
         )}
       </section>

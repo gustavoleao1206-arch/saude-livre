@@ -377,6 +377,81 @@ describe("guardar e continuar", () => {
     expect((await api.receiptDrafts({ unitId })).items).toHaveLength(1);
     await waitFor(() => expect(window.location.search).toMatch(/conferencia=[0-9a-f-]{36}/));
   });
+  it("sair sem conexão não perde o que foi digitado: a lista avisa, e a nota volta dali", async () => {
+    const { api, user } = mount();
+    await upload(one);
+    await screen.findByText("1 de 1 itens");
+    await screen.findByText("Guardada");
+    const real = api.updateReceiptDraft.bind(api);
+    let offline = true;
+    const update = vi
+      .spyOn(api, "updateReceiptDraft")
+      .mockImplementation((id, input) => (offline ? Promise.reject(noConnection()) : real(id, input)));
+    await user.click(step(/Revisão/));
+    change("Temperatura (°C)", "6");
+    await user.click(screen.getByRole("button", { name: /Notas em conferência/ }));
+    expect(await screen.findByText("Parte ainda não guardada: está só nesta aba.")).toBeVisible();
+    // Fechar a aba perguntaria antes.
+    const leaving = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(leaving);
+    expect(leaving.defaultPrevented).toBe(true);
+    // Nem a leitura da nota é preciso: ela volta da memória.
+    vi.spyOn(api, "receiptDraft").mockRejectedValue(noConnection());
+    await user.click(screen.getByRole("button", { name: "Continuar conferência" }));
+    await user.click(await waitFor(() => step(/Revisão/)));
+    expect(screen.getByLabelText("Temperatura (°C)")).toHaveValue(6);
+    offline = false;
+    expect(await screen.findByText("Guardada")).toBeVisible();
+    expect(update.mock.lastCall![1].form.arrivalTemperatureC).toBe(6);
+    await user.click(screen.getByRole("button", { name: /Notas em conferência/ }));
+    await screen.findByRole("button", { name: "Continuar conferência" });
+    expect(screen.queryByText(/ainda não guardada/)).toBeNull();
+  });
+  it("duas notas sem conexão: as duas ficam na aba, mesmo saindo do módulo, e nenhuma toma o lugar da outra", async () => {
+    const api = createStockMock(admin());
+    const real = api.createReceiptDraft.bind(api);
+    let offline = true;
+    vi.spyOn(api, "createReceiptDraft").mockImplementation((input, key) =>
+      offline ? Promise.reject(noConnection()) : real(input, key),
+    );
+    const first = mount("admin", api);
+    await upload(one, { ...one, number: 7101 });
+    expect(await screen.findByText(/Lida, mas ainda não guardada/)).toBeVisible();
+    await screen.findByText("Ainda não guardada");
+    // Sai pelo menu do sistema e volta depois.
+    first.unmount();
+    window.history.replaceState(null, "", "/estoque/recebimentos/novo");
+    const { user } = mount("admin", api);
+    expect(await screen.findByText("NF 7100 · ainda não guardada")).toBeVisible();
+    expect(screen.getByText("NF 7101 · ainda não guardada")).toBeVisible();
+    offline = false;
+    for (const number of [7101, 7100]) {
+      const row = screen.getByText(`NF ${String(number)} · ainda não guardada`).closest("article")!;
+      await user.click(within(row).getByRole("button", { name: "Continuar" }));
+      expect(await screen.findByRole("heading", { name: new RegExp(`NF ${String(number)}`) })).toBeVisible();
+      await screen.findByText("Guardada");
+      await user.click(screen.getByRole("button", { name: /Notas em conferência/ }));
+      await screen.findByRole("heading", { name: /Notas em conferência/ });
+    }
+    expect((await api.receiptDrafts({ unitId })).items.map((d) => d.invoiceNumber).sort()).toEqual([7100, 7101]);
+    expect(screen.queryByText(/ainda não guardada/)).toBeNull();
+  });
+  it("o que a API recusou guardar é dito com o motivo", async () => {
+    const { api, user } = mount();
+    await upload(one);
+    await screen.findByText("Guardada");
+    const real = api.updateReceiptDraft.bind(api);
+    const update = vi
+      .spyOn(api, "updateReceiptDraft")
+      .mockRejectedValue(problem("validation_failed", { errors: [{ path: "form.x", message: "Texto longo demais" }] }));
+    await user.click(step(/Revisão/));
+    change("Temperatura (°C)", "6");
+    expect(await screen.findByText(/não pôde ser guardada.*Texto longo demais/)).toBeVisible();
+    update.mockImplementation(real);
+    await user.click(screen.getByRole("button", { name: "Tentar de novo" }));
+    expect(await screen.findByText("Guardada")).toBeVisible();
+    expect(screen.queryByText(/não pôde ser guardada/)).toBeNull();
+  });
   it("alterada em outra tela: não sobrescreve e abre a mais nova", async () => {
     const { api, user } = mount();
     await upload(seven);
@@ -507,11 +582,121 @@ describe("unidade e perfis", () => {
   });
 });
 
+const open = async (user: ReturnType<typeof userEvent.setup>, name = /UM/) => {
+  await user.click(within(screen.getByRole("region", { name: "Itens da nota" })).getByRole("button", { name }));
+  return screen.findByRole("dialog", { name });
+};
+describe("a tela não decide sozinha nem esconde o que decidiu", () => {
+  it("a unidade da última entrada aparece como sugestão, e só vale com o toque da pessoa", async () => {
+    const api = createStockMock(admin());
+    const real = api.matchReceiptItems.bind(api);
+    vi.spyOn(api, "matchReceiptItems").mockImplementation(async (input) => {
+      const answer = await real(input);
+      return {
+        ...answer,
+        items: answer.items.map((i, n) => (input.items.length === 7 && n === 2 ? { ...i, commercialUnit: "dose" } : i)),
+      };
+    });
+    const { user } = mount("admin", api);
+    await upload(seven);
+    await screen.findByText("5 de 7 itens");
+    const panel = await open(user, /TRES/);
+    expect(within(panel).getByText(/Na última entrada deste código, era/)).toBeVisible();
+    expect(within(panel).getByText("Doses a calcular: falta a unidade.")).toBeVisible();
+    await user.click(within(panel).getByRole("button", { name: "Usar dose" }));
+    expect(within(panel).getByRole("radio", { name: /^Dose/ })).toBeChecked();
+    expect(within(panel).getByLabelText("Doses")).toHaveValue(10);
+    expect(within(panel).getByText("Item conferido")).toBeVisible();
+    expect(within(panel).queryByRole("button", { name: "Usar dose" })).toBeNull();
+  });
+  it("item tirado da entrada fica à vista e volta como estava", async () => {
+    const { user } = mount();
+    await upload(seven);
+    await screen.findByText("5 de 7 itens");
+    const panel = await open(user, /TRES/);
+    fireEvent.change(within(panel).getByLabelText("Lote 1"), { target: { value: "digitado-9" } });
+    await user.click(within(panel).getByRole("button", { name: "Tirar o item da entrada" }));
+    expect(await screen.findByText("5 de 6 itens")).toBeVisible();
+    const back = screen.getByRole("button", { name: /^Pôr de volta: Item 3/ });
+    await waitFor(() => expect(back).toHaveFocus());
+    await user.click(back);
+    expect(await screen.findByText("5 de 7 itens")).toBeVisible();
+    expect(screen.queryByText("Fora da entrada")).toBeNull();
+    expect(within(await open(user, /TRES/)).getByLabelText("Lote 1")).toHaveValue("DIGITADO-9");
+  });
+  it("quantidade diferente da nota é avisada no item, na lista e na revisão, sem travar", async () => {
+    const { user } = mount();
+    await upload(one);
+    await screen.findByText("1 de 1 itens");
+    const panel = await open(user);
+    fireEvent.change(within(panel).getByLabelText("Quantidade da nota"), { target: { value: "3" } });
+    expect(within(panel).getByText(/A nota traz 2 CX\. Confira a quantidade\./)).toBeVisible();
+    await user.click(within(panel).getByRole("button", { name: "Voltar à lista" }));
+    expect(await screen.findByText("na entrada: 3")).toBeVisible();
+    await user.click(step(/Revisão/));
+    expect(await screen.findByText("Item 1: a nota traz 2 CX e a entrada, 3.")).toBeVisible();
+  });
+  it("temperatura fora da faixa: o resultado diz que as doses entraram bloqueadas", async () => {
+    const { user } = mount();
+    await upload(one);
+    await screen.findByText("1 de 1 itens");
+    await review(user);
+    change("Temperatura (°C)", "15");
+    await user.click(screen.getByRole("button", { name: "Confirmar entrada" }));
+    await screen.findByText("Entrada confirmada");
+    expect(screen.getByText("20 doses bloqueadas")).toBeVisible();
+    expect(screen.queryByText(/liberada/)).toBeNull();
+  });
+  it("o erro some quando a pessoa corrige o que ele apontava", async () => {
+    const { api, user } = mount();
+    vi.spyOn(api, "createReceipt").mockRejectedValueOnce(
+      problem("validation_failed", {
+        errors: [{ path: "items.0.lots.0.lotNumber", message: "Lote recolhido pela Anvisa" }],
+      }),
+    );
+    await upload(one);
+    await screen.findByText("1 de 1 itens");
+    await user.click(step(/Revisão/));
+    change("Temperatura (°C)", "5");
+    change("Justificativa do recebimento sem pedido", "Conferência sintética sem pedido");
+    await user.click(screen.getByRole("button", { name: "Confirmar entrada" }));
+    expect(await screen.findByText("Marque para confirmar a entrada")).toBeVisible();
+    await user.click(screen.getByLabelText(/Conferi os dados e confirmo a entrada em/));
+    expect(screen.queryByText("Marque para confirmar a entrada")).toBeNull();
+    await user.click(screen.getByRole("button", { name: "Confirmar entrada" }));
+    const panel = await screen.findByRole("dialog", { name: /UM/ });
+    expect(within(panel).getByText("Lote recolhido pela Anvisa")).toBeVisible();
+    fireEvent.change(within(panel).getByLabelText("Lote 1"), { target: { value: "OUTRO-2" } });
+    expect(within(panel).queryByText("Lote recolhido pela Anvisa")).toBeNull();
+  });
+  it("com a busca das apresentações em andamento, a entrada espera; o painel aberto segue no mesmo item", async () => {
+    const api = createStockMock(admin());
+    const real = api.matchReceiptItems.bind(api);
+    let answer = () => {};
+    const slow = new Promise<void>((resolve) => (answer = resolve));
+    vi.spyOn(api, "matchReceiptItems").mockImplementation((input) => slow.then(() => real(input)));
+    const { user } = mount("admin", api);
+    await upload(seven);
+    await user.click(step(/Revisão/));
+    expect(await screen.findByText(/ainda estão sendo procuradas/)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirmar entrada" })).toBeDisabled();
+    await user.click(step(/Itens/));
+    // O sexto item é um insumo: a busca o tira das vacinas, e o sétimo, aberto no painel, muda de posição.
+    const seventh = screen.getAllByRole("button", { name: /VACINA SINTETICA UM/ })[1]!;
+    await user.click(seventh);
+    const panel = await screen.findByRole("dialog", { name: /VACINA SINTETICA UM/ });
+    expect(within(panel).getByLabelText("Lote 1")).toHaveValue("UMA-3");
+    answer();
+    await waitFor(() => expect(within(screen.getByRole("dialog")).getByText("Item conferido")).toBeVisible());
+    expect(within(screen.getByRole("dialog")).getByLabelText("Lote 1")).toHaveValue("UMA-3");
+    expect(screen.getByRole("dialog")).toHaveTextContent("Item 7 de 7");
+    await user.keyboard("{Escape}");
+    await user.click(step(/Revisão/));
+    await waitFor(() => expect(screen.queryByText(/ainda estão sendo procuradas/)).toBeNull());
+  });
+});
+
 describe("o que já existia continua na conferência", () => {
-  const open = async (user: ReturnType<typeof userEvent.setup>, name = /UM/) => {
-    await user.click(within(screen.getByRole("region", { name: "Itens da nota" })).getByRole("button", { name }));
-    return screen.findByRole("dialog", { name });
-  };
   it("leitor: confere o lote da nota e avisa a validade diferente", async () => {
     const { user } = mount();
     // O código de barras traz o ano com dois dígitos.
@@ -558,7 +743,7 @@ describe("o que já existia continua na conferência", () => {
     await user.click(screen.getByLabelText(/Conferi os dados e confirmo a entrada em/));
     await user.click(screen.getByRole("button", { name: "Confirmar entrada" }));
     await screen.findByText("Entrada confirmada");
-    expect(screen.getByText(/10 doses no estoque · 10 doses retidas/)).toBeVisible();
+    expect(screen.getByText(/10 doses liberadas · 10 doses bloqueadas/)).toBeVisible();
     const sent = create.mock.calls[0]![0];
     expect(sent.items[0]).toMatchObject({ isBonus: true });
     expect(sent.items[0]!.lots[0]).toMatchObject({ holdReason: "Caixa amassada" });

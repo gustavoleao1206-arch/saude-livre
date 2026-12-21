@@ -9,13 +9,13 @@ import { blankConsumable } from "../receipt-consumables";
 import { useDesk } from "./desk";
 import { fieldId, RemoteSelect, TextField } from "./fields";
 import { blankItem, blankRefusal, type ReceiptValues } from "./form";
-import { groupPendencies, PENDENCIES, type Line, type PendencyCode } from "./model";
+import { groupPendencies, MAX_REASON, PENDENCIES, type Line, type PendencyCode } from "./model";
 import { ProductOptions, ReasonSelect } from "./item-detail";
 
 const columns = "sm:grid-cols-[2rem_minmax(0,2fr)_6rem_minmax(0,1.3fr)_minmax(0,1.6fr)_1.25rem]";
 
 export function ItemsStep({ warnings }: { warnings: string[] }) {
-  const { lines, openLine, matching } = useDesk();
+  const { lines, openLine, matching, outside } = useDesk();
   const { getValues, setValue } = useFormContext<ReceiptValues>();
   const [chosen, setChosen] = useState<PendencyCode | "all" | "pending">("all");
   const groups = groupPendencies(lines);
@@ -45,6 +45,7 @@ export function ItemsStep({ warnings }: { warnings: string[] }) {
   );
   return (
     <div className="space-y-3">
+      <Warnings warnings={warnings} />
       <section aria-label="Itens da nota" className="overflow-hidden rounded-xl border bg-card">
         <div
           role="group"
@@ -87,6 +88,22 @@ export function ItemsStep({ warnings }: { warnings: string[] }) {
             </ul>
           </>
         )}
+        {outside.length > 0 && (
+          <div data-outside className="space-y-2 border-t bg-muted/50 px-3 py-3 sm:px-4">
+            <h3 className="text-sm font-semibold">Fora da entrada</h3>
+            <ul className="space-y-2">
+              {outside.map((o) => (
+                <li key={o.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
+                  <span className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">{o.title}</span>
+                  <Button type="button" variant="outline" size="sm" onClick={o.restore}>
+                    Pôr de volta
+                    <span className="sr-only">: {o.title}</span>
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
         <div className="flex flex-wrap gap-2 border-t px-3 py-2 sm:px-4">
           <Button type="button" variant="ghost" size="sm" onClick={() => add("items")}>
             <Plus />
@@ -99,19 +116,33 @@ export function ItemsStep({ warnings }: { warnings: string[] }) {
         </div>
       </section>
       <Refusals />
-      {warnings.length > 0 && (
-        <details className="rounded-xl border bg-card">
-          <summary className={`cursor-pointer rounded-xl px-4 py-2.5 text-sm font-semibold ${focusClass}`}>
-            {count(warnings.length, "aviso da leitura", "avisos da leitura")}
-          </summary>
-          <ul className="list-disc space-y-1 border-t py-3 pr-4 pl-8 text-sm text-muted-foreground">
-            {warnings.map((w, i) => (
-              <li key={i}>{w}</li>
-            ))}
-          </ul>
-        </details>
-      )}
     </div>
+  );
+}
+
+/** O que a leitura da nota avisou, à vista: o primeiro aviso inteiro e os outros a um toque. */
+function Warnings({ warnings }: { warnings: string[] }) {
+  const [first, ...rest] = warnings;
+  if (!first) return null;
+  const box = "rounded-xl border border-warning/40 bg-warning-soft px-4 py-2.5 text-sm text-warning";
+  const text = (
+    <>
+      <TriangleAlert className="mr-2 inline size-4 align-text-bottom" aria-hidden="true" />
+      <strong>Aviso da leitura:</strong> {first}
+    </>
+  );
+  if (!rest.length) return <p className={box}>{text}</p>;
+  return (
+    <details className={box}>
+      <summary className={`cursor-pointer rounded ${focusClass}`}>
+        {text} <span className="font-semibold underline">e mais {count(rest.length, "aviso", "avisos")}</span>
+      </summary>
+      <ul className="list-disc space-y-1 pt-2 pl-8">
+        {rest.map((w, i) => (
+          <li key={i}>{w}</li>
+        ))}
+      </ul>
+    </details>
   );
 }
 
@@ -136,7 +167,10 @@ function ItemLine({ line, matching, open }: { line: Line; matching: boolean; ope
             <span className="block truncate text-xs text-muted-foreground">{line.presentation}</span>
           )}
         </span>
-        <span className="text-right text-sm font-medium tabular-nums">{line.quantity}</span>
+        <span className="text-right text-sm font-medium tabular-nums">
+          {line.quantity}
+          {line.differs && <span className="block text-xs font-semibold text-warning">na entrada: {line.differs}</span>}
+        </span>
         <span className="text-sm max-sm:col-span-2">
           {line.lots.length > 1 ? (
             <>
@@ -228,7 +262,12 @@ function Refusals() {
               </RemoteSelect>
               <TextField name={`refusals.${i}.quantity`} label="Quantidade recusada" type="number" required />
             </div>
-            <TextField name={`refusals.${i}.note`} label="Descrição (opcional)" type="textarea" />
+            <TextField
+              name={`refusals.${i}.note`}
+              label="Descrição (opcional)"
+              type="textarea"
+              maxLength={MAX_REASON}
+            />
             <Button type="button" variant="ghost" size="sm" onClick={() => remove(i)}>
               <Trash2 />
               Tirar a recusa {values[i] ? i + 1 : ""}

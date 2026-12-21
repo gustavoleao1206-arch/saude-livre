@@ -10,7 +10,7 @@ import { formatMoney, temperatureLabel, useStock } from "../shared";
 import { useDesk } from "./desk";
 import { CheckField, RemoteSelect, TextField } from "./fields";
 import type { ReceiptValues } from "./form";
-import { progressOf, reasonNeeded, totalsOf, type Impediment } from "./model";
+import { MAX_REASON, progressOf, reasonNeeded, totalsOf, type Impediment } from "./model";
 
 const doses = (n: number) => count(n, "dose", "doses");
 
@@ -37,6 +37,7 @@ export function ReviewStep({
   const progress = progressOf(lines);
   const reason = reasonNeeded(values);
   const held = values.items.flatMap((item) => item.lots.filter((lot) => lot.held));
+  const differing = lines.filter((l) => l.differs !== null);
   const above = [...prices.values()].filter((v) => v === true).length;
   const orders = ctx.orders.filter((o) => values.items.some((i) => i.orderItemId === o.itemId));
   const facts: [string, ReactNode][] = [
@@ -69,7 +70,7 @@ export function ReviewStep({
               </div>
             ))}
           </dl>
-          {(held.length > 0 || totals.outOfRange > 0 || above > 0 || orders.length > 0) && (
+          {(held.length > 0 || differing.length > 0 || totals.outOfRange > 0 || above > 0 || orders.length > 0) && (
             <ul className="mt-3 space-y-1 border-t pt-3 text-sm">
               {totals.outOfRange > 0 && (
                 <li className="text-warning">
@@ -80,6 +81,11 @@ export function ReviewStep({
               {held.map((lot, i) => (
                 <li key={i} className="[overflow-wrap:anywhere]">
                   Lote {lot.lotNumber || "sem número"} retido: {lot.holdReason?.trim() || "falta o motivo"}
+                </li>
+              ))}
+              {differing.map((l) => (
+                <li key={l.key} className="text-warning">
+                  Item {l.number}: a nota traz {l.quantity} e a entrada, {l.differs}.
                 </li>
               ))}
               {above > 0 && (
@@ -157,7 +163,7 @@ export function ReviewStep({
         <h2 className="font-semibold">Chegada e confirmação</h2>
         {values.items.length > 0 && (
           <div className="grid gap-3 sm:grid-cols-2">
-            <TextField name="arrivalTemperatureC" label="Temperatura (°C)" type="number" inputMode="decimal" required />
+            <TextField name="arrivalTemperatureC" label="Temperatura (°C)" type="number" required />
             <RemoteSelect
               name="storageEquipmentId"
               label="Guardar em (opcional)"
@@ -183,6 +189,7 @@ export function ReviewStep({
               reason === "order" ? "Justificativa do recebimento sem pedido" : "Justificativa da bonificação ou doação"
             }
             type="textarea"
+            maxLength={MAX_REASON}
             help={reason === "order" ? "O Gerente é avisado." : "Quem doou e por quê. O Gerente é avisado."}
             required
           />

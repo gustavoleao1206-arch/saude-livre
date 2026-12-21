@@ -13,7 +13,8 @@ import {
   type ItemValue,
   type ReceiptValues,
 } from "@/features/stock/receiving/form";
-import { applyMatch, matchRequest } from "@/features/stock/receiving/match";
+import { applyMatch, matchRequest, relocate } from "@/features/stock/receiving/match";
+import { blankConsumable } from "@/features/stock/receipt-consumables";
 import {
   consumablePendencies,
   groupPendencies,
@@ -214,7 +215,7 @@ describe("procura das apresentações", () => {
     expect(matchRequest(unitId, "", note())).toMatchObject({ unitId, supplierId: null });
     expect(matchRequest(unitId, supplyId(201), note()).supplierId).toBe(supplyId(201));
   });
-  it("a unidade que o mesmo fornecedor usou antes resolve o texto que a nota não explica", () => {
+  it('a unidade da última entrada é só sugestão: "UN" continua por definir, e nenhuma dose aparece', () => {
     const n = note();
     const next = applyMatch(
       open(n),
@@ -223,8 +224,23 @@ describe("procura das apresentações", () => {
       supplyId(201),
       products(),
     );
-    expect(next.items[1]).toMatchObject({ productId: supplyId(103), commercialUnit: "pack" });
-    expect(next.items[1]!.lots[0]!.doses).toBe(100);
+    expect(next.items[1]).toMatchObject({ productId: supplyId(103), commercialUnit: "" });
+    expect(next.items[1]!._match).toMatchObject({ commercialUnit: "pack" });
+    expect(next.items[1]!.lots[0]!.doses).toBeNull();
+  });
+  it("o item aberto é achado pelo número da nota quando muda de lista, e o digitado, pela ordem", () => {
+    const v = open(note());
+    const typed = { ...v.items[0]!, _sourceNumber: undefined };
+    const before = { ...v, items: [v.items[0]!, v.items[1]!, typed] };
+    const [first, second] = v.items;
+    const after = {
+      ...before,
+      items: [second!, typed],
+      consumables: [{ ...blankConsumable, _sourceNumber: first!._sourceNumber }],
+    };
+    expect(relocate(before, after, { kind: "items", index: 0 })).toEqual({ kind: "consumables", index: 0 });
+    expect(relocate(before, after, { kind: "items", index: 1 })).toEqual({ kind: "items", index: 0 });
+    expect(relocate(before, after, { kind: "items", index: 2 })).toEqual({ kind: "items", index: 1 });
   });
   it("a nota e a última entrada discordam da unidade: volta a ficar por definir", () => {
     const n = read([sevenItems[0]!]);

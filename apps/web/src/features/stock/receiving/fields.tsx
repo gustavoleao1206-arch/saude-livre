@@ -27,6 +27,7 @@ export function TextField({
   onEdit,
   required,
   inputMode,
+  maxLength,
 }: {
   name: Name;
   label: string;
@@ -36,7 +37,8 @@ export function TextField({
   /** Depois da digitação, com o valor novo já no formulário. */
   onEdit?: () => void;
   required?: boolean;
-  inputMode?: "numeric" | "decimal";
+  inputMode?: "numeric";
+  maxLength?: number;
 }) {
   const { control } = useFormContext<ReceiptValues>();
   return (
@@ -55,6 +57,7 @@ export function TextField({
           <Textarea
             {...shared}
             rows={2}
+            maxLength={maxLength}
             onChange={(e) => {
               field.onChange(e.target.value);
               onEdit?.();

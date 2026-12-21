@@ -12,6 +12,7 @@ export interface Desk {
   supplier: SupplierState;
   /** Preço acima do pedido em mais de 5%, por posição do item; `null` = não deu para comparar. */
   prices: Map<number, boolean | null>;
+  retryPrices: () => void;
   /** As apresentações da nota estão sendo procuradas. */
   matching: boolean;
   goTo: (target: Target) => void;
@@ -19,6 +20,8 @@ export interface Desk {
   toConsumable: (index: number) => void;
   toVaccine: (index: number) => void;
   removeLine: (line: LineRef) => void;
+  /** O que ficou fora da entrada e pode voltar: os itens da nota que saíram e as linhas retiradas agora. */
+  outside: { key: string; title: string; restore: () => void }[];
 }
 export const DeskContext = createContext<Desk | null>(null);
 export function useDesk(): Desk {

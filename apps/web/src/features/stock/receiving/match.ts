@@ -1,6 +1,7 @@
 import * as C from "@sl/contracts";
 import type { ConsumableLine } from "../receipt-consumables";
 import { productByGtin, redistribute, supplyFromNote, type ItemValue, type ReceiptValues } from "./form";
+import type { LineRef } from "./model";
 
 /** O pedido de busca das apresentações da nota. Sem fornecedor cadastrado, a busca usa o GTIN, a Anvisa e o nome. */
 export const matchRequest = (unitId: string, supplierKey: string, note: C.NfeDraft): C.StockReceiptMatchRequest => ({
@@ -17,7 +18,7 @@ export const matchRequest = (unitId: string, supplierKey: string, note: C.NfeDra
 
 /**
  * O que a busca encontrou, aplicado só onde a pessoa ainda não escolheu. Sugestão pelo nome nunca escolhe sozinha: fica
- * como sugestão no item. Com o mesmo fornecedor de antes (`matchedWith`), a conferência é uma retomada e nada muda.
+ * como sugestão no item. A unidade da última entrada também: "UN" e "SER" não viram embalagem sem alguém dizer. Com o mesmo fornecedor de antes (`matchedWith`), a conferência é uma retomada e nada muda.
  */
 export function applyMatch(
   values: ReceiptValues,
@@ -53,7 +54,6 @@ export function applyMatch(
       // A nota e a última entrada deste fornecedor dizem unidades diferentes: a pessoa define.
       const stated = C.commercialUnitFromText(source.commercialUnitText);
       if (stated && stated !== match.commercialUnit) next.commercialUnit = "";
-      else if (!item.commercialUnit) next.commercialUnit = match.commercialUnit;
     }
     next.lots = redistribute(item, next, source, products);
     return [next];
@@ -74,4 +74,18 @@ export function applyMatch(
     };
   });
   return { ...values, items, consumables: [...consumables, ...moved], matchedWith: supplierKey };
+}
+
+/** Onde foi parar uma linha depois que a busca mudou itens de lista: pelo número na nota ou, na digitada, pela ordem. */
+export function relocate(before: ReceiptValues, after: ReceiptValues, ref: LineRef): LineRef | null {
+  const number = before[ref.kind][ref.index]?._sourceNumber;
+  if (number !== undefined)
+    for (const kind of ["items", "consumables"] as const) {
+      const index = after[kind].findIndex((l) => l._sourceNumber === number);
+      if (index >= 0) return { kind, index };
+    }
+  const typed = (values: ReceiptValues) =>
+    values[ref.kind].flatMap((l, i) => (l._sourceNumber === undefined ? [i] : []));
+  const index = typed(after)[typed(before).indexOf(ref.index)];
+  return index === undefined ? null : { kind: ref.kind, index };
 }

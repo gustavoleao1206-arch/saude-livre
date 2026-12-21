@@ -62,7 +62,8 @@ function flagsOf(row: Omit<VaccineRow, "flags">): Flag[] {
   return [{ code: "regular", label: "Regular", tone: "success" }];
 }
 
-const usable = (p: Position) => p.physical > p.expired && p.days !== null && p.days >= 0;
+/** Bloqueada ou com cadastro pendente não pode ser aplicada: não é a "próxima". */
+const usable = (p: Position) => p.available + p.reserved > 0 && p.days !== null && p.days >= 0;
 
 /** A lista por vacina. Junta as apresentações, sem mudar as contas da central (`linesOf`). */
 export function vaccineRows(center: C.StockCenter): VaccineRow[] {

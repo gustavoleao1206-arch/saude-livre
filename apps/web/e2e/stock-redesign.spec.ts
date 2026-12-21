@@ -236,6 +236,58 @@ test("sem conexão: nada se perde, e a confirmação repetida lança uma vez só
   expect((await balance(page)).available - before.available).toBe(20);
 });
 
+for (const [where, size] of [
+  ["1158 × 762", COMPUTER],
+  ["360 px", PHONE],
+] as const)
+  test(`${where}: sair sem conexão não perde a conferência, e o item tirado volta`, async ({ page }) => {
+    await page.setViewportSize(size);
+    // A guarda do XML falha: a conferência segue, e o aviso fica à vista.
+    await page.route("**/api/v1/fiscal/nfe-documents**", (r) =>
+      r.request().method() === "POST" ? r.abort("connectionreset") : r.continue(),
+    );
+    await page.goto("/estoque/recebimentos/novo");
+    await upload(page, seven);
+    await expect(page.getByText("5 de 7 itens")).toBeVisible();
+    await expect(page.getByText(/Aviso da leitura/)).toBeVisible();
+    await visibleWithoutScroll(page, items(page).first());
+
+    await items(page).nth(2).getByRole("button").click();
+    const panel = page.getByRole("dialog");
+    await panel.getByLabel("Quantidade da nota").fill("9");
+    await expect(panel.getByText("A nota traz 10 UN. Confira a quantidade.")).toBeVisible();
+    await check(page);
+    await shot(page, `${String(size.width)}-item-diferente`);
+    await panel.getByRole("button", { name: "Tirar o item da entrada" }).click();
+    const back = page.getByRole("button", { name: /^Pôr de volta/ });
+    await expect(back).toBeFocused();
+    await expect(page.getByText("5 de 6 itens")).toBeVisible();
+    await check(page);
+    await shot(page, `${String(size.width)}-fora-da-entrada`);
+    await page.keyboard.press("Enter");
+    await expect(page.getByText("5 de 7 itens")).toBeVisible();
+    await expect(items(page).nth(2)).toContainText("na entrada: 9");
+    await expect(page.getByText("Guardada", { exact: true })).toBeVisible();
+
+    // Sem conexão, sai pela lista e vai a outra tela do estoque, sem recarregar a página.
+    await page.route("**/api/v1/stock/receipt-drafts/*", (r) => r.abort("internetdisconnected"));
+    await step(page, /Revisão/).click();
+    await page.getByLabel("Temperatura (°C)").fill("6");
+    await page.getByRole("button", { name: /Notas em conferência/ }).click();
+    await expect(page.getByText("Parte ainda não guardada: está só nesta aba.")).toBeVisible();
+    await check(page);
+    await shot(page, `${String(size.width)}-nao-guardada`);
+    await page.getByRole("button", { name: "Continuar conferência" }).click();
+    await step(page, /Revisão/).click();
+    await expect(page.getByLabel("Temperatura (°C)")).toHaveValue("6");
+    await expect(page.getByText("Item 3: a nota traz 10 UN e a entrada, 9.")).toBeVisible();
+    await page.unroute("**/api/v1/stock/receipt-drafts/*");
+    await page.getByRole("button", { name: "Tentar de novo" }).click();
+    await expect(page.getByText("Guardada", { exact: true })).toBeVisible();
+    await page.reload();
+    await expect(page.getByLabel("Temperatura (°C)")).toHaveValue("6");
+  });
+
 test("cadastros: carregando, falha, sem acesso e nenhum cadastro são coisas diferentes", async ({ page }) => {
   await page.setViewportSize(COMPUTER);
   const products = "**/api/v1/vaccine-products?**";

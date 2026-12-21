@@ -652,9 +652,10 @@ const CASES: readonly Case[] = [
   },
   {
     name: "stock.discardReceiptDraft",
-    call: (a) => a.stock.discardReceiptDraft(ID),
+    call: (a) => a.stock.discardReceiptDraft(ID, 3),
     method: "DELETE",
     path: `stock/receipt-drafts/${ID}`,
+    query: { version: "3" },
     noContent: true,
   },
   {

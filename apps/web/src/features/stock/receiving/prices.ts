@@ -54,5 +54,6 @@ export function useOrderPrices(
     known.set(c.index, answer.error === undefined ? (answer.data?.aboveOrder?.[k] ?? null) : null);
   });
   const key = JSON.stringify([...known]);
-  return useMemo(() => new Map(JSON.parse(key) as [number, boolean | null][]), [key]);
+  const prices = useMemo(() => new Map(JSON.parse(key) as [number, boolean | null][]), [key]);
+  return { prices, retryPrices: answer.reload };
 }

@@ -42,6 +42,8 @@ export interface Line extends LineRef {
   title: string;
   /** Quantidade e unidade como estão na nota ("2 CX"); na linha digitada, as do formulário. */
   quantity: string;
+  /** A quantidade informada, quando não é a da nota: avisa e não impede (pode ter faltado na caixa). */
+  differs: string | null;
   lots: { lotNumber: string; expiresOn: string | null }[];
   nextExpiry: string | null;
   doses: number | null;
@@ -56,6 +58,10 @@ export interface Context {
   /** Hoje, no fuso da unidade (AAAA-MM-DD). */
   today: string;
 }
+
+/** Os limites dos textos livres da entrada, os mesmos da API. */
+export const MAX_HOLD_REASON = 300;
+export const MAX_REASON = 500;
 
 const day = (iso: string) => iso.split("-").reverse().join("/");
 const doseText = (n: number) => `${new Intl.NumberFormat("pt-BR").format(n)} ${n === 1 ? "dose" : "doses"}`;
@@ -80,6 +86,14 @@ function costCents(costs: ItemValue["costs"]): bigint | null {
   const parts = costsSchema.safeParse(costs);
   return parts.success ? C.acquisitionCostCents(parts.data) : null;
 }
+
+/** A quantidade da linha é outra que a da nota? Na nota sem número inteiro não há o que comparar. */
+const quantityDiffers = (source: SourceItem | undefined, quantity: number | null) => {
+  const noted = source ? noteNumber(source.quantity) : "";
+  return /^\d+$/.test(noted) && quantity !== null && quantity !== Number(noted)
+    ? new Intl.NumberFormat("pt-BR").format(quantity)
+    : null;
+};
 
 /** Os lotes da nota somam uma quantidade diferente da do item? Vale mesmo sem a conversão em doses definida. */
 export function noteLotsDiffer(source: SourceItem | undefined): { lots: string; item: string } | null {
@@ -125,6 +139,8 @@ export function itemPendencies(item: ItemValue, index: number, ctx: Context, ite
     add("quantity", "quantity", "Informe a quantidade em número inteiro.");
   // ---- lotes
   if (!item.lots.length) add("lot", "lots", "Inclua ao menos um lote.");
+  if (item.lots.length > C.MAX_RECEIPT_LOTS)
+    add("lot", "lots.0.lotNumber", `Um item aceita até ${String(C.MAX_RECEIPT_LOTS)} lotes. Junte ou retire algum.`);
   const seen = new Set<string>();
   item.lots.forEach((lot, j) => {
     const place = `lots.${String(j)}`;
@@ -144,8 +160,14 @@ export function itemPendencies(item: ItemValue, index: number, ctx: Context, ite
     if (lot.manufacturedOn && expiry && lot.manufacturedOn > expiry)
       add("expiry", `${place}.manufacturedOn`, `${name}: a fabricação é depois da validade.`);
     const reason = lot.holdReason?.trim().length ?? 0;
-    if (lot.held && (reason < 3 || reason > 300))
-      add("hold", `${place}.holdReason`, `${name}: informe o motivo da retenção.`);
+    if (lot.held && (reason < 3 || reason > MAX_HOLD_REASON))
+      add(
+        "hold",
+        `${place}.holdReason`,
+        reason < 3
+          ? `${name}: informe o motivo da retenção.`
+          : `${name}: resuma o motivo da retenção em até ${String(MAX_HOLD_REASON)} letras.`,
+      );
   });
   // ---- doses: a soma dos lotes contra o total do item
   const expected = dosesOf(item, product);
@@ -250,6 +272,7 @@ export function linesOf(values: ReceiptValues, ctx: Context): Line[] {
         : item.quantity === null
           ? "Sem quantidade"
           : `${String(item.quantity)} ${item.commercialUnit ? C.COMMERCIAL_UNIT_LABELS[item.commercialUnit].toLowerCase() : "sem unidade"}`,
+      differs: quantityDiffers(source, item.quantity),
       lots: item.lots.map((l) => ({ lotNumber: l.lotNumber, expiresOn: isoExpiry(l.expiresOn) })),
       nextExpiry: expiries[0] ?? null,
       doses: dosesOf(item, product),
@@ -269,6 +292,7 @@ export function linesOf(values: ReceiptValues, ctx: Context): Line[] {
       quantity: source
         ? `${noteNumber(source.quantity) || "?"} ${source.commercialUnitText || "sem unidade"}`
         : `${String(line.quantity ?? "?")} embalagem(ns)`,
+      differs: quantityDiffers(source, line.quantity),
       lots: line.lotNumber ? [{ lotNumber: line.lotNumber, expiresOn: isoExpiry(line.expiresOn) }] : [],
       nextExpiry: isoExpiry(line.expiresOn),
       doses: null,
@@ -368,8 +392,14 @@ export function noteImpediments(values: ReceiptValues, doc: DocumentContext): Im
   };
   const message = supplier[doc.supplier.status];
   if (message) add("supplierId", message);
-  if (doc.branchPurchase && values.branchReason.trim().length < 3)
-    add("branchReason", "Explique por que a compra entra pela Filial.");
+  const branch = values.branchReason.trim().length;
+  if (doc.branchPurchase && (branch < 3 || branch > MAX_REASON))
+    add(
+      "branchReason",
+      branch < 3
+        ? "Explique por que a compra entra pela Filial."
+        : `Resuma o motivo da compra na Filial em até ${String(MAX_REASON)} letras.`,
+    );
   return out;
 }
 
@@ -423,6 +453,16 @@ export function impedimentsOf(values: ReceiptValues, lines: Line[], ctx: Context
   const out = noteImpediments(values, doc);
   const add = (field: string, message: string) => out.push({ key: field, message, target: targetOf(field) });
   if (!lines.length) add("items", "Inclua ao menos um item.");
+  for (const [n, what] of [
+    [values.items.length, "vacinas"],
+    [values.consumables.length, "insumos"],
+  ] as const)
+    if (n > C.MAX_RECEIPT_LINES)
+      out.push({
+        key: `items.${what}`,
+        message: `Uma entrada aceita até ${String(C.MAX_RECEIPT_LINES)} ${what}, e a nota tem ${String(n)}.`,
+        target: targetOf("items"),
+      });
   for (const line of lines)
     if (line.pendencies.length) {
       const [first, ...rest] = line.pendencies;
@@ -450,10 +490,13 @@ export function impedimentsOf(values: ReceiptValues, lines: Line[], ctx: Context
   if (values.items.length && !C.TemperatureSchema.safeParse(values.arrivalTemperatureC).success)
     add("arrivalTemperatureC", "Informe a temperatura de chegada.");
   const reason = reasonNeeded(values);
-  if (reason && values.withoutOrderReason.trim().length < 3)
+  const written = values.withoutOrderReason.trim().length;
+  if (reason && written < 3)
     add(
       "withoutOrderReason",
       reason === "order" ? "Justifique o recebimento sem pedido." : "Justifique a bonificação ou doação.",
     );
+  else if (reason && written > MAX_REASON)
+    add("withoutOrderReason", `Resuma a justificativa em até ${String(MAX_REASON)} letras.`);
   return out;
 }
