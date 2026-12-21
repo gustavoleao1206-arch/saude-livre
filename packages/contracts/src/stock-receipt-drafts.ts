@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { CnpjValueSchema, isValidCnpj, normalizeCnpj } from './br.js';
-import { hasNoDuplicates, listOf, PersonStampSchema, UuidSchema } from './common.js';
+import { draftText as text, hasNoDuplicates, listOf, PersonStampSchema, UuidSchema } from './common.js';
 import { MoneyValueSchema } from './money.js';
 import {
   isValidNfeAccessKey,
@@ -26,7 +26,6 @@ export const STOCK_RECEIPT_DRAFT_MAX_LINES = 100;
 /** Conferências abertas ao mesmo tempo em uma unidade. */
 export const STOCK_RECEIPT_DRAFTS_PER_UNIT = 100;
 
-const text = (max: number) => z.string().max(max, `Use no máximo ${String(max)} caracteres`);
 const maybe = (max: number) => text(max).nullable();
 const amount = z.number().nullable();
 const lineNumber = z.number().int().min(1).max(9999).nullable();
@@ -202,6 +201,15 @@ export const StockReceiptDraftUpdateRequestSchema = z
   .meta({ id: 'StockReceiptDraftUpdateRequest' });
 export type StockReceiptDraftUpdateRequest = z.input<typeof StockReceiptDraftUpdateRequestSchema>;
 export type StockReceiptDraftUpdateRequestParsed = z.output<typeof StockReceiptDraftUpdateRequestSchema>;
+
+/**
+ * `DELETE /stock/receipt-drafts/:id?version=`: a versão que a tela mostra. Se outra pessoa salvou depois, 409
+ * `resource.version_conflict`: ninguém descarta o que não viu.
+ */
+export const StockReceiptDraftDiscardQuerySchema = z.object({
+  version: z.coerce.number<number>({ error: 'Versão inválida' }).int().min(1),
+});
+export type StockReceiptDraftDiscardQuery = z.input<typeof StockReceiptDraftDiscardQuerySchema>;
 
 export const StockReceiptDraftListQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }) });
 export type StockReceiptDraftListQuery = z.input<typeof StockReceiptDraftListQuerySchema>;

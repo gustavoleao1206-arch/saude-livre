@@ -816,8 +816,9 @@ export class ReceiptsService {
         by: auth.user.id,
       });
 
-      // ADR-0061: a nota entrou; a conferência dela sai junto, na mesma transação.
-      await tx.stockReceiptDraft.deleteMany({ where: { unitId: unit.id, invoiceKey: input.invoice.accessKey } });
+      // ADR-0061: a nota entrou; a conferência dela sai junto, na mesma transação, em qualquer unidade da rede: a mesma
+      // nota não entra duas vezes.
+      await tx.stockReceiptDraft.deleteMany({ where: { invoiceKey: input.invoice.accessKey } });
 
       await this.audit.record(
         {

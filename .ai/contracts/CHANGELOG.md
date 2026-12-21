@@ -1,5 +1,28 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.81.0 — 2026-12-21 (Conferência da nota de entrada guardada até a confirmação)
+
+ADR-0061, T-0098. Migração `20261221180000_estoque_conferencia_da_nota`, só de acréscimo: a tabela `stock_receipt_drafts`.
+
+### Novo
+- `GET /stock/receipt-drafts?unitId=` (`stock.read` na unidade) → `StockReceiptDraftList`: as notas em conferência, com o número, o fornecedor, os
+  itens pendentes, quem começou e `canResume`. `total` só vem para quem começou a conferência ou tem `stock.costs.read`; para os demais, nulo.
+- `GET /stock/receipt-drafts/:id`, `POST /stock/receipt-drafts` (`Idempotency-Key` obrigatória), `PUT /stock/receipt-drafts/:id` (com a `version`
+  lida) e `DELETE /stock/receipt-drafts/:id?version=` → 204 (409 `resource.version_conflict` se outra tela salvou depois). Pedem `stock.receive` na unidade; abrir, salvar e descartar, também ter começado a
+  conferência ou `stock.costs.read` (403). Sem acesso à unidade, 404. Corpo de até 512 KB.
+- Nada disso movimenta o estoque. O `POST /stock/receipts` da mesma nota apaga a conferência na mesma transação, em qualquer unidade da rede.
+- `POST` e `PUT` da nota que já deu entrada: 409 `stock.receipt_duplicate`, com o `existingId` do recebimento.
+- Os textos guardados perdem os caracteres de controle e os invisíveis (`draftText`).
+- `MAX_RECEIPT_LINES` (50) e `MAX_RECEIPT_LOTS` (20): os limites que a entrada já tinha, agora com nome, para a tela avisar antes.
+- Problemas `stock.receipt_draft_exists` (409; `existingId` só para quem pode continuar) e `stock.receipt_draft_limit` (409; 100 por unidade).
+- Ações de auditoria `stock.receipt_draft_started` e `stock.receipt_draft_discarded`; entidade `stock_receipt_draft`.
+- `receiptDraftHeader` e `receiptDraftSource`: o resumo da lista e a nota lida com limite de tamanho, iguais na API, na tela e na API fictícia.
+
+### Mudou
+- `POST /stock/receipts/match`: `supplierId` aceita nulo, para a nota de fornecedor ainda sem cadastro. Sem ele, valem o GTIN, o registro na
+  Anvisa e o nome. `orderChecks` continua pedindo o fornecedor.
+- `POST /stock/receipts/match`: até 100 itens por pedido (eram 50), o mesmo limite da conferência guardada.
+
 ## 0.80.0 — 2026-12-21 (Nota de teste na Produção Restrita, por CNPJ)
 
 ADR-0049 §4.11. Sem migração e sem mudança nos campos que já existem.

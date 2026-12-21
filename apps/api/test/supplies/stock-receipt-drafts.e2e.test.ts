@@ -220,6 +220,84 @@ describe('ADR-0061: conferência da nota em andamento (banco de teste)', () => {
     expect(problem.existingId).toBe((entrada.body as { id: string }).id);
   });
 
+  it('a chave digitada depois é conferida: já em conferência, já recebida ou estornada', async () => {
+    const ids = await register();
+    const open = await start_(520);
+    const typed = await start_(521);
+    const rename = (number: number, version: number) =>
+      admin.put(`/stock/receipt-drafts/${typed.id}`, {
+        version,
+        pendingCount: 0,
+        form: { ...typed.form, invoice: { ...typed.form.invoice, accessKey: nfeKey(number) } },
+      });
+    expect(expectProblem(await rename(520, 1), 409, 'stock.receipt_draft_exists').existingId).toBe(open.id);
+
+    const entrada = await admin.post('/stock/receipts', await receiptBody(522, ids), chave());
+    expectStatus(entrada, 201);
+    const receiptId = (entrada.body as { id: string }).id;
+    expect(expectProblem(await rename(522, 1), 409, 'stock.receipt_duplicate').existingId).toBe(receiptId);
+
+    // Estornada a entrada, a nota volta a poder ser conferida.
+    const request = await admin.post(`/stock/receipts/${receiptId}/reversal`, { reason: 'Engano sintético' }, chave());
+    expectStatus(request, 201);
+    const { browser: other } = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: (await systemRoleIds(owner, net.tenantId)).unit_manager, unitId }] },
+      { login: true },
+    );
+    expectStatus(
+      await other!.post(`/stock/requests/${(request.body as { id: string }).id}/approve`, { reason: 'Conferido' }),
+      200,
+    );
+    expectStatus(await rename(522, 1), 200);
+  });
+
+  it('a entrada por outra unidade encerra a conferência em toda a rede, e a que sobrou não ocupa o limite', async () => {
+    const ids = await register();
+    await start_(530);
+    const elsewhere = await receiptBody(530, ids, otherUnitId);
+    expectStatus(await admin.post('/stock/receipts', { ...elsewhere, branchReason: 'Compra sintética' }, chave()), 201);
+    const drafts = () => inTenant(owner, net.tenantId, (tx) => tx.stockReceiptDraft.count({ where: { unitId } }));
+    expect(await drafts()).toBe(0);
+
+    // 100 na unidade; uma delas é de uma nota que já entrou, guardada no mesmo instante da entrada.
+    const { started, form } = await start_(531);
+    const row = {
+      tenantId: net.tenantId,
+      unitId,
+      itemCount: 1,
+      pendingCount: 0,
+      fromXml: false,
+      form,
+      createdBy: started.userId!,
+      updatedBy: started.userId!,
+    };
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.stockReceiptDraft.createMany({
+        data: [{ ...row, invoiceKey: nfeKey(530) }, ...Array.from({ length: 98 }, () => row)],
+      }),
+    );
+    expect(await list()).toHaveLength(99);
+    expect(await drafts()).toBe(100);
+    await start_(532);
+    expect(await drafts()).toBe(100);
+    expectProblem(await admin.post('/stock/receipt-drafts', body(533), chave()), 409, 'stock.receipt_draft_limit');
+  });
+
+  it('salvar no mesmo instante da entrada não deixa a conferência aberta', async () => {
+    const ids = await register();
+    const draft = await start_(540);
+    const [entrada, salva] = await Promise.all([
+      admin.post('/stock/receipts', await receiptBody(540, ids), chave()),
+      admin.put(`/stock/receipt-drafts/${draft.id}`, { version: 1, pendingCount: 0, form: draft.form }),
+    ]);
+    expectStatus(entrada, 201);
+    expect([200, 404, 409]).toContain(salva.status);
+    expect(await list()).toEqual([]);
+    expect(await inTenant(owner, net.tenantId, (tx) => tx.stockReceiptDraft.count())).toBe(0);
+  });
+
   it('a entrada recusada mantém a conferência', async () => {
     const ids = await register();
     const draft = await start_(508);
@@ -243,7 +321,7 @@ describe('ADR-0061: conferência da nota em andamento (banco de teste)', () => {
       403,
       'access.forbidden',
     );
-    expectProblem(await applier.delete(`/stock/receipt-drafts/${mine.id}`), 403, 'access.forbidden');
+    expectProblem(await applier.delete(`/stock/receipt-drafts/${mine.id}?version=1`), 403, 'access.forbidden');
     // O conflito não entrega o id de uma conferência que a pessoa não pode abrir.
     const clash = expectProblem(
       await applier.post('/stock/receipt-drafts', body(509), chave()),
@@ -256,6 +334,20 @@ describe('ADR-0061: conferência da nota em andamento (banco de teste)', () => {
     const theirs = await start_(510, applier);
     expect(theirs).toMatchObject({ canResume: true, total: '1234.50' });
     expectStatus(await admin.get(`/stock/receipt-drafts/${theirs.id}`), 200);
+    const saved = await admin.put(`/stock/receipt-drafts/${theirs.id}`, {
+      version: 1,
+      pendingCount: 0,
+      form: theirs.form,
+    });
+    expectStatus(saved, 200);
+    // Quem começou não descarta a versão que não viu.
+    expectProblem(
+      await applier.delete(`/stock/receipt-drafts/${theirs.id}?version=1`),
+      409,
+      'resource.version_conflict',
+    );
+    expectProblem(await applier.delete(`/stock/receipt-drafts/${theirs.id}`), 400, 'validation_failed');
+    expect(await list(applier)).toContainEqual(expect.objectContaining({ id: theirs.id, version: 2 }));
 
     // Quem só está na outra unidade não vê nem encontra.
     const elsewhere = await withRole('vaccinator', otherUnitId);
@@ -269,8 +361,8 @@ describe('ADR-0061: conferência da nota em andamento (banco de teste)', () => {
   it('descartar registra na auditoria, sem os valores da nota, e não muda o estoque', async () => {
     const before = await movements();
     const draft = await start_(512);
-    expectStatus(await admin.delete(`/stock/receipt-drafts/${draft.id}`), 204);
-    expectProblem(await admin.delete(`/stock/receipt-drafts/${draft.id}`), 404, 'resource.not_found');
+    expectStatus(await admin.delete(`/stock/receipt-drafts/${draft.id}?version=1`), 204);
+    expectProblem(await admin.delete(`/stock/receipt-drafts/${draft.id}?version=1`), 404, 'resource.not_found');
     expect(await list()).toEqual([]);
     expect(await movements()).toBe(before);
     const events = await inTenant(owner, net.tenantId, (tx) =>

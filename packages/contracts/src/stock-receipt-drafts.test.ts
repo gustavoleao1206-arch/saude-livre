@@ -4,6 +4,7 @@ import {
   receiptDraftHeader,
   receiptDraftSource,
   StockReceiptDraftCreateRequestSchema,
+  StockReceiptDraftDiscardQuerySchema,
   StockReceiptMatchRequestSchema,
 } from './index.js';
 
@@ -114,6 +115,20 @@ describe('conferência da nota em andamento', () => {
     expect(at({ ...request, pendingCount: -1 })).toBe(false);
   });
 
+  it('tira o caractere invisível em vez de impedir de salvar, e mantém a quebra de linha', () => {
+    const typed = 'linha 1\nlinha\u0000 2\u202e';
+    const saved = StockReceiptDraftCreateRequestSchema.parse({
+      ...request,
+      source: { ...note, issuerName: 'Forne\u200bcedor' },
+      form: { ...form, withoutOrderReason: typed },
+    });
+    expect(saved.form.withoutOrderReason).toBe('linha 1\nlinha 2');
+    expect(saved.source?.issuerName).toBe('Fornecedor');
+  });
+  it('descarta só com a versão vista', () => {
+    expect(StockReceiptDraftDiscardQuerySchema.parse({ version: '3' as unknown as number })).toEqual({ version: 3 });
+    expect(StockReceiptDraftDiscardQuerySchema.safeParse({}).success).toBe(false);
+  });
   it('corta a descrição longa do XML em vez de impedir de salvar', () => {
     const long = { ...note, issuerName: 'a'.repeat(300), items: [{ ...line, description: 'b'.repeat(900) }] };
     const source = receiptDraftSource(long);

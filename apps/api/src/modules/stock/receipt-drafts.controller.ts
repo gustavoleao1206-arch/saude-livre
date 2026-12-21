@@ -3,6 +3,7 @@ import { ApiNoContentResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   StockReceiptDraftCreateRequestSchema,
   type StockReceiptDraftCreateRequestParsed,
+  StockReceiptDraftDiscardQuerySchema,
   StockReceiptDraftListQuerySchema,
   StockReceiptDraftListSchema,
   StockReceiptDraftSchema,
@@ -95,7 +96,13 @@ export class ReceiptDraftsController {
     summary: 'Salva o preenchimento da conferência; recusa quando outra tela salvou antes',
   })
   @ResponseSchema(StockReceiptDraftSchema, { description: 'Conferência salva' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'resource.version_conflict', 'stock.receipt_draft_exists')
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'resource.version_conflict',
+    'stock.receipt_draft_exists',
+    'stock.receipt_duplicate',
+  )
   update(
     @Param('id', { schema: UuidSchema }) id: string,
     @Body({ schema: StockReceiptDraftUpdateRequestSchema }) body: StockReceiptDraftUpdateRequestParsed,
@@ -106,14 +113,24 @@ export class ReceiptDraftsController {
 
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ operationId: 'discardStockReceiptDraft', summary: 'Descarta a conferência; o estoque não muda' })
+  @ApiOperation({
+    operationId: 'discardStockReceiptDraft',
+    summary: 'Descarta a versão vista da conferência; o estoque não muda',
+  })
   @ApiNoContentResponse({ description: 'Conferência descartada' })
-  @ApiProblems(...ADMIN_READ_PROBLEMS, 'auth.csrf_failed', 'validation_failed', 'resource.not_found')
+  @ApiProblems(
+    ...ADMIN_READ_PROBLEMS,
+    'auth.csrf_failed',
+    'validation_failed',
+    'resource.not_found',
+    'resource.version_conflict',
+  )
   async discard(
     @Param('id', { schema: UuidSchema }) id: string,
+    @Query({ schema: StockReceiptDraftDiscardQuerySchema }) query: { version: number },
     @CurrentAuth() auth: RequestAuth,
     @CurrentRequest() meta: RequestMeta,
   ): Promise<void> {
-    await this.drafts.discard(auth, meta.client, id);
+    await this.drafts.discard(auth, meta.client, id, query.version);
   }
 }

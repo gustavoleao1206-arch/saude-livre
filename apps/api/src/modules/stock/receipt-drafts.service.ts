@@ -97,6 +97,7 @@ export class ReceiptDraftsService {
           await this.assertNotReceived(tx, auth, header.invoiceKey);
           await this.assertNotOpen(tx, auth, unit.id, header.invoiceKey);
         }
+        await this.sweepReceived(tx, unit.id);
         const open = await tx.stockReceiptDraft.count({ where: { unitId: unit.id } });
         if (open >= STOCK_RECEIPT_DRAFTS_PER_UNIT) throw new ProblemException('stock.receipt_draft_limit');
         const now = this.clock.now();
@@ -139,6 +140,8 @@ export class ReceiptDraftsService {
     try {
       return await this.db.run(async (tx) => {
         await this.resumable(tx, auth, id);
+        // A chave digitada pode ser a de uma nota que já entrou: a pessoa descobre agora, e não na confirmação.
+        if (header.invoiceKey !== null) await this.assertNotReceived(tx, auth, header.invoiceKey);
         const { count } = await tx.stockReceiptDraft.updateMany({
           where: { id, version: input.version },
           data: {
@@ -149,24 +152,25 @@ export class ReceiptDraftsService {
             updatedBy: auth.user.id,
           },
         });
-        if (count === 0) {
-          throw new ProblemException('resource.version_conflict', {
-            detail: 'Esta conferência foi alterada em outra tela. Abra de novo para continuar do ponto mais recente.',
-          });
-        }
+        if (count === 0) await this.throwStale(tx, id);
         return this.view(tx, auth, id);
       });
     } catch (error) {
-      if (isUniqueViolation(error)) throw new ProblemException('stock.receipt_draft_exists');
-      throw error;
+      if (!isUniqueViolation(error) || header.invoiceKey === null) throw error;
+      return this.db.run(async (tx) => {
+        const { unitId } = await this.resumable(tx, auth, id);
+        await this.assertNotOpen(tx, auth, unitId, header.invoiceKey!);
+        throw error;
+      });
     }
   }
 
-  async discard(auth: RequestAuth, client: ClientInfo, id: string): Promise<void> {
+  /** `version` é a que a pessoa está vendo: ninguém descarta o que outra acabou de preencher. */
+  async discard(auth: RequestAuth, client: ClientInfo, id: string, version: number): Promise<void> {
     await this.db.run(async (tx) => {
       const row = await this.resumable(tx, auth, id);
-      const { count } = await tx.stockReceiptDraft.deleteMany({ where: { id } });
-      if (count === 0) throw new ProblemException('resource.not_found');
+      const { count } = await tx.stockReceiptDraft.deleteMany({ where: { id, version } });
+      if (count === 0) await this.throwStale(tx, id);
       await this.record(tx, auth, client, 'stock.receipt_draft_discarded', row);
     });
   }
@@ -187,6 +191,33 @@ export class ReceiptDraftsService {
       throw new ProblemException('resource.not_found');
     if (!this.canResume(auth, row)) throw new ProblemException('access.forbidden');
     return row;
+  }
+
+  /** Nada mudou: a conferência andou em outra tela, ou já não existe. */
+  private async throwStale(tx: TenantTransactionClient, id: string): Promise<never> {
+    if (!(await tx.stockReceiptDraft.count({ where: { id } }))) throw new ProblemException('resource.not_found');
+    throw new ProblemException('resource.version_conflict', {
+      detail: 'Esta conferência foi alterada em outra tela. Abra de novo para continuar do ponto mais recente.',
+    });
+  }
+
+  /**
+   * A conferência de uma nota que já entrou não aparece na lista: se sobrou alguma (guardada no mesmo instante em que a
+   * entrada era confirmada), ela sai antes de contar o limite, que a pessoa não teria como liberar.
+   */
+  private async sweepReceived(tx: TenantTransactionClient, unitId: string): Promise<void> {
+    const open = await tx.stockReceiptDraft.findMany({
+      where: { unitId, invoiceKey: { not: null } },
+      select: { invoiceKey: true },
+    });
+    const received = await tx.stockReceipt.findMany({
+      where: { invoiceKey: { in: open.map((d) => d.invoiceKey!) }, reversedAt: null },
+      select: { invoiceKey: true },
+    });
+    if (received.length)
+      await tx.stockReceiptDraft.deleteMany({
+        where: { unitId, invoiceKey: { in: received.map((r) => r.invoiceKey) } },
+      });
   }
 
   private async assertNotReceived(tx: TenantTransactionClient, auth: RequestAuth, key: string): Promise<void> {

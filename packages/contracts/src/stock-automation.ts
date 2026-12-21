@@ -158,7 +158,8 @@ export const StockReceiptMatchRequestSchema = z
           description: z.string().max(500).default(''),
         }),
       )
-      .max(50),
+      // (0.81.0) 100: vacinas e insumos da mesma nota são procurados juntos; cada um tem até 50 na entrada.
+      .max(100),
   })
   .refine((v) => v.items.length > 0 || !!v.orderChecks?.length, {
     path: ['items'],

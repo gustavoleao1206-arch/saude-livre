@@ -1764,7 +1764,7 @@ export interface paths {
     /** Salva o preenchimento da conferência; recusa quando outra tela salvou antes */
     put: operations['updateStockReceiptDraft'];
     post?: never;
-    /** Descarta a conferência; o estoque não muda */
+    /** Descarta a versão vista da conferência; o estoque não muda */
     delete: operations['discardStockReceiptDraft'];
     options?: never;
     head?: never;
@@ -36227,7 +36227,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.receipt_draft_exists` */
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `stock.receipt_draft_exists`, `stock.receipt_duplicate` */
       409: {
         headers: {
           [name: string]: unknown;
@@ -36241,7 +36241,9 @@ export interface operations {
   };
   discardStockReceiptDraft: {
     parameters: {
-      query?: never;
+      query: {
+        version: number;
+      };
       header?: {
         /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
         'x-unit-id'?: string;
@@ -36292,6 +36294,16 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `resource.not_found` */
       404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

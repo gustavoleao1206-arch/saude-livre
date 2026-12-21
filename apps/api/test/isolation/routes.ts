@@ -3379,11 +3379,11 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
   },
   'DELETE /stock/receipt-drafts/{id}': {
     acesso: EST_RECEBER,
-    inocua: () => ({ caminho: `/stock/receipt-drafts/${rnd()}`, status: [404] }),
+    inocua: () => ({ caminho: `/stock/receipt-drafts/${rnd()}?version=1`, status: [404] }),
     tenant: porId(
       'DELETE /stock/receipt-drafts/:id',
       'delete',
-      (id) => `/stock/receipt-drafts/${id}`,
+      (id) => `/stock/receipt-drafts/${id}?version=1`,
       (vic) => vic.suprimentos.conferenciaId,
       undefined,
       false,
