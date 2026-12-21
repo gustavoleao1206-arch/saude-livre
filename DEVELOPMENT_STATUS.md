@@ -2,6 +2,19 @@
 
 _Atualizado em 21/12/2026 pelo Claude._
 
+## Estoque: tela nova, entrada por etapas e conferência guardada (21/12/2026, contratos 0.81.0, ADR-0061, T-0098)
+
+- **Por quê:** pedido do proprietário de 21/12/2026. A tela de estoque estava confusa, a entrada da nota era uma página só com todos os campos, e os
+  campos de fornecedor e apresentação mostravam só "Selecione", sem dizer se era falha, falta de acesso ou falta de cadastro.
+- **Estoque:** três números (disponíveis, reservadas e a vencer em 30 dias) que filtram a lista por vacina; a linha abre a composição do saldo; o que
+  está sem saldo fica recolhido; as notas em conferência aparecem no alto.
+- **Nova entrada:** Nota, Itens e Revisão. Um item por vez, com as pendências juntas e filtráveis. "UN" e "SER" nunca viram dose sem escolha da pessoa.
+  A conferência se guarda sozinha na API e continua em outro computador. O saldo só muda na confirmação.
+- **Desligada por padrão.** `STOCK_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`), só onde a Central já está ligada. A tela
+  anterior continua, e cada pessoa pode voltar a ela. Como ligar e conferir: `docs/estoque-cca/TELA-NOVA.md`.
+- **Migração `20261221180000_estoque_conferencia_da_nota`:** só cria a tabela `stock_receipt_drafts`. Nenhum saldo, lote, custo ou cadastro muda.
+- **Ainda não está no ar.** A publicação tem migração: pede backup e o OK do proprietário. Parecer e testes em `.ai/reports/T-0098-review.md`.
+
 ## Emissor nacional no leiaute v1.02 (21/12/2026, sem mudar os contratos, ADR-0049 §3 e ADR-0050)
 
 - **Por quê:** a primeira nota de teste da Serraria (15h21, DPS 10001/1) chegou ao governo, com o certificado aceito, e foi recusada com E1235: o
