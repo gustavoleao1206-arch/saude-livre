@@ -525,6 +525,8 @@ const ROUTES = [
   route("POST", "fiscal/documents/:id/retry", 200, (a, [id]) => a.fiscal.retry(id!), IDEM),
   route("POST", "fiscal/documents/:id/cancel", 200, (a, [id], _q, b) => a.fiscal.cancel(id!, b), IDEM),
   // 0.60.0 (ADR-0049): descrição automática, numeração da DPS, IBS/CBS por vigência, prévia, retrato e diagnóstico
+  route("GET", "fiscal/settings/:id/certificate", 200, (a, [id]) => a.fiscal.certificate(id!)),
+  route("POST", "fiscal/settings/:id/certificate", 201, (a, [id], _q, b) => a.fiscal.uploadCertificate(id!, b), IDEM),
   route("GET", "fiscal/settings/:id/description", 200, (a, [id]) => a.fiscal.descriptionConfig(id!)),
   route("PUT", "fiscal/settings/:id/description", 200, (a, [id], _q, b) =>
     a.fiscal.updateDescriptionConfig(id!, b as never),
@@ -643,6 +645,8 @@ const ROUTES = [
   ),
   // ADR-0052: a tela Exportação contábil abre pelo menu; o arquivo fica no E2E contra a API real.
   route("GET", "fiscal/accounting-export/options", 200, (a) => a.fiscal.accountingExportOptions()),
+  // 0.80.0 (ADR-0049 §4.11): a nota de teste na Produção Restrita.
+  route("POST", "fiscal/settings/:id/national-test", 200, (a, [id]) => a.fiscal.sendNationalTest(id!), IDEM),
   // 0.63.0 (ADR-0049 etapa 2): a tabela do IBPT. O CSV chega como arquivo (`fake-api.ts`).
   route("GET", "fiscal/settings/:id/ibpt", 200, (a, [id]) => a.fiscal.ibpt(id!)),
   route("PUT", "fiscal/settings/:id/ibpt", 200, (a, [id], _q, b) => a.fiscal.updateIbpt(id!, b as never)),

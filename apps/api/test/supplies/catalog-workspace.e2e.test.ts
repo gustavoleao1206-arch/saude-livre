@@ -18,6 +18,7 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { CatalogFactsService } from '../../src/modules/catalog/catalog-facts.service.js';
+import { todayIn } from '../../src/modules/patients/patient-rules.js';
 import { createUser, signInAdmin, signInWith, systemRoleIds, unitId } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
@@ -62,7 +63,8 @@ describe('ADR-0060: lista, indicadores, ficha e comparação do catálogo (sl_te
     recepcao = await signInWith(t, net.reception.email, net.reception.password);
     mcz = unitId(net, 'MCZ-01');
     rec = unitId(net, 'REC-01');
-    hoje = t.clock.now().toISOString().slice(0, 10);
+    // O dia da unidade: em UTC, depois das 21h de Maceió já é amanhã.
+    hoje = todayIn('America/Maceio', t.clock.now());
     acwy = await criarVacina(admin, 'Meningocócica ACWY', {
       abbreviation: 'MenACWY',
       sipniCode: '74',

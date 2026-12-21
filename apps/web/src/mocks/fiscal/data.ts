@@ -32,9 +32,10 @@ import { currentApplication } from "@/mocks/commerce/advances";
 import { doseToNote, freezePackageTimings, noteView, saleNoteAmount, saleNotesOf } from "@/mocks/fiscal/sale-notes";
 import { createFiscalCreditsMock, resetCreditStore } from "@/mocks/fiscal/credits";
 import { createFiscalIbptMock, type FiscalIbptStore } from "@/mocks/fiscal/ibpt";
+import { createFiscalNationalTestMock, type FiscalNationalTestStore } from "@/mocks/fiscal/national-test";
 import { createNfeDocumentsMock } from "@/mocks/fiscal/nfe";
 import { resetNfeStore } from "@/mocks/fiscal/nfe-store";
-interface FiscalStore extends FiscalDescriptionStore, FiscalIbptStore {
+interface FiscalStore extends FiscalDescriptionStore, FiscalIbptStore, FiscalNationalTestStore {
   distribution: FiscalDistributionStore["distribution"];
   sequences: Record<string, number>;
   certificates: Record<string, C.FiscalCertificate>;
@@ -82,6 +83,8 @@ export function getFiscalStore(session: C.SessionContext): FiscalStore {
       distribution: emptyDistribution(),
       ibpt: {},
       ibptAnswers: {},
+      nationalTests: {},
+      nationalTestAnswers: {},
       packageTimings: {},
       noteApplications: {},
     };
@@ -215,6 +218,7 @@ export function createFiscalMock(session: C.SessionContext): FiscalData {
     ...createFiscalDescriptionMock(session, db),
     ...createFiscalDistributionMock(session, db),
     ...createFiscalIbptMock(session, db),
+    ...createFiscalNationalTestMock(session, db),
     ...createNfeDocumentsMock(session),
     ...createFiscalCreditsMock(session, db),
     ...createFiscalAdvanceTaxesMock(session, db),

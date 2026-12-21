@@ -87,6 +87,46 @@ export function sefinErrors(body: unknown, status: number): SefinError[] {
   return errors.length > 0 ? errors : [{ code: `http_${status}`, message: `Recusa da Sefin (HTTP ${status})` }];
 }
 
+/** Texto da Sefin para a tela: uma linha, sem controles, sem sequência de 11 dígitos (CPF) e com limite. */
+const sefinLine = (value: string | undefined): string | null => {
+  const text = (value ?? '')
+    .replace(/\p{Cc}+/gu, ' ')
+    .replace(/(?<!\d)\d{11}(?!\d)/g, '***********')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text ? text.slice(0, 500) : null;
+};
+
+/**
+ * Os erros da DPS de TESTE, com a descrição da Sefin (ADR-0049 §4.11). Só para ela: a DPS de teste não tem tomador nem
+ * dado de paciente. Nas notas de verdade, `sefinErrors` guarda só o código e uma orientação local.
+ */
+export function sefinTestErrors(
+  body: unknown,
+  status: number,
+): { code: string; message: string; detail: string | null }[] {
+  const obj = body && typeof body === 'object' ? (body as Record<string, unknown>) : {};
+  const raw = SEFIN_FIELDS.errors.map((n) => obj[n]).find((v) => v !== undefined && v !== null);
+  const list = Array.isArray(raw) ? raw : raw && typeof raw === 'object' ? [raw] : [];
+  const errors = list
+    .filter((e): e is Record<string, unknown> => !!e && typeof e === 'object')
+    .slice(0, 20)
+    .map((e) => ({
+      code: sefinLine(pick(e, SEFIN_FIELDS.errorCode))?.slice(0, 20) ?? `http_${status}`,
+      message: sefinLine(pick(e, SEFIN_FIELDS.errorMessage)) ?? 'A Sefin recusou sem descrição.',
+      detail: sefinLine(pick(e, SEFIN_FIELDS.errorDetail)),
+    }));
+  return errors.length > 0
+    ? errors
+    : [
+        {
+          code: `http_${status}`,
+          message: `A Sefin recusou o envio sem listar os erros (HTTP ${status}).`,
+          detail: null,
+        },
+      ];
+}
+
 /** Lê um campo de texto da resposta. */
 export function sefinString(body: unknown, field: string): string | null {
   const value = body && typeof body === 'object' ? (body as Record<string, unknown>)[field] : undefined;

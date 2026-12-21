@@ -6638,6 +6638,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/fiscal/settings/{legalEntityId}/national-test': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Envia uma DPS de teste do CNPJ à Produção Restrita da Sefin Nacional (sem valor fiscal)
+     * @description A DPS sai com a configuração gravada do CNPJ e o A1 dele, sem tomador, de R$ 1,00. Não cria nota, não passa pela fila e não muda o ambiente nem a emissão automática. A recusa da Sefin é um resultado (`rejected`), não um erro.
+     */
+    post: operations['sendFiscalNationalTest'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/fiscal/accounting-export/options': {
     parameters: {
       query?: never;
@@ -9470,6 +9490,8 @@ export interface components {
         | 'fiscal.ibpt_file_other_uf'
         | 'fiscal.ibpt_table_expired'
         | 'fiscal.ibpt_no_manual_rate'
+        | 'fiscal.national_test_certificate'
+        | 'fiscal.national_test_incomplete'
         | 'crm.not_in_list'
         | 'crm.void_not_allowed'
         | 'crm.channel_not_allowed'
@@ -11154,6 +11176,7 @@ export interface components {
         | 'fiscal.ibpt_checked'
         | 'fiscal.ibpt_rate_saved'
         | 'fiscal.ibpt_rate_restored'
+        | 'fiscal.national_test_sent'
         | 'crm.contact_list_viewed'
         | 'crm.contact_registered'
         | 'crm.contact_voided'
@@ -20984,6 +21007,7 @@ export interface components {
         | 'fiscal.ibpt_checked'
         | 'fiscal.ibpt_rate_saved'
         | 'fiscal.ibpt_rate_restored'
+        | 'fiscal.national_test_sent'
         | 'crm.contact_list_viewed'
         | 'crm.contact_registered'
         | 'crm.contact_voided'
@@ -23103,6 +23127,30 @@ export interface components {
     };
     FiscalIbptRestore: {
       reason: string;
+    };
+    FiscalNationalTest: {
+      /** Format: uuid */
+      legalEntityId: string;
+      /** @enum {string} */
+      environment: 'homologation';
+      /** @enum {string} */
+      outcome: 'accepted' | 'rejected' | 'unavailable';
+      /** Format: date-time */
+      sentAt: string;
+      dpsId: string;
+      series: string;
+      number: string;
+      accessKey: string | null;
+      nfseNumber: string | null;
+      errors: components['schemas']['FiscalNationalTestError'][];
+      municipalityBlocked: boolean;
+      approximateSource: string;
+      dpsXml: string;
+    };
+    FiscalNationalTestError: {
+      code: string;
+      message: string;
+      detail: string | null;
     };
     FiscalExportOptions: {
       legalEntities: components['schemas']['FiscalExportLegalEntity'][];
@@ -31627,6 +31675,7 @@ export interface operations {
           | 'fiscal.ibpt_checked'
           | 'fiscal.ibpt_rate_saved'
           | 'fiscal.ibpt_rate_restored'
+          | 'fiscal.national_test_sent'
           | 'crm.contact_list_viewed'
           | 'crm.contact_registered'
           | 'crm.contact_voided'
@@ -58942,6 +58991,93 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `conflict.idempotency`, `fiscal.ibpt_no_manual_rate` */
       409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  sendFiscalNationalTest: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        legalEntityId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description O que a Sefin respondeu, com os códigos e a DPS enviada */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['FiscalNationalTest'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `fiscal.national_test_certificate`, `fiscal.national_test_incomplete` */
+      422: {
         headers: {
           [name: string]: unknown;
         };

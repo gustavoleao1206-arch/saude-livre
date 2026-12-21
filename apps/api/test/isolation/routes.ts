@@ -8291,6 +8291,23 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  // ADR-0049 §4.11: a DPS de teste na Produção Restrita. O CNPJ de outra rede responde como inexistente, sem envio.
+  'POST /fiscal/settings/{legalEntityId}/national-test': {
+    acesso: FISCAL_CONFIG,
+    inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/national-test`, corpo: {}, status: [404], idempotente: true }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'DPS de teste no CNPJ de outro tenant',
+        atk.admin,
+        'post',
+        (id) => `/fiscal/settings/${id}/national-test`,
+        vic.legalEntityId,
+        {},
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /fiscal/settings/{legalEntityId}/ibpt/import': {
     acesso: FISCAL_CONFIG,
     inocua: () => ({ caminho: `/fiscal/settings/${rnd()}/ibpt/import`, corpo: {}, status: [422] }),

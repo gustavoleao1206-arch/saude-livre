@@ -1,8 +1,46 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 20/12/2026 pelo Claude._
+_Atualizado em 21/12/2026 pelo Claude._
 
-## Pronto, esperando a publicação: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
+## Nota de teste na Produção Restrita, por CNPJ (21/12/2026, contratos 0.80.0, ADR-0049 §4.11)
+
+- **Onde:** Fiscal, Configuração fiscal, aba Integrações, "Enviar nota de teste". Só o administrador da rede. Sem migração.
+- **O que faz:** envia ao ambiente de testes do governo uma nota fictícia de R$ 1,00, sem paciente, com a configuração salva e o A1 do CNPJ. Não muda
+  o ambiente, a emissão automática nem a numeração de produção.
+- **Falta para testar de verdade:** os tributos aproximados na Serraria (token do IBPT ou percentuais digitados) e o A1 na Ponta Verde.
+- **NBS 123019900** gravada nos dois CNPJs em 21/12/2026, pela tela. O script `infra/production/correcoes/20261215-nbs-vacinacao.sql` não é mais
+  necessário.
+- **Respostas do proprietário (ADR-0049 §7):** só o emissor nacional em Maceió (pedido em `docs/fiscal/pedido-prefeitura-emissor-nacional.md`), nota no
+  pagamento e preço que já inclui a CBS e o IBS em 2027. O cálculo "por dentro" ainda não está no código: hoje a CBS e o IBS são calculados por fora.
+
+## Publicação 132 (20/12/2026, 15h58): Conciliação e catálogo de vacinas novo
+
+producao `a5aebd15`, main `803d3fdb`, develop `a4632c57`, contratos 0.79.0, com o backup e o OK do proprietário. Não repetir, nem as migrações
+`20261220160000` e `20261221090000`.
+
+- **Conferida sem sessão:** o contêiner subiu saudável, com as migrações aplicadas. As 165 rotas de leitura de financeiro, contábil, fiscal,
+  estoque, vendas e catálogo e as 146 telas pedem login, sem erro.
+- **Aberta no login do proprietário (16h15):** a Conciliação abre na Ponta Verde sem erro e avisa que não há conta bancária cadastrada; o
+  catálogo continua na tela antiga, como combinado.
+- **Extrato real conferido em 21/12/2026:** o proprietário cadastrou a conta do PagBank (290) na Serraria e enviou o primeiro OFX. Entraram os
+  57 lançamentos do arquivo, de 01/12 a 21/12, todos a conciliar, e o arquivo não trouxe o saldo do banco. Nada foi conciliado ainda. **Decisão do
+  proprietário (21/12/2026): a conta começa pelo saldo do dia**, pedido em Financeiro → Configurações → Saldo inicial e aprovado por outro
+  administrador da rede. Os lançamentos até o dia da aprovação passam a ignorados, e a conciliação segue com os novos.
+- **Saldo inicial aprovado em 21/12/2026**, pedido às 10h14 pelo proprietário e aprovado por outra pessoa. Conferido no login dele: a conta mostra o
+  saldo aprovado, a lista "A conciliar" está em zero e os lançamentos do extrato aparecem como "Anterior ao saldo inicial". O que o banco
+  mostrar no próprio dia 21/12 depois da aprovação entra como ignorado e precisa ser resolvido à mão.
+- **Ainda não conferido:** a primeira conciliação de verdade (nenhuma linha foi ligada a um lançamento do CRM).
+- **Catálogo novo ligado só na Serraria em 20/12/2026 às 16h32**, por escolha do proprietário (`CATALOG_WORKSPACE_UNITS` com o id da
+  unidade; reinício 133, mesma versão). Conferido no login dele, sem gravar nada: as mesmas 29 vacinas, estoque e preços iguais aos das telas
+  de origem (zero nos dois), a busca por "gripe", as seis abas da ficha e o modo Atendimento. A Ponta Verde continua na tela anterior.
+- **Validado pelo proprietário em 20/12/2026 às 17h51** ("Abriu certo"): o catálogo novo fica ligado na Serraria. Ligar a Ponta Verde pede
+  novo OK.
+- **Ligado também na Ponta Verde em 20/12/2026 às 18h33**, com o OK do proprietário (`CATALOG_WORKSPACE_UNITS` com os ids das duas unidades;
+  reinício 134, mesma versão, saudável). Conferido no login dele às 21h47, sem gravar nada: as mesmas 29 vacinas, nenhuma com estoque
+  (a contagem zerou a unidade) e nenhuma com preço, 6 sem SI-PNI, e a aba Estoque da ficha com as duas unidades em zero.
+- **Ainda não conferido:** o catálogo com um login da Recepção, e com apresentações, saldo e preços reais, que a rede ainda não tem.
+
+## No ar desde 20/12/2026 (publicação 132), ligado na Serraria e na Ponta Verde: catálogo de vacinas novo (ADR-0060, contratos 0.79.0, T-0097)
 
 - **Onde:** `/catalogo`, o mesmo endereço. A tela nova só aparece com `CATALOG_WORKSPACE_UNITS` ligada (uma unidade, várias ou `*`). Vazia, vale a
   anterior. Como ligar, acompanhar e voltar: `docs/catalogo-vacinas/IMPLANTACAO.md`.
@@ -15,7 +53,7 @@ _Atualizado em 20/12/2026 pelo Claude._
 - **Duas revisões independentes** (`.ai/reports/T-0097-review.md`) e os testes T01 a T11 (`.ai/reports/T-0097-testes.md`).
 - **Migração** `20261221090000_m04_catalogo_fichas`, só aditiva. Nenhum cadastro, preço ou saldo muda.
 
-## Pronta, esperando a publicação: etapa 7 do Lucro Real, Conciliação (ADR-0059, contratos 0.78.0)
+## No ar desde 20/12/2026 (publicação 132): etapa 7 do Lucro Real, Conciliação (ADR-0059, contratos 0.78.0)
 
 - **Tela nova, Conciliação bancária e cartões** (`/financeiro/conciliacao`), com três abas:
   - **Banco:** a pessoa envia o extrato do banco (arquivo OFX). O CRM compara com o que foi lançado, sugere os pares certos e explica a
@@ -42,7 +80,8 @@ producao `c4a090ee`, main `1d54cbaf`, develop `9f99d1cd`, contratos 0.77.0, com 
   doses fictícias). As demais contagens continuam com outra pessoa.
 - **Menu:** o grupo "Comercial e marketing" passa a se chamar "Comercial", a pedido do proprietário.
 - **Conferida sem sessão:** o contêiner subiu saudável, com a migração aplicada, e as telas pedem login.
-- **Falta:** aprovar a contagem da Ponta Verde no login do proprietário (a sessão dele tinha expirado na hora da publicação).
+- **Contagem da Ponta Verde aprovada em 20/12/2026 às 16h15**, no login do proprietário: 19 registros, 207 doses baixadas. O painel do
+  estoque mostra 0 dose física, 0 cadastro pendente e R$ 0,00 de capital a custo.
 
 ## Publicação 130 (20/12/2026, 08h36): etapas 8 e 6 do Lucro Real no ar
 
@@ -56,7 +95,7 @@ producao `cee4f44a`, main `d9e55ad5`, develop `90b500c4`, contratos 0.77.0, com 
   código livre e mantém a conta da rede, sem bem e sem depreciação.
 - **Antes de janeiro:** cadastrar as alíquotas de CBS e IBS de 2027 em Configuração fiscal.
 - **Antes do primeiro fechamento:** o proprietário escolhe o mês de início do Contábil (recomendado: 01/2027).
-- **No plano do Lucro Real:** a etapa 7 (conciliação) está pronta, no bloco acima. Falta a etapa 9 (comercial), que só começa com novo OK.
+- **No plano do Lucro Real:** a etapa 7 (conciliação) está no ar, no bloco acima. Falta a etapa 9 (comercial), que só começa com novo OK.
 
 ## No ar desde 20/12/2026 (publicação 130): etapa 6 do Lucro Real, Imobilizado (ADR-0058, contratos 0.77.0)
 

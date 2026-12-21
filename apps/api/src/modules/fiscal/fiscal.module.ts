@@ -30,6 +30,8 @@ import { FiscalIbptService } from './ibpt/fiscal-ibpt.service.js';
 import { DisabledIbptProvider, HttpIbptProvider, IBPT_PROVIDER, type IbptProvider } from './ibpt/ibpt-provider.js';
 import { IbptSyncJobService } from './ibpt/ibpt-sync-job.service.js';
 import { NationalFiscalProvider } from './national/national-fiscal-provider.js';
+import { FiscalNationalTestController } from './national/national-test.controller.js';
+import { FiscalNationalTestService } from './national/national-test.service.js';
 import { NfeDocumentsController } from './nfe/nfe-documents.controller.js';
 import { NfeDocumentsService } from './nfe/nfe-documents.service.js';
 import { FiscalWithholdingsController } from './withholdings/fiscal-withholdings.controller.js';
@@ -45,6 +47,7 @@ import { FiscalWithholdingsService } from './withholdings/fiscal-withholdings.se
     FiscalController,
     FiscalConfigController,
     FiscalIbptController,
+    FiscalNationalTestController,
     FiscalAccountingExportController,
     FiscalDistributionController,
     NfeDocumentsController,
@@ -83,6 +86,8 @@ import { FiscalWithholdingsService } from './withholdings/fiscal-withholdings.se
     FiscalWithholdingsService,
     // ADR-0020: o emissor nacional atende os CNPJs com ele ligado na configuração fiscal.
     NationalFiscalProvider,
+    // ADR-0049 §4.11: a DPS de teste de cada CNPJ na Produção Restrita, sem nota e sem fila.
+    FiscalNationalTestService,
     {
       // ADR-0015: o emissor padrão dos demais CNPJs: simulado fora de produção ou desligado.
       provide: FISCAL_PROVIDER,

@@ -8,6 +8,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { ProblemError, problemFieldErrors } from "@/lib/api/problem";
 import { CertificateCard } from "./certificate";
 import { NationalSettingsFields, nationalDefaults } from "./national-settings";
+import { NationalTest } from "./national-test";
 import { DescriptionSettings } from "./description-settings";
 import { IbptTab } from "./ibpt";
 import { TaxRules } from "./tax-rules";
@@ -621,6 +622,7 @@ function SettingsFields({
                 : "Não configurado"}
           </p>
           <p>Produção travada no servidor. A tentativa de ativar produção está sujeita à recusa da API.</p>
+          <NationalTest id={s.legalEntityId} certificateConfigured={s.certificateConfigured} />
         </>
       );
     default:

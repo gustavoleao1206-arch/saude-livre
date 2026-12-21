@@ -1,4 +1,5 @@
 import {
+  addDays,
   DocumentReadingStatusSchema,
   FinanceRecurringPayableSchema,
   FinanceTitleDocumentDraftSchema,
@@ -12,6 +13,7 @@ import {
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import { hourWindowOf } from '../../src/core/usage/usage.service.js';
+import { todayIn } from '../../src/modules/patients/patient-rules.js';
 import { cnpjFrom, createUser, expectNoInternalFields, signInAdmin, systemRoleIds, unitId } from '../support/admin.js';
 import { createTestApp, expectProblem, expectStatus, type TestApp, type TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, seedNetwork } from '../support/auth-fixtures.js';
@@ -47,10 +49,12 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
   const audits = () =>
     inT((tx) => tx.auditEvent.findMany({ where: { action: 'document.read' }, orderBy: { occurredAt: 'asc' } }));
 
-  const DUE = '2026-12-20';
+  // Alguns dias à frente de hoje: a despesa fixa só gera o título do vencimento que ainda não passou.
+  const TODAY = todayIn('America/Maceio', new Date());
+  const DUE = addDays(TODAY, 10);
   const BARCODE = boletoBarcode(DUE, 15990);
   const LINE = (() => {
-    const parsed = parsePaymentCode(BARCODE, '2026-12-03');
+    const parsed = parsePaymentCode(BARCODE, TODAY);
     if (!parsed.ok) throw new Error('boleto sintético inválido');
     return parsed.digitableLine;
   })();
@@ -191,7 +195,7 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
       issuerCnpj: formatCnpj(OTHER_CNPJ),
       documentNumber: 'NF 123',
       description: 'Material de escritório',
-      dueOn: '2026-12-21',
+      dueOn: addDays(DUE, 1),
       amount: '1.234,56',
       paymentCode: LINE,
     });
