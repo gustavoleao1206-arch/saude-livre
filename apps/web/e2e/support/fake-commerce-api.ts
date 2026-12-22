@@ -39,6 +39,8 @@ import type { CrmData } from "../../src/features/crm/data";
 import { createCrmMock } from "../../src/mocks/crm/data";
 import { mockJourney } from "../../src/mocks/packages/journey";
 import { createPackagesMock } from "../../src/mocks/packages/data";
+import type { PackageTermData } from "../../src/features/packages/term-data";
+import { createPackageTermMock, signTermMock } from "../../src/mocks/packages/terms";
 import { commerceMockControls, getCommerceStore } from "../../src/mocks/commerce/store";
 import { getSuppliesStore } from "../../src/mocks/supplies/store";
 import { balances, getStockState, pendingByVaccine } from "../../src/mocks/supplies/stock-state";
@@ -52,6 +54,7 @@ interface Apis {
   companies: CompaniesData;
   fiscal: FiscalData;
   packages: PackagesData;
+  terms: PackageTermData;
   crm: CrmData;
 }
 type Query = Record<string, string>;
@@ -322,6 +325,19 @@ const ROUTES = [
   route("POST", "vaccine-packages/:id/versions", 200, (a, [id], _q, b) => a.packages.createVersion(id!, b)),
   route("POST", "vaccine-packages/:id/deactivate", 200, (a, [id], _q, b) => a.packages.deactivate(id!, b)),
   route("POST", "vaccine-packages/:id/reactivate", 200, (a, [id], _q, b) => a.packages.reactivate(id!, b)),
+  // (ADR-0065) A contratação e o termo de cada pacote. O provedor de assinatura é simulado: nenhum convite sai.
+  route("GET", "sales/:id/items/:id/term", 200, (a, [id, item]) => a.terms.view(id!, item!)),
+  route("PUT", "sales/:id/items/:id/parties", 200, (a, [id, item], _q, b) => a.terms.parties(id!, item!, b)),
+  route("POST", "sales/:id/items/:id/term/print", 200, (a, [id, item], _q, b) => a.terms.print(id!, item!, b)),
+  route("POST", "sales/:id/items/:id/term/send", 200, (a, [id, item], _q, b) => a.terms.send(id!, item!, b), IDEM),
+  route("POST", "sales/:id/items/:id/term/cancel", 200, (a, [id, item], _q, b) => a.terms.cancel(id!, item!, b)),
+  route("GET", "patients/:id/package-contracts", 200, (a, [id]) => a.terms.contracts(id!)),
+  route("GET", "package-term-settings", 200, (a) => a.terms.settings()),
+  route("PUT", "package-term-settings/:id", 200, (a, [id], _q, b) => a.terms.saveSettings(id!, b)),
+  // Só na API fictícia: a assinatura confirmada pelo provedor, que a API real recebe de fora.
+  route("POST", "e2e/package-terms/:id/sign", 200, async (a, [id], _q, b) => ({
+    signed: signTermMock(a.session, id!, (b as { role: "contractor" | "clinic" | "financial_guardian" }).role),
+  })),
   route("GET", "package-terms", 200, (a) => a.packages.terms()),
   route("POST", "package-terms", 201, (a, _i, _q, b) => a.packages.draftTerm(b)),
   route("POST", "package-terms/:id/publish", 200, (a, [id]) => a.packages.publishTerm(id!)),
@@ -721,6 +737,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       accounting: createAccountingMock(scoped),
       fiscal: createFiscalMock(scoped),
       packages: createPackagesMock(scoped),
+      terms: createPackageTermMock(scoped),
       crm: createCrmMock(scoped),
     };
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);

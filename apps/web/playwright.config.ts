@@ -66,6 +66,7 @@ if (process.env.STOCK_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/stock-redesign
 if (process.env.CATALOG_WORKSPACE_UNITS === "*") FIREFOX_SPECS.push(/catalog-workspace\.spec\.ts$/);
 if (process.env.PRICES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/precos\.spec\.ts$/);
 if (process.env.SALES_PDV_UNITS === "*") FIREFOX_SPECS.push(/pdv\.spec\.ts$/);
+if (process.env.PATIENTS_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/cadastro-termo\.spec\.ts$/);
 
 export default defineConfig({
   testDir: "./e2e",

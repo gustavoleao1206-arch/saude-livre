@@ -13,6 +13,8 @@ import { integrationText, searchDesk } from "@/features/sales/desk-model";
 import { ScheduleDose } from "@/features/sales/quick-sale-shortcut";
 import { packageJourneys } from "./journey-data";
 import { doseState, journeyOf, progressText } from "./journey-model";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
+import { termHref } from "./contract/contracts";
 
 type Detail = NonNullable<C.PackageJourneyPage["detail"]>;
 
@@ -40,6 +42,7 @@ function Statement({ detail, row }: { detail: Detail; row: C.PackageJourneyRow }
   const { session, can, unitId, timezone } = useCommerce();
   const { available: desk } = useDeskView();
   const { statement: p, personId, reserved, termVersion } = detail;
+  const contracting = usePatientRedesign();
   const progress = journeyOf(p.doses);
   const pending = progress.unscheduled;
   const doses = useRef<HTMLElement>(null);
@@ -177,6 +180,11 @@ function Statement({ detail, row }: { detail: Detail; row: C.PackageJourneyRow }
           <Link className="font-medium text-link underline" href={"/pacotes/extrato/" + personId} prefetch={false}>
             Emitir extrato
           </Link>
+          {contracting && p.soldUnit.id === unitId && can("sales.read") && (
+            <Link className="font-medium text-link underline" href={termHref(p.saleId, p.saleItemId)} prefetch={false}>
+              Contratação e termo
+            </Link>
+          )}
           {can("crm.read") && pending.length > 0 && (
             <Link className="font-medium text-link underline" href="/crm?origem=pacotes" prefetch={false}>
               Retornos no CRM

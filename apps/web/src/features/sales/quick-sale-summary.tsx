@@ -12,6 +12,9 @@ import { DiscountField } from "./quick-sale-items";
 import type { Cart, Discount, Quote } from "./quick-sale-model";
 import type { useSaleDraft } from "./use-sale-draft";
 import { usePdv } from "./rollout";
+import { ChoiceSummary } from "@/features/packages/contract/parties";
+import { savedChoice } from "@/features/packages/contract/choice";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 
 export function SaleReview({
   sale,
@@ -32,6 +35,7 @@ export function SaleReview({
 }) {
   const { can } = useCommerce();
   const pdv = usePdv();
+  const contracting = usePatientRedesign();
   const receiving = pdv && !approve && sale.billing === "counter" && can("sales.cash.operate");
   const [ack, setAck] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -73,6 +77,15 @@ export function SaleReview({
                     " · Proposta até " + item.packageQuote.expires.split("-").reverse().join("/")}
                 </p>
               )}
+              {contracting &&
+                item.package &&
+                (savedChoice(item)?.contractor ? (
+                  <ChoiceSummary choice={savedChoice(item)!} payer={sale.payer} />
+                ) : (
+                  <p className="text-warning">
+                    Falta escolher quem contrata. A venda pode ser confirmada, e o termo fica pendente.
+                  </p>
+                ))}
               <PackageWarnings item={item} />
             </li>
           ))}

@@ -32,6 +32,9 @@ import { usePackageWorkspace } from "@/features/packages/rollout";
 import { ReviewQuote, PackageStart, type ChosenOffer } from "@/features/packages/offer-checkout";
 import { CatalogReturn, catalogArrival } from "@/features/catalog/workspace/arrival";
 import { QuickSale } from "./quick-sale";
+import { choiceRequest, savedChoice, type ContractChoice } from "@/features/packages/contract/choice";
+import { PartiesField } from "@/features/packages/contract/field";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 
 export const discountInput = z
   .object({ kind: C.DiscountKindSchema, value: brazilianMoneySchema() })
@@ -53,7 +56,14 @@ export const itemInput = z
       .nullable()
       .transform((v) => v || null),
     discount: discountInput,
+    /** (ADR-0065) Só existe com a ficha nova; sem ela, o servidor mantém as escolhas gravadas. */
+    parties: z.custom<ContractChoice>().nullish(),
   })
+  .transform(({ parties, ...v }) =>
+    parties === undefined || v.itemKind !== "package"
+      ? v
+      : { ...v, parties: choiceRequest(parties, v.beneficiaryPersonId) },
+  )
   .transform((v) =>
     v.itemKind === "service"
       ? { ...v, beneficiaryPersonId: null, intent: null }
@@ -88,7 +98,7 @@ function discountDefaults(discount?: C.Sale["saleDiscount"]) {
       }
     : { kind: "percent", value: "0,00" };
 }
-export function draftDefaults(sale?: C.Sale) {
+export function draftDefaults(sale?: C.Sale, contracting = false) {
   return {
     customerKind: sale?.customerKind ?? "person",
     contractId: sale?.company?.contractId ?? "",
@@ -102,6 +112,7 @@ export function draftDefaults(sale?: C.Sale) {
       quantity: i.quantity,
       intent: i.intent ?? "",
       discount: discountDefaults(i.discount),
+      ...(contracting && i.package && { parties: savedChoice(i) }),
     })) ?? [newItem()],
     saleDiscount: discountDefaults(sale?.saleDiscount),
     notes: sale?.notes ?? "",
@@ -126,6 +137,7 @@ export function SaleFormPage({ id }: { id?: string }) {
 }
 function SaleEditor({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   const { sales, unitId, session } = useCommerce();
+  const contracting = usePatientRedesign();
   const arrival = catalogArrival(useSearchParams(), session);
   const state = useLoad(useCallback(async () => (id ? sales.get(id) : null), [sales, id]));
   const prices = useLoad(useCallback(() => sales.currentPrices({ unitId }), [sales, unitId]));
@@ -171,7 +183,7 @@ function SaleEditor({ id, offer }: { id?: string; offer?: ChosenOffer }) {
                     }
                   : !sale && arrival?.vaccineId && !unpriced
                     ? { ...draftDefaults(), items: [{ ...newItem(), itemId: arrival.vaccineId }] }
-                    : draftDefaults(sale)
+                    : draftDefaults(sale, contracting)
               }
               label={result.startsWith("A tabela mudou") ? "Gravar o rascunho de novo" : "Salvar rascunho"}
               onSave={async (v) => {
@@ -214,12 +226,14 @@ export function ItemsFields({
   prices,
   name = "items",
   initialItems,
+  initialPayer,
   company = false,
   excludePackages = false,
 }: {
   prices: C.SaleCurrentPrice[];
   name?: string;
   initialItems?: C.SaleItem[];
+  initialPayer?: C.Sale["payer"];
   company?: boolean;
   excludePackages?: boolean;
 }) {
@@ -236,6 +250,7 @@ export function ItemsFields({
             prices={prices}
             prefix={`${name}.${i}`}
             initialPerson={initialItems?.[i]?.beneficiary}
+            initialPayer={initialPayer}
           />
           <Button type="button" variant="outline" disabled={fields.length === 1} onClick={() => remove(i)}>
             Remover item {i + 1}
@@ -257,16 +272,19 @@ function ItemFields({
   prices,
   prefix,
   initialPerson,
+  initialPayer,
   company = false,
   excludePackages = false,
 }: {
   prices: C.SaleCurrentPrice[];
   prefix: string;
   initialPerson?: C.SaleItem["beneficiary"];
+  initialPayer?: C.Sale["payer"];
   company?: boolean;
   excludePackages?: boolean;
 }) {
   const { control, setValue } = useFormContext();
+  const contracting = usePatientRedesign();
   const packageQuote = useWatch({ control, name: prefix + ".packageQuote" }) as C.PackageQuote | undefined;
   const kind = useWatch({ control, name: prefix + ".itemKind" });
   const itemId = useWatch({ control, name: `${prefix}.itemId` });
@@ -328,6 +346,9 @@ function ItemFields({
             beneficiary
             initialPerson={initialPerson}
           />
+          {contracting && kind === "package" && !excludePackages && (
+            <PartiesField prefix={prefix} known={[initialPerson, initialPayer]} />
+          )}
           {kind === "vaccine" && (
             <Field name={`${prefix}.intent`} label="Quando aplicar" options={C.SALE_ITEM_INTENT_LABELS} />
           )}
@@ -505,7 +526,12 @@ function SaleCustomerFields({ sale, prices, limit }: { sale?: C.Sale; prices: C.
         .map((i) => (
           <PackageWarnings key={i.id} item={i} />
         ))}
-      <ItemsFields prices={current} initialItems={sale?.items} company={kind === "company"} />
+      <ItemsFields
+        prices={current}
+        initialItems={sale?.items}
+        initialPayer={sale?.payer}
+        company={kind === "company"}
+      />
       <div className="grid gap-3 sm:grid-cols-2">
         <Field
           name="saleDiscount.kind"

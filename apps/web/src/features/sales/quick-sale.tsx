@@ -40,6 +40,9 @@ import { SaleReview, Summary } from "./quick-sale-summary";
 import { usePdv } from "./rollout";
 import { DosesOnly, UsedDoses, useEditorDoses } from "./pdv/used-doses";
 import { withUsed } from "./pdv/doses";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
+import { recordHref } from "@/features/patients/redesign/return";
+import type { OpenRecord } from "@/features/packages/contract/parties";
 
 export function QuickSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   return (
@@ -316,7 +319,11 @@ function Editor({ seed }: { seed: Seed }) {
   const contexts: Contexts = state.data?.map ?? new Map();
   const selected = contexts.get(person?.personId ?? "") ?? contexts.get("") ?? contexts.values().next().value;
   const stockIssues = itemIssues(cart.rows, contexts);
-  const value = useMemo(() => quote(cart, prices, limit, unitId), [cart, prices, limit, unitId]);
+  const contracting = usePatientRedesign();
+  const value = useMemo(
+    () => quote(cart, prices, limit, unitId, contracting),
+    [cart, prices, limit, unitId, contracting],
+  );
   const conflict = isConflict(error);
   const draft = useSaleDraft(
     seed.sale,
@@ -467,6 +474,17 @@ function Editor({ seed }: { seed: Seed }) {
     }
     reloadContext();
   }
+  /** Abre a ficha para vincular ou corrigir. Com o rascunho salvo, volta para ele; sem como salvar, usa outra aba. */
+  const openRecord: OpenRecord = (personId, focus) => {
+    if (!value.input || block || draft.priceChanged || lock || draft.saving) {
+      window.open(recordHref(personId, undefined, focus), "_blank", "noopener");
+      return;
+    }
+    void run(async () => {
+      const sale = await draft.save();
+      if (sale && live.current) router.push(recordHref(personId, { place: "orcamento", sale: sale.id }, focus));
+    });
+  };
   async function save() {
     const result = await draft.save(reprice || draft.priceChanged);
     if (result && live.current) {
@@ -661,6 +679,9 @@ function Editor({ seed }: { seed: Seed }) {
                   duplicate={!!matchingRights(row, context, compositions.data?.get(row.itemId)).length}
                   canApply={canApply}
                   canIdentify={can("patients.read")}
+                  payer={cart.payer}
+                  setPayer={(payer) => edit({ payer })}
+                  openRecord={openRecord}
                   problem={stockIssues.get(row.key)}
                 />
                 {row.packageQuote && (

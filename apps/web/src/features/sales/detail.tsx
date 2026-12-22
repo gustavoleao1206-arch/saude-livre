@@ -7,6 +7,8 @@ import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFrontDesk, usePdv } from "./rollout";
+import { TermStatus } from "@/features/packages/contract/status";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 import { PdvSale } from "./pdv/sale";
 import { SaleHandoff } from "./desk-panel";
 import { useCallback, useState, useEffect } from "react";
@@ -168,6 +170,7 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
   );
   const desk = useFrontDesk();
   const pdv = usePdv();
+  const contracting = usePatientRedesign();
   const [action, setAction] = useState<"pay" | "cancel" | "exchange" | null>(desk && receive ? "pay" : null),
     [beneficiary, setBeneficiary] = useState<C.DoseEntitlement | null>(null),
     [correction, setCorrection] = useState<C.SalePayment | null>(null),
@@ -291,9 +294,10 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
                     <PackageWarnings item={i} />
                     {i.package && (
                       <Link className="underline" href={`/vendas/${sale.id}/pacote/${i.id}`}>
-                        Imprimir termo do pacote
+                        {contracting ? "Contratação e termo" : "Imprimir termo do pacote"}
                       </Link>
                     )}
+                    {contracting && i.package && <TermStatus status={i.package.term} />}
                     {i.intent && <p>{C.SALE_ITEM_INTENT_LABELS[i.intent]}</p>}
                   </td>
                   <td>{i.quantity}</td>

@@ -1,4 +1,5 @@
 import { checkPackageDraft, refreshPackageDates } from "./packages";
+import { draftParties, freshParties } from "@/mocks/packages/terms";
 import { applicationsStore } from "@/mocks/applications/store";
 import { saleContract } from "./companies";
 import { assertInvoiceReduction, reduceInvoice } from "./invoice";
@@ -448,7 +449,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
       const result = saleView(db(), r);
       if (result.payer) result.payer = person(s, result.payer.personId, false, false);
       result.items = result.items.map((i) => ({
-        ...i,
+        ...freshParties(s, i),
         beneficiary: i.beneficiary ? person(s, i.beneficiary.personId, false, false) : null,
       }));
       return result;
@@ -461,6 +462,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         const contract = v.customerKind === "company" ? saleContract(db(), s, v.contractId!, u.id) : null;
         const payer = contract ? null : person(s, v.payerPersonId!, false, true, false),
           items = priceItems(db(), s, u.id, v.items, v.saleDiscount, contract?.id);
+        draftParties(db(), s, u.id, [], v.items, items);
         const sale: StoredSale = {
           id: id(),
           unitId: u.id,
@@ -518,7 +520,9 @@ export function createSalesMock(s: C.SessionContext): SalesData {
         if (r.customerKind === "person" && !v.payerPersonId)
           fail("validation_failed", "payerPersonId", "Selecione o pagador");
         r.payer = r.customerKind === "person" ? person(s, v.payerPersonId!, false, true, false) : null;
+        const previous = r.items;
         r.items = priceItems(db(), s, r.unitId, v.items, v.saleDiscount, r.company?.contractId);
+        draftParties(db(), s, r.unitId, previous, v.items, r.items);
         r.saleDiscount = v.saleDiscount ? { ...v.saleDiscount, value: money(cents(v.saleDiscount.value)) } : null;
         r.notes = v.notes;
         r.draftInput = {

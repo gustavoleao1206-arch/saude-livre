@@ -5,10 +5,11 @@ import { CalendarDays, Check, Search, UserRound, UsersRound, X } from "lucide-re
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { dateTime, LoadState, selectClass, useCommerce, useDebounced, useLoad } from "./shared";
+import { dateLabel, dateTime, LoadState, selectClass, useCommerce, useDebounced, useLoad } from "./shared";
 import { asPerson, countLabel, type Cart, type Person } from "./quick-sale-model";
 import { ScheduleDose } from "./quick-sale-shortcut";
 import { usable } from "./pdv/doses";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 
 export function PersonPicker({
   label,
@@ -22,8 +23,10 @@ export function PersonPicker({
   change: (next: Person | null) => void;
 }) {
   const { can, patients } = useCommerce();
+  // (ADR-0065) Com a ficha nova: nascimento e CPF mascarado separam os homônimos, e o Enter não escolhe por ninguém.
+  const careful = usePatientRedesign();
   const [query, setQuery] = useState(""),
-    [index, setIndex] = useState(0);
+    [marked, setIndex] = useState<number>();
   const id = useId();
   const term = useDebounced(query.trim(), 250);
   const state = useLoad(
@@ -34,9 +37,10 @@ export function PersonPicker({
     }, [term, patients, can, patient, person]),
   );
   const options = (term === query.trim() ? state.data : undefined) ?? [];
+  const index = marked ?? (careful && options.length > 1 ? -1 : 0);
   function select(next: Person | null) {
     setQuery("");
-    setIndex(0);
+    setIndex(undefined);
     change(next);
   }
   return (
@@ -48,7 +52,14 @@ export function PersonPicker({
         <div className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 pl-3">
           <UserRound className="size-4 shrink-0 text-primary" aria-hidden />
           <span className="min-w-0 flex-1 break-words font-medium">{person.name}</span>
-          <Button id={id} variant="ghost" size="icon" aria-label={"Trocar " + label} onClick={() => select(null)}>
+          <Button
+            id={id}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={"Trocar " + label}
+            onClick={() => select(null)}
+          >
             <X aria-hidden />
           </Button>
         </div>
@@ -72,7 +83,7 @@ export function PersonPicker({
               aria-activedescendant={options[index] ? id + "-" + index : undefined}
               onChange={(e) => {
                 setQuery(e.target.value);
-                setIndex(0);
+                setIndex(undefined);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Escape") setQuery("");
@@ -82,9 +93,10 @@ export function PersonPicker({
                   setIndex(next);
                   document.getElementById(id + "-" + next)?.scrollIntoView?.({ block: "nearest" });
                 }
-                if (e.key === "Enter" && options[index] && !e.nativeEvent.isComposing) {
+                // Dentro de um formulário, o Enter da busca nunca envia o que está em volta.
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  select(asPerson(options[index]));
+                  if (options[index]) select(asPerson(options[index]));
                 }
               }}
             />
@@ -99,6 +111,7 @@ export function PersonPicker({
             {options.map((p, i) => (
               <button
                 key={p.id}
+                type="button"
                 role="option"
                 id={id + "-" + i}
                 tabIndex={-1}
@@ -107,6 +120,12 @@ export function PersonPicker({
                 aria-selected={i === index}
               >
                 {p.displayName}
+                {careful && (
+                  <span className="block text-xs text-muted-foreground">
+                    {p.birthDate ? `Nascimento ${dateLabel(p.birthDate)}` : "Sem data de nascimento"} ·{" "}
+                    {p.cpfHint ?? "Sem CPF"}
+                  </span>
+                )}
               </button>
             ))}
           </div>
