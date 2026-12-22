@@ -6,6 +6,7 @@ import { getPatientStore } from "@/mocks/patients/store";
 import * as C from "@sl/contracts";
 import type { SalesData } from "@/features/sales/data";
 import { getSuppliesStore } from "@/mocks/supplies/store";
+import { catalogState } from "@/mocks/supplies/catalog-workspace";
 import {
   atomic,
   authorize,
@@ -226,6 +227,95 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           .map((i) => currentPrice(db(), s, q.unitId, i.kind, i.id)),
         discountLimitPercent: discountLimit(db(), s, q.unitId),
       };
+    },
+    // (0.83.0, ADR-0062) A tabela da tela de preços, com a regra da API: o vigente como `currentPrices` e a próxima
+    // troca pela mesma escolha no instante em que o agendado começa (o da unidade antes do da rede; o cancelado não conta).
+    async priceTable(input) {
+      await authorize(s, "sales.read");
+      const q = parse(C.SalePriceTableQuerySchema, input);
+      unit(s, q.unitId, "sales.read");
+      const evaluatedAt = now();
+      const supplies = getSuppliesStore(s);
+      const aliases = catalogState(s).aliases;
+      const rowsOf = (kind: C.SaleItemKind, itemId: string) =>
+        db()
+          .prices.filter(
+            (p) => !p.cancelled && p.itemKind === kind && p.itemId === itemId && (!p.unitId || p.unitId === q.unitId),
+          )
+          .sort((a, b) => Date.parse(b.validFrom) - Date.parse(a.validFrom));
+      const pickAt = (rows: C.SalePriceEntry[], instant: number) => {
+        const live = rows.filter((p) => Date.parse(p.validFrom) <= instant);
+        const local = live.find((p) => p.unitId === q.unitId);
+        const network = live.find((p) => p.unitId === null);
+        const chosen = local ?? network;
+        return chosen
+          ? {
+              price: chosen.price,
+              source: local ? ("unit" as const) : ("network" as const),
+              validFrom: new Date(chosen.validFrom).toISOString(),
+              unitPriceOlderThanNetwork:
+                !!local && !!network && Date.parse(local.validFrom) < Date.parse(network.validFrom),
+            }
+          : null;
+      };
+      const items = [
+        ...supplies.vaccines
+          .filter((v) => v.status === "active")
+          .map((v) => ({
+            kind: "vaccine" as const,
+            id: v.id,
+            name: v.name,
+            catalog: {
+              abbreviation: v.abbreviation,
+              aliases: (aliases[v.id] ?? []).map((a) => a.alias),
+              cardGroup: v.cardGroup,
+              sipniCode: v.sipniCode,
+              products: supplies.products
+                .filter((p) => p.vaccineId === v.id && p.status === "active")
+                .sort((a, b) => a.tradeName.localeCompare(b.tradeName, "pt-BR"))
+                .map((p) => ({
+                  tradeName: p.tradeName,
+                  manufacturer: p.manufacturer,
+                  gtin: p.gtin,
+                  anvisaRegistration: p.anvisaRegistration,
+                  sipniCode: p.sipniCode,
+                })),
+            },
+          })),
+        ...db()
+          .services.filter((v) => v.status === "active")
+          .map((v) => ({ kind: "service" as const, id: v.id, name: v.name, catalog: null })),
+        ...db()
+          .packages.filter((p) => p.status === "active")
+          .map((p) => ({ kind: "package" as const, id: p.id, name: p.name, catalog: null })),
+      ];
+      const at = Date.parse(evaluatedAt);
+      return parse(C.SalePriceTableSchema, {
+        unitId: q.unitId,
+        evaluatedAt,
+        items: items
+          .flatMap((item) => {
+            const rows = rowsOf(item.kind, item.id);
+            const current = pickAt(rows, at);
+            const instants = [...new Set(rows.map((p) => Date.parse(p.validFrom)).filter((t) => t > at))].sort(
+              (a, b) => a - b,
+            );
+            let scheduled: { price: string; source: "unit" | "network"; validFrom: string } | null = null;
+            for (const instant of instants) {
+              const next = pickAt(rows, instant);
+              // Só o que muda o valor ou a origem, como na API: um agendado igual ao de hoje não esconde a troca seguinte.
+              if (next && (next.price !== current?.price || next.source !== current.source)) {
+                scheduled = { price: next.price, source: next.source, validFrom: next.validFrom };
+                break;
+              }
+            }
+            if (!current && !scheduled) return [];
+            return [
+              { itemKind: item.kind, itemId: item.id, itemName: item.name, current, scheduled, catalog: item.catalog },
+            ];
+          })
+          .sort((a, b) => a.itemName.localeCompare(b.itemName, "pt-BR")),
+      });
     },
     async priceHistory(input) {
       await authorize(s, "sales.read");

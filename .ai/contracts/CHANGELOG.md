@@ -1,5 +1,20 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.83.0 — 2026-12-21 (Tabela da tela de preços: o vigente, o agendado e a busca)
+
+ADR-0062, T-0099. Sem migração. Só leitura: nada muda no cadastro de preço nem nas rotas que já existem.
+
+### Novo
+- `GET /sale-prices/table?unitId=` (`sales.read` na unidade, como `/sale-prices/current`) → `SalePriceTable`: `unitId`, `evaluatedAt` (a hora
+  do servidor) e `items`, em ordem de nome. Cada `SalePriceTableRow` traz `current` (o preço que a venda usa agora: a mesma função de
+  `/sale-prices/current`, o da unidade antes do da rede, com `unitPriceOlderThanNetwork`), `scheduled` (a próxima troca nesta unidade, pela
+  mesma regra aplicada no instante em que o agendado começa: um preço da rede agendado não troca nada na unidade com preço próprio; o
+  cancelado não conta) e, só nas vacinas, `catalog` (sigla, nomes alternativos, linha do cartão, código do SI-PNI e as apresentações ativas,
+  com nome comercial, fabricante, GTIN e registro na Anvisa). Sem custo nem estoque.
+- Entram os itens ativos com preço vigente ou agendado. Item só com agendado vem com `current` nulo: nunca R$ 0,00.
+- `salePriceSearchDocument(row)` e `matchSalePrice(texto, documento)`: a busca da tela, com a regra do catálogo (`catalog-search.ts`) nas
+  vacinas e só o nome nos serviços e pacotes. Ignora acento e maiúscula; "meningo" acha as meningocócicas, "triplice" acha "Tríplice".
+
 ## 0.82.0 — 2026-12-21 (Nota de teste: as três regras do município)
 
 ADR-0049 §4.11. Sem migração e sem rota nova. A nota de teste da Serraria de 21/12/2026 voltou com E0037, e a tela só explicava a E0039.

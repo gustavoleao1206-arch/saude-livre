@@ -15,6 +15,9 @@ import {
   type SaleServiceListQuerySchema,
   type SaleServicePage,
   type SaleServiceUpdateRequestSchema,
+  type SalePriceTable,
+  type SalePriceTableCatalog,
+  type VaccineCardGroup,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -71,7 +74,8 @@ interface PriceRow {
   readonly serviceId: string | null;
   readonly packageId: string | null;
   readonly unitId: string | null;
-  readonly price: Prisma.Decimal;
+  /** O `Prisma.Decimal` da linha; a escolha só lê o valor com duas casas. */
+  readonly price: { toFixed(digits: number): string };
   readonly validFrom: Date;
 }
 export const PRICE_SELECT = {
@@ -127,6 +131,42 @@ export function pickCurrentPrices(rows: readonly PriceRow[]): Map<string, Curren
       validFrom: chosen.validFrom,
       unitPriceOlderThanNetwork: !!u && !!n && u.validFrom < n.validFrom,
     });
+  }
+  return out;
+}
+
+/**
+ * (0.83.0, ADR-0062) A próxima troca do preço de cada item numa unidade: a MESMA escolha de `pickCurrentPrices`, feita
+ * em cada instante em que começa um preço agendado. Assim um preço da rede agendado não troca nada numa unidade com
+ * preço próprio. Basta partir do vigente de hoje (`current`, de `currentPrices`), porque a linha da unidade sempre vence
+ * a da rede: as linhas antigas que perderam hoje não voltam a ganhar. `future` são as linhas não canceladas da unidade e
+ * da rede que começam depois de agora, em `PRICE_ORDER`. Só conta o que muda o valor ou a origem: um preço agendado
+ * igual ao de hoje não esconde a troca de verdade que vem depois.
+ */
+export function nextPriceChanges(
+  current: ReadonlyMap<string, CurrentPrice>,
+  future: readonly PriceRow[],
+  unitId: string,
+): Map<string, CurrentPrice> {
+  const today: PriceRow[] = [...current.values()].map((p) => ({
+    vaccineId: null,
+    serviceId: null,
+    packageId: null,
+    ...itemColumn(p.itemKind, p.itemId),
+    itemKind: p.itemKind,
+    unitId: p.source === 'unit' ? unitId : null,
+    price: { toFixed: () => p.price },
+    validFrom: p.validFrom,
+  }));
+  const instants = [...new Set(future.map((r) => r.validFrom.getTime()))].sort((a, b) => a - b);
+  const out = new Map<string, CurrentPrice>();
+  for (const instant of instants) {
+    const rows = [...future.filter((r) => r.validFrom.getTime() <= instant), ...today];
+    for (const [key, next] of pickCurrentPrices(rows)) {
+      if (out.has(key)) continue;
+      const before = current.get(key);
+      if (!before || before.price !== next.price || before.source !== next.source) out.set(key, next);
+    }
   }
   return out;
 }
@@ -334,6 +374,92 @@ export class SalesConfigService {
           unitPriceOlderThanNetwork: price.unitPriceOlderThanNetwork,
         })),
         discountLimitPercent: await discountLimitAt(tx, auth, unitId),
+      };
+    });
+  }
+
+  /**
+   * (0.83.0, ADR-0062) A tabela da tela de preços: o preço vigente vem de `currentPrices`, a mesma função da venda e do
+   * caixa; a troca agendada, de `nextPriceChanges`. Entram os itens ativos com preço vigente ou agendado. Nas vacinas
+   * vão também a sigla, os nomes alternativos e as apresentações ativas, para a busca da tela (nada de custo).
+   */
+  async priceTable(auth: RequestAuth, unitId: string): Promise<SalePriceTable> {
+    this.assertReadableUnit(auth, unitId);
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const [current, future] = await Promise.all([
+        currentPrices(tx, unitId, now),
+        tx.salePrice.findMany({
+          where: { validFrom: { gt: now }, cancelledAt: null, OR: [{ unitId }, { unitId: null }] },
+          orderBy: [...PRICE_ORDER],
+          select: PRICE_SELECT,
+        }),
+      ]);
+      const scheduled = nextPriceChanges(current, future, unitId);
+      const priced = (kind: SaleItemKind, id: string) =>
+        current.has(priceKey(kind, id)) || scheduled.has(priceKey(kind, id));
+      const [vaccines, services, packages] = await Promise.all([
+        tx.vaccine.findMany({
+          where: { status: 'active' },
+          select: { id: true, name: true, abbreviation: true, cardGroup: true, sipniCode: true },
+        }),
+        tx.saleService.findMany({ where: { status: 'active' }, select: { id: true, name: true } }),
+        tx.vaccinePackage.findMany({ where: { status: 'active' }, select: { id: true, name: true } }),
+      ]);
+      const vaccineIds = vaccines.filter((v) => priced('vaccine', v.id)).map((v) => v.id);
+      const [aliases, products] = await Promise.all([
+        tx.vaccineAlias.findMany({
+          where: { vaccineId: { in: vaccineIds } },
+          select: { vaccineId: true, alias: true },
+          orderBy: [{ aliasKey: 'asc' }],
+        }),
+        tx.vaccineProduct.findMany({
+          where: { vaccineId: { in: vaccineIds }, status: 'active' },
+          select: {
+            vaccineId: true,
+            tradeName: true,
+            manufacturer: true,
+            gtin: true,
+            anvisaRegistration: true,
+            sipniCode: true,
+          },
+          orderBy: [{ tradeName: 'asc' }, { id: 'asc' }],
+        }),
+      ]);
+      const catalogOf = (v: (typeof vaccines)[number]): SalePriceTableCatalog => ({
+        abbreviation: v.abbreviation,
+        aliases: aliases.filter((a) => a.vaccineId === v.id).map((a) => a.alias),
+        cardGroup: v.cardGroup as VaccineCardGroup | null,
+        sipniCode: v.sipniCode,
+        products: products
+          .filter((p) => p.vaccineId === v.id)
+          .map(({ vaccineId: _, ...p }) => ({ ...p, anvisaRegistration: p.anvisaRegistration.trim() })),
+      });
+      const items = [
+        ...vaccines.map((v) => ({ kind: 'vaccine' as const, id: v.id, name: v.name, catalog: catalogOf(v) })),
+        ...services.map((s) => ({ kind: 'service' as const, id: s.id, name: s.name, catalog: null })),
+        ...packages.map((p) => ({ kind: 'package' as const, id: p.id, name: p.name, catalog: null })),
+      ]
+        .filter((item) => priced(item.kind, item.id))
+        .sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+      const value = (p: CurrentPrice) => ({ price: p.price, source: p.source, validFrom: p.validFrom.toISOString() });
+      return {
+        unitId,
+        evaluatedAt: now.toISOString(),
+        items: items.map((item) => {
+          const inEffect = current.get(priceKey(item.kind, item.id));
+          const next = scheduled.get(priceKey(item.kind, item.id));
+          return {
+            itemKind: item.kind,
+            itemId: item.id,
+            itemName: item.name,
+            current: inEffect
+              ? { ...value(inEffect), unitPriceOlderThanNetwork: inEffect.unitPriceOlderThanNetwork }
+              : null,
+            scheduled: next ? value(next) : null,
+            catalog: item.catalog,
+          };
+        }),
       };
     });
   }
