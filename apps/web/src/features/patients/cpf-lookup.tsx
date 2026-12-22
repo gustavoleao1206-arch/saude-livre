@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { Controller, useFormContext, useWatch } from "react-hook-form";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { formatDate } from "@/lib/format";
@@ -375,9 +375,9 @@ export function CpfLookupSection({
     return (
       <div className="space-y-3">
         {failure}
-        <div className="flex min-w-0 flex-wrap items-start gap-4">
+        <div className="flex min-w-0 flex-wrap items-start gap-3 sm:gap-4">
           {available && (
-            <div className="w-full min-w-0 sm:w-40">
+            <div className="w-[calc(50%-0.375rem)] min-w-0 sm:w-40">
               <TextField
                 name="cpf"
                 label="CPF"
@@ -389,18 +389,39 @@ export function CpfLookupSection({
               />
             </div>
           )}
-          <div className="w-full min-w-0 sm:w-40">
+          <div className={`${available ? "w-[calc(50%-0.375rem)]" : "w-full"} min-w-0 sm:w-40`}>
             <TextField name="birthDate" label="Data de nascimento" type="date" required={birthRequired} />
           </div>
           <div className="sm:pt-7">{button}</div>
         </div>
         <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-1">
           {children}
-          {pendingField}
+          {minor && !foreignDocument && (
+            <Controller
+              control={form.control}
+              name="cpfPending"
+              render={({ field }) => (
+                <label className="flex min-h-11 items-center gap-2 text-sm sm:min-h-9">
+                  <input
+                    ref={field.ref}
+                    type="checkbox"
+                    className="size-5 shrink-0 accent-primary"
+                    checked={!!field.value}
+                    onBlur={field.onBlur}
+                    onChange={(e) => {
+                      field.onChange(e.target.checked);
+                      if (e.target.checked) form.setValue("cpf", null, { shouldDirty: true });
+                    }}
+                  />
+                  Ainda sem CPF
+                </label>
+              )}
+            />
+          )}
           {available && !valid && (
             <p id={missingId} className="min-w-0 text-sm text-muted-foreground">
               {currentCpf && !digits
-                ? `CPF gravado: ${currentCpf}. Digite o número completo só para trocar ou buscar de novo.`
+                ? `CPF gravado: ${currentCpf}. Digite só para trocar.`
                 : digits === 11
                   ? "Este CPF não é válido. Confira os números para buscar."
                   : digits

@@ -418,13 +418,23 @@ export function RecordForm({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-3 text-sm">
-            <p role="status" className={dirty ? "text-warning" : "text-muted-foreground"}>
+            <p role="status" className={`w-full sm:w-auto ${dirty ? "text-warning" : "text-muted-foreground"}`}>
               {status === "saving"
                 ? "Salvando…"
                 : dirty
                   ? "Alterações ainda não salvas"
                   : announcement || (patient ? "Tudo salvo" : "Nada preenchido ainda")}
             </p>
+            {/* No celular, a seção fica abaixo da primeira tela: o atalho abre o mesmo painel. */}
+            <Button
+              type="button"
+              variant="outline"
+              className="min-h-11 sm:hidden"
+              aria-label="Abrir Vincular responsável"
+              onClick={openPanel}
+            >
+              Vincular responsável
+            </Button>
             {canSeeContracts && (
               <Button asChild variant="outline" className="min-h-11">
                 <Link href={`/pacientes/${patient.id}/pacotes`}>Ver pacotes e termos</Link>

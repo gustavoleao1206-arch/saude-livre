@@ -32,6 +32,8 @@ const DESK_REAL_SPEC = /vendas-balcao-real\.spec\.ts$/;
 const PRICES_REAL_SPEC = /precos-real\.spec\.ts$/;
 // ADR-0063 (T-0100): Vendas e Caixa (PDV), da venda à sala, com a API real. No job do balcão, num passo próprio.
 const PDV_REAL_SPEC = /pdv-real\.spec\.ts$/;
+// ADR-0065 (T-0102): da ficha nova ao termo do pacote, com a API real. No job do balcão, num passo próprio.
+const TERM_REAL_SPEC = /cadastro-termo-real\.spec\.ts$/;
 // O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
 if (FULLSTACK && process.env.SALES_DESK_UNITS === "*" && process.env.CCA_EVIDENCE)
   process.env.E2E_ADMIN_NAME = "Marina Exemplo";
@@ -177,6 +179,17 @@ export default defineConfig({
               },
             ]
           : []),
+        ...(process.env.PATIENTS_REDESIGN_UNITS === "*" && process.env.SALES_DESK_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-term",
+                testMatch: TERM_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
         {
           name: "fullstack-finance",
           testMatch: FINANCE_REAL_SPEC,
@@ -290,6 +303,7 @@ export default defineConfig({
             STOCK_REDESIGN_REAL_SPEC,
             PRICES_REAL_SPEC,
             PDV_REAL_SPEC,
+            TERM_REAL_SPEC,
             FINANCE_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,
             APPOINTMENTS_REAL_SPEC,

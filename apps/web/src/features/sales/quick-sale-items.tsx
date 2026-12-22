@@ -498,12 +498,6 @@ export function CartItem({
           </p>
         </>
       )}
-      {row.itemKind === "package" && (
-        <details open>
-          <summary className="cursor-pointer py-1 text-sm font-medium">Composição · 1 pacote para agendar</summary>
-          <PackageSalePreview id={row.itemId} prices={prices} />
-        </details>
-      )}
       {contracting && row.itemKind === "package" && row.beneficiary && (
         <ContractParties
           key={row.beneficiary.personId}
@@ -514,6 +508,12 @@ export function CartItem({
           onChange={(parties) => change({ parties })}
           openRecord={openRecord}
         />
+      )}
+      {row.itemKind === "package" && (
+        <details open>
+          <summary className="cursor-pointer py-1 text-sm font-medium">Composição · 1 pacote para agendar</summary>
+          <PackageSalePreview id={row.itemId} prices={prices} />
+        </details>
       )}
       {problem && (
         <p role="alert" className="text-sm text-danger">

@@ -216,7 +216,7 @@ export function AddressFields({
 }) {
   return (
     <div className="space-y-4">
-      <div className="max-w-xs">
+      <div className="max-w-md">
         <CepLookupField form={form} lookup={lookup} />
       </div>
       <div className="grid min-w-0 gap-4 sm:grid-cols-6">
