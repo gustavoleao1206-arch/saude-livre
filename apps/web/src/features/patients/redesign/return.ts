@@ -44,6 +44,12 @@ export function returnTarget({ voltar, venda, item }: RecordParams): ReturnTarge
   const { href, save, back } = places[place];
   return { place, sale, item: saleItem, href: href(sale, saleItem), save, back };
 }
+/** Depois de salvar. Um paciente cadastrado a partir do orçamento já volta escolhido para os novos itens. */
+export const arrivalHref = (target: ReturnTarget, created?: { id: string; isPatient: boolean }) =>
+  target.place === "orcamento" && created?.isPatient ? `${target.href}?${ARRIVAL}=${created.id}` : target.href;
+/** O paciente que chega da ficha, no endereço do orçamento: só o identificador. */
+const ARRIVAL = "paciente";
+export const arrivingPatient = (params: { get: (name: string) => string | null }) => id(params.get(ARRIVAL));
 export function focusField({ abrir }: RecordParams): FocusField | undefined {
   return FOCUS_FIELDS.find((field) => field === abrir);
 }

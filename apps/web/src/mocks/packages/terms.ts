@@ -181,6 +181,18 @@ export function freshParties(s: C.SessionContext, item: C.SaleItem): C.SaleItem 
 }
 
 /** O rascunho é regravado inteiro: sem `parties` no pedido, ficam as do mesmo pacote e beneficiário. */
+/** O pacote cancelado por inteiro derruba os convites que ainda esperavam assinatura. */
+export function cancelSentTerms(db: CommerceStore, s: C.SessionContext, sale: StoredSale) {
+  for (const item of sale.items) {
+    if (!item.package || item.cancelledQuantity < item.quantity) continue;
+    for (const document of db.packageTermDocuments) {
+      if (document.saleItemId !== item.id || document.status !== "sent") continue;
+      document.status = "cancelled";
+      document.cancelled = { ...stamp(s), reason: "O pacote foi cancelado na venda" };
+      delete item.package.term;
+    }
+  }
+}
 export function draftParties(
   db: CommerceStore,
   s: C.SessionContext,
@@ -235,16 +247,20 @@ export function createPackageTermMock(s: C.SessionContext): PackageTermData {
       .sort((a, b) => b.sent.at.localeCompare(a.sent.at));
 
   function factsOf(sale: StoredSale, item: C.SaleItem): C.TermFacts {
-    const parties = idsOf(item.package!.parties);
+    const chosen = idsOf(item.package!.parties);
     const saleDate = sale.confirmed ? day(s, sale.unitId, sale.confirmed.at) : null;
     const today = day(s, sale.unitId);
-    const people = peopleOf(s, [item.beneficiary!.personId, sale.payer?.personId, ...Object.values(parties)], today);
+    const people = peopleOf(s, [item.beneficiary!.personId, sale.payer?.personId, ...Object.values(chosen)], today);
+    const parties = C.currentParties(chosen, people);
     const u = s.units.find((row) => row.id === sale.unitId)!;
     const setting = db().packageTermSettings[sale.unitId];
     const pack = find(db().packages, item.itemId);
     const version = pack.versions.find((v) => v.id === item.package!.versionId)!;
     const term = db().packageTerms.find((t) => t.version === item.package!.termVersion)!;
-    const doses = db().entitlements.filter((d) => d.saleItemId === item.id && d.package && d.status !== "cancelled");
+    // As doses contratadas, inclusive as canceladas depois: o termo é do que foi vendido.
+    const doses = db().entitlements.filter((d) => d.saleItemId === item.id && d.package);
+    const out = doses.filter((d) => d.status === "cancelled").length;
+    const contracted = out ? doses.reduce((sum, d) => sum + cents(d.package!.allocatedAmount), 0n) : cents(item.total);
     const lines = new Map<string, { vaccineName: string; doses: number; unitCents: bigint }>();
     const add = (position: number, vaccineId: string, vaccineName: string, unitCents: bigint) => {
       const key = `${position}:${vaccineId}:${unitCents}`;
@@ -284,8 +300,9 @@ export function createPackageTermMock(s: C.SessionContext): PackageTermData {
       usageMonths: version.usageMonths,
       endsOn: saleDate ? C.packageUsableUntil(saleDate, version.usageMonths) : null,
       lines: [...lines.values()],
-      total: item.total,
-      saleTotal: sale.total,
+      total: C.centsToMoney(contracted),
+      cancelledDoses: !out ? "none" : out === doses.length ? "all" : "some",
+      saleTotal: C.centsToMoney(cents(sale.total) - cents(item.total) + contracted),
       otherItems: sale.items.length > 1,
       openCents: cents(sale.total) - paid,
       payments: sale.payments
@@ -335,7 +352,7 @@ export function createPackageTermMock(s: C.SessionContext): PackageTermData {
       partiesVersion: parties?.version ?? 0,
       parties: facts.parties,
       content: live ? live.screen : C.termContent(facts, false),
-      pendencies: live ? [] : C.termPendencies(facts),
+      pendencies: live ? C.cancellationPendencies(facts) : C.termPendencies(facts),
       changedSinceReview: live || !parties ? [] : C.reviewChanges(db().packageReviews[item.id], review),
       signers: live ? live.signers : C.termSigners(facts).map(C.signerView),
       fingerprint: fingerprint(facts),
@@ -381,6 +398,8 @@ export function createPackageTermMock(s: C.SessionContext): PackageTermData {
         const chosen = assertParties(s, v.parties, item.beneficiary!.personId, today, "parties.");
         item.package!.parties = withNames(s, chosen, (before?.version ?? 0) + 1);
         db().packageReviews[item.id] = reviewOf(s, chosen, item.beneficiary!.personId, today);
+        // O rascunho aberto em outra tela traz as escolhas antigas: com a versão nova, ele avisa.
+        if (sale.status === "draft") sale.version += 1;
         return viewOf(sale, item);
       });
     },

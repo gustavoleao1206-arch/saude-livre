@@ -20,6 +20,7 @@ export function PatientSearch({
   compact = false,
   onTyped,
   unavailable,
+  initialQuery = "",
 }: {
   onSelect?: (p: C.PatientListItem) => void;
   excludeId?: string;
@@ -29,13 +30,15 @@ export function PatientSearch({
   /** (ADR-0065) O que está digitado, para o cadastro novo aproveitar. */
   onTyped?: (typed: { query: string; birthDate: string; searched: boolean }) => void;
   unavailable?: (p: C.PatientListItem) => string | null;
+  /** (ADR-0065) Um nome que a ficha já tem, pronto para buscar. */
+  initialQuery?: string;
 }) {
   const router = useRouter();
   const session = useSession();
   const [inactivating, setInactivating] = useState<C.Patient>();
   const api = usePatients(),
     id = useId();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [birthDate, setBirthDate] = useState("");
   const [includeInactive, setInactive] = useState(false);
   const [foreign, setForeign] = useState(false);

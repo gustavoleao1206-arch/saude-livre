@@ -78,7 +78,8 @@ test("a ficha nova leva ao termo preenchido, a correção volta para ele e o doc
       headers: { ...headers, ...(body && { "Idempotency-Key": randomUUID() }) },
       ...(body && { data: body }),
     });
-    expect(result.ok(), `${method} ${path} · HTTP ${String(result.status())}`).toBe(true);
+    const code = result.ok() ? "" : ((await result.json()) as { code?: string }).code;
+    expect(result.ok(), `${method} ${path} · HTTP ${String(result.status())} ${code ?? ""}`).toBe(true);
     return result.json() as Promise<T>;
   }
   const me = await api<C.SessionContext>("/me");
@@ -87,7 +88,11 @@ test("a ficha nova leva ao termo preenchido, a correção volta para ele e o doc
 
   // --- Cadastros da clínica: pacote com prazo, preços, o modelo oficial, quem assina pela unidade e o caixa.
   const tag = Array.from({ length: 6 }, () => String.fromCharCode(65 + randomInt(26))).join("");
-  const vaccine = await api<C.Vaccine>("/vaccines", { name: `Imunizante Termo ${tag}`, route: "intramuscular" });
+  const vaccine = await api<C.Vaccine>("/vaccines", {
+    name: `Imunizante Termo ${tag}`,
+    route: "intramuscular",
+    cardGroup: "hexa_penta",
+  });
   const packName = `Pacote Termo ${tag}`;
   const pack = await api<C.VaccinePackage>("/vaccine-packages", {
     name: packName,
@@ -100,6 +105,11 @@ test("a ficha nova leva ao termo preenchido, a correção volta para ele e o doc
   await api("/sale-prices", { itemKind: "package", itemId: pack.id, unitId: null, price: "240.00" });
   const termRow = await api<C.PackageTerm>("/package-terms", { body: C.PACKAGE_TERM_MODEL_BODY });
   await api(`/package-terms/${termRow.id}/publish`, {});
+  await api(
+    `/units/${unitId}`,
+    { postalCode: "57000000", street: "Rua Fictícia", number: "100", district: "Centro" },
+    "PATCH",
+  );
   const settings = (await api<C.PackageTermSettings>("/package-term-settings")).units.find((u) => u.unitId === unitId)!;
   await api(
     `/package-term-settings/${unitId}`,
@@ -138,6 +148,7 @@ test("a ficha nova leva ao termo preenchido, a correção volta para ele e o doc
     .getByLabel(/^Número do telefone 1|^Telefone/)
     .first()
     .fill(phone());
+  await panel.getByRole("button", { name: "Usar este telefone no WhatsApp" }).click();
   await panel.getByLabel(/^Parentesco/).selectOption("mother");
   await panel.getByRole("button", { name: "A mesma pessoa exerce os dois papéis" }).click();
   await panel.getByRole("button", { name: "Vincular e voltar" }).click();
@@ -183,10 +194,8 @@ test("a ficha nova leva ao termo preenchido, a correção volta para ele e o doc
   const preview = page.getByRole("region", { name: "Prévia do termo" });
   await expect(preview.getByText(`${mother} (mãe)`, { exact: true })).toBeVisible();
   await expect(preview.getByText("9. Título executivo extrajudicial")).toBeVisible();
-  // O endereço da unidade de demonstração pode faltar: a pendência é exata, e não há outra.
-  const missing = page.getByRole("region", { name: "O que falta" });
-  const labels = (await missing.count()) ? await missing.getByRole("listitem").allInnerTexts() : [];
-  expect(labels.filter((l) => !/endereço da unidade/i.test(l))).toEqual([]);
+  // Tudo veio do cadastro, da venda e da unidade: nada falta e nada foi digitado de novo.
+  await expect(page.getByRole("region", { name: "O que falta" })).toHaveCount(0);
   expect(await page.content()).not.toContain(C.formatCpf(motherCpf));
 
   // --- O nome da mãe corrigido a partir do termo: a volta traz a prévia nova, e a venda é a mesma.
@@ -202,8 +211,8 @@ test("a ficha nova leva ao termo preenchido, a correção volta para ele e o doc
   expect(await sale()).toMatchObject({ number: paid.number, version: paid.version, total: paid.total });
 
   // --- Em papel, o CPF sai completo. O envio só existe com o provedor simulado, fora de produção.
-  if (PRODUCTION_BUILD || labels.length) {
-    const paper = await printed(page, labels.length ? "Imprimir prévia" : "Imprimir");
+  if (PRODUCTION_BUILD) {
+    const paper = await printed(page, "Imprimir");
     expect(paper).toContain(C.formatCpf(motherCpf));
     return;
   }

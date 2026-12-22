@@ -41,9 +41,11 @@ export function Term({ id, itemId }: { id: string; itemId: string }) {
       </div>
     );
   if (!state.data) return <LoadState state={state} />;
+  const { saleItemId, saleVersion, partiesVersion, fingerprint, document } = state.data;
   return (
     <Loaded
-      key={`${state.data.saleItemId}:${state.data.saleVersion}`}
+      // Qualquer leitura nova que mude a conferência recomeça a tela: as escolhas vêm sempre junto com a prévia.
+      key={[saleItemId, saleVersion, partiesVersion, fingerprint, document?.id, document?.status].join(":")}
       first={state.data}
       api={api}
       reload={state.reload}
@@ -134,7 +136,10 @@ function Loaded({
       // O que está na tela ficou velho: a prévia nova aparece com o motivo da recusa.
       if (e instanceof ProblemError && e.code.startsWith("package_term.")) {
         const fresh = await api.view(id, itemId).catch(() => null);
-        if (fresh) setView(fresh);
+        if (fresh) {
+          setView(fresh);
+          setChoice(choiceOf(fresh));
+        }
       }
     } finally {
       setBusy(undefined);

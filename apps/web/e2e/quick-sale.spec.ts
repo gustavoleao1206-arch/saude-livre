@@ -19,7 +19,8 @@ for (const width of [390, 1440]) {
     });
     await page.goto("/vendas/nova");
     await page.getByRole("combobox", { name: "Paciente para novos itens" }).fill("Ana Família");
-    await page.getByRole("option", { name: "Ana Família Exemplo", exact: true }).click();
+    // Com a ficha nova (ADR-0065), a opção traz também o nascimento e o CPF mascarado.
+    await page.getByRole("option", { name: /^Ana Família Exemplo/ }).click();
     await page.getByRole("button", { name: "O pagador é o paciente" }).click();
     const field = page.getByRole("combobox", { name: /Buscar vacina/ });
     await field.fill("taxa domiciliar");

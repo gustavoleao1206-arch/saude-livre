@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import Link from "next/link";
 import { FormProvider, useForm, useWatch, type FieldPath } from "react-hook-form";
 import * as C from "@sl/contracts";
@@ -24,9 +24,10 @@ import {
 } from "../shared";
 import { useKeyboardInset } from "./keyboard-inset";
 import {
-  contactHint,
+  contactText,
   fromSearch,
   legalCheck,
+  linkedPerson,
   linkIssues,
   type DependentAge,
   type DraftLink,
@@ -35,17 +36,26 @@ import {
 import { AddressFields, ageOf, FIELD_AREA, IdentityFields, InlineCheck } from "./person-fields";
 
 type Role = { relationship: C.GuardianRelationship | ""; isLegal: boolean; isFinancial: boolean };
-/** Uma pessoa já cadastrada: o que a busca trouxe e, depois da leitura, o contato e os outros dependentes. */
-type Chosen = { id: string; summary?: C.PatientListItem; record?: C.Patient; name: string };
+const NO_ROLE: Role = { relationship: "", isLegal: false, isFinancial: false };
+/**
+ * Uma pessoa já cadastrada: o que a busca, o vínculo ou o rascunho já traziam (`known`) e, depois da leitura, o cadastro
+ * com o contato e os outros dependentes.
+ */
+type Chosen = { id: string; known?: LinkPerson; record?: C.Patient };
 const unique = (ids: string[]) => [...new Set(ids)];
-const personOf = (p: Chosen): LinkPerson => ({
-  name: p.record?.displayName ?? p.name,
-  birthDate: p.record?.birthDate ?? p.summary?.birthDate ?? null,
-  cpfHint: p.record?.cpfHint ?? p.summary?.cpfHint ?? null,
-  isMinor: p.record?.isMinor ?? p.summary?.isMinor ?? false,
-  phones: p.record?.phones ?? [],
-  email: p.record?.email ?? null,
-});
+const personOf = ({ known, record }: Chosen): LinkPerson | undefined =>
+  record
+    ? {
+        name: record.displayName,
+        birthDate: record.birthDate,
+        cpfHint: record.cpfHint,
+        isMinor: record.isMinor,
+        phones: record.phones,
+        email: record.email,
+        contactRead: true,
+      }
+    : known;
+const EMPTY = { fullName: "", isPatient: false, motherUndeclared: false, cpfPending: false, phones: [] };
 
 export type PanelTarget =
   { kind: "new" } | { kind: "draft"; draft: DraftLink } | { kind: "link"; link: C.GuardianLink };
@@ -60,14 +70,18 @@ export function GuardianPanel({
   taken,
   onDraft,
   onLink,
+  onPending,
   onClose,
 }: {
   target: PanelTarget;
-  dependent: { id?: string; name: string; age: DependentAge };
+  /** `mother` é o nome da mãe na ficha, enquanto falta quem represente a criança. */
+  dependent: { id?: string; name: string; age: DependentAge; mother?: string };
   /** Quem já tem vínculo com este paciente: não entra duas vezes. */
   taken: readonly string[];
   onDraft: (draft: DraftLink) => void;
   onLink: (link: C.GuardianLink) => void;
+  /** Há algo digitado aqui que ainda não foi guardado: a ficha avisa antes de sair. */
+  onPending: (pending: boolean) => void;
   onClose: () => void;
 }) {
   const api = usePatients();
@@ -78,9 +92,9 @@ export function GuardianPanel({
   const draft = target.kind === "draft" ? target.draft : undefined;
   const [chosen, setChosen] = useState<Chosen | undefined>(() =>
     saved
-      ? { id: saved.guardian.id, name: saved.guardian.displayName }
+      ? { id: saved.guardian.id, known: linkedPerson(saved.guardian) }
       : draft?.input.guardianId
-        ? { id: draft.input.guardianId, name: draft.person.name }
+        ? { id: draft.input.guardianId, known: draft.person }
         : undefined,
   );
   const [creating, setCreating] = useState(!!draft?.input.newGuardian);
@@ -90,6 +104,7 @@ export function GuardianPanel({
     isFinancial: saved?.isFinancial ?? draft?.input.isFinancial ?? false,
   });
   const [typed, setTyped] = useState({ query: "", birthDate: "", searched: false });
+  const [motherSearch, setMotherSearch] = useState("");
   const [details, setDetails] = useState(false);
   const [issues, setIssues] = useState<string[]>([]);
   const [error, setError] = useState<unknown>();
@@ -98,19 +113,18 @@ export function GuardianPanel({
   const [acknowledged, setAcknowledged] = useState<string[]>(draft?.acknowledged ?? []);
   const [touched, setTouched] = useState(false);
   const [correcting, setCorrecting] = useState(false);
+  const [contactTouched, setContactTouched] = useState(false);
+  const [reads, setReads] = useState(0);
+  const [readError, setReadError] = useState<unknown>();
+  const contact = useRef<SharedContactHandle>(null);
+  /** O cadastro novo já foi começado: voltar à busca e retornar não apaga o que está digitado. */
+  const started = useRef(!!draft?.input.newGuardian);
   const sending = useRef(false);
   const contactRef = useRef<ContactFieldsHandle>(null);
   const alertRef = useRef<HTMLDivElement>(null);
   const roleTitle = useRef<HTMLHeadingElement>(null);
   const form = useForm<C.PatientCreateRequest>({
-    defaultValues: {
-      fullName: "",
-      isPatient: false,
-      motherUndeclared: false,
-      cpfPending: false,
-      phones: [],
-      ...draft?.input.newGuardian,
-    },
+    defaultValues: { ...EMPTY, ...draft?.input.newGuardian },
   });
   const lookup = useCepLookup(form, "address.");
   useEffect(() => {
@@ -123,6 +137,12 @@ export function GuardianPanel({
     return () => subscription.unsubscribe();
   }, [form]);
 
+  const pending = touched || contactTouched;
+  useEffect(() => {
+    onPending(pending);
+    return () => onPending(false);
+  }, [pending, onPending]);
+
   const chosenId = chosen?.id;
   useEffect(() => {
     // Uma leitura do cadastro escolhido: o contato (mascarado na tela) e os outros dependentes. Sem ela, o vínculo segue.
@@ -130,14 +150,29 @@ export function GuardianPanel({
     let live = true;
     api.get(chosenId).then(
       (record) => {
-        if (live) setChosen((current) => (current?.id === chosenId ? { ...current, record } : current));
+        if (!live) return;
+        setReadError(undefined);
+        setChosen((current) => (current?.id === chosenId ? { ...current, record } : current));
       },
-      () => undefined,
+      (e: unknown) => {
+        if (live) setReadError(e);
+      },
     );
     return () => {
       live = false;
     };
-  }, [api, chosenId]);
+  }, [api, chosenId, reads]);
+  // O cadastro da pessoa pode ter sido completado na outra aba, aberta daqui: lê de novo na volta.
+  const left = useRef(false);
+  useEffect(() => {
+    const back = () => {
+      if (!left.current) return;
+      left.current = false;
+      setReads((n) => n + 1);
+    };
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, []);
 
   const [newBirth, isPatient] = useWatch({ control: form.control, name: ["birthDate", "isPatient"] });
   const newIsPatient = !!isPatient;
@@ -153,25 +188,45 @@ export function GuardianPanel({
 
   function close() {
     if (busy) return;
-    if (touched && !window.confirm("Fechar sem guardar o que você preencheu neste vínculo?")) return;
+    if (pending && !window.confirm("Fechar sem guardar o que você preencheu neste vínculo?")) return;
     onClose();
   }
   function choose(p: C.PatientListItem) {
-    setChosen({ id: p.id, summary: p, name: p.displayName });
+    setReadError(undefined);
+    setChosen({
+      id: p.id,
+      known: {
+        name: p.displayName,
+        birthDate: p.birthDate,
+        cpfHint: p.cpfHint,
+        isMinor: p.isMinor,
+        phones: [],
+        email: null,
+        contactRead: false,
+      },
+    });
     setCreating(false);
     setTouched(true);
     setIssues([]);
     setTimeout(() => roleTitle.current?.focus(), 0);
   }
   function startNew() {
-    form.reset({
-      fullName: "",
-      isPatient: false,
-      motherUndeclared: false,
-      cpfPending: false,
-      phones: [],
-      ...fromSearch(typed.query, typed.birthDate),
-    });
+    const seed = fromSearch(typed.query, typed.birthDate);
+    const before = form.getValues();
+    // Outro nome ou documento na busca é outra pessoa: os dados de duas não se misturam.
+    const other = (["fullName", "cpf", "cns"] as const).some((k) => seed[k] && before[k] && seed[k] !== before[k]);
+    if (
+      !started.current ||
+      (other &&
+        window.confirm(
+          `Já há um cadastro começado aqui${before.fullName ? `, de ${before.fullName}` : ""}. Apagar e começar outro?`,
+        ))
+    )
+      form.reset({ ...EMPTY, ...seed });
+    else if (!other)
+      for (const [key, value] of Object.entries(seed) as [keyof typeof seed, never][])
+        if (!before[key]?.toString()) form.setValue(key, value, { shouldDirty: true });
+    started.current = true;
     setCreating(true);
     setTimeout(() => form.setFocus(form.getValues("cpf") || !form.getValues("fullName") ? "cpf" : "fullName"), 0);
   }
@@ -225,6 +280,8 @@ export function GuardianPanel({
     setBusy(true);
     try {
       if (saved) {
+        // O contato aberto para correção vai junto: o que foi digitado não se perde ao salvar o vínculo.
+        if (contactTouched && !(await contact.current?.save())) return;
         const changes: C.GuardianLinkUpdateRequest = {
           ...(role.relationship !== saved.relationship ? { relationship: role.relationship } : {}),
           ...(role.isLegal !== saved.isLegal ? { isLegal: role.isLegal } : {}),
@@ -259,6 +316,7 @@ export function GuardianPanel({
               isMinor: newAge === "minor",
               phones: values.phones ?? [],
               email: values.email ?? null,
+              contactRead: true,
             }
           : person!,
       });
@@ -304,7 +362,19 @@ export function GuardianPanel({
         <div className={`min-h-0 flex-1 space-y-6 overflow-y-auto p-4 sm:px-6 ${FIELD_AREA}`}>
           {!hasPerson && (
             <section aria-label="Busca" className="space-y-4">
+              {dependent.mother && !motherSearch && !typed.searched && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  className="h-auto min-h-11 whitespace-normal text-left"
+                  onClick={() => setMotherSearch(dependent.mother!)}
+                >
+                  Procurar a mãe da ficha: {dependent.mother}
+                </Button>
+              )}
               <PatientSearch
+                key={motherSearch}
+                initialQuery={motherSearch}
                 compact
                 recent={false}
                 excludeId={dependent.id}
@@ -338,15 +408,31 @@ export function GuardianPanel({
                 {person.cpfHint ?? "Sem CPF"}
               </p>
               <p className="text-sm text-muted-foreground">
-                {chosen.record ? (contactHint(person) ?? "Sem telefone nem e-mail no cadastro") : "Lendo o contato…"}
+                {chosen.record || person.contactRead || readError ? contactText(person) : "Lendo o contato…"}
               </p>
+              {!!readError && !chosen.record && (
+                <div role="alert" className="flex flex-wrap items-center gap-x-3 text-sm">
+                  <p>Não foi possível ler o cadastro agora. O vínculo pode ser gravado assim mesmo.</p>
+                  <Button
+                    type="button"
+                    variant="link"
+                    className="h-auto min-h-11 px-0"
+                    onClick={() => setReads((n) => n + 1)}
+                  >
+                    Tentar de novo
+                  </Button>
+                </div>
+              )}
               {!saved && (
                 <Button
                   type="button"
                   variant="link"
                   className="h-auto min-h-11 px-0"
                   onClick={() => {
+                    // O parentesco e os papéis eram da outra pessoa.
                     setChosen(undefined);
+                    setRole(NO_ROLE);
+                    setMotherSearch("");
                     setIssues([]);
                   }}
                 >
@@ -439,6 +525,9 @@ export function GuardianPanel({
                     className="text-link underline"
                     href={`/pacientes/${chosen.id}/editar?abrir=nascimento`}
                     target="_blank"
+                    onClick={() => {
+                      left.current = true;
+                    }}
                   >
                     Completar a data de nascimento de {person?.name} (abre em outra aba)
                   </Link>
@@ -451,6 +540,8 @@ export function GuardianPanel({
               <h3 className="font-semibold">Dados pessoais de {chosen.record.displayName}</h3>
               {correcting ? (
                 <SharedContact
+                  ref={contact}
+                  onTouched={() => setContactTouched(true)}
                   record={chosen.record}
                   dependentId={dependent.id}
                   onSaved={(record) => {
@@ -460,8 +551,12 @@ export function GuardianPanel({
                       guardian: { ...saved.guardian, phones: record.phones, displayName: record.displayName },
                     });
                     setCorrecting(false);
+                    setContactTouched(false);
                   }}
-                  onCancel={() => setCorrecting(false)}
+                  onCancel={() => {
+                    setCorrecting(false);
+                    setContactTouched(false);
+                  }}
                 />
               ) : (
                 <>
@@ -493,7 +588,7 @@ export function GuardianPanel({
           {hasPerson && (
             <div className="flex flex-wrap gap-3">
               <Button type="button" className="min-h-11" loading={busy} onClick={() => void confirm()}>
-                {saved ? "Salvar vínculo" : "Vincular e voltar"}
+                {!saved ? "Vincular e voltar" : contactTouched ? "Salvar contato e vínculo" : "Salvar vínculo"}
               </Button>
               <Button type="button" variant="outline" className="min-h-11" disabled={busy} onClick={close}>
                 Cancelar
@@ -515,7 +610,19 @@ export function GuardianPanel({
             onUse={(candidate) => {
               setDuplicate(undefined);
               if (taken.includes(candidate.id)) return showIssues(["Esta pessoa já tem vínculo com este paciente."]);
-              setChosen({ id: candidate.id, name: candidate.displayName });
+              setReadError(undefined);
+              setChosen({
+                id: candidate.id,
+                known: {
+                  name: candidate.displayName,
+                  birthDate: candidate.birthDate ?? null,
+                  cpfHint: candidate.cpfHint ?? null,
+                  isMinor: false,
+                  phones: [],
+                  email: null,
+                  contactRead: false,
+                },
+              });
               setCreating(false);
             }}
             onConfirm={() => {
@@ -627,15 +734,20 @@ function RoleFields({
   );
 }
 
+type SharedContactHandle = { save: () => Promise<boolean> };
 /** O contato é da pessoa: mudar aqui muda para todos os que dependem dela, e a tela diz quem são. */
 function SharedContact({
+  ref,
   record,
   dependentId,
+  onTouched,
   onSaved,
   onCancel,
 }: {
+  ref: Ref<SharedContactHandle>;
   record: C.Patient;
   dependentId?: string;
+  onTouched: () => void;
   onSaved: (record: C.Patient) => void;
   onCancel: () => void;
 }) {
@@ -646,18 +758,29 @@ function SharedContact({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>();
   const others = record.dependents.filter((d) => d.dependent.id !== dependentId);
-  async function save() {
-    if (busy) return;
+  const alertRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const subscription = form.watch((_, { name }) => {
+      if (name) onTouched();
+    });
+    return () => subscription.unsubscribe();
+  }, [form, onTouched]);
+  useImperativeHandle(ref, () => ({ save }));
+  async function save(): Promise<boolean> {
+    if (busy) return false;
     setBusy(true);
     setError(undefined);
     try {
       const { phones, email } = form.getValues();
       onSaved(await api.update(record.id, { version: record.version, phones, email: email?.trim() || null }));
+      return true;
     } catch (e) {
       setError(e);
       patientFieldErrors(e).forEach((f) =>
         form.setError(f.path as FieldPath<C.PatientUpdateRequest>, { message: f.message }),
       );
+      setTimeout(() => alertRef.current?.focus(), 0);
+      return false;
     } finally {
       setBusy(false);
     }
@@ -677,7 +800,9 @@ function SharedContact({
           help="Termos já enviados ou assinados continuam com o contato da época."
           copy
         />
-        <PatientError error={error} />
+        <div ref={alertRef} tabIndex={-1} className="outline-none">
+          <PatientError error={error} />
+        </div>
         <div className="flex flex-wrap gap-3">
           <Button type="button" variant="outline" className="min-h-11" loading={busy} onClick={() => void save()}>
             Salvar contato

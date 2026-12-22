@@ -11,6 +11,7 @@ import { contactHint, fromSearch, legalCheck, linkIssues } from "@/features/pati
 import { focusField, recordHref, returnTarget } from "@/features/patients/redesign/return";
 import { PatientRedesignProvider } from "@/features/patients/redesign/rollout";
 import { patientRedesignUnits } from "@/features/patients/redesign/units";
+import { useDraftGuard } from "@/features/sales/use-sale-draft";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { createPatientsMock } from "@/mocks/patients/data";
@@ -31,6 +32,7 @@ const calls = vi.hoisted(() => ({
   updateGuardian: vi.fn(),
   endGuardian: vi.fn(),
   failCreate: undefined as unknown,
+  failGet: false,
 }));
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: calls.push, replace: vi.fn(), refresh: vi.fn() }),
@@ -42,6 +44,10 @@ vi.mock("@/features/patients/data", () => ({
     const api = createPatientsMock(session);
     return {
       ...api,
+      get: async (id: string) => {
+        if (calls.failGet) throw new ProblemError(problemFromCode("internal_error"));
+        return api.get(id);
+      },
       create: async (input: C.PatientCreateRequest, key?: string) => {
         calls.create(input, key);
         if (calls.failCreate) {
@@ -102,6 +108,7 @@ beforeEach(() => {
   resetPatientsStore();
   patientMockControls.latencyMs = 0;
   calls.failCreate = undefined;
+  calls.failGet = false;
   for (const fn of [calls.push, calls.create, calls.update, calls.updateGuardian, calls.endGuardian]) fn.mockClear();
 });
 afterEach(() => {
@@ -261,6 +268,91 @@ describe("cadastro novo", () => {
       }),
     ]);
   });
+  it("voltar à busca não apaga o que foi digitado, e outra pessoa começa do zero só com confirmação", async () => {
+    const user = userEvent.setup();
+    mount(<PatientFormEntry />);
+    await user.click(button("Vincular responsável"));
+    const search = () => within(panel()).getByLabelText("Buscar pessoa cadastrada");
+    await user.type(search(), "Joana Nova Sintética");
+    await user.click(within(panel()).getByRole("button", { name: "Buscar" }));
+    await user.click(await within(panel()).findByRole("button", { name: "Cadastrar aqui" }));
+    await user.type(within(panel()).getByLabelText(/^CPF/), generatedCpf(411));
+    await user.click(within(panel()).getByRole("button", { name: "Voltar à busca" }));
+    await user.click(within(panel()).getByRole("button", { name: "Cadastrar aqui" }));
+    expect(within(panel()).getByLabelText(/^Nome civil/)).toHaveValue("Joana Nova Sintética");
+    expect(within(panel()).getByLabelText(/^CPF/)).toHaveValue(C.formatCpf(generatedCpf(411)));
+    await user.click(within(panel()).getByRole("button", { name: "Voltar à busca" }));
+    await user.type(search(), "Outra Pessoa Sintética");
+    await user.click(within(panel()).getByRole("button", { name: "Buscar" }));
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(await within(panel()).findByRole("button", { name: "Cadastrar aqui" }));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(within(panel()).getByLabelText(/^Nome civil/)).toHaveValue("Outra Pessoa Sintética");
+    expect(within(panel()).getByLabelText(/^CPF/)).toHaveValue("");
+  });
+  it("trocar de pessoa limpa o parentesco e os papéis, e o nome da mãe já vem pronto para a busca", async () => {
+    const user = userEvent.setup();
+    mount(<PatientFormEntry />);
+    await child(user);
+    await user.type(screen.getByLabelText(/^Nome da mãe/), "Ana Família Exemplo");
+    await user.click(button("Vincular responsável"));
+    await user.click(within(panel()).getByRole("button", { name: "Procurar a mãe da ficha: Ana Família Exemplo" }));
+    await user.click(within(panel()).getByRole("button", { name: "Buscar" }));
+    await user.click(await within(panel()).findByRole("button", { name: /Ana Família Exemplo/ }));
+    await user.selectOptions(within(panel()).getByLabelText(/^Parentesco/), "mother");
+    await user.click(within(panel()).getByRole("button", { name: "A mesma pessoa exerce os dois papéis" }));
+    await user.click(within(panel()).getByRole("button", { name: "Trocar pessoa" }));
+    await user.type(within(panel()).getByLabelText("Buscar pessoa cadastrada"), "Bruno Fam");
+    await user.click(within(panel()).getByRole("button", { name: "Buscar" }));
+    await user.click(await within(panel()).findByRole("button", { name: /Bruno Família Exemplo/ }));
+    expect(within(panel()).getByLabelText(/^Parentesco/)).toHaveValue("");
+    expect(within(panel()).getByRole("checkbox", { name: /Responsável legal/ })).not.toBeChecked();
+  });
+  it("dois homônimos aparecem separados por nascimento e CPF mascarado, e nenhum vem escolhido", async () => {
+    const people = getPatientStore().people;
+    const [one, two] = [7, 9].map((n) => people.find((p) => p.id === patientId(n))!);
+    Object.assign(one!, { fullName: "Homônima Sintética", socialName: null, birthDate: "1981-01-02" });
+    Object.assign(two!, { fullName: "Homônima Sintética", socialName: null, birthDate: "1992-03-04" });
+    const user = userEvent.setup();
+    mount(<PatientFormEntry />);
+    await child(user);
+    await user.click(button("Vincular responsável"));
+    await user.type(within(panel()).getByLabelText("Buscar pessoa cadastrada"), "Homônima Sintética");
+    await user.click(within(panel()).getByRole("button", { name: "Buscar" }));
+    const found = await within(panel()).findAllByRole("button", { name: /Homônima Sintética/ });
+    expect(found).toHaveLength(2);
+    expect(within(panel()).queryByRole("region", { name: "Pessoa escolhida" })).toBeNull();
+    const texts = found.map((f) => f.closest("li")?.textContent ?? f.textContent);
+    for (const [birth, person] of [
+      ["02/01/1981", one!],
+      ["04/03/1992", two!],
+    ] as const)
+      expect(texts.filter((t) => t.includes(birth) && t.includes(C.maskCpf(person.cpf!)))).toHaveLength(1);
+    await user.click(found.find((f) => (f.closest("li")?.textContent ?? "").includes("04/03/1992"))!);
+    expect(within(panel()).getByRole("region", { name: "Pessoa escolhida" })).toHaveTextContent(
+      "Nascimento 04/03/1992",
+    );
+  });
+  it("a consulta do CPF fora do ar não apaga nada nem impede o cadastro", async () => {
+    // Na massa fictícia, o CPF iniciado em 999 é o que devolve a consulta fora do ar.
+    const cpf = Array.from({ length: 100 }, (_, n) => `999000001${String(n).padStart(2, "0")}`).find((v) =>
+      C.isValidCpf(v),
+    )!;
+    const user = userEvent.setup();
+    mount(<PatientFormEntry />);
+    await user.type(screen.getByLabelText(/^Nome civil/), "Pessoa Sintética Sem Consulta");
+    fireEvent.change(screen.getByLabelText(/^Data de nascimento/), { target: { value: "1990-02-03" } });
+    await user.selectOptions(screen.getByLabelText(/^Sexo/), "female");
+    await user.type(screen.getByLabelText(/^CPF/), cpf);
+    await user.type(screen.getByLabelText("WhatsApp"), "82955554444");
+    await user.click(button("Buscar dados do CPF"));
+    await waitFor(() => expect(document.body).toHaveTextContent(/consulta .*(indisponível|fora do ar)/i));
+    expect(screen.getByLabelText(/^Nome civil/)).toHaveValue("Pessoa Sintética Sem Consulta");
+    expect(screen.getByLabelText(/^Data de nascimento/)).toHaveValue("1990-02-03");
+    await user.dblClick(button("Salvar cadastro"));
+    await waitFor(() => expect(calls.push).toHaveBeenCalledOnce());
+    expect(calls.create).toHaveBeenCalledOnce();
+  });
   it("explica o conflito e nunca desmarca sozinho", async () => {
     const user = userEvent.setup();
     mount(<PatientFormEntry />);
@@ -382,6 +474,98 @@ describe("edição", () => {
       }),
     ]);
   });
+  it("o contato digitado vai junto com o vínculo, e fechar pergunta antes de perder", async () => {
+    const user = userEvent.setup();
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    mount(<PatientFormEntry id={patientId(3)} />);
+    await user.click(await screen.findByRole("button", { name: "Editar vínculo de Ana Família Exemplo" }));
+    await user.click(await within(panel()).findByRole("button", { name: "Corrigir contato" }));
+    const whatsapp = within(panel()).getByLabelText("WhatsApp");
+    await user.clear(whatsapp);
+    await user.type(whatsapp, "82966665555");
+    await user.click(within(panel()).getByRole("button", { name: "Cancelar" }));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(panel()).toBeVisible();
+    // Só o contato mudou: o vínculo não é regravado.
+    await user.click(within(panel()).getByRole("button", { name: "Salvar contato e vínculo" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(calls.update).toHaveBeenCalledOnce();
+    expect(calls.update.mock.calls[0]![0]).toBe(patientId(1));
+    expect(calls.updateGuardian).not.toHaveBeenCalled();
+    // O foco volta para o botão que abriu o painel.
+    await waitFor(() => expect(button("Editar vínculo de Ana Família Exemplo")).toHaveFocus());
+  });
+  it("com tudo resolvido no painel, salvar volta à origem mesmo sem mudança na ficha", async () => {
+    const user = userEvent.setup();
+    const href = recordHref(patientId(3), { place: "orcamento", sale: patientId(9) });
+    const params = Object.fromEntries(new URL(href, "http://localhost").searchParams);
+    mount(<PatientFormEntry id={patientId(3)} params={params} />);
+    await user.click(await screen.findByRole("button", { name: "Editar vínculo de Bruno Família Exemplo" }));
+    await user.click(within(panel()).getByRole("checkbox", { name: /Responsável financeiro/ }));
+    await user.click(within(panel()).getByRole("button", { name: "Salvar vínculo" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await user.click(button("Salvar e voltar ao orçamento"));
+    await waitFor(() => expect(calls.push).toHaveBeenCalledWith(`/vendas/${patientId(9)}/editar`));
+    expect(calls.update).not.toHaveBeenCalled();
+  });
+  it("sem conseguir ler o cadastro, o painel usa o que já sabe e deixa tentar de novo", async () => {
+    const user = userEvent.setup();
+    mount(<PatientFormEntry id={patientId(3)} />);
+    const edit = await screen.findByRole("button", { name: "Editar vínculo de Ana Família Exemplo" });
+    calls.failGet = true;
+    await user.click(edit);
+    expect(await within(panel()).findByText(/Não foi possível ler o cadastro agora/)).toBeVisible();
+    expect(within(panel()).getByText(/^Nascimento /)).toBeVisible();
+    expect(panel()).not.toHaveTextContent("Sem telefone nem e-mail");
+    calls.failGet = false;
+    await user.click(within(panel()).getByRole("button", { name: "Tentar de novo" }));
+    expect(await within(panel()).findByRole("button", { name: "Corrigir contato" })).toBeVisible();
+    expect(within(panel()).queryByText(/Não foi possível ler/)).toBeNull();
+  });
+  it("mudar o contato na ficha avisa quem depende dele, e recarregar pergunta antes", async () => {
+    const user = userEvent.setup();
+    mount(<PatientFormEntry id={patientId(1)} />);
+    const whatsapp = await screen.findByLabelText("WhatsApp");
+    expect(screen.queryByText(/A mudança também vale para/)).toBeNull();
+    await user.clear(whatsapp);
+    await user.type(whatsapp, "82966665555");
+    expect(screen.getByText(/A mudança também vale para .*Davi Família Exemplo/)).toBeVisible();
+    getPatientStore().people.find((p) => p.id === patientId(1))!.version += 1;
+    await user.click(button("Salvar alterações"));
+    const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+    await user.click(await screen.findByRole("button", { name: /Recarregar|Atualizar/ }));
+    expect(ask).toHaveBeenCalledOnce();
+    expect(screen.getByLabelText("WhatsApp")).toHaveValue("(82) 96666-5555");
+  });
+  it("a ficha antiga e incompleta abre, mostra o que falta e aceita uma correção de cada vez", async () => {
+    const old = getPatientStore().people.find((p) => p.id === patientId(10))!;
+    Object.assign(old, { cpf: null, cpfPending: false, birthDate: null, sex: null, phones: [], email: null });
+    const user = userEvent.setup();
+    mount(<PatientFormEntry id={old.id} />);
+    const summary = await screen.findByRole("complementary", { name: "Resumo do cadastro" });
+    for (const missing of ["Data de nascimento", "Sexo", "Telefone ou WhatsApp"])
+      expect(within(summary).getByRole("button", { name: new RegExp(missing) })).toBeVisible();
+    await user.type(screen.getByLabelText("WhatsApp"), "82955554444");
+    await user.click(button("Salvar alterações"));
+    await waitFor(() => expect(calls.update).toHaveBeenCalledOnce());
+    // Só o telefone vai: a ficha não inventa nem apaga o resto.
+    expect(Object.keys(calls.update.mock.calls[0]![1]).sort()).toEqual([
+      "acknowledgedDuplicateIds",
+      "phones",
+      "version",
+    ]);
+  });
+  it("desmarcar Estrangeiro sem CPF volta ao CPF gravado", async () => {
+    const user = userEvent.setup();
+    mount(<PatientFormEntry id={patientId(1)} />);
+    const foreign = await screen.findByRole("checkbox", { name: "Estrangeiro sem CPF" });
+    const hint = getPatientStore().people.find((p) => p.id === patientId(1))!.cpf!;
+    const summary = () => screen.getByRole("complementary", { name: "Resumo do cadastro" });
+    await user.click(foreign);
+    await user.click(foreign);
+    expect(summary()).toHaveTextContent(C.maskCpf(hint));
+    expect(summary()).not.toHaveTextContent("CPF (obrigatório)");
+  });
   it("desvincular encerra só a relação, com o motivo", async () => {
     const user = userEvent.setup();
     mount(<PatientFormEntry id={patientId(3)} />);
@@ -414,6 +598,33 @@ describe("edição", () => {
       { guardianId: patientId(5), relationship: "grandparent", isLegal: false, isFinancial: true },
     ]);
   });
+});
+
+it.each([
+  [true, 1],
+  [false, 0],
+])("o Voltar do navegador só pergunta com as telas novas ligadas (%s)", (on, times) => {
+  const navigation = new EventTarget();
+  vi.stubGlobal("navigation", navigation);
+  const ask = vi.spyOn(window, "confirm").mockReturnValue(false);
+  const Draft = () => {
+    useDraftGuard(true, false);
+    return null;
+  };
+  const view = mount(<Draft />, { on });
+  const traverse = () =>
+    Object.assign(new Event("navigate", { cancelable: true }), {
+      navigationType: "traverse",
+      destination: { sameDocument: true },
+    });
+  const event = traverse();
+  navigation.dispatchEvent(event);
+  expect(ask).toHaveBeenCalledTimes(times);
+  expect(event.defaultPrevented).toBe(on);
+  view.unmount();
+  navigation.dispatchEvent(traverse());
+  expect(ask).toHaveBeenCalledTimes(times);
+  vi.unstubAllGlobals();
 });
 
 it("as ações acompanham o teclado do celular", () => {

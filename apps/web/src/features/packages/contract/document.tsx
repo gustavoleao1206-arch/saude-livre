@@ -144,8 +144,11 @@ export function TermDocument({
               {c.payments.map((p, i) => (
                 <li key={i}>
                   {C.PAYMENT_METHOD_LABELS[p.method]} · {formatMoney(p.amount)}
-                  {p.installments > 1 && ` em ${p.installments} parcelas de ${formatMoney(p.installmentAmount)}`} ·
-                  Registrado em {date(p.paidOn)}
+                  {p.installments > 1 &&
+                    (p.firstInstallmentAmount
+                      ? ` em ${p.installments} parcelas: a primeira de ${formatMoney(p.firstInstallmentAmount)} e as outras de ${formatMoney(p.installmentAmount)}`
+                      : ` em ${p.installments} parcelas de ${formatMoney(p.installmentAmount)}`)}{" "}
+                  · Registrado em {date(p.paidOn)}
                 </li>
               ))}
             </ul>

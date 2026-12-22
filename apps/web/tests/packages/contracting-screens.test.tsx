@@ -13,6 +13,7 @@ import { saleContext } from "@/features/sales/quick-sale-data";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { createSalesMock } from "@/mocks/commerce/sales";
 import { createPackageTermMock, packageTermControls, signTermMock } from "@/mocks/packages/terms";
+import { patientId } from "@/mocks/patients/store";
 import { installBrowserMocks } from "../browser-mocks";
 import { admin } from "../commerce/fixtures";
 import { contractSale, db, family, person, setupContracting } from "./contracting-fixtures";
@@ -43,6 +44,7 @@ beforeAll(installBrowserMocks);
 beforeEach(async () => {
   vi.clearAllMocks();
   params.delete("rascunho");
+  params.delete("paciente");
   window.history.replaceState({}, "", "/vendas/nova");
   fixture = await setupContracting();
   vi.mocked(saleContext).mockResolvedValue({
@@ -95,6 +97,24 @@ describe("contratação e termo", () => {
     expect((await createPackageTermMock(admin()).view(sale.id, itemId)).pendencies).toEqual([]);
   });
 
+  it("adulto que recebe, contrata e paga: um clique, uma identificação e nenhuma pessoa repetida", async () => {
+    const { sale, itemId } = await openTerm({ beneficiary: family.ana, payer: family.ana });
+    expect(await screen.findByRole("button", { name: "O próprio paciente contrata" })).toBeVisible();
+    expect(screen.queryByRole("group", { name: /Quem representa/ })).toBeNull();
+    fireEvent.click(button("O próprio paciente contrata"));
+    await screen.findByText("Escolhas salvas. A prévia foi atualizada.");
+    expect(signers().getAllByRole("listitem")).toHaveLength(2);
+    expect(preview().queryByText("CPF do responsável financeiro")).toBeNull();
+    const view = await createPackageTermMock(admin()).view(sale.id, itemId);
+    expect(view.parties).toEqual({
+      contractorPersonId: family.ana,
+      legalRepresentativePersonId: null,
+      debtAssumedByPersonId: null,
+    });
+    expect(view.content).toMatchObject({ payerIfDifferent: null, financialGuardian: null });
+    expect(view.pendencies).toEqual([]);
+  });
+
   it("dois representantes: a tela pergunta e nada fica marcado sozinho", async () => {
     await openTerm({ beneficiary: family.clara, payer: family.eva });
     const who = await screen.findByRole("group", { name: "Quem contrata?" });
@@ -114,6 +134,68 @@ describe("contratação e termo", () => {
     fireEvent.click(within(debt).getByRole("radio", { name: /Eva Avó Exemplo.*Assumirá a dívida/ }));
     await waitFor(() => expect(signers().getByText(/Eva Avó Exemplo/)).toBeVisible());
     expect(preview().getByText("CPF do responsável financeiro")).toBeVisible();
+  });
+
+  it("um só representante e outra pessoa contratando: quem representa aparece marcado e fica gravado", async () => {
+    // A avó contrata; a escolha gravada ainda não tem representante, e a tela não finge que tem.
+    const { sale, itemId } = await openTerm({
+      beneficiary: family.davi,
+      payer: family.eva,
+      parties: { contractorPersonId: family.eva },
+    });
+    fireEvent.click(await screen.findByRole("button", { name: "Alterar quem contrata" }));
+    const who = await screen.findByRole("group", { name: /Quem representa Davi/ });
+    const ana = within(who).getByRole("radio", { name: /Ana Família Exemplo/ });
+    expect(ana).not.toBeChecked();
+    expect(screen.getByText(/^Falta escolher quem representa\./)).toBeVisible();
+    fireEvent.click(ana);
+    await screen.findByText("Escolhas salvas. A prévia foi atualizada.");
+    expect(ana).toBeChecked();
+    expect((await createPackageTermMock(admin()).view(sale.id, itemId)).parties).toMatchObject({
+      contractorPersonId: family.eva,
+      legalRepresentativePersonId: family.ana,
+    });
+  });
+
+  it("sem nascimento no cadastro, ninguém é oferecido como adulto: a tela leva a completar a data", async () => {
+    const adult = patientId(7);
+    person(adult).birthDate = null;
+    const { sale } = await openTerm({ beneficiary: adult, payer: family.ana });
+    fireEvent.click(await screen.findByRole("button", { name: "Completar o nascimento" }));
+    const url = new URL(push.mock.calls[0]![0] as string, "http://localhost");
+    expect(url.pathname).toBe(`/pacientes/${adult}/editar`);
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({
+      abrir: "nascimento",
+      voltar: "termo",
+      venda: sale.id,
+    });
+    expect(screen.queryByText(/O próprio paciente/)).toBeNull();
+  });
+
+  it("quem não tem cadastro é cadastrado a partir da contratação, com a volta", async () => {
+    const { sale } = await openTerm({ beneficiary: family.davi, payer: family.ana, parties: both(family.ana) });
+    fireEvent.click(await screen.findByRole("button", { name: "Alterar quem contrata" }));
+    fireEvent.click(await screen.findByRole("radio", { name: "Escolher outra pessoa" }));
+    fireEvent.click(screen.getByRole("button", { name: "Não achou? Cadastrar a pessoa" }));
+    const url = new URL(push.mock.calls[0]![0] as string, "http://localhost");
+    expect(url.pathname).toBe("/pacientes/novo");
+    expect(Object.fromEntries(url.searchParams)).toMatchObject({ voltar: "termo", venda: sale.id });
+  });
+
+  it("recusa por mudança em outra tela: as escolhas e a prévia voltam iguais às do servidor", async () => {
+    const { sale, itemId } = await openTerm({ beneficiary: family.davi, payer: family.ana, parties: both(family.ana) });
+    fireEvent.click(await screen.findByRole("button", { name: "Enviar para assinatura" }));
+    // Outra pessoa troca o devedor enquanto a conferência está aberta.
+    await createPackageTermMock(admin()).parties(sale.id, itemId, {
+      version: 1,
+      parties: { ...both(family.ana), debtAssumedByPersonId: family.eva },
+    });
+    fireEvent.click(button("Confirmar envio"));
+    expect(await screen.findByRole("alert")).toBeVisible();
+    await waitFor(() => expect(preview().getAllByText(/Eva Avó Exemplo/).length).toBeGreaterThan(0));
+    const choice = within(screen.getByRole("region", { name: "Quem contrata e quem assina" }));
+    expect(choice.getByText("Assume a dívida:").parentElement).toHaveTextContent("Eva Avó Exemplo");
+    expect(db().packageTermDocuments).toEqual([]);
   });
 
   it("pendência leva só ao cadastro necessário, com a volta para o mesmo termo", async () => {
@@ -291,6 +373,37 @@ describe("orçamento e venda", () => {
       voltar: "orcamento",
       venda: sale.id,
     });
+  });
+
+  it("Venda rápida: o cadastro novo abre com a volta, e a pessoa chega escolhida", async () => {
+    window.history.replaceState({}, "", "/vendas/nova");
+    const view = mount(<QuickSale />);
+    fireEvent.click(await screen.findByRole("button", { name: "Novo cadastro" }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/pacientes/novo?voltar=orcamento"));
+    view.unmount();
+    params.set("paciente", family.davi);
+    const back = mount(<QuickSale />);
+    expect(await screen.findByText("Davi Família Exemplo")).toBeVisible();
+    back.unmount();
+    params.delete("paciente");
+    // Desligada, o cadastro continua abrindo em outra aba, como hoje.
+    mount(<QuickSale />, { on: false });
+    expect(await screen.findByRole("link", { name: "Novo cadastro" })).toHaveAttribute("target", "_blank");
+  });
+
+  it("conferência final: diz que falta quem representa, sem impedir a venda", async () => {
+    const { sale } = await contractSale(fixture, {
+      beneficiary: family.davi,
+      payer: family.eva,
+      parties: { contractorPersonId: family.eva },
+      confirm: false,
+    });
+    mount(<QuickSale id={sale.id} />);
+    const [next] = await screen.findAllByRole("button", { name: /^Confirmar venda|^Confirmar e receber/ });
+    await waitFor(() => expect(next).toBeEnabled());
+    fireEvent.click(next!);
+    const review = within(await screen.findByRole("dialog", { name: "Confirmar venda" }));
+    expect(await review.findByText(/^Falta escolher quem representa\. A venda pode ser confirmada/)).toBeVisible();
   });
 
   it("formulário anterior: a mesma pergunta, com a escolha gravada no item", async () => {

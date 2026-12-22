@@ -9,6 +9,8 @@ export type LinkPerson = {
   isMinor: boolean;
   phones: readonly C.PhoneInput[];
   email: string | null;
+  /** O contato foi lido do cadastro. Sem a leitura, a tela não afirma que ele falta. */
+  contactRead: boolean;
 };
 /** Um vínculo escolhido na ficha e ainda não gravado: vai no mesmo envio do cadastro (uma transação). */
 export type DraftLink = {
@@ -82,6 +84,18 @@ export function contactHint(person: Pick<LinkPerson, "phones" | "email">): strin
     return `${whatsapp ? "WhatsApp" : "Telefone"} ${C.maskPhone(C.normalizePhone(phone.number) ?? phone.number)}`;
   return person.email ? `E-mail ${C.maskEmail(person.email)}` : null;
 }
+/** Quem já tem vínculo gravado. O vínculo traz os telefones, não o e-mail: sem telefone, falta ler o cadastro. */
+export const linkedPerson = (g: C.PatientRef): LinkPerson => ({
+  name: g.displayName,
+  birthDate: g.birthDate,
+  cpfHint: g.cpfHint,
+  isMinor: g.isMinor,
+  phones: g.phones,
+  email: null,
+  contactRead: g.phones.length > 0,
+});
+export const contactText = (person: LinkPerson) =>
+  contactHint(person) ?? (person.contactRead ? "Sem telefone nem e-mail no cadastro" : "Contato no cadastro da pessoa");
 export const rolesLabel = (link: { isLegal: boolean; isFinancial: boolean }) =>
   [link.isLegal && "Responsável legal", link.isFinancial && "Responsável financeiro"].filter(Boolean).join(" e ") ||
   "Sem papel definido";

@@ -16,8 +16,8 @@ import {
   type Person,
 } from "./choice";
 
-/** Abre a ficha de alguém para corrigir ou vincular, com a volta para esta tela. */
-export type OpenRecord = (personId: string, focus?: "cpf" | "nascimento" | "contato" | "responsavel") => void;
+/** Abre a ficha de alguém para corrigir ou vincular, com a volta para esta tela. Nulo = um cadastro novo. */
+export type OpenRecord = (personId: string | null, focus?: "cpf" | "nascimento" | "contato" | "responsavel") => void;
 
 /**
  * (ADR-0065) Quem contrata, quem representa e quem assume a dívida de UM pacote: a mesma peça no orçamento, na venda e
@@ -46,15 +46,10 @@ export function ContractParties({
   /** No carrinho, a falta de uma escolha não impede salvar: a tela avisa. */
   savable?: boolean;
 }) {
-  const { can, patients } = useCommerce();
+  const { can } = useCommerce();
   const allowed = can("patients.read");
   const id = useId();
-  const state = useLoad(
-    useCallback(
-      async () => (allowed ? C.packagePartySuggestions(await patients.get(beneficiary.personId)) : null),
-      [allowed, patients, beneficiary.personId],
-    ),
-  );
+  const state = useSuggestions(beneficiary.personId);
   const { reload } = state;
   // A ficha pode ter mudado em outra aba, aberta daqui: o vínculo novo aparece na volta, sem recarregar a venda.
   const left = useRef(false);
@@ -72,7 +67,7 @@ export function ContractParties({
   // A escolha é da pessoa que recebe as doses: trocar o beneficiário recomeça.
   const choice = value?.beneficiaryId === beneficiary.personId ? value : null;
   const oneClick = suggestions ? oneClickChoice(beneficiary.personId, suggestions) : null;
-  const missing = suggestions ? choiceMissing(choice, suggestions.representationRequired) : null;
+  const missing = suggestions ? choiceMissing(choice, suggestions) : null;
   const open = editing ?? (!!suggestions && !choice && !oneClick);
   const change = (next: ContractChoice) => {
     setEditing(true);
@@ -171,6 +166,37 @@ export function ChoiceSummary({ choice, payer }: { choice: ContractChoice; payer
   );
 }
 
+/** Na conferência final: as escolhas gravadas e o que ainda falta, sem impedir a venda. */
+export function SavedParties({
+  beneficiary,
+  choice,
+  payer,
+}: {
+  beneficiary: Person;
+  choice: ContractChoice | null;
+  payer: Person | null;
+}) {
+  const { data } = useSuggestions(beneficiary.personId);
+  const missing = data ? choiceMissing(choice, data) : choice?.contractor ? null : "Falta escolher quem contrata";
+  return (
+    <>
+      {choice && <ChoiceSummary choice={choice} payer={payer} />}
+      {missing && <p className="text-warning">{missing}. A venda pode ser confirmada, e o termo fica pendente.</p>}
+    </>
+  );
+}
+/** O que o cadastro do beneficiário sugere. Nulo sem permissão de consultar pacientes. */
+function useSuggestions(personId: string) {
+  const { can, patients } = useCommerce();
+  const allowed = can("patients.read");
+  return useLoad(
+    useCallback(
+      async () => (allowed ? C.packagePartySuggestions(await patients.get(personId)) : null),
+      [allowed, patients, personId],
+    ),
+  );
+}
+
 const OTHER = "outra";
 function ChoiceEditor({
   name,
@@ -197,6 +223,7 @@ function ChoiceEditor({
   const { contractor, legalRepresentative, debtAssumedBy } = choice;
   const { self, legalRepresentatives: legal, financialGuardians: financial, representationRequired } = suggestions;
   const known = [...(self ? [self] : []), ...legal];
+  const editor = openRecord && can("patients.write") ? openRecord : undefined;
   const [otherContractor, setOtherContractor] = useState(false);
   const [otherDebtor, setOtherDebtor] = useState(false);
   const listed = contractor && known.some((k) => k.personId === contractor.personId);
@@ -216,6 +243,22 @@ function ChoiceEditor({
   if (payer) payers.delete(payer.personId);
   return (
     <div className="min-w-0 space-y-4">
+      {suggestions.birthDateMissing && (
+        <div className="space-y-2 rounded-lg bg-warning-soft p-3 text-warning">
+          <p>Complete a data de nascimento de {beneficiary.name} para saber quem pode contratar.</p>
+          {editor && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={disabled}
+              onClick={() => editor(beneficiary.personId, "nascimento")}
+            >
+              Completar o nascimento
+            </Button>
+          )}
+        </div>
+      )}
       <Choices legend="Quem contrata?" disabled={disabled}>
         {known.map((k) => (
           <Option
@@ -257,10 +300,11 @@ function ChoiceEditor({
                 onChange(withContractor(choice, p, suggestions));
               }}
             />
+            <NewPerson open={editor} />
           </div>
         )}
       </Choices>
-      {representationRequired && legal.length > 1 && (
+      {representationRequired && legal.length > 0 && (
         <Choices legend={`Quem representa ${beneficiary.name}?`} disabled={disabled}>
           {legal.map((l) => (
             <Option
@@ -273,21 +317,16 @@ function ChoiceEditor({
           ))}
         </Choices>
       )}
-      {representationRequired && legal.length === 1 && (
-        <p>
-          Representante legal: <strong className="font-medium">{suggestionLabel(legal[0]!)}</strong>
-        </p>
-      )}
       {representationRequired && legal.length === 0 && (
         <div className="space-y-2 rounded-lg bg-warning-soft p-3 text-warning">
           <p>{beneficiary.name} ainda não tem responsável legal com vínculo ativo.</p>
-          {openRecord && can("patients.write") && (
+          {editor && (
             <Button
               type="button"
               size="sm"
               variant="outline"
               disabled={disabled}
-              onClick={() => openRecord(beneficiary.personId, "responsavel")}
+              onClick={() => editor(beneficiary.personId, "responsavel")}
             >
               Vincular responsável legal
             </Button>
@@ -363,6 +402,7 @@ function ChoiceEditor({
                   onChange({ ...choice, debtAssumedBy: p.personId === contractor.personId ? null : p });
                 }}
               />
+              <NewPerson open={editor} />
             </div>
           )}
         </Choices>
@@ -370,6 +410,13 @@ function ChoiceEditor({
     </div>
   );
 }
+/** Quem ainda não tem cadastro. A busca vem antes, para não repetir ninguém. */
+const NewPerson = ({ open }: { open?: OpenRecord }) =>
+  open && (
+    <Button type="button" size="sm" variant="link" className="h-auto min-h-9 px-0" onClick={() => open(null)}>
+      Não achou? Cadastrar a pessoa
+    </Button>
+  );
 function Choices({ legend, disabled, children }: { legend: string; disabled: boolean; children: ReactNode }) {
   return (
     <fieldset disabled={disabled} className="min-w-0 space-y-1">

@@ -1,5 +1,5 @@
 import { checkPackageDraft, refreshPackageDates } from "./packages";
-import { draftParties, freshParties } from "@/mocks/packages/terms";
+import { cancelSentTerms, draftParties, freshParties } from "@/mocks/packages/terms";
 import { applicationsStore } from "@/mocks/applications/store";
 import { saleContract } from "./companies";
 import { assertInvoiceReduction, reduceInvoice } from "./invoice";
@@ -599,10 +599,19 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           r,
           r.items
             .filter((i) => i.quantity > i.cancelledQuantity)
-            .map((i) => ({ itemId: i.id, quantity: i.quantity - i.cancelledQuantity })),
+            .map((i) => {
+              // No pacote, o cancelamento é por dose, como na API.
+              const doses = db().entitlements.filter((e) => i.package && e.saleItemId === i.id);
+              return {
+                itemId: i.id,
+                quantity: doses.length || i.quantity - i.cancelledQuantity,
+                ...(i.package && { entitlementIds: doses.map((e) => e.id) }),
+              };
+            }),
         );
         if (r.company) reduceInvoice(db(), s, r, 0n, `Venda cancelada: ${v.reason}`);
         applyCancellation(db(), r, rows);
+        cancelSentTerms(db(), s, r);
         r.status = "cancelled";
         r.cancelled = { ...stamp(s), reason: v.reason };
         return touch(r);
@@ -744,6 +753,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
             "O novo total é menor que o valor pago. Peça cancelamento com devolução.",
           );
         applyCancellation(db(), r, rows);
+        cancelSentTerms(db(), s, r);
         r.items.push(...added);
         recalc(db(), r);
         const grossAdded = added.reduce((n, i) => n + cents(i.listPrice) * BigInt(i.quantity), 0n);
@@ -920,6 +930,7 @@ export function createSalesMock(s: C.SessionContext): SalesData {
           if (checked.newTotal !== r.newTotal) fail("resource.version_conflict");
           if (sale.company) reduceInvoice(db(), s, sale, cents(checked.newTotal), `Cancelamento aprovado: ${r.reason}`);
           applyCancellation(db(), sale, rows);
+          cancelSentTerms(db(), s, sale);
           for (const plan of r.refundPlan) {
             const f: StoredSale["refunds"][number] = {
               requestId: r.id,

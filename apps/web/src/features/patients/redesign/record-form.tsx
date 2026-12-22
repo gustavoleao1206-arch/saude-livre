@@ -31,7 +31,7 @@ import {
 import { useKeyboardInset } from "./keyboard-inset";
 import { GuardianPanel, type PanelTarget } from "./guardian-panel";
 import { draftNotes, GuardiansSection } from "./guardians-section";
-import { contactHint, legalNow, type DraftLink } from "./link-rules";
+import { contactHint, contactText, legalNow, type DraftLink } from "./link-rules";
 import {
   addressComplete,
   AddressFields,
@@ -41,13 +41,23 @@ import {
   FIELD_AREA,
   IdentityFields,
 } from "./person-fields";
-import { focusField, returnTarget, type FocusField, type RecordParams, type ReturnTarget } from "./return";
+import { arrivalHref, focusField, returnTarget, type FocusField, type RecordParams, type ReturnTarget } from "./return";
 import { RecordSummary, type Pendency, type SummaryPerson } from "./summary";
 
 type Values = C.PatientCreateRequest;
 type Kind = "patient" | "guardian" | "payer";
 const KINDS: Record<Kind, string> = { patient: "Paciente", guardian: "Responsável", payer: "Só pagador" };
 
+/** Os campos vazios na tela: sem isto, uma ficha sem endereço parecia ter o endereço alterado. */
+const NO_ADDRESS = {
+  postalCode: null,
+  street: null,
+  number: null,
+  complement: null,
+  district: null,
+  city: null,
+  uf: null,
+};
 function defaults(p?: C.Patient): Values {
   return p
     ? {
@@ -61,7 +71,7 @@ function defaults(p?: C.Patient): Values {
         cpfPending: p.cpfPending,
         phones: p.phones,
         email: p.email,
-        address: p.address,
+        address: p.address ?? NO_ADDRESS,
         notes: p.notes,
       }
     : { fullName: "", isPatient: true, motherUndeclared: false, cpfPending: false, phones: [] };
@@ -70,6 +80,7 @@ function defaults(p?: C.Patient): Values {
 const changed = (fields: unknown): boolean =>
   fields === true || (!!fields && typeof fields === "object" && Object.values(fields).some(changed));
 const unique = (ids: string[]) => [...new Set(ids)];
+const nameList = (names: string[]) => new Intl.ListFormat("pt-BR").format(names);
 const ageText = (birthDate: string | null | undefined, today: string) =>
   birthDate && ageOf(birthDate, today) !== "unknown"
     ? ageLabel({ birthDate, age: C.ageOn(birthDate, today) }, today)
@@ -155,6 +166,9 @@ export function RecordForm({
   const [acknowledged, setAcknowledged] = useState<string[]>([]);
   const [status, setStatus] = useState<"idle" | "saving" | "saved">("idle");
   const [announcement, setAnnouncement] = useState("");
+  /** O painel tem algo digitado e ainda não guardado: também conta antes de sair da ficha. */
+  const [panelPending, setPanelPending] = useState(false);
+  const opener = useRef<Element>(null);
   const sending = useRef(false);
   /** A mesma ficha reenviada (clique duplo, resposta perdida) leva a mesma chave: não nasce outro cadastro. */
   const attempt = useRef<{ body: string; key: string }>(undefined);
@@ -164,7 +178,11 @@ export function RecordForm({
   const age = ageOf(values.birthDate, today);
   const minor = age === "minor";
   const dirty = (changed(dirtyFields) || drafts.length > 0) && status !== "saved";
-  useDraftGuard(dirty, status === "saving", "Há alterações não salvas nesta ficha. Sair e perder essas alterações?");
+  useDraftGuard(
+    dirty || panelPending,
+    status === "saving",
+    "Há alterações não salvas nesta ficha. Sair e perder essas alterações?",
+  );
 
   useEffect(() => {
     // "Ainda sem CPF" só vale para menor; ao deixar de valer, a marca sai e o CPF volta a ser pedido.
@@ -180,6 +198,8 @@ export function RecordForm({
         name: l.guardian.displayName,
         relationship: l.relationship,
         hint: contactHint({ phones: l.guardian.phones, email: null }),
+        contact: contactHint({ phones: l.guardian.phones, email: null }) ?? "Sem telefone no cadastro",
+        noPhone: !l.guardian.phones.length,
       })),
     ...drafts
       .filter((d) => legalNow(d.input, age))
@@ -188,6 +208,8 @@ export function RecordForm({
         name: d.person.name,
         relationship: d.input.relationship,
         hint: contactHint(d.person),
+        contact: contactText(d.person),
+        noPhone: d.person.contactRead && !contactHint(d.person),
       })),
   ];
   const financial: SummaryPerson[] = [
@@ -215,9 +237,13 @@ export function RecordForm({
     if (path.startsWith("phones") || path === "email") setOwnContact(true);
     setTimeout(() => form.setFocus(path.startsWith("phones") ? "phones" : path), 0);
   }
+  const show = (next: PanelTarget) => {
+    opener.current = document.activeElement;
+    setPanel(next);
+  };
   const openPanel = () => {
     setGuardianError(undefined);
-    setPanel({ kind: "new" });
+    show({ kind: "new" });
   };
   useEffect(() => {
     // Quem veio de uma pendência do termo cai direto no campo que falta.
@@ -244,9 +270,9 @@ export function RecordForm({
   pend(kind === "patient" && !values.sex, { field: "sex", label: "Sexo", required: !patient });
   pend(needsGuardian, { field: "vincular", label: "Vincular responsável legal", required: guardianRequired });
   pend(age !== "minor" && noPhone, { field: "phones", label: "Telefone ou WhatsApp", required: !patient });
-  pend(minor && legal.length > 0 && legal.every((l) => l.hint === null), {
+  pend(minor && legal.length > 0 && legal.every((l) => l.noPhone), {
     field: "vinculos",
-    label: "Contato de quem representa",
+    label: "Telefone de quem representa",
     required: false,
   });
   pend(
@@ -311,7 +337,8 @@ export function RecordForm({
       return api.create(body, attempt.current.key);
     }
     const changes: Record<string, unknown> = { version: patient.version, acknowledgedDuplicateIds: accepted };
-    for (const key of Object.keys(dirtyFields)) {
+    for (const [key, fields] of Object.entries(dirtyFields)) {
+      if (!changed(fields)) continue;
       if (key === "cns" && !input.cns) continue;
       if (key === "cpf" && !input.cpf && !(input.cpf === null && (input.foreignDocument || input.cpfPending))) continue;
       const value = input[key as keyof Values];
@@ -348,6 +375,8 @@ export function RecordForm({
     const conflict = drafts.find((d) => draftNotes(d, age).length > 0);
     if (conflict) return refuseGuardian(`Confira o vínculo de ${conflict.person.name} antes de salvar.`);
     if (patient && !dirty) {
+      // O vínculo e o contato do responsável já foram gravados no painel: só falta voltar.
+      if (target) return router.push(target.href);
       setAnnouncement("Nenhuma alteração para salvar.");
       return;
     }
@@ -377,7 +406,7 @@ export function RecordForm({
       done = true;
       setStatus("saved");
       setAnnouncement("Cadastro salvo.");
-      router.push(target?.href ?? `/pacientes/${saved.id}`);
+      router.push(target ? arrivalHref(target, patient ? undefined : saved) : `/pacientes/${saved.id}`);
     } catch (e) {
       showError(e);
     } finally {
@@ -393,9 +422,17 @@ export function RecordForm({
     note:
       [
         ageText(values.birthDate, today) ?? "Sem nascimento",
-        values.cpf ? C.maskCpf(C.onlyDigits(values.cpf).padEnd(11, " ")) : (patient?.cpfHint ?? "Sem CPF"),
+        !values.cpf
+          ? (patient?.cpfHint ?? "Sem CPF")
+          : C.onlyDigits(values.cpf).length === 11
+            ? C.maskCpf(C.onlyDigits(values.cpf))
+            : "CPF incompleto",
       ].join(" · ") || undefined,
   };
+  // O contato é um só: quem depende desta pessoa passa a usar o novo.
+  const dependents = patient?.dependents.filter((d) => d.dependent.status === "active") ?? [];
+  const contactChanged = changed(dirtyFields.phones) || changed(dirtyFields.email);
+  const conflict = error instanceof ProblemError && error.code === "resource.version_conflict";
   const canSeeContracts = !!patient && session.permissions.includes("sales.read");
   return (
     <div className="min-w-0 space-y-4">
@@ -491,8 +528,8 @@ export function RecordForm({
               error={guardianError}
               buttonRef={linkButton}
               onLink={openPanel}
-              onEdit={(link) => setPanel({ kind: "link", link })}
-              onEditDraft={(draft) => setPanel({ kind: "draft", draft })}
+              onEdit={(link) => show({ kind: "link", link })}
+              onEditDraft={(draft) => show({ kind: "draft", draft })}
               onRemoveDraft={(draft) => {
                 setDrafts((current) => current.filter((d) => d.key !== draft.key));
                 setAnnouncement(`Vínculo com ${draft.person.name} retirado.`);
@@ -517,8 +554,7 @@ export function RecordForm({
                         {legal.map((l) => (
                           <li key={l.key} className="break-words">
                             <span className="font-medium">{l.name}</span> (
-                            {C.GUARDIAN_RELATIONSHIP_LABELS[l.relationship].toLocaleLowerCase("pt-BR")}):{" "}
-                            {l.hint ?? "sem telefone no cadastro"}
+                            {C.GUARDIAN_RELATIONSHIP_LABELS[l.relationship].toLocaleLowerCase("pt-BR")}): {l.contact}
                           </li>
                         ))}
                       </ul>
@@ -553,6 +589,12 @@ export function RecordForm({
                   }
                   copy
                 />
+                {contactChanged && dependents.length > 0 && (
+                  <p role="status" className="mt-2 rounded-lg bg-warning-soft p-3 text-sm text-warning">
+                    A mudança também vale para {nameList(dependents.map((d) => d.dependent.displayName))}. Termos já
+                    enviados ou assinados continuam com o contato da época.
+                  </p>
+                )}
                 {typeof errors.phones?.message === "string" && (
                   <p role="alert" className="mt-2 text-sm text-danger">
                     {errors.phones.message}
@@ -599,11 +641,16 @@ export function RecordForm({
             <PatientError
               error={error}
               reload={
-                error instanceof ProblemError && error.code === "resource.version_conflict" ? onReload : undefined
+                conflict && onReload
+                  ? () => {
+                      if (window.confirm("Recarregar traz a versão salva e apaga o que você mudou aqui. Recarregar?"))
+                        onReload();
+                    }
+                  : undefined
               }
             />
           </div>
-          <div className="order-first h-full min-w-0 lg:order-none">
+          <div className="h-full min-w-0">
             <RecordSummary
               person={personSummary}
               representatives={legal.map((l) => ({
@@ -640,16 +687,27 @@ export function RecordForm({
       {panel && (
         <GuardianPanel
           target={panel}
-          dependent={{ id: patient?.id, name, age }}
+          dependent={{
+            id: patient?.id,
+            name,
+            age,
+            mother: needsGuardian ? values.motherName?.trim() || undefined : undefined,
+          }}
           taken={[
             ...links.map((l) => l.guardian.id),
             ...drafts.flatMap((d) =>
               d.input.guardianId && !(panel.kind === "draft" && panel.draft.key === d.key) ? [d.input.guardianId] : [],
             ),
           ]}
+          onPending={setPanelPending}
           onClose={() => {
             setPanel(undefined);
-            setTimeout(() => linkButton.current?.focus(), 0);
+            // O foco volta para o botão que abriu o painel; se ele saiu da tela, para "Vincular responsável".
+            const from = opener.current;
+            setTimeout(() => {
+              const back = from instanceof HTMLElement && from.isConnected && from !== document.body;
+              (back ? from : linkButton.current)?.focus();
+            }, 0);
           }}
           onDraft={(draft) => {
             setGuardianError(undefined);
@@ -677,7 +735,11 @@ export function RecordForm({
             const seen = unique([...acknowledged, ...duplicate.candidates.map((c) => c.id)]);
             setAcknowledged(seen);
             setDuplicate(undefined);
-            void save(form.getValues(), seen);
+            // Pelo formulário, para seguir com os valores já conferidos e normalizados.
+            void form.handleSubmit(
+              (input) => save(input, seen),
+              (invalid) => reveal(Object.keys(invalid)),
+            )();
           }}
         />
       )}

@@ -41,7 +41,10 @@ export const suggested = (s: C.PartySuggestion): Person => ({ personId: s.person
 export const suggestionLabel = (s: C.PartySuggestion) =>
   s.relationship ? `${s.name} (${C.GUARDIAN_RELATIONSHIP_LABELS[s.relationship].toLowerCase()})` : s.name;
 
-/** Quem contrata muda: o representante acompanha quando não há dúvida, e a dívida volta para quem contrata. */
+/**
+ * Quem contrata muda. O representante só acompanha quando era a mesma pessoa (ou ainda não havia); escolhido à parte,
+ * ele fica. A dívida volta para quem contrata.
+ */
 export function withContractor(
   choice: ContractChoice,
   contractor: Person,
@@ -51,7 +54,9 @@ export function withContractor(
   const own = legal.find((l) => l.personId === contractor.personId);
   const only = legal.length === 1 ? legal[0] : undefined;
   const kept = legal.find((l) => l.personId === choice.legalRepresentative?.personId);
-  const representative = suggestions.representationRequired ? (own ?? kept ?? only) : undefined;
+  const together = choice.legalRepresentative?.personId === choice.contractor?.personId;
+  const followed = together ? (own ?? kept) : (kept ?? own);
+  const representative = suggestions.representationRequired ? (followed ?? only) : undefined;
   return {
     ...choice,
     contractor,
@@ -72,9 +77,12 @@ export function oneClickChoice(beneficiaryId: string, suggestions: C.PartySugges
   };
 }
 /** Falta algo nas escolhas. Não impede salvar o orçamento nem a venda: só o termo fica pendente. */
-export const choiceMissing = (choice: ContractChoice | null, representationRequired: boolean) =>
-  !choice?.contractor
-    ? "Falta escolher quem contrata"
-    : representationRequired && !choice.legalRepresentative
-      ? "Falta o representante legal do beneficiário"
-      : null;
+export function choiceMissing(choice: ContractChoice | null, suggestions: C.PartySuggestions) {
+  if (!choice?.contractor) return "Falta escolher quem contrata";
+  if (!suggestions.representationRequired) return null;
+  const representative = choice.legalRepresentative;
+  if (!representative) return "Falta escolher quem representa";
+  return suggestions.legalRepresentatives.some((l) => l.personId === representative.personId)
+    ? null
+    : `O vínculo legal de ${representative.name} não vale mais. Escolha quem representa`;
+}

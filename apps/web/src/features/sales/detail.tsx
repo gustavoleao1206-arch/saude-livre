@@ -8,6 +8,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFrontDesk, usePdv } from "./rollout";
 import { TermStatus } from "@/features/packages/contract/status";
+import { recordHref } from "@/features/patients/redesign/return";
 import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 import { PdvSale } from "./pdv/sale";
 import { SaleHandoff } from "./desk-panel";
@@ -293,7 +294,10 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
                     <p>{i.beneficiary?.name}</p>
                     <PackageWarnings item={i} />
                     {i.package && (
-                      <Link className="underline" href={`/vendas/${sale.id}/pacote/${i.id}`}>
+                      <Link
+                        className={contracting ? "mr-2 underline" : "underline"}
+                        href={`/vendas/${sale.id}/pacote/${i.id}`}
+                      >
                         {contracting ? "Contratação e termo" : "Imprimir termo do pacote"}
                       </Link>
                     )}
@@ -558,6 +562,7 @@ export function SaleActions({
 }) {
   const { sales, can } = useCommerce();
   const [payerIncomplete, setPayerIncomplete] = useState(false);
+  const contracting = usePatientRedesign();
   const [action, setAction] = useState<"confirm" | "discard" | "cancel" | null>(null);
 
   return (
@@ -630,7 +635,14 @@ export function SaleActions({
               </>
             )}
             {payerIncomplete && can("patients.write") && (
-              <Link className="underline" href="/pacientes">
+              <Link
+                className="underline"
+                href={
+                  contracting && sale.payer
+                    ? recordHref(sale.payer.personId, { place: "venda", sale: sale.id }, "cpf")
+                    : "/pacientes"
+                }
+              >
                 Completar cadastro
               </Link>
             )}

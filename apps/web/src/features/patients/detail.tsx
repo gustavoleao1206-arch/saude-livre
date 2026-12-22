@@ -619,6 +619,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
                 patient={p}
                 onDone={done}
                 onLinkForm={(initial) => {
+                  if (redesign) return router.push(recordHref(p.id, undefined, "responsavel"));
                   setGuardianInitial(initial);
                   setAction("link");
                 }}

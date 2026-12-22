@@ -52,7 +52,15 @@ it("trocar quem contrata leva o representante junto só quando não há dúvida"
   expect(withContractor(bruno, eva, clara).legalRepresentative?.personId).toBe(family.bruno);
   const asked = withContractor(empty, eva, clara);
   expect(asked.legalRepresentative).toBeNull();
-  expect(choiceMissing(asked, true)).toBe("Falta o representante legal do beneficiário");
+  expect(choiceMissing(asked, clara)).toBe("Falta escolher quem representa");
+  // Escolhido à parte, o representante não muda sozinho quando o outro responsável legal passa a contratar.
+  const ana = { personId: family.ana, name: "Ana" };
+  const apart = { ...withContractor(bruno, eva, clara), contractor: eva };
+  expect(withContractor(apart, ana, clara).legalRepresentative?.personId).toBe(family.bruno);
+  expect(withContractor(bruno, ana, clara).legalRepresentative?.personId).toBe(family.ana);
+  // O vínculo terminou depois da escolha: volta a faltar, com o nome de quem era.
+  const ended = { ...clara, legalRepresentatives: clara.legalRepresentatives.filter((l) => l.personId === family.ana) };
+  expect(choiceMissing(bruno, ended)).toMatch(/^O vínculo legal de Bruno.* não vale mais/);
   // Quem assumia a dívida e passa a contratar não aparece duas vezes.
   expect(withContractor({ ...bruno, debtAssumedBy: eva }, eva, clara).debtAssumedBy).toBeNull();
 });
@@ -225,4 +233,51 @@ it("quem não vende não grava escolhas nem imprime, e os dados da unidade são 
   await expect(createPackageTermMock(reception()).settings()).rejects.toThrow();
   expect(db().packageTermDocuments).toEqual([]);
   await createSalesMock(admin()).get(sale.id);
+});
+
+it("o rascunho aberto em outra tela, com as escolhas antigas, avisa em vez de apagar", async () => {
+  const { sale, itemId } = await contractSale(fixture, {
+    beneficiary: family.davi,
+    payer: family.eva,
+    parties: both(family.ana),
+    confirm: false,
+  });
+  const prices = (await fixture.sales.currentPrices({ unitId: sale.unitId })).items;
+  const stale = quote(asCart(sale), prices, "10.00", sale.unitId, true).input!;
+  const view = await terms().parties(sale.id, itemId, {
+    version: 1,
+    parties: { ...both(family.ana), debtAssumedByPersonId: family.eva },
+  });
+  expect(view.saleVersion).toBe(sale.version + 1);
+  await expect(fixture.sales.update(sale.id, { ...stale, version: sale.version })).rejects.toMatchObject({
+    code: "resource.version_conflict",
+  });
+  expect((await terms().view(sale.id, itemId)).parties.debtAssumedByPersonId).toBe(family.eva);
+});
+it("cancelar a venda cancela o termo que esperava assinatura", async () => {
+  const { sale, itemId } = await contractSale(fixture, {
+    beneficiary: family.davi,
+    payer: family.ana,
+    parties: both(family.ana),
+    pay: false,
+  });
+  // O envio pede a venda paga; aqui o documento já existia quando a venda ainda não tinha recebimento.
+  const view = await terms().view(sale.id, itemId);
+  db().packageTermDocuments.push({
+    id: "01a00000-0000-7000-8000-00000000d001",
+    saleItemId: itemId,
+    status: "sent",
+    sent: { at: new Date().toISOString(), userId: admin().user.id, name: admin().user.name },
+    signedAt: null,
+    cancelled: null,
+    signers: view.signers,
+    sha256: "a".repeat(64),
+    screen: view.content,
+    document: view.content,
+    review: {},
+  });
+  await fixture.sales.cancel(sale.id, { version: sale.version, reason: "Desistiu da compra" });
+  const after = await terms().view(sale.id, itemId);
+  expect(after.document).toBeNull();
+  expect(after.history[0]!.cancelled!.reason).toBe("O pacote foi cancelado na venda");
 });

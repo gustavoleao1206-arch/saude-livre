@@ -180,7 +180,8 @@ test("vende o pacote: preço, rascunho com a composição, doses com a previsão
 
   // Termo para assinatura, com o texto da versão gravada.
   await page
-    .getByRole("link", { name: /Imprimir termo do pacote/ })
+    // Com a ficha nova (ADR-0065), o mesmo endereço abre "Contratação e termo".
+    .getByRole("link", { name: /Imprimir termo do pacote|Contratação e termo/ })
     .first()
     .click();
   await expect(page).toHaveURL(/\/vendas\/[0-9a-f-]{36}\/pacote\/[0-9a-f-]{36}$/);

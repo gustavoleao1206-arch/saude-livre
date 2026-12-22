@@ -162,10 +162,9 @@ export function IdentityFields({
             form.setValue("foreignDocument", checked ? { type: "passport", country: "", number: "" } : undefined, {
               shouldDirty: true,
             });
-            if (checked) {
-              form.setValue("cpf", null, { shouldDirty: true });
-              form.setValue("cpfPending", false, { shouldDirty: true });
-            }
+            // Desmarcar volta ao estado de antes: nulo no CPF quer dizer "sem CPF", e a pessoa pode ter um gravado.
+            form.setValue("cpf", checked ? null : undefined, { shouldDirty: true });
+            if (checked) form.setValue("cpfPending", false, { shouldDirty: true });
           }}
         />
       </CpfLookupSection>

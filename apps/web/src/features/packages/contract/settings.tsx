@@ -135,7 +135,14 @@ export function OfficialModelButton() {
       <Button
         type="button"
         variant="outline"
-        onClick={() => setValue("body", C.PACKAGE_TERM_MODEL_BODY, { shouldDirty: true })}
+        onClick={() => {
+          if (
+            body.trim() &&
+            !window.confirm("Trocar o texto deste rascunho pelo modelo oficial? O que está escrito sai.")
+          )
+            return;
+          setValue("body", C.PACKAGE_TERM_MODEL_BODY, { shouldDirty: true });
+        }}
       >
         {body.trim() ? "Trocar pelo modelo oficial" : "Usar o modelo oficial"}
       </Button>

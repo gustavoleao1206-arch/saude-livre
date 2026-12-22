@@ -12,8 +12,9 @@ import { DiscountField } from "./quick-sale-items";
 import type { Cart, Discount, Quote } from "./quick-sale-model";
 import type { useSaleDraft } from "./use-sale-draft";
 import { usePdv } from "./rollout";
-import { ChoiceSummary } from "@/features/packages/contract/parties";
+import { SavedParties } from "@/features/packages/contract/parties";
 import { savedChoice } from "@/features/packages/contract/choice";
+import { recordHref } from "@/features/patients/redesign/return";
 import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 
 export function SaleReview({
@@ -77,15 +78,9 @@ export function SaleReview({
                     " · Proposta até " + item.packageQuote.expires.split("-").reverse().join("/")}
                 </p>
               )}
-              {contracting &&
-                item.package &&
-                (savedChoice(item)?.contractor ? (
-                  <ChoiceSummary choice={savedChoice(item)!} payer={sale.payer} />
-                ) : (
-                  <p className="text-warning">
-                    Falta escolher quem contrata. A venda pode ser confirmada, e o termo fica pendente.
-                  </p>
-                ))}
+              {contracting && item.package && item.beneficiary && (
+                <SavedParties beneficiary={item.beneficiary} choice={savedChoice(item)} payer={sale.payer} />
+              )}
               <PackageWarnings item={item} />
             </li>
           ))}
@@ -155,7 +150,7 @@ export function SaleReview({
   );
 }
 
-function ErrorMessage({ error }: { error: unknown }) {
+function ErrorMessage({ error, payerHref }: { error: unknown; payerHref?: string }) {
   const { can } = useCommerce();
   const fields = problemFieldErrors(error);
   return (
@@ -171,7 +166,11 @@ function ErrorMessage({ error }: { error: unknown }) {
         );
       })}
       {error instanceof ProblemError && error.code === "sale.payer_incomplete" && can("patients.write") && (
-        <Link target="_blank" rel="noopener noreferrer" className="text-link underline" href="/pacientes">
+        <Link
+          {...(!payerHref && { target: "_blank", rel: "noopener noreferrer" })}
+          className="text-link underline"
+          href={payerHref ?? "/pacientes"}
+        >
           Completar cadastro do pagador
         </Link>
       )}
@@ -210,6 +209,7 @@ export function Summary({
 }) {
   const { can } = useCommerce();
   const pdv = usePdv();
+  const contracting = usePatientRedesign();
   const { sale, saving, uncertain, changed, priceChanged } = draft;
   const totals = quote.totals;
   const received = sale?.paidTotal ?? "0.00";
@@ -290,7 +290,16 @@ export function Summary({
             {sale && " Total salvo · " + formatMoney(sale.total)}
           </p>
         )}
-        {!!failure && <ErrorMessage error={failure} />}
+        {!!failure && (
+          <ErrorMessage
+            error={failure}
+            payerHref={
+              contracting && sale && cart.payer
+                ? recordHref(cart.payer.personId, { place: "orcamento", sale: sale.id }, "cpf")
+                : undefined
+            }
+          />
+        )}
         {conflict && (
           <div role="alert" className="space-y-1">
             <p>O rascunho mudou em outra sessão. A edição foi interrompida para preservar as alterações.</p>

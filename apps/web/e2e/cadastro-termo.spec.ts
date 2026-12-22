@@ -344,3 +344,42 @@ test("do orçamento à ficha e de volta: o vínculo novo já aparece na escolha"
   await expect(who.getByRole("radio", { name: /Bruno Família Exemplo/ })).toBeVisible();
   await expect(who.getByRole("radio", { checked: true })).toHaveCount(0);
 });
+
+test("T7 e T8 · o Voltar do navegador pergunta antes de perder o que foi digitado, na ficha e no painel", async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(90_000);
+  await signIn(context, "admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/pacientes/${DAVI}`);
+  // Navegação dentro do site: é o caso que o aviso de fechar a aba não cobre.
+  await page.getByRole("button", { name: "Alterar", exact: true }).first().click();
+  await expect(page).toHaveURL(new RegExp(`/pacientes/${DAVI}/editar`));
+  const social = page.getByLabel(/^Nome social/);
+  await social.fill("Davizinho");
+  const asked: string[] = [];
+  let leave = false;
+  page.on("dialog", (dialog) => {
+    asked.push(dialog.type());
+    void (leave ? dialog.accept() : dialog.dismiss());
+  });
+  const back = () => page.evaluate(() => setTimeout(() => history.back(), 0));
+  await back();
+  await expect.poll(() => asked.length).toBe(1);
+  await expect(page).toHaveURL(new RegExp(`/pacientes/${DAVI}/editar`));
+  await expect(social).toHaveValue("Davizinho");
+  // O mesmo com o painel aberto e um responsável pela metade.
+  await page.getByRole("button", { name: "Vincular responsável", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Vincular responsável" });
+  await panel.getByLabel("Buscar pessoa cadastrada").fill("Bruno Família");
+  await panel.getByRole("button", { name: "Buscar", exact: true }).click();
+  await panel.getByRole("button", { name: /Bruno Família Exemplo/ }).click();
+  await back();
+  await expect.poll(() => asked.length).toBe(2);
+  await expect(panel).toBeVisible();
+  leave = true;
+  await back();
+  await expect(page).toHaveURL(new RegExp(`/pacientes/${DAVI}$`));
+  expect(asked).toEqual(["confirm", "confirm", "confirm"]);
+});

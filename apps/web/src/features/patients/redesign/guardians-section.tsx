@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { errorLabel, usePatients } from "../shared";
 import {
   contactHint,
+  contactText,
   legalCheck,
   legalNow,
   linkIssues,
@@ -119,7 +120,7 @@ export function GuardiansSection({
               detail={[
                 C.GUARDIAN_RELATIONSHIP_LABELS[draft.input.relationship],
                 rolesLabel(draft.input),
-                contactHint(draft.person) ?? "Contato no cadastro da pessoa",
+                contactText(draft.person),
               ]}
               notes={[...(problems[draft.key] ?? []), ...draftNotes(draft, age)]}
               actions={

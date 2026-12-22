@@ -9,6 +9,7 @@ import { dateLabel, dateTime, LoadState, selectClass, useCommerce, useDebounced,
 import { asPerson, countLabel, type Cart, type Person } from "./quick-sale-model";
 import { ScheduleDose } from "./quick-sale-shortcut";
 import { usable } from "./pdv/doses";
+import type { OpenRecord } from "@/features/packages/contract/parties";
 import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 
 export function PersonPicker({
@@ -153,6 +154,7 @@ export function Identification({
   locked,
   contracts,
   contract,
+  records,
 }: {
   cart: Cart;
   person: Person | null;
@@ -161,6 +163,8 @@ export function Identification({
   locked: boolean;
   contracts: C.CompanyContractListItem[];
   contract?: C.CompanyContract | null;
+  /** (ADR-0065) Com a ficha nova: abre o cadastro com a volta para esta venda. */
+  records?: { open: OpenRecord; create: () => void };
 }) {
   const { can, patients } = useCommerce();
   const payerId = cart.payer?.personId,
@@ -256,6 +260,16 @@ export function Identification({
                 Pagador sem CPF no cadastro.
               </p>
             )}
+            {payer && !payer.cpfHint && records && can("patients.write") && (
+              <Button
+                size="sm"
+                variant="link"
+                className="h-auto min-h-9 px-0"
+                onClick={() => records.open(payer.id, "cpf")}
+              >
+                Completar o cadastro do pagador
+              </Button>
+            )}
             {payer && payer.status !== "active" && (
               <p role="alert" className="text-danger">
                 Selecione um pagador ativo.
@@ -286,7 +300,12 @@ export function Identification({
             {company ? (contract?.company.corporateName ?? "Empresa do contrato") : (cart.payer?.name ?? "Pagador")}
           </strong>
         </p>
-        {can("patients.write") && (
+        {can("patients.write") && records && (
+          <Button size="sm" variant="link" className="h-auto min-h-9 px-0 text-xs" onClick={records.create}>
+            Novo cadastro
+          </Button>
+        )}
+        {can("patients.write") && !records && (
           <Link
             target="_blank"
             rel="noopener noreferrer"
