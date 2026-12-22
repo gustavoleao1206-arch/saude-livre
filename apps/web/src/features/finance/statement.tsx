@@ -19,11 +19,18 @@ import {
 } from "@/features/sales/shared";
 import { AccountActions } from "./accounts";
 import { SignedMoney } from "./shared";
+import { AccountsWorkspace } from "./workspace/accounts";
+import { FinanceSwitch } from "./workspace/frame";
 export function StatementPage({ id }: { id: string }) {
   return (
-    <CommercePage title="Extrato da conta" finance permission="finance.read">
-      <Statement id={id} />
-    </CommercePage>
+    <FinanceSwitch
+      next={<AccountsWorkspace initial={id} />}
+      classic={
+        <CommercePage title="Extrato da conta" finance permission="finance.read">
+          <Statement id={id} />
+        </CommercePage>
+      }
+    />
   );
 }
 function Statement({ id }: { id: string }) {

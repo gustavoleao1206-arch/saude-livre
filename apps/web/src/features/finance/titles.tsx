@@ -1,5 +1,5 @@
 "use client";
-import { RecordActions } from "@/components/ds/record-actions";
+import { RecordActions, type RecordAction } from "@/components/ds/record-actions";
 import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { Filter, ResponsiveFinanceTable } from "@/features/finance/shared";
 import Link from "next/link";
@@ -38,6 +38,9 @@ import {
 import { SignedMoney, unitToday, withConflict } from "./shared";
 import { incomeCategoriesWithoutSales, manualExpenseCategories } from "./category-options";
 import { SettlementForm, BatchResult, TitleSettlements } from "./settlements";
+import { FinanceSwitch } from "./workspace/frame";
+import { useFinanceWorkspace } from "./workspace/rollout";
+import { TitlesWorkspace } from "./workspace/titles";
 import { CompetenceField, competenceLabel, LateTitleForm, lateTitleEditable } from "./title-competence";
 export { CounterpartyFields, ExpectedAccount, TitleForm, useFinanceOptions, type FinanceOptions } from "./title-form";
 export { DocumentTitleFlow } from "./documents/flow";
@@ -51,9 +54,14 @@ export function TitlesPage({
   recurringId?: string;
 }) {
   return (
-    <CommercePage title={C.FINANCE_TITLE_DIRECTION_LABELS[direction]} finance permission="finance.read">
-      <Titles direction={direction} pendingReview={pendingReview} recurringId={recurringId} />
-    </CommercePage>
+    <FinanceSwitch
+      next={<TitlesWorkspace direction={direction} />}
+      classic={
+        <CommercePage title={C.FINANCE_TITLE_DIRECTION_LABELS[direction]} finance permission="finance.read">
+          <Titles direction={direction} pendingReview={pendingReview} recurringId={recurringId} />
+        </CommercePage>
+      }
+    />
   );
 }
 function Titles({
@@ -353,6 +361,7 @@ export function Flags({ flags }: { flags: C.FinanceTitleFlag[] }) {
 }
 export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
   const { network } = useCommerce();
+  const compact = useFinanceWorkspace();
   const withheld = C.moneyToCents(t.withholdingAmount) > 0n;
   return (
     <div className="space-y-4">
@@ -429,28 +438,31 @@ export function TitleSummary({ title: t }: { title: C.FinanceTitle }) {
             ["Saldo abatido", t.writtenOff],
             ["Encargos/descontos autorizados", t.chargesAuthorization],
           ] as const
-        ).map(([label, value]) => (
-          <div key={label}>
-            <dt className="font-medium">{label}</dt>
-            <dd>
-              {value ? (
-                <>
-                  <Stamp value={value} />
-                  {"amount" in value && <p>{formatMoney(value.amount)}</p>}
-                  {"reason" in value && <p>{value.reason}</p>}
-                </>
-              ) : (
-                "—"
-              )}
-            </dd>
-          </div>
-        ))}
+        ).map(([label, value]) =>
+          // Na tela nova, só o que já aconteceu.
+          compact && !value ? null : (
+            <div key={label}>
+              <dt className="font-medium">{label}</dt>
+              <dd>
+                {value ? (
+                  <>
+                    <Stamp value={value} />
+                    {"amount" in value && <p>{formatMoney(value.amount)}</p>}
+                    {"reason" in value && <p>{value.reason}</p>}
+                  </>
+                ) : (
+                  "—"
+                )}
+              </dd>
+            </div>
+          ),
+        )}
       </dl>
     </div>
   );
 }
 /** De volta à nota que virou esta conta (ADR-0054 §13): a de serviço é da rede, e a de produto, da unidade. */
-function NoteLink({ unitId, note }: { unitId: string; note: NonNullable<C.FinanceTitle["note"]> }) {
+export function NoteLink({ unitId, note }: { unitId: string; note: NonNullable<C.FinanceTitle["note"]> }) {
   const { canAt, network } = useCommerce();
   const service = note.kind === "service";
   if (!(service ? network("fiscal.read") : canAt(unitId, "fiscal.read"))) return null;
@@ -474,9 +486,8 @@ function TitleDetail({ id }: { id: string }) {
   const { finance, canAt, network, session } = useCommerce();
   const state = useLoad(useCallback(() => finance.title(id), [finance, id]));
   const options = useFinanceOptions();
-  const [action, setAction] = useState<
-      "postReview" | "review" | "approve" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | "late" | null
-    >(null),
+  const tasksOf = useTitleTasks();
+  const [action, setAction] = useState<TitleTask | null>(null),
     [result, setResult] = useState(""),
     [batch, setBatch] = useState<C.SettlementBatch | null>(null);
   const t = state.data;
@@ -490,8 +501,6 @@ function TitleDetail({ id }: { id: string }) {
     state.reload();
     setResult("Operação concluída. Título atualizado.");
   };
-  // A nota de serviço não traz o vencimento, e sem ele a conta nunca apareceria como vencida.
-  const needsDue = action === "review" && t?.origin === "received_note" && !t.dueOn;
   const other = !!t && t.created?.userId !== session.user.id && t.reviewed?.userId !== session.user.id;
   return (
     <>
@@ -524,54 +533,17 @@ function TitleDetail({ id }: { id: string }) {
                 <Notice>Você alterou o valor deste título. Outra pessoa deve aprovar.</Notice>
               )}
             <div className="flex flex-wrap gap-2">
-              {canAt(t.unitId, "finance.approve") &&
-                t.flags.includes("paid_upfront") &&
-                !t.postReviewed &&
-                t.created?.userId !== session.user.id && (
-                  <Button onClick={() => setAction("postReview")}>Conferir</Button>
-                )}
-              {canAt(t.unitId, "finance.write") && (
-                <>
-                  {t.status === "to_review" && <Button onClick={() => setAction("review")}>Conferir título</Button>}
-                  {!t.approvalRequired && ["open", "approved", "partially_settled"].includes(t.status) && (
-                    <Button onClick={() => setAction("settle")}>Baixar título</Button>
-                  )}
-                  {lateTitleEditable(t) && (
-                    <Button variant="outline" onClick={() => setAction("late")}>
-                      {t.documentNumber ? "Mudar a competência" : "Informar documento ou competência"}
-                    </Button>
-                  )}
-                </>
-              )}
-              {network("finance.approve") &&
-                ["open", "approved", "partially_settled"].includes(t.status) &&
-                !["refund", "sale_credit", "acquirer_debit"].includes(t.origin) && (
-                  <Button variant="outline" onClick={() => setAction("charges")}>
-                    Autorizar encargos/descontos
+              {tasksOf(t)
+                .filter((task) => task !== "key")
+                .map((task) => (
+                  <Button
+                    key={task}
+                    variant={["late", "charges", "writeOff", "notReceived"].includes(task) ? "outline" : "default"}
+                    onClick={() => setAction(task)}
+                  >
+                    {titleTaskLabel(task, t)}
                   </Button>
-                )}
-              {network("finance.approve") &&
-                ["manual", "stock_receipt", "legacy", "received_note"].includes(t.origin) &&
-                t.status === "partially_settled" &&
-                t.created?.userId !== session.user.id &&
-                !t.settlements.some((l) => !l.reversed && l.recorded.userId === session.user.id) && (
-                  <Button variant="outline" onClick={() => setAction("writeOff")}>
-                    Abater saldo
-                  </Button>
-                )}
-              {network("finance.approve") && (
-                <>
-                  {other &&
-                    t.amountChangedBy?.userId !== session.user.id &&
-                    t.approvalRequired &&
-                    t.status === "open" && <Button onClick={() => setAction("approve")}>Aprovar pagamento</Button>}
-                  {other && ["counter_pix", "counter_transfer"].includes(t.origin) && t.status === "open" && (
-                    <Button variant="outline" onClick={() => setAction("notReceived")}>
-                      Não recebido
-                    </Button>
-                  )}
-                </>
-              )}
+                ))}
             </div>
             {t.expectedAccount && (
               <Link className="inline-block underline" href={`/financeiro/contas/${t.expectedAccount.id}`}>
@@ -586,160 +558,15 @@ function TitleDetail({ id }: { id: string }) {
             <TitleSettlements title={t} onChange={done} />
           </div>
           {action && (
-            <Modal
-              title={
-                {
-                  postReview: "Conferir despesa já paga",
-                  review: "Conferir título",
-                  approve: "Aprovar pagamento",
-                  notReceived: "Pagamento não recebido",
-                  settle: "Baixar título",
-                  key: "Chave PIX da devolução",
-                  writeOff: "Abater saldo",
-                  charges: "Autorizar encargos/descontos",
-                  late: t.documentNumber ? "Mudar a competência" : "Informar documento ou competência",
-                }[action]
-              }
+            <TitleTaskDialog
+              title={t}
+              task={action}
+              options={options.data}
               onClose={() => setAction(null)}
-            >
-              {action === "late" ? (
-                <LateTitleForm
-                  title={t}
-                  onSave={async (changes) => {
-                    await withConflict(finance.updateTitle(id, { version: t.version, ...changes }), reload);
-                    done();
-                  }}
-                />
-              ) : action === "writeOff" ? (
-                <CommerceForm
-                  schema={C.FinanceTitleWriteOffRequestSchema}
-                  defaults={{ version: t.version, reason: "" }}
-                  label="Confirmar abatimento"
-                  onSave={async (v) => {
-                    await withConflict(finance.writeOffTitle(id, v), reload);
-                    done();
-                  }}
-                >
-                  <Notice>
-                    O saldo de {formatMoney(t.openAmount)} será encerrado sem movimentar dinheiro. As baixas deste
-                    título não poderão ser estornadas.
-                  </Notice>
-                  <Field name="reason" label="Motivo do abatimento" type="textarea" />
-                </CommerceForm>
-              ) : action === "charges" ? (
-                <CommerceForm
-                  schema={z
-                    .object({ version: z.number(), amount: brazilianMoneySchema(), reason: z.string() })
-                    .transform(contractInput(C.FinanceTitleChargesAuthorizationRequestSchema))}
-                  defaults={{
-                    version: t.version,
-                    amount: moneyInput(t.chargesAuthorization?.amount ?? "0.00"),
-                    reason: "",
-                  }}
-                  label="Confirmar autorização"
-                  onSave={async (v) => {
-                    await withConflict(finance.authorizeTitleCharges(id, v), reload);
-                    done();
-                  }}
-                >
-                  <Notice>
-                    {t.direction === "payable"
-                      ? "O máximo autorizado cobre juros e multa."
-                      : "O máximo autorizado cobre desconto e retenções; até 5 % do principal é livre."}{" "}
-                    Quem autoriza não registra a baixa acima do livre.
-                  </Notice>
-                  <Field name="amount" label="Valor máximo autorizado" type="money" />
-                  <Field name="reason" label="Motivo da autorização" type="textarea" />
-                </CommerceForm>
-              ) : action === "key" ? (
-                <PaymentKey titleId={id} />
-              ) : action === "settle" ? (
-                options.data && (
-                  <SettlementForm
-                    titles={[t]}
-                    options={options.data}
-                    onDone={(b) => {
-                      setBatch(b);
-                      done();
-                    }}
-                  />
-                )
-              ) : (
-                <CommerceForm
-                  schema={
-                    action === "notReceived"
-                      ? C.FinanceTitleCancelRequestSchema
-                      : C.FinanceVersionRequestSchema.extend({
-                          categoryId: z.string().optional(),
-                          dueOn: needsDue
-                            ? z.string().min(1, "Informe o vencimento").pipe(C.IsoDateSchema)
-                            : z.string().optional(),
-                        })
-                  }
-                  defaults={{ version: t.version, reason: "", categoryId: t.category?.id ?? "", dueOn: "" }}
-                  onSave={async (v) => {
-                    let currentVersion = t.version;
-                    const filled = v as { categoryId?: string; dueOn?: string };
-                    const changes = {
-                      ...(filled.categoryId && filled.categoryId !== t.category?.id
-                        ? { categoryId: filled.categoryId }
-                        : {}),
-                      ...(needsDue && filled.dueOn ? { dueOn: filled.dueOn } : {}),
-                    };
-                    if (action === "review" && Object.keys(changes).length) {
-                      const updated = await withConflict(
-                        finance.updateTitle(id, { version: currentVersion, ...changes }),
-                        reload,
-                      );
-                      currentVersion = updated.version;
-                    }
-                    const op =
-                      action === "postReview"
-                        ? finance.postReviewTitle(id, { version: currentVersion })
-                        : action === "review"
-                          ? finance.reviewTitle(id, { version: currentVersion })
-                          : action === "approve"
-                            ? finance.approveTitle(id, v)
-                            : finance.markTitleNotReceived(id, C.FinanceTitleNotReceivedRequestSchema.parse(v));
-                    await withConflict(op, reload);
-                    done();
-                  }}
-                >
-                  <TitleSummary title={t} />
-                  {action === "notReceived" && (
-                    <Notice>
-                      O título será cancelado; o pagamento será anulado e a venda voltará a ter saldo em aberto. A
-                      devolução ainda não paga, pendente ou enviada ao Financeiro, será cancelada junto com seu título a
-                      pagar e sua chave PIX será apagada. Se a devolução já tiver qualquer baixa, a marcação será
-                      recusada; registre a cobrança como conta a receber.
-                    </Notice>
-                  )}
-                  {action === "review" && !t.category && (
-                    <Field
-                      name="categoryId"
-                      label="Categoria"
-                      options={optionsFor(
-                        t.direction === "receivable"
-                          ? (options.data?.categories ?? []).filter(
-                              (c) => c.direction === "income" && c.status === "active",
-                            )
-                          : manualExpenseCategories(options.data?.categories ?? []),
-                      )}
-                      help="Escolha a categoria para conferir este título."
-                    />
-                  )}
-                  {needsDue && (
-                    <Field
-                      name="dueOn"
-                      label="Vencimento"
-                      type="date"
-                      help="A nota não traz o vencimento. Confira no boleto ou no contrato."
-                    />
-                  )}
-                  {action === "notReceived" && <Field name="reason" label="Motivo" type="textarea" />}
-                </CommerceForm>
-              )}
-            </Modal>
+              onDone={done}
+              onBatch={setBatch}
+              onConflict={reload}
+            />
           )}
         </>
       )}
@@ -753,6 +580,239 @@ function TitleDetail({ id }: { id: string }) {
         />
       )}
     </>
+  );
+}
+export type TitleTask =
+  "postReview" | "review" | "approve" | "notReceived" | "settle" | "key" | "writeOff" | "charges" | "late";
+/** O que a pessoa pode fazer agora com a conta, na ordem em que o trabalho anda. A API confere tudo de novo. */
+export function useTitleTasks() {
+  const { canAt, network, session } = useCommerce();
+  return useCallback(
+    (t: C.FinanceTitle): TitleTask[] => {
+      const me = session.user.id;
+      const other = t.created?.userId !== me && t.reviewed?.userId !== me;
+      const write = canAt(t.unitId, "finance.write");
+      const approve = network("finance.approve");
+      const payable = ["open", "approved", "partially_settled"].includes(t.status);
+      const tasks: (readonly [TitleTask, boolean])[] = [
+        [
+          "postReview",
+          canAt(t.unitId, "finance.approve") &&
+            t.flags.includes("paid_upfront") &&
+            !t.postReviewed &&
+            t.created?.userId !== me,
+        ],
+        ["review", write && t.status === "to_review"],
+        ["settle", write && !t.approvalRequired && payable],
+        ["late", write && lateTitleEditable(t)],
+        ["charges", approve && payable && !["refund", "sale_credit", "acquirer_debit"].includes(t.origin)],
+        [
+          "writeOff",
+          approve &&
+            ["manual", "stock_receipt", "legacy", "received_note"].includes(t.origin) &&
+            t.status === "partially_settled" &&
+            t.created?.userId !== me &&
+            !t.settlements.some((l) => !l.reversed && l.recorded.userId === me),
+        ],
+        ["approve", approve && other && t.amountChangedBy?.userId !== me && t.approvalRequired && t.status === "open"],
+        [
+          "notReceived",
+          approve && other && ["counter_pix", "counter_transfer"].includes(t.origin) && t.status === "open",
+        ],
+        ["key", write && t.origin === "refund" && !!t.paymentKeyMasked],
+      ];
+      return tasks.filter(([, allowed]) => allowed).map(([task]) => task);
+    },
+    [canAt, network, session.user.id],
+  );
+}
+export const titleTaskLabel = (task: TitleTask, t: C.FinanceTitle) =>
+  ({
+    postReview: "Conferir",
+    review: "Conferir título",
+    settle: "Baixar título",
+    late: t.documentNumber ? "Mudar a competência" : "Informar documento ou competência",
+    charges: "Autorizar encargos/descontos",
+    writeOff: "Abater saldo",
+    approve: "Aprovar pagamento",
+    notReceived: "Não recebido",
+    key: "Conferir chave PIX",
+  })[task];
+/** O formulário de cada passo da conta: serve o detalhe e a lista nova. */
+export function TitleTaskDialog({
+  title: t,
+  task,
+  options,
+  onClose,
+  onDone,
+  onBatch,
+  onConflict,
+  heading,
+}: {
+  title: C.FinanceTitle;
+  task: TitleTask;
+  heading?: string;
+  options?: FinanceOptions;
+  onClose: () => void;
+  onDone: () => void;
+  onBatch: (batch: C.SettlementBatch) => void;
+  onConflict: () => void;
+}) {
+  const { finance } = useCommerce();
+  // A nota de serviço não traz o vencimento, e sem ele a conta nunca apareceria como vencida.
+  const needsDue = task === "review" && t.origin === "received_note" && !t.dueOn;
+  return (
+    <Modal
+      title={
+        heading ??
+        {
+          postReview: "Conferir despesa já paga",
+          review: "Conferir título",
+          approve: "Aprovar pagamento",
+          notReceived: "Pagamento não recebido",
+          settle: "Baixar título",
+          key: "Chave PIX da devolução",
+          writeOff: "Abater saldo",
+          charges: "Autorizar encargos/descontos",
+          late: t.documentNumber ? "Mudar a competência" : "Informar documento ou competência",
+        }[task]
+      }
+      onClose={onClose}
+    >
+      {task === "late" ? (
+        <LateTitleForm
+          title={t}
+          onSave={async (changes) => {
+            await withConflict(finance.updateTitle(t.id, { version: t.version, ...changes }), onConflict);
+            onDone();
+          }}
+        />
+      ) : task === "writeOff" ? (
+        <CommerceForm
+          schema={C.FinanceTitleWriteOffRequestSchema}
+          defaults={{ version: t.version, reason: "" }}
+          label="Confirmar abatimento"
+          onSave={async (v) => {
+            await withConflict(finance.writeOffTitle(t.id, v), onConflict);
+            onDone();
+          }}
+        >
+          <Notice>
+            O saldo de {formatMoney(t.openAmount)} será encerrado sem movimentar dinheiro. As baixas deste título não
+            poderão ser estornadas.
+          </Notice>
+          <Field name="reason" label="Motivo do abatimento" type="textarea" />
+        </CommerceForm>
+      ) : task === "charges" ? (
+        <CommerceForm
+          schema={z
+            .object({ version: z.number(), amount: brazilianMoneySchema(), reason: z.string() })
+            .transform(contractInput(C.FinanceTitleChargesAuthorizationRequestSchema))}
+          defaults={{
+            version: t.version,
+            amount: moneyInput(t.chargesAuthorization?.amount ?? "0.00"),
+            reason: "",
+          }}
+          label="Confirmar autorização"
+          onSave={async (v) => {
+            await withConflict(finance.authorizeTitleCharges(t.id, v), onConflict);
+            onDone();
+          }}
+        >
+          <Notice>
+            {t.direction === "payable"
+              ? "O máximo autorizado cobre juros e multa."
+              : "O máximo autorizado cobre desconto e retenções; até 5 % do principal é livre."}{" "}
+            Quem autoriza não registra a baixa acima do livre.
+          </Notice>
+          <Field name="amount" label="Valor máximo autorizado" type="money" />
+          <Field name="reason" label="Motivo da autorização" type="textarea" />
+        </CommerceForm>
+      ) : task === "key" ? (
+        <PaymentKey titleId={t.id} />
+      ) : task === "settle" ? (
+        options && (
+          <SettlementForm
+            titles={[t]}
+            options={options}
+            onDone={(b) => {
+              onDone();
+              onBatch(b);
+            }}
+          />
+        )
+      ) : (
+        <CommerceForm
+          schema={
+            task === "notReceived"
+              ? C.FinanceTitleCancelRequestSchema
+              : C.FinanceVersionRequestSchema.extend({
+                  categoryId: z.string().optional(),
+                  dueOn: needsDue
+                    ? z.string().min(1, "Informe o vencimento").pipe(C.IsoDateSchema)
+                    : z.string().optional(),
+                })
+          }
+          defaults={{ version: t.version, reason: "", categoryId: t.category?.id ?? "", dueOn: "" }}
+          onSave={async (v) => {
+            let currentVersion = t.version;
+            const filled = v as { categoryId?: string; dueOn?: string };
+            const changes = {
+              ...(filled.categoryId && filled.categoryId !== t.category?.id ? { categoryId: filled.categoryId } : {}),
+              ...(needsDue && filled.dueOn ? { dueOn: filled.dueOn } : {}),
+            };
+            if (task === "review" && Object.keys(changes).length) {
+              const updated = await withConflict(
+                finance.updateTitle(t.id, { version: currentVersion, ...changes }),
+                onConflict,
+              );
+              currentVersion = updated.version;
+            }
+            const op =
+              task === "postReview"
+                ? finance.postReviewTitle(t.id, { version: currentVersion })
+                : task === "review"
+                  ? finance.reviewTitle(t.id, { version: currentVersion })
+                  : task === "approve"
+                    ? finance.approveTitle(t.id, v)
+                    : finance.markTitleNotReceived(t.id, C.FinanceTitleNotReceivedRequestSchema.parse(v));
+            await withConflict(op, onConflict);
+            onDone();
+          }}
+        >
+          <TitleSummary title={t} />
+          {task === "notReceived" && (
+            <Notice>
+              O título será cancelado; o pagamento será anulado e a venda voltará a ter saldo em aberto. A devolução
+              ainda não paga, pendente ou enviada ao Financeiro, será cancelada junto com seu título a pagar e sua chave
+              PIX será apagada. Se a devolução já tiver qualquer baixa, a marcação será recusada; registre a cobrança
+              como conta a receber.
+            </Notice>
+          )}
+          {task === "review" && !t.category && (
+            <Field
+              name="categoryId"
+              label="Categoria"
+              options={optionsFor(
+                t.direction === "receivable"
+                  ? (options?.categories ?? []).filter((c) => c.direction === "income" && c.status === "active")
+                  : manualExpenseCategories(options?.categories ?? []),
+              )}
+              help="Escolha a categoria para conferir este título."
+            />
+          )}
+          {needsDue && (
+            <Field
+              name="dueOn"
+              label="Vencimento"
+              type="date"
+              help="A nota não traz o vencimento. Confira no boleto ou no contrato."
+            />
+          )}
+          {task === "notReceived" && <Field name="reason" label="Motivo" type="textarea" />}
+        </CommerceForm>
+      )}
+    </Modal>
   );
 }
 function TitleListActions({
@@ -792,7 +852,7 @@ function TitleListActions({
     </>
   );
 }
-function TitleActions({
+export function TitleActions({
   title,
   detail,
   options,
@@ -801,6 +861,9 @@ function TitleActions({
   variant = "list",
   onOpenChange,
   loadError = false,
+  hideSettlementLink = false,
+  extra = [],
+  menuLabel,
 }: {
   title: C.FinanceTitleListItem;
   detail?: C.FinanceTitle;
@@ -810,6 +873,11 @@ function TitleActions({
   variant?: "list" | "detail";
   onOpenChange?: (open: boolean) => void;
   loadError?: boolean;
+  /** A tela que já lista as baixas não repete o atalho. */
+  hideSettlementLink?: boolean;
+  /** Outros passos da conta no mesmo menu, antes de alterar e excluir. */
+  extra?: RecordAction[];
+  menuLabel?: string;
 }) {
   const { finance, canAt, network, session } = useCommerce();
   const [action, setAction] = useState<"edit" | "delete" | null>(null);
@@ -860,10 +928,12 @@ function TitleActions({
         variant={variant}
         onOpenChange={onOpenChange}
         label={current.description}
+        text={menuLabel}
         items={
           current.origin === "intercompany"
-            ? []
+            ? extra
             : [
+                ...extra,
                 { key: "edit", label: "Alterar", disabledReason: editReason, onSelect: () => setAction("edit") },
                 {
                   key: "delete",
@@ -875,7 +945,7 @@ function TitleActions({
               ]
         }
       />
-      {current.settledAmount !== "0.00" && (
+      {!hideSettlementLink && current.settledAmount !== "0.00" && (
         <Link
           className="inline-flex min-h-11 items-center underline"
           href={settlement ? `/financeiro/baixas/${settlement.batchId}` : `/financeiro/titulos/${current.id}#baixas`}
@@ -980,7 +1050,7 @@ export function TitleFrontOne({ title: t }: { title: C.FinanceTitleListItem }) {
     </div>
   );
 }
-function SettledTitleForm({
+export function SettledTitleForm({
   direction,
   options,
   onDone,
@@ -1066,7 +1136,7 @@ function SettledTitleForm({
   );
 }
 
-function PaymentCodeDetail({ code }: { code: string }) {
+export function PaymentCodeDetail({ code }: { code: string }) {
   const [message, setMessage] = useState("");
   return (
     <div className="min-w-0 space-y-2">

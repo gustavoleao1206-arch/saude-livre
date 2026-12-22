@@ -5,12 +5,17 @@ import { PageHeader } from "@/components/ds/page-header";
 import { EmptyState } from "@/components/ds/empty-state";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { useSession } from "@/lib/session/session-provider";
+import { FinanceSwitch } from "../workspace/frame";
+import { IntercompanyWorkspace } from "../workspace/intercompany";
 import { Preview } from "./preview";
 import { Entries } from "./entries";
 import { Closings } from "./closings";
 import { linkClass } from "./shared";
 
 export function IntercompanyPage() {
+  return <FinanceSwitch next={<IntercompanyWorkspace />} classic={<ClassicIntercompany />} />;
+}
+function ClassicIntercompany() {
   const session = useSession();
   return (
     <div className="min-w-0 space-y-6">

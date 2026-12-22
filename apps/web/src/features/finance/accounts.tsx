@@ -20,18 +20,25 @@ import {
   formatMoney,
   optionsFor,
 } from "@/features/sales/shared";
+import { AccountsWorkspace } from "./workspace/accounts";
+import { FinanceSwitch } from "./workspace/frame";
 export function AccountsPage({ back }: { back?: { href: string; label: string } }) {
   return (
-    <CommercePage title="Contas financeiras" finance permission="finance.read">
-      {back && (
-        <Button asChild variant="outline">
-          <Link href={back.href} prefetch={false}>
-            {back.label}
-          </Link>
-        </Button>
-      )}
-      <Accounts />
-    </CommercePage>
+    <FinanceSwitch
+      next={<AccountsWorkspace back={back} />}
+      classic={
+        <CommercePage title="Contas financeiras" finance permission="finance.read">
+          {back && (
+            <Button asChild variant="outline">
+              <Link href={back.href} prefetch={false}>
+                {back.label}
+              </Link>
+            </Button>
+          )}
+          <Accounts />
+        </CommercePage>
+      }
+    />
   );
 }
 function Accounts() {
@@ -179,12 +186,16 @@ export function AccountActions({
     </>
   );
 }
-function NewAccount({ onDone }: { onDone: () => void }) {
+export function NewAccount({ onDone, quiet = false }: { onDone: () => void; quiet?: boolean }) {
   const { network } = useCommerce();
   const [open, setOpen] = useState(false);
   return (
     <>
-      {network("finance.settings.manage") && <Button onClick={() => setOpen(true)}>Nova conta</Button>}
+      {network("finance.settings.manage") && (
+        <Button variant={quiet ? "outline" : "default"} onClick={() => setOpen(true)}>
+          Nova conta
+        </Button>
+      )}
       {open && (
         <Modal title="Nova conta financeira" onClose={() => setOpen(false)}>
           <AccountForm
