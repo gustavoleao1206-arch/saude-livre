@@ -2,6 +2,23 @@
 
 _Atualizado em 22/12/2026 pelo Claude._
 
+## Financeiro: leitura do documento da conta e dez telas novas (22/12/2026, contratos 0.85.0 e 0.86.0, ADR-0064, T-0101)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A leitura do documento em Contas a pagar não preenchia quase nada, e as telas do Financeiro estavam
+  confusas, com botões e avisos repetidos.
+- **Leitura do documento (vale nas duas versões da tela):** com a IA desligada, como na produção, a leitura só usava o código de barras. Agora lê os campos
+  impressos, todas as páginas e parcelas, o PDF travado para edição e o código de barras de fotos e páginas escaneadas. A nota sem vencimento
+  recebe o boleto e continua uma conta só. O arquivo original fica guardado na conta.
+- **As dez telas:** menu em quatro grupos, um cabeçalho, indicadores que abrem a lista que somaram, três filtros à vista, um botão por linha com o próximo passo
+  e o detalhe ao lado. No celular, cada conta vira um bloco.
+- **Operações novas:** abater o crédito de uma empresa na fatura dela sem entrada no caixa, pausar e retomar despesa fixa, tarifa da transferência e o acerto
+  entre CNPJs, inteiro ou em parte, nos dois lados.
+- **Três migrações, só de acréscimo:** `20261222120000`, `20261222160000` e `20261222170000`. Nenhuma permissão mudou.
+- **Telas desligadas por padrão.** `FINANCE_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`). Vazia, continua a tela anterior, com os mesmos
+  dados. Como publicar, ligar, conferir e voltar: `docs/financeiro/TELA-NOVA.md`.
+- **Não integrada nem publicada.** Espera o OK do proprietário. O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
+  `.ai/reports/T-0101-review.md`.
+
 ## Vendas e Caixa (PDV): vender, receber e encaminhar no mesmo atendimento (22/12/2026, contratos 0.83.0 sem mudança, ADR-0063, T-0100)
 
 - **Por quê:** pedido do proprietário de 22/12/2026. A recepção confirmava a venda numa tela, abria o caixa em outra, recebia numa janela e
