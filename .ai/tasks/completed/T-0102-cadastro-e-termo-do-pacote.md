@@ -51,3 +51,4 @@ Resultados em `.ai/reports/T-0102-review.md`.
 ## Histórico
 - 2026-12-22 — criada e iniciada (pedido do proprietário, pela sessão principal)
 - 2026-12-22 — construída e revisada; aguarda o OK do proprietário para integrar, publicar (com backup) e ligar
+- 2026-12-22 — integrada na `develop`, com o OK do proprietário ("Pode juntar") e a tela nova desligada; ainda não publicada (tem migração: exige o backup dele)

@@ -41,3 +41,4 @@ Resultados em `.ai/reports/T-0101-review.md`.
 - 2026-12-22 — criada e iniciada (pedido do proprietário, pela sessão principal)
 - 2026-12-22 — leitura do documento concluída nos primeiros commits (até `e41af074`)
 - 2026-12-22 — dez telas, testes e parecer concluídos; enviada para a branch, esperando a integração pela sessão principal
+- 2026-12-22 — integrada na `develop`, com o OK do proprietário ("Pode juntar") e a tela nova desligada; ainda não publicada (tem migração: exige o backup dele)
