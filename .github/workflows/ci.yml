@@ -174,7 +174,7 @@ jobs:
   balcao:
     name: Vendas e caixa (balcão, estoque e fechamento)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     # Banco efêmero próprio. A regressão clássica continua no job e2e.
     env:
       SALES_DESK_UNITS: '*'
@@ -238,6 +238,17 @@ jobs:
         env:
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
+
+      # O Financeiro novo (ADR-0064) entra desligado: o job e2e continua conferindo as telas anteriores.
+      - name: Financeiro novo no Chrome e no Firefox
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e financeiro.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Financeiro novo, da nota ao acerto, com API e PostgreSQL de teste
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-finance-redesign --workers=1 --retries=0 --reporter=list
 
   segredos:
     name: Varredura de segredos (gitleaks)

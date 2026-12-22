@@ -324,7 +324,7 @@ function CashFlow() {
                           <Money value={r.balance} className={r.balance.startsWith("-") ? "text-danger" : ""} />
                         )}
                         {r.other !== null && cents(r.other) !== 0n && (
-                          <span className="block text-xs font-normal text-muted-foreground">
+                          <span className="ml-auto block max-w-40 text-xs font-normal whitespace-normal text-muted-foreground @3xl:max-w-none">
                             inclui <Money value={r.other} signed /> de saldo inicial ou transferência
                           </span>
                         )}
@@ -449,6 +449,8 @@ function FlowChart({
       <div aria-hidden="true" className={styles.chart}>
         <ChartContainer config={{ rIn: { label: "Entradas" } }} className="h-56 w-full @2xl:h-72">
           <ComposedChart
+            // O desenho é decorativo (a tabela tem os mesmos números): fora da ordem do teclado.
+            accessibilityLayer={false}
             data={data}
             stackOffset="sign"
             margin={{ top: 8, right: 8, bottom: 0, left: 0 }}
