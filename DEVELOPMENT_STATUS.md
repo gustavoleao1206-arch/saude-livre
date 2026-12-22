@@ -44,8 +44,10 @@ _Atualizado em 21/12/2026 pelo Claude._
   anterior continua, e cada pessoa pode voltar a ela. Como ligar e conferir: `docs/estoque-cca/TELA-NOVA.md`.
 - **Migração `20261221180000_estoque_conferencia_da_nota`:** só cria a tabela `stock_receipt_drafts`. Nenhum saldo, lote, custo ou cadastro muda.
 - **No ar desde 21/12/2026 às 20h33** (publicação 142, producao `7a5ddb9d`, main `b3da710a`), com backup e OK do proprietário. A migração entrou na subida do contêiner
-  (que só fica saudável com ela aplicada). Não repetir. **Continua desligada:** `STOCK_REDESIGN_UNITS` não foi definida; ligar só com o OK do
-  proprietário (recomendado: Serraria primeiro). Parecer e testes em `.ai/reports/T-0098-review.md`.
+  (que só fica saudável com ela aplicada). Não repetir. **Ligada só na Serraria** desde as 20h41 de 21/12/2026 ("Ligar na serraria":
+  `STOCK_REDESIGN_UNITS` com o id da Serraria, reinício 143). Conferida no login do proprietário às 20h53, sem gravar: 171 disponíveis, 13
+  vacinas com saldo e 18 sem, iguais à central anterior; "Nova entrada" abre sem nota em conferência. A Ponta Verde continua na central anterior
+  e só liga com novo OK. Parecer e testes em `.ai/reports/T-0098-review.md`.
 
 ## Emissor nacional no leiaute v1.02 (21/12/2026, sem mudar os contratos, ADR-0049 §3 e ADR-0050)
 
