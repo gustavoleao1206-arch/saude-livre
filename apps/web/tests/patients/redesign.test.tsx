@@ -376,7 +376,10 @@ describe("edição", () => {
     await waitFor(() => expect(calls.update).toHaveBeenCalledOnce());
     expect(calls.update.mock.calls[0]).toEqual([
       patientId(1),
-      expect.objectContaining({ version: expect.any(Number), phones: expect.arrayContaining([{ number: "(82) 96666-5555", whatsapp: true }]) }),
+      expect.objectContaining({
+        version: expect.any(Number),
+        phones: expect.arrayContaining([{ number: "(82) 96666-5555", whatsapp: true }]),
+      }),
     ]);
   });
   it("desvincular encerra só a relação, com o motivo", async () => {

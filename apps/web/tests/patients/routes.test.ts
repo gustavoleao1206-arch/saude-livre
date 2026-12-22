@@ -18,10 +18,14 @@ beforeEach(() => {
   navigation.notFound.mockClear();
 });
 it.each([DetailPage, EditPage])("rota rejeita id inválido antes de renderizar a tela", async (page) => {
-  await expect(page({ params: Promise.resolve({ id: "id-invalido" }), searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_NOT_FOUND");
+  await expect(
+    page({ params: Promise.resolve({ id: "id-invalido" }), searchParams: Promise.resolve({}) }),
+  ).rejects.toThrow("NEXT_NOT_FOUND");
   expect(navigation.notFound).toHaveBeenCalledOnce();
 });
 it.each([DetailPage, EditPage])("rota aceita UUID válido", async (page) => {
-  await expect(page({ params: Promise.resolve({ id: patientId(1) }), searchParams: Promise.resolve({}) })).resolves.toBeDefined();
+  await expect(
+    page({ params: Promise.resolve({ id: patientId(1) }), searchParams: Promise.resolve({}) }),
+  ).resolves.toBeDefined();
   expect(navigation.notFound).not.toHaveBeenCalled();
 });
