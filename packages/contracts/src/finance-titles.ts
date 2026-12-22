@@ -474,8 +474,34 @@ export const FinanceTitleCreateRequestSchema = z
     competence: CompetenceMonthSchema.nullable().default(null),
     /** (0.76.0, ADR-0057 §5) O que a CCA retém do fornecedor; o valor da conta é o bruto. Só a pagar, sem parcelas. */
     withholdings: WithholdingsInputSchema.default([]),
+    /** (0.85.0, ADR-0064) A emissão do documento, até hoje; sem ela, o dia do lançamento. */
+    issuedOn: IsoDateSchema.nullable().default(null),
+    /**
+     * (0.85.0, ADR-0064) As parcelas como estão nos boletos, cada uma com o vencimento, o valor e o código. A quantidade é
+     * `installments`, a primeira vence em `dueOn` e a soma é `amount`. Sem elas, o valor se divide em partes iguais, mês a mês.
+     */
+    parcels: z
+      .array(
+        z.object({
+          dueOn: IsoDateSchema,
+          amount: MoneySchema.refine((v) => Number(v) > 0, 'O valor precisa ser maior que zero'),
+          paymentCode: nullableFormField(PaymentCodeInputSchema).default(null),
+        }),
+      )
+      .max(MAX_MANUAL_TITLE_INSTALLMENTS)
+      .default([]),
   })
   .superRefine((v, ctx) => {
+    if (v.parcels.length > 0) {
+      const issue = (message: string) => ctx.addIssue({ code: 'custom', path: ['parcels'], message });
+      const codes = v.parcels.flatMap((p) => p.paymentCode ?? []);
+      const sum = v.parcels.reduce((total, p) => total + moneyToCents(p.amount), 0n);
+      if (v.parcels.length < 2 || v.parcels.length !== v.installments) issue('Informe todas as parcelas');
+      else if (v.parcels[0]!.dueOn !== v.dueOn) issue('A primeira parcela vence na data da conta');
+      else if (sum !== moneyToCents(v.amount)) issue('A soma das parcelas é diferente do valor da conta');
+      else if (codes.length > 0 && v.direction !== 'payable') issue('O código de pagamento é só da conta a pagar');
+      else if (new Set(codes).size !== codes.length) issue('O mesmo código de pagamento está em duas parcelas');
+    }
     if (v.withholdings.length > 0) {
       const message =
         v.direction !== 'payable'

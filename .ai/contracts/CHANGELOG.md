@@ -1,5 +1,29 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.85.0 — 2026-12-22 (Leitura do documento da conta a pagar e vínculo com a conta que já existe)
+
+ADR-0064, T-0101. Migração `20261222120000_m06_documento_da_conta`, só de acréscimo. A 0.84.0 é da frente de caixa (ADR-0063).
+
+### Novo
+- `POST /finance/titles/document-matches` (`finance.write`) → `FinanceDocumentMatchList`: as contas a pagar que podem ser as do documento lido, com o
+  nível (`duplicate`, `exact`, `possible`), os motivos e o que dá para fazer (`link`, `split`, `none`). Só leitura. Fornecedor e valor iguais, sozinhos,
+  dão no máximo `possible`.
+- `POST /finance/titles/link-document` (`finance.write`; `Idempotency-Key`) → `FinanceTitleList`: completa o vencimento, o código de pagamento e o número da
+  conta, ou divide a conta "a conferir" nas parcelas dos boletos, com a mesma origem. O valor total não muda, e repetir não muda nada.
+- `GET` e `POST /finance/titles/:id/attachments` e `GET /finance/titles/attachments/:id/file`: o arquivo original da conta (PDF, JPG, PNG, WebP ou XML; até 5 MB;
+  até 10 por conta). Só inclusão. O nome vai no cabeçalho `X-File-Name` (`encodeURIComponent`), nunca na URL.
+- `FinanceTitleDocumentDraft`: `supplier.cpfMasked`, `supplierSuggestions`, `series`, `issuedOn`, `documentTotal`, `parcels`, `uncertain`, `conflicts`, `payer`, `pages` e
+  `method`. O código de pagamento vale mais que o valor impresso, e a diferença vai em `conflicts`.
+- `DocumentReadingStatus.ocrEnabled`: o reconhecimento de texto das fotos está ligado no servidor.
+- `FinanceTitleCreateRequest`: `issuedOn` (a competência passa a ser a da emissão) e `parcels` (vencimento, valor e código de cada boleto).
+- Problemas `finance.payment_code_in_use` (409), `finance.attachment_invalid` (422) e `finance.attachment_limit` (409).
+- Ações de auditoria `finance.title_document_linked` e `finance.title_attachment_added`.
+
+### Mudou
+- `POST` e `PATCH /finance/titles`: o código de pagamento com valor fixo não entra em duas contas; a cancelada não conta (`finance.payment_code_in_use`).
+- `DocumentReadingWarning`: avisos novos (senha, arquivo com defeito, foto sem reconhecimento, ilegível, páginas não lidas, mais de um boleto, mais de um fornecedor,
+  soma das parcelas, documento de outra unidade ou de outra empresa).
+
 ## 0.83.0 — 2026-12-21 (Tabela da tela de preços: o vigente, o agendado e a busca)
 
 ADR-0062, T-0099. Sem migração. Só leitura: nada muda no cadastro de preço nem nas rotas que já existem.

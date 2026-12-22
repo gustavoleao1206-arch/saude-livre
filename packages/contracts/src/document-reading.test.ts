@@ -105,7 +105,46 @@ describe('leitura de documentos', () => {
       categoryId: null,
       installments: null,
       recurringMatch: null,
+      supplierSuggestions: [],
+      series: null,
+      issuedOn: null,
+      documentTotal: null,
+      parcels: [],
+      uncertain: [],
+      conflicts: [],
+      payer: null,
+      pages: { total: 0, read: 0 },
+      method: 'none',
     };
     expect(FinanceTitleDocumentDraftSchema.parse(empty)).toEqual(empty);
+  });
+});
+
+describe('0.85.0 (ADR-0064): emissão e parcelas no lançamento', () => {
+  const second = parsePaymentCode(boletoBarcode('2027-01-20', 8000), '2026-12-03');
+  if (!second.ok) throw new Error('boleto sintético inválido');
+  const parcels = [
+    { dueOn: '2026-12-20', amount: '79.90', paymentCode: null },
+    { dueOn: '2027-01-20', amount: '80.00', paymentCode: second.digitableLine },
+  ];
+  const parse = (patch: object) => FinanceTitleCreateRequestSchema.safeParse({ ...base, ...patch });
+  const message = (patch: object) => parse(patch).error?.issues[0]?.message;
+
+  it('o que já existia continua valendo sem os campos novos', () => {
+    expect(parse({}).data).toMatchObject({ dueOn: '2026-12-20', amount: '159.90', installments: 1 });
+  });
+
+  it('as parcelas somam o valor, começam no vencimento e têm a quantidade certa', () => {
+    expect(parse({ installments: 2, parcels }).success).toBe(true);
+    expect(parse({ installments: 3, parcels }).success).toBe(false);
+    expect(parse({ installments: 2, parcels, amount: '159.91' }).success).toBe(false);
+    expect(parse({ installments: 2, parcels, dueOn: '2027-01-20' }).success).toBe(false);
+    expect(message({ installments: 2, parcels, amount: '159.91' })).toMatch(/soma/i);
+  });
+
+  it('o mesmo código em duas parcelas e código em conta a receber são recusados', () => {
+    const same = parcels.map((p) => ({ ...p, paymentCode: second.digitableLine }));
+    expect(parse({ installments: 2, parcels: same }).success).toBe(false);
+    expect(parse({ installments: 2, parcels, direction: 'receivable' }).success).toBe(false);
   });
 });

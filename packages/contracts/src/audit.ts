@@ -251,6 +251,9 @@ export const AUDIT_ACTIONS = [
   'company_contract.cancelled',
   'finance.title_created',
   'finance.title_updated',
+  // 0.85.0 (ADR-0064): o boleto ligado à conta que já existia e o arquivo guardado nela.
+  'finance.title_document_linked',
+  'finance.title_attachment_added',
   'finance.title_reviewed',
   'finance.title_approved',
   'finance.title_cancelled',
@@ -770,6 +773,8 @@ export const AUDIT_ACTION_LABELS: Record<AuditAction, string> = {
   'company_contract.cancelled': 'Contrato de empresa cancelado',
   'finance.title_created': 'Título lançado',
   'finance.title_updated': 'Título alterado',
+  'finance.title_document_linked': 'Documento ligado ao título',
+  'finance.title_attachment_added': 'Arquivo guardado no título',
   'finance.title_reviewed': 'Título conferido',
   'finance.title_approved': 'Título aprovado para pagamento',
   'finance.title_cancelled': 'Título cancelado',
