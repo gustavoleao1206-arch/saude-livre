@@ -2,6 +2,8 @@ import { cookies } from "next/headers";
 import { AppShell } from "@/components/shell/app-shell";
 import { catalogUnits } from "@/features/catalog/workspace/units";
 import { PackageProvider } from "@/features/packages/rollout";
+import { PatientRedesignProvider } from "@/features/patients/redesign/rollout";
+import { patientRedesignUnits } from "@/features/patients/redesign/units";
 import { DeskProvider } from "@/features/sales/rollout";
 import { pdvUnits } from "@/features/sales/pdv/units";
 import { getSessionContext } from "@/lib/session/server";
@@ -25,7 +27,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       pdvUnits={pdvUnits(session)}
     >
       <DeskProvider units={enabled}>
-        <PackageProvider units={packageUnits}>{children}</PackageProvider>
+        <PackageProvider units={packageUnits}>
+          <PatientRedesignProvider units={patientRedesignUnits(session)}>{children}</PatientRedesignProvider>
+        </PackageProvider>
       </DeskProvider>
     </AppShell>
   );

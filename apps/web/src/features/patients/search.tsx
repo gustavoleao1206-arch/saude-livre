@@ -17,10 +17,18 @@ export function PatientSearch({
   onSelect,
   excludeId,
   recent = true,
+  compact = false,
+  onTyped,
+  unavailable,
 }: {
   onSelect?: (p: C.PatientListItem) => void;
   excludeId?: string;
   recent?: boolean;
+  /** (ADR-0065) No painel de vínculo: sem moldura própria, com o foco no campo e os dados que separam homônimos. */
+  compact?: boolean;
+  /** (ADR-0065) O que está digitado, para o cadastro novo aproveitar. */
+  onTyped?: (typed: { query: string; birthDate: string; searched: boolean }) => void;
+  unavailable?: (p: C.PatientListItem) => string | null;
 }) {
   const router = useRouter();
   const session = useSession();
@@ -76,6 +84,7 @@ export function PatientSearch({
     setResult(null);
     setBusy(true);
     setSearched(true);
+    onTyped?.({ query: foreign ? "" : query, birthDate, searched: true });
     try {
       const data = await api.search(parsed.data);
       if (sequence.current === current) setResult(data);
@@ -88,7 +97,7 @@ export function PatientSearch({
   return (
     <div className="space-y-5">
       <div
-        className="surface space-y-4 p-4 sm:p-6"
+        className={compact ? "space-y-4" : "surface space-y-4 p-4 sm:p-6"}
         role="search"
         aria-label="Busca de cadastros"
         onKeyDown={(e) => {
@@ -126,12 +135,16 @@ export function PatientSearch({
         {!foreign ? (
           <div className="space-y-2">
             <label className="text-sm font-medium" htmlFor={`${id}-query`}>
-              Buscar pessoa
+              {compact ? "Buscar pessoa cadastrada" : "Buscar pessoa"}
             </label>
             <Input
               id={`${id}-query`}
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              autoFocus={compact}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                onTyped?.({ query: e.target.value, birthDate, searched });
+              }}
               placeholder="Nome, CPF, CNS ou telefone"
               aria-invalid={!!hint}
               aria-describedby={`${id}-hint`}
@@ -191,7 +204,14 @@ export function PatientSearch({
         <div className="flex flex-wrap items-end gap-4">
           <label className="min-w-0 space-y-2 text-sm">
             Nascimento (opcional)
-            <Input type="date" value={birthDate} onChange={(e) => setBirthDate(e.target.value)} />
+            <Input
+              type="date"
+              value={birthDate}
+              onChange={(e) => {
+                setBirthDate(e.target.value);
+                onTyped?.({ query: foreign ? "" : query, birthDate: e.target.value, searched });
+              }}
+            />
           </label>
           <label className="flex min-h-11 items-center gap-2 text-sm">
             <input type="checkbox" checked={includeInactive} onChange={(e) => setInactive(e.target.checked)} />
@@ -228,7 +248,9 @@ export function PatientSearch({
       {busy && <p role="status">Buscando cadastros…</p>}
       {!busy && result && (
         <section className="space-y-3" aria-label={searched ? "Resultado da busca" : "Últimos cadastros abertos"}>
-          <h2 className="text-lg font-semibold">{searched ? "Resultado da busca" : "Últimos cadastros abertos"}</h2>
+          <h2 className={compact ? "sr-only" : "text-lg font-semibold"}>
+            {searched ? "Resultado da busca" : "Últimos cadastros abertos"}
+          </h2>
           {searched && (
             <p role="status" className="text-sm text-muted-foreground">
               {result.items.filter((p) => p.id !== excludeId).length
@@ -245,6 +267,8 @@ export function PatientSearch({
             <PersonList
               items={result.items.filter((p) => p.id !== excludeId)}
               onSelect={onSelect}
+              distinguish={compact}
+              unavailable={unavailable}
               actions={
                 onSelect
                   ? undefined

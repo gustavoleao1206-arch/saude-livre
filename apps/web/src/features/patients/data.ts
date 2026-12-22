@@ -47,8 +47,11 @@ export interface PatientsData {
    * consulta está fora do ar ou desligada, e o cadastro segue à mão. Limites próprios de uso (20/h, 100/dia).
    */
   cpfLookup(input: C.PatientCpfLookupRequest): Promise<C.PatientCpfLookupResult>;
-  /** `POST /patients` (`patients.write`) → 201. Responsáveis e consentimentos iniciais no mesmo corpo. */
-  create(input: C.PatientCreateRequest): Promise<C.Patient>;
+  /**
+   * `POST /patients` (`patients.write`) → 201. Responsáveis e consentimentos iniciais no mesmo corpo. Para repetir o
+   * MESMO pedido (clique duplo, rede caiu antes da resposta), passe a mesma chave: não nasce outro cadastro.
+   */
+  create(input: C.PatientCreateRequest, key?: string): Promise<C.Patient>;
   /** `GET /patients/:id` (`patients.read`): registra a abertura e entra nos "últimos abertos". */
   get(id: string): Promise<C.Patient>;
   /** `PATCH /patients/:id` (`patients.write`) com `version` (trava otimista). */
@@ -104,7 +107,7 @@ function uuid(id: string): string {
 export function createPatientsData(session: C.SessionContext): PatientsData {
   const unit = { "x-unit-id": session.activeUnitId };
   /** Cabeçalhos de uma criação (unidade + chave de idempotência nova). */
-  const creation = () => ({ ...unit, "Idempotency-Key": idempotencyKey() });
+  const creation = (key = idempotencyKey()) => ({ ...unit, "Idempotency-Key": key });
   const patient = (id: string) => ({ path: { id: uuid(id) }, header: unit });
   const link = (id: string, linkId: string) => ({ path: { id: uuid(id), linkId: uuid(linkId) }, header: unit });
 
@@ -145,11 +148,11 @@ export function createPatientsData(session: C.SessionContext): PatientsData {
           body: parseInput(C.PatientCpfLookupRequestSchema, input),
         }),
       ),
-    create: async (input) =>
+    create: async (input, key) =>
       parseData(
         C.PatientSchema,
         await browserApi.POST("/api/v1/patients", {
-          params: { header: creation() },
+          params: { header: creation(key) },
           body: parseInput(C.PatientCreateRequestSchema, input),
         }),
       ),

@@ -1,0 +1,65 @@
+import { UuidSchema } from "@sl/contracts";
+
+/**
+ * (ADR-0065) De onde a pessoa veio e para onde volta depois de salvar a ficha. O endereço leva só um nome desta lista
+ * e os ids da venda e do item: nunca um link pronto, para ninguém ser levado a outro lugar.
+ */
+const places = {
+  orcamento: {
+    href: (sale?: string) => (sale ? `/vendas/${sale}/editar` : "/vendas/nova"),
+    save: "Salvar e voltar ao orçamento",
+    back: "Voltar ao orçamento",
+  },
+  venda: {
+    href: (sale?: string) => (sale ? `/vendas/${sale}` : "/vendas"),
+    save: "Salvar e voltar à venda",
+    back: "Voltar à venda",
+  },
+  termo: {
+    href: (sale?: string, item?: string) => (sale && item ? `/vendas/${sale}/pacote/${item}` : "/pacotes"),
+    save: "Salvar e voltar ao termo",
+    back: "Voltar ao termo",
+  },
+} as const;
+export type ReturnPlace = keyof typeof places;
+export type ReturnTarget = {
+  place: ReturnPlace;
+  sale?: string;
+  item?: string;
+  href: string;
+  save: string;
+  back: string;
+};
+/** O que a tela de origem pede para abrir na ficha. */
+export const FOCUS_FIELDS = ["cpf", "nascimento", "contato", "responsavel", "vinculos"] as const;
+export type FocusField = (typeof FOCUS_FIELDS)[number];
+export type RecordParams = { voltar?: unknown; venda?: unknown; item?: unknown; abrir?: unknown };
+const id = (value: unknown) => UuidSchema.safeParse(value).data;
+
+export function returnTarget({ voltar, venda, item }: RecordParams): ReturnTarget | undefined {
+  if (typeof voltar !== "string" || !Object.hasOwn(places, voltar)) return;
+  const place = voltar as ReturnPlace;
+  const sale = id(venda);
+  const saleItem = id(item);
+  const { href, save, back } = places[place];
+  return { place, sale, item: saleItem, href: href(sale, saleItem), save, back };
+}
+export function focusField({ abrir }: RecordParams): FocusField | undefined {
+  return FOCUS_FIELDS.find((field) => field === abrir);
+}
+/** O endereço da ficha (nova ou de uma pessoa), com a volta para o ponto de origem. */
+export function recordHref(
+  personId: string | null,
+  from?: { place: ReturnPlace; sale?: string; item?: string },
+  focus?: FocusField,
+) {
+  const query = new URLSearchParams();
+  if (from) {
+    query.set("voltar", from.place);
+    if (from.sale) query.set("venda", from.sale);
+    if (from.item) query.set("item", from.item);
+  }
+  if (focus) query.set("abrir", focus);
+  const search = query.toString();
+  return (personId ? `/pacientes/${personId}/editar` : "/pacientes/novo") + (search && `?${search}`);
+}
