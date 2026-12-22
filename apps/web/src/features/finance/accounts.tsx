@@ -20,9 +20,16 @@ import {
   formatMoney,
   optionsFor,
 } from "@/features/sales/shared";
-export function AccountsPage() {
+export function AccountsPage({ back }: { back?: { href: string; label: string } }) {
   return (
     <CommercePage title="Contas financeiras" finance permission="finance.read">
+      {back && (
+        <Button asChild variant="outline">
+          <Link href={back.href} prefetch={false}>
+            {back.label}
+          </Link>
+        </Button>
+      )}
       <Accounts />
     </CommercePage>
   );

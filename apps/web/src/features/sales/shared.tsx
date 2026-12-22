@@ -1,5 +1,6 @@
 "use client";
 import { DeskShell } from "./desk-shell";
+import { PdvShell } from "./pdv/shell";
 import { GROUPS } from "@/config/navigation";
 import { useDeskView } from "./rollout";
 import Link from "next/link";
@@ -53,9 +54,10 @@ export function CommercePage({
   const companies = permission.startsWith("companies.");
   const cash = permission === "sales.cash.operate";
   const view = useDeskView();
+  const Shell = view.pdv ? PdvShell : DeskShell;
   if (view.enabled && allowed && !companies && !finance)
     return (
-      <DeskShell
+      <Shell
         key={[
           session.tenant.id,
           session.user.id,
@@ -67,7 +69,7 @@ export function CommercePage({
         consult={consult}
       >
         {children}
-      </DeskShell>
+      </Shell>
     );
   const links = companies
     ? [
@@ -88,10 +90,12 @@ export function CommercePage({
           ...(session.networkPermissions.includes("finance.read")
             ? [["/financeiro/acerto-entre-cnpjs", "Acerto entre CNPJs"]]
             : []),
-          ...(!session.permissions.includes("sales.approve") &&
-          (session.permissions.includes("finance.read") || session.permissions.includes("finance.write"))
-            ? [["/vendas/aprovacoes", "Conferência de caixas"]]
-            : []),
+          ...(view.pdv
+            ? [["/financeiro/caixas", "Gestão de caixas"]]
+            : !session.permissions.includes("sales.approve") &&
+                (session.permissions.includes("finance.read") || session.permissions.includes("finance.write"))
+              ? [["/vendas/aprovacoes", "Conferência de caixas"]]
+              : []),
         ]
       : cash
         ? [

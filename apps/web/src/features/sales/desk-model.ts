@@ -65,6 +65,21 @@ export function integrationText(r: Row, key: "fiscal" | "rnds", session: C.Sessi
   const text = key === "rnds" && value.state === "processing" ? "Enviando" : (states[value.state] ?? "A conferir");
   return (value.kind === "cancel" ? "Cancelamento · " : "") + text;
 }
+/** (ADR-0063) A próxima ação de cada linha no PDV: curta, e sempre no próprio atendimento quando é venda ou caixa. */
+export function pdvAction(row: Row, s: C.SessionContext): { text: string; href?: string; pay?: boolean } {
+  const base = primaryAction(row, s);
+  const attendance = `/vendas/${row.id}?acao=receber`;
+  if (row.appointment) return base.text === "Iniciar venda" ? { ...base, text: "Atender" } : base;
+  if (row.status === "draft") return base.href ? { ...base, text: "Retomar" } : { text: "Abrir" };
+  if (row.status === "awaiting_approval") return { text: "Revisar", href: "/vendas/" + row.id };
+  if (row.status !== "confirmed") return { text: "Abrir", href: "/vendas/" + row.id };
+  if (base.pay) return { ...base, href: attendance };
+  if (row.waiting) return { text: "Encaminhar", href: attendance };
+  if (row.fiscal?.attention || row.rnds?.attention)
+    return base.href ? { ...base, text: "Revisar" } : { text: "Revisar" };
+  if (base.text === "Ver fatura") return base;
+  return { text: "Abrir", href: attendance };
+}
 export function primaryAction(row: Row, s: C.SessionContext) {
   const write = s.permissions.includes("sales.write");
   const pay = write && s.permissions.includes("sales.cash.operate");

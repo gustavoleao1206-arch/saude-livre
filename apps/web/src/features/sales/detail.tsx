@@ -6,7 +6,8 @@ import { SaleFiscalSection } from "@/features/fiscal/sale-section";
 import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useFrontDesk } from "./rollout";
+import { useFrontDesk, usePdv } from "./rollout";
+import { PdvSale } from "./pdv/sale";
 import { SaleHandoff } from "./desk-panel";
 import { useCallback, useState, useEffect } from "react";
 import * as C from "@sl/contracts";
@@ -41,10 +42,24 @@ import {
 } from "./requests";
 import { InvoiceTable } from "./invoice";
 import { Receipt } from "./receipt";
-export function SaleDetailPage({ id, receive = false }: { id: string; receive?: boolean }) {
+export function SaleDetailPage({
+  id,
+  receive = false,
+  used = [],
+}: {
+  id: string;
+  receive?: boolean;
+  /** (ADR-0063) Doses já pagas escolhidas para este atendimento, só por identificador. */
+  used?: readonly string[];
+}) {
+  const pdv = usePdv();
   return (
-    <CommercePage title="Detalhes da venda">
-      <SaleDetail key={id} id={id} receive={receive} />
+    <CommercePage title={pdv && receive ? "Atendimento" : "Detalhes da venda"}>
+      {pdv && receive ? (
+        <PdvSale key={id} id={id} used={used} fallback={<SaleDetail id={id} receive={false} />} />
+      ) : (
+        <SaleDetail key={id} id={id} receive={receive} />
+      )}
     </CommercePage>
   );
 }
@@ -152,6 +167,7 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
     ),
   );
   const desk = useFrontDesk();
+  const pdv = usePdv();
   const [action, setAction] = useState<"pay" | "cancel" | "exchange" | null>(desk && receive ? "pay" : null),
     [beneficiary, setBeneficiary] = useState<C.DoseEntitlement | null>(null),
     [correction, setCorrection] = useState<C.SalePayment | null>(null),
@@ -231,10 +247,21 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
             />
             {can("sales.write") && sale.status === "confirmed" && (
               <div className="flex flex-wrap gap-2">
-                {sale.billing === "counter" && C.moneyToCents(sale.openBalance) > 0n && (
-                  <Button disabled={state.loading} onClick={() => setAction("pay")}>
-                    Receber
+                {pdv && sale.unitId === unitId ? (
+                  <Button asChild>
+                    <Link href={`/vendas/${sale.id}?acao=receber`} prefetch={false}>
+                      {sale.billing === "counter" && C.moneyToCents(sale.openBalance) > 0n
+                        ? `Receber ${formatMoney(sale.openBalance)}`
+                        : "Abrir atendimento"}
+                    </Link>
                   </Button>
+                ) : (
+                  sale.billing === "counter" &&
+                  C.moneyToCents(sale.openBalance) > 0n && (
+                    <Button disabled={state.loading} onClick={() => setAction("pay")}>
+                      Receber
+                    </Button>
+                  )
                 )}
               </div>
             )}

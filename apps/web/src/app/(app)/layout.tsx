@@ -3,6 +3,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { catalogUnits } from "@/features/catalog/workspace/units";
 import { PackageProvider } from "@/features/packages/rollout";
 import { DeskProvider } from "@/features/sales/rollout";
+import { pdvUnits } from "@/features/sales/pdv/units";
 import { getSessionContext } from "@/lib/session/server";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Contexto da sessão para o shell (GET /me). NÃO protege as páginas: numa navegação no cliente
@@ -17,7 +18,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   // Os atalhos da agenda e do paciente seguem a mesma ativação da frente de caixa.
   const enabled = session.units.filter((u) => configured.includes("*") || configured.includes(u.id)).map((u) => u.id);
   return (
-    <AppShell session={session} defaultOpen={defaultOpen} catalogUnits={catalogUnits(session)}>
+    <AppShell
+      session={session}
+      defaultOpen={defaultOpen}
+      catalogUnits={catalogUnits(session)}
+      pdvUnits={pdvUnits(session)}
+    >
       <DeskProvider units={enabled}>
         <PackageProvider units={packageUnits}>{children}</PackageProvider>
       </DeskProvider>
