@@ -1,6 +1,22 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 21/12/2026 pelo Claude._
+_Atualizado em 22/12/2026 pelo Claude._
+
+## Vendas e Caixa (PDV): vender, receber e encaminhar no mesmo atendimento (22/12/2026, contratos 0.83.0 sem mudança, ADR-0063, T-0100)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A recepção confirmava a venda numa tela, abria o caixa em outra, recebia numa janela e
+  registrava a chegada em Agendamentos, procurando a pessoa de novo.
+- **Recepção:** a venda confirmada continua na mesma área, já no recebimento. "Abrir caixa" é um painel por cima da venda. A dose de um pacote
+  pago entra sem nova cobrança. "Encaminhar à sala" registra a chegada de cada pessoa. O mesmo atendimento medido antes e depois (caixa fechado,
+  venda nova, dinheiro, uma pessoa à sala): de 26 para 20 ações e de 6 para 3 telas.
+- **Financeiro:** "Gestão de caixas" (`/financeiro/caixas`) abre a conferência das mesmas sessões. Nenhuma permissão mudou, e o valor esperado
+  continua escondido de quem opera.
+- **Resposta perdida de pagamento:** a tela consulta a venda antes de repetir, e repetir usa a mesma chave. Não há cobrança dupla.
+- **Só interface:** nenhuma rota, contrato, tabela ou permissão nova. Sem migração.
+- **Desligada por padrão.** `SALES_PDV_UNITS` liga por unidade (ids separados por vírgulas, ou `*`), só onde `SALES_DESK_UNITS` já está ligada.
+  Vazia, continua o balcão anterior, com os mesmos dados. Como ligar, conferir e voltar: `docs/vendas-caixa/PDV.md`.
+- **Pronta na branch `feature/claude-pdv-unificado`. Não integrada, não publicada e não ligada.** Parecer, matriz de preservação e resultado dos
+  testes T01 a T12 em `.ai/reports/T-0100-review.md`.
 
 ## Preços e serviços: tela nova (21/12/2026, contratos 0.83.0, ADR-0062, T-0099)
 
