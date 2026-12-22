@@ -162,7 +162,11 @@ test("menu: os dez endereços em quatro grupos curtos, no computador e no celula
   await page.goto("/financeiro");
   await settled(page);
   const links = menu(page).locator('a[href^="/financeiro"]');
-  await expect(links).toHaveText(SCREENS.map((s) => new RegExp(`^${s.menu}`)));
+  // Com o PDV ligado (ADR-0063), o caixa vira a gestão de caixas, que mora em /financeiro e entra logo depois do fluxo.
+  const pdv = process.env.SALES_PDV_UNITS === "*";
+  const labels = SCREENS.map((s) => s.menu);
+  if (pdv) labels.splice(1, 0, "Gestão de caixas");
+  await expect(links).toHaveText(labels.map((label) => new RegExp(`^${label}`)));
   for (const group of ["Visão geral", "Recebimentos e pagamentos", "Bancos", "Administração"])
     await expect(
       menu(page)
@@ -170,10 +174,9 @@ test("menu: os dez endereços em quatro grupos curtos, no computador e no celula
         .filter({ hasText: new RegExp(`^${group}$`) }),
     ).toHaveCount(1);
   // O caixa continua a um clique.
-  await expect(menu(page).getByRole("link", { name: "Frente de caixa", exact: true })).toHaveAttribute(
-    "href",
-    "/caixa",
-  );
+  await expect(
+    menu(page).getByRole("link", { name: pdv ? "Gestão de caixas" : "Frente de caixa", exact: true }),
+  ).toHaveAttribute("href", pdv ? "/financeiro/caixas" : "/caixa");
   await page.setViewportSize({ width: 390, height: 844 });
   await expect(menu(page)).toHaveCount(0);
   await page.getByRole("button", { name: "Alternar menu lateral" }).click();
