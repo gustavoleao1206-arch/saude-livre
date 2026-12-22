@@ -26,6 +26,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { displayNameOf } from '../patients/patient-rules.js';
 import { invoiceOf } from './sale-invoice.js';
+import { packagePartiesView } from './sale-parties.service.js';
 
 export const SALE_INCLUDE = {
   items: { orderBy: { position: 'asc' } },
@@ -317,6 +318,10 @@ function toRequest(
 export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Promise<Sale> {
   const names = await namesFor(tx, [sale]);
   const warnings = await packageWarnings(tx, sale);
+  const contracts = await packagePartiesView(
+    tx,
+    sale.items.filter((i) => i.itemKind === 'package').map((i) => i.id),
+  );
   const bank = await confirmations(tx, sale.payments);
   const payments = new Map(sale.payments.map((p) => [p.id, p]));
   const counts = await tx.doseEntitlement.groupBy({
@@ -395,6 +400,8 @@ export async function saleView(tx: TenantTransactionClient, sale: SaleRow): Prom
                 versionNumber: names.packageVersion.get(i.packageVersionId) ?? 1,
                 termVersion: names.packageTerm.get(i.packageTermId) ?? 1,
                 warnings: warnings.get(i.id) ?? [],
+                // ADR-0065: quem contrata, representa e assume a dívida, e a situação do termo.
+                ...contracts.get(i.id),
               },
             }
           : {}),

@@ -38,6 +38,9 @@ export function unknownTermFields(body: string): string[] {
   return [...new Set(found.filter((f) => !Object.hasOwn(PACKAGE_TERM_FIELDS, f)))];
 }
 
+/** O texto tem campos a preencher: só a tela da contratação sabe imprimi-lo. */
+export const hasTermFields = (body: string): boolean => body.search(FIELD) >= 0;
+
 /** Troca os campos numa passada só: um dado que traga chaves não vira outro campo. */
 export const fillTermFields = (body: string, values: Partial<Record<PackageTermField, string>>): string =>
   body.replace(FIELD, (whole, name: string) => {

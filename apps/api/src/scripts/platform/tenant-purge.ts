@@ -208,6 +208,11 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['fiscal_distribution_documents'],
   ['nfe_documents'],
   ['stock_transfer_lines'],
+  // ADR-0065: quem assina aponta o documento, que aponta o item e a unidade; a contratação aponta o item e as pessoas.
+  ['package_term_signers'],
+  ['package_term_documents'],
+  ['package_contracts'],
+  ['package_term_settings'],
   // M05: a origem da venda aponta a dose da agenda, que aponta o direito e a aplicação.
   // O direito aponta o item da venda. As quatro tabelas formam um único ciclo de chaves.
   ['appointment_items', 'vaccine_applications', 'dose_entitlements', 'sale_items'],

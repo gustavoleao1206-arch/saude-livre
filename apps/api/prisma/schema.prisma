@@ -3403,6 +3403,90 @@ model PackageTerm {
   @@map("package_terms")
 }
 
+/// ADR-0065: quem contrata, representa e assume a dívida de um pacote. O item da venda é o contrato.
+model PackageContract {
+  tenantId                    String   @map("tenant_id") @db.Uuid
+  id                          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleItemId                  String   @map("sale_item_id") @db.Uuid
+  contractorPersonId          String?  @map("contractor_person_id") @db.Uuid
+  legalRepresentativePersonId String?  @map("legal_representative_person_id") @db.Uuid
+  /// Nulo = o contratante responde pela dívida (cláusula 9).
+  debtAssumedByPersonId       String?  @map("debt_assumed_by_person_id") @db.Uuid
+  /// Resumos (HMAC) dos dados conferidos, por campo.
+  review                      Json     @default("{}")
+  version                     Int      @default(1)
+  decidedAt                   DateTime @default(now()) @map("decided_at") @db.Timestamptz(6)
+  decidedBy                   String   @map("decided_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, saleItemId], map: "package_contracts_item_key")
+  @@map("package_contracts")
+}
+
+/// ADR-0065: representante da clínica e contato da unidade no termo.
+model PackageTermSetting {
+  tenantId             String   @map("tenant_id") @db.Uuid
+  id                   String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  unitId               String   @map("unit_id") @db.Uuid
+  representativeUserId String?  @map("representative_user_id") @db.Uuid
+  representativeRole   String?  @map("representative_role")
+  contactPhone         String?  @map("contact_phone")
+  contactEmail         String?  @map("contact_email")
+  version              Int      @default(1)
+  updatedAt            DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy            String   @map("updated_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, unitId], map: "package_term_settings_unit_key")
+  @@map("package_term_settings")
+}
+
+/// ADR-0065: o termo enviado para assinatura, com o conteúdo da época cifrado. Nunca muda.
+model PackageTermDocument {
+  tenantId      String              @map("tenant_id") @db.Uuid
+  id            String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  saleItemId    String              @map("sale_item_id") @db.Uuid
+  unitId        String              @map("unit_id") @db.Uuid
+  /// sent | signed | cancelled
+  status        String              @default("sent")
+  provider      String
+  contentSealed Bytes               @map("content_sealed")
+  contentSha256 String              @map("content_sha256") @db.Char(64)
+  review        Json
+  sentAt        DateTime            @default(now()) @map("sent_at") @db.Timestamptz(6)
+  sentBy        String              @map("sent_by") @db.Uuid
+  signedAt      DateTime?           @map("signed_at") @db.Timestamptz(6)
+  cancelledAt   DateTime?           @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy   String?             @map("cancelled_by") @db.Uuid
+  cancelReason  String?             @map("cancel_reason")
+  signers       PackageTermSigner[]
+
+  @@unique([tenantId, id])
+  @@index([tenantId, saleItemId, sentAt(sort: Desc)], map: "package_term_documents_item_idx")
+  @@map("package_term_documents")
+}
+
+/// ADR-0065: quem assina o termo enviado, com o destino mascarado e o comprovante cifrado.
+model PackageTermSigner {
+  tenantId        String              @map("tenant_id") @db.Uuid
+  id              String              @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  documentId      String              @map("document_id") @db.Uuid
+  /// contractor | clinic | financial_guardian
+  role            String
+  personId        String?             @map("person_id") @db.Uuid
+  userId          String?             @map("user_id") @db.Uuid
+  /// whatsapp | email
+  channel         String
+  destinationHint String              @map("destination_hint")
+  signedAt        DateTime?           @map("signed_at") @db.Timestamptz(6)
+  receiptSealed   Bytes?              @map("receipt_sealed")
+  document        PackageTermDocument @relation(fields: [tenantId, documentId], references: [tenantId, id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, documentId, role], map: "package_term_signers_role_key")
+  @@map("package_term_signers")
+}
+
 /// Contato da recepção com a pessoa da lista do CRM (M11 modo A, ADR-0017). Só inclusão, sem texto livre.
 model CrmContact {
   tenantId          String    @map("tenant_id") @db.Uuid
