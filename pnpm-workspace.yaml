@@ -42,6 +42,12 @@ allowBuilds:
 # - effect <=3.22.0 (via @hookform/resolvers) → GHSA-7589-6fvf-x4pw (ReDoS, alta), revisado em 2026-11-20 e
 #   autorizado pelo proprietário; 3.22.4 tem 29 dias e proveniência SLSA. O CRM não usa o effect (só o Zod).
 overrides:
+  # - es-toolkit <1.53.1 (via @nestjs/swagger e recharts) → GHSA-mc5p-3gj7-h877 (alta): o `compat/template`
+  #   compila opções controladas pelo atacante em código executável. Revisado pelo Claude em 22/12/2026, quando o
+  #   aviso apareceu e passou a reprovar a CI de qualquer branch. O CRM não usa `compat/template`, mas o pacote chega
+  #   à API (Swagger) e ao site (gráficos): corrigido na origem. 1.53.2 é de 06/11/2026 e passa da idade mínima de 14
+  #   dias; a 1.54.0 (11/12/2026) ainda não passa.
+  es-toolkit: 1.53.2
   multer: 2.5.0
   valibot: 1.5.0
   effect: 3.22.4
