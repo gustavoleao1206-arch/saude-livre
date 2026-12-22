@@ -53,4 +53,4 @@ Resultados em `.ai/reports/T-0100-review.md`.
 - 2026-12-22 — criada e iniciada (pedido do proprietário, pela sessão principal)
 - 2026-12-22 — construída; revisão independente com 15 achados, todos corrigidos; ensaio de reversão feito
 - 2026-12-22 — integrada na `develop`, com o OK do proprietário ("junte, publique e ligue na unidade serraria primeiro")
-- 2026-12-22 — publicada às 13h30 (publicação 146) e ligada só na Serraria às 13h31 (reinício 147)
+- 2026-12-22 — publicada às 13h30 (publicação 146) e ligada só na Serraria às 13h31 (reinício 147); conferida com login às 13h35, sem gravar

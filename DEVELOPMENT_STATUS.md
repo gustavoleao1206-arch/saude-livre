@@ -16,8 +16,11 @@ _Atualizado em 22/12/2026 pelo Claude._
 - **Desligada por padrão.** `SALES_PDV_UNITS` liga por unidade (ids separados por vírgulas, ou `*`), só onde `SALES_DESK_UNITS` já está ligada.
   Vazia, continua o balcão anterior, com os mesmos dados. Como ligar, conferir e voltar: `docs/vendas-caixa/PDV.md`.
 - **No ar desde 22/12/2026 às 13h30** (publicação 146, `f0bcd580`, main `1e11056d`), com o OK do proprietário ("junte, publique e ligue na unidade
-  serraria primeiro"). **Ligada só na Serraria às 13h31** (reinício 147). A Ponta Verde só com novo OK. Não repetir a publicação. Falta a
-  conferência com login e o primeiro atendimento de verdade, pelo roteiro.
+  serraria primeiro"). **Ligada só na Serraria às 13h31** (reinício 147). A Ponta Verde só com novo OK. Não repetir a publicação.
+  Conferida às 13h35 no login do proprietário, com o OK dele e sem gravar: menu, balcão, venda nova, Meu caixa, Gestão de caixas, Aprovações,
+  Relatórios, "Cadastrar caixa" com a volta e a "Visão clássica". A Ponta Verde continua com o balcão anterior.
+- **Falta para receber o primeiro pagamento:** a Serraria ainda não tem caixa cadastrado (Contas e extratos, "Nova conta", tipo Caixa). Depois, o
+  primeiro atendimento de verdade, pelo roteiro.
 - Parecer, matriz de preservação e resultado dos testes T01 a T12 em `.ai/reports/T-0100-review.md`.
 
 ## Preços e serviços: tela nova (21/12/2026, contratos 0.83.0, ADR-0062, T-0099)
