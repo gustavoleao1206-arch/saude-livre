@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { Sale, SaleCreateRequest, SaleCurrentPrice } from "@sl/contracts";
 import { idempotencyKey } from "@/lib/api/idempotency";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 import { useCommerce } from "./shared";
 import { createDraft } from "./quick-sale-data";
 import type { Cart, Quote } from "./quick-sale-model";
@@ -13,6 +14,8 @@ export function useDraftGuard(
   locked: boolean,
   question = "Há alterações não salvas. Sair e perder essas alterações?",
 ) {
+  // (ADR-0065) O Voltar do navegador só pergunta com as telas novas ligadas: desligadas, nada muda no balcão e no PDV.
+  const guardBack = usePatientRedesign();
   useEffect(() => {
     if (!pending && !locked) return;
     const guard = (e: Event) => {
@@ -32,17 +35,24 @@ export function useDraftGuard(
       const link = e.target.closest("a");
       if (link?.href && !link.target && link.href !== window.location.href && !guard(e)) e.stopPropagation();
     };
+    // Precisa da API de navegação. Sem ela, vale só o aviso ao fechar a página.
+    const traverse = (e: NavigateEvent) => {
+      if (e.navigationType === "traverse" && e.cancelable && e.destination.sameDocument) guard(e);
+    };
+    const browser = guardBack && "navigation" in window ? window.navigation : undefined;
+    browser?.addEventListener("navigate", traverse);
     window.addEventListener("unit-will-change", guard);
     window.addEventListener("sales-view-will-change", guard);
     window.addEventListener("beforeunload", unload);
     document.addEventListener("click", navigation, true);
     return () => {
+      browser?.removeEventListener("navigate", traverse);
       window.removeEventListener("unit-will-change", guard);
       window.removeEventListener("sales-view-will-change", guard);
       window.removeEventListener("beforeunload", unload);
       document.removeEventListener("click", navigation, true);
     };
-  }, [pending, locked, question]);
+  }, [pending, locked, question, guardBack]);
 }
 
 type Attempt = { input: SaleCreateRequest; key: string; snapshot: string };

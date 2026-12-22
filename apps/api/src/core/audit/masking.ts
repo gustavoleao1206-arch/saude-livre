@@ -326,6 +326,21 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   ],
   'package_term.drafted': ['version'],
   'package_term.published': ['version'],
+  // 0.87.0 (ADR-0065): só ids, papéis e contagens. O motivo do cancelamento é texto livre e fica oculto aqui (ele está
+  // guardado no próprio documento).
+  'package_contract.parties_set': [
+    'saleId',
+    ...['contractorPersonId', 'legalRepresentativePersonId', 'debtAssumedByPersonId'].flatMap((f) => [
+      `before.${f}`,
+      `after.${f}`,
+    ]),
+  ],
+  'package_contract.listed': ['packages'],
+  'package_term.printed': ['saleId', 'kind', 'status', 'personIds'],
+  'package_term.sent': ['saleId', 'saleItemId', 'provider', 'signers'],
+  'package_term.signed': ['saleItemId', 'role', 'status'],
+  'package_term.send_cancelled': ['saleId', 'saleItemId'],
+  'package_term.settings_changed': ['representativeUserId', 'hasPhone', 'hasEmail'],
   // M09 (C-26): leituras da ficha e do lote, só contagens.
   'package.journey_viewed': ['packages', 'detail'],
   'package.statement_viewed': ['packages', 'doses'],

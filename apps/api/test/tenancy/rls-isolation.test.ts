@@ -258,6 +258,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'vaccine_package_versions',
       'vaccine_package_items',
       'package_terms',
+      // ADR-0065: a contratação, os dados da unidade no termo, o termo enviado e quem assina mudam só as colunas deles
+      // (privilégio por coluna e gatilho); nada se apaga pela API (a contratação sai junto com o item do rascunho).
+      'package_contracts',
+      'package_term_settings',
+      'package_term_documents',
+      'package_term_signers',
       // M09 C-27b: o envio à RNDS só muda as colunas da fila (privilégio por coluna).
       'rnds_outbox',
       // M07a (ADR-0018 e ADR-0019): nenhuma tabela da agenda deixa mudar o tenant (privilégio por coluna ou só
@@ -531,8 +537,9 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         sale_services: 1,
         sale_prices: 1,
         sale_discount_limits: 1,
-        sales: 1,
-        sale_items: 1,
+        // a venda do fixture e o orçamento do pacote (ADR-0065), com dois itens
+        sales: 2,
+        sale_items: 3,
         // a aplicada (M08) e a pendente de reserva
         dose_entitlements: 2,
         sale_requests: 1,
@@ -620,7 +627,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         vaccine_packages: 1,
         vaccine_package_versions: 1,
         vaccine_package_items: 1,
-        package_terms: 1,
+        // Um rascunho e o publicado da contratação de pacote (ADR-0065).
+        package_terms: 2,
+        package_contracts: 1,
+        package_term_settings: 1,
+        package_term_documents: 1,
+        package_term_signers: 1,
         rnds_outbox: 1,
         unit_schedule_settings: 1,
         unit_opening_hours: 1,
@@ -1841,8 +1853,39 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       ],
       package_terms: (t) => [
         `INSERT INTO package_terms (tenant_id, version, body, created_by)
-         VALUES ($1::uuid, 2, 'Termo de controle da matriz de RLS.', $2::uuid)`,
+         VALUES ($1::uuid, 3, 'Termo de controle da matriz de RLS.', $2::uuid)`,
         t.tenantId,
+        t.userId,
+      ],
+      // ADR-0065: a contratação e o termo enviado são um por item (o item livre do fixture).
+      package_contracts: (t) => [
+        `INSERT INTO package_contracts (tenant_id, sale_item_id, contractor_person_id, decided_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid)`,
+        t.tenantId,
+        t.sparePackageItemId,
+        t.patientId,
+        t.userId,
+      ],
+      package_term_settings: (t) => [
+        `INSERT INTO package_term_settings (tenant_id, unit_id, updated_by) VALUES ($1::uuid, $2::uuid, $3::uuid)`,
+        t.tenantId,
+        t.unitId,
+        t.userId,
+      ],
+      package_term_documents: (t) => [
+        `INSERT INTO package_term_documents (tenant_id, sale_item_id, unit_id, provider, content_sealed, content_sha256,
+           review, sent_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'simulated', '\\x01', repeat('b', 64), '{}', $4::uuid)`,
+        t.tenantId,
+        t.sparePackageItemId,
+        t.unitId,
+        t.userId,
+      ],
+      package_term_signers: (t) => [
+        `INSERT INTO package_term_signers (tenant_id, document_id, role, user_id, channel, destination_hint)
+         VALUES ($1::uuid, $2::uuid, 'clinic', $3::uuid, 'email', 'c•••@exemplo.test')`,
+        t.tenantId,
+        t.packageTermDocumentId,
         t.userId,
       ],
       // A aplicação é a do fixture (ataque); no controle, uma aplicação nova da mesma transação (uma por aplicação).
@@ -2185,8 +2228,14 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               );
               params[1] = doc!.id;
             }
-            // A grade é uma por unidade: o controle cria a unidade (desfeita com o resto).
-            if (table === 'unit_schedule_settings') {
+            // ADR-0065: quem assina entra na mesma transação do envio (o controle envia um termo novo).
+            if (table === 'package_term_signers') {
+              const [sent, ...sentParams] = inserts.package_term_documents(b);
+              const [document] = await tx.$queryRawUnsafe<{ id: string }[]>(`${sent} RETURNING id`, ...sentParams);
+              params[1] = document!.id;
+            }
+            // A grade e os dados do termo são um por unidade: o controle cria a unidade (desfeita com o resto).
+            if (table === 'unit_schedule_settings' || table === 'package_term_settings') {
               const [unit] = await tx.$queryRawUnsafe<{ id: string }[]>(
                 `INSERT INTO units (tenant_id, legal_entity_id, name, code, city, uf, timezone)
                  VALUES ($1::uuid, $2::uuid, 'Controle', 'CTL-01', 'Recife', 'PE', 'America/Recife') RETURNING id`,

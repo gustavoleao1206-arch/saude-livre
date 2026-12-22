@@ -90,7 +90,8 @@ test("Balcão completo · serviço, conferência, pagamento em dinheiro, histór
   });
   await page.goto("/vendas/nova");
   await page.getByRole("combobox", { name: "Paciente para novos itens" }).fill(fullName);
-  await page.getByRole("option", { name: fullName, exact: true }).click();
+  // Com a ficha nova (ADR-0065), a opção traz também o nascimento e o CPF mascarado.
+  await page.getByRole("option", { name: new RegExp(`^${fullName}`) }).click();
   await page.getByRole("button", { name: "O pagador é o paciente" }).click();
   await page.getByRole("combobox", { name: /Buscar vacina/ }).fill(serviceName);
   await page.getByRole("option", { name: new RegExp(serviceName) }).click();

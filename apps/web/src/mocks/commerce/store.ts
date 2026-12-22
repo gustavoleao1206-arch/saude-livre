@@ -3,6 +3,7 @@ import type { z } from "zod";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { getPatientStore } from "@/mocks/patients/store";
 import { getSuppliesStore } from "@/mocks/supplies/store";
+import type { StoredTermDocument, StoredTermSettings } from "@/mocks/packages/terms";
 import { seedCommerce } from "./seed";
 
 export const commerceId = (n: number) => `90000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
@@ -158,6 +159,10 @@ export interface CommerceStore {
   packageTerms: C.PackageTerm[];
   packageSnapshots: Record<string, string[]>;
   packageCancellationDoses: Record<string, Record<string, string[]>>;
+  /** (ADR-0065) O que foi conferido em cada contratação, os termos enviados e os dados de cada unidade. */
+  packageReviews: Record<string, Record<string, string>>;
+  packageTermDocuments: StoredTermDocument[];
+  packageTermSettings: Record<string, StoredTermSettings>;
 
   companies: C.ClientCompany[];
   contracts: C.CompanyContract[];

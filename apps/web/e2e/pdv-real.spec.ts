@@ -156,7 +156,8 @@ test("família vendida, recebida em duas partes e levada à sala numa tela só, 
   });
   const pick = async (name: string) => {
     await page.getByRole("combobox", { name: "Paciente para novos itens" }).fill(name);
-    await page.getByRole("option", { name, exact: true }).click();
+    // Com a ficha nova (ADR-0065), a opção traz também o nascimento e o CPF mascarado.
+    await page.getByRole("option", { name: new RegExp(`^${name}`) }).click();
   };
   const add = async () => {
     await page.getByRole("combobox", { name: /Buscar vacina/ }).fill(vaccineName);

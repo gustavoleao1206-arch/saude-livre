@@ -5,10 +5,12 @@ import { CalendarDays, Check, Search, UserRound, UsersRound, X } from "lucide-re
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { dateTime, LoadState, selectClass, useCommerce, useDebounced, useLoad } from "./shared";
+import { dateLabel, dateTime, LoadState, selectClass, useCommerce, useDebounced, useLoad } from "./shared";
 import { asPerson, countLabel, type Cart, type Person } from "./quick-sale-model";
 import { ScheduleDose } from "./quick-sale-shortcut";
 import { usable } from "./pdv/doses";
+import type { OpenRecord } from "@/features/packages/contract/parties";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 
 export function PersonPicker({
   label,
@@ -22,8 +24,10 @@ export function PersonPicker({
   change: (next: Person | null) => void;
 }) {
   const { can, patients } = useCommerce();
+  // (ADR-0065) Com a ficha nova: nascimento e CPF mascarado separam os homônimos, e o Enter não escolhe por ninguém.
+  const careful = usePatientRedesign();
   const [query, setQuery] = useState(""),
-    [index, setIndex] = useState(0);
+    [marked, setIndex] = useState<number>();
   const id = useId();
   const term = useDebounced(query.trim(), 250);
   const state = useLoad(
@@ -34,9 +38,10 @@ export function PersonPicker({
     }, [term, patients, can, patient, person]),
   );
   const options = (term === query.trim() ? state.data : undefined) ?? [];
+  const index = marked ?? (careful && options.length > 1 ? -1 : 0);
   function select(next: Person | null) {
     setQuery("");
-    setIndex(0);
+    setIndex(undefined);
     change(next);
   }
   return (
@@ -48,7 +53,14 @@ export function PersonPicker({
         <div className="flex items-center gap-2 rounded-lg border border-primary/25 bg-primary/5 pl-3">
           <UserRound className="size-4 shrink-0 text-primary" aria-hidden />
           <span className="min-w-0 flex-1 break-words font-medium">{person.name}</span>
-          <Button id={id} variant="ghost" size="icon" aria-label={"Trocar " + label} onClick={() => select(null)}>
+          <Button
+            id={id}
+            type="button"
+            variant="ghost"
+            size="icon"
+            aria-label={"Trocar " + label}
+            onClick={() => select(null)}
+          >
             <X aria-hidden />
           </Button>
         </div>
@@ -72,7 +84,7 @@ export function PersonPicker({
               aria-activedescendant={options[index] ? id + "-" + index : undefined}
               onChange={(e) => {
                 setQuery(e.target.value);
-                setIndex(0);
+                setIndex(undefined);
               }}
               onKeyDown={(e) => {
                 if (e.key === "Escape") setQuery("");
@@ -82,9 +94,10 @@ export function PersonPicker({
                   setIndex(next);
                   document.getElementById(id + "-" + next)?.scrollIntoView?.({ block: "nearest" });
                 }
-                if (e.key === "Enter" && options[index] && !e.nativeEvent.isComposing) {
+                // Dentro de um formulário, o Enter da busca nunca envia o que está em volta.
+                if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                   e.preventDefault();
-                  select(asPerson(options[index]));
+                  if (options[index]) select(asPerson(options[index]));
                 }
               }}
             />
@@ -99,6 +112,7 @@ export function PersonPicker({
             {options.map((p, i) => (
               <button
                 key={p.id}
+                type="button"
                 role="option"
                 id={id + "-" + i}
                 tabIndex={-1}
@@ -107,6 +121,12 @@ export function PersonPicker({
                 aria-selected={i === index}
               >
                 {p.displayName}
+                {careful && (
+                  <span className="block text-xs text-muted-foreground">
+                    {p.birthDate ? `Nascimento ${dateLabel(p.birthDate)}` : "Sem data de nascimento"} ·{" "}
+                    {p.cpfHint ?? "Sem CPF"}
+                  </span>
+                )}
               </button>
             ))}
           </div>
@@ -134,6 +154,7 @@ export function Identification({
   locked,
   contracts,
   contract,
+  records,
 }: {
   cart: Cart;
   person: Person | null;
@@ -142,6 +163,8 @@ export function Identification({
   locked: boolean;
   contracts: C.CompanyContractListItem[];
   contract?: C.CompanyContract | null;
+  /** (ADR-0065) Com a ficha nova: abre o cadastro com a volta para esta venda. */
+  records?: { open: OpenRecord; create: () => void };
 }) {
   const { can, patients } = useCommerce();
   const payerId = cart.payer?.personId,
@@ -237,6 +260,16 @@ export function Identification({
                 Pagador sem CPF no cadastro.
               </p>
             )}
+            {payer && !payer.cpfHint && records && can("patients.write") && (
+              <Button
+                size="sm"
+                variant="link"
+                className="h-auto min-h-9 px-0"
+                onClick={() => records.open(payer.id, "cpf")}
+              >
+                Completar o cadastro do pagador
+              </Button>
+            )}
             {payer && payer.status !== "active" && (
               <p role="alert" className="text-danger">
                 Selecione um pagador ativo.
@@ -267,7 +300,12 @@ export function Identification({
             {company ? (contract?.company.corporateName ?? "Empresa do contrato") : (cart.payer?.name ?? "Pagador")}
           </strong>
         </p>
-        {can("patients.write") && (
+        {can("patients.write") && records && (
+          <Button size="sm" variant="link" className="h-auto min-h-9 px-0 text-xs" onClick={records.create}>
+            Novo cadastro
+          </Button>
+        )}
+        {can("patients.write") && !records && (
           <Link
             target="_blank"
             rel="noopener noreferrer"

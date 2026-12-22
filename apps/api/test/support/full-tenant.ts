@@ -15,6 +15,7 @@ import { addIntercompanyRows, type IntercompanyFixture } from './intercompany.js
 import { addNfeRows, type NfeFixture } from './nfe.js';
 import { addNotificationRows, type NotificationFixture } from './notifications.js';
 import { addOpenVialRows, type OpenVialFixture } from './open-vials.js';
+import { addPackageContractRows, type PackageContractFixture } from './package-contracts.js';
 import { addPasswordResetRows, type PasswordResetFixture } from './password-resets.js';
 import { addSanitaryRows, type SanitaryFixture } from './sanitary.js';
 import { addStockCostRows } from './stock-costs.js';
@@ -49,7 +50,8 @@ export type FullTenantFixture = BaseFixture &
   CreditFixture &
   AccountingFixture &
   BankStatementFixture &
-  AssessmentFixture;
+  AssessmentFixture &
+  PackageContractFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -96,5 +98,7 @@ export async function createFullTenantFixture(
     ...(await addAssessmentRows(client, owner, base)),
     // ADR-0059: o extrato do banco, com a baixa do fixture conciliada.
     ...(await addBankStatementRows(client, base)),
+    // ADR-0065: a contratação de um pacote, os dados da unidade no termo e um termo enviado.
+    ...(await addPackageContractRows(client, { ...base, ...applications })),
   };
 }

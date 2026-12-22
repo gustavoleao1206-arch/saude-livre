@@ -108,6 +108,8 @@ export interface Lado {
   readonly agenda: AgendaSemeada;
   /** (M09, C-18) Pacote com uma versão e o termo do pacote publicado. */
   readonly pacotes: PacotesSemeados;
+  /** (ADR-0065) Orçamento com um pacote: a venda e o item dela. */
+  readonly orcamento: { readonly vendaId: string; readonly itemId: string };
   /** (M15, ADR-0027) Exportação completa pronta para baixar (pedida pelo administrador, gerada pela plataforma). */
   readonly exportacaoId: string;
   /** (M15d, ADR-0029) Endereço da rede (cadastrado pela plataforma), com nome de exibição e logotipo próprios. */
@@ -8864,6 +8866,196 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         { name: 'Cópia invasora' },
         true,
       ),
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0065: o termo de cada pacote e quem contrata. A venda e o item vão juntos no caminho.
+  'GET /sales/{id}/items/{itemId}/term': {
+    acesso: VENDAS_LER,
+    inocua: () => ({ caminho: `/sales/${rnd()}/items/${rnd()}/term`, status: [404] }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'GET /sales/{id}/items/{itemId}/term',
+        atk.admin,
+        'get',
+        (id) => `/sales/${id}/items/${vic.orcamento.itemId}/term`,
+        vic.orcamento.vendaId,
+      );
+      await semRastro(
+        v,
+        'termo de um item de outro tenant pela própria venda',
+        atk.admin,
+        'get',
+        (id) => `/sales/${atk.orcamento.vendaId}/items/${id}/term`,
+        vic.orcamento.itemId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /sales/{id}/items/{itemId}/parties': {
+    acesso: VENDAS_ESCREVER,
+    inocua: (m) => ({
+      caminho: `/sales/${rnd()}/items/${rnd()}/parties`,
+      corpo: { parties: { contractorPersonId: m.A.familia.maeId }, version: 0 },
+      status: [404],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      await semRastro(
+        v,
+        'PUT /sales/{id}/items/{itemId}/parties',
+        atk.admin,
+        'put',
+        (id) => `/sales/${id}/items/${vic.orcamento.itemId}/parties`,
+        vic.orcamento.vendaId,
+        { parties: { contractorPersonId: atk.familia.maeId }, version: 0 },
+      );
+      // Uma pessoa de outra rede em cada papel é recusada como quem não existe.
+      for (const papel of ['contractorPersonId', 'legalRepresentativePersonId', 'debtAssumedByPersonId'] as const) {
+        const res = await comoInexistente(
+          v,
+          `escolher uma pessoa de outro tenant em ${papel}`,
+          (id) =>
+            atk.admin.put(`/sales/${atk.orcamento.vendaId}/items/${atk.orcamento.itemId}/parties`, {
+              parties: { [papel]: id },
+              version: 0,
+            }),
+          vic.familia.maeId,
+        );
+        v.problema(`pessoa de outro tenant em ${papel}`, res, 'validation_failed', `parties.${papel}`);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/items/{itemId}/term/print': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sales/${rnd()}/items/${rnd()}/term/print`, corpo: {}, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sales/{id}/items/{itemId}/term/print',
+        atk.admin,
+        'post',
+        (id) => `/sales/${id}/items/${vic.orcamento.itemId}/term/print`,
+        vic.orcamento.vendaId,
+        {},
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/items/{itemId}/term/send': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/sales/${rnd()}/items/${rnd()}/term/send`,
+      corpo: { fingerprint: 'isolamento' },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sales/{id}/items/{itemId}/term/send',
+        atk.admin,
+        'post',
+        (id) => `/sales/${id}/items/${vic.orcamento.itemId}/term/send`,
+        vic.orcamento.vendaId,
+        { fingerprint: 'isolamento' },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /sales/{id}/items/{itemId}/term/cancel': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({
+      caminho: `/sales/${rnd()}/items/${rnd()}/term/cancel`,
+      corpo: { documentId: rnd(), reason: ISOLAMENTO },
+      status: [404],
+    }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /sales/{id}/items/{itemId}/term/cancel',
+        atk.admin,
+        'post',
+        (id) => `/sales/${id}/items/${vic.orcamento.itemId}/term/cancel`,
+        vic.orcamento.vendaId,
+        { documentId: rnd(), reason: ISOLAMENTO },
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /patients/{id}/package-contracts': {
+    acesso: VENDAS_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/patients/${rnd()}/package-contracts`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /patients/{id}/package-contracts',
+        atk.admin,
+        'get',
+        (id) => `/patients/${id}/package-contracts`,
+        vic.familia.filhoId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /package-term-settings': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({ caminho: '/package-term-settings', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/package-term-settings');
+      if (v.status('GET /package-term-settings', res, 200)) {
+        const texto = JSON.stringify(res.body);
+        v.verdade('GET /package-term-settings', texto.includes(atk.unitId), 'a própria unidade não veio na lista');
+        v.verdade(
+          'GET /package-term-settings',
+          ![vic.unitId, vic.cnpj, vic.adminId, vic.userId].some((x) => texto.includes(x)),
+          'unidade, CNPJ ou pessoa de outro tenant nos dados do termo',
+        );
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /package-term-settings/{unitId}': {
+    acesso: PACOTES_GERIR,
+    inocua: () => ({
+      caminho: `/package-term-settings/${rnd()}`,
+      corpo: {
+        representativeUserId: null,
+        representativeRole: null,
+        contactPhone: null,
+        contactEmail: null,
+        version: 0,
+      },
+      status: [404],
+    }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = {
+        representativeUserId: null,
+        representativeRole: null,
+        contactPhone: null,
+        contactEmail: 'invasao@exemplo.test',
+        version: 0,
+      };
+      await semRastro(
+        v,
+        'PUT /package-term-settings/{unitId}',
+        atk.admin,
+        'put',
+        (id) => `/package-term-settings/${id}`,
+        vic.unitId,
+        corpo,
+      );
+      const res = await comoInexistente(
+        v,
+        'representante da clínica de outro tenant',
+        (id) =>
+          atk.admin.put(`/package-term-settings/${atk.unitId}`, {
+            ...corpo,
+            representativeUserId: id,
+            representativeRole: 'Administração',
+          }),
+        vic.adminId,
+      );
+      v.problema('representante de outro tenant', res, 'validation_failed', 'representativeUserId');
+    },
     contencao: na(SEM_ALVO),
   },
   'GET /package-terms': {

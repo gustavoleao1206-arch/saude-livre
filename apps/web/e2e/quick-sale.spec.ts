@@ -19,7 +19,8 @@ for (const width of [390, 1440]) {
     });
     await page.goto("/vendas/nova");
     await page.getByRole("combobox", { name: "Paciente para novos itens" }).fill("Ana Família");
-    await page.getByRole("option", { name: "Ana Família Exemplo", exact: true }).click();
+    // Com a ficha nova (ADR-0065), a opção traz também o nascimento e o CPF mascarado.
+    await page.getByRole("option", { name: /^Ana Família Exemplo/ }).click();
     await page.getByRole("button", { name: "O pagador é o paciente" }).click();
     const field = page.getByRole("combobox", { name: /Buscar vacina/ });
     await field.fill("taxa domiciliar");
@@ -53,3 +54,26 @@ for (const width of [390, 1440]) {
     expect(confirmations).toHaveLength(1);
   });
 }
+
+test("Nova venda no celular: o toque no fim da tela não se perde quando a barra do total reaparece", async ({
+  page,
+  context,
+}) => {
+  await useProfile(context, "admin");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/vendas/nova");
+  const field = page.getByRole("combobox", { name: /Buscar vacina/ });
+  await field.fill("taxa domiciliar");
+  const option = page.getByRole("option", { name: /Taxa domiciliar sintética/ });
+  await expect(option).toBeVisible();
+  // Com o cursor na busca, a barra do total fica escondida, e a opção pode estar bem onde ela aparece.
+  await expect(page.getByText("Total", { exact: true }).last()).toBeHidden();
+  await option.evaluate((o) => o.scrollIntoView({ block: "end" }));
+  const box = (await option.boundingBox())!;
+  expect(box.y + box.height).toBeGreaterThan(844 - 65);
+  await page.mouse.click(box.x + box.width / 2, 844 - 30);
+  await expect(page.getByRole("article", { name: /Taxa domiciliar/ })).toBeVisible();
+  // Fora do campo, a barra volta.
+  await field.blur();
+  await expect(page.getByText("Total", { exact: true }).last()).toBeVisible();
+});

@@ -65,7 +65,7 @@ import {
 import { semearFamilia } from '../support/patients.js';
 import { semearComercial, semearDevolucao } from '../support/commerce.js';
 import { semearAgenda } from '../support/appointments.js';
-import { semearPacotes } from '../support/packages.js';
+import { semearOrcamentoDePacote, semearPacotes } from '../support/packages.js';
 import { semearExportacao } from '../support/tenant-exports.js';
 import { semearMarca } from '../support/brand.js';
 import { semearImportacao } from '../support/data-imports.js';
@@ -835,6 +835,15 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
   const agendaB = await semearAgenda(adminB, redeB.unidades.BEL, suprimentosB.vacinaId, familiaB.filhoId, t.clock);
   const pacotesA = await semearPacotes(admin, 'A');
   const pacotesB = await semearPacotes(adminB, 'B');
+  // (ADR-0065) Um orçamento de pacote em cada rede: o termo e as escolhas de quem contrata.
+  const orcamentoA = await semearOrcamentoDePacote(admin, pacotesA, un.MCZ, familiaA.maeId, familiaA.filhoId);
+  const orcamentoB = await semearOrcamentoDePacote(
+    adminB,
+    pacotesB,
+    redeB.unidades.BEL,
+    familiaB.maeId,
+    familiaB.filhoId,
+  );
   // (M15, ADR-0027) Uma exportação pronta em cada rede: pedida pelo administrador e gerada pela plataforma.
   const exportacaoA = await semearExportacao(owner, admin, tenantA, t.env.DATA_ENCRYPTION_KEY);
   const exportacaoB = await semearExportacao(owner, adminB, redeB.tenantId, t.env.DATA_ENCRYPTION_KEY);
@@ -897,6 +906,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     comercial: comercialA,
     agenda: agendaA,
     pacotes: pacotesA,
+    orcamento: orcamentoA,
     exportacaoId: exportacaoA,
     marca: marcaA,
     importacaoId: importacaoA,
@@ -932,6 +942,7 @@ async function montarMundo(t: TestApp, owner: PrismaClient): Promise<Mundo> {
     comercial: comercialB,
     agenda: agendaB,
     pacotes: pacotesB,
+    orcamento: orcamentoB,
     exportacaoId: exportacaoB,
     marca: marcaB,
     importacaoId: importacaoB,

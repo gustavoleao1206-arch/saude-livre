@@ -204,8 +204,8 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   const admin = createFakeAdminApi((code) => {
     throw new Fail(code);
   });
-  const patients = createFakePatientsApi();
   const supplies = createFakeSuppliesApi();
+  const patients = createFakePatientsApi(supplies.tenantOf);
   const commerce = createFakeCommerceApi(supplies.tenantOf);
   // Relatórios (M12, T-0040): as rotas de e2e/support/fake-reports-api.ts, com o mock src/mocks/reports por mundo.
   const reports = createFakeReportsApi(supplies.tenantOf);
@@ -514,7 +514,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     }
     if (patients.matches(path)) {
       const { token, session } = requireStep(req, "authenticated");
-      const result = await patients.handle(token, context(session), {
+      const result = await patients.handle(worldOf(token), context(session), {
         method,
         path,
         body,

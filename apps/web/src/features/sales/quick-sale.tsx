@@ -40,6 +40,9 @@ import { SaleReview, Summary } from "./quick-sale-summary";
 import { usePdv } from "./rollout";
 import { DosesOnly, UsedDoses, useEditorDoses } from "./pdv/used-doses";
 import { withUsed } from "./pdv/doses";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
+import { arrivingPatient, recordHref } from "@/features/patients/redesign/return";
+import type { OpenRecord } from "@/features/packages/contract/parties";
 
 export function QuickSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   return (
@@ -66,14 +69,23 @@ function StartSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
     appointment: params.get("agendamento"),
     origin: params.get("origem"),
     catalog: catalogArrival(params, session),
+    arriving: arrivingPatient(params),
   }));
   const state = useLoad(
     useCallback(async (): Promise<Seed> => {
       const forbidden = () => new ProblemError(problemFromCode("access.forbidden"));
+      // (ADR-0065) Quem acabou de ser cadastrado a partir daqui. Sem conseguir ler, a venda abre do mesmo jeito.
+      const arrived =
+        start.arriving && can("patients.read") ? await patients.get(start.arriving).catch(() => undefined) : undefined;
+      const newcomer = arrived?.isPatient && arrived.status === "active" ? asPerson(arrived) : null;
       if (start.draft) {
         const sale = await sales.get(start.draft);
         if (sale.unitId !== unitId) throw forbidden();
-        return { sale, cart: asCart(sale), person: sale.items.find((i) => i.beneficiary)?.beneficiary ?? null };
+        return {
+          sale,
+          cart: asCart(sale),
+          person: newcomer ?? sale.items.find((i) => i.beneficiary)?.beneficiary ?? null,
+        };
       }
       const cart = asCart();
       if (offer) {
@@ -130,7 +142,7 @@ function StartSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
         cart.rows = [newRow(found, idempotencyKey(), null)];
         return { cart, person: null, info: `${found.itemName} veio do catálogo · Escolha quem vai receber a dose.` };
       }
-      return { cart, person: null };
+      return { cart, person: newcomer };
     }, [start, sales, can, patients, session, unitId, timezone, offer]),
   );
   const seed = state.data;
@@ -316,7 +328,11 @@ function Editor({ seed }: { seed: Seed }) {
   const contexts: Contexts = state.data?.map ?? new Map();
   const selected = contexts.get(person?.personId ?? "") ?? contexts.get("") ?? contexts.values().next().value;
   const stockIssues = itemIssues(cart.rows, contexts);
-  const value = useMemo(() => quote(cart, prices, limit, unitId), [cart, prices, limit, unitId]);
+  const contracting = usePatientRedesign();
+  const value = useMemo(
+    () => quote(cart, prices, limit, unitId, contracting),
+    [cart, prices, limit, unitId, contracting],
+  );
   const conflict = isConflict(error);
   const draft = useSaleDraft(
     seed.sale,
@@ -467,6 +483,23 @@ function Editor({ seed }: { seed: Seed }) {
     }
     reloadContext();
   }
+  /** Abre a ficha para vincular ou corrigir. Com o rascunho salvo, volta para ele; sem como salvar, usa outra aba. */
+  const openRecord: OpenRecord = (personId, focus) => {
+    if (!value.input || block || draft.priceChanged || lock || draft.saving) {
+      window.open(recordHref(personId, undefined, focus), "_blank", "noopener");
+      return;
+    }
+    void run(async () => {
+      const sale = await draft.save();
+      if (sale && live.current) router.push(recordHref(personId, { place: "orcamento", sale: sale.id }, focus));
+    });
+  };
+  /** Sem nada no carrinho não há o que salvar: a ficha abre aqui e a volta já traz a pessoa. */
+  const newRecord = () => {
+    const empty = !draft.sale && !cart.rows.length && !cart.payer && !person && !cart.notes.trim() && !lock;
+    if (empty) router.push(recordHref(null, { place: "orcamento" }));
+    else openRecord(null);
+  };
   async function save() {
     const result = await draft.save(reprice || draft.priceChanged);
     if (result && live.current) {
@@ -563,6 +596,7 @@ function Editor({ seed }: { seed: Seed }) {
           locked={!!draft.sale || draft.saving}
           contracts={contracts.data ?? []}
           contract={active}
+          records={contracting ? { open: openRecord, create: newRecord } : undefined}
         />
         {company && (
           <>
@@ -661,6 +695,9 @@ function Editor({ seed }: { seed: Seed }) {
                   duplicate={!!matchingRights(row, context, compositions.data?.get(row.itemId)).length}
                   canApply={canApply}
                   canIdentify={can("patients.read")}
+                  payer={cart.payer}
+                  setPayer={(payer) => edit({ payer })}
+                  openRecord={openRecord}
                   problem={stockIssues.get(row.key)}
                 />
                 {row.packageQuote && (

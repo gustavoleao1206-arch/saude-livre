@@ -22,7 +22,9 @@ import {
   isValidCpf,
   maskCns,
   maskCpf,
+  maskEmail,
   maskForeignDocument,
+  maskPhone,
   normalizePersonName,
   normalizePhone,
   PatientCreateRequestSchema,
@@ -71,6 +73,10 @@ describe('Identificadores brasileiros (0.3.0)', () => {
     expect(maskCpf(CPF_A)).toBe('•••.•••.•••-25');
     expect(maskCns('987654321098766')).toBe('••• •••• •••• ••66');
     expect(maskForeignDocument('AB123456')).toBe('•••56');
+    expect(maskPhone('+5582988881234')).toBe('(82) •••••-1234');
+    expect(maskPhone('+351912345678')).toBe('+•••••5678');
+    expect(maskEmail('maria@exemplo.com')).toBe('m•••@exemplo.com');
+    expect(maskEmail('sem-arroba')).toBe('•••');
   });
 
   it('CNS: definitivo (1/2 + 000/001) e provisório (7/8/9) pela regra oficial', () => {
