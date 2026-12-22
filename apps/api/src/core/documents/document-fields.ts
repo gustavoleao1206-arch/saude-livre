@@ -9,7 +9,7 @@ import {
   type PaymentCodeOk,
 } from '@sl/contracts';
 import { type DocumentLine, type DocumentPage, type DocumentWord, linesOf, pageText } from './document-layout.js';
-import { cleanLine, normalizeAmount, normalizeDate, normalizeLooseDate } from './document-values.js';
+import { cleanLine, normalizeAmount, normalizeDate, normalizeLooseDate } from './text-values.js';
 
 /**
  * Os campos de uma conta (boleto, fatura, conta de consumo, nota) a partir das palavras com posição (ADR-0064), venham do
@@ -482,7 +482,7 @@ export function readDocumentFields(
     (c) => !own.has(c) && c !== cnpj && c !== payer.cnpj,
   );
 
-  const receipt = /RECEBEMOS DE (.+?) (?:OS|AS) (?:PRODUTOS|MERCADORIAS)/i.exec(
+  const receipt = /RECEBEMOS DE (.{1,200}?) (?:OS|AS) (?:PRODUTOS|MERCADORIAS)/i.exec(
     read
       .map((p) => p.text)
       .join(' ')
@@ -515,6 +515,22 @@ export function readDocumentFields(
     uncertain: [...uncertain],
     invalidCode: codes.size === 0 && read.some((p) => p.invalidCode),
     severalSuppliers,
+  };
+}
+
+/** Uma página só com o que o texto corrido do arquivo achou: códigos, chaves e CNPJs. Nulo se não achou nada. */
+export function readDocumentText(texts: readonly string[], today: string): DocumentPage | null {
+  const found = texts.map((t) => findDocumentCodes(t, today));
+  const lines = [
+    ...new Set([
+      ...found.flatMap((x) => x.paymentCodes.map((c) => c.digitableLine)),
+      ...found.flatMap((x) => x.nfeKeys.map((k) => k.key)),
+      ...found.flatMap((x) => x.cnpjs),
+    ]),
+  ];
+  if (lines.length === 0) return null;
+  return {
+    words: lines.map((text, i) => ({ text, x0: 0, x1: text.length, top: i * 10, bottom: i * 10 + 5, confidence: 100 })),
   };
 }
 

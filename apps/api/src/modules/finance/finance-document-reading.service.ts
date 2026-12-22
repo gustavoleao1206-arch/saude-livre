@@ -8,7 +8,6 @@ import {
   type FinanceDocumentParcel,
   type FinanceDraftField,
   type FinanceTitleDocumentDraft,
-  findDocumentCodes,
   isValidCnpj,
   moneyToCents,
   normalizeCnpj,
@@ -22,10 +21,9 @@ import { DocumentAiService, type DocumentAiOutcome } from '../../core/documents/
 import { type DocumentFields, parcelsTotal, readDocumentFields } from '../../core/documents/document-fields.js';
 import type { DocumentPage } from '../../core/documents/document-layout.js';
 import { DocumentOcr, type OcrFailure } from '../../core/documents/document-ocr.js';
+import { DocumentParser, type DocumentParsing } from '../../core/documents/document-parser.js';
 import type { AiDocumentMediaType, FinanceDocumentExtraction } from '../../core/documents/document-reader.provider.js';
 import { acceptedDocument, cleanLine, normalizeAmount, normalizeDate } from '../../core/documents/document-values.js';
-import { pdfLayout } from '../../core/documents/pdf-layout.js';
-import { parsePdf, pdfTexts } from '../../core/documents/pdf-text.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
@@ -52,11 +50,6 @@ const nameTokens = (name: string): string[] =>
 /** A foto trouxe texto de verdade: algumas palavras lidas com certeza (sombra e mesa viram letras soltas). */
 const isLegible = (page: DocumentPage): boolean =>
   page.words.filter((w) => w.confidence >= 60 && w.text.length > 2).length >= 5;
-
-/** Uma página só com linhas soltas (o que o texto corrido achou). */
-const pageOfLines = (lines: readonly string[]): DocumentPage => ({
-  words: lines.map((text, i) => ({ text, x0: 0, x1: text.length, top: i * 10, bottom: i * 10 + 5, confidence: 100 })),
-});
 
 /** A tela espera a resposta por 30 s: a leitura inteira termina antes disso. */
 const READING_BUDGET_MS = 25_000;
@@ -96,6 +89,7 @@ export class FinanceDocumentReadingService {
     private readonly audit: AuditService,
     private readonly ai: DocumentAiService,
     private readonly ocr: DocumentOcr,
+    private readonly parser: DocumentParser,
   ) {}
 
   /** O uso da IA no mês (a tela avisa antes; o administrador vê o custo). */
@@ -222,43 +216,61 @@ export class FinanceDocumentReadingService {
     deadline: number,
     warnings: Set<DocumentReadingWarning>,
   ): Promise<LocalReading> {
-    const pages: DocumentPage[] = [];
-    let texts: readonly string[] = [];
+    if (mediaType !== 'application/pdf' && !this.ocr.enabled) {
+      warnings.add('ocr_disabled');
+      const fields = readDocumentFields([], options);
+      return { fields, method: 'none', pages: { total: 1, read: 0 }, unreadable: false };
+    }
+    const parsing = this.parser.open(deadline);
+    try {
+      return await this.readWith(parsing, bytes, mediaType, options, deadline, warnings);
+    } finally {
+      parsing.close();
+    }
+  }
+
+  private async readWith(
+    parsing: DocumentParsing,
+    bytes: Buffer,
+    mediaType: AiDocumentMediaType,
+    options: { readonly today: string; readonly ownCnpjs: ReadonlySet<string> },
+    deadline: number,
+    warnings: Set<DocumentReadingWarning>,
+  ): Promise<LocalReading> {
     let total = 1;
     let fromText = 0;
+    let withText = 0;
     /** As imagens a reconhecer, por página. */
-    const images: (readonly Buffer[])[] = [];
+    const images: (readonly Uint8Array[])[] = [];
     let hasPages = true;
+    let failure: OcrFailure | null = null;
     if (mediaType === 'application/pdf') {
-      const parsed = parsePdf(bytes);
-      if (!parsed.ok)
-        return this.unreadable(parsed.reason === 'encrypted' ? 'pdf_password' : 'file_damaged', options, warnings);
-      const extracted = pdfTexts(parsed.pdf);
-      if (extracted.ok) texts = extracted.texts;
-      const layout = pdfLayout(parsed.pdf);
-      if (layout.length === 0 && texts.every((t) => t.trim() === ''))
-        return this.unreadable('file_damaged', options, warnings);
+      const pdf = await parsing.pdf(bytes, this.ocr.enabled);
+      if (pdf === null || pdf.problem !== null)
+        return this.unreadable(pdf?.problem === 'encrypted' ? 'pdf_password' : 'file_damaged', options, warnings);
+      if (pdf.pages.length === 0 && !pdf.loose) return this.unreadable('file_damaged', options, warnings);
       // Abriu, mas nenhuma página tem texto nem imagem: o conteúdo se perdeu ou o PDF só tem desenho.
-      if (layout.every((p) => p.words.length === 0 && !p.scanned) && texts.every((t) => t.trim() === ''))
+      if (pdf.pages.every((p) => !p.text && !p.scanned) && !pdf.loose)
         return this.unreadable('pdf_without_text', options, warnings);
-      hasPages = layout.length > 0;
-      total = Math.max(1, layout.length);
-      for (const page of layout) {
-        if (page.words.length > 0) pages.push(page);
-        if (page.scanned) images.push(page.images.map((i) => i.data));
-        else if (page.words.length > 0) fromText++;
+      hasPages = pdf.pages.length > 0;
+      total = Math.max(1, pdf.pages.length);
+      withText = pdf.pages.filter((p) => p.text).length;
+      for (const page of pdf.pages) {
+        if (page.scanned) images.push(page.images);
+        else if (page.text) fromText++;
       }
       // Uma imagem que não abre (formato raro do escâner) também conta como página não lida.
     } else images.push([bytes]);
+    if (images.length > 0 && !this.ocr.enabled) failure = 'disabled';
 
+    const extra: DocumentPage[] = [];
     let fromImage = 0;
     let weak = 0;
-    let failure: OcrFailure | null = null;
     for (const [i, list] of images.entries()) {
       if (i >= MAX_OCR_PAGES || list.length === 0) continue;
       const words: DocumentPage[] = [];
       for (const image of list) {
-        const read = await this.ocr.read(image, deadline);
+        const read = await this.ocr.read(Buffer.from(image.buffer, image.byteOffset, image.byteLength), deadline);
         if (read.ok) words.push(read.page);
         else failure ??= read.reason;
       }
@@ -269,7 +281,7 @@ export class FinanceDocumentReadingService {
       const legible = words.filter(isLegible);
       if (legible.length > 0) {
         fromImage++;
-        pages.push(...legible);
+        extra.push(...legible);
       } else weak++;
     }
     if (failure === 'disabled') warnings.add('ocr_disabled');
@@ -278,28 +290,12 @@ export class FinanceDocumentReadingService {
     if (weak > 0 && read === 0) warnings.add('illegible');
     else if (read > 0 && read < fromText + images.length) warnings.add('pages_not_read');
 
-    let fields = readDocumentFields(pages, options);
-    // O texto corrido acha o código que a posição não achou (um PDF fora do padrão).
-    if (texts.length > 0 && !fields.parcels.some((p) => p.code) && fields.nfeKey === null) {
-      const found = texts.map((t) => findDocumentCodes(t, options.today));
-      const lines = [
-        ...found.flatMap((x) => x.paymentCodes.map((c) => c.digitableLine)),
-        ...found.flatMap((x) => x.nfeKeys.map((k) => k.key)),
-        ...found.flatMap((x) => x.cnpjs),
-      ];
-      if (lines.length > 0) fields = readDocumentFields([...pages, pageOfLines([...new Set(lines)])], options);
-      // Sem nenhuma página e sem código no que sobrou: o arquivo chegou pela metade.
-      else if (!hasPages) return this.unreadable('file_damaged', options, warnings);
-    }
+    const reading = await parsing.fields(extra, options);
+    // Sem nenhuma página e sem código no texto solto: o arquivo chegou pela metade.
+    if (reading === null || (!hasPages && !reading.found)) return this.unreadable('file_damaged', options, warnings);
     const method: DocumentReadingMethod =
-      fromText > 0 && fromImage > 0
-        ? 'mixed'
-        : fromImage > 0
-          ? 'ocr'
-          : fromText > 0 || pages.length > 0
-            ? 'text'
-            : 'none';
-    return { fields, method, pages: { total, read }, unreadable: false };
+      fromText > 0 && fromImage > 0 ? 'mixed' : fromImage > 0 ? 'ocr' : withText > 0 ? 'text' : 'none';
+    return { fields: reading.fields, method, pages: { total, read }, unreadable: false };
   }
 
   private unreadable(

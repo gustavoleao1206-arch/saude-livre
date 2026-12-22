@@ -524,7 +524,13 @@ export const FinanceTitleSummarySchema = z
     /** O dia de hoje na unidade (na rede, o da primeira unidade). */
     today: IsoDateSchema,
     open: titleBucket,
-    due: z.object({ overdue: titleBucket, today: titleBucket, next7: titleBucket, later: titleBucket, no_due: titleBucket }),
+    due: z.object({
+      overdue: titleBucket,
+      today: titleBucket,
+      next7: titleBucket,
+      later: titleBucket,
+      no_due: titleBucket,
+    }),
     /** Trabalho parado, também dentro de `open`: a conferir e a aprovar. */
     toReview: titleBucket,
     toApprove: titleBucket,

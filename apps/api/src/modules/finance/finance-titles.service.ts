@@ -1229,6 +1229,14 @@ export class FinanceTitlesService {
       if (row.createdBy === auth.user.id || row.reviewedBy === auth.user.id || row.amountChangedBy === auth.user.id) {
         throw new ProblemException('finance.self_approval');
       }
+      // Parcelas da mesma conta: quem lançou ou mudou o valor de uma não aprova as outras (ADR-0064).
+      const involved =
+        row.groupId &&
+        (await tx.financeTitle.findFirst({
+          where: { groupId: row.groupId, OR: [{ createdBy: auth.user.id }, { amountChangedBy: auth.user.id }] },
+          select: { id: true },
+        }));
+      if (involved) throw new ProblemException('finance.self_approval');
       await this.write(tx, id, {
         status: 'approved',
         approvedAt: this.clock.now(),

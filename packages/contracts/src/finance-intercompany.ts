@@ -286,7 +286,11 @@ export function firstDayAfter(competence: string): string {
 
 // ---------------------------------------------------------------- quem deve a quem (0.86.0, ADR-0064)
 
-const positionSource = z.object({ entries: z.number().int().min(0), doses: z.number().int(), amount: SignedMoneyValueSchema });
+const positionSource = z.object({
+  entries: z.number().int().min(0),
+  doses: z.number().int(),
+  amount: SignedMoneyValueSchema,
+});
 
 /**
  * O que um CNPJ deve ao outro hoje. Os valores com sinal são do ponto de vista do devedor: positivo aumenta o que ele deve, negativo

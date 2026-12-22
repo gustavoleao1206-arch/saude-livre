@@ -1058,6 +1058,7 @@ export class FinanceSettlementsService {
         this.movementViews(tx, page.items),
         settledTitles(
           tx,
+          auth,
           page.items.map((r) => r.settlementBatchId),
         ),
       ]);

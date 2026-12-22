@@ -354,7 +354,12 @@ export class FinanceTitleDocumentsService {
         tx,
         auth.session.tenantId,
         input.titles.flatMap((t) => t.parcels.map((p) => p.paymentCode)),
-        input.titles.map((t) => t.titleId),
+        // A conta que fica com o código que já tem não o cede a outra do mesmo pedido.
+        input.titles.flatMap((t) => {
+          const current = rows.get(t.titleId)!.paymentCode;
+          const replaced = t.parcels.length > 1 || !!t.parcels[0]!.paymentCode;
+          return replaced || t.parcels.some((p) => p.paymentCode === current) ? [t.titleId] : [];
+        }),
       );
       const ids: string[] = [];
       for (const [i, item] of input.titles.entries()) {
@@ -457,13 +462,15 @@ export class FinanceTitleDocumentsService {
       const suffix = ` · parcela ${String(i + 1)}/${String(count)}`;
       return `${row.description.slice(0, 300 - suffix.length)}${suffix}`;
     };
-    // Quem muda o valor não aprova (decisão 12), e a dispensa da aprovação cai: vale para todas as parcelas.
+    // Quem lançou, quem mudou o valor e quem dividiu não aprovam nenhuma parcela (decisão 12; `approve` olha o grupo inteiro).
+    // A dispensa da aprovação cai em todas.
     const flags = row.flags.filter((f) => f !== 'approval_waived');
     const first = parcels[0]!;
     await this.titles.write(tx, row.id, {
       amount: first.amount,
       dueOn: first.dueOn ? dateColumn(first.dueOn) : row.dueOn,
-      ...(first.paymentCode ? { paymentCode: first.paymentCode } : {}),
+      // O código antigo era do valor inteiro: numa parcela menor, a pessoa pagaria a mais.
+      paymentCode: first.paymentCode,
       ...(row.documentNumber === null && documentNumber ? { documentNumber } : {}),
       description: description(0),
       groupId,
@@ -504,10 +511,17 @@ export class FinanceTitleDocumentsService {
           groupId,
           flags,
           status: 'to_review',
-          createdBy: auth.user.id,
+          createdBy: row.createdBy,
         },
         select: { id: true },
       });
+      // Quem tinha mudado o valor antes da divisão continua registrado: a primeira parcela guarda quem dividiu.
+      if (row.amountChangedBy) {
+        await this.titles.write(tx, created.id, {
+          amountChangedBy: row.amountChangedBy,
+          version: { increment: 1 },
+        });
+      }
       ids.push(created.id);
     }
     await this.record(tx, auth, client, row, {
@@ -517,7 +531,9 @@ export class FinanceTitleDocumentsService {
         amount: row.amount.toFixed(2),
       },
       after: { dueOn: first.dueOn, documentNumber: number, amount: first.amount },
-      ...(parcels.some((p) => p.paymentCode) ? { paymentCode: row.paymentCode ? 'replaced' : 'set' } : {}),
+      ...(row.paymentCode || parcels.some((p) => p.paymentCode)
+        ? { paymentCode: !row.paymentCode ? 'set' : parcels.some((p) => p.paymentCode) ? 'replaced' : 'removed' }
+        : {}),
       installments: count,
       titleIds: ids,
     });

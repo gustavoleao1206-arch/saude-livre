@@ -258,7 +258,10 @@ export class FinanceReportsService {
           SELECT CASE WHEN m.business_date < ${start}::date THEN NULL ELSE m.business_date END AS d, sum(m.amount) AS net
             FROM finance_movements m JOIN finance_accounts a ON a.id = m.account_id
            WHERE m.account_id = ANY(${accounts.map((a) => a.id)}::uuid[])
-              OR (${scoped} AND a.kind = 'transit' AND m.unit_id = ANY(${units}::uuid[]))
+              OR (${scoped} AND a.kind = 'transit' AND m.unit_id = ANY(${units}::uuid[])
+                  -- O encontro de contas não é dinheiro a caminho: entre duas unidades do CNPJ, cada uma ficaria com um lado.
+                  AND NOT EXISTS (SELECT 1 FROM finance_settlement_batches b
+                                   WHERE b.id = m.settlement_batch_id AND b.link_kind = 'credit_offset'))
            GROUP BY 1`;
 
     const byDay = <T extends { d: Date | null }>(rows: readonly T[]) =>
@@ -275,7 +278,11 @@ export class FinanceReportsService {
     let balance = cents(moved.find((r) => r.d === null)?.net ?? null);
     let opening = balance;
     let firstNegative: CashFlowProjection['firstNegative'] = null;
-    for (const day of bucketsBetween(start, q.to, 'day')) {
+    // Antes do período, só os dias com lançamento ou vencimento: um período distante não percorre os anos até lá.
+    const before = [...new Set([cutoff, ...movedOn.keys(), ...forecastOn.keys()])]
+      .filter((day) => day >= start && day < q.from)
+      .sort();
+    for (const day of [...before, ...bucketsBetween(q.from, q.to, 'day')]) {
       if (day === q.from) opening = balance;
       const net = cents(movedOn.get(day)?.net ?? null);
       const ins = cents(realizedOn.get(day)?.inflow ?? null);
@@ -367,6 +374,7 @@ export class FinanceReportsService {
         }),
         settledTitles(
           tx,
+          auth,
           ordered.map((r) => r.settlementBatchId),
         ),
       ]);

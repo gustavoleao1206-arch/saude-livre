@@ -1,5 +1,5 @@
 import { inflateSync } from 'node:zlib';
-import type { DocumentPage, DocumentWord } from './document-layout.js';
+import { type DocumentPage, type DocumentWord, findRecent } from './document-layout.js';
 import {
   type CMap,
   decodeWith,
@@ -9,6 +9,7 @@ import {
   type Operand,
   type ParsedPdf,
   readHex,
+  type RawStream,
   readLiteral,
   winAnsi,
 } from './pdf-text.js';
@@ -34,7 +35,16 @@ export interface PdfPageLayout extends DocumentPage {
 }
 
 const MAX_PAGES = 30;
-const MAX_WORDS = 20_000;
+/**
+ * Tetos do documento inteiro, somados a cada uso: um PDF pequeno pode citar o mesmo conteúdo ou a mesma imagem muitas vezes. Uma
+ * nota de 30 páginas usa perto de 15 mil trechos e de 100 mil letras.
+ */
+const MAX_RUNS = 40_000;
+const MAX_CHARS = 1_000_000;
+const MAX_CONTENT = 32 * 1024 * 1024;
+const MAX_IMAGES_BYTES = 64 * 1024 * 1024;
+/** Páginas escaneadas com a imagem extraída (o reconhecimento de texto lê até seis). */
+const MAX_IMAGE_PAGES = 6;
 /** Menor imagem que pode ser uma página ou um documento escaneado (logotipos e códigos de barras ficam fora). */
 const MIN_IMAGE_SIDE = 500;
 const MAX_IMAGE_BYTES = 40 * 1024 * 1024;
@@ -112,7 +122,12 @@ const refsOf = (value: string | null): number[] =>
 
 class Reader {
   private readonly fonts = new Map<number, Font>();
-  constructor(readonly pdf: ParsedPdf) {}
+  readonly pdf: ParsedPdf;
+  /** O que ainda cabe nos tetos do documento. */
+  readonly left = { runs: MAX_RUNS, chars: MAX_CHARS, content: MAX_CONTENT, images: MAX_IMAGES_BYTES };
+  constructor(pdf: ParsedPdf) {
+    this.pdf = pdf;
+  }
 
   /** O valor da chave, seguindo a referência quando houver uma. */
   resolve(dict: string, key: string): string | null {
@@ -188,7 +203,7 @@ interface Run {
 }
 
 /** Interpreta os operadores de texto e de posição de um conteúdo. */
-function contentRuns(s: string, fonts: ReadonlyMap<string, Font>, out: Run[]): void {
+function contentRuns(s: string, fonts: ReadonlyMap<string, Font>, out: Run[], left: Reader['left']): void {
   const stack: Operand[] = [];
   let array: (string | number)[] | null = null;
   let ctm: Matrix = IDENTITY;
@@ -224,7 +239,9 @@ function contentRuns(s: string, fonts: ReadonlyMap<string, Font>, out: Run[]): v
     const from = multiply(text, ctm);
     advance(width);
     const to = multiply(text, ctm);
-    if (shown.trim() === '' || out.length >= MAX_WORDS) return;
+    if (shown.trim() === '' || left.runs <= 0 || shown.length > left.chars) return;
+    left.runs--;
+    left.chars -= shown.length;
     out.push({
       text: shown,
       x0: Math.min(from[4], to[4]),
@@ -316,7 +333,7 @@ function contentRuns(s: string, fonts: ReadonlyMap<string, Font>, out: Run[]): v
     }
   };
   let i = 0;
-  while (i < s.length && out.length < MAX_WORDS) {
+  while (i < s.length && left.runs > 0) {
     const ch = s[i]!;
     if (isSpace(s.charCodeAt(i))) i++;
     else if (ch === '%') while (i < s.length && s[i] !== '\n' && s[i] !== '\r') i++;
@@ -356,7 +373,7 @@ function wordsOf(runs: readonly Run[]): DocumentWord[] {
   const sorted = [...runs].sort((a, b) => b.y - a.y || a.x0 - b.x0);
   const lines: Run[][] = [];
   for (const run of sorted) {
-    const line = lines.findLast((l) => Math.abs(l[0]!.y - run.y) <= Math.min(l[0]!.size, run.size) * 0.35);
+    const line = findRecent(lines, (l) => Math.abs(l[0]!.y - run.y) <= Math.min(l[0]!.size, run.size) * 0.35);
     if (line) line.push(run);
     else lines.push([run]);
   }
@@ -419,24 +436,32 @@ function pageDicts(pdf: ParsedPdf): string[] {
 
 const numberIn = (dict: string, key: string): number => Number(dictValue(dict, key) ?? NaN);
 
-/** As imagens grandes da página que o reconhecimento de texto consegue abrir. */
-function pageImages(reader: Reader, resources: string | null): { images: PdfPageImage[]; large: number } {
-  const { pdf } = reader;
-  const images: PdfPageImage[] = [];
-  let large = 0;
-  for (const num of refsOf(resources ? reader.resolve(resources, 'XObject') : null)) {
-    const stream = pdf.streams.findLast((s) => s.num === num);
-    if (!stream || !/\/Subtype\s*\/Image\b/.test(stream.dict)) continue;
+/** As imagens grandes da página, só pelo dicionário: nada é descompactado aqui. */
+function largeImages(reader: Reader, resources: string | null): { stream: RawStream; width: number; height: number }[] {
+  return [...new Set(refsOf(resources ? reader.resolve(resources, 'XObject') : null))].flatMap((num) => {
+    const stream = reader.pdf.streams.findLast((s) => s.num === num);
+    if (!stream || !/\/Subtype\s*\/Image\b/.test(stream.dict)) return [];
     const width = numberIn(stream.dict, 'Width');
     const height = numberIn(stream.dict, 'Height');
-    if (!(Math.max(width, height) >= MIN_IMAGE_SIDE && Math.min(width, height) >= MIN_IMAGE_SIDE / 2)) continue;
-    large++;
+    const large = Math.max(width, height) >= MIN_IMAGE_SIDE && Math.min(width, height) >= MIN_IMAGE_SIDE / 2;
+    return large ? [{ stream, width, height }] : [];
+  });
+}
+
+/** As que o reconhecimento de texto consegue abrir, dentro do teto do documento. */
+function pageImages(reader: Reader, large: ReturnType<typeof largeImages>): PdfPageImage[] {
+  const { pdf, left } = reader;
+  const images: PdfPageImage[] = [];
+  for (const { stream, width, height } of large) {
+    if (left.images <= 0) break;
     const stored = pdf.bytes.subarray(stream.start, stream.end);
     const data = pdf.decrypt ? pdf.decrypt(stored, stream.num, stream.gen) : stored;
     const image = data && imageData(reader, stream.dict, data, width, height);
+    // Cobra o teto mesmo quando a imagem não abre: descompactar já custou.
+    left.images -= image ? image.data.length : MAX_IMAGE_BYTES / 4;
     if (image) images.push(image);
   }
-  return { images, large };
+  return images;
 }
 
 function imageData(reader: Reader, dict: string, data: Buffer, width: number, height: number): PdfPageImage | null {
@@ -540,10 +565,15 @@ function faxTiff(data: Buffer, width: number, height: number, blackIs1: boolean)
   return Buffer.concat([head, data]);
 }
 
-/** As páginas do PDF já aberto: as palavras com a posição, e as imagens das páginas escaneadas. */
-export function pdfLayout(pdf: ParsedPdf): PdfPageLayout[] {
+/**
+ * As páginas do PDF já aberto: as palavras com a posição e, com `images`, as imagens das páginas escaneadas (só o reconhecimento
+ * de texto as usa).
+ */
+export function pdfLayout(pdf: ParsedPdf, { images: wanted = true }: { images?: boolean } = {}): PdfPageLayout[] {
   try {
     const reader = new Reader(pdf);
+    const { left } = reader;
+    let imagePages = 0;
     const contents = new Map(pdf.contents.map((c) => [c.num, c.data]));
     const used = new Set<number>();
     const pages: PdfPageLayout[] = pageDicts(pdf).map((page) => {
@@ -553,20 +583,29 @@ export function pdfLayout(pdf: ParsedPdf): PdfPageLayout[] {
       // `/Contents` é um stream, uma lista de streams ou a referência a uma lista.
       const refs = single !== null && !contents.has(single) ? refsOf(pdf.objects.get(single) ?? null) : refsOf(value);
       const runs: Run[] = [];
+      /** O conteúdo de cada stream, enquanto couber no teto do documento. */
+      const take = (num: number): string => {
+        const text = contents.get(num) ?? '';
+        if (text.length > left.content) return '';
+        left.content -= text.length;
+        return text;
+      };
       const forms = refsOf(resources ? reader.resolve(resources, 'XObject') : null).filter((n) => contents.has(n));
       for (const num of refs) used.add(num);
-      contentRuns(refs.map((n) => contents.get(n) ?? '').join('\n'), reader.pageFonts(resources), runs);
+      contentRuns(refs.map(take).join('\n'), reader.pageFonts(resources), runs, left);
       // O formulário (modelo) tem os próprios recursos e o próprio sistema de posição.
       for (const num of forms.filter((n) => !used.has(n))) {
         used.add(num);
         const own = reader.resolve(reader.streamDict(num) ?? '', 'Resources');
-        contentRuns(contents.get(num)!, reader.pageFonts(own ?? resources), runs);
+        contentRuns(take(num), reader.pageFonts(own ?? resources), runs, left);
       }
       const words = wordsOf(runs);
-      const { images, large } = pageImages(reader, resources);
+      const large = largeImages(reader, resources);
       const chars = words.reduce((sum, w) => sum + w.text.length, 0);
-      const scanned = large > 0 && chars < SCANNED_TEXT_CHARS;
-      return { words, scanned, images: scanned ? images : [] };
+      const scanned = large.length > 0 && chars < SCANNED_TEXT_CHARS;
+      const images = scanned && wanted && imagePages < MAX_IMAGE_PAGES ? pageImages(reader, large) : [];
+      if (images.length > 0) imagePages++;
+      return { words, scanned, images };
     });
     return pages;
   } catch {

@@ -380,6 +380,95 @@ describe('ADR-0064: o documento e a conta que já existe (sl_test)', () => {
     }
   });
 
+  it('dividir não abre brecha: quem lançou, quem mudou o valor e quem dividiu não aprovam parcela nenhuma', async () => {
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const other = async () =>
+      (await createUser(t, admin, { memberships: [{ roleId: roles.finance, unitId: null }] }, { login: true }))
+        .browser!;
+    // Quem recebeu a nota é a pessoa administradora; uma segunda mexe no valor, e uma terceira divide.
+    const [changer, splitter, outsider] = [await other(), await other(), await other()];
+    const title = await receive(4530, '1200.00');
+    const meOf = async (b: TestBrowser) => ((await b.get('/me')).body as { user: { id: string } }).user.id;
+    const [authorId, changerId, splitterId] = [await meOf(admin), await meOf(changer), await meOf(splitter)];
+    await inT((tx) =>
+      tx.financeTitle.update({
+        where: { id: title.id },
+        data: { amountChangedBy: changerId, version: { increment: 1 } },
+      }),
+    );
+    const parcels = [DUE, DUE_2].map((dueOn) => ({ dueOn, amount: '600.00', paymentCode: null }));
+    const res = await link({ titles: [{ titleId: title.id, version: title.version + 1, parcels }] }, chave(), splitter);
+    expectStatus(res, 200);
+    const parts = FinanceTitleListSchema.parse(res.body).items;
+    const rows = await inT((tx) =>
+      tx.financeTitle.findMany({ where: { groupId: parts[0]!.groupId }, orderBy: { installmentNumber: 'asc' } }),
+    );
+    expect(rows.map((r) => [r.createdBy, r.amountChangedBy])).toEqual([
+      [authorId, splitterId],
+      [authorId, changerId],
+    ]);
+    for (const part of parts) {
+      const ready = FinanceTitleSchema.parse(
+        (await outsider.patch(`/finance/titles/${part.id}`, { version: part.version, categoryId: expenseId })).body,
+      );
+      expectStatus(await outsider.post(`/finance/titles/${part.id}/review`, { version: ready.version }, chave()), 200);
+      for (const b of [admin, changer, splitter]) {
+        expectProblem(
+          await b.post(`/finance/titles/${part.id}/approve`, { version: ready.version + 1 }, chave()),
+          403,
+          'finance.self_approval',
+        );
+      }
+      // Uma quinta pessoa, de fora, aprova.
+      expectStatus(
+        await (await other()).post(`/finance/titles/${part.id}/approve`, { version: ready.version + 1 }, chave()),
+        200,
+      );
+    }
+  });
+
+  it('o código de pagamento do valor inteiro não fica na parcela menor, e não vale em duas contas', async () => {
+    const whole = lineOf(DUE, 120_000);
+    const title = await receive(4531, '1200.00');
+    const first = await link({
+      titles: [
+        {
+          titleId: title.id,
+          version: title.version,
+          parcels: [{ dueOn: DUE, amount: '1200.00', paymentCode: whole }],
+        },
+      ],
+    });
+    expectStatus(first, 200);
+    const [linked] = FinanceTitleListSchema.parse(first.body).items;
+    expect(linked).toMatchObject({ paymentCode: whole });
+    const other = await receive(4532, '1200.00');
+    // No mesmo pedido, a primeira fica com o código dela: a segunda não pode recebê-lo.
+    expectProblem(
+      await link({
+        titles: [
+          {
+            titleId: linked!.id,
+            version: linked!.version,
+            parcels: [{ dueOn: DUE, amount: '1200.00', paymentCode: null }],
+          },
+          {
+            titleId: other.id,
+            version: other.version,
+            parcels: [{ dueOn: DUE, amount: '1200.00', paymentCode: whole }],
+          },
+        ],
+      }),
+      409,
+      'finance.payment_code_in_use',
+    );
+    // Dividida sem código novo: o do valor inteiro sai.
+    const parcels = [DUE, DUE_2].map((dueOn) => ({ dueOn, amount: '600.00', paymentCode: null }));
+    const split = await link({ titles: [{ titleId: linked!.id, version: linked!.version, parcels }] });
+    expectStatus(split, 200);
+    expect(FinanceTitleListSchema.parse(split.body).items.map((x) => x.paymentCode)).toEqual([null, null]);
+  });
+
   it('só um dos boletos chegou: a outra parcela fica esperando, sem vencimento, e recebe o dela depois', async () => {
     const title = await receive(4523, '1200.00');
     const file = placedPdf([boleto(DUE, 60_000, undefined, '4523')]);

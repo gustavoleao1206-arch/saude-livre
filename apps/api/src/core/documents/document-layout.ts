@@ -22,11 +22,20 @@ export interface DocumentLine {
   readonly bottom: number;
 }
 
+/**
+ * O último dos `count` elementos mais recentes que serve. As palavras chegam na ordem da página: a linha de cada uma está entre
+ * as últimas, e olhar todas faria um arquivo malicioso custar o quadrado do tamanho dele.
+ */
+export function findRecent<T>(list: readonly T[], test: (item: T) => boolean, count = 64): T | undefined {
+  for (let i = list.length - 1; i >= Math.max(0, list.length - count); i--) if (test(list[i]!)) return list[i];
+  return undefined;
+}
+
 /** As palavras em linhas: mesma linha é a sobreposição de mais da metade da altura da menor. */
 export function linesOf(page: DocumentPage): DocumentLine[] {
   const lines: { words: DocumentWord[]; top: number; bottom: number }[] = [];
   for (const word of [...page.words].sort((a, b) => a.top + a.bottom - b.top - b.bottom || a.x0 - b.x0)) {
-    const line = lines.findLast((l) => {
+    const line = findRecent(lines, (l) => {
       const overlap = Math.min(l.bottom, word.bottom) - Math.max(l.top, word.top);
       return overlap > Math.min(l.bottom - l.top, word.bottom - word.top) * 0.5;
     });

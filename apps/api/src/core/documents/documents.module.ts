@@ -3,6 +3,7 @@ import { APP_ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { DocumentAiService } from './document-ai.service.js';
 import { DocumentOcr } from './document-ocr.js';
+import { DocumentParser } from './document-parser.js';
 import {
   AnthropicDocumentReader,
   DisabledDocumentReader,
@@ -35,8 +36,9 @@ import {
       inject: [APP_ENV],
       useFactory: (env: Env): DocumentOcr => new DocumentOcr(env.DOCUMENT_OCR === 'tesseract'),
     },
+    { provide: DocumentParser, useFactory: (): DocumentParser => new DocumentParser() },
     DocumentAiService,
   ],
-  exports: [DOCUMENT_READER, DocumentOcr, DocumentAiService],
+  exports: [DOCUMENT_READER, DocumentOcr, DocumentParser, DocumentAiService],
 })
 export class DocumentsModule {}

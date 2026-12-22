@@ -524,6 +524,15 @@ describe('Financeiro, tela nova: leituras e operações da ADR-0064 (sl_*_test)'
     expect(own).toMatchObject({ hidden: 'network_account', current: null, closing: null, firstNegative: null });
     expect(own.rows[1]).toMatchObject({ realizedIn: '1000.00', realizedOut: '400.00', balance: null });
 
+    // Um período distante parte do saldo do fim da projeção, e responde na hora.
+    const startedAt = Date.now();
+    const far = CashFlowSchema.parse(
+      (await admin.get('/finance/cash-flow?from=9998-01-01&to=9998-01-31&groupBy=day')).body,
+    ).projection;
+    expect(far).toMatchObject({ opening: '250.00', closing: '250.00', firstNegative: { on: await day(2) } });
+    expect(far.rows).toHaveLength(31);
+    expect(Date.now() - startedAt).toBeLessThan(3000);
+
     const movements = async (extra: string) =>
       FinanceCashMovementPageSchema.parse((await admin.get(`/finance/movements?from=${from}&to=${to}${extra}`)).body);
     const sum = (items: FinanceCashMovement[]) => items.reduce((a, m) => a + cents(m.amount), 0n);
@@ -561,10 +570,10 @@ describe('Financeiro, tela nova: leituras e operações da ADR-0064 (sl_*_test)'
       await created('/client-companies', { cnpj: cnpjFrom('112223340001'), corporateName: 'Comércio Fictício Ltda' })
     ).id;
     const unit = () => ({ headers: { ...chave().headers, 'X-Unit-Id': MCZ() } });
-    const contract = async (company: string) => {
+    const contract = async (company: string, unitOf = MCZ()) => {
       const c = await created('/company-contracts', {
         companyId: company,
-        unitId: MCZ(),
+        unitId: unitOf,
         startsOn: '2020-01-01',
         paymentTermDays: 30,
         installments: 1,
@@ -573,13 +582,14 @@ describe('Financeiro, tela nova: leituras e operações da ADR-0064 (sl_*_test)'
       expectStatus(await admin.post(`/company-contracts/${c.id}/activate`, { version: 1 }, chave()), 200);
       return c.id;
     };
-    const sell = async (contractId: string, quantity: number) => {
+    const sell = async (contractId: string, quantity: number, unitOf = MCZ()) => {
+      const unit = () => ({ headers: { ...chave().headers, 'X-Unit-Id': unitOf } });
       const draft = SaleSchema.parse(
         (
           await admin.post(
             '/sales',
             {
-              unitId: MCZ(),
+              unitId: unitOf,
               customerKind: 'company',
               contractId,
               items: [{ itemKind: 'vaccine', itemId: vaccineId, quantity, intent: 'scheduled' }],
@@ -690,6 +700,39 @@ describe('Financeiro, tela nova: leituras e operações da ADR-0064 (sl_*_test)'
       (await admin.get(`/finance/movements?from=${await day()}&to=${await day()}`)).body,
     );
     expect(listed.items.map((m) => m.amount)).toEqual(['1000.00']);
+
+    // Entre duas unidades do mesmo CNPJ, o acerto não vira dinheiro a caminho em nenhuma das duas.
+    const branch = await created('/units', {
+      legalEntityId,
+      code: 'MCZ-09',
+      name: 'Maceió Dois',
+      city: 'Maceió',
+      uf: 'AL',
+      timezone: 'America/Maceio',
+    });
+    const branchInvoice = (await sell(await contract(companyId, branch.id), 1, branch.id)).invoice[0]!.titleId;
+    const saldo = async (unitOf: string) => {
+      const [from, to] = [await day(), await day(1)];
+      const res = await admin.get(`/finance/cash-flow?from=${from}&to=${to}&unitId=${unitOf}`);
+      return CashFlowSchema.parse(res.body).projection.current;
+    };
+    const saldosBefore = [await saldo(MCZ()), await saldo(branch.id)];
+    expect(saldosBefore[0]).not.toBeNull();
+    const across = await offset({ invoiceTitleId: branchInvoice, amount: '100.00' });
+    expectStatus(across, 201);
+    expect([await saldo(MCZ()), await saldo(branch.id)]).toEqual(saldosBefore);
+    const acrossBatch = SettlementBatchSchema.parse(
+      (await finance.get(`/finance/settlement-batches/${CustomerCreditOffsetSchema.parse(across.body).batchId}`)).body,
+    );
+    expectStatus(
+      await admin.post(
+        `/finance/settlements/${acrossBatch.lines[0]!.id}/reversal`,
+        { reason: 'Só para conferir' },
+        chave(),
+      ),
+      200,
+    );
+    expect([await saldo(MCZ()), await saldo(branch.id)]).toEqual(saldosBefore);
 
     // Por cliente: a empresa aparece com o nome, também para quem não lê vendas.
     const customers = async (body: object, b: TestBrowser = finance) => {
