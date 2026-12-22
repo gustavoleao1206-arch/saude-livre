@@ -20,7 +20,13 @@ import {
   type FinanceTitlePaymentKey,
   FinanceTitlePaymentKeySchema,
   FinanceTitleSchema,
+  type FinanceTitleSearchInput,
+  FinanceTitleSearchRequestSchema,
   FinanceTitleSettledCreateRequestSchema,
+  type FinanceTitleSummary,
+  type FinanceTitleSummaryQuery,
+  FinanceTitleSummaryQuerySchema,
+  FinanceTitleSummarySchema,
   FinanceTitleUpdateRequestSchema,
   type FinanceVersionRequest,
   FinanceVersionRequestSchema,
@@ -76,6 +82,36 @@ export class FinanceTitlesController {
     @Query({ schema: FinanceTitleListQuerySchema }) query: FinanceTitleListQueryParsed,
   ): Promise<FinanceTitlePage> {
     return this.titles.list(auth, query);
+  }
+
+  @Get('summary')
+  @ApiOperation({
+    operationId: 'getFinanceTitleSummary',
+    summary: 'Saldo em aberto por janela de vencimento (vencidas, hoje, próximos 7 dias, mais adiante, sem vencimento)',
+  })
+  @ResponseSchema(FinanceTitleSummarySchema, { description: 'Quantidade e saldo em aberto por janela' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  summary(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: FinanceTitleSummaryQuerySchema }) query: FinanceTitleSummaryQuery,
+  ): Promise<FinanceTitleSummary> {
+    return this.titles.summary(auth, query);
+  }
+
+  @Post('search')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'searchFinanceTitles',
+    summary: 'Lista de títulos com busca por texto e filtros (cursor)',
+    description: 'O texto vai no corpo porque pode ser o nome de uma pessoa.',
+  })
+  @ResponseSchema(FinanceTitlePageSchema, { description: 'Página de títulos' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'auth.csrf_failed', 'validation_failed')
+  search(
+    @Body({ schema: FinanceTitleSearchRequestSchema }) body: FinanceTitleSearchInput,
+    @CurrentAuth() auth: RequestAuth,
+  ): Promise<FinanceTitlePage> {
+    return this.titles.search(auth, body);
   }
 
   @Post()

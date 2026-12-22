@@ -223,7 +223,13 @@ describe('ADR-0037: leitura de conta a pagar (sl_test)', () => {
       expect(JSON.stringify(audit)).not.toContain(secret);
     }
     const status = DocumentReadingStatusSchema.parse((await admin.get('/finance/titles/read-document/status')).body);
-    expect(status).toEqual({ aiEnabled: true, monthlyLimit: 300, usedThisMonth: 1, estimatedCostUsd: '0.04' });
+    expect(status).toEqual({
+      aiEnabled: true,
+      ocrEnabled: false,
+      monthlyLimit: 300,
+      usedThisMonth: 1,
+      estimatedCostUsd: '0.04',
+    });
   });
 
   it('o que a IA traz e não confere volta vazio, com o aviso', async () => {

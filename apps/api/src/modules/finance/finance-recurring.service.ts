@@ -129,6 +129,8 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
               ...ids((r) => r.rejectedBy),
               ...ids((r) => r.endedBy),
               ...ids((r) => r.cancelledBy),
+              ...ids((r) => r.pausedBy),
+              ...ids((r) => r.resumedBy),
             ],
           },
         },
@@ -193,6 +195,8 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
         rejected: reason(r.rejectedAt, r.rejectedBy, r.rejectReason),
         ended: reason(r.endedAt, r.endedBy, r.endReason),
         cancelled: reason(r.cancelledAt, r.cancelledBy, r.cancelReason),
+        paused: reason(r.pausedAt, r.pausedBy, r.pauseReason),
+        resumed: stamp(r.resumedAt, r.resumedBy),
         version: r.version,
       };
     });
@@ -296,6 +300,8 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
       | 'finance.recurring_submitted'
       | 'finance.recurring_approved'
       | 'finance.recurring_rejected'
+      | 'finance.recurring_paused'
+      | 'finance.recurring_resumed'
       | 'finance.recurring_ended'
       | 'finance.recurring_cancelled',
     changes: Record<string, unknown>,
@@ -363,7 +369,7 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
     });
   }
 
-  /** Alteração: o modelo ativo volta para "a aprovar" (os títulos já gerados não mudam). */
+  /** Alteração: o modelo ativo ou pausado volta para "a aprovar" (os títulos já gerados não mudam). */
   async update(
     auth: RequestAuth,
     client: ClientInfo,
@@ -373,7 +379,7 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id, 'finance.write');
       assertVersion(row, input.version);
-      if (!['draft', 'pending_approval', 'active'].includes(row.status)) {
+      if (!['draft', 'pending_approval', 'active', 'paused'].includes(row.status)) {
         throw new ProblemException('finance.invalid_transition');
       }
       if (input.categoryId) await this.assertCategory(tx, input.categoryId);
@@ -401,8 +407,10 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
         firstDueOn: day(firstDueOn),
         lastDueOn: lastDueOn ? day(lastDueOn) : null,
         ...(input.expectedAccountId !== undefined ? { expectedAccountId: input.expectedAccountId } : {}),
-        // O ativo volta para a aprovação: a aprovação anterior deixa de valer.
-        ...(row.status === 'active' ? { status: 'pending_approval', approvedAt: null, approvedBy: null } : {}),
+        // O ativo e o pausado voltam para a aprovação: a aprovação anterior deixa de valer.
+        ...(['active', 'paused'].includes(row.status)
+          ? { status: 'pending_approval', approvedAt: null, approvedBy: null }
+          : {}),
         updatedAt: this.clock.now(),
         updatedBy: auth.user.id,
       });
@@ -480,6 +488,45 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
     });
   }
 
+  /** (ADR-0064) Pausar: não gera títulos até retomar. Os títulos já gerados não mudam. */
+  async pause(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: FinanceRecurringReasonInput,
+  ): Promise<FinanceRecurringPayable> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.write');
+      assertVersion(row, input.version);
+      if (row.status !== 'active') throw new ProblemException('finance.invalid_transition');
+      await this.write(tx, id, {
+        status: 'paused',
+        pausedAt: this.clock.now(),
+        pausedBy: auth.user.id,
+        pauseReason: input.reason,
+        resumedAt: null,
+        resumedBy: null,
+      });
+      await this.record(tx, auth, client, row, 'finance.recurring_paused', { reason: input.reason });
+      return this.view(tx, id);
+    });
+  }
+
+  /** (ADR-0064) Retomar: volta a gerar do dia da retomada em diante. Os vencimentos do tempo parado não são gerados. */
+  async resume(auth: RequestAuth, client: ClientInfo, id: string, version: number): Promise<FinanceRecurringPayable> {
+    return this.db.run(async (tx) => {
+      const row = await this.lock(tx, auth, id, 'finance.write');
+      assertVersion(row, version);
+      if (row.status !== 'paused') throw new ProblemException('finance.invalid_transition');
+      await this.write(tx, id, { status: 'active', resumedAt: this.clock.now(), resumedBy: auth.user.id });
+      await this.record(tx, auth, client, row, 'finance.recurring_resumed', {
+        pausedAt: row.pausedAt?.toISOString() ?? null,
+      });
+      await this.generate(tx, auth.session.tenantId, id, auth.user.id);
+      return this.view(tx, id);
+    });
+  }
+
   /** Encerrar ("Excluir" do modelo ativo): não gera mais; os títulos já gerados ficam e se cancelam um a um. */
   async end(
     auth: RequestAuth,
@@ -490,7 +537,7 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
     return this.db.run(async (tx) => {
       const row = await this.lock(tx, auth, id, 'finance.write');
       assertVersion(row, input.version);
-      if (row.status !== 'active') throw new ProblemException('finance.invalid_transition');
+      if (!['active', 'paused'].includes(row.status)) throw new ProblemException('finance.invalid_transition');
       await this.write(tx, id, {
         status: 'ended',
         endedAt: this.clock.now(),
@@ -527,7 +574,7 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
   // ---------------------------------------------------------------- geração
 
   /**
-   * Gera os títulos que faltam do modelo ativo: vencimentos a partir da aprovação (e do primeiro vencimento) até
+   * Gera os títulos que faltam do modelo ativo: vencimentos a partir da aprovação ou da última retomada (e do primeiro vencimento) até
    * hoje + 30 dias, no fuso da unidade. Um título por mês do modelo (índice único): rodar de novo não duplica, nem com o
    * vencimento adiado. A competência é o mês do modelo (ADR-0056).
    * Devolve os ids criados.
@@ -540,8 +587,8 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
   ): Promise<string[]> {
     const row = await tx.financeRecurringPayable.findUniqueOrThrow({ where: { id } });
     if (row.status !== 'active' || !row.approvedAt) return [];
-    const [approved] = await tx.$queryRaw<{ d: Date }[]>`
-      SELECT (${row.approvedAt}::timestamptz AT TIME ZONE u.timezone)::date AS d FROM units u WHERE u.id = ${row.unitId}::uuid`;
+    const [since] = await tx.$queryRaw<{ d: Date }[]>`
+      SELECT (greatest(${row.approvedAt}::timestamptz, ${row.resumedAt}::timestamptz) AT TIME ZONE u.timezone)::date AS d FROM units u WHERE u.id = ${row.unitId}::uuid`;
     const today = await unitToday(tx, row.unitId);
     const until = new Date(today.getTime() + FINANCE_RECURRING_LEAD_DAYS * 86_400_000);
     const existing = new Set(
@@ -551,7 +598,7 @@ export class FinanceRecurringService implements OnApplicationBootstrap, OnModule
     );
     const created: string[] = [];
     for (const due of dueDates(row, until)) {
-      if (due < approved!.d || existing.has(iso(due).slice(0, 7))) continue;
+      if (due < since!.d || existing.has(iso(due).slice(0, 7))) continue;
       const title = await tx.financeTitle.create({
         data: {
           tenantId,

@@ -1,11 +1,13 @@
 import { constants, inflateRawSync, inflateSync } from 'node:zlib';
+import { emptyPasswordDecryptor, type StreamDecryptor } from './pdf-crypt.js';
 
 /**
  * Leitor de TEXTO de PDF, sem dependência (ADR-0037, na linha do leitor de XLSX da ADR-0033): acha a linha digitável do
  * boleto, a chave da NF-e e os CNPJs ANTES de pagar uma leitura por IA. É "melhor esforço": quem chama só aceita o
  * código que passa nos dígitos verificadores, então devolver várias leituras do mesmo PDF é seguro e desejado.
  *
- * 1. O cabeçalho `%PDF-` nos primeiros 1.024 bytes; `/Encrypt` no trailer ou no stream de xref recusa (`encrypted`).
+ * 1. O cabeçalho `%PDF-` nos primeiros 1.024 bytes; `/Encrypt` no trailer ou no stream de xref: o arquivo que abre sem
+ *    senha é decifrado (`pdf-crypt.ts`), e o que pede senha é recusado (`encrypted`).
  * 2. Os streams pela varredura de `N G obj << … >> stream … endstream` (a tabela xref vive quebrada): o `/Length`
  *    direto quando bate com o `endstream`, senão a busca pelo `endstream`. Só `/FlateDecode` (ou nenhum filtro); as
  *    imagens, os programas de fonte, o xref, os metadados e qualquer outro filtro ou preditor são pulados.
@@ -58,7 +60,7 @@ const WORD_GAP = -200;
 /** Streams sem texto: imagens, programas de fonte, xref, metadados XMP e arquivos anexos. */
 const NO_TEXT =
   /\/Subtype\s*\/Image\b|\/Length[123]\b|\/Subtype\s*\/(?:Type1C|CIDFontType0C|OpenType)\b|\/Type\s*\/(?:XRef|Metadata|EmbeddedFile)\b/;
-const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
+export const NUMBER = /^[+-]?(?:\d+\.?\d*|\.\d+)$/;
 /** 0x80–0x9F no WinAnsi (o resto é igual ao Latin-1); os buracos da tabela viram NUL e saem na limpeza. */
 const WIN_ANSI_80 = '€\0‚ƒ„…†‡ˆ‰Š‹Œ\0Ž\0' + '\0‘’“”•–—˜™š›œ\0žŸ';
 const ESCAPES: Readonly<Record<string, string>> = {
@@ -72,8 +74,9 @@ const ESCAPES: Readonly<Record<string, string>> = {
   '\\': '\\',
 };
 
-interface RawStream {
+export interface RawStream {
   readonly num: number;
+  readonly gen: number;
   readonly dict: string;
   readonly start: number;
   readonly end: number;
@@ -83,7 +86,7 @@ interface RawStream {
 const SOFT_GAP = '\u0001';
 /** Uma string mostrada (bytes como Latin-1) com o nome da fonte, ou um separador (`' '`, `'\n'` ou `SOFT_GAP`). */
 type Piece = string | { readonly bytes: string; readonly font: string | null };
-type Operand = string | number | { readonly name: string } | (string | number)[];
+export type Operand = string | number | { readonly name: string } | (string | number)[];
 
 interface Codespace {
   readonly n: number;
@@ -97,7 +100,7 @@ interface Span {
   readonly base: readonly number[] | null;
   readonly list: readonly string[] | null;
 }
-interface CMap {
+export interface CMap {
   readonly codespace: readonly Codespace[];
   /** Tamanhos de código em bytes, do menor ao maior. */
   readonly lengths: readonly number[];
@@ -107,8 +110,8 @@ interface CMap {
   readonly spans: readonly Span[];
 }
 
-const isSpace = (c: number): boolean => c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0;
-const isRegular = (ch: string | undefined): boolean =>
+export const isSpace = (c: number): boolean => c === 32 || c === 10 || c === 13 || c === 9 || c === 12 || c === 0;
+export const isRegular = (ch: string | undefined): boolean =>
   ch !== undefined && !isSpace(ch.charCodeAt(0)) && !'()<>[]{}/%'.includes(ch);
 const isOctal = (ch: string | undefined): boolean => ch !== undefined && ch >= '0' && ch <= '7';
 
@@ -127,7 +130,7 @@ function lastAtMost(sorted: readonly number[], value: number): number {
   return found;
 }
 
-function winAnsi(bytes: string): string {
+export function winAnsi(bytes: string): string {
   let out = '';
   for (let i = 0; i < bytes.length; i++) {
     const c = bytes.charCodeAt(i);
@@ -175,7 +178,7 @@ const isReadable = (text: string): boolean =>
   });
 
 /** A string literal a partir do `(`: os bytes (como Latin-1) e a posição depois do `)` que a fecha. */
-function readLiteral(s: string, start: number): [string, number] {
+export function readLiteral(s: string, start: number): [string, number] {
   let out = '';
   let depth = 1;
   let i = start + 1;
@@ -213,7 +216,7 @@ function hexBytes(hex: string): string {
 }
 
 /** A string hexadecimal a partir do `<` (ímpar ganha um 0 no fim) e a posição depois do `>`. */
-function readHex(s: string, start: number): [string, number] {
+export function readHex(s: string, start: number): [string, number] {
   const close = s.indexOf('>', start + 1);
   const end = close < 0 ? s.length : close;
   return [hexBytes(s.slice(start + 1, end).replace(/[^0-9A-Fa-f]/g, '')), end + 1];
@@ -223,9 +226,11 @@ function readHex(s: string, start: number): [string, number] {
 function findStreams(raw: string, maxStreams: number): RawStream[] {
   const headEnds: number[] = [];
   const headNums: number[] = [];
-  for (const m of raw.matchAll(/(\d+)\s+\d+\s+obj\b/g)) {
+  const headGens: number[] = [];
+  for (const m of raw.matchAll(/(\d+)\s+(\d+)\s+obj\b/g)) {
     headEnds.push(m.index + m[0].length);
     headNums.push(Number(m[1]));
+    headGens.push(Number(m[2]));
   }
   const endobjs: number[] = [];
   for (let p = raw.indexOf('endobj'); p >= 0; p = raw.indexOf('endobj', p + 6)) endobjs.push(p);
@@ -262,20 +267,48 @@ function findStreams(raw: string, maxStreams: number): RawStream[] {
       if (end > start && raw[end - 1] === '\n') end--;
       if (end > start && raw[end - 1] === '\r') end--;
     }
-    out.push({ num: headNums[h]!, dict, start, end });
+    out.push({ num: headNums[h]!, gen: headGens[h]!, dict, start, end });
     pos = end;
   }
   return out;
 }
 
-function isEncrypted(outside: string, streams: readonly RawStream[]): boolean {
+/** O trailer (ou o dicionário do stream de xref) que traz o `/Encrypt`; nulo no arquivo sem proteção. */
+function encryptionTrailer(outside: string, streams: readonly RawStream[]): string | null {
   const encrypt = /\/Encrypt(?![A-Za-z])/;
   for (let p = outside.indexOf('trailer'); p >= 0; p = outside.indexOf('trailer', p + 7)) {
     const tail = outside.slice(p, p + 4096);
     const stop = tail.indexOf('startxref');
-    if (encrypt.test(stop < 0 ? tail : tail.slice(0, stop))) return true;
+    const trailer = stop < 0 ? tail : tail.slice(0, stop);
+    if (encrypt.test(trailer)) return trailer;
   }
-  return streams.some((s) => /\/Type\s*\/XRef\b/.test(s.dict) && encrypt.test(s.dict));
+  return streams.find((s) => /\/Type\s*\/XRef\b/.test(s.dict) && encrypt.test(s.dict))?.dict ?? null;
+}
+
+/** Os bytes da string que vem depois de `/chave` num dicionário. */
+function stringValue(dict: string, key: string): Buffer | null {
+  const m = new RegExp(`/${key}\\s*(?=[(<])`).exec(dict);
+  if (!m) return null;
+  const at = m.index + m[0].length;
+  return Buffer.from((dict[at] === '(' ? readLiteral(dict, at) : readHex(dict, at))[0], 'latin1');
+}
+
+/** Como decifrar os streams do arquivo protegido que abre sem senha; nulo quando ele pede senha. */
+function decryptorOf(trailer: string, objects: ReadonlyMap<number, string>): StreamDecryptor | null {
+  const ref = /\/Encrypt\s+(\d+)\s+\d+\s+R/.exec(trailer);
+  const inline = ref ? null : /\/Encrypt\s*(<<[\s\S]*)/.exec(trailer);
+  const dict = ref ? objects.get(Number(ref[1])) : inline?.[1];
+  if (!dict) return null;
+  const id = /\/ID\s*\[\s*(?=[(<])/.exec(trailer);
+  const at = id ? id.index + id[0].length : -1;
+  return emptyPasswordDecryptor({
+    dict,
+    bytesOf: (key) => stringValue(dict, key),
+    id:
+      at < 0
+        ? Buffer.alloc(0)
+        : Buffer.from((trailer[at] === '(' ? readLiteral(trailer, at) : readHex(trailer, at))[0], 'latin1'),
+  });
 }
 
 /** O texto (sem o stream) de cada objeto `N G obj`; a última definição vence (atualização incremental). */
@@ -316,6 +349,7 @@ function decodeStream(
   stream: RawStream,
   budget: { used: number },
   limits: PdfTextLimits,
+  decrypt: StreamDecryptor | null,
 ): string | null {
   const room = Math.min(limits.maxStreamOutput, limits.maxTotalOutput - budget.used);
   if (room <= 0) return null;
@@ -323,14 +357,17 @@ function decodeStream(
   if (!filter) {
     if (/\/Filter\b/.test(stream.dict) || stream.end - stream.start > room) return null;
     budget.used += stream.end - stream.start;
+    const plain = decrypt?.(bytes.subarray(stream.start, stream.end), stream.num, stream.gen);
+    if (decrypt) return plain?.toString('latin1') ?? null;
     return raw.slice(stream.start, stream.end);
   }
   const names = [...filter[1]!.matchAll(/\/([^\s/<>[\]()]+)/g)].map((m) => m[1]);
   if (names.length !== 1 || (names[0] !== 'FlateDecode' && names[0] !== 'Fl')) return null;
   const predictor = /\/Predictor\s+(\d+)/.exec(stream.dict);
   if (predictor && Number(predictor[1]) > 1) return null;
-  const data = bytes.subarray(stream.start, stream.end);
-  if (data.length < 2) return null;
+  const stored = bytes.subarray(stream.start, stream.end);
+  const data = decrypt ? decrypt(stored, stream.num, stream.gen) : stored;
+  if (!data || data.length < 2) return null;
   // Cabeçalho zlib válido (CMF/FLG); sem ele, o deflate cru que alguns geradores gravam.
   const zlib = (data[0]! & 0x0f) === 8 && ((data[0]! << 8) | data[1]!) % 31 === 0;
   // SYNC_FLUSH: o stream truncado ainda devolve o que deu para descompactar.
@@ -595,7 +632,7 @@ const codeAt = (bytes: string, p: number, n: number): number => {
 };
 
 /** Os bytes pelo CMap; código sem mapa fica de fora. */
-function decodeWith(cmap: CMap, bytes: string): string {
+export function decodeWith(cmap: CMap, bytes: string): string {
   let out = '';
   let p = 0;
   while (p < bytes.length) {
@@ -682,7 +719,7 @@ function dictionaryText(sources: readonly string[], max: number): string {
   return tidy(found.join('\n'));
 }
 
-function pageCount(objects: ReadonlyMap<number, string>): number | null {
+export function pageCount(objects: ReadonlyMap<number, string>): number | null {
   let count = 0;
   let leaves = 0;
   for (const text of objects.values()) {
@@ -692,8 +729,25 @@ function pageCount(objects: ReadonlyMap<number, string>): number | null {
   return count > 0 ? count : leaves > 0 ? leaves : null;
 }
 
-/** Os textos candidatos do PDF, do mais provável ao menos provável. */
-export function extractPdfText(input: Uint8Array, limits: Partial<PdfTextLimits> = {}): PdfTextResult {
+/** O arquivo aberto uma vez só, para o texto corrido, o texto com posição (`pdf-layout.ts`) e as imagens. */
+export interface ParsedPdf {
+  readonly bytes: Buffer;
+  readonly streams: readonly RawStream[];
+  readonly objects: ReadonlyMap<number, string>;
+  readonly dictionaries: readonly string[];
+  /** Os streams com texto, na ordem do arquivo. */
+  readonly contents: readonly { readonly num: number; readonly data: string }[];
+  readonly cmaps: readonly CMap[];
+  readonly cmapByObject: ReadonlyMap<number, CMap>;
+  /** Decifra um stream do arquivo protegido que abre sem senha; nulo no arquivo sem proteção. */
+  readonly decrypt: StreamDecryptor | null;
+}
+
+export type ParsedPdfResult =
+  { readonly ok: true; readonly pdf: ParsedPdf } | { readonly ok: false; readonly reason: PdfTextFailure };
+
+/** Abre o PDF: streams, objetos, CMaps e conteúdos. Nunca lança erro. */
+export function parsePdf(input: Uint8Array, limits: Partial<PdfTextLimits> = {}): ParsedPdfResult {
   const lim: PdfTextLimits = { ...PDF_TEXT_LIMITS, ...limits };
   try {
     if (input.byteLength > lim.maxInputBytes) return { ok: false, reason: 'too_large' };
@@ -709,18 +763,20 @@ export function extractPdfText(input: Uint8Array, limits: Partial<PdfTextLimits>
     }
     between.push(raw.slice(p));
     const outside = between.join('\n');
-    if (isEncrypted(outside, streams)) return { ok: false, reason: 'encrypted' };
-
     const objects = indexObjects(outside);
-    const dictionaries = [outside];
+    const trailer = encryptionTrailer(outside, streams);
+    const decrypt = trailer === null ? null : decryptorOf(trailer, objects);
+    if (trailer !== null && decrypt === null) return { ok: false, reason: 'encrypted' };
+
+    // Protegido, só as strings dos object streams vêm em claro.
+    const dictionaries = decrypt ? [] : [outside];
     const cmaps = new Map<string, CMap>();
     const cmapByObject = new Map<number, CMap>();
-    const pieces: Piece[] = [];
-    const room = { chars: lim.maxTextChars };
+    const contents: { num: number; data: string }[] = [];
     const budget = { used: 0 };
     for (const stream of streams) {
       if (NO_TEXT.test(stream.dict)) continue;
-      const data = decodeStream(bytes, raw, stream, budget, lim);
+      const data = decodeStream(bytes, raw, stream, budget, lim, decrypt);
       if (data === null) continue;
       if (/\/Type\s*\/ObjStm\b/.test(stream.dict)) {
         readObjectStream(stream.dict, data, objects);
@@ -731,19 +787,44 @@ export function extractPdfText(input: Uint8Array, limits: Partial<PdfTextLimits>
           cmaps.set(data, cmap);
           cmapByObject.set(stream.num, cmap);
         }
-      } else if (room.chars > 0 && /\bBT\b/.test(data) && /\bET\b/.test(data)) {
-        if (pieces.length > 0) pieces.push('\n');
-        contentPieces(data, pieces, room);
-      }
+      } else if (/\bBT\b/.test(data) && /\bET\b/.test(data)) contents.push({ num: stream.num, data });
     }
     if (streams.length === 0 && objects.size === 0) return { ok: false, reason: 'malformed' };
+    return {
+      ok: true,
+      pdf: { bytes, streams, objects, dictionaries, contents, cmaps: [...cmaps.values()], cmapByObject, decrypt },
+    };
+  } catch {
+    // Defesa final: entrada ruim nunca derruba quem chama.
+    return { ok: false, reason: 'malformed' };
+  }
+}
+
+/** Os textos candidatos do PDF, do mais provável ao menos provável. */
+export function extractPdfText(input: Uint8Array, limits: Partial<PdfTextLimits> = {}): PdfTextResult {
+  const parsed = parsePdf(input, limits);
+  return parsed.ok ? pdfTexts(parsed.pdf, limits) : parsed;
+}
+
+/** O mesmo, do arquivo já aberto. */
+export function pdfTexts(pdf: ParsedPdf, limits: Partial<PdfTextLimits> = {}): PdfTextResult {
+  const lim: PdfTextLimits = { ...PDF_TEXT_LIMITS, ...limits };
+  const { objects, dictionaries, cmaps, cmapByObject } = pdf;
+  try {
+    const pieces: Piece[] = [];
+    const room = { chars: lim.maxTextChars };
+    for (const content of pdf.contents) {
+      if (room.chars <= 0) break;
+      if (pieces.length > 0) pieces.push('\n');
+      contentPieces(content.data, pieces, room);
+    }
 
     const candidates: ((max: number) => string)[] = [];
     const both = (decode: Decode): void => {
       candidates.push((max) => render(pieces, decode, ' ', max));
       candidates.push((max) => render(pieces, decode, '', max));
     };
-    if (cmaps.size > 0) {
+    if (cmaps.length > 0) {
       const fonts = fontCMaps(objects, cmapByObject);
       both((b, font) => {
         const cmap = font === null ? undefined : fonts.get(font);
@@ -752,7 +833,7 @@ export function extractPdfText(input: Uint8Array, limits: Partial<PdfTextLimits>
     }
     both(winAnsi);
     candidates.push((max) => dictionaryText(dictionaries, max));
-    for (const cmap of [...new Set(cmaps.values())].slice(0, MAX_CMAP_CANDIDATES)) both((b) => decodeWith(cmap, b));
+    for (const cmap of cmaps.slice(0, MAX_CMAP_CANDIDATES)) both((b) => decodeWith(cmap, b));
     const texts: string[] = [];
     let left = lim.maxTextChars;
     for (const candidate of candidates) {

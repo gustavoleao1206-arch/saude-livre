@@ -1,8 +1,10 @@
 import {
   ApplicationOptionsSchema,
   centsToMoney,
+  CustomerAdvanceCustomerPageSchema,
   type CustomerAdvanceMovement,
   CustomerAdvanceSalePageSchema,
+  CustomerAdvanceStatementSchema,
   CustomerAdvanceSummarySchema,
   type DoseEntitlement,
   DoseEntitlementPageSchema,
@@ -20,6 +22,7 @@ import { loadSaleContent } from '../../src/modules/fiscal/fiscal-content.js';
 import { FinanceReconciliationService } from '../../src/modules/finance/finance-reconciliation.service.js';
 import { PiiCipher } from '../../src/core/crypto/pii.js';
 import { todayIn } from '../../src/modules/patients/patient-rules.js';
+import { createUser, systemRoleIds } from '../support/admin.js';
 import { createTestApp, expectStatus, signIn, type TestApp, TestBrowser } from '../support/auth-app.js';
 import { inTenant, type NetworkFixture, PASSWORDS, seedNetwork } from '../support/auth-fixtures.js';
 import { type Comercial, semearComercial } from '../support/commerce.js';
@@ -319,6 +322,89 @@ describe('Receita por dose aplicada e adiantamento de clientes (ADR-0055, sl_tes
     expect((await adiantamento(gerente)).total).toEqual(vencido.total);
     const futuro = await admin.get('/finance/customer-advances?month=2099-01');
     expect([futuro.status, (futuro.body as { errors: { path: string }[] }).errors[0]!.path]).toEqual([400, 'month']);
+  });
+
+  it('por cliente (ADR-0064): a dose usa o crédito sem entrada nova, o extrato fecha, e o nome só aparece a quem lê vendas', async () => {
+    const pago = await vender([
+      {
+        itemKind: 'vaccine',
+        itemId: sup.vacinaId,
+        beneficiaryPersonId: familia.filhoId,
+        quantity: 2,
+        intent: 'scheduled',
+      },
+    ]);
+    await pagar(pago.id, pago.total);
+    const buscar = async (corpo: object, quem = admin) => {
+      const res = await quem.post('/finance/customer-advances/customers/search', corpo);
+      expectStatus(res, 200);
+      return CustomerAdvanceCustomerPageSchema.parse(res.body);
+    };
+    const extrato = async (quem = admin) => {
+      const res = await quem.get(`/finance/customer-advances/customers/person/${familia.maeId}`);
+      expectStatus(res, 200);
+      return CustomerAdvanceStatementSchema.parse(res.body);
+    };
+    // A rede de teste já tem uma venda paga da mesma mãe: o cliente junta as duas.
+    const vendas = await db((tx) =>
+      tx.sale.findMany({ where: { payerPersonId: familia.maeId, paidTotal: { gt: 0 } }, orderBy: { number: 'asc' } }),
+    );
+    const valor = vendas.reduce((a, v) => a + moneyToCents(v.paidTotal.toFixed(2)), 0n);
+    const [cliente, ...outros] = (await buscar({})).items;
+    expect(outros).toEqual([]);
+    expect(cliente).toMatchObject({
+      customer: { kind: 'person', id: familia.maeId },
+      sale: { id: vendas[0]!.id },
+      sales: vendas.length,
+      balance: centsToMoney(valor),
+      expired: false,
+    });
+    expect(cliente!.customer.name).toBeTruthy();
+    // O nome se procura sem acento nem maiúscula, no corpo; o número da venda também acha.
+    const nome = cliente!.customer.name!.split(' ')[0]!.toUpperCase();
+    expect((await buscar({ search: nome })).items).toHaveLength(1);
+    expect((await buscar({ search: String(pago.number) })).items).toHaveLength(1);
+    expect((await buscar({ search: 'ninguem com este nome' })).items).toEqual([]);
+
+    const antes = await extrato();
+    expect(antes).toMatchObject({ available: centsToMoney(valor), receivable: '0.00', balance: centsToMoney(valor) });
+    expect(antes.upcoming).toHaveLength(cliente!.openDoses);
+    expect(antes.upcoming.reduce((a, d) => a + moneyToCents(d.amount), 0n)).toBe(valor);
+    const daVenda = antes.upcoming.filter((d) => d.sale.id === pago.id);
+    expect(daVenda).toHaveLength(2);
+    expect(daVenda.at(-1)!.balanceAfter).toBe('0.00');
+
+    // A dose aplicada usa a parte dela do crédito, e nenhum dinheiro entra de novo.
+    const caixa = () => db((tx) => tx.financeMovement.count());
+    const lancamentos = await caixa();
+    const [dose] = await doses(pago.id);
+    await aplicar(dose!.id);
+    expect(await caixa()).toBe(lancamentos);
+    const depois = await extrato();
+    expect(depois.entries).toHaveLength(antes.entries.length + 1);
+    expect(depois.entries.at(-1)).toMatchObject({
+      event: 'use',
+      amount: `-${daVenda[0]!.amount}`,
+      sale: { id: pago.id },
+    });
+    expect(numero(depois.available)).toBe(valor - moneyToCents(daVenda[0]!.amount));
+    expect(depois.entries.at(-1)!.balanceAfter).toBe(depois.balance);
+    expect(depois.upcoming).toHaveLength(antes.upcoming.length - 1);
+
+    // O Financeiro não lê vendas: o crédito aparece com o número da venda, sem o nome, e o nome não acha ninguém.
+    const papeis = await systemRoleIds(owner, net.tenantId);
+    const financeiro = (
+      await createUser(t, admin, { memberships: [{ roleId: papeis.finance, unitId: null }] }, { login: true })
+    ).browser!;
+    const semNome = await buscar({}, financeiro);
+    expect(semNome.items[0]).toMatchObject({
+      customer: { id: familia.maeId, name: null },
+      sale: { number: vendas[0]!.number },
+    });
+    expect((await buscar({ search: nome }, financeiro)).items).toEqual([]);
+    expect((await buscar({ search: String(pago.number) }, financeiro)).items).toHaveLength(1);
+    expect((await extrato(financeiro)).customer.name).toBeNull();
+    expect((await financeiro.get(`/finance/customer-advances/customers/company/${familia.maeId}`)).status).toBe(404);
   });
 
   it('CBS e IBS: antecipa no pagamento, abate na dose e cancela na devolução; sem regra, mostra o que ficou fora', async () => {

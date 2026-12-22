@@ -1,5 +1,6 @@
 import { z } from 'zod';
-import { IsoDateTimeSchema, listOf, UuidSchema } from './common.js';
+import { CursorQuerySchema, IsoDateTimeSchema, listOf, pageOf, UuidSchema } from './common.js';
+import { FinanceMovementWithTitlesSchema } from './finance-settlements.js';
 import { SignedMoneyValueSchema } from './finance.js';
 import { MoneyValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
@@ -64,6 +65,57 @@ export const CashFlowRowSchema = z
   .meta({ id: 'CashFlowRow' });
 export type CashFlowRow = z.infer<typeof CashFlowRowSchema>;
 
+/**
+ * (0.86.0, ADR-0064) Por que o saldo não aparece:
+ * - `network_account`: o CNPJ da unidade usa uma conta da rede, cujo saldo só a rede vê (S11);
+ * - `cash_session`: a pessoa tem um caixa em uso, e a contagem é cega (decisão 20).
+ */
+export const CASH_FLOW_BALANCE_HIDDEN = ['network_account', 'cash_session'] as const;
+export const CashFlowBalanceHiddenSchema = z.enum(CASH_FLOW_BALANCE_HIDDEN);
+export type CashFlowBalanceHidden = z.infer<typeof CashFlowBalanceHiddenSchema>;
+
+/**
+ * Um período da projeção. Até o corte vale o realizado; do corte em diante, o previsto, pelo saldo que falta baixar.
+ * `saldo anterior + realizedIn − realizedOut + forecastIn − forecastOut + other = balance`.
+ */
+export const CashFlowProjectionRowSchema = z
+  .object({
+    period: IsoDateSchema,
+    realizedIn: MoneyValueSchema,
+    realizedOut: MoneyValueSchema,
+    forecastIn: MoneyValueSchema,
+    forecastOut: MoneyValueSchema,
+    /** O que mexe no saldo sem ser entrada nem saída: saldo inicial aprovado, transferência e, na conta dividida, outra unidade. */
+    other: SignedMoneyValueSchema.nullable(),
+    /** O saldo no fim do período. */
+    balance: SignedMoneyValueSchema.nullable(),
+  })
+  .meta({ id: 'CashFlowProjectionRow' });
+export type CashFlowProjectionRow = z.infer<typeof CashFlowProjectionRowSchema>;
+
+export const CashFlowProjectionSchema = z
+  .object({
+    /** O dia que separa o realizado do previsto: hoje, na unidade. */
+    cutoff: IsoDateSchema,
+    rows: z.array(CashFlowProjectionRowSchema),
+    /** O saldo na véspera de `from` e no fim de `to`. */
+    opening: SignedMoneyValueSchema.nullable(),
+    closing: SignedMoneyValueSchema.nullable(),
+    /** O saldo de agora, sem nenhuma previsão. */
+    current: SignedMoneyValueSchema.nullable(),
+    /** O primeiro dia, de hoje até `to`, em que o saldo fica negativo. */
+    firstNegative: z.object({ on: IsoDateSchema, balance: SignedMoneyValueSchema }).nullable(),
+    /** A pagar já vencido: entra no dia do corte, porque pode sair a qualquer momento. */
+    overdueOut: MoneyValueSchema,
+    /** A receber já vencido: fica fora da projeção, porque não se sabe se nem quando chega. */
+    overdueIn: MoneyValueSchema,
+    hidden: CashFlowBalanceHiddenSchema.nullable(),
+    /** Outras unidades que usam as mesmas contas bancárias: o dinheiro delas está neste saldo. */
+    sharedWith: z.array(z.string()),
+  })
+  .meta({ id: 'CashFlowProjection' });
+export type CashFlowProjection = z.infer<typeof CashFlowProjectionSchema>;
+
 export const CashFlowSchema = z
   .object({
     from: IsoDateSchema,
@@ -82,6 +134,8 @@ export const CashFlowSchema = z
     inTransit: MoneyValueSchema,
     /** Saldo em aberto das vendas a pessoas (só somado, sem pessoa; S6). O detalhe exige `sales.read`. */
     personSalesOpen: MoneyValueSchema,
+    /** (0.86.0, ADR-0064) O saldo dia a dia, com o realizado até hoje e o previsto daí em diante. */
+    projection: CashFlowProjectionSchema,
     asOf: IsoDateTimeSchema,
   })
   .meta({ id: 'CashFlow' });
@@ -132,3 +186,38 @@ export type FinanceAlertList = z.infer<typeof FinanceAlertListSchema>;
 export const FinanceAlertQuerySchema = z.object({ unitId: z.uuid({ error: 'Selecione a unidade' }).optional() });
 export type FinanceAlertQuery = z.input<typeof FinanceAlertQuerySchema>;
 export type FinanceAlertQueryParsed = z.output<typeof FinanceAlertQuerySchema>;
+
+// ---------------------------------------------------------------- os lançamentos que explicam o fluxo (0.86.0, ADR-0064)
+
+export const FINANCE_CASH_SIDES = ['in', 'out', 'other'] as const;
+export const FinanceCashSideSchema = z.enum(FINANCE_CASH_SIDES, { error: 'Selecione entradas ou saídas' });
+export type FinanceCashSide = z.infer<typeof FinanceCashSideSchema>;
+
+/**
+ * `GET /finance/movements` (`finance.read`): os movimentos do dinheiro de um período, com a mesma regra do realizado no fluxo de
+ * caixa. `other`: saldo inicial e transferências. Do mais novo ao mais antigo.
+ */
+export const FinanceCashMovementQuerySchema = CursorQuerySchema.extend({
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
+  from: IsoDateSchema,
+  to: IsoDateSchema,
+  side: FinanceCashSideSchema.optional(),
+}).superRefine((q, ctx) => {
+  if (q.from > q.to) {
+    ctx.addIssue({ code: 'custom', path: ['to'], message: 'O fim deve ser igual ou posterior ao início' });
+  }
+});
+export type FinanceCashMovementQuery = z.input<typeof FinanceCashMovementQuerySchema>;
+export type FinanceCashMovementQueryParsed = z.output<typeof FinanceCashMovementQuerySchema>;
+
+export const FinanceCashMovementSchema = FinanceMovementWithTitlesSchema.extend({
+  account: z.object({ id: UuidSchema, name: z.string() }),
+}).meta({ id: 'FinanceCashMovement' });
+export type FinanceCashMovement = z.infer<typeof FinanceCashMovementSchema>;
+export const FinanceCashMovementPageSchema = pageOf(FinanceCashMovementSchema)
+  .extend({
+    /** Caixas em uso no momento: os lançamentos deles só aparecem depois da conferência (decisão 20). */
+    hiddenRegisters: z.number().int().min(0),
+  })
+  .meta({ id: 'FinanceCashMovementPage' });
+export type FinanceCashMovementPage = z.infer<typeof FinanceCashMovementPageSchema>;

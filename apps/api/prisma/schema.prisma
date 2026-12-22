@@ -2794,6 +2794,8 @@ model FinanceTransfer {
   /// ADR-0059 §6: o dia em que o dinheiro saiu e o dia em que chegou; nulos = o dia do registro.
   movedOn        DateTime? @map("moved_on") @db.Date
   receivedOn     DateTime? @map("received_on") @db.Date
+  /// ADR-0064: a despesa já paga da tarifa do banco.
+  feeTitleId     String?   @map("fee_title_id") @db.Uuid
 
   @@unique([tenantId, id])
   @@index([tenantId, unitId, status])
@@ -3002,6 +3004,26 @@ model FinanceTitle {
   @@map("finance_titles")
 }
 
+/// ADR-0064: arquivo original (PDF, foto ou XML) da conta. Só inclusão.
+model FinanceTitleAttachment {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  titleId     String   @map("title_id") @db.Uuid
+  unitId      String   @map("unit_id") @db.Uuid
+  fileName    String   @map("file_name")
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  sha256      String   @db.Char(64)
+  data        Bytes
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, titleId, sha256], map: "finance_title_attachments_once")
+  @@index([tenantId, sha256], map: "finance_title_attachments_sha256_idx")
+  @@map("finance_title_attachments")
+}
+
 /// Despesa fixa mensal (decisão 37, M06-revisao-financeiro 4.5): o modelo aprovado gera o título de cada mês.
 model FinanceRecurringPayable {
   tenantId          String    @map("tenant_id") @db.Uuid
@@ -3020,7 +3042,7 @@ model FinanceRecurringPayable {
   firstDueOn        DateTime  @map("first_due_on") @db.Date
   lastDueOn         DateTime? @map("last_due_on") @db.Date
   expectedAccountId String?   @map("expected_account_id") @db.Uuid
-  /// draft | pending_approval | active | ended | cancelled
+  /// draft | pending_approval | active | paused | ended | cancelled
   status            String    @default("draft")
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   createdBy         String    @map("created_by") @db.Uuid
@@ -3037,6 +3059,12 @@ model FinanceRecurringPayable {
   cancelledAt       DateTime? @map("cancelled_at") @db.Timestamptz(6)
   cancelledBy       String?   @map("cancelled_by") @db.Uuid
   cancelReason      String?   @map("cancel_reason")
+  /// ADR-0064: a última pausa e a última retomada.
+  pausedAt          DateTime? @map("paused_at") @db.Timestamptz(6)
+  pausedBy          String?   @map("paused_by") @db.Uuid
+  pauseReason       String?   @map("pause_reason")
+  resumedAt         DateTime? @map("resumed_at") @db.Timestamptz(6)
+  resumedBy         String?   @map("resumed_by") @db.Uuid
   version           Int       @default(1)
 
   @@unique([tenantId, id])
@@ -3160,6 +3188,9 @@ model FinanceSettlementBatch {
   reference            String?
   recordedAt           DateTime @default(now()) @map("recorded_at") @db.Timestamptz(6)
   recordedBy           String   @map("recorded_by") @db.Uuid
+  /// ADR-0064: as duas baixas ligadas têm o mesmo id. credit_offset | intercompany (gatilho e índice na migração 20261222160000)
+  linkId               String?  @map("link_id") @db.Uuid
+  linkKind             String?  @map("link_kind")
 
   @@unique([tenantId, id])
   @@index([tenantId, accountId, settledOn])

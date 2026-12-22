@@ -1,6 +1,6 @@
 // Camada de dados REAL do M10c (ADR-0030): o acerto entre CNPJs da rede, contra um fetch simulado. Confere em cada
 // operação a rota, o método, os filtros, o X-Unit-Id da unidade ativa, o anti-CSRF e a Idempotency-Key (só no
-// fechamento e no estorno).
+// fechamento, no acerto e no estorno).
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as C from "@sl/contracts";
 import { createIntercompanyData } from "@/features/finance/intercompany-data";
@@ -48,6 +48,31 @@ const CASES: readonly Case[] = [
     method: "GET",
     path: "finance/intercompany/balances",
     query: { competence: "2026-11" },
+  },
+  { name: "position", call: (a) => a.position(), method: "GET", path: "finance/intercompany/position" },
+  {
+    name: "settle",
+    call: (a) =>
+      a.settle(ID, {
+        creditorLegalEntityId: ID,
+        debtorLegalEntityId: ID,
+        amount: "360.00",
+        settledOn: "2026-12-10",
+        debtorAccountId: ID,
+        creditorAccountId: ID,
+      }),
+    method: "POST",
+    path: `finance/intercompany/closings/${ID}/settlements`,
+    key: true,
+    body: {
+      creditorLegalEntityId: ID,
+      debtorLegalEntityId: ID,
+      amount: "360.00",
+      settledOn: "2026-12-10",
+      debtorAccountId: ID,
+      creditorAccountId: ID,
+      reference: null,
+    },
   },
   {
     name: "closings",

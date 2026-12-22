@@ -1,7 +1,22 @@
 import * as C from "@sl/contracts";
 import type { FinanceData } from "@/features/finance/data";
 import { applicationsStore } from "@/mocks/applications/store";
-import { authorize, cents, day, fail, getCommerceStore, money, page, parse, unit, type StoredSale } from "./store";
+import { recordSettlement } from "./settlements";
+import {
+  atomic,
+  authorize,
+  cents,
+  day,
+  fail,
+  getCommerceStore,
+  id,
+  money,
+  page,
+  parse,
+  unit,
+  type StoredSale,
+} from "./store";
+import { plain, titleView } from "./titles";
 
 /*
  * Adiantamento de clientes (ADR-0055) na API fictícia: o dinheiro recebido vira receita quando a dose é aplicada.
@@ -76,7 +91,10 @@ const max0 = (value: bigint) => (value > 0n ? value : 0n);
 
 export function createAdvancesMock(
   s: C.SessionContext,
-): Pick<FinanceData, "customerAdvances" | "customerAdvanceSales"> {
+): Pick<
+  FinanceData,
+  "customerAdvances" | "customerAdvanceSales" | "advanceCustomers" | "advanceStatement" | "offsetCredit"
+> {
   const visibleSales = (unitId?: string) => {
     if (unitId) unit(s, unitId, "finance.read");
     return getCommerceStore(s).sales.filter(
@@ -108,7 +126,181 @@ export function createAdvancesMock(
   const expired = (sale: StoredSale) =>
     openDoses(sale).some((d) => d.package?.usableUntil && d.package.usableUntil < day(s, sale.unitId));
 
+  /** O cliente da venda; o nome da pessoa, só a quem lê vendas naquela unidade (ADR-0064). */
+  const customerOf = (sale: StoredSale): C.CustomerAdvanceCustomerRef => {
+    if (sale.customerKind === "company")
+      return {
+        kind: "company",
+        id: sale.company!.companyId,
+        name: sale.company!.tradeName ?? sale.company!.corporateName,
+      };
+    const named =
+      s.networkPermissions.includes("sales.read") ||
+      (sale.unitId === s.activeUnitId && s.permissions.includes("sales.read"));
+    return { kind: "person", id: sale.payer!.personId, name: named ? sale.payer!.name : null };
+  };
+  const byConfirmation = (a: StoredSale, b: StoredSale) =>
+    a.confirmed!.at.localeCompare(b.confirmed!.at) || a.id.localeCompare(b.id);
+
   return {
+    async advanceCustomers(input) {
+      await authorize(s, "finance.read");
+      const q = parse(C.CustomerAdvanceCustomerSearchSchema, input);
+      const groups = new Map<string, { sale: StoredSale; p: ReturnType<typeof position> }[]>();
+      for (const sale of visibleSales(q.unitId ?? undefined).sort(byConfirmation)) {
+        const p = position(sale, "0000-01-01", day(s, sale.unitId));
+        if (q.situation === "receivable" ? p.net >= 0n : p.net <= 0n) continue;
+        if (q.situation === "expired" && !expired(sale)) continue;
+        const key = customerOf(sale).id;
+        groups.set(key, [...(groups.get(key) ?? []), { sale, p }]);
+      }
+      const total = (rows: { p: ReturnType<typeof position> }[], key: "received" | "returned" | "recognized") =>
+        money(rows.reduce((a, r) => a + r.p.sum[key], 0n));
+      const text = plain(q.search);
+      const rows = [...groups.values()]
+        .map((list) => {
+          const open = list.flatMap(({ sale }) => openDoses(sale));
+          const customer = list.map(({ sale }) => customerOf(sale)).find((c) => c.name) ?? customerOf(list[0]!.sale);
+          const net = list.reduce((a, r) => a + r.p.net, 0n);
+          return {
+            id: customer.id,
+            numbers: list.map(({ sale }) => String(sale.number)),
+            customer,
+            sale: { id: list[0]!.sale.id, number: list[0]!.sale.number! },
+            sales: list.length,
+            units: [
+              ...new Map(list.map(({ sale }) => [sale.unitId, { id: sale.unitId, name: sale.unitName }])).values(),
+            ],
+            received: total(list, "received"),
+            returned: total(list, "returned"),
+            recognized: total(list, "recognized"),
+            balance: money(net < 0n ? -net : net),
+            openDoses: open.length,
+            usableUntil:
+              open
+                .flatMap((d) => (d.package?.usableUntil ? [d.package.usableUntil] : []))
+                .sort()
+                .at(0) ?? null,
+            expired: list.some(({ sale }) => expired(sale)),
+          };
+        })
+        .filter((r) => !text || r.numbers.includes(text) || plain(r.customer.name ?? "").includes(text))
+        .sort((a, b) => Number(cents(b.balance) - cents(a.balance)) || b.id.localeCompare(a.id));
+      return parse(C.CustomerAdvanceCustomerPageSchema, page(rows, q));
+    },
+    async advanceStatement(ref, input) {
+      await authorize(s, "finance.read");
+      const q = parse(C.CustomerAdvanceStatementQuerySchema, input);
+      const sales = visibleSales(q.unitId)
+        .filter((sale) => sale.customerKind === ref.kind && customerOf(sale).id === ref.id)
+        .sort(byConfirmation);
+      const rank = (e: AdvanceEvent) => (e.received !== 0n ? 0 : e.recognized !== 0n ? 2 : 1);
+      const events = sales
+        .flatMap((sale) => advanceEvents(s, sale).map((e) => ({ sale, e })))
+        .sort((a, b) => a.e.on.localeCompare(b.e.on) || rank(a.e) - rank(b.e));
+      if (!events.length) fail("resource.not_found");
+      const bySale = new Map<string, bigint>();
+      const sum = { received: 0n, returned: 0n, recognized: 0n };
+      let running = 0n;
+      const refOf = (sale: StoredSale) => ({ id: sale.id, number: sale.number! });
+      const entries = events.map(({ sale, e }, i) => {
+        const amount = e.received - e.returned - e.recognized;
+        for (const key of ["received", "returned", "recognized"] as const) sum[key] += e[key];
+        running += amount;
+        bySale.set(sale.id, (bySale.get(sale.id) ?? 0n) + amount);
+        const event: C.CustomerAdvanceEvent =
+          e.received !== 0n ? "payment" : e.returned !== 0n ? "refund" : e.recognized < 0n ? "use_undone" : "use";
+        return {
+          id: `${event}:${i}`,
+          event,
+          occurredOn: e.on,
+          sale: refOf(sale),
+          unit: { id: sale.unitId, name: sale.unitName },
+          amount: money(amount),
+          balanceAfter: money(running),
+        };
+      });
+      const left = new Map(bySale);
+      const upcoming = sales
+        .flatMap((sale) => openDoses(sale).map((dose) => ({ sale, value: doseCents(sale, dose) })))
+        .map(({ sale, value }) => {
+          const before = left.get(sale.id) ?? 0n;
+          left.set(sale.id, before - value);
+          return {
+            sale: refOf(sale),
+            amount: money(value),
+            balanceBefore: money(before),
+            balanceAfter: money(before - value),
+          };
+        });
+      const balances = [...bySale.values()];
+      return parse(C.CustomerAdvanceStatementSchema, {
+        customer: sales.map(customerOf).find((c) => c.name) ?? customerOf(sales[0]!),
+        received: money(sum.received),
+        returned: money(sum.returned),
+        recognized: money(sum.recognized),
+        available: money(balances.reduce((a, b) => a + max0(b), 0n)),
+        receivable: money(balances.reduce((a, b) => a + max0(-b), 0n)),
+        balance: money(running),
+        entries,
+        upcoming,
+      });
+    },
+    async offsetCredit(input) {
+      await authorize(s, "finance.write");
+      const v = parse(C.CustomerCreditOffsetRequestSchema, input);
+      const db = getCommerceStore(s);
+      return atomic(db, () => {
+        const view = (key: string, origin: C.FinanceTitleOrigin, path: string, message: string) => {
+          const t = db.titles.find((r) => r.id === key && r.origin === origin);
+          return t ? titleView(db, s, t) : fail("validation_failed", path, message);
+        };
+        const credit = view(v.creditTitleId, "sale_credit", "creditTitleId", "Selecione um crédito de empresa");
+        const invoice = view(v.invoiceTitleId, "sale_invoice", "invoiceTitleId", "Selecione uma fatura");
+        if (credit.counterparty.id !== invoice.counterparty.id)
+          fail("validation_failed", "invoiceTitleId", "A fatura é de outra empresa");
+        if (credit.legalEntityId !== invoice.legalEntityId)
+          fail("validation_failed", "invoiceTitleId", "A fatura é de outro CNPJ da rede");
+        const most = cents(credit.openAmount) < cents(invoice.openAmount) ? credit.openAmount : invoice.openAmount;
+        if (cents(v.amount) > cents(most))
+          fail("finance.settlement_exceeds_open", "amount", `O máximo é R$ ${most.replace(".", ",")}`);
+        let transit = db.accounts.find((a) => a.kind === "transit" && a.legalEntityId === credit.legalEntityId);
+        if (!transit) {
+          transit = {
+            ...db.accounts.find((a) => a.kind === "bank")!,
+            id: id(),
+            kind: "transit",
+            name: "Em trânsito",
+            legalEntityId: credit.legalEntityId,
+            unitId: null,
+            unitName: null,
+            balance: "0.00",
+          };
+          db.accounts.push(transit);
+        }
+        const settle = (titleId: string, batchId: string) =>
+          recordSettlement(
+            s,
+            {
+              accountId: transit.id,
+              settledOn: day(s, invoice.unitId),
+              reference: "Encontro de contas",
+              lines: [{ titleId, principal: v.amount }],
+            },
+            { kind: "credit_offset", batchId },
+          );
+        const received = settle(invoice.id, id());
+        const paid = settle(credit.id, received.id);
+        db.batches.find((b) => b.id === received.id)!.link = { kind: "credit_offset", batchId: paid.id };
+        db.audit.push({ action: "finance.credit_offset_recorded", refId: received.id, actor: paid.recorded });
+        return parse(C.CustomerCreditOffsetSchema, {
+          batchId: received.id,
+          credit: view(credit.id, "sale_credit", "creditTitleId", ""),
+          invoice: view(invoice.id, "sale_invoice", "invoiceTitleId", ""),
+          amount: money(cents(v.amount)),
+        });
+      });
+    },
     async customerAdvances(input) {
       await authorize(s, "finance.read");
       const q = parse(C.CustomerAdvanceQuerySchema, input);

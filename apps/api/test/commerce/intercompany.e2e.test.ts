@@ -5,6 +5,7 @@ import {
   IntercompanyBalanceSchema,
   IntercompanyClosingSchema,
   IntercompanyEntryPageSchema,
+  IntercompanyPositionSchema,
   IntercompanySettingsSchema,
   nfeAccessKeyCheckDigit,
   SaleSchema,
@@ -481,6 +482,155 @@ describe('Entre CNPJs: chave da rede, repasse, extrato e fechamento mensal', () 
       competencia = relogio.competencia;
       virada = relogio.virada;
       await montar(new FakeClock(relogio.inicio));
+    });
+
+    it('quem deve a quem (ADR-0064): a posição soma o que falta fechar e o que falta pagar, e o acerto baixa os dois lados', async () => {
+      await ligar();
+      const financeiro = await financeiroDeRede();
+      const dose = await vendaPaga();
+      await estoqueNaSsa();
+      await aplicarNaSsa(dose.id);
+      await receberNaSsa(gerenteSsa, await enviarParaSsa(3, 803), 3);
+      const [mczEnt, ssaEnt] = [await entidadeDe(mcz), await entidadeDe(ssa)];
+      const posicao = async (nav: TestBrowser = admin) =>
+        IntercompanyPositionSchema.parse((await nav.get('/finance/intercompany/position')).body).pairs;
+      // Antes de fechar: a MCZ deve R$ 4,50 da dose e tem R$ 3,00 a receber da transferência.
+      const [aberta, ...outras] = await posicao();
+      expect(outras).toEqual([]);
+      expect(aberta).toMatchObject({
+        debtor: { legalEntityId: mczEnt },
+        creditor: { legalEntityId: ssaEnt },
+        total: '1.50',
+        toClose: { amount: '1.50', dose: { amount: '4.50', doses: 1 }, transfer: { amount: '-3.00', doses: -3 } },
+        closings: [],
+      });
+      expect(await extrato(`&legalEntityId=${mczEnt}&otherLegalEntityId=${ssaEnt}`)).toHaveLength(2);
+      expect(await extrato(`&legalEntityId=${mczEnt}&otherLegalEntityId=${mczEnt}`)).toHaveLength(2);
+      expectProblem(await gerente.get('/finance/intercompany/position'), 403, 'access.forbidden');
+
+      for (const nav of [admin, gerente, gerenteSsa, financeiro]) expectStatus(await nav.get('/me'), 200);
+      t.clock.advance(virada + 5 * MINUTO - t.clock.now().getTime());
+      const vencimento = new Date(t.clock.now().getTime() + 10 * DIA).toISOString().slice(0, 10);
+      const res = await admin.post(
+        '/finance/intercompany/closings',
+        { competence: competencia, dueOn: vencimento },
+        { headers: { 'Idempotency-Key': randomUUID() } },
+      );
+      expectStatus(res, 201);
+      const fechado = IntercompanyClosingSchema.parse(res.body);
+      const par = fechado.pairs[0]!;
+      expect(par.payable).toEqual({
+        titleId: par.payableTitleId,
+        status: 'to_review',
+        openAmount: '1.50',
+        blocked: true,
+      });
+      expect(par.receivable).toMatchObject({ openAmount: '1.50', blocked: false });
+      expect((await posicao())[0]).toMatchObject({
+        total: '1.50',
+        toClose: { amount: '0.00', since: null },
+        closings: [{ id: fechado.id, open: '1.50', unmatched: null }],
+      });
+
+      const conta = async (entidade: string, numero: string) =>
+        (
+          (
+            await admin.post(
+              '/finance/accounts',
+              {
+                kind: 'bank',
+                name: `Banco fictício ${numero}`,
+                legalEntityId: entidade,
+                bankCode: '001',
+                branch: '1234-5',
+                accountNumber: numero,
+              },
+              { headers: { 'Idempotency-Key': randomUUID() } },
+            )
+          ).body as { id: string }
+        ).id;
+      const [contaMcz, contaSsa] = [await conta(mczEnt, '11111-1'), await conta(ssaEnt, '22222-2')];
+      const hoje = new Date(t.clock.now().getTime() - FUSO_MS).toISOString().slice(0, 10);
+      const acertar = (corpo: object, chaveFixa = randomUUID()) =>
+        admin.post(
+          `/finance/intercompany/closings/${fechado.id}/settlements`,
+          {
+            creditorLegalEntityId: ssaEnt,
+            debtorLegalEntityId: mczEnt,
+            amount: '1.00',
+            settledOn: hoje,
+            debtorAccountId: contaMcz,
+            creditorAccountId: contaSsa,
+            ...corpo,
+          },
+          { headers: { 'Idempotency-Key': chaveFixa } },
+        );
+      // A conta a pagar continua precisando da conferência e da aprovação de outra pessoa.
+      expectProblem(await acertar({}), 409, 'finance.invalid_transition');
+      expectStatus(await admin.post(`/finance/titles/${par.payableTitleId}/review`, { version: 1 }, na(mcz)), 200);
+      expectProblem(await acertar({}), 409, 'finance.title_not_approved');
+      expectStatus(
+        await financeiro.post(`/finance/titles/${par.payableTitleId}/approve`, { version: 2 }, na(mcz)),
+        200,
+      );
+      // Contas trocadas, valor acima do que falta e papéis invertidos são recusados sem deixar um lado só.
+      expect(
+        expectProblem(
+          await acertar({ debtorAccountId: contaSsa, creditorAccountId: contaMcz }),
+          400,
+          'validation_failed',
+        ).errors?.[0]?.path,
+      ).toBe('debtorAccountId');
+      expect(
+        expectProblem(await acertar({ creditorAccountId: contaMcz }), 400, 'validation_failed').errors?.[0]?.path,
+      ).toBe('creditorAccountId');
+      expect(
+        expectProblem(await acertar({ amount: '1.51' }), 422, 'finance.settlement_exceeds_open').errors?.[0]?.path,
+      ).toBe('amount');
+      expectProblem(
+        await acertar({ creditorLegalEntityId: mczEnt, debtorLegalEntityId: ssaEnt }),
+        400,
+        'validation_failed',
+      );
+      const baixas = () =>
+        inTenant(owner, net.tenantId, (tx) =>
+          tx.financeSettlementBatch.findMany({ where: { linkKind: 'intercompany' }, orderBy: { direction: 'asc' } }),
+        );
+      expect(await baixas()).toEqual([]);
+
+      const chaveDoAcerto = randomUUID();
+      const parcial = await acertar({}, chaveDoAcerto);
+      expectStatus(parcial, 201);
+      const depois = IntercompanyClosingSchema.parse(parcial.body).pairs[0]!;
+      expect([depois.payable?.openAmount, depois.receivable?.openAmount]).toEqual(['0.50', '0.50']);
+      expectStatus(await acertar({}, chaveDoAcerto), 201);
+      const ligadas = await baixas();
+      expect(ligadas.map((b) => [b.direction, b.accountId, b.amount.toFixed(2)])).toEqual([
+        ['payable', contaMcz, '1.00'],
+        ['receivable', contaSsa, '1.00'],
+      ]);
+      expect(new Set(ligadas.map((b) => b.linkId)).size).toBe(1);
+      expect((await posicao())[0]).toMatchObject({ total: '0.50', closings: [{ open: '0.50', unmatched: null }] });
+
+      // O estorno de um lado, por outra pessoa, desfaz os dois; depois, o acerto inteiro encerra a dívida.
+      const linha = await inTenant(owner, net.tenantId, (tx) =>
+        tx.financeSettlement.findFirstOrThrow({ where: { batchId: ligadas[0]!.id }, select: { id: true } }),
+      );
+      expectStatus(
+        await financeiro.post(`/finance/settlements/${linha.id}/reversal`, { reason: 'Conta errada' }, na(mcz)),
+        200,
+      );
+      expect((await posicao())[0]).toMatchObject({ total: '1.50', closings: [{ open: '1.50', unmatched: null }] });
+      expectStatus(await acertar({ amount: '1.50' }), 201);
+      expect(await posicao()).toEqual([]);
+      expect(await divergencias()).toEqual([]);
+      expect(
+        await inTenant(
+          owner,
+          net.tenantId,
+          (tx) => tx.$queryRaw<unknown[]>`SELECT * FROM finance_ledger_divergences()`,
+        ),
+      ).toEqual([]);
     });
 
     it('fecha o mês pelo saldo líquido do par (M10-7), com os títulos no M06, a idempotência e o estorno', async () => {

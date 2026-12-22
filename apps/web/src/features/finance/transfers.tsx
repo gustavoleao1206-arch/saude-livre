@@ -4,6 +4,8 @@ import { DeleteDialog } from "@/components/ds/delete-dialog";
 import { Badge } from "@/components/ui/badge";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
 import { Filter, unitToday } from "@/features/finance/shared";
+import { FinanceSwitch } from "./workspace/frame";
+import { TransfersWorkspace } from "./workspace/transfers";
 import { formatDate } from "@/lib/format";
 import Link from "next/link";
 import { useCallback, useState, useRef } from "react";
@@ -37,9 +39,72 @@ import {
 } from "@/features/sales/shared";
 export function TransfersPage() {
   return (
-    <CommercePage title="Transferências e depósitos" finance permission="finance.read">
-      <Transfers />
-    </CommercePage>
+    <FinanceSwitch
+      next={<TransfersWorkspace />}
+      classic={
+        <CommercePage title="Transferências e depósitos" finance permission="finance.read">
+          <Transfers />
+        </CommercePage>
+      }
+    />
+  );
+}
+/** Por que a pessoa não pode estornar esta transferência; nulo, pode. A API confere tudo de novo. */
+export function useTransferLock(accounts: readonly C.FinanceAccount[] | undefined) {
+  const { canAt, session } = useCommerce();
+  return (t: C.FinanceTransfer) => {
+    if (t.status === "reversed") return "Transferência já estornada.";
+    if (t.recorded.userId === session.user.id || t.received?.userId === session.user.id)
+      return "Quem registrou ou confirmou não estorna: peça a outra pessoa.";
+    if (
+      ![t.from, t.to].every((ref) => {
+        const account = accounts?.find((a) => a.id === ref.id);
+        return account && canAt(account.unitId, "finance.approve");
+      })
+    )
+      return "Sem permissão para estornar transferências.";
+    if (!(t.status === "done" || (t.kind === "deposit" && t.status === "in_transit")))
+      return "A situação da transferência não permite estorno.";
+    return null;
+  };
+}
+export function ReverseTransferDialog({
+  transfer,
+  onClose,
+  onDone,
+  onSettled,
+}: {
+  transfer: C.FinanceTransfer;
+  onClose: () => void;
+  onDone: () => void;
+  /** Depois da resposta, certa ou recusada: a lista pode ter mudado. */
+  onSettled: () => void;
+}) {
+  const { finance } = useCommerce();
+  return (
+    <DeleteDialog
+      effect="reverse"
+      recordName="esta transferência"
+      title="Excluir esta transferência?"
+      description={`Será lançado um estorno com o motivo, e os valores voltam às contas de origem. A transferência fica no histórico como estornada.${
+        transfer.fee ? " A tarifa continua lançada: ela se estorna na própria conta." : ""
+      }`}
+      reason={{ kind: "text" }}
+      onClose={onClose}
+      errorMessage={(error) =>
+        error instanceof ProblemError && error.code === "finance.insufficient_balance"
+          ? "O estorno deixaria a conta de destino sem saldo (o cofre não fica negativo)."
+          : problemMessage(error)
+      }
+      onConfirm={async (reason) => {
+        try {
+          await finance.reverseTransfer(transfer.id, { reason });
+          onDone();
+        } finally {
+          onSettled();
+        }
+      }}
+    />
   );
 }
 function Transfers() {
@@ -62,21 +127,7 @@ function Transfers() {
     ),
   );
   const accounts = useLoad(useCallback(() => finance.accounts({}), [finance]));
-  function disabledReason(t: C.FinanceTransfer) {
-    if (t.status === "reversed") return "Transferência já estornada.";
-    if (t.recorded.userId === session.user.id || t.received?.userId === session.user.id)
-      return "Quem registrou ou confirmou não estorna: peça a outra pessoa.";
-    if (
-      ![t.from, t.to].every((ref) => {
-        const account = accounts.data?.items.find((a) => a.id === ref.id);
-        return account && canAt(account.unitId, "finance.approve");
-      })
-    )
-      return "Sem permissão para estornar transferências.";
-    if (!(t.status === "done" || (t.kind === "deposit" && t.status === "in_transit")))
-      return "A situação da transferência não permite estorno.";
-    return null;
-  }
+  const disabledReason = useTransferLock(accounts.data?.items);
   return (
     <>
       <Result focusKey={result}>{result}</Result>
@@ -185,26 +236,13 @@ function Transfers() {
         <ListState list={list} />
       </Section>
       {remove && (
-        <DeleteDialog
-          effect="reverse"
-          recordName="esta transferência"
-          title="Excluir esta transferência?"
-          description="Será lançado um estorno com o motivo, e os valores voltam às contas de origem. A transferência fica no histórico como estornada."
-          reason={{ kind: "text" }}
+        <ReverseTransferDialog
+          transfer={remove}
           onClose={() => setRemove(null)}
-          errorMessage={(error) =>
-            error instanceof ProblemError && error.code === "finance.insufficient_balance"
-              ? "O estorno deixaria a conta de destino sem saldo (o cofre não fica negativo)."
-              : problemMessage(error)
-          }
-          onConfirm={async (reason) => {
-            try {
-              await finance.reverseTransfer(remove.id, { reason });
-              setResult("Transferência estornada.");
-            } finally {
-              list.reload();
-              accounts.reload();
-            }
+          onDone={() => setResult("Transferência estornada.")}
+          onSettled={() => {
+            list.reload();
+            accounts.reload();
           }}
         />
       )}
@@ -250,7 +288,7 @@ const depositSchema = z
     confirmation: z.literal(true, { error: "Confirme os dados antes de continuar" }),
   })
   .transform(contractInput(C.FinanceDepositConfirmRequestSchema));
-function DepositConfirmation({
+export function DepositConfirmation({
   transfer,
   own,
   onSave,
@@ -374,7 +412,7 @@ function TransferForm({ accounts, onDone }: { accounts: C.FinanceAccount[]; onDo
     </CommerceForm>
   );
 }
-function TransferAccounts({ accounts }: { accounts: C.FinanceAccount[] }) {
+export function TransferAccounts({ accounts }: { accounts: C.FinanceAccount[] }) {
   const { control } = useFormContext();
   const kind = useWatch({ control, name: "kind" }),
     fromId = useWatch({ control, name: "fromAccountId" });

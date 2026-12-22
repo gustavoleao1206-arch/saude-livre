@@ -162,6 +162,7 @@ export function seed4b(db: CommerceStore, s: C.SessionContext) {
     adjustment: null,
     reference: "Baixa sintética",
     recorded: stamp(finance),
+    link: null,
     lines: [
       {
         id: cid(1031),
@@ -331,6 +332,7 @@ export function seed4b(db: CommerceStore, s: C.SessionContext) {
     recorded: { ...stamp(finance), at: before(3) },
     received: null,
     reversed: null,
+    fee: null,
   };
   db.financeTransfers.push(transfer);
   post(db, "transfer_dispatch", transfer.id);

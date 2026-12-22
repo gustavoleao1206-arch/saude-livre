@@ -4,6 +4,7 @@ import { catalogUnits } from "@/features/catalog/workspace/units";
 import { PackageProvider } from "@/features/packages/rollout";
 import { DeskProvider } from "@/features/sales/rollout";
 import { pdvUnits } from "@/features/sales/pdv/units";
+import { financeRedesignUnits } from "@/features/finance/workspace/units";
 import { getSessionContext } from "@/lib/session/server";
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   // Contexto da sessão para o shell (GET /me). NÃO protege as páginas: numa navegação no cliente
@@ -23,6 +24,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       defaultOpen={defaultOpen}
       catalogUnits={catalogUnits(session)}
       pdvUnits={pdvUnits(session)}
+      financeUnits={financeRedesignUnits(session)}
     >
       <DeskProvider units={enabled}>
         <PackageProvider units={packageUnits}>{children}</PackageProvider>

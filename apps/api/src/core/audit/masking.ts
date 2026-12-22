@@ -410,6 +410,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'bytes',
     'source',
     'kind',
+    // ADR-0064: só contagens e o caminho da leitura.
+    'method',
+    'pages',
+    'pagesRead',
+    'parcels',
     'warnings',
     'filled',
     'keyRead',
@@ -641,6 +646,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'intercompany.settings_changed': ['crossEntityEnabled', 'feePerDose'].flatMap((f) => [`before.${f}`, `after.${f}`]),
   'intercompany.closed': ['number', 'competence', 'dueOn', 'entries', 'pairs', 'titleIds'],
   'intercompany.closing_reversed': ['number', 'competence', 'reason', 'titleIds'],
+  'intercompany.settled': ['number', 'creditorLegalEntityId', 'debtorLegalEntityId', 'amount', 'settledOn', 'batchIds'],
   'stock.block_discarded': ['lotId', 'doses', 'origin', 'reason', 'openVialId'],
   'stock.recall_created': ['vaccineId', 'manufacturer', 'lotNumber', 'reason', 'affectedBalances'],
   'stock.recall_ended': ['lotNumber', 'reason'],
@@ -870,6 +876,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'nfeDocumentId',
     // 0.75.0 (ADR-0056): o mês informado
     'competence',
+    // 0.85.0 (ADR-0064): a emissão do documento
+    'issuedOn',
     ...WITHHOLDING_FIELDS.map((tax) => `withholdings.${tax}`),
   ],
   'finance.title_updated': [
@@ -880,6 +888,14 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     // ADR-0037: `set` ou `removed`, nunca o código.
     'paymentCode',
   ],
+  // ADR-0064: o documento ligado à conta (só se veio o código, nunca o código) e o arquivo guardado (sem o nome dele).
+  'finance.title_document_linked': [
+    ...['dueOn', 'documentNumber', 'amount'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    'paymentCode',
+    'installments',
+    'titleIds',
+  ],
+  'finance.title_attachment_added': ['attachmentId', 'contentType', 'sizeBytes', 'sha256'],
   'finance.title_reviewed': ['amount'],
   'finance.title_approved': ['amount'],
   'finance.title_cancelled': ['amount', 'reason'],
@@ -896,12 +912,16 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'finance.recurring_ended': ['reason'],
   'finance.recurring_cancelled': ['reason'],
   'finance.recurring_generated': ['recurringId', 'titleIds', 'dueOn'],
+  // ADR-0064: pausa e retomada; o encontro de contas só com ids e valores.
+  'finance.recurring_paused': ['reason'],
+  'finance.recurring_resumed': ['pausedAt'],
+  'finance.credit_offset_recorded': ['creditTitleId', 'invoiceTitleId', 'amount', 'creditLeft', 'invoiceLeft'],
   'finance.title_charges_authorized': ['amount', 'reason'],
   // Baixas e transferências (parte 4): contas, valores e ids.
   'finance.settlement_recorded': ['direction', 'accountId', 'amount', 'adjustment', 'titleIds', 'charges'],
   'finance.settlement_reversed': ['settlementId', 'titleId', 'amount', 'reason'],
   'finance.transfer_reversed': ['kind', 'previousStatus', 'amount', 'reason'],
-  'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount', 'movedOn'],
+  'finance.transfer_recorded': ['kind', 'fromAccountId', 'toAccountId', 'amount', 'movedOn', 'feeTitleId', 'fee'],
   'finance.deposit_confirmed': ['amount', 'receivedAmount', 'receivedOn'],
   // ADR-0059: nem o histórico do banco nem a observação, que são texto livre.
   'finance.bank_statement_imported': ['importId', 'periodStart', 'periodEnd', 'lines', 'added'],

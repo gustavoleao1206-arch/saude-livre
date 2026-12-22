@@ -3,6 +3,7 @@ import { RecordActions } from "@/components/ds/record-actions";
 import { DeleteDialog } from "@/components/ds/delete-dialog";
 import Link from "next/link";
 import { useCallback, useState } from "react";
+import { useFormContext, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
@@ -36,12 +37,20 @@ import {
   ExpectedAccount,
   type FinanceOptions,
 } from "./titles";
+import { FinanceSwitch } from "./workspace/frame";
+import { RecurringWorkspace } from "./workspace/recurring";
+import { useFinanceWorkspace } from "./workspace/rollout";
 
 export function RecurringPage({ initialStatus = "" }: { initialStatus?: string }) {
   return (
-    <CommercePage title="Despesas fixas" finance permission="finance.read">
-      <RecurringList initialStatus={initialStatus} />
-    </CommercePage>
+    <FinanceSwitch
+      next={<RecurringWorkspace />}
+      classic={
+        <CommercePage title="Despesas fixas" finance permission="finance.read">
+          <RecurringList initialStatus={initialStatus} />
+        </CommercePage>
+      }
+    />
   );
 }
 function RecurringList({ initialStatus }: { initialStatus: string }) {
@@ -154,17 +163,112 @@ export function RecurringDetailPage({ id }: { id: string }) {
     </CommercePage>
   );
 }
-type Action = "submit" | "approve" | "reject";
-const actionLabels: Record<Action, string> = {
+export type RecurringTask = "submit" | "approve" | "reject" | "pause" | "resume";
+const taskTitles: Record<RecurringTask, string> = {
   submit: "Enviar para aprovação",
   approve: "Aprovar despesa fixa",
   reject: "Recusar despesa fixa",
+  pause: "Pausar despesa fixa",
+  resume: "Retomar despesa fixa",
 };
+export const RECURRING_TASK_LABELS: Record<RecurringTask, string> = {
+  submit: "Enviar para aprovação",
+  approve: "Aprovar",
+  reject: "Recusar",
+  pause: "Pausar",
+  resume: "Retomar",
+};
+/** O que a pessoa pode fazer agora com a regra. A API confere tudo de novo. */
+export function useRecurringTasks() {
+  const { canAt, session } = useCommerce();
+  return (r: C.FinanceRecurringPayable): RecurringTask[] => {
+    const write = canAt(r.unitId, "finance.write");
+    const approver =
+      canAt(r.unitId, "finance.approve") &&
+      r.status === "pending_approval" &&
+      r.created.userId !== session.user.id &&
+      r.updated?.userId !== session.user.id;
+    return [
+      ...(write && r.status === "draft" ? (["submit"] as const) : []),
+      ...(approver ? (["approve", "reject"] as const) : []),
+      ...(write && r.status === "active" ? (["pause"] as const) : []),
+      ...(write && r.status === "paused" ? (["resume"] as const) : []),
+    ];
+  };
+}
+export function RecurringTaskDialog({
+  model: r,
+  action,
+  onClose,
+  onDone,
+  onConflict,
+}: {
+  model: C.FinanceRecurringPayable;
+  action: RecurringTask;
+  onClose: () => void;
+  onDone: () => void;
+  onConflict: () => void;
+}) {
+  const { finance, session, timezone } = useCommerce();
+  const today = unitToday(session.units.find((u) => u.id === r.unitId)?.timezone ?? timezone);
+  const reasonRequired = action === "reject" || action === "pause";
+  // O primeiro vencimento que ainda não tem conta, de hoje em diante: os meses parados não são gerados depois.
+  const [next] = C.recurringDueDates(r, r.nextDueOn && r.nextDueOn > today ? r.nextDueOn : today, 1);
+  return (
+    <Modal title={taskTitles[action]} onClose={onClose}>
+      <CommerceForm
+        schema={reasonRequired ? C.FinanceRecurringReasonRequestSchema : C.FinanceVersionRequestSchema}
+        defaults={{ version: r.version, reason: "" }}
+        label={action === "pause" ? "Pausar" : action === "resume" ? "Retomar" : "Confirmar ação"}
+        onSave={async (v) => {
+          const operation =
+            action === "submit"
+              ? finance.submitRecurringPayable(r.id, v)
+              : action === "approve"
+                ? finance.approveRecurringPayable(r.id, v)
+                : action === "resume"
+                  ? finance.resumeRecurringPayable(r.id, v)
+                  : finance[action === "pause" ? "pauseRecurringPayable" : "rejectRecurringPayable"](
+                      r.id,
+                      C.FinanceRecurringReasonRequestSchema.parse(v),
+                    );
+          await withConflict(operation, onConflict);
+          onDone();
+        }}
+      >
+        <p>
+          {r.description} · {formatMoney(r.amount)}
+        </p>
+        <Notice>
+          {
+            {
+              approve: `Os títulos dos próximos ${C.FINANCE_RECURRING_LEAD_DAYS} dias são gerados agora e os seguintes, todo dia, ${C.FINANCE_RECURRING_LEAD_DAYS} dias antes do vencimento.`,
+              reject: "O modelo volta para rascunho. O motivo fica na linha do tempo.",
+              submit: "Outra pessoa deve aprovar o modelo antes de gerar títulos.",
+              pause: `Nenhuma conta nova é gerada até alguém retomar, e o vencimento que passar nesse tempo não é cobrado depois. ${
+                r.generatedCount === 1
+                  ? "A conta já gerada continua"
+                  : r.generatedCount
+                    ? `As ${r.generatedCount} contas já geradas continuam`
+                    : "As contas já geradas continuam"
+              } em A pagar.`,
+              resume: next
+                ? `A próxima conta será a de ${dateLabel(next)}, gerada ${C.FINANCE_RECURRING_LEAD_DAYS} dias antes. Os vencimentos que passaram durante a pausa não são gerados.`
+                : "A regra já passou do último vencimento: retomar não gera conta nova.",
+            }[action]
+          }
+        </Notice>
+        {reasonRequired && <Field name="reason" label="Motivo" type="textarea" />}
+      </CommerceForm>
+    </Modal>
+  );
+}
 function RecurringDetail({ id }: { id: string }) {
-  const { finance, session, canAt } = useCommerce();
+  const { finance, canAt } = useCommerce();
+  const tasksOf = useRecurringTasks();
   const state = useLoad(useCallback(() => finance.recurringPayable(id), [finance, id]));
   const options = useFinanceOptions();
-  const [action, setAction] = useState<Action | null>(null),
+  const [action, setAction] = useState<RecurringTask | null>(null),
     [result, setResult] = useState("");
   const r = state.data;
   const done = () => {
@@ -177,7 +281,6 @@ function RecurringDetail({ id }: { id: string }) {
     state.reload();
     setResult("O modelo mudou. Confira os dados atualizados antes de confirmar novamente.");
   };
-  const reasonRequired = action === "reject";
   return (
     <>
       <LoadState state={state} />
@@ -224,6 +327,8 @@ function RecurringDetail({ id }: { id: string }) {
                 ["Alterado", r.updated],
                 ["Aprovado", r.approved],
                 ["Recusado", r.rejected],
+                ["Pausado", r.paused],
+                ["Retomado", r.resumed],
                 ["Encerrado", r.ended],
                 ["Cancelado", r.cancelled],
               ] as const
@@ -238,58 +343,31 @@ function RecurringDetail({ id }: { id: string }) {
               ))}
           </ol>
           <div className="flex flex-wrap gap-2">
-            {canAt(r.unitId, "finance.write") && r.status === "draft" && (
-              <Button onClick={() => setAction("submit")}>Enviar para aprovação</Button>
-            )}
-            {canAt(r.unitId, "finance.approve") &&
-              r.status === "pending_approval" &&
-              r.created.userId !== session.user.id &&
-              r.updated?.userId !== session.user.id && (
-                <>
-                  <Button onClick={() => setAction("approve")}>Aprovar</Button>
-                  <Button variant="outline" onClick={() => setAction("reject")}>
-                    Recusar
-                  </Button>
-                </>
-              )}
+            {tasksOf(r).map((task) => (
+              <Button
+                key={task}
+                variant={["reject", "pause"].includes(task) ? "outline" : "default"}
+                onClick={() => setAction(task)}
+              >
+                {RECURRING_TASK_LABELS[task]}
+              </Button>
+            ))}
           </div>
           {action && (
-            <Modal title={actionLabels[action]} onClose={() => setAction(null)}>
-              <CommerceForm
-                schema={reasonRequired ? C.FinanceRecurringReasonRequestSchema : C.FinanceVersionRequestSchema}
-                defaults={{ version: r.version, reason: "" }}
-                label="Confirmar ação"
-                onSave={async (v) => {
-                  const operation =
-                    action === "submit"
-                      ? finance.submitRecurringPayable(id, v)
-                      : action === "approve"
-                        ? finance.approveRecurringPayable(id, v)
-                        : finance.rejectRecurringPayable(id, C.FinanceRecurringReasonRequestSchema.parse(v));
-                  await withConflict(operation, conflict);
-                  done();
-                }}
-              >
-                <p>
-                  {r.description} · {formatMoney(r.amount)}
-                </p>
-                <Notice>
-                  {action === "approve"
-                    ? `Os títulos dos próximos ${C.FINANCE_RECURRING_LEAD_DAYS} dias são gerados agora e os seguintes, todo dia, ${C.FINANCE_RECURRING_LEAD_DAYS} dias antes do vencimento.`
-                    : action === "reject"
-                      ? "O modelo volta para rascunho. O motivo fica na linha do tempo."
-                      : "Outra pessoa deve aprovar o modelo antes de gerar títulos."}
-                </Notice>
-                {reasonRequired && <Field name="reason" label="Motivo" type="textarea" />}
-              </CommerceForm>
-            </Modal>
+            <RecurringTaskDialog
+              model={r}
+              action={action}
+              onClose={() => setAction(null)}
+              onDone={done}
+              onConflict={conflict}
+            />
           )}
         </Section>
       )}
     </>
   );
 }
-function RecurringActions({
+export function RecurringActions({
   model: r,
   options,
   onDone,
@@ -306,7 +384,7 @@ function RecurringActions({
   const [action, setAction] = useState<"edit" | "delete" | null>(null);
   const blocked = !canAt(r.unitId, "finance.write")
     ? "Sem permissão para alterar despesas fixas nesta unidade."
-    : !["draft", "pending_approval", "active"].includes(r.status)
+    : !["draft", "pending_approval", "active", "paused"].includes(r.status)
       ? "Despesa fixa encerrada ou cancelada: não pode ser alterada nem excluída."
       : null;
   const done = () => {
@@ -352,7 +430,7 @@ function RecurringActions({
           effect={r.status === "draft" ? "delete" : "cancel"}
           recordName="esta despesa fixa"
           description={
-            r.status === "active"
+            r.status === "active" || r.status === "paused"
               ? "Ela deixa de gerar títulos a partir do próximo mês; os já gerados continuam."
               : r.status === "draft"
                 ? "Esta ação não pode ser desfeita. O rascunho será cancelado e não gerará títulos."
@@ -361,7 +439,9 @@ function RecurringActions({
           reason={{ kind: "text" }}
           onClose={() => setAction(null)}
           onConfirm={async (reason) => {
-            await finance[r.status === "active" ? "endRecurringPayable" : "cancelRecurringPayable"](r.id, {
+            await finance[
+              r.status === "active" || r.status === "paused" ? "endRecurringPayable" : "cancelRecurringPayable"
+            ](r.id, {
               version: r.version,
               reason,
             });
@@ -373,7 +453,7 @@ function RecurringActions({
   );
 }
 
-function RecurringForm({
+export function RecurringForm({
   model,
   options,
   onDone,
@@ -385,6 +465,7 @@ function RecurringForm({
   onConflict?: () => void;
 }) {
   const { finance, session, unitId, timezone, canAt } = useCommerce();
+  const workspace = useFinanceWorkspace();
   const schema = z
     .object({
       unitId: z.string(),
@@ -433,7 +514,7 @@ function RecurringForm({
         onDone();
       }}
     >
-      {model?.status === "active" && (
+      {model && ["active", "paused"].includes(model.status) && (
         <Notice>A alteração volta o modelo para a aprovação. Os títulos já gerados não mudam.</Notice>
       )}
       <Field
@@ -449,11 +530,51 @@ function RecurringForm({
         options={optionsFor(manualExpenseCategories(options.categories))}
       />
       <Field name="description" label="Descrição" />
-      <Field name="documentNumber" label="Documento" />
+      <Field name="documentNumber" label="Número do documento" />
       <Field name="amount" label="Valor" type="money" />
       <Field name="firstDueOn" label="Primeiro vencimento" type="date" />
       <Field name="lastDueOn" label="Último vencimento (opcional)" type="date" />
       <ExpectedAccount options={options} />
+      {workspace && <Reach model={model} />}
     </CommerceForm>
+  );
+}
+/** O alcance da mudança antes de salvar: o que fica como está e as próximas contas com a regra nova. */
+function Reach({ model }: { model?: C.FinanceRecurringPayable }) {
+  const { timezone } = useCommerce();
+  const { control } = useFormContext();
+  const [amount, first, last] = useWatch({ control, name: ["amount", "firstDueOn", "lastDueOn"] }) as string[];
+  const money = brazilianMoneySchema().safeParse(amount);
+  if (!C.IsoDateSchema.safeParse(first).success) return null;
+  const from = model?.nextDueOn ?? (model ? unitToday(timezone) : first!);
+  const dates = C.recurringDueDates({ firstDueOn: first!, lastDueOn: last || null }, from, 4);
+  const generated = model?.generatedCount ?? 0;
+  return (
+    <section
+      aria-label="Alcance da mudança"
+      aria-live="polite"
+      className="space-y-2 rounded-lg border bg-muted/40 p-3 text-sm"
+    >
+      <p className="font-medium">{model ? "O que esta mudança alcança" : "As primeiras contas"}</p>
+      {generated > 0 && (
+        <p>
+          {generated === 1 ? "A conta já gerada não muda" : `As ${generated} contas já geradas não mudam`}, nem os
+          pagamentos feitos.
+        </p>
+      )}
+      {dates.length ? (
+        <ul className="space-y-1">
+          {dates.map((date) => (
+            <li key={date} className="flex justify-between gap-4">
+              <span>Vencimento em {dateLabel(date)}</span>
+              <span className="tabular-nums">{money.success ? formatMoney(money.data) : "—"}</span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p>Com essas datas, nenhuma conta nova será gerada.</p>
+      )}
+      <p className="text-muted-foreground">Vale depois que outra pessoa aprovar. Uma conta por vencimento.</p>
+    </section>
   );
 }

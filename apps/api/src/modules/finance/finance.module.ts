@@ -16,6 +16,8 @@ import { BankStatementsService } from './bank-statements.service.js';
 import { FinanceChecksService } from './finance-checks.service.js';
 import { FinanceDocumentReadingController } from './finance-document-reading.controller.js';
 import { FinanceDocumentReadingService } from './finance-document-reading.service.js';
+import { FinanceTitleDocumentsController } from './finance-title-documents.controller.js';
+import { FinanceTitleDocumentsService } from './finance-title-documents.service.js';
 import { FinanceReconciliationService } from './finance-reconciliation.service.js';
 import { FinanceRecurringController } from './finance-recurring.controller.js';
 import { FinanceRecurringService } from './finance-recurring.service.js';
@@ -47,6 +49,8 @@ import { IntercompanyService } from './intercompany.service.js';
     FinanceCategoriesController,
     // (ADR-0037) Antes dos títulos: `POST /finance/titles/read-document` não cai em nenhuma rota com `:id`.
     FinanceDocumentReadingController,
+    // (ADR-0064) A busca, o vínculo e o arquivo do documento, também antes de `:id`.
+    FinanceTitleDocumentsController,
     FinanceTitlesController,
     SettlementBatchesController,
     SettlementsController,
@@ -67,6 +71,7 @@ import { IntercompanyService } from './intercompany.service.js';
     FinanceReconciliationService,
     FinanceTitlesService,
     FinanceDocumentReadingService,
+    FinanceTitleDocumentsService,
     FinanceSettlementsService,
     FinanceReportsService,
     CustomerAdvancesService,

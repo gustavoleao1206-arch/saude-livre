@@ -12,8 +12,11 @@ import {
   type IntercompanyEntryListQueryParsed,
   IntercompanyEntryListQuerySchema,
   IntercompanyEntryPageSchema,
+  IntercompanyPositionSchema,
   IntercompanySettingsSchema,
   IntercompanySettingsUpdateSchema,
+  type IntercompanySettlementInput,
+  IntercompanySettlementRequestSchema,
   UuidSchema,
 } from '@sl/contracts';
 import type { z } from 'zod';
@@ -80,6 +83,17 @@ export class IntercompanyController {
     return this.intercompany.entries(auth, query);
   }
 
+  @Get('position')
+  @ApiOperation({
+    operationId: 'getIntercompanyPosition',
+    summary: 'Quem deve a quem hoje: o que ainda não foi fechado e o que falta pagar dos fechamentos, por par de CNPJs',
+  })
+  @ResponseSchema(IntercompanyPositionSchema, { description: 'Posição entre os CNPJs' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS)
+  position() {
+    return this.intercompany.position();
+  }
+
   @Get('balances')
   @ApiOperation({ operationId: 'getIntercompanyBalance', summary: 'Prévia do fechamento do mês, por par de CNPJs' })
   @ResponseSchema(IntercompanyBalanceSchema, { description: 'Saldos em aberto até o mês' })
@@ -131,6 +145,38 @@ export class IntercompanyController {
     return this.idempotency.run(
       { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...CREATE },
       () => this.intercompany.close(auth, meta.client, body),
+    );
+  }
+
+  @Post('closings/:id/settlements')
+  @RequirePermission('finance.write', NETWORK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'settleIntercompanyClosing',
+    summary: 'Paga o acerto na conta do devedor e o recebe na do credor, numa operação só (inteiro ou em parte)',
+    description: 'O CRM só registra: quem faz o pagamento é o banco. O estorno de uma das baixas desfaz as duas.',
+  })
+  @ResponseSchema(IntercompanyClosingSchema, { status: HttpStatus.CREATED, description: 'Fechamento depois do acerto' })
+  @ApiProblems(
+    ...ADMIN_WRITE_PROBLEMS,
+    'resource.not_found',
+    'conflict.idempotency',
+    'intercompany.closing_state',
+    'finance.account_inactive',
+    'finance.insufficient_balance',
+    'finance.invalid_transition',
+    'finance.settlement_exceeds_open',
+    'finance.title_not_approved',
+  )
+  settle(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: IntercompanySettlementRequestSchema }) body: IntercompanySettlementInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ) {
+    return this.idempotency.run(
+      { auth, key: meta.idempotencyKey, method: 'POST', path: meta.path, body, ...CREATE },
+      () => this.intercompany.settle(auth, meta.client, id, body),
     );
   }
 

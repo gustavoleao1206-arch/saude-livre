@@ -903,6 +903,9 @@ async function cursorAlheio(
     fiscal_credits: '/fiscal/credits',
     // ADR-0055: o adiantamento de clientes e a antecipação de CBS e IBS, das unidades e CNPJs que o usuário acompanha.
     customer_advances: `/finance/customer-advances/sales?month=${mesDe(m)}`,
+    // ADR-0064: a busca por cliente recebe o cursor no corpo; os lançamentos do fluxo, no endereço.
+    customer_advance_customers: '/finance/customer-advances/customers/search',
+    finance_cash_movements: '/finance/movements?from=2026-01-01&to=2026-12-31',
     fiscal_advance_taxes: `/fiscal/advance-taxes/sales?month=${mesDe(m)}`,
     vaccine_packages: '/vaccine-packages',
     crm_contact_list: `/crm/contact-list?unitId=${atk.unitId}&list=offers`,
@@ -938,7 +941,12 @@ async function cursorAlheio(
   const alvo = await comoInexistente(
     v,
     contexto,
-    (id) => atk.admin.get(`${rota}${rota.includes('?') ? '&' : '?'}cursor=${cursorDe(m, vic, lista, id)}`),
+    (id) => {
+      const cursor = cursorDe(m, vic, lista, id);
+      return rota.endsWith('/search')
+        ? atk.admin.post(rota, { cursor })
+        : atk.admin.get(`${rota}${rota.includes('?') ? '&' : '?'}cursor=${cursor}`);
+    },
     idDaVitima,
   );
   v.problema(contexto, alvo, 'validation_failed', 'cursor');
@@ -11782,6 +11790,44 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // ADR-0064: quem deve a quem, e o acerto pago e recebido numa operação só.
+  'GET /finance/intercompany/position': {
+    acesso: ACERTO_LER,
+    inocua: () => ({ caminho: '/finance/intercompany/position', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      await acertoDe(m, vic);
+      semIdsDe(v, 'GET /finance/intercompany/position', await atk.admin.get('/finance/intercompany/position'), vic);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/intercompany/closings/{id}/settlements': {
+    acesso: FIN_ESCREVER_REDE,
+    inocua: () => ({
+      caminho: `/finance/intercompany/closings/${rnd()}/settlements`,
+      corpo: {},
+      status: [400],
+      idempotente: true,
+    }),
+    tenant: async (m, v, atk, vic) =>
+      semRastro(
+        v,
+        'POST /finance/intercompany/closings/:id/settlements',
+        atk.admin,
+        'post',
+        (id) => `/finance/intercompany/closings/${id}/settlements`,
+        await acertoDe(m, vic),
+        {
+          creditorLegalEntityId: atk.legalEntityId,
+          debtorLegalEntityId: rnd(),
+          amount: '1.00',
+          settledOn: '2026-12-01',
+          debtorAccountId: atk.comercial.contaBancoId,
+          creditorAccountId: atk.comercial.contaBancoId,
+        },
+        true,
+      ),
+    contencao: na(SEM_ALVO),
+  },
   'POST /finance/intercompany/closings/{id}/reverse': {
     acesso: FIN_APROVAR,
     inocua: () => ({
@@ -11840,6 +11886,39 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         'finance_titles',
         vic.comercial.tituloId,
       );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0064: a lista e o resumo da tela nova.
+  'GET /finance/titles/summary': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/titles/summary?direction=payable', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await unidadeAlheia(
+        v,
+        'resumo dos títulos da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/titles/summary?direction=payable&unitId=${unitId}`),
+        vic,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/search': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/titles/search', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const buscar = (corpo: object) => atk.admin.post('/finance/titles/search', { direction: 'payable', ...corpo });
+      semIdsDe(v, 'POST /finance/titles/search', await buscar({ limit: 100 }), vic);
+      await unidadeAlheia(v, 'busca de títulos na unidade de outro tenant', (unitId) => buscar({ unitId }), vic);
+      for (const [filtro, id] of [
+        ['companyId', vic.comercial.empresaId],
+        ['supplierId', vic.suprimentos.fornecedorId],
+        ['acquirerId', vic.comercial.adquirenteId],
+        ['recurringPayableId', vic.comercial.despesaFixaId],
+      ] as const) {
+        const contexto = `busca de títulos por ${filtro} de outro tenant`;
+        vazia(v, contexto, await comoInexistente(v, contexto, (x) => buscar({ [filtro]: x }), id));
+      }
     },
     contencao: na(SEM_ALVO),
   },
@@ -11915,6 +11994,88 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     acesso: FIN_ESCREVER,
     inocua: () => ({ caminho: '/finance/titles/read-document/status', status: [200] }),
     tenant: na('o limite e a contagem do mês são da rede da sessão (RLS): não recebe id, filtro nem referência'),
+    contencao: na(SEM_ALVO),
+  },
+  // ---------------------------------------------------------------- 0.85.0 (ADR-0064): o documento e a conta que já existe
+  'POST /finance/titles/document-matches': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles/document-matches', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const buscar = (corpo: object) => atk.admin.post('/finance/titles/document-matches', corpo);
+      await unidadeAlheia(v, 'busca da conta na unidade de outro tenant', (unitId) => buscar({ unitId }), vic);
+      const res = await comoInexistente(
+        v,
+        'busca da conta com o fornecedor de outro tenant',
+        (supplierId) => buscar({ unitId: atk.unitId, supplierId, amount: '10.00' }),
+        vic.suprimentos.fornecedorId,
+      );
+      vazia(v, 'busca da conta com o fornecedor de outro tenant', res);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/link-document': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles/link-document', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await comoInexistente(
+        v,
+        'vínculo do documento à conta de outro tenant',
+        (titleId) =>
+          atk.admin.post(
+            '/finance/titles/link-document',
+            { titles: [{ titleId, version: 1, parcels: [{ dueOn: '2026-12-31', amount: '10.00' }] }] },
+            chave(),
+          ),
+        vic.comercial.tituloId,
+      );
+      v.problema('vínculo do documento à conta de outro tenant', res, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/titles/{id}/attachments': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/attachments`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/titles/:id/attachments',
+        atk.admin,
+        'get',
+        (id) => `/finance/titles/${id}/attachments`,
+        vic.comercial.tituloId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/attachments': {
+    acesso: FIN_ESCREVER,
+    // Sem o nome do arquivo no cabeçalho: recusado antes de procurar a conta.
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/attachments`, corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await comoInexistente(
+        v,
+        'arquivo na conta de outro tenant',
+        (id) =>
+          atk.admin.send('post', `/finance/titles/${id}/attachments`, PDF_SINTETICO, {
+            headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'conta.pdf', ...chave().headers },
+          }),
+        vic.comercial.tituloId,
+      );
+      v.problema('arquivo na conta de outro tenant', res, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/titles/attachments/{id}/file': {
+    acesso: FIN_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/finance/titles/attachments/${rnd()}/file`, status: [404] }),
+    tenant: porId(
+      'GET /finance/titles/attachments/:id/file',
+      'get',
+      (id) => `/finance/titles/attachments/${id}/file`,
+      (vic) => vic.comercial.arquivoDaContaId,
+      undefined,
+      false,
+    ),
     contencao: na(SEM_ALVO),
   },
   // ---------------------------------------------------------------- 0.41.0 (ADR-0037, etapa 2): a DANFE do recebimento
@@ -12198,6 +12359,37 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
       ),
     contencao: na(SEM_ALVO),
   },
+  ...Object.fromEntries(
+    (
+      [
+        ['pause', { version: 1, reason: 'Invasão' }],
+        ['resume', { version: 1 }],
+      ] as const
+    ).map(([passo, corpo]): [string, Rota] => [
+      `POST /finance/recurring-payables/{id}/${passo}`,
+      {
+        acesso: FIN_ESCREVER,
+        inocua: () => ({
+          caminho: `/finance/recurring-payables/${rnd()}/${passo}`,
+          corpo,
+          status: [404],
+          idempotente: true,
+        }),
+        tenant: (_m, v, atk, vic) =>
+          semRastro(
+            v,
+            `POST /finance/recurring-payables/:id/${passo}`,
+            atk.admin,
+            'post',
+            (id) => `/finance/recurring-payables/${id}/${passo}`,
+            vic.comercial.despesaFixaId,
+            corpo,
+            true,
+          ),
+        contencao: na(SEM_ALVO),
+      },
+    ]),
+  ),
   'POST /finance/recurring-payables/{id}/end': {
     acesso: FIN_ESCREVER,
     inocua: () => ({
@@ -12889,6 +13081,91 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         atk,
         vic,
         'customer_advances',
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  // ADR-0064: por cliente, o extrato dele e o encontro de contas da empresa.
+  'POST /finance/customer-advances/customers/search': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/customer-advances/customers/search', corpo: {}, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const buscar = (corpo: object) => atk.admin.post('/finance/customer-advances/customers/search', corpo);
+      semIdsDe(v, 'POST /finance/customer-advances/customers/search', await buscar({ limit: 100 }), vic);
+      await unidadeAlheia(
+        v,
+        'clientes com adiantamento da unidade de outro tenant',
+        (unitId) => buscar({ unitId }),
+        vic,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (clientes com adiantamento)',
+        atk,
+        vic,
+        'customer_advance_customers',
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/customer-advances/customers/{kind}/{id}': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/customer-advances/customers/company/${rnd()}`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/customer-advances/customers/:kind/:id',
+        atk.admin,
+        'get',
+        (id) => `/finance/customer-advances/customers/company/${id}`,
+        vic.comercial.empresaId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/customer-advances/offsets': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/customer-advances/offsets', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const corpo = { creditTitleId: rnd(), invoiceTitleId: rnd(), amount: '10.00' };
+      for (const campo of ['creditTitleId', 'invoiceTitleId'] as const) {
+        const contexto = `encontro de contas com ${campo} de outro tenant`;
+        const res = await comoInexistente(
+          v,
+          contexto,
+          (id) => atk.admin.post('/finance/customer-advances/offsets', { ...corpo, [campo]: id }, chave()),
+          vic.comercial.tituloId,
+        );
+        v.problema(contexto, res, 'validation_failed', 'creditTitleId');
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/movements': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: '/finance/movements?from=2026-01-01&to=2026-01-31', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(
+        v,
+        'GET /finance/movements',
+        await atk.admin.get('/finance/movements?from=2026-01-01&to=2026-12-31&limit=100'),
+        vic,
+      );
+      await unidadeAlheia(
+        v,
+        'lançamentos da unidade de outro tenant',
+        (unitId) => atk.admin.get(`/finance/movements?unitId=${unitId}&from=2026-01-01&to=2026-12-31`),
+        vic,
+      );
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (lançamentos do fluxo)',
+        atk,
+        vic,
+        'finance_cash_movements',
         vic.unitId,
       );
     },

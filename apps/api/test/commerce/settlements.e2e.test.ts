@@ -594,6 +594,17 @@ describe('Etapa 4b: baixas, transferências e extrato (sl_test)', () => {
     const done = await inT((tx) => tx.saleRefund.findUniqueOrThrow({ where: { id: refund.id } }));
     expect(done).toMatchObject({ status: 'done', paymentKeyCiphertext: null, paymentKeyHint: null });
     expect(await getSale(pix.id)).toMatchObject({ refundedTotal: '150.00', refundPendingTotal: '0.00' });
+    // O extrato diz o que foi pago; o nome da pessoa, só a quem lê as vendas da unidade (ADR-0064).
+    const refundLine = async (b: TestBrowser) =>
+      FinanceStatementSchema.parse((await b.get(`/finance/accounts/${bankId}/movements`)).body)
+        .items.flatMap((m) => m.titles)
+        .find((x) => x.id === payable.id)?.counterparty;
+    expect(await refundLine(admin)).toEqual({
+      kind: 'person',
+      id: payable.personId,
+      name: payable.counterpartyName,
+    });
+    expect(await refundLine(finance)).toEqual({ kind: 'person', id: null, name: 'Cliente' });
     // A devolução paga não se estorna.
     const batches = await inT((tx) => tx.financeSettlement.findFirstOrThrow({ where: { titleId: payable.id } }));
     expectProblem(

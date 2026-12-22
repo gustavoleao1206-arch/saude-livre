@@ -48,6 +48,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import {
   CSRF_HEADER,
   CSRF_HEADER_VALUE,
+  IntercompanySettlementRequestSchema,
   problemCodeInfo,
   SessionContextSchema,
   type AuthStatus,
@@ -74,8 +75,10 @@ import {
   intercompanyClosing,
   intercompanyClosings,
   intercompanyEntries,
+  intercompanyPosition,
   intercompanyReversedClosing,
   intercompanySettings,
+  settledIntercompany,
 } from "../../src/mocks/intercompany/fixtures";
 import { createAddressesMock } from "../../src/mocks/addresses/data";
 import { createDashboardManagementMock } from "../../src/mocks/dashboard-management/data";
@@ -221,6 +224,9 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
     if (account.required && !account.enrolled) return "mfa_enrollment_required";
     return "authenticated";
   }
+
+  /** (T-0101) O acerto entre CNPJs de cada sessão: o pagamento muda o fechamento e a posição. */
+  const intercompanyStates = new Map<string, ReturnType<typeof settledIntercompany>>();
 
   function newSession(token: string, profile: MockProfile, account: Account | null): FakeSession {
     const session: FakeSession = {
@@ -580,8 +586,20 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
         closings: intercompanyClosings,
       };
       if (reads[rest]) return json(reads[rest]);
-      const closing = [intercompanyClosing, intercompanyReversedClosing].find((c) => rest === `closings/${c.id}`);
+      const { token } = requireStep(req, "authenticated");
+      const state = intercompanyStates.get(token) ?? { closing: intercompanyClosing, position: intercompanyPosition };
+      if (rest === "position") return json(state.position);
+      const closing = [state.closing, intercompanyReversedClosing].find((c) => rest === `closings/${c.id}`);
       if (closing) return json(closing);
+    }
+    // (T-0101) O pagamento do acerto: os dois lados juntos, na massa de cada sessão.
+    if (method === "POST" && path === `/api/v1/finance/intercompany/closings/${intercompanyClosing.id}/settlements`) {
+      const { token } = requireStep(req, "authenticated");
+      const state = intercompanyStates.get(token) ?? { closing: intercompanyClosing, position: intercompanyPosition };
+      const { amount } = IntercompanySettlementRequestSchema.parse(await readJson(req));
+      const next = settledIntercompany(state.closing, state.position, amount);
+      intercompanyStates.set(token, next);
+      return json(next.closing);
     }
     // (T-0058) A agenda no calendário: o mês só com as contagens (sem agendamentos inventados) e os links .ics, vazios.
     // Antes das rotas da agenda, que leriam "calendar" como o id de um agendamento.

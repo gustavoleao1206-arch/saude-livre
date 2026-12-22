@@ -41,6 +41,9 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
   // ADR-0045 etapa 4: o conteúdo do arquivo do descarte, da avaliação técnica e da ocorrência do equipamento.
   'stock_attachments.data': 'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  // ADR-0064: o arquivo original da conta a pagar.
+  'finance_title_attachments.data':
+    'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
   // ADR-0060: a foto da apresentação.
   'vaccine_product_images.data': 'foto da apresentação (a rede tem a original; o tipo, as dimensões e o SHA-256 saem)',
 };
