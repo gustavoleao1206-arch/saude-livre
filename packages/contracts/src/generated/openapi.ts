@@ -7652,6 +7652,142 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/sales/{id}/items/{itemId}/term': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Prévia do termo, com as pendências e quem assina */
+    get: operations['getPackageTermView'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sales/{id}/items/{itemId}/parties': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Quem contrata, quem representa e quem assume a dívida */
+    put: operations['setPackageParties'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sales/{id}/items/{itemId}/term/print': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Documento para impressão (auditado) */
+    post: operations['printPackageTerm'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sales/{id}/items/{itemId}/term/send': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Envia o termo conferido para assinatura eletrônica */
+    post: operations['sendPackageTerm'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/sales/{id}/items/{itemId}/term/cancel': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /** Invalida os convites enviados, com o motivo */
+    post: operations['cancelPackageTerm'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/patients/{id}/package-contracts': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Pacotes e termos ligados à pessoa */
+    get: operations['listPatientPackageContracts'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/package-term-settings': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /** Dados de cada unidade no termo do pacote */
+    get: operations['getPackageTermSettings'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/package-term-settings/{unitId}': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    /** Grava o representante e o contato da unidade */
+    put: operations['savePackageTermSettings'];
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/reports/catalog': {
     parameters: {
       query?: never;
@@ -9556,6 +9692,11 @@ export interface components {
         | 'package.swap_other_line'
         | 'package.expired'
         | 'package.unit_not_allowed'
+        | 'package_term.locked'
+        | 'package_term.changed'
+        | 'package_term.incomplete'
+        | 'package_term.signature_unavailable'
+        | 'package_term.not_cancellable'
         | 'application.official_record_not_retryable'
         | 'application.package_not_paid'
         | 'appointment.schedule_not_configured'
@@ -11245,6 +11386,13 @@ export interface components {
         | 'package.version_created'
         | 'package_term.drafted'
         | 'package_term.published'
+        | 'package_contract.parties_set'
+        | 'package_contract.listed'
+        | 'package_term.printed'
+        | 'package_term.sent'
+        | 'package_term.signed'
+        | 'package_term.send_cancelled'
+        | 'package_term.settings_changed'
         | 'package.journey_viewed'
         | 'package.statement_viewed'
         | 'application.lot_patients_viewed'
@@ -11385,6 +11533,9 @@ export interface components {
         | 'fiscal_ibpt_rate'
         | 'vaccine_package'
         | 'package_term'
+        | 'package_contract'
+        | 'package_term_document'
+        | 'package_term_settings'
         | 'appointment'
         | 'schedule_exception'
         | 'report'
@@ -19084,6 +19235,7 @@ export interface components {
           /** Format: date */
           expires: string | null;
         };
+        parties?: components['schemas']['PackagePartiesRequest'] | null;
         /** Format: uuid */
         sourceAppointmentItemId?: string;
         /**
@@ -19146,6 +19298,23 @@ export interface components {
         | null;
       /** @default null */
       notes: string | null;
+    };
+    PackagePartiesRequest: {
+      /**
+       * Format: uuid
+       * @default null
+       */
+      contractorPersonId: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      legalRepresentativePersonId: string | null;
+      /**
+       * Format: uuid
+       * @default null
+       */
+      debtAssumedByPersonId: string | null;
     };
     Sale: {
       /** Format: uuid */
@@ -19288,7 +19457,28 @@ export interface components {
         versionNumber: number;
         termVersion: number;
         warnings: ('age_out_of_range' | 'vaccine_already_taken')[];
+        parties?: components['schemas']['PackageParties'];
+        /** @enum {string} */
+        term?: 'sent' | 'signed' | 'cancelled';
       };
+    };
+    PackageParties: {
+      contractor: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+      } | null;
+      legalRepresentative: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+      } | null;
+      debtAssumedBy: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+      } | null;
+      version: number;
     };
     SalePayment: {
       /** Format: uuid */
@@ -19506,6 +19696,7 @@ export interface components {
           /** Format: date */
           expires: string | null;
         };
+        parties?: components['schemas']['PackagePartiesRequest'] | null;
         /** Format: uuid */
         sourceAppointmentItemId?: string;
         /**
@@ -19671,6 +19862,7 @@ export interface components {
           /** Format: date */
           expires: string | null;
         };
+        parties?: components['schemas']['PackagePartiesRequest'] | null;
         /** Format: uuid */
         sourceAppointmentItemId?: string;
         /**
@@ -21360,6 +21552,13 @@ export interface components {
         | 'package.version_created'
         | 'package_term.drafted'
         | 'package_term.published'
+        | 'package_contract.parties_set'
+        | 'package_contract.listed'
+        | 'package_term.printed'
+        | 'package_term.sent'
+        | 'package_term.signed'
+        | 'package_term.send_cancelled'
+        | 'package_term.settings_changed'
         | 'package.journey_viewed'
         | 'package.statement_viewed'
         | 'application.lot_patients_viewed'
@@ -21490,6 +21689,9 @@ export interface components {
         | 'fiscal_ibpt_rate'
         | 'vaccine_package'
         | 'package_term'
+        | 'package_contract'
+        | 'package_term_document'
+        | 'package_term_settings'
         | 'appointment'
         | 'schedule_exception'
         | 'report'
@@ -25233,6 +25435,272 @@ export interface components {
           }[];
         };
       }[];
+    };
+    PackageTermView: {
+      /** Format: uuid */
+      saleId: string;
+      /** Format: uuid */
+      saleItemId: string;
+      /** @enum {string} */
+      saleStatus: 'draft' | 'awaiting_approval' | 'confirmed' | 'discarded' | 'cancelled';
+      saleVersion: number;
+      /** Format: uuid */
+      unitId: string;
+      payer: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+      } | null;
+      partiesVersion: number;
+      parties: {
+        /** Format: uuid */
+        contractorPersonId: string | null;
+        /** Format: uuid */
+        legalRepresentativePersonId: string | null;
+        /** Format: uuid */
+        debtAssumedByPersonId: string | null;
+      };
+      content: components['schemas']['PackageTermContent'];
+      pendencies: components['schemas']['PackageTermPendency'][];
+      changedSinceReview: string[];
+      signers: components['schemas']['PackageTermSigner'][];
+      fingerprint: string;
+      document: components['schemas']['PackageTermDocument'] | null;
+      history: components['schemas']['PackageTermDocument'][];
+      /** @enum {string} */
+      signature: 'available' | 'simulated' | 'unavailable';
+      canWrite: boolean;
+    };
+    PackageTermContent: {
+      saleNumber: number | null;
+      /** Format: date */
+      saleDate: string | null;
+      unit: {
+        name: string;
+        corporateName: string;
+        cnpj: string;
+        address: string | null;
+        contact: string | null;
+      };
+      contractor: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+        document: string | null;
+      } | null;
+      payerIfDifferent: string | null;
+      /** @enum {string} */
+      debtor: 'contractor' | 'financial_guardian';
+      financialGuardian: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+        document: string | null;
+      } | null;
+      beneficiary: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+        /** Format: date */
+        birthDate: string | null;
+      };
+      legalRepresentative: {
+        /** Format: uuid */
+        personId: string;
+        name: string;
+        /** @enum {string|null} */
+        relationship:
+          'mother' | 'father' | 'tutor' | 'judicial_guardian' | 'curator' | 'grandparent' | 'sibling' | 'other' | null;
+      } | null;
+      packageName: string;
+      units: string[];
+      /** Format: date */
+      startsOn: string | null;
+      /** Format: date */
+      endsOn: string | null;
+      lines: components['schemas']['PackageTermLine'][];
+      total: string;
+      payments: {
+        /** @enum {string} */
+        method: 'cash' | 'pix' | 'debit_card' | 'credit_card' | 'bank_transfer';
+        amount: string;
+        installments: number;
+        installmentAmount: string;
+        /** Format: date */
+        paidOn: string;
+      }[];
+      paymentSharedWithSale: string | null;
+      clinicRepresentative: {
+        name: string;
+        role: string;
+      } | null;
+      termVersion: number;
+      officialModel: boolean;
+      body: string;
+    };
+    PackageTermLine: {
+      vaccineName: string;
+      doses: number;
+      unitPrice: string;
+      subtotal: string;
+    };
+    PackageTermPendency: {
+      /** @enum {string} */
+      code:
+        | 'sale_not_confirmed'
+        | 'sale_cancelled'
+        | 'contractor_missing'
+        | 'contractor_inactive'
+        | 'contractor_minor'
+        | 'contractor_document_missing'
+        | 'contractor_contact_missing'
+        | 'beneficiary_birth_date_missing'
+        | 'legal_representative_missing'
+        | 'legal_representative_invalid'
+        | 'financial_guardian_inactive'
+        | 'financial_guardian_minor'
+        | 'financial_guardian_document_missing'
+        | 'financial_guardian_contact_missing'
+        | 'signers_same_contact'
+        | 'clinic_representative_missing'
+        | 'unit_contact_missing'
+        | 'unit_address_missing'
+        | 'package_end_missing'
+        | 'payment_missing';
+      label: string;
+      /** @enum {string|null} */
+      target: 'parties' | 'person' | 'payment' | 'settings' | 'unit' | 'package' | null;
+      /** Format: uuid */
+      personId: string | null;
+      /** @enum {string} */
+      blocks: 'print' | 'send';
+    };
+    PackageTermSigner: {
+      /** @enum {string} */
+      role: 'contractor' | 'clinic' | 'financial_guardian';
+      name: string;
+      /** @enum {string|null} */
+      channel: 'whatsapp' | 'email' | null;
+      destination: string | null;
+      /** Format: date-time */
+      signedAt: string | null;
+    };
+    PackageTermDocument: {
+      /** Format: uuid */
+      id: string;
+      /** @enum {string} */
+      status: 'sent' | 'signed' | 'cancelled';
+      sent: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+      };
+      /** Format: date-time */
+      signedAt: string | null;
+      cancelled: {
+        /** Format: date-time */
+        at: string;
+        /** Format: uuid */
+        userId: string | null;
+        name: string;
+        reason: string;
+      } | null;
+      signers: components['schemas']['PackageTermSigner'][];
+      sha256: string;
+      changedSince: string[];
+    };
+    PackagePartiesUpdateRequest: {
+      parties: components['schemas']['PackagePartiesRequest'];
+      version: number;
+    };
+    PackageTermPrintRequest: {
+      /**
+       * Format: uuid
+       * @default null
+       */
+      documentId: string | null;
+    };
+    PackageTermPrint: {
+      content: components['schemas']['PackageTermContent'];
+      /** @enum {string} */
+      kind: 'draft' | 'incomplete' | 'original';
+      /** @enum {string|null} */
+      status: 'sent' | 'signed' | 'cancelled' | null;
+      sha256: string | null;
+      signers: components['schemas']['PackageTermSigner'][];
+    };
+    PackageTermSendRequest: {
+      fingerprint: string;
+    };
+    PackageTermCancelRequest: {
+      /** Format: uuid */
+      documentId: string;
+      reason: string;
+    };
+    PackageContractList: {
+      items: components['schemas']['PackageContractRow'][];
+      truncated: boolean;
+    };
+    PackageContractRow: {
+      /** Format: uuid */
+      saleId: string;
+      /** Format: uuid */
+      saleItemId: string;
+      saleNumber: number | null;
+      /** @enum {string} */
+      saleStatus: 'draft' | 'awaiting_approval' | 'confirmed' | 'discarded' | 'cancelled';
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      packageName: string;
+      beneficiaryName: string;
+      roles: ('beneficiary' | 'contractor' | 'payer' | 'financial_guardian')[];
+      /** Format: date */
+      date: string;
+      total: string;
+      /** @enum {string|null} */
+      term: 'sent' | 'signed' | 'cancelled' | null;
+    };
+    PackageTermSettings: {
+      units: components['schemas']['PackageTermUnitSettings'][];
+    };
+    PackageTermUnitSettings: {
+      /** Format: uuid */
+      unitId: string;
+      unitName: string;
+      corporateName: string;
+      cnpj: string;
+      address: string | null;
+      representative: {
+        /** Format: uuid */
+        userId: string;
+        name: string;
+        role: string;
+        active: boolean;
+      } | null;
+      contactPhone: string | null;
+      contactEmail: string | null;
+      version: number;
+      candidates: {
+        /** Format: uuid */
+        userId: string;
+        name: string;
+      }[];
+    };
+    PackageTermUnitSettingsRequest: {
+      /** Format: uuid */
+      representativeUserId: string | null;
+      representativeRole: string | null;
+      /**
+       * @description Telefone com DDD, ou internacional com +
+       * @example (82) 98765-4321
+       */
+      contactPhone: string | null;
+      /** Format: email */
+      contactEmail: string | null;
+      version: number;
     };
     ReportCatalog: {
       items: components['schemas']['ReportCatalogItem'][];
@@ -32031,6 +32499,13 @@ export interface operations {
           | 'package.version_created'
           | 'package_term.drafted'
           | 'package_term.published'
+          | 'package_contract.parties_set'
+          | 'package_contract.listed'
+          | 'package_term.printed'
+          | 'package_term.sent'
+          | 'package_term.signed'
+          | 'package_term.send_cancelled'
+          | 'package_term.settings_changed'
           | 'package.journey_viewed'
           | 'package.statement_viewed'
           | 'application.lot_patients_viewed'
@@ -32163,6 +32638,9 @@ export interface operations {
           | 'fiscal_ibpt_rate'
           | 'vaccine_package'
           | 'package_term'
+          | 'package_contract'
+          | 'package_term_document'
+          | 'package_term_settings'
           | 'appointment'
           | 'schedule_exception'
           | 'report'
@@ -63906,6 +64384,581 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
       403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getPackageTermView: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        itemId: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Termo do pacote (CPF e contatos mascarados) */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageTermView'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  setPackageParties: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        itemId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PackagePartiesUpdateRequest'];
+      };
+    };
+    responses: {
+      /** @description Termo com as novas escolhas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageTermView'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict`, `sale.invalid_transition`, `package_term.locked` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  printPackageTerm: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        itemId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PackageTermPrintRequest'];
+      };
+    };
+    responses: {
+      /** @description Documento para o papel */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageTermPrint'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  sendPackageTerm: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path: {
+        id: string;
+        itemId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PackageTermSendRequest'];
+      };
+    };
+    responses: {
+      /** @description Termo enviado */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageTermView'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `package_term.locked`, `package_term.changed`, `package_term.signature_unavailable`, `conflict.idempotency` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `package_term.incomplete` */
+      422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  cancelPackageTerm: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+        itemId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PackageTermCancelRequest'];
+      };
+    };
+    responses: {
+      /** @description Termo de volta à prévia */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageTermView'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `package_term.not_cancellable` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  listPatientPackageContracts: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        id: string;
+      };
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Só das unidades em que a pessoa da sessão lê vendas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageContractList'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  getPackageTermSettings: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Unidades ativas */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageTermSettings'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  savePackageTermSettings: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path: {
+        unitId: string;
+      };
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PackageTermUnitSettingsRequest'];
+      };
+    };
+    responses: {
+      /** @description Dados da unidade */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PackageTermUnitSettings'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.not_found` */
+      404: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `resource.version_conflict` */
+      409: {
         headers: {
           [name: string]: unknown;
         };

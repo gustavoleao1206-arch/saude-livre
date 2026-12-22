@@ -26,6 +26,11 @@ import {
 } from './finance.js';
 import { CnpjValueSchema, isValidCnpj, isValidCpf } from './br.js';
 import { MoneySchema, MoneyValueSchema } from './money.js';
+import {
+  PackagePartiesRequestSchema,
+  PackagePartiesSchema,
+  PackageTermDocumentStatusSchema,
+} from './package-parties.js';
 import { IsoDateSchema } from './patients.js';
 
 /*
@@ -292,6 +297,11 @@ export const SaleItemRequestSchema = z
     itemKind: SaleItemKindSchema,
     itemId: z.uuid({ error: 'Selecione a vacina ou o serviço' }),
     packageQuote: PackageQuoteSchema.optional(),
+    /**
+     * (0.87.0, ADR-0065) Quem contrata, quem representa e quem assume a dívida deste pacote. Ausente = mantém as
+     * escolhas já gravadas do mesmo pacote e beneficiário (as telas antigas não as enviam); nulo = limpa.
+     */
+    parties: PackagePartiesRequestSchema.nullable().optional(),
     sourceAppointmentItemId: UuidSchema.optional(),
     beneficiaryPersonId: z.uuid({ error: 'Selecione o beneficiário' }).nullable().default(null),
     quantity: z.number({ error: 'Informe a quantidade' }).int().min(1).max(MAX_DOSES_PER_ITEM),
@@ -301,6 +311,9 @@ export const SaleItemRequestSchema = z
   .superRefine((v, ctx) => {
     if (v.packageQuote && v.itemKind !== 'package') {
       ctx.addIssue({ code: 'custom', path: ['packageQuote'], message: 'A proposta é exclusiva de pacote' });
+    }
+    if (v.parties && v.itemKind !== 'package') {
+      ctx.addIssue({ code: 'custom', path: ['parties'], message: 'A contratação é exclusiva de pacote' });
     }
     if (v.sourceAppointmentItemId && (v.itemKind !== 'vaccine' || v.quantity !== 1 || !v.beneficiaryPersonId)) {
       ctx.addIssue({
@@ -450,6 +463,10 @@ export const SaleItemSchema = z
         termVersion: z.number().int().min(1),
         /** (0.14.2) Avisos do rascunho, sem bloquear (M09 3.2). Vazio depois da confirmação. */
         warnings: z.array(PackageSaleWarningSchema),
+        /** (0.87.0, ADR-0065) As pessoas escolhidas para este pacote. Ausente = nada escolhido ainda. */
+        parties: PackagePartiesSchema.optional(),
+        /** (0.87.0) O termo enviado ou assinado. Ausente = ainda na prévia. */
+        term: PackageTermDocumentStatusSchema.optional(),
       })
       .optional(),
   })
