@@ -18,6 +18,7 @@ import {
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
+import { readBarcodeDigits } from '../../core/documents/barcode.js';
 import { type DocumentAiOutcome, DocumentAiService } from '../../core/documents/document-ai.service.js';
 import type {
   StockInvoiceExtraction,
@@ -123,13 +124,16 @@ export class ReceiptDocumentReadingService {
     const bytes = body as Buffer;
     const warnings = new Set<DocumentReadingWarning>();
 
-    // 1. A leitura grátis: a chave e os CNPJs no texto do PDF.
+    // 1. A leitura grátis: a chave e os CNPJs no texto do PDF, ou o código de barras da foto da DANFE (ADR-0064), que
+    //    traz a chave de acesso — dela saem o emitente, o número e a série, mesmo sem a IA.
     let texts: readonly string[] = [];
     let encrypted = false;
     if (mediaType === 'application/pdf') {
       const pdf = extractPdfText(bytes);
       if (pdf.ok) texts = pdf.texts;
       else if (pdf.reason === 'encrypted') encrypted = true;
+    } else {
+      texts = await readBarcodeDigits(bytes, mediaType);
     }
     const { today, ownCnpjs, aiGate } = await this.db.run(async (tx) => {
       const day = isoDay(await unitToday(tx, unit.id));

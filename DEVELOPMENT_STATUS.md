@@ -2,6 +2,26 @@
 
 _Atualizado em 22/12/2026 pelo Claude._
 
+## Código de barras da foto lido no servidor, de graça (22/12/2026, sem contrato nem migração, ADR-0064)
+
+- **Por quê:** pergunta do proprietário de 22/12/2026. A leitura por IA está desligada em produção (`DOCUMENT_READER=disabled`, o padrão até a
+  chave da Anthropic ser entregue), e ele perguntou o que dá para fazer sem pagar. A foto do boleto só era lida pelo `BarcodeDetector` do
+  navegador, que existe no Chrome e no Edge, mas não no Safari nem no Firefox: no iPhone do balcão, o formulário vinha em branco.
+- **O que mudou:** a leitura grátis passa a ler o código de barras da **foto** no servidor (`core/documents/barcode.ts`), nas contas a pagar e no
+  recebimento de estoque. `ITF` (boleto e arrecadação) e `Code128` (chave da DANFE), em JPEG e PNG.
+- **O que a foto preenche agora sem IA:** do boleto, o código de pagamento, o valor e o vencimento; da conta de consumo, o código de arrecadação
+  e o valor quando o segmento tem valor efetivo; da DANFE, a chave de acesso — e dela o CNPJ do emitente, que casa com o fornecedor cadastrado,
+  o número e a série.
+- **Nada é confiado por vir do código:** os dígitos entram no mesmo `findDocumentCodes` do texto do PDF, com os dígitos verificadores. Códigos de
+  outro tamanho (o GTIN-14 da caixa da vacina, na mesma foto do recebimento) são descartados.
+- **Dependência nova:** `zxing-wasm` 3.1.8 (MIT, publicada em 24/11/2026, dentro da idade mínima de 14 dias, sem script de instalação). É
+  WebAssembly: roda no container, sem binário nativo. O arquivo `.wasm` vem do `node_modules`, nunca da CDN da biblioteca — **nenhuma chamada
+  externa e nenhum dado saindo da VPS**.
+- **Limites aceitos:** WebP não é lido (o leitor de imagem embutido abre JPEG e PNG) e PDF escaneado continua fora; os dois seguem como antes.
+- **Sem contrato, sem tabela, sem variável:** a origem do rascunho continua `local` e a leitura grátis está sempre ligada. A leitura por IA segue
+  desligada até o proprietário entregar a chave (ADR-0037); `infra/production/README.md` passou a documentar as duas camadas.
+- **Ainda não está no ar.**
+
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 
 - **Por quê:** pedido do proprietário de 22/12/2026. A busca só acontecia ao digitar os 8 números; num CEP já salvo, ou preenchido pela consulta

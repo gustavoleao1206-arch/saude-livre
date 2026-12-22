@@ -6,7 +6,8 @@
 //   gravado; a tela abre o lançamento preenchido e a pessoa confere e salva pela rota de sempre.
 // - XML da NF-e: lido AQUI, no navegador, sem custo e sem ir à API (o mesmo leitor do recebimento de estoque).
 // - Foto: o código de barras do boleto é procurado AQUI também (`BarcodeDetector`, quando o navegador tem). O código
-//   achado e conferido pelos dígitos vale mais que o da API (`withPaymentCode`).
+//   achado e conferido pelos dígitos vale mais que o da API (`withPaymentCode`). Desde a ADR-0064 a API lê o código da
+//   foto por conta própria, de graça: no Safari e no Firefox, que não têm o `BarcodeDetector`, é de lá que ele vem.
 // - `GET /finance/titles/read-document/status`: se a IA está ligada, o limite do mês da rede e o uso.
 //
 // Nenhum dado do documento vai para console, storage ou URL. Nos testes de componente, troque esta fachada no próprio

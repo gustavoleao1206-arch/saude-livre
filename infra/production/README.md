@@ -66,6 +66,8 @@ Variáveis (runtime, **sem interpolação**, nenhuma de build):
 | `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Só com `MAIL_PROVIDER=smtp`. **`SMTP_PASSWORD` é segredo e só o proprietário define** (Coolify, nunca no repositório)                                                                                                                                                                          |
 | `CPF_LOOKUP_PROVIDER`                                                              | `disabled` (padrão: a consulta de CPF do cadastro responde indisponível e tudo é digitado) ou `assertiva` (ADR-0046). `simulated` é recusado em produção. Ver "Consulta de CPF (Assertiva)"                                                                                                    |
 | `ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET`                                   | Só com `CPF_LOOKUP_PROVIDER=assertiva` (a API recusa subir sem as duas). **Segredos: só o proprietário define, direto no Coolify**                                                                                                                                                             |
+| `DOCUMENT_READER`                                                                  | `disabled` (padrão: só a leitura grátis — o texto do PDF, o XML da NF-e e o código de barras da foto, que não dependem de nada disto) ou `anthropic` (a leitura por IA, ADR-0037). `simulated` é recusado em produção. Ver "Leitura de documentos"                                 |
+| `ANTHROPIC_API_KEY`                                                                | Só com `DOCUMENT_READER=anthropic` (a API recusa subir sem a chave). **Segredo: só o proprietário define, direto no Coolify**              |
 | `IBPT_PROVIDER`                                                                    | Não precisa definir. `ibpt` é o padrão em produção, e nada é consultado até o administrador colar o token do IBPT e ligar, CNPJ por CNPJ, na configuração fiscal (ADR-0049 etapa 2). `disabled` desliga toda consulta; a tabela guardada, o CSV e o preenchimento manual continuam             |
 | `MFA_SENSITIVE_ROLES`                                                              | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo                                    |
 
@@ -120,6 +122,35 @@ na Assertiva indisponível`, só com o motivo fixo (por exemplo `token recusado`
   Assertiva não informa a data dos endereços nem dos e-mails, e só os telefones com relação "Direto" são usados).
   Se o log mostrar `token recusado (401)`, confira as duas chaves; `consulta recusada (403)`, confira com a Assertiva
   a liberação da finalidade 1 no produto Localize.
+
+## Leitura de documentos (contas a pagar e recebimento de estoque)
+
+ADR-0037 e ADR-0064. A tela "Ler documento" tem **duas camadas**, e só a segunda custa dinheiro:
+
+- **A leitura grátis, sempre ligada, sem variável nenhuma:** o texto do PDF, o XML da NF-e (lido no navegador) e o
+  **código de barras da foto**, lido no servidor (ADR-0064: `ITF` do boleto e da arrecadação, `Code128` da chave da
+  DANFE, em JPEG e PNG). Dela saem o código de pagamento, o valor e o vencimento do boleto, e a chave de acesso da
+  DANFE — que identifica o fornecedor pelo CNPJ. Nada sai da VPS e nada é cobrado.
+- **A leitura por IA, desligada por padrão:** preenche o que o código não diz (descrição, e os itens, lotes e validades
+  da DANFE no recebimento). Sem ela, a tela avisa "A leitura por inteligência artificial não está ligada" e o resto é
+  digitado.
+
+Para ligar a IA, o **proprietário** cria a conta paga na Anthropic e define no Coolify:
+
+| Variável            | Valor                                                                      |
+| ------------------- | -------------------------------------------------------------------------- |
+| `DOCUMENT_READER`   | `anthropic`                                                                |
+| `ANTHROPIC_API_KEY` | a chave da conta. **Segredo: só o proprietário define, direto no Coolify** |
+
+- A API **recusa subir** com `anthropic` sem a chave: as duas andam juntas.
+- Depois de ligar, confira na tela **Administração → Configurações → Segurança → "Leituras por IA por mês na rede"**:
+  em `0`, o aviso continua o mesmo mesmo com a chave no lugar (o padrão é 300). A mesma tela mostra o uso e o custo
+  estimado do mês.
+- Custo: cerca de US$ 0,05 por leitura por IA (Opus 5.5). O limite mensal da rede é o teto; a leitura grátis não
+  custa nada e não entra nesse limite.
+- O arquivo enviado fica só em memória, na requisição: nunca vai para log, auditoria ou disco. A auditoria
+  (`document.read`) grava tipo, tamanho, origem, avisos, campos preenchidos e, na leitura por IA, o modelo, os tokens
+  e o custo — nunca o conteúdo do documento.
 
 ## Banco
 
