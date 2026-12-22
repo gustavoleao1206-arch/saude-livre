@@ -15,7 +15,8 @@ _Atualizado em 21/12/2026 pelo Claude._
 - **Desligada por padrão.** `PRICES_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`). Vazia, continua a tela anterior, com os
   mesmos dados. Sem migração. Capturas antes e depois em `docs/precos-servicos/capturas/`.
 - **No ar desde 21/12/2026 às 22h36** (publicação 144, producao `16265e40`, main `f1525f82`), com o OK do proprietário ("Pode publicar").
-  Não repetir. **Desligada:** `PRICES_REDESIGN_UNITS` não foi definida; ligar por unidade só com o OK dele. Parecer e testes em
+  Não repetir. **Ligada só na Serraria** desde as 23h09 de 21/12/2026 ("Ligar na Serraria": `PRICES_REDESIGN_UNITS` com o id da Serraria,
+  reinício 145). A Ponta Verde continua na tela anterior e só liga com novo OK. Parecer e testes em
   `.ai/reports/T-0099-review.md`.
 
 ## Nota de teste: a tela explica as três regras do município (21/12/2026, contratos 0.82.0, ADR-0049 §4.11)

@@ -1,8 +1,8 @@
 # ADR-0062 — Preços e serviços: tela nova de consulta e alteração de preços
 
 - **Situação:** aceita e construída na branch `feature/claude-precos-servicos`. Pedido do proprietário de 21/12/2026 (arquivo
-  `Prompt_Claude_Precos_e_Servicos_CCA_Saude.txt`). No ar desde 21/12/2026 às 22h36 (publicação 144, producao `16265e40`), **desligada**:
-  liga por unidade com `PRICES_REDESIGN_UNITS`, depois do OK dele.
+  `Prompt_Claude_Precos_e_Servicos_CCA_Saude.txt`). No ar desde 21/12/2026 às 22h36 (publicação 144, producao `16265e40`). Ligada só na
+  Serraria desde as 23h09, com o OK dele (`PRICES_REDESIGN_UNITS`, reinício 145).
 - **Apoia-se em:** a regra do preço vigente das vendas (Etapa 4a: `currentPrices`, preço da unidade acima do da rede), ADR-0060 (a busca do
   catálogo e a liberação por unidade), ADR-0061 (o mesmo padrão de liberação no estoque) e a visão de balcão (`SALES_DESK_UNITS`).
 - **Não muda:** as rotas que gravam (`POST /sale-prices`, `POST /sale-prices/:id/cancel`, serviços e alçadas), as permissões, a regra do preço
