@@ -12,24 +12,30 @@ ADR-0065, T-0102. Migração `20261222190000_m09_contratacao_e_termo`, só de ac
 - `SaleItem.package.parties` (nomes e `version` própria) e `SaleItem.package.term` (`sent`, `signed` ou `cancelled`).
 - `GET /sales/:id/items/:itemId/term` (`sales.read` na unidade da venda) → `PackageTermView`: a prévia preenchida pelo cadastro e pela
   contratação, as pendências com o lugar exato que resolve cada uma (`target` e `personId`), quem assina com o destino mascarado, o que mudou
-  desde a conferência, o documento que vale e os envios cancelados. CPF e contato sempre mascarados.
+  desde a conferência, o documento que vale e os envios cancelados. CPF e contato sempre mascarados. O total e as doses
+  são os contratados; o cancelamento aparece como pendência (`package_doses_cancelled`, `package_cancelled`), também no documento enviado.
 - `PUT /sales/:id/items/:itemId/parties` (`sales.write`): grava as escolhas no rascunho ou na venda confirmada, com a versão da contratação.
+  No rascunho, sobe também a versão da venda (`saleVersion`): o carrinho aberto em outra aba recebe 409 `resource.version_conflict`.
   Com convite enviado ou termo assinado, 409 `package_term.locked`.
 - `POST /sales/:id/items/:itemId/term/print` (`sales.write`): o documento para o papel. Da venda confirmada, com o CPF completo, e fica na
-  auditoria; do orçamento, a prévia mascarada e sem número. `documentId` reimprime o que foi guardado, igual ao original.
+  auditoria; do orçamento, a prévia mascarada e sem número. `documentId` reimprime o que foi guardado, igual ao original. A impressão
+  com CPF gasta a cota do "Mostrar completo" (429 quando acaba).
 - `POST /sales/:id/items/:itemId/term/send` (`sales.write`; `Idempotency-Key`): recebe o `fingerprint` do que foi conferido. Recusa com 409
   `package_term.changed` se algo mudou, 422 `package_term.incomplete` com pendência e 409 `package_term.signature_unavailable` sem provedor.
 - `POST /sales/:id/items/:itemId/term/cancel` (`sales.write`): invalida os convites e guarda o documento e as evidências. O assinado não se
   cancela (409 `package_term.not_cancellable`).
 - `GET /patients/:id/package-contracts` (`sales.read`) → `PackageContractList`: os pacotes em que a pessoa é beneficiária, contratante, pagadora
-  ou responsável financeira, só das unidades em que a sessão tem a permissão.
+  ou responsável financeira, só das unidades em que a sessão tem a permissão. Como toda leitura de paciente, pede o
+  cabeçalho anti-CSRF.
 - `GET /package-term-settings` e `PUT /package-term-settings/:unitId` (`packages.manage`, rede): o representante da clínica e o contato de
   cada unidade no termo.
 - `PACKAGE_TERM_MODEL_CLAUSES`/`PACKAGE_TERM_MODEL_BODY`: o texto oficial das nove cláusulas, com a razão social no campo `{{razao_social}}`.
   `isPackageTermModel` diz se o termo publicado é o oficial, sem mudança de palavra.
-- `PACKAGE_TERM_FIELDS`, `fillTermFields` e `unknownTermFields`: os campos `{{…}}` aceitos no texto.
+- `PACKAGE_TERM_FIELDS`, `fillTermFields`, `unknownTermFields` e `hasTermFields`: os campos `{{…}}` aceitos no texto.
+- `termContent`, `termPendencies` e `termSigners` (`package-term-build.ts`): a montagem única do termo, usada pela API e pela API fictícia.
 - `packagePartySuggestions` e `oneClickParties`: a regra única de sugestão pelo cadastro. O vínculo encerrado, o de pessoa inativa e o que
-  deixou de valer não entram; com mais de um representante, a tela pede a escolha; o vínculo financeiro nunca vira dívida sozinho.
+  deixou de valer não entram; sem nascimento (`birthDateMissing`), ninguém é tratado como adulto; com mais de um representante, a
+  tela pede a escolha; o vínculo financeiro nunca vira dívida sozinho.
 - `maskPhone` e `maskEmail`.
 - Ações de auditoria `package_contract.*` e `package_term.printed|sent|signed|send_cancelled|settings_changed`.
 

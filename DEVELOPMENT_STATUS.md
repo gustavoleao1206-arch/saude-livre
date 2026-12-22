@@ -2,6 +2,23 @@
 
 _Atualizado em 22/12/2026 pelo Claude._
 
+## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. "Adicionar responsável" ficava depois do endereço e abria um segundo formulário; e o termo do
+  pacote era completado à mão, porque a venda não guardava quem contrata, quem representa nem quem assume a dívida.
+- **Ficha:** dados em dois terços e resumo em um terço, sem etapas. "Vincular responsável" abre um painel que começa pela busca; "Cadastrar aqui"
+  aproveita o que foi digitado. Nenhum papel vem marcado, e nenhum é desmarcado sozinho. "Salvar e voltar" leva ao orçamento, à venda ou ao termo.
+- **Contratação:** cada pacote vendido guarda quem contrata, quem representa e quem assume a dívida. O cadastro só sugere. Pagar não vira dívida.
+- **Termo:** uma montagem só, no servidor, com as pendências exatas, a conferência do que mudou, a impressão (CPF completo só em papel, com
+  auditoria) e o documento enviado guardado com SHA-256. O texto oficial das nove cláusulas entra como modelo, sem publicar sozinho.
+- **Sem provedor de assinatura:** o envio existe só simulado, fora de produção. Em produção, o termo é impresso.
+- **Migração** `20261222190000_m09_contratacao_e_termo`: quatro tabelas novas, sem mudar nada do que existe. A publicação exige o backup do
+  proprietário.
+- **Desligada por padrão.** `PATIENTS_REDESIGN_UNITS` liga por unidade. Vazia, continuam as telas anteriores, sem perder as escolhas gravadas. Como
+  ligar, conferir e voltar: `docs/cadastro-e-termo/ATIVACAO.md`.
+- **Vale também com a chave desligada:** no celular, a barra do total da venda não engole mais o toque no fim da tela.
+- **Ainda não está integrada nem publicada.** Parecer e oito testes em `.ai/reports/T-0102-review.md`.
+
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 
 - **Por quê:** pedido do proprietário de 22/12/2026. A busca só acontecia ao digitar os 8 números; num CEP já salvo, ou preenchido pela consulta
