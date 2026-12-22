@@ -41,10 +41,13 @@ allowBuilds:
 # - valibot <=1.4.1 (via @hookform/resolvers) → GHSA-5qjj-4xww-7phc (moderada)
 # - effect <=3.22.0 (via @hookform/resolvers) → GHSA-7589-6fvf-x4pw (ReDoS, alta), revisado em 2026-11-20 e
 #   autorizado pelo proprietário; 3.22.4 tem 29 dias e proveniência SLSA. O CRM não usa o effect (só o Zod).
+# - es-toolkit >=1.26.0 <1.53.1 (via recharts e @nestjs/swagger) → GHSA-mc5p-3gj7-h877 (injeção de código no `template`,
+#   alta), revisado em 2026-12-22; 1.53.2 tem 46 dias e proveniência SLSA. O CRM não chama o es-toolkit diretamente.
 overrides:
   multer: 2.5.0
   valibot: 1.5.0
   effect: 3.22.4
+  es-toolkit: 1.53.2
 
 # Avisos do pnpm audit ignorados por prazo, com a justificativa (revisado pelo Claude em 2026-12-01):
 # - GHSA-ghv9-86vm-4v8m (cross-spawn >=7.0.0 <7.1.0, crítica): injeção de comando só no Windows, ao executar
