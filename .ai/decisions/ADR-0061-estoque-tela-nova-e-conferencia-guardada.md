@@ -1,7 +1,8 @@
 # ADR-0061 — Estoque: tela nova, entrada por etapas e conferência guardada
 
 - **Situação:** aceita para construção. O proprietário pediu a reformulação do módulo de estoque em 21/12/2026 (arquivo
-  `Redesign_Estoque_CCA_Saude.txt`). Ainda não está no ar: a publicação tem migração e depende do backup e do OK dele.
+  `Redesign_Estoque_CCA_Saude.txt`). No ar desde 21/12/2026 às 20h33 (publicação 142, producao `7a5ddb9d`), com backup e OK dele, e
+  desligada até `STOCK_REDESIGN_UNITS` ser definida com o OK dele.
 - **Apoia-se em:** ADR-0045 (Central do estoque e controle duplo), ADR-0037 (leitura da DANFE), ADR-0053 (custo médio), ADR-0054 (notas de
   entrada, insumos e transferência), ADR-0060 (liberação por unidade).
 - **Não muda:** o livro do estoque, o cálculo do saldo, o custo, as permissões, o controle duplo e as rotas que já existem.

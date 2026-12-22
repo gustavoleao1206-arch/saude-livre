@@ -28,15 +28,15 @@ navegador ──► Traefik (TLS, Let's Encrypt) ──► web :3100 ──► A
 
 ## Aplicação no Coolify
 
-| Campo | Valor |
-|---|---|
-| Build pack | Dockerfile, base `/`, Dockerfile `/Dockerfile` |
-| Branch | `producao` (só recebe a `main` homologada; ver "Publicar uma versão") |
-| Porta exposta | `3100` (sem mapeamento de porta no host) |
-| Domínios | `https://<domínio>` e `https://www.<domínio>`, direção **non-www** (o www redireciona) |
-| Health check | comando `node /app/infra/production/healthcheck.mjs`; 15 s, timeout 10 s, 5 tentativas, início 90 s |
-| Recursos | memória 1280 MiB, 1,5 CPU |
-| Labels | gerados pelo Coolify (sem labels customizados) |
+| Campo         | Valor                                                                                               |
+| ------------- | --------------------------------------------------------------------------------------------------- |
+| Build pack    | Dockerfile, base `/`, Dockerfile `/Dockerfile`                                                      |
+| Branch        | `producao` (só recebe a `main` homologada; ver "Publicar uma versão")                               |
+| Porta exposta | `3100` (sem mapeamento de porta no host)                                                            |
+| Domínios      | `https://<domínio>` e `https://www.<domínio>`, direção **non-www** (o www redireciona)              |
+| Health check  | comando `node /app/infra/production/healthcheck.mjs`; 15 s, timeout 10 s, 5 tentativas, início 90 s |
+| Recursos      | memória 1280 MiB, 1,5 CPU                                                                           |
+| Labels        | gerados pelo Coolify (sem labels customizados)                                                      |
 
 **Memória da montagem.** O `next build` checa os tipos de tudo o que está na imagem, e o Node da VPS para em 2 GB. Por isso os testes do site ficam
 de fora (`.dockerignore`). Se a publicação falhar com `JavaScript heap out of memory`, o site segue na versão anterior. Meça com
@@ -44,28 +44,29 @@ de fora (`.dockerignore`). Se a publicação falhar com `JavaScript heap out of 
 
 Variáveis (runtime, **sem interpolação**, nenhuma de build):
 
-| Variável | Produção |
-|---|---|
-| `NODE_ENV` | `production` |
-| `APP_ORIGIN` | `https://<domínio>` — exatamente a origem pública (CSRF) |
-| `API_HOST` / `API_PORT` | `127.0.0.1` / `3333` |
-| `TRUST_PROXY` | `loopback` |
-| `API_INTERNAL_URL` | `http://127.0.0.1:3333` |
-| `WEB_TRUSTED_PROXY_HOPS` | `1` (o Traefik é o único salto; DNS sem proxy da Cloudflare) |
-| `STOCK_CENTRAL_UNITS` | Opcional. Lista de UUIDs de unidades ativas separados por vírgulas. Vazio mantém a tela clássica. Consulte a [ativação por unidade](../../docs/estoque-cca/IMPLANTACAO.md). |
-| `STOCK_REDESIGN_UNITS` | Opcional. Liga a tela nova do estoque e do recebimento por unidade: UUIDs separados por vírgulas ou `*`. Só vale onde `STOCK_CENTRAL_UNITS` também está ligada. Vazio mantém a central anterior, com os mesmos dados. Consulte a [ativação da tela nova](../../docs/estoque-cca/TELA-NOVA.md). |
-| `CATALOG_WORKSPACE_UNITS` | Opcional. Liga o catálogo de vacinas novo por unidade: UUIDs separados por vírgulas ou `*`. Vazio mantém o catálogo anterior, com os mesmos dados. Consulte a [ativação do catálogo](../../docs/catalogo-vacinas/IMPLANTACAO.md). |
-| `LOG_LEVEL` | `info` |
-| `DATABASE_URL` | `postgresql://sl_app:<senha>@pg18:5432/saude_livre` |
-| `DATABASE_MIGRATION_URL` | `postgresql://sl_owner:<senha>@pg18:5432/saude_livre` |
-| `SESSION_PEPPER`, `DATA_ENCRYPTION_KEY`, `BLIND_INDEX_KEY` | 32 bytes aleatórios em base64, uma diferente para cada |
-| `DATA_ENVIRONMENT` | `demonstration` na homologação (o login e a barra mostram "Ambiente de demonstração"); `real` só com os dados reais (M15d, ADR-0029) |
-| `MAIL_PROVIDER` | `disabled` (padrão: sem e-mail, o "Esqueci a senha" manda procurar o administrador) ou `smtp` (a redefinição de senha por e-mail, ADR-0035). `simulated` é recusado em produção. Ver "E-mail (redefinição de senha)" |
-| `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Só com `MAIL_PROVIDER=smtp`. **`SMTP_PASSWORD` é segredo e só o proprietário define** (Coolify, nunca no repositório) |
-| `CPF_LOOKUP_PROVIDER` | `disabled` (padrão: a consulta de CPF do cadastro responde indisponível e tudo é digitado) ou `assertiva` (ADR-0046). `simulated` é recusado em produção. Ver "Consulta de CPF (Assertiva)" |
-| `ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET` | Só com `CPF_LOOKUP_PROVIDER=assertiva` (a API recusa subir sem as duas). **Segredos: só o proprietário define, direto no Coolify** |
-| `IBPT_PROVIDER` | Não precisa definir. `ibpt` é o padrão em produção, e nada é consultado até o administrador colar o token do IBPT e ligar, CNPJ por CNPJ, na configuração fiscal (ADR-0049 etapa 2). `disabled` desliga toda consulta; a tabela guardada, o CSV e o preenchimento manual continuam |
-| `MFA_SENSITIVE_ROLES` | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo |
+| Variável                                                                           | Produção                                                                                                                                                                                                                                                                                       |
+| ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NODE_ENV`                                                                         | `production`                                                                                                                                                                                                                                                                                   |
+| `APP_ORIGIN`                                                                       | `https://<domínio>` — exatamente a origem pública (CSRF)                                                                                                                                                                                                                                       |
+| `API_HOST` / `API_PORT`                                                            | `127.0.0.1` / `3333`                                                                                                                                                                                                                                                                           |
+| `TRUST_PROXY`                                                                      | `loopback`                                                                                                                                                                                                                                                                                     |
+| `API_INTERNAL_URL`                                                                 | `http://127.0.0.1:3333`                                                                                                                                                                                                                                                                        |
+| `WEB_TRUSTED_PROXY_HOPS`                                                           | `1` (o Traefik é o único salto; DNS sem proxy da Cloudflare)                                                                                                                                                                                                                                   |
+| `STOCK_CENTRAL_UNITS`                                                              | Opcional. Lista de UUIDs de unidades ativas separados por vírgulas. Vazio mantém a tela clássica. Consulte a [ativação por unidade](../../docs/estoque-cca/IMPLANTACAO.md).                                                                                                                    |
+| `STOCK_REDESIGN_UNITS`                                                             | Opcional. Liga a tela nova do estoque e do recebimento por unidade: UUIDs separados por vírgulas ou `*`. Só vale onde `STOCK_CENTRAL_UNITS` também está ligada. Vazio mantém a central anterior, com os mesmos dados. Consulte a [ativação da tela nova](../../docs/estoque-cca/TELA-NOVA.md). |
+| `CATALOG_WORKSPACE_UNITS`                                                          | Opcional. Liga o catálogo de vacinas novo por unidade: UUIDs separados por vírgulas ou `*`. Vazio mantém o catálogo anterior, com os mesmos dados. Consulte a [ativação do catálogo](../../docs/catalogo-vacinas/IMPLANTACAO.md).                                                              |
+| `PRICES_REDESIGN_UNITS`                                                            | Opcional. Liga a tela nova de "Preços e serviços" por unidade: UUIDs separados por vírgulas ou `*`. Vazio mantém a tela anterior, com os mesmos dados e as mesmas gravações. Consulte a [ativação da tela nova](../../docs/precos-servicos/TELA-NOVA.md).                                      |
+| `LOG_LEVEL`                                                                        | `info`                                                                                                                                                                                                                                                                                         |
+| `DATABASE_URL`                                                                     | `postgresql://sl_app:<senha>@pg18:5432/saude_livre`                                                                                                                                                                                                                                            |
+| `DATABASE_MIGRATION_URL`                                                           | `postgresql://sl_owner:<senha>@pg18:5432/saude_livre`                                                                                                                                                                                                                                          |
+| `SESSION_PEPPER`, `DATA_ENCRYPTION_KEY`, `BLIND_INDEX_KEY`                         | 32 bytes aleatórios em base64, uma diferente para cada                                                                                                                                                                                                                                         |
+| `DATA_ENVIRONMENT`                                                                 | `demonstration` na homologação (o login e a barra mostram "Ambiente de demonstração"); `real` só com os dados reais (M15d, ADR-0029)                                                                                                                                                           |
+| `MAIL_PROVIDER`                                                                    | `disabled` (padrão: sem e-mail, o "Esqueci a senha" manda procurar o administrador) ou `smtp` (a redefinição de senha por e-mail, ADR-0035). `simulated` é recusado em produção. Ver "E-mail (redefinição de senha)"                                                                           |
+| `MAIL_FROM`, `SMTP_HOST`, `SMTP_PORT`, `SMTP_SECURE`, `SMTP_USER`, `SMTP_PASSWORD` | Só com `MAIL_PROVIDER=smtp`. **`SMTP_PASSWORD` é segredo e só o proprietário define** (Coolify, nunca no repositório)                                                                                                                                                                          |
+| `CPF_LOOKUP_PROVIDER`                                                              | `disabled` (padrão: a consulta de CPF do cadastro responde indisponível e tudo é digitado) ou `assertiva` (ADR-0046). `simulated` é recusado em produção. Ver "Consulta de CPF (Assertiva)"                                                                                                    |
+| `ASSERTIVA_CLIENT_ID`, `ASSERTIVA_CLIENT_SECRET`                                   | Só com `CPF_LOOKUP_PROVIDER=assertiva` (a API recusa subir sem as duas). **Segredos: só o proprietário define, direto no Coolify**                                                                                                                                                             |
+| `IBPT_PROVIDER`                                                                    | Não precisa definir. `ibpt` é o padrão em produção, e nada é consultado até o administrador colar o token do IBPT e ligar, CNPJ por CNPJ, na configuração fiscal (ADR-0049 etapa 2). `disabled` desliga toda consulta; a tabela guardada, o CSV e o preenchimento manual continuam             |
+| `MFA_SENSITIVE_ROLES`                                                              | **Só na homologação:** `off` tira a exigência de MFA dos papéis sensíveis (decisão do proprietário, 28/11/2026). Sem a variável, ou com qualquer outro valor, o MFA volta a ser obrigatório. O "Exigir MFA de todos os usuários" do painel continua valendo                                    |
 
 ## E-mail (redefinição de senha)
 
@@ -74,14 +75,14 @@ continua mandando procurar o administrador, e `POST /auth/password/forgot` respo
 Para ligar, o **proprietário** escolhe e contrata o provedor (a caixa de e-mail da empresa, Google Workspace, Brevo,
 Amazon SES...) e define no Coolify:
 
-| Variável | Valor |
-|---|---|
-| `MAIL_PROVIDER` | `smtp` |
-| `MAIL_FROM` | o remetente, ex.: `Saúde Livre <nao-responda@<domínio>>` (o domínio precisa autorizar o provedor no SPF/DKIM, senão o e-mail cai no spam) |
-| `SMTP_HOST` | o servidor SMTP do provedor |
-| `SMTP_PORT` | `587` (STARTTLS, padrão) ou `465` |
-| `SMTP_SECURE` | `false` com 587; `true` com 465 |
-| `SMTP_USER` / `SMTP_PASSWORD` | o usuário e a senha (ou chave) SMTP do provedor. **Segredo: só o proprietário define, direto no Coolify** |
+| Variável                      | Valor                                                                                                                                     |
+| ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- |
+| `MAIL_PROVIDER`               | `smtp`                                                                                                                                    |
+| `MAIL_FROM`                   | o remetente, ex.: `Saúde Livre <nao-responda@<domínio>>` (o domínio precisa autorizar o provedor no SPF/DKIM, senão o e-mail cai no spam) |
+| `SMTP_HOST`                   | o servidor SMTP do provedor                                                                                                               |
+| `SMTP_PORT`                   | `587` (STARTTLS, padrão) ou `465`                                                                                                         |
+| `SMTP_SECURE`                 | `false` com 587; `true` com 465                                                                                                           |
+| `SMTP_USER` / `SMTP_PASSWORD` | o usuário e a senha (ou chave) SMTP do provedor. **Segredo: só o proprietário define, direto no Coolify**                                 |
 
 - A API exige `SMTP_HOST` e `MAIL_FROM` com `smtp` (recusa subir sem eles) e, em produção, sempre TLS (STARTTLS
   obrigatório na 587).
@@ -95,11 +96,11 @@ Amazon SES...) e define no Coolify:
 ADR-0046, ADR-0047 e ADR-0048. Sem as variáveis, a API sobe com `CPF_LOOKUP_PROVIDER=disabled`: o botão "Buscar dados do CPF" avisa que a
 consulta está indisponível, e o cadastro segue à mão. Para ligar, o **proprietário** define no Coolify:
 
-| Variável | Valor |
-|---|---|
-| `CPF_LOOKUP_PROVIDER` | `assertiva` |
-| `ASSERTIVA_CLIENT_ID` | o Client ID da Assertiva (Localize). **Segredo: só o proprietário define, direto no Coolify** |
-| `ASSERTIVA_CLIENT_SECRET` | a Secret Key da Assertiva. **Segredo: só o proprietário define, direto no Coolify** |
+| Variável                  | Valor                                                                                         |
+| ------------------------- | --------------------------------------------------------------------------------------------- |
+| `CPF_LOOKUP_PROVIDER`     | `assertiva`                                                                                   |
+| `ASSERTIVA_CLIENT_ID`     | o Client ID da Assertiva (Localize). **Segredo: só o proprietário define, direto no Coolify** |
+| `ASSERTIVA_CLIENT_SECRET` | a Secret Key da Assertiva. **Segredo: só o proprietário define, direto no Coolify**           |
 
 - **Antes de ligar (LGPD):** o contrato com a Assertiva como operadora, o aviso na política de privacidade (o CPF é
   consultado para confirmar a identidade e completar o cadastro com o sexo, a mãe, o telefone, o e-mail e o endereço), o registro no
@@ -112,7 +113,7 @@ consulta está indisponível, e o cadastro segue à mão. Para ligar, o **propri
 - Cada consulta pode ser cobrada. O limite por pessoa continua (20 por hora, 100 por dia), e a auditoria
   (`patient.searched`, `kind: "cpf_lookup"`, `source: "assertiva"`) conta as consultas sem guardar o CPF.
 - Os logs não levam a URL (que tem o CPF), a resposta, o token nem as chaves. Uma falha aparece como `Consulta de CPF
-  na Assertiva indisponível`, só com o motivo fixo (por exemplo `token recusado`) e o status HTTP.
+na Assertiva indisponível`, só com o motivo fixo (por exemplo `token recusado`) e o status HTTP.
 - Depois de ligar: o primeiro teste é com o CPF do próprio proprietário, num cadastro novo, sem salvar se não quiser.
   Confira também se o endereço e o e-mail preenchidos são os atuais, se os telefones vieram e se o sexo veio (a
   Assertiva não informa a data dos endereços nem dos e-mails, e só os telefones com relação "Direto" são usados).
@@ -158,7 +159,7 @@ leitura), leia com `docker exec <container> cat /tmp/sl-admin.txt` e apague com 
 1. Homologar na `develop` e fazer a release para a `main` (CLAUDE.md, "Git").
 2. Conferir a CI verde no SHA exato da `main` que vai subir.
 3. Se a versão traz migração: `pg_dump` do `saude_livre` antes (`docker exec pg18 pg_dump -U postgres
-   -Fc -d saude_livre > /root/pre-<sha>.dump`), **terminado antes do deploy** (o `pg_dump` segura uma
+-Fc -d saude_livre > /root/pre-<sha>.dump`), **terminado antes do deploy** (o `pg_dump` segura uma
    trava de leitura em todas as tabelas até o fim). As migrações rodam no start do container NOVO enquanto
    o antigo ainda atende: precisam ser compatíveis com a versão anterior (expandir, depois contrair).
    Voltar a imagem no Coolify **não** desfaz o schema. O `sl_owner` tem `lock_timeout` de 15 s: uma
@@ -269,8 +270,8 @@ do backup, com o `sl_owner`. Todos começam pela simulação (não gravam) e pod
 O `sl_owner` não passa pelo RLS forçado: o script define a rede (`app.tenant_id`) antes de cada
 comando, uma rede de cada vez, só nas que operam (`job_tenant_ids()`).
 
-| Script | O que faz |
-|---|---|
+| Script                       | O que faz                                                                                                                                                                 |
+| ---------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `20261215-nbs-vacinacao.sql` | Troca a NBS 123011900 (serviços hospitalares) pela 123019900 (vacinação, LC 214/2025, Anexo III, item 20) só nos CNPJs com perfil de vacinação. Não toca nota autorizada. |
 
 A imagem do app não tem o `psql`: copie o arquivo para o contêiner do PostgreSQL e rode lá, como

@@ -34,7 +34,19 @@ const tabs = [
   ["/vendas/precos", "Preços e serviços", Tags],
 ] as const;
 
-export function DeskShell({ children, title }: { children: ReactNode; title: string }) {
+export function DeskShell({
+  children,
+  title,
+  consult = false,
+}: {
+  children: ReactNode;
+  title: string;
+  /**
+   * (ADR-0062) Consulta de preços: a unidade em destaque, a venda e o caixa com menos peso e um aviso só, quando falta
+   * cadastrar o caixa. Os bloqueios do recebimento não mudam: esta tela não recebe.
+   */
+  consult?: boolean;
+}) {
   const s = useSession(),
     unitId = s.activeUnitId,
     path = usePathname(),
@@ -94,21 +106,32 @@ export function DeskShell({ children, title }: { children: ReactNode; title: str
     <Till.Provider value={till}>
       <div className="min-w-0 space-y-4 [overflow-wrap:anywhere] [&_button]:max-w-full [&_button]:whitespace-normal">
         <header className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2.5">
-          <div>
+          <div className={consult ? "flex flex-wrap items-center gap-x-3 gap-y-1.5" : undefined}>
             <h1 className="text-2xl font-semibold tracking-tight">{onDesk ? "Vendas" : title}</h1>
-            <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
-              <span className="inline-flex items-center gap-1.5 font-medium text-foreground">
-                <Building2 className="size-3.5" aria-hidden />
-                {s.units.find((u) => u.id === unitId)?.name}
-              </span>
+            <div
+              className={`${consult ? "" : "mt-1.5 "}flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground`}
+            >
               <span
-                className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-medium ${opened ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" : "bg-muted text-foreground"}`}
-                role="status"
+                className={
+                  consult
+                    ? "inline-flex items-center gap-1.5 rounded-md border bg-card px-2.5 py-1 text-sm font-semibold text-foreground"
+                    : "inline-flex items-center gap-1.5 font-medium text-foreground"
+                }
               >
-                <CircleDot aria-hidden className="size-3" />
-                {state}
+                <Building2 className={consult ? "size-4" : "size-3.5"} aria-hidden />
+                {consult && <span className="sr-only">Unidade ativa: </span>}
+                <span>{s.units.find((u) => u.id === unitId)?.name}</span>
               </span>
-              <span>{s.user.name}</span>
+              {!(consult && noRegister) && (
+                <span
+                  className={`inline-flex items-center gap-1.5 rounded-md px-2 py-1 font-medium ${opened ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" : "bg-muted text-foreground"}`}
+                  role="status"
+                >
+                  <CircleDot aria-hidden className="size-3" />
+                  {state}
+                </span>
+              )}
+              {!consult && <span>{s.user.name}</span>}
             </div>
           </div>
           <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
@@ -140,7 +163,12 @@ export function DeskShell({ children, title }: { children: ReactNode; title: str
             {s.permissions.includes("sales.write") && path !== "/vendas/nova" && !path.endsWith("/editar") && (
               <Button
                 asChild
-                className="max-sm:-order-1 min-h-10 bg-[#122e52] px-4 text-white hover:bg-[#224a77] dark:bg-primary dark:text-primary-foreground"
+                variant={consult ? "outline" : "default"}
+                className={
+                  consult
+                    ? "min-h-10 px-3 text-xs"
+                    : "max-sm:-order-1 min-h-10 bg-[#122e52] px-4 text-white hover:bg-[#224a77] dark:bg-primary dark:text-primary-foreground"
+                }
               >
                 <Link prefetch={false} href="/vendas/nova">
                   <Plus aria-hidden />
@@ -181,8 +209,10 @@ export function DeskShell({ children, title }: { children: ReactNode; title: str
             )}
           </nav>
         )}
-        {canOperate && !opened && till !== "loading" && !onCash && (
-          <aside className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 py-2 text-xs">
+        {canOperate && !opened && till !== "loading" && !onCash && (!consult || noRegister) && (
+          <aside
+            className={`flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg border bg-muted/40 px-3 text-xs ${consult ? "py-1.5" : "py-2"}`}
+          >
             <Wallet className="size-4" aria-hidden />
             <span>
               {noRegister

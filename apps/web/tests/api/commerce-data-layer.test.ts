@@ -106,6 +106,13 @@ const CASES: readonly Case[] = [
     query: { unitId },
   },
   {
+    name: "sales.priceTable",
+    call: (a) => a.sales.priceTable({ unitId }),
+    method: "GET",
+    path: "sale-prices/table",
+    query: { unitId },
+  },
+  {
     name: "sales.priceHistory",
     call: (a) => a.sales.priceHistory({ itemKind: "vaccine", itemId: ID }),
     method: "GET",

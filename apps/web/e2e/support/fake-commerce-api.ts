@@ -273,6 +273,7 @@ const ROUTES = [
   route("POST", "sale-services/:id/reactivate", 200, (a, [id], _q, b) => a.sales.reactivateService(id!, b)),
   route("GET", "sale-prices/current", 200, (a, _i, q) => a.sales.currentPrices(q as never)),
   route("GET", "sale-prices/history", 200, (a, _i, q) => a.sales.priceHistory(q as never)),
+  route("GET", "sale-prices/table", 200, (a, _i, q) => a.sales.priceTable(q as never)),
   route("POST", "sale-prices", 201, (a, _i, _q, b) => a.sales.createPrice(b), IDEM),
   // 0.23.0 (C-23).
   route("POST", "sale-prices/:id/cancel", 200, (a, [id]) => a.sales.cancelPrice(id!)),
