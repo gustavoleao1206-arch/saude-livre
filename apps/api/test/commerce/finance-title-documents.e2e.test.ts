@@ -187,6 +187,33 @@ describe('ADR-0064: o documento e a conta que já existe (sl_test)', () => {
     await owner.$disconnect();
   });
 
+  it('a foto só com o código de barras: a conta de mesmo valor sem vencimento entra como dúvida, nunca como certa', async () => {
+    const receipt = await receive(7301, '731.17');
+    const line = lineOf(addDays(TODAY, 25), 73_117, '7'.repeat(25));
+    const base = {
+      unitId: MCZ(),
+      supplierId: null,
+      cnpj: null,
+      documentNumber: null,
+      amount: '731.17',
+      documentTotal: null,
+      parcels: [{ dueOn: addDays(TODAY, 25), amount: '731.17', paymentCode: line }],
+      sha256: null,
+    };
+    const matches = async (body: object) => {
+      const res = await admin.post('/finance/titles/document-matches', { ...base, ...body });
+      expectStatus(res, 200);
+      return FinanceDocumentMatchListSchema.parse(res.body).items;
+    };
+    expect(await matches({})).toMatchObject([
+      { title: { id: receipt.id }, level: 'possible', action: 'link', reasons: ['same_amount', 'no_due_date'] },
+    ]);
+    // Com outro valor, ou com o CNPJ de outra empresa no documento, o valor sozinho não aponta nenhuma conta.
+    const other = [{ dueOn: null, amount: '731.18', paymentCode: null }];
+    expect(await matches({ amount: '731.18', parcels: other })).toEqual([]);
+    expect(await matches({ cnpj: '55666777000181' })).toEqual([]);
+  });
+
   it('nota de R$ 1.200,00 sem vencimento recebe o boleto: a mesma conta, completa, e o mesmo total', async () => {
     const title = await receive(4521, '1200.00');
     expect(title).toMatchObject({ status: 'to_review', dueOn: null, amount: '1200.00', paymentCode: null });
@@ -460,6 +487,12 @@ describe('ADR-0064: o documento e a conta que já existe (sl_test)', () => {
     expect(items.map((x) => [x.dueOn, x.amount, x.paymentCode, x.issuedOn, x.competence])).toEqual(
       parcels.map((p) => [p.dueOn, p.amount, p.paymentCode, addDays(TODAY, -40), addDays(TODAY, -40).slice(0, 7)]),
     );
+  });
+
+  it('o arquivo que chegou pela metade diz o motivo, sem inventar nada', async () => {
+    const draft = await read(Buffer.from('%PDF-1.4\n1 0 obj\n<</Producer (Gerador ficticio)>>\nendobj\n2 0 obj\n<<'));
+    expect(draft.reading.warnings).toContain('file_damaged');
+    expect(draft).toMatchObject({ filled: [], parcels: [], supplier: null, amount: null, dueOn: null });
   });
 
   it('dois vínculos ao mesmo tempo do mesmo boleto em contas diferentes: só um entra', async () => {

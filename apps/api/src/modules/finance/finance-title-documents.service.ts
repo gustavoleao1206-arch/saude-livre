@@ -173,12 +173,17 @@ export class FinanceTitleDocumentsService {
         ...(serviceNotes.length ? [{ distributionDocumentId: { in: serviceNotes.map((n) => n.id) } }] : []),
         ...(goodsNotes.length ? [{ nfeDocumentId: { in: goodsNotes.map((n) => n.id) } }] : []),
       ];
+      const amounts = [...new Set(parcels.flatMap((p) => p.amount ?? []))];
+      const unnamed = cnpj === null && number === null && amounts.length > 0;
       const either: Prisma.FinanceTitleWhereInput[] = [
         ...(codes.length ? [{ paymentCode: { in: codes } }] : []),
         ...(withFile.size ? [{ id: { in: [...withFile] } }] : []),
         ...sameIssuer,
         // Sem saber de quem é, o número da nota ainda acha a conta.
         ...(number && sameIssuer.length === 0 ? [{ documentNumber: { contains: number } }] : []),
+        // Da foto sai só o código de barras, sem o nome de ninguém: a conta da unidade à espera do vencimento, com o
+        // mesmo valor, entra como dúvida.
+        ...(unnamed ? [{ unitId: input.unitId, dueOn: null, amount: { in: amounts } }] : []),
       ];
       if (either.length === 0) return { items: [] };
       const rows = await tx.financeTitle.findMany({
@@ -197,7 +202,14 @@ export class FinanceTitleDocumentsService {
         (supplier !== null && r.supplierId === supplier.id) ||
         (r.distributionDocumentId !== null && known.has(r.distributionDocumentId)) ||
         (r.nfeDocumentId !== null && known.has(r.nfeDocumentId));
-      const found = this.rank(rows, { parcels, number, documentTotal: input.documentTotal, withFile, isSameIssuer });
+      const found = this.rank(rows, {
+        parcels,
+        number,
+        documentTotal: input.documentTotal,
+        withFile,
+        isSameIssuer,
+        unnamed,
+      });
       const items = await this.titles.items(
         tx,
         found.map((f) => f.row),
@@ -215,6 +227,8 @@ export class FinanceTitleDocumentsService {
       readonly documentTotal: string | null;
       readonly withFile: ReadonlySet<string>;
       readonly isSameIssuer: (row: TitleRow) => boolean;
+      /** O documento não diz de quem é (só o código de barras foi lido). */
+      readonly unnamed: boolean;
     },
   ): (Omit<FinanceDocumentMatch, 'title'> & { row: TitleRow })[] {
     const amounts = doc.parcels.map((p) => (p.amount ? moneyToCents(p.amount) : null));
@@ -288,6 +302,7 @@ export class FinanceTitleDocumentsService {
       else if (issuer && sameMonth) level = 'possible';
       else if (issuer && (fits || partial) && (row.dueOn === null || (!otherNumber && row.paymentCode === null)))
         level = 'possible';
+      else if (doc.unnamed && reasons.has('same_amount') && row.dueOn === null) level = 'possible';
       else continue;
 
       let action: FinanceDocumentMatchAction = 'none';

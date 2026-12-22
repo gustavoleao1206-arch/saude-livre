@@ -228,6 +228,7 @@ export class FinanceDocumentReadingService {
     let fromText = 0;
     /** As imagens a reconhecer, por página. */
     const images: (readonly Buffer[])[] = [];
+    let hasPages = true;
     if (mediaType === 'application/pdf') {
       const parsed = parsePdf(bytes);
       if (!parsed.ok)
@@ -237,6 +238,10 @@ export class FinanceDocumentReadingService {
       const layout = pdfLayout(parsed.pdf);
       if (layout.length === 0 && texts.every((t) => t.trim() === ''))
         return this.unreadable('file_damaged', options, warnings);
+      // Abriu, mas nenhuma página tem texto nem imagem: o conteúdo se perdeu ou o PDF só tem desenho.
+      if (layout.every((p) => p.words.length === 0 && !p.scanned) && texts.every((t) => t.trim() === ''))
+        return this.unreadable('pdf_without_text', options, warnings);
+      hasPages = layout.length > 0;
       total = Math.max(1, layout.length);
       for (const page of layout) {
         if (page.words.length > 0) pages.push(page);
@@ -283,6 +288,8 @@ export class FinanceDocumentReadingService {
         ...found.flatMap((x) => x.cnpjs),
       ];
       if (lines.length > 0) fields = readDocumentFields([...pages, pageOfLines([...new Set(lines)])], options);
+      // Sem nenhuma página e sem código no que sobrou: o arquivo chegou pela metade.
+      else if (!hasPages) return this.unreadable('file_damaged', options, warnings);
     }
     const method: DocumentReadingMethod =
       fromText > 0 && fromImage > 0
@@ -296,7 +303,7 @@ export class FinanceDocumentReadingService {
   }
 
   private unreadable(
-    reason: 'pdf_password' | 'file_damaged',
+    reason: 'pdf_password' | 'file_damaged' | 'pdf_without_text',
     options: { readonly today: string; readonly ownCnpjs: ReadonlySet<string> },
     warnings: Set<DocumentReadingWarning>,
   ): LocalReading {
@@ -431,11 +438,16 @@ export class FinanceDocumentReadingService {
       prefer('documentNumber', f.documentNumber, cleanLine(ai?.documentNumber, 1, 60)) ?? nfeKey?.number ?? null;
     const series = nfeKey?.series ?? f.series;
     const segment = code?.segment ?? f.parcels.find((p) => p.code?.segment)?.code?.segment ?? null;
+    const described = (what: string) => `${what}${supplierName ? ` - ${supplierName}` : ''}`.slice(0, 300);
     const description =
       f.description ??
       cleanLine(ai?.description, 3, 300) ??
       (segment ? segment.label : null) ??
-      (nfeKey ? `Nota fiscal ${nfeKey.number}${supplierName ? ` - ${supplierName}` : ''}`.slice(0, 300) : null);
+      (nfeKey
+        ? described(`Nota fiscal ${nfeKey.number}`)
+        : code?.kind === 'boleto' && (documentNumber || supplierName)
+          ? described(documentNumber ? `Boleto ${documentNumber}` : 'Boleto')
+          : null);
 
     const kind: DocumentKind = code
       ? code.kind === 'boleto'
@@ -475,7 +487,14 @@ export class FinanceDocumentReadingService {
       series,
     };
     const filled = (Object.keys(values) as FinanceDraftField[]).filter((k) => values[k] !== null && values[k] !== '');
-    const explained = ['pdf_password', 'file_damaged', 'ocr_disabled', 'ocr_unavailable', 'illegible'] as const;
+    const explained = [
+      'pdf_password',
+      'file_damaged',
+      'pdf_without_text',
+      'ocr_disabled',
+      'ocr_unavailable',
+      'illegible',
+    ] as const;
     if (filled.length === 0 && !explained.some((w) => warnings.has(w))) warnings.add('nothing_found');
     return {
       reading: { source: ai ? 'ai' : 'local', kind, warnings: [...warnings] },
