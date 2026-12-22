@@ -135,6 +135,7 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
             settledOn: b.settledOn,
             account: b.account,
             recorded: b.recorded,
+            linkKind: b.link?.kind ?? null,
           })),
       )
       .sort((a, b) => a.recorded.at.localeCompare(b.recorded.at) || a.id.localeCompare(b.id)),
@@ -391,9 +392,28 @@ export function recordSettledTitle(
     return titleView(db, s, t);
   });
 }
+/** Sem acento nem maiúscula, como a busca da API. */
+export const plain = (value: string) =>
+  value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+const isOpenTitle = (t: C.FinanceTitle) => C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status);
+/** A janela de vencimento pelo dia da unidade: uma, e só uma, para cada título. */
+export function dueWindow(s: C.SessionContext, t: Pick<C.FinanceTitle, "dueOn" | "unitId">): C.FinanceDueWindow {
+  if (!t.dueOn) return "no_due";
+  const today = day(s, t.unitId);
+  const limit = new Date(Date.parse(`${today}T00:00:00Z`) + 7 * 86400000).toISOString().slice(0, 10);
+  if (t.dueOn < today) return "overdue";
+  return t.dueOn === today ? "today" : t.dueOn <= limit ? "next7" : "later";
+}
 export type TitleOperations = Pick<
   FinanceData,
   | "titles"
+  | "searchTitles"
+  | "titleSummary"
   | "title"
   | "createTitle"
   | "updateTitle"
@@ -416,6 +436,8 @@ export type TitleOperations = Pick<
   | "rejectRecurringPayable"
   | "endRecurringPayable"
   | "cancelRecurringPayable"
+  | "pauseRecurringPayable"
+  | "resumeRecurringPayable"
 >;
 export function createTitleOperations(s: C.SessionContext): TitleOperations {
   const db = () => getCommerceStore(s);
@@ -444,6 +466,12 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
     unit(s, r.unitId, permission, false);
     return r;
   };
+  const readableTitles = (unitId?: string | null) =>
+    db()
+      .titles.filter((t) =>
+        unitId ? t.unitId === unitId : s.networkPermissions.includes("finance.read") || t.unitId === s.activeUnitId,
+      )
+      .map((t) => titleView(db(), s, t));
   const createSettled = async (input: C.FinanceTitleSettledCreateRequest, direction: C.FinanceTitleDirection) => {
     await authorize(s, "finance.write");
     return recordSettledTitle(s, input, direction);
@@ -451,12 +479,12 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
   const recurringAction = async (
     key: string,
     input: C.FinanceVersionRequest | C.FinanceRecurringReasonRequest,
-    action: "submit" | "approve" | "reject" | "end" | "cancel",
+    action: "submit" | "approve" | "reject" | "end" | "cancel" | "pause" | "resume",
   ) => {
     const permission = action === "approve" || action === "reject" ? "finance.approve" : "finance.write";
     await authorize(s, permission, permission === "finance.approve");
     const v =
-      action === "submit" || action === "approve"
+      action === "submit" || action === "approve" || action === "resume"
         ? parse(C.FinanceVersionRequestSchema, input)
         : parse(C.FinanceRecurringReasonRequestSchema, input);
     return atomic(db(), () => {
@@ -466,7 +494,9 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         submit: ["draft"],
         approve: ["pending_approval"],
         reject: ["pending_approval"],
-        end: ["active"],
+        end: ["active", "paused"],
+        pause: ["active"],
+        resume: ["paused"],
         cancel: ["draft", "pending_approval"],
       };
       if (!allowed[action].includes(r.status)) fail("finance.invalid_transition");
@@ -482,6 +512,15 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       if (action === "reject") {
         r.status = "draft";
         r.rejected = { ...stamp(s), reason };
+      }
+      if (action === "pause") {
+        r.status = "paused";
+        r.paused = { ...stamp(s), reason };
+      }
+      if (action === "resume") {
+        r.status = "active";
+        r.resumed = stamp(s);
+        generateRecurring(db(), s, r);
       }
       if (action === "end") {
         r.status = "ended";
@@ -499,6 +538,8 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         approve: "approved",
         reject: "rejected",
         end: "ended",
+        pause: "paused",
+        resume: "resumed",
         cancel: "cancelled",
       };
       audit(`finance.recurring_${actions[action]}`, r.id);
@@ -637,6 +678,63 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         rows.map((t) => parse(C.FinanceTitleListItemSchema, t)),
         q,
       );
+    },
+    async searchTitles(input) {
+      await authorize(s, "finance.read");
+      const q = parse(C.FinanceTitleSearchRequestSchema, input);
+      if (q.unitId) unit(s, q.unitId, "finance.read");
+      const text = plain(q.search);
+      const rows = readableTitles(q.unitId)
+        .filter(
+          (t) =>
+            t.direction === q.direction &&
+            (!q.status || t.status === q.status) &&
+            ((!q.openOnly && !q.due) || isOpenTitle(t)) &&
+            (!q.due || dueWindow(s, t) === q.due) &&
+            (!q.dueFrom || (t.dueOn !== null && t.dueOn >= q.dueFrom)) &&
+            (!q.dueTo || (t.dueOn !== null && t.dueOn <= q.dueTo)) &&
+            (!q.origin || t.origin === q.origin) &&
+            (!q.companyId || (t.counterparty.kind === "company" && t.counterparty.id === q.companyId)) &&
+            (!q.supplierId || (t.counterparty.kind === "supplier" && t.counterparty.id === q.supplierId)) &&
+            (!q.acquirerId || (t.counterparty.kind === "acquirer" && t.counterparty.id === q.acquirerId)) &&
+            (!q.recurringPayableId || t.recurringPayableId === q.recurringPayableId) &&
+            (!q.approvalPending || (t.status === "open" && t.approvalRequired)) &&
+            (!q.postReviewPending ||
+              (t.flags.includes("paid_upfront") && !t.postReviewed && t.status !== "cancelled")) &&
+            (!text ||
+              [t.counterparty.name, t.description, t.documentNumber ?? ""].some((v) => plain(v).includes(text)) ||
+              String(t.saleNumber) === text),
+        )
+        .sort((a, b) => {
+          // Sem vencimento fica sempre no fim, como na API.
+          if (!a.dueOn || !b.dueOn) return a.dueOn ? -1 : b.dueOn ? 1 : a.id.localeCompare(b.id);
+          return (a.dueOn.localeCompare(b.dueOn) || a.id.localeCompare(b.id)) * (q.order === "due_desc" ? -1 : 1);
+        });
+      return page(
+        rows.map((t) => parse(C.FinanceTitleListItemSchema, t)),
+        q,
+      );
+    },
+    async titleSummary(input) {
+      await authorize(s, "finance.read");
+      const q = parse(C.FinanceTitleSummaryQuerySchema, input);
+      if (q.unitId) unit(s, q.unitId, "finance.read");
+      const open = readableTitles(q.unitId).filter((t) => t.direction === q.direction && isOpenTitle(t));
+      const bucket = (rows: C.FinanceTitle[]) => ({
+        count: rows.length,
+        amount: money(sum(rows.map((t) => t.openAmount))),
+      });
+      return parse(C.FinanceTitleSummarySchema, {
+        direction: q.direction,
+        unitId: q.unitId ?? null,
+        today: day(s, q.unitId),
+        open: bucket(open),
+        due: Object.fromEntries(
+          C.FINANCE_DUE_WINDOWS.map((w) => [w, bucket(open.filter((t) => dueWindow(s, t) === w))]),
+        ),
+        toReview: bucket(open.filter((t) => t.status === "to_review")),
+        toApprove: bucket(open.filter((t) => t.status === "open" && t.approvalRequired)),
+      });
     },
     async title(key) {
       await authorize(s, "finance.read");
@@ -919,6 +1017,8 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
           rejected: null,
           ended: null,
           cancelled: null,
+          paused: null,
+          resumed: null,
           version: 1,
         });
         r.nextDueOn = nextRecurringDue(db(), s, r);
@@ -933,7 +1033,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       return atomic(db(), () => {
         const r = getRecurring(key, "finance.write");
         version(r, v);
-        if (!["draft", "pending_approval", "active"].includes(r.status)) fail("finance.invalid_transition");
+        if (!["draft", "pending_approval", "active", "paused"].includes(r.status)) fail("finance.invalid_transition");
         const first = v.firstDueOn ?? r.firstDueOn,
           last = v.lastDueOn === undefined ? r.lastDueOn : v.lastDueOn;
         if (last && last < first)
@@ -946,7 +1046,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         if (v.amount !== undefined) r.amount = money(cents(v.amount));
         r.firstDueOn = first;
         r.lastDueOn = last;
-        if (r.status === "active") r.status = "pending_approval";
+        if (["active", "paused"].includes(r.status)) r.status = "pending_approval";
         r.nextDueOn = nextRecurringDue(db(), s, r);
         r.updated = stamp(s);
         r.version++;
@@ -959,5 +1059,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
     rejectRecurringPayable: (k, v) => recurringAction(k, v, "reject"),
     endRecurringPayable: (k, v) => recurringAction(k, v, "end"),
     cancelRecurringPayable: (k, v) => recurringAction(k, v, "cancel"),
+    pauseRecurringPayable: (k, v) => recurringAction(k, v, "pause"),
+    resumeRecurringPayable: (k, v) => recurringAction(k, v, "resume"),
   };
 }

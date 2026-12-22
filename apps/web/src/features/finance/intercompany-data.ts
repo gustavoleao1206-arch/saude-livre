@@ -27,6 +27,8 @@ export interface IntercompanyData {
   entries(query: C.IntercompanyEntryListQuery): Promise<C.IntercompanyEntryPage>;
   /** `GET /finance/intercompany/balances?competence=AAAA-MM`: a prévia do fechamento, por par de CNPJs. */
   balance(competence: string): Promise<C.IntercompanyBalance>;
+  /** (0.86.0, ADR-0064) `GET /finance/intercompany/position`: quem deve a quem hoje, por par de CNPJs. */
+  position(): Promise<C.IntercompanyPosition>;
   /** `GET /finance/intercompany/closings` (cursor): os fechamentos, do mais recente ao mais antigo. */
   closings(query: C.IntercompanyClosingListQuery): Promise<C.IntercompanyClosingPage>;
   /** `GET /finance/intercompany/closings/:id`: o fechamento, com os pares e os títulos. */
@@ -35,6 +37,11 @@ export interface IntercompanyData {
   close(input: C.IntercompanyClosingCreate): Promise<C.IntercompanyClosing>;
   /** `POST /finance/intercompany/closings/:id/reverse` (`Idempotency-Key`): estorna o fechamento sem baixa. */
   reverse(id: string, input: C.IntercompanyClosingReverse): Promise<C.IntercompanyClosing>;
+  /**
+   * (0.86.0, ADR-0064) `POST /finance/intercompany/closings/:id/settlements` (`finance.write` de rede; `Idempotency-Key`):
+   * paga na conta do devedor e recebe na do credor, inteiro ou em parte.
+   */
+  settle(id: string, input: C.IntercompanySettlementRequest): Promise<C.IntercompanyClosing>;
 }
 
 /** Fachada para a sessão da tela (`SessionProvider`); ao trocar de unidade, recrie. */
@@ -68,6 +75,11 @@ export function createIntercompanyData(session: C.SessionContext): IntercompanyD
           params: { query: queryOf(C.IntercompanyBalanceQuerySchema, { competence }), header },
         }),
       ),
+    position: async () =>
+      parseData(
+        C.IntercompanyPositionSchema,
+        await browserApi.GET("/api/v1/finance/intercompany/position", { params: { header } }),
+      ),
     closings: async (query) =>
       parseData(
         C.IntercompanyClosingPageSchema,
@@ -96,6 +108,14 @@ export function createIntercompanyData(session: C.SessionContext): IntercompanyD
         await browserApi.POST("/api/v1/finance/intercompany/closings/{id}/reverse", {
           params: { path: { id: pathId(id) }, header: creationHeaders(session) },
           body: parseInput(C.IntercompanyClosingReverseSchema, input),
+        }),
+      ),
+    settle: async (id, input) =>
+      parseData(
+        C.IntercompanyClosingSchema,
+        await browserApi.POST("/api/v1/finance/intercompany/closings/{id}/settlements", {
+          params: { path: { id: pathId(id) }, header: creationHeaders(session) },
+          body: parseInput(C.IntercompanySettlementRequestSchema, input),
         }),
       ),
   };

@@ -391,6 +391,9 @@ const ROUTES = [
   route("GET", "finance/titles", 200, (a, _i, q) => a.finance.titles(q as never)),
   route("POST", "finance/titles", 201, (a, _i, _q, b) => a.finance.createTitle(b), IDEM),
   // o documento da conta (0.85.0): rotas fixas antes das com `:id`
+  route("POST", "finance/titles/search", 200, (a, _i, _q, b) => a.finance.searchTitles(b)),
+  route("GET", "finance/titles/summary", 200, (a, _i, q) => a.finance.titleSummary(q as never)),
+  route("GET", "finance/movements", 200, (a, _i, q) => a.finance.cashMovements(q as never)),
   route("GET", "finance/titles/read-document/status", 200, (a) => a.documents.status()),
   route("POST", "finance/titles/document-matches", 200, async (a, _i, _q, b) => ({
     items: await a.documents.matches(b),
@@ -473,6 +476,20 @@ const ROUTES = [
     (a, [id], _q, b) => a.finance.cancelRecurringPayable(id!, b),
     IDEM,
   ),
+  route(
+    "POST",
+    "finance/recurring-payables/:id/pause",
+    200,
+    (a, [id], _q, b) => a.finance.pauseRecurringPayable(id!, b),
+    IDEM,
+  ),
+  route(
+    "POST",
+    "finance/recurring-payables/:id/resume",
+    200,
+    (a, [id], _q, b) => a.finance.resumeRecurringPayable(id!, b),
+    IDEM,
+  ),
   route("GET", "finance/transfers", 200, (a, _i, q) => a.finance.transfers(q as never)),
   route("POST", "finance/transfers", 201, (a, _i, _q, b) => a.finance.createTransfer(b), IDEM),
   route("POST", "finance/transfers/:id/confirm", 200, (a, [id], _q, b) => a.finance.confirmDeposit(id!, b), IDEM),
@@ -482,6 +499,14 @@ const ROUTES = [
   // 0.74.0 (ADR-0055): o adiantamento de clientes
   route("GET", "finance/customer-advances", 200, (a, _i, q) => a.finance.customerAdvances(q as never)),
   route("GET", "finance/customer-advances/sales", 200, (a, _i, q) => a.finance.customerAdvanceSales(q as never)),
+  route("POST", "finance/customer-advances/customers/search", 200, (a, _i, _q, b) => a.finance.advanceCustomers(b)),
+  route("GET", "finance/customer-advances/customers/person/:id", 200, (a, [id], q) =>
+    a.finance.advanceStatement({ kind: "person", id: id! }, q),
+  ),
+  route("GET", "finance/customer-advances/customers/company/:id", 200, (a, [id], q) =>
+    a.finance.advanceStatement({ kind: "company", id: id! }, q),
+  ),
+  route("POST", "finance/customer-advances/offsets", 201, (a, _i, _q, b) => a.finance.offsetCredit(b), IDEM),
   route("GET", "finance/alerts", 200, (a, _i, q) => a.finance.alerts(q)),
   // Conciliação bancária e de cartões (0.78.0, ADR-0059). O corpo do extrato é o próprio arquivo (`RAW_BODY_PATHS` em fake-api.ts).
   route("GET", "finance/bank-reconciliation/accounts", 200, (a) => a.finance.bankAccounts()),

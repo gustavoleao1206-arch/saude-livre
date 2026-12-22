@@ -21,8 +21,9 @@ import {
   stamp,
   unit,
   type CommerceStore,
+  type Movement,
 } from "./store";
-import { categoryFor, refreshTitle, settledCents, titleView } from "./titles";
+import { categoryFor, recordSettledTitle, refreshTitle, settledCents, titleView } from "./titles";
 import { orderedWithholdings } from "./withholdings";
 export type SettlementOperations = Pick<
   FinanceData,
@@ -94,6 +95,13 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
         l.reversed = { ...stamp(s), reason: v.reason };
         post(db(), "settlement_reversal", key, s);
         refreshTitle(db(), t);
+        // ADR-0064: a baixa ligada desfaz os dois lados juntos.
+        const other = b.link && db().batches.find((x) => x.id === b.link!.batchId);
+        for (const line of other ? other.lines.filter((x) => !x.reversed) : []) {
+          line.reversed = { ...stamp(s), reason: v.reason };
+          post(db(), "settlement_reversal", line.id, s);
+          refreshTitle(db(), find(db().titles, line.titleId));
+        }
         if (t.meta?.flags.includes("receipt_reversed_paid") && settledCents(db(), t) === 0n) {
           t.status = "cancelled";
           t.meta.cancelled = {
@@ -111,7 +119,12 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
         db()
           .financeTransfers.filter(
             (t) =>
-              readable(transferUnit(db(), t)) && (!q.kind || t.kind === q.kind) && (!q.status || t.status === q.status),
+              readable(transferUnit(db(), t)) &&
+              (!q.kind || t.kind === q.kind) &&
+              (!q.status || t.status === q.status) &&
+              (!q.accountId || [t.from.id, t.to.id].includes(q.accountId)) &&
+              (!q.from || t.movedOn >= q.from) &&
+              (!q.to || t.movedOn <= q.to),
           )
           .sort((a, b) => b.recorded.at.localeCompare(a.recorded.at) || b.id.localeCompare(a.id)),
         q,
@@ -119,7 +132,32 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
     },
     async createTransfer(input) {
       await authorize(s, "finance.write");
-      return recordTransfer(s, input);
+      return atomic(db(), () => {
+        const v = parse(C.FinanceTransferCreateRequestSchema, input);
+        const paidBy = v.fee?.side === "to" ? v.toAccountId : v.fromAccountId;
+        const payer = v.fee && db().accounts.find((a) => a.id === paidBy);
+        if (v.fee && payer?.kind !== "bank")
+          fail("validation_failed", "fee.side", "A tarifa sai de uma conta bancária");
+        // ADR-0064: a tarifa nasce junto, como despesa já paga na conta de quem a pagou.
+        const fee =
+          v.fee &&
+          recordSettledTitle(
+            s,
+            {
+              unitId: v.fee.unitId,
+              counterparty: { kind: "other", name: payer!.name },
+              categoryId: v.fee.categoryId,
+              description: "Tarifa bancária da transferência entre contas",
+              amount: v.fee.amount,
+              accountId: paidBy,
+              settledOn: v.movedOn ?? day(s, v.fee.unitId),
+            },
+            "payable",
+          );
+        const t = recordTransfer(s, input);
+        if (fee) find(db().financeTransfers, t.id).fee = { titleId: fee.id, amount: fee.amount };
+        return clone(find(db().financeTransfers, t.id));
+      });
     },
     async reverseTransfer(key, input) {
       await authorize(s, "finance.approve");
@@ -175,34 +213,51 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
         )
         .slice()
         .reverse()
-        .map((m) => {
-          const b = db().batches.find((b) => b.id === m.refId || b.lines.some((l) => l.id === m.refId));
-          const original = m.reversesId ? db().movements.find((r) => r.id === m.reversesId) : m;
-          const t = db().financeTransfers.find(
-            (t) => t.id === original?.refId || `${t.id}:receive` === original?.refId,
-          );
-          return parse(C.FinanceMovementSchema, {
-            id: m.id,
-            kind: m.kind,
-            amount: m.amount,
-            businessDate: m.businessDate ?? day(s, m.unitId ?? s.activeUnitId!, m.at),
-            unitId: m.unitId,
-            unitName: s.units.find((u) => u.id === m.unitId)?.name ?? null,
-            description: C.FINANCE_MOVEMENT_KIND_LABELS[m.kind],
-            settlementBatchId: b?.id ?? null,
-            transferId: t?.id ?? null,
-            sessionId: db().sessions.find((r) => r.id === m.refId)?.id ?? null,
-            recorded: m.recorded ?? { at: m.at, userId: null, name: "Sistema" },
-          });
-        });
+        .map((m) => movementView(db(), s, m));
+      const seen = network("finance.read") || !["bank", "transit"].includes(account.kind);
+      const on = (m: Movement) => m.businessDate ?? day(s, m.unitId ?? s.activeUnitId!, m.at);
+      const own = db().movements.filter((m) => m.accountId === key);
+      const total = (list: Movement[], test: (value: bigint) => boolean = () => true) =>
+        list.map((m) => cents(m.amount)).reduce((a, v) => (test(v) ? a + v : a), 0n);
+      const opening = total(own.filter((m) => q.from && on(m) < q.from));
+      const within = own.filter((m) => (!q.from || on(m) >= q.from) && (!q.to || on(m) <= q.to));
       return {
         ...page(rows, q),
-        balance:
-          network("finance.read") || !["bank", "transit"].includes(account.kind) ? money(balance(db(), key)) : null,
+        balance: seen ? money(balance(db(), key)) : null,
         asOf: now(),
+        period: seen
+          ? {
+              from: q.from ?? null,
+              to: q.to ?? null,
+              opening: money(opening),
+              inflow: money(total(within, (v) => v > 0n)),
+              outflow: money(-total(within, (v) => v < 0n)),
+              closing: money(opening + total(within)),
+            }
+          : null,
       };
     },
   };
+}
+
+/** O lançamento do extrato, usado também pelos lançamentos do fluxo de caixa. */
+export function movementView(db: CommerceStore, s: C.SessionContext, m: Movement): C.FinanceMovement {
+  const b = db.batches.find((b) => b.id === m.refId || b.lines.some((l) => l.id === m.refId));
+  const original = m.reversesId ? db.movements.find((r) => r.id === m.reversesId) : m;
+  const t = db.financeTransfers.find((t) => t.id === original?.refId || `${t.id}:receive` === original?.refId);
+  return parse(C.FinanceMovementSchema, {
+    id: m.id,
+    kind: m.kind,
+    amount: m.amount,
+    businessDate: m.businessDate ?? day(s, m.unitId ?? s.activeUnitId!, m.at),
+    unitId: m.unitId,
+    unitName: s.units.find((u) => u.id === m.unitId)?.name ?? null,
+    description: C.FINANCE_MOVEMENT_KIND_LABELS[m.kind],
+    settlementBatchId: b?.id ?? null,
+    transferId: t?.id ?? null,
+    sessionId: db.sessions.find((r) => r.id === m.refId)?.id ?? null,
+    recorded: m.recorded ?? { at: m.at, userId: null, name: "Sistema" },
+  });
 }
 
 /** A unidade do dinheiro que andou: a do cofre ou, sem cofre, a da conta de uma unidade. */
@@ -275,6 +330,7 @@ export function recordTransfer(s: C.SessionContext, input: C.FinanceTransferCrea
       recorded: stamp(s),
       received: null,
       reversed: null,
+      fee: null,
     });
     // A transferência direta chega no mesmo dia em que sai.
     if (t.kind === "transfer") t.receivedOn = t.movedOn;
@@ -323,7 +379,12 @@ export function receiveDeposit(
 }
 
 /** Synchronous settlement path shared by the atomic title + settlement operation. */
-export function recordSettlement(s: C.SessionContext, input: C.SettlementBatchCreateRequest) {
+export function recordSettlement(
+  s: C.SessionContext,
+  input: C.SettlementBatchCreateRequest,
+  /** ADR-0064: só a baixa ligada usa a conta em trânsito. */
+  link: C.SettlementBatch["link"] = null,
+) {
   const db = () => getCommerceStore(s);
   const network = (p: C.PermissionCode) => s.networkPermissions.includes(p);
   const v = parse(C.SettlementBatchCreateRequestSchema, input);
@@ -336,7 +397,7 @@ export function recordSettlement(s: C.SessionContext, input: C.SettlementBatchCr
     )
       fail("validation_failed", "accountId", "Selecione uma conta bancária ou um cofre ativo");
     if (account.status !== "active") fail("validation_failed", "accountId");
-    if (!["bank", "safe"].includes(account.kind))
+    if (!["bank", "safe"].includes(account.kind) && !(link && account.kind === "transit"))
       fail("validation_failed", "accountId", "Selecione um banco ou cofre ativo.");
     const titles = v.lines.map((l) => find(db().titles, l.titleId)),
       views = titles.map((t) => titleView(db(), s, t));
@@ -466,6 +527,7 @@ export function recordSettlement(s: C.SessionContext, input: C.SettlementBatchCr
       reference: v.reference,
       lines,
       recorded: stamp(s),
+      link,
     });
     db().batches.push(b);
     post(db(), "settlement", b.id, s);

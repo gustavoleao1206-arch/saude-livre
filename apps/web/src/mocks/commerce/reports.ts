@@ -9,11 +9,14 @@ import {
   getCommerceStore,
   money,
   now,
+  page,
   parse,
   sum,
   unit,
   type CommerceStore,
+  type Movement,
 } from "./store";
+import { movementView } from "./settlements";
 import { titleView } from "./titles";
 /** Independent reconciliation: never repairs the records while checking them. */
 function ledgerDiverges(db: CommerceStore) {
@@ -53,7 +56,9 @@ function ledgerDiverges(db: CommerceStore) {
   }
   return false;
 }
-export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "cashFlow" | "alerts"> {
+export function createReportOperations(
+  s: C.SessionContext,
+): Pick<FinanceData, "cashFlow" | "cashMovements" | "alerts"> {
   const db = () => getCommerceStore(s);
   const scope = (unitId?: string) => {
     if (unitId) unit(s, unitId, "finance.read");
@@ -67,6 +72,97 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
     d.setUTCDate(d.getUTCDate() - ((d.getUTCDay() + 6) % 7));
     return d.toISOString().slice(0, 10);
   };
+  const movedOn = (m: Movement) => m.businessDate ?? day(s, m.unitId ?? s.activeUnitId!, m.at);
+  /** O que é entrada ou saída: fora o saldo inicial, a transferência e a conta em trânsito. */
+  const realized = () => {
+    const movements = new Map(db().movements.map((m) => [m.id, m]));
+    const transfers = new Set([...db().financeTransfers, ...db().transfers].map((t) => t.id));
+    return (m: Movement) => {
+      const original = m.reversesId ? movements.get(m.reversesId) : undefined;
+      const difference =
+        m.kind === "cash_difference" || (m.kind === "reversal" && original?.kind === "cash_difference");
+      if (["transfer_in", "transfer_out", "opening"].includes(m.kind)) return false;
+      if (difference) return true;
+      if (m.kind === "reversal" && (transfers.has(m.refId) || (original && transfers.has(original.refId))))
+        return false;
+      return find(db().accounts, m.accountId).kind !== "transit";
+    };
+  };
+  /** ADR-0064: o saldo dia a dia, com o realizado até hoje e o previsto daí em diante. */
+  function projection(q: C.CashFlowQueryParsed, visible: (unitId: string | null) => boolean): C.CashFlowProjection {
+    const network = s.networkPermissions.includes("finance.read");
+    const cutoff = day(s, q.unitId);
+    const entity = q.unitId ? s.units.find((u) => u.id === q.unitId)?.legalEntityId : null;
+    const accounts = db().accounts.filter(
+      (a) => visible(a.unitId) || (a.kind === "bank" && !a.unitId && a.legalEntityId === entity),
+    );
+    const ids = new Set(accounts.map((a) => a.id));
+    const shared = q.unitId ? accounts.filter((a) => !a.unitId) : [];
+    const counting = db().sessions.some((r) => r.operator.userId === s.user.id && r.status !== "closed");
+    const hidden = counting ? "cash_session" : shared.length > 0 && !network ? "network_account" : null;
+    const isRealized = realized();
+    const moved = db().movements.filter((m) => ids.has(m.accountId));
+    const open = db()
+      .titles.filter((t) => visible(t.unitId) && C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status) && t.dueOn)
+      .map((t) => titleView(db(), s, t));
+    const planned = (direction: C.FinanceTitleDirection, test: (due: string) => boolean) =>
+      sum(open.filter((t) => t.direction === direction && test(t.dueOn!)).map((t) => t.openAmount));
+    const overdueOut = planned("payable", (due) => due < cutoff);
+    const start = q.from < cutoff ? q.from : cutoff;
+    let balance = sum(moved.filter((m) => movedOn(m) < start).map((m) => m.amount));
+    let opening = balance;
+    let firstNegative: C.CashFlowProjection["firstNegative"] = null;
+    const empty = () => ({ realizedIn: 0n, realizedOut: 0n, forecastIn: 0n, forecastOut: 0n, other: 0n, balance: 0n });
+    const rows = new Map<string, ReturnType<typeof empty>>();
+    for (let d = start; d <= q.to; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86400000).toISOString().slice(0, 10)) {
+      if (d === q.from) opening = balance;
+      const today = moved.filter((m) => movedOn(m) === d);
+      const net = sum(today.map((m) => m.amount));
+      const values = db()
+        .movements.filter((m) => visible(m.unitId) && movedOn(m) === d && isRealized(m))
+        .map((m) => cents(m.amount));
+      const ins = values.reduce((a, v) => (v > 0n ? a + v : a), 0n);
+      const outs = values.reduce((a, v) => (v < 0n ? a - v : a), 0n);
+      const forecastIn = d >= cutoff ? planned("receivable", (due) => due === d) : 0n;
+      const forecastOut =
+        (d >= cutoff ? planned("payable", (due) => due === d) : 0n) + (d === cutoff ? overdueOut : 0n);
+      balance += net + forecastIn - forecastOut;
+      if (d >= cutoff && balance < 0n && !firstNegative && !hidden) firstNegative = { on: d, balance: money(balance) };
+      if (d < q.from) continue;
+      const key = bucket(d, q.groupBy);
+      const row = rows.get(key) ?? empty();
+      rows.set(key, row);
+      row.realizedIn += ins;
+      row.realizedOut += outs;
+      row.forecastIn += forecastIn;
+      row.forecastOut += forecastOut;
+      row.other += net - ins + outs;
+      row.balance = balance;
+    }
+    const seen = (value: bigint) => (hidden ? null : money(value));
+    return {
+      cutoff,
+      rows: [...rows].map(([period, r]) => ({
+        period,
+        realizedIn: money(r.realizedIn),
+        realizedOut: money(r.realizedOut),
+        forecastIn: money(r.forecastIn),
+        forecastOut: money(r.forecastOut),
+        other: seen(r.other),
+        balance: seen(r.balance),
+      })),
+      opening: seen(opening),
+      closing: seen(balance),
+      current: seen(sum(moved.map((m) => m.amount))),
+      firstNegative,
+      overdueOut: money(overdueOut),
+      overdueIn: money(planned("receivable", (due) => due < cutoff)),
+      hidden,
+      sharedWith: shared.length
+        ? s.units.filter((u) => u.legalEntityId === entity && u.id !== q.unitId).map((u) => u.name)
+        : [],
+    };
+  }
   return {
     async cashFlow(input) {
       await authorize(s, "finance.read");
@@ -86,26 +182,11 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
         const r = rows.get(bucket(date, q.groupBy));
         if (r) r[key] += value;
       };
-      const movementsById = new Map(db().movements.map((movement) => [movement.id, movement]));
-      const transferIds = new Set([...db().financeTransfers, ...db().transfers].map((transfer) => transfer.id));
+      const isRealized = realized();
       for (const m of db().movements) {
-        const original = m.reversesId ? movementsById.get(m.reversesId) : undefined;
-        const differenceReversal = m.kind === "reversal" && original?.kind === "cash_difference";
-        if (
-          !visible(m.unitId) ||
-          ["transfer_in", "transfer_out", "opening"].includes(m.kind) ||
-          (m.kind === "reversal" &&
-            (transferIds.has(m.refId) || (original && transferIds.has(original.refId))) &&
-            !differenceReversal) ||
-          (find(db().accounts, m.accountId).kind === "transit" && m.kind !== "cash_difference" && !differenceReversal)
-        )
-          continue;
+        if (!visible(m.unitId) || !isRealized(m)) continue;
         const value = cents(m.amount);
-        add(
-          m.businessDate ?? day(s, m.unitId ?? s.activeUnitId!, m.at),
-          value < 0n ? "realizedOut" : "realizedIn",
-          value < 0n ? -value : value,
-        );
+        add(movedOn(m), value < 0n ? "realizedOut" : "realizedIn", value < 0n ? -value : value);
       }
       let overdueIn = 0n,
         overdueOut = 0n,
@@ -167,8 +248,57 @@ export function createReportOperations(s: C.SessionContext): Pick<FinanceData, "
               .map((r) => r.openBalance),
           ),
         ),
+        projection: projection(q, visible),
         asOf: now(),
       });
+    },
+    async cashMovements(input) {
+      await authorize(s, "finance.read");
+      const q = parse(C.FinanceCashMovementQuerySchema, input),
+        visible = scope(q.unitId);
+      // Decisão 20: o caixa em uso não mostra os lançamentos.
+      const registers = new Set(
+        db()
+          .sessions.filter(
+            (r) =>
+              visible(r.unitId) &&
+              (["open", "recount"].includes(r.status) || (r.operator.userId === s.user.id && r.status !== "closed")),
+          )
+          .map((r) => r.register.id),
+      );
+      const isRealized = realized();
+      const rows = db()
+        .movements.filter((m) => {
+          const on = movedOn(m);
+          return (
+            visible(m.unitId) &&
+            !registers.has(m.accountId) &&
+            on >= q.from &&
+            on <= q.to &&
+            (q.side === "other"
+              ? !isRealized(m)
+              : isRealized(m) && (!q.side || (q.side === "in" ? cents(m.amount) > 0n : cents(m.amount) < 0n)))
+          );
+        })
+        .slice()
+        .reverse()
+        .sort((a, b) => movedOn(b).localeCompare(movedOn(a)))
+        .map((m) => {
+          const view = movementView(db(), s, m);
+          const batch = db().batches.find((b) => b.id === view.settlementBatchId);
+          const account = find(db().accounts, m.accountId);
+          const titles = (batch?.lines ?? []).map((l) => {
+            const t = titleView(db(), s, find(db().titles, l.titleId));
+            return { id: t.id, description: t.description, counterparty: t.counterparty };
+          });
+          return {
+            ...view,
+            account: { id: account.id, name: account.name },
+            titles: titles.slice(0, 3),
+            titlesCount: titles.length,
+          };
+        });
+      return parse(C.FinanceCashMovementPageSchema, { ...page(rows, q), hiddenRegisters: registers.size });
     },
     async alerts(input) {
       await authorize(s, "finance.read");
