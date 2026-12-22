@@ -520,7 +520,13 @@ export const financeWorkspaceItems: NavigationItem[] = [
   financeItem(FINANCE_SECTIONS.banks, "finance-accounts", "Contas e extratos", "/contas", Landmark),
   financeItem(FINANCE_SECTIONS.banks, "finance-transfers", "Transferências", "/transferencias", ArrowRightLeft),
   financeItem(FINANCE_SECTIONS.banks, "reconciliation", "Conciliação", "/conciliacao", ListChecks),
-  financeItem(FINANCE_SECTIONS.admin, "finance-settings", "Configurações", "/configuracoes", SlidersHorizontal),
+  financeItem(
+    FINANCE_SECTIONS.admin,
+    "finance-settings",
+    "Configurações do Financeiro",
+    "/configuracoes",
+    SlidersHorizontal,
+  ),
   financeItem(FINANCE_SECTIONS.admin, "intercompany", "Acerto entre CNPJs", "/acerto-entre-cnpjs", Scale, {
     network: true,
   }),

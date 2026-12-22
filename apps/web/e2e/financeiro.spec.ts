@@ -58,7 +58,7 @@ const SCREENS: readonly Screen[] = [
   { path: "/conciliacao", menu: "Conciliação", title: "Conciliação", api: /\/finance\/bank-/ },
   {
     path: "/configuracoes",
-    menu: "Configurações",
+    menu: "Configurações do Financeiro",
     title: "Configurações do Financeiro",
     api: /\/finance\/unit-settings/,
   },
@@ -134,6 +134,13 @@ for (const s of SCREENS)
         await expect(item).toHaveText(s.menu);
         await expect(item).toHaveAttribute("aria-current", "page");
         await expect(item).toBeInViewport();
+        // O nome inteiro cabe no menu.
+        expect(
+          await item
+            .locator("span")
+            .first()
+            .evaluate((e) => e.scrollWidth <= e.clientWidth),
+        ).toBe(true);
       }
       if (s.action) await expect(page.getByRole("button", { name: s.action, exact: true }).first()).toBeInViewport();
       await fits(page);

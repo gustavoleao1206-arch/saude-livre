@@ -116,8 +116,13 @@ function restoreFocus(origin: HTMLElement | null) {
     origin.focus();
     return;
   }
+  // Com uma gaveta ainda aberta por baixo, o foco fica nela: atrás dela, a página está fora do alcance do teclado.
+  const layer = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')).at(-1);
   const fallback =
-    Array.from(document.querySelectorAll<HTMLElement>("[data-supply-result]")).find((el) => el.textContent) ??
+    Array.from((layer ?? document).querySelectorAll<HTMLElement>("[data-supply-result]")).find(
+      (el) => el.textContent,
+    ) ??
+    layer ??
     document.querySelector<HTMLElement>("main h1, h1");
   if (fallback) {
     fallback.tabIndex = -1;
