@@ -19,7 +19,7 @@ import {
   parseBrazilianMoney,
   optionsFor,
 } from "./shared";
-const paymentInput = z
+export const paymentInput = z
   .object({
     method: C.PaymentMethodSchema,
     amount: brazilianMoneySchema(),
@@ -44,6 +44,18 @@ const paymentInput = z
     return { ...v, bankReference: v.bankReference || null };
   })
   .transform(contractInput(C.SalePaymentCreateRequestSchema));
+export const paymentDefaults = (openBalance: string) => ({
+  method: "cash",
+  amount: moneyInput(openBalance),
+  tendered: moneyInput(openBalance),
+  pixE2eId: "",
+  bankReference: "",
+  acquirerId: "",
+  cardBrand: "visa",
+  nsu: "",
+  cardMode: "credit",
+  installments: 1,
+});
 export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale) => void }) {
   const { sales, cash, unitId, session } = useCommerce();
   const desk = useFrontDesk();
@@ -72,18 +84,7 @@ export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale
         ) : (
           <CommerceForm
             schema={paymentInput}
-            defaults={{
-              method: "cash",
-              amount: moneyInput(sale.openBalance),
-              tendered: moneyInput(sale.openBalance),
-              pixE2eId: "",
-              bankReference: "",
-              acquirerId: "",
-              cardBrand: "visa",
-              nsu: "",
-              cardMode: "credit",
-              installments: 1,
-            }}
+            defaults={paymentDefaults(sale.openBalance)}
             label="Confirmar recebimento"
             onSave={async (v) => onSave(await sales.pay(sale.id, { ...v, saleVersion: sale.version }))}
           >
@@ -105,7 +106,8 @@ export function PaymentForm({ sale, onSave }: { sale: C.Sale; onSave: (r: C.Sale
     </>
   );
 }
-function PaymentFields({ options }: { options: C.CashOptions }) {
+/** `inline` (PDV): o valor entregue já está ao lado do valor a receber. */
+export function PaymentFields({ options, inline }: { options: C.CashOptions; inline?: boolean }) {
   const { control } = useFormContext();
   const method = useWatch({ control, name: "method" });
   const amount = useWatch({ control, name: "amount" });
@@ -122,7 +124,7 @@ function PaymentFields({ options }: { options: C.CashOptions }) {
     <>
       {method === "cash" && (
         <>
-          <Field name="tendered" label="Valor entregue pelo cliente" type="money" />
+          {!inline && <Field name="tendered" label="Valor entregue pelo cliente" type="money" />}
           {change && <p>Troco: {formatMoney(change)}</p>}
         </>
       )}
@@ -170,7 +172,16 @@ function PaymentFields({ options }: { options: C.CashOptions }) {
   );
 }
 
-function PaymentPreview({ sale, operator, register }: { sale: C.Sale; operator: string; register: string }) {
+export function PaymentPreview({
+  sale,
+  operator,
+  register,
+}: {
+  sale: Pick<C.Sale, "total" | "openBalance">;
+  /** Quem recebe e em qual caixa. No PDV os dois já estão no cabeçalho. */
+  operator?: string;
+  register?: string;
+}) {
   const { control } = useFormContext();
   const [amount, method, installments, mode] = useWatch({
     control,
@@ -201,9 +212,11 @@ function PaymentPreview({ sale, operator, register }: { sale: C.Sale; operator: 
   return (
     <div className="space-y-2 rounded-xl border bg-muted/40 p-3 text-sm" aria-live="polite">
       <div className="flex flex-wrap justify-between gap-2 text-xs">
-        <span>
-          Total <strong className="block">{formatMoney(sale.total)}</strong>
-        </span>
+        {register && (
+          <span>
+            Total <strong className="block">{formatMoney(sale.total)}</strong>
+          </span>
+        )}
         <span>
           Pago agora <strong className="block">{brl(paid)}</strong>
         </span>
@@ -217,9 +230,11 @@ function PaymentPreview({ sale, operator, register }: { sale: C.Sale; operator: 
         </p>
       )}
       {remaining > 0n && <p>Recebimento parcial. Você poderá escolher outra forma para o saldo.</p>}
-      <p className="text-xs">
-        {operator} · {register}
-      </p>
+      {register && (
+        <p className="text-xs">
+          {operator} · {register}
+        </p>
+      )}
       {method !== "cash" && (
         <p className="text-xs">
           Confira a transação no banco ou na maquininha antes de registrar. O Financeiro confirma a liquidação no

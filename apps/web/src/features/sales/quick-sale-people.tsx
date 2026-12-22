@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { dateTime, LoadState, selectClass, useCommerce, useDebounced, useLoad } from "./shared";
 import { asPerson, countLabel, type Cart, type Person } from "./quick-sale-model";
 import { ScheduleDose } from "./quick-sale-shortcut";
+import { usable } from "./pdv/doses";
 
 export function PersonPicker({
   label,
@@ -304,6 +305,8 @@ export function Commitments({
   focusPackage,
   importAppointment,
   busy,
+  used = [],
+  use,
 }: {
   person: Person;
   context: C.SaleContext;
@@ -311,6 +314,9 @@ export function Commitments({
   focusPackage?: string;
   importAppointment: (id: string) => void;
   busy: boolean;
+  /** (ADR-0063) Doses já pagas escolhidas para este atendimento, e como escolher mais uma. */
+  used?: readonly string[];
+  use?: (id: string) => void;
 }) {
   const { timezone, can } = useCommerce();
   const drafts = context.drafts.filter((d) => d.id !== saleId);
@@ -355,7 +361,31 @@ export function Commitments({
                   {e.vaccineName} · {e.package?.packageName ?? "Avulsa"} · {C.DOSE_ENTITLEMENT_STATUS_LABELS[e.status]}
                 </div>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-xs">
-                  {!e.saleId && <span>Direito de outra unidade</span>}
+                  {use &&
+                    (used.includes(e.id) ? (
+                      <span className="inline-flex items-center gap-1 font-medium">
+                        <Check aria-hidden className="size-4" />
+                        Neste atendimento
+                      </span>
+                    ) : usable(e) ? (
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => use(e.id)}>
+                        {e.package ? "Usar dose do pacote" : "Usar dose já comprada"}
+                      </Button>
+                    ) : (
+                      e.saleId &&
+                      e.paid === false && (
+                        <Link
+                          className="font-medium text-link underline"
+                          href={`/vendas/${e.saleId}?acao=receber`}
+                          prefetch={false}
+                        >
+                          {e.package ? "Receber o pacote antes de usar" : "Receber ou encaminhar pela venda"}
+                        </Link>
+                      )
+                    ))}
+                  {!e.saleId && (
+                    <span>Direito de outra unidade{use && " · pagamento a conferir na unidade da venda"}</span>
+                  )}
                   {e.saleId && can("sales.read") && (
                     <Link className="font-medium text-link underline" href={`/vendas/${e.saleId}`}>
                       Venda {e.saleNumber} · {e.paid ? "paga" : "conferir saldo"}

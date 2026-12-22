@@ -470,14 +470,30 @@ export const navigation: NavigationGroup[] = [
 ];
 /**
  * O menu do papel. `networkPermissions` são as permissões dos papéis da rede toda; sem elas, os itens de rede não
- * aparecem. `catalog`: o catálogo novo está ligado na unidade ativa, e quem vende também o consulta (ADR-0060). Só
- * experiência de uso: quem autoriza é a API.
+ * aparecem. `catalog`: o catálogo novo está ligado na unidade ativa, e quem vende também o consulta (ADR-0060). `pdv`:
+ * Vendas e Caixa está ligado na unidade ativa (ADR-0063): a venda e o próprio caixa ficam em Comercial, e o Financeiro
+ * ganha a gestão das mesmas sessões. Só experiência de uso: quem autoriza é a API.
  */
 export function visibleNavigation(
   permissions: PermissionCode[],
   networkPermissions: PermissionCode[] = [],
-  { catalog = false }: { catalog?: boolean } = {},
+  { catalog = false, pdv = false }: { catalog?: boolean; pdv?: boolean } = {},
 ) {
+  const named = (item: NavigationItem): NavigationItem => {
+    if (!pdv) return item;
+    if (item.id === "sales") return { ...item, label: "Vendas e Caixa (PDV)" };
+    if (item.id !== "cash") return item;
+    // Quem só opera o caixa, sem ver vendas, não tem a aba do balcão: continua com a entrada direta.
+    if (permissions.includes("sales.cash.operate") && !permissions.includes("sales.read"))
+      return { ...item, label: "Meu caixa" };
+    return {
+      ...item,
+      label: "Gestão de caixas",
+      href: "/financeiro/caixas",
+      permission: undefined,
+      anyPermission: ["sales.approve", "finance.read", "finance.write"],
+    };
+  };
   const allows = (item: NavigationItem) => {
     if (item.id === "catalog" && catalog && permissions.includes("sales.read")) return true;
     const granted = item.network ? networkPermissions : permissions;
@@ -486,7 +502,7 @@ export function visibleNavigation(
     return item.id === "applications" && granted.includes("applications.write");
   };
   return navigation
-    .map((group) => ({ ...group, items: group.items.filter(allows) }))
+    .map((group) => ({ ...group, items: group.items.map(named).filter(allows) }))
     .filter((group) => group.items.length);
 }
 export const quickActions: NavigationItem[] = [

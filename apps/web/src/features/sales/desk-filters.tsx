@@ -3,7 +3,13 @@ import { createContext, useContext, useState, type ReactNode, type Dispatch, typ
 import type { Filters } from "./desk-model";
 import { useSession } from "@/lib/session/session-provider";
 
-type View = { filters: Filters; focus?: string; advanced?: boolean };
+type View = {
+  filters: Filters;
+  focus?: string;
+  advanced?: boolean;
+  /** Próximo atendimento (ADR-0063): a volta ao balcão põe o foco na busca. */
+  search?: boolean;
+};
 const Memory = createContext<[View, Dispatch<SetStateAction<View>>] | null>(null);
 function SessionFilters({ children }: { children: ReactNode }) {
   const state = useState<View>({ filters: {} });

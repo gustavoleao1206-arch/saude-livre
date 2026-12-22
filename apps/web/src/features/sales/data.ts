@@ -81,7 +81,11 @@ export interface SalesData {
 
   // --- Pagamento no balcão (2.4.6) ---
   /** `POST /sales/:id/payments` → venda atualizada (sessão de caixa aberta da pessoa, no dia). */
-  pay(id: string, input: C.SalePaymentCreateRequest): Promise<C.Sale>;
+  /**
+   * `key`: a chave da tentativa (ADR-0063). Repetir o mesmo pagamento com a mesma chave devolve o resultado gravado. Sem
+   * ela, uma chave nova a cada envio.
+   */
+  pay(id: string, input: C.SalePaymentCreateRequest, key?: string): Promise<C.Sale>;
 
   // --- Troca, beneficiário e pedidos (2.4.8) ---
   /** `POST /sales/:id/exchanges`: troca sem devolução (`sale.exchange_requires_refund` se houver). */
@@ -265,11 +269,11 @@ export function createSalesData(session: C.SessionContext): SalesData {
         }),
       ),
 
-    pay: async (id, input) =>
+    pay: async (id, input, key) =>
       parseData(
         C.SaleSchema,
         await browserApi.POST("/api/v1/sales/{id}/payments", {
-          params: once(id),
+          params: key ? { path: { id: pathId(id) }, header: { ...header, "Idempotency-Key": key } } : once(id),
           body: parseInput(C.SalePaymentCreateRequestSchema, input),
         }),
       ),
