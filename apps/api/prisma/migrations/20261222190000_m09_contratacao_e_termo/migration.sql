@@ -85,7 +85,8 @@ CREATE TABLE "package_term_documents" (
   "unit_id"         uuid NOT NULL,
   "status"          text NOT NULL DEFAULT 'sent',
   "provider"        text NOT NULL,
-  -- O documento inteiro como foi enviado (AES-256-GCM) e o SHA-256 do texto aberto, que prova que não mudou.
+  -- O documento inteiro como foi enviado (AES-256-GCM) e o SHA-256 dele com um valor aleatório guardado junto: prova
+  -- que não mudou, sem servir para testar CPFs.
   "content_sealed"  bytea NOT NULL,
   "content_sha256"  char(64) NOT NULL,
   -- Os mesmos resumos por campo da contratação, para mostrar o que mudou no cadastro depois do envio.
@@ -212,8 +213,8 @@ BEGIN
     RAISE EXCEPTION 'package_term_document_frozen: o documento enviado não muda'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'package_term_document_frozen';
   END IF;
-  IF NEW."status" = 'signed' AND EXISTS (SELECT 1 FROM public.package_term_signers s
-       WHERE s.tenant_id = NEW."tenant_id" AND s.document_id = NEW."id" AND s.signed_at IS NULL) THEN
+  IF NEW."status" = 'signed' AND (SELECT count(*) = 0 OR count(*) FILTER (WHERE s.signed_at IS NULL) > 0
+       FROM public.package_term_signers s WHERE s.tenant_id = NEW."tenant_id" AND s.document_id = NEW."id") THEN
     RAISE EXCEPTION 'package_term_document_unsigned: ainda falta assinatura'
       USING ERRCODE = 'check_violation', CONSTRAINT = 'package_term_document_unsigned';
   END IF;
@@ -225,6 +226,20 @@ CREATE TRIGGER "package_term_documents_guard" BEFORE INSERT OR UPDATE ON "packag
 CREATE FUNCTION package_term_signers_guard() RETURNS trigger
   LANGUAGE plpgsql SET search_path TO 'pg_catalog', 'public', 'pg_temp' AS $$
 BEGIN
+  IF TG_OP = 'INSERT' THEN
+    -- Linha de outra rede: o RLS recusa (a busca só enxerga a rede da sessão).
+    IF NEW."tenant_id" IS DISTINCT FROM NULLIF(current_setting('app.tenant_id', true), '')::uuid THEN
+      RETURN NEW;
+    END IF;
+    -- Os signatários entram junto com o documento, na mesma transação, e ainda sem assinatura.
+    IF NEW."signed_at" IS NOT NULL OR NOT EXISTS (SELECT 1 FROM public.package_term_documents d
+         WHERE d.tenant_id = NEW."tenant_id" AND d.id = NEW."document_id" AND d.status = 'sent'
+           AND d.xmin = pg_current_xact_id()::xid) THEN
+      RAISE EXCEPTION 'package_term_signer_late: quem assina entra junto com o envio'
+        USING ERRCODE = 'check_violation', CONSTRAINT = 'package_term_signer_late';
+    END IF;
+    RETURN NEW;
+  END IF;
   -- Quem assina não é trocado: só entra a assinatura, uma vez, com o documento ainda enviado.
   IF OLD."signed_at" IS NOT NULL
      OR (NEW."id", NEW."tenant_id", NEW."document_id", NEW."role", NEW."person_id", NEW."user_id", NEW."channel",
@@ -239,7 +254,7 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$;
-CREATE TRIGGER "package_term_signers_guard" BEFORE UPDATE ON "package_term_signers"
+CREATE TRIGGER "package_term_signers_guard" BEFORE INSERT OR UPDATE ON "package_term_signers"
   FOR EACH ROW EXECUTE FUNCTION package_term_signers_guard();
 
 -- ------------------------------------------------------------------ RLS e privilégios

@@ -257,7 +257,15 @@ describe('Contratação e termo do pacote (sl_test)', () => {
       financialGuardian: null,
       legalRepresentative: null,
       officialModel: true,
-      payments: [{ method: 'cash', amount: '250.00', installments: 1, installmentAmount: '250.00' }],
+      payments: [
+        {
+          method: 'cash',
+          amount: '250.00',
+          installments: 1,
+          installmentAmount: '250.00',
+          firstInstallmentAmount: null,
+        },
+      ],
       paymentSharedWithSale: null,
     });
     expect(v.content.startsOn).toBe(v.content.saleDate);
@@ -279,7 +287,27 @@ describe('Contratação e termo do pacote (sl_test)', () => {
         select: { action: true, changes: true },
       }),
     );
-    expect(eventos.map((e) => e.action)).toContain('package_term.printed');
+    // As escolhas feitas no orçamento e de quem foi o documento impresso ficam na trilha, só com ids.
+    expect(eventos.filter((e) => e.action !== 'package_term.drafted' && e.action !== 'package_term.published')).toEqual(
+      expect.arrayContaining([
+        {
+          action: 'package_contract.parties_set',
+          changes: {
+            saleId: venda.id,
+            before: NINGUEM,
+            after: { ...NINGUEM, contractorPersonId: ana.id },
+          },
+        },
+        {
+          action: 'package_term.printed',
+          changes: { saleId: venda.id, kind: 'original', status: null, personIds: [ana.id] },
+        },
+        {
+          action: 'package_term.printed',
+          changes: { saleId: venda.id, kind: 'draft', status: null, personIds: [] },
+        },
+      ]),
+    );
     expect(JSON.stringify(eventos)).not.toMatch(new RegExp(`${ana.nome}|${ana.cpf}|98877`));
   });
 
@@ -328,6 +356,18 @@ describe('Contratação e termo do pacote (sl_test)', () => {
     const res = await escolher(venda, { ...so, debtAssumedByPersonId: avo.id }, 1);
     expectStatus(res, 200);
     v = PackageTermViewSchema.parse(res.body);
+    // O mesmo orçamento aberto em outra tela, com as escolhas antigas: avisa em vez de apagar o devedor escolhido.
+    expect(v.saleVersion).toBe(venda.version + 1);
+    const outraTela = await admin.patch(
+      `/sales/${venda.id}`,
+      {
+        version: venda.version,
+        payerPersonId: avo.id,
+        items: [{ itemKind: 'package', itemId: pacote, beneficiaryPersonId: filho.id, quantity: 1, parties: so }],
+      },
+      em(mcz),
+    );
+    expectProblem(outraTela, 409, 'resource.version_conflict');
     expect(v).toMatchObject({ partiesVersion: 2, content: { debtor: 'financial_guardian' } });
     expect(v.content.financialGuardian!.personId).toBe(avo.id);
     expect(v.signers.map((s) => [s.role, s.destination])).toEqual([
@@ -335,7 +375,7 @@ describe('Contratação e termo do pacote (sl_test)', () => {
       ['clinic', 'a•••@rede-demo.test'],
       ['financial_guardian', '(82) •••••-3002'],
     ]);
-    const vendida = await confirmar(venda);
+    const vendida = await confirmar({ ...venda, version: v.saleVersion });
     const papel = await imprimir(vendida);
     expect(papel.content.financialGuardian!.document).toBe(formatado(avo.cpf));
     // Mudar a escolha neste pacote não muda o cadastro da família.
@@ -425,11 +465,18 @@ describe('Contratação e termo do pacote (sl_test)', () => {
     await dadosDaUnidade(mcz);
     await dadosDaUnidade(ssa);
     const base = { contractorPersonId: mae.id, legalRepresentativePersonId: mae.id };
+    // Preços diferentes em cada unidade: o total de uma venda não aparece na outra.
+    expectStatus(
+      await admin.post('/sale-prices', { itemKind: 'package', itemId: pacote, unitId: ssa, price: '280.00' }, chave()),
+      201,
+    );
     const daLia = await confirmar(await orcar(mcz, pai.id, lia.id, { ...base, debtAssumedByPersonId: pai.id }));
     const doLeo = await confirmar(await orcar(ssa, avo.id, leo.id, { ...base, debtAssumedByPersonId: avo.id }));
     const [a, b] = [await termo(daLia), await termo(doLeo)];
     expect(a.content.unit.cnpj).not.toBe(b.content.unit.cnpj);
     expect(a.content.unit.corporateName).not.toBe(b.content.unit.corporateName);
+    expect([a.content.total, a.content.lines.map((l) => l.subtotal)]).toEqual(['250.00', ['250.00']]);
+    expect([b.content.total, b.content.lines.map((l) => l.subtotal)]).toEqual(['280.00', ['280.00']]);
     expect([a.content.beneficiary.personId, a.content.financialGuardian!.personId]).toEqual([lia.id, pai.id]);
     expect([b.content.beneficiary.personId, b.content.financialGuardian!.personId]).toEqual([leo.id, avo.id]);
     expect(a.signers.find((s) => s.role === 'financial_guardian')!.destination).toBe('(82) •••••-5002');
@@ -555,6 +602,9 @@ describe('Contratação e termo do pacote (sl_test)', () => {
     const enviado = PackageTermViewSchema.parse(primeiro.body);
     // O duplo clique com a mesma chave não cria outro documento.
     expect(PackageTermViewSchema.parse((await envio()).body).document!.id).toBe(enviado.document!.id);
+    // Nem duas pessoas ao mesmo tempo, com chaves diferentes: um documento valendo por pacote.
+    const juntos = await Promise.all([enviar(venda, v.fingerprint), enviar(venda, v.fingerprint)]);
+    for (const outro of juntos) expectProblem(outro, 409, 'package_term.locked');
     expect(enviado.document).toMatchObject({ status: 'sent', changedSince: [] });
     expectProblem(await escolher(venda, partes, enviado.partiesVersion), 409, 'package_term.locked');
     expect(SaleSchema.parse((await admin.get(`/sales/${venda.id}`, em(mcz))).body).items[0]!.package!.term).toBe(
@@ -619,6 +669,12 @@ describe('Contratação e termo do pacote (sl_test)', () => {
     expect(await naBase(`UPDATE package_term_signers SET signed_at = now() WHERE document_id = '${novo}'`)).toContain(
       'package_term_signer_frozen',
     );
+    expect(
+      await naBase(
+        `INSERT INTO package_term_signers (tenant_id, document_id, role, person_id, channel, destination_hint)
+         VALUES ('${net.tenantId}', '${antigo}', 'contractor', '${avo.id}', 'email', 'x')`,
+      ),
+    ).toContain('package_term_signer_late');
     expect(await naBase(`UPDATE package_contracts SET version = version + 1`)).toContain('package_contract_locked');
     expect(await naBase(`DELETE FROM package_term_documents`)).toMatch(/permission denied/);
   });
@@ -634,7 +690,179 @@ describe('Contratação e termo do pacote (sl_test)', () => {
     expect((await imprimir(venda)).content.contractor!.name).toBe(ana.nome);
   });
 
-  it('a mesma pessoa cadastrada de novo com outro CPF não troca a escolha, e o item comum recusa as partes', async () => {
+  it('o papel com o CPF usa o mesmo limite de "Mostrar completo", também para quem é do Caixa', async () => {
+    const ana = await pessoa({ phones: telefone(8101) });
+    const beto = await pessoa({ phones: telefone(8102), sex: 'male' });
+    const venda = await confirmar(
+      await orcar(mcz, ana.id, ana.id, {
+        ...NINGUEM,
+        contractorPersonId: ana.id,
+        debtAssumedByPersonId: beto.id,
+      }),
+    );
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.tenant.updateMany({ data: { identifierRevealsPerHour: 5, identifierRevealsPerDay: 10 } }),
+    );
+    const papeis = await systemRoleIds(owner, net.tenantId);
+    const { browser } = await createUser(
+      t,
+      admin,
+      { memberships: [{ roleId: papeis.cashier, unitId: mcz }] },
+      { login: true },
+    );
+    const caixa = browser!;
+    const papel = () => caixa.post(`${caminho(venda)}/term/print`, { documentId: null }, em(mcz));
+    // Cada folha mostra dois documentos: cabem duas (quatro) e a terceira passa de cinco.
+    for (let i = 0; i < 2; i++) expectStatus(await papel(), 200);
+    const recusa = await papel();
+    expectProblem(recusa, 429, 'patient.usage_limit_reached');
+    expect(JSON.stringify(recusa.body)).not.toContain(formatado(ana.cpf));
+    // A tela continua abrindo: ela não traz o documento completo.
+    expectStatus(await caixa.get(`${caminho(venda)}/term`, em(mcz)), 200);
+    const recusas = await inTenant(owner, net.tenantId, (tx) =>
+      tx.auditEvent.findMany({ where: { action: 'patient.usage_limit_reached' }, select: { outcome: true } }),
+    );
+    expect(recusas).toEqual([{ outcome: 'denied' }]);
+  });
+
+  it('cancelar doses não muda o que foi contratado, e cancelar o pacote derruba os convites', async () => {
+    const ana = await pessoa({ phones: telefone(8201) });
+    const escolha = { ...NINGUEM, contractorPersonId: ana.id };
+    await dadosDaUnidade(mcz);
+    await abrirCaixa(mcz);
+    const venda = await confirmar(await orcar(mcz, ana.id, ana.id, escolha));
+    await pagar(venda);
+    const item = venda.items[0]!;
+    const doses = await inTenant(owner, net.tenantId, (tx) =>
+      tx.doseEntitlement.findMany({ where: { saleItemId: item.id }, orderBy: { doseIndex: 'desc' } }),
+    );
+    // Uma dose cancelada e devolvida depois da venda (como a aprovação grava).
+    await inTenant(owner, net.tenantId, async (tx) => {
+      await tx.doseEntitlement.update({
+        where: { id: doses[0]!.id },
+        data: { status: 'cancelled', cancelledAt: t.clock.now(), cancelledBy: net.admin.id },
+      });
+      await tx.saleItem.update({ where: { id: item.id }, data: { total: '150.00' } });
+    });
+    let v = await termo(venda);
+    expect(v.content.lines).toEqual([
+      { vaccineName: 'Influenza de teste', doses: 2, unitPrice: '125.00', subtotal: '250.00' },
+    ]);
+    expect(v.content.total).toBe('250.00');
+    expect(codigos(v)).toContain('package_doses_cancelled');
+    expect((await imprimir(venda)).content.total).toBe('250.00');
+
+    // Outra venda, ainda sem pagamento, com o termo enviado antes de o caixa receber: cancelar a venda cancela o envio.
+    const outra = await confirmar(await orcar(mcz, ana.id, ana.id, escolha));
+    await inTenant(owner, net.tenantId, async (tx) => {
+      const documento = await tx.packageTermDocument.create({
+        data: {
+          tenantId: net.tenantId,
+          saleItemId: outra.items[0]!.id,
+          unitId: mcz,
+          provider: 'simulated',
+          contentSealed: new Uint8Array([1]),
+          contentSha256: 'a'.repeat(64),
+          review: {},
+          sentBy: net.admin.id,
+        },
+      });
+      await tx.packageTermSigner.create({
+        data: {
+          tenantId: net.tenantId,
+          documentId: documento.id,
+          role: 'contractor',
+          personId: ana.id,
+          channel: 'email',
+          destinationHint: 'a•••@exemplo.test',
+        },
+      });
+    });
+    expectStatus(
+      await admin.post(`/sales/${outra.id}/cancel`, { version: outra.version, reason: 'Desistiu' }, em(mcz)),
+      200,
+    );
+    const [documento] = await inTenant(owner, net.tenantId, (tx) =>
+      tx.packageTermDocument.findMany({ where: { saleItemId: outra.items[0]!.id } }),
+    );
+    expect(documento).toMatchObject({ status: 'cancelled', cancelReason: 'O pacote foi cancelado na venda' });
+    expect(await assinar(documento!.id, 'contractor')).toEqual({ signed: false });
+  });
+
+  it('dois cadastros da mesma pessoa, unificados depois da escolha, viram uma identificação só', async () => {
+    const mae = await pessoa({ phones: telefone(8301) });
+    const repetida = await pessoa({ phones: telefone(8302) });
+    const filha = await crianca([vinculo(mae.id, 'mother', true, true)]);
+    await dadosDaUnidade(mcz);
+    const venda = await orcar(mcz, mae.id, filha.id, {
+      contractorPersonId: mae.id,
+      legalRepresentativePersonId: mae.id,
+      debtAssumedByPersonId: repetida.id,
+    });
+    expect((await termo(venda)).content.debtor).toBe('financial_guardian');
+    const ficha = PatientSchema.parse((await admin.get(`/patients/${repetida.id}`, em(mcz))).body);
+    expectStatus(
+      await admin.post(
+        `/patients/${repetida.id}/inactivate`,
+        { reason: 'duplicate', duplicateOfId: mae.id, version: ficha.version },
+        em(mcz),
+      ),
+      200,
+    );
+    const v = await termo(venda);
+    expect(v.content).toMatchObject({
+      contractor: { personId: mae.id },
+      debtor: 'contractor',
+      financialGuardian: null,
+    });
+    expect(v.parties.debtAssumedByPersonId).toBeNull();
+    expect(v.signers.map((s) => s.role)).toEqual(['contractor', 'clinic']);
+    expect(codigos(v)).toEqual(['sale_not_confirmed']);
+  });
+
+  it('adulto com curador não contrata por si, e quem saiu da unidade não assina por ela', async () => {
+    const curador = await pessoa({ phones: telefone(8401) });
+    const beto = await pessoa({ phones: telefone(8402), sex: 'male' });
+    const ficha = PatientSchema.parse((await admin.get(`/patients/${beto.id}`, em(mcz))).body);
+    expectStatus(
+      await admin.post(
+        `/patients/${beto.id}/guardians`,
+        { ...vinculo(curador.id, 'curator', true, false), version: ficha.version },
+        em(mcz),
+      ),
+      201,
+    );
+    await dadosDaUnidade(mcz);
+    const venda = await orcar(mcz, beto.id, beto.id, { ...NINGUEM, contractorPersonId: beto.id });
+    let v = await termo(venda);
+    expect(codigos(v)).toEqual(['sale_not_confirmed', 'contractor_represented', 'legal_representative_missing']);
+    // A pessoa da equipe perde o acesso à unidade: o termo pede outro representante.
+    const papeis = await systemRoleIds(owner, net.tenantId);
+    const { created } = await createUser(t, admin, { memberships: [{ roleId: papeis.reception, unitId: mcz }] });
+    const { user } = created;
+    const atual = PackageTermSettingsSchema.parse((await admin.get('/package-term-settings')).body).units.find(
+      (u) => u.unitId === mcz,
+    )!;
+    expectStatus(
+      await admin.put(`/package-term-settings/${mcz}`, {
+        representativeUserId: user.id,
+        representativeRole: 'Recepção',
+        contactPhone: '82 3333-4455',
+        contactEmail: null,
+        version: atual.version,
+      }),
+      200,
+    );
+    expect(codigos(await termo(venda))).not.toContain('clinic_representative_missing');
+    await inTenant(owner, net.tenantId, (tx) =>
+      tx.membership.updateMany({ where: { userId: user.id }, data: { unitId: ssa } }),
+    );
+    v = await termo(venda);
+    expect(codigos(v)).toContain('clinic_representative_missing');
+    expect(v.content.clinicRepresentative).toBeNull();
+  });
+
+  it('o item comum recusa as partes, e `null` limpa a escolha', async () => {
     const ana = await pessoa({ phones: telefone(9001), cpf: cpfValido() });
     const res = await admin.post(
       '/sales',

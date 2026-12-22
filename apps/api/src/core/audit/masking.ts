@@ -336,7 +336,7 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     ]),
   ],
   'package_contract.listed': ['packages'],
-  'package_term.printed': ['saleId', 'kind', 'status'],
+  'package_term.printed': ['saleId', 'kind', 'status', 'personIds'],
   'package_term.sent': ['saleId', 'saleItemId', 'provider', 'signers'],
   'package_term.signed': ['saleItemId', 'role', 'status'],
   'package_term.send_cancelled': ['saleId', 'saleItemId'],

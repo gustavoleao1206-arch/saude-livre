@@ -15,6 +15,7 @@ import {
   reviewValues,
 } from '@sl/contracts';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { type AuditEntry, AuditService } from '../../core/audit/audit.service.js';
 import { ClockService } from '../../core/clock/clock.service.js';
 import { PackageTermCipher } from '../../core/crypto/package-term.js';
 import { parseForeignDocumentValue, PiiCipher } from '../../core/crypto/pii.js';
@@ -62,6 +63,19 @@ interface ContractRow {
   readonly decidedBy: string;
 }
 
+type Actor = Omit<AuditEntry, 'action' | 'entityType' | 'entityId' | 'changes'>;
+type DraftContractRow = Omit<ContractRow, 'saleItemId'>;
+/** A contratação que o item do rascunho recebe e a que ele tinha (para a auditoria). */
+export interface DraftContract {
+  readonly contract: DraftContractRow | null;
+  readonly before: DraftContractRow | null;
+}
+const idsOf = (c: PartyIds | null): PartyIds => ({
+  contractorPersonId: c?.contractorPersonId ?? null,
+  legalRepresentativePersonId: c?.legalRepresentativePersonId ?? null,
+  debtAssumedByPersonId: c?.debtAssumedByPersonId ?? null,
+});
+
 /**
  * ADR-0065: as pessoas de cada pacote. Uma regra só para o orçamento, a venda, os pacotes vendidos e o termo. O cadastro
  * nunca grava nada aqui sozinho, e o vínculo financeiro não vira dívida: só a escolha enviada por quem atende.
@@ -72,6 +86,7 @@ export class SalePartiesService {
     private readonly pii: PiiCipher,
     private readonly cipher: PackageTermCipher,
     private readonly clock: ClockService,
+    private readonly audit: AuditService,
   ) {}
 
   /** As pessoas pelos ids escolhidos, já no cadastro que vale hoje. */
@@ -90,7 +105,10 @@ export class SalePartiesService {
     const byId = new Map([...rows, ...current].map((r) => [r.id, r]));
     const today = todayIn(timezone, this.clock.now());
     return new Map(
-      rows.map((r) => [r.id, this.person((r.duplicateOfId && byId.get(r.duplicateOfId)) || r, today)] as const),
+      rows.flatMap((r) => {
+        const person = this.person((r.duplicateOfId && byId.get(r.duplicateOfId)) || r, today);
+        return [[r.id, person] as const, [person.id, person] as const];
+      }),
     );
   }
 
@@ -211,7 +229,7 @@ export class SalePartiesService {
       userId: string;
       timezone: string;
     },
-  ): Promise<(Omit<ContractRow, 'saleItemId'> | null)[]> {
+  ): Promise<DraftContract[]> {
     const known = await this.contractsOf(
       tx,
       input.previous.filter((i) => i.packageId).map((i) => i.id),
@@ -220,27 +238,27 @@ export class SalePartiesService {
       const contract = known.get(i.id);
       return contract ? [{ key: `${i.packageId}:${i.beneficiaryPersonId}`, contract }] : [];
     });
-    const out: (Omit<ContractRow, 'saleItemId'> | null)[] = [];
+    const out: DraftContract[] = [];
     for (const [i, item] of input.items.entries()) {
       if (item.itemKind !== 'package' || !item.beneficiaryPersonId) {
-        out.push(null);
+        out.push({ contract: null, before: null });
         continue;
       }
       const at = pool.findIndex((p) => p.key === `${item.itemId}:${item.beneficiaryPersonId}`);
       const kept = at >= 0 ? pool.splice(at, 1)[0]!.contract : null;
       if (item.parties === undefined) {
-        out.push(kept);
+        out.push({ contract: kept, before: kept });
         continue;
       }
       const asked = normalizePackageParties({ ...NO_PARTIES, ...item.parties });
-      if (samePartyIds(asked, NO_PARTIES)) out.push(null);
+      if (samePartyIds(asked, NO_PARTIES)) out.push({ contract: null, before: kept });
       // A mesma escolha não é conferida de novo: um vínculo que terminou depois aparece como pendência do termo, sem
       // impedir de salvar a venda.
-      else if (kept && samePartyIds(asked, kept)) out.push(kept);
+      else if (kept && samePartyIds(asked, kept)) out.push({ contract: kept, before: kept });
       else {
         const base = `items.${i}.parties.`;
         const wanted = await this.assertParties(tx, asked, item.beneficiaryPersonId, input.timezone, base);
-        out.push({
+        const contract = {
           ...wanted,
           review: (await this.review(
             tx,
@@ -254,10 +272,73 @@ export class SalePartiesService {
           version: (kept?.version ?? 0) + 1,
           decidedAt: this.clock.now(),
           decidedBy: input.userId,
-        });
+        };
+        out.push({ contract, before: kept });
       }
     }
     return out;
+  }
+
+  /** Quem contrata e quem assume a dívida, antes e depois: a mesma trilha das escolhas feitas no termo. */
+  async auditDraft(
+    tx: TenantTransactionClient,
+    actor: Actor,
+    saleId: string,
+    itemIds: readonly string[],
+    contracts: readonly DraftContract[],
+  ): Promise<void> {
+    for (const [i, { contract, before }] of contracts.entries()) {
+      if (contract === before) continue;
+      await this.audit.record(
+        {
+          ...actor,
+          action: 'package_contract.parties_set',
+          entityType: 'package_contract',
+          entityId: itemIds[i]!,
+          changes: { saleId, before: idsOf(before), after: idsOf(contract) },
+        },
+        tx,
+      );
+    }
+  }
+
+  /**
+   * O pacote cancelado por inteiro leva junto o termo que ainda esperava assinatura: ninguém assina um contrato que já
+   * não existe. O assinado fica guardado. Chamado na mesma transação do cancelamento.
+   */
+  async cancelSentTerms(tx: TenantTransactionClient, actor: Actor, saleId: string): Promise<void> {
+    const items = await tx.saleItem.findMany({
+      where: { saleId, itemKind: 'package' },
+      select: { id: true, quantity: true, cancelledQuantity: true },
+    });
+    const gone = items.filter((i) => i.cancelledQuantity >= i.quantity).map((i) => i.id);
+    if (gone.length === 0) return;
+    const documents = await tx.packageTermDocument.findMany({
+      where: { saleItemId: { in: gone }, status: 'sent' },
+      select: { id: true, saleItemId: true },
+    });
+    for (const document of documents) {
+      const { count } = await tx.packageTermDocument.updateMany({
+        where: { id: document.id, status: 'sent' },
+        data: {
+          status: 'cancelled',
+          cancelledAt: this.clock.now(),
+          cancelledBy: actor.actorUserId!,
+          cancelReason: 'O pacote foi cancelado na venda',
+        },
+      });
+      if (count === 0) continue;
+      await this.audit.record(
+        {
+          ...actor,
+          action: 'package_term.send_cancelled',
+          entityType: 'package_term_document',
+          entityId: document.id,
+          changes: { saleId, saleItemId: document.saleItemId },
+        },
+        tx,
+      );
+    }
   }
 }
 

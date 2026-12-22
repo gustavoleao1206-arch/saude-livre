@@ -1,6 +1,9 @@
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
+  cancellationPendencies,
+  centsToMoney,
+  currentParties,
   moneyToCents,
   PACKAGE_CONTRACTS_MAX,
   type PackageContractList,
@@ -38,6 +41,7 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
+import { IdentifierRevealService } from '../../core/usage/identifier-reveal.service.js';
 import { todayIn } from '../patients/patient-rules.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { packageEntitlementRows } from '../sales/sale-packages.js';
@@ -52,13 +56,19 @@ type SaleItemRow = SaleRow['items'][number];
 type DocumentRow = Prisma.PackageTermDocumentGetPayload<{ include: { signers: true } }>;
 type ContractRow = Prisma.PackageContractGetPayload<object>;
 
-/** O que fica cifrado no envio: o documento, a versão mascarada da tela e o destino completo de cada convite. */
+/**
+ * O que fica cifrado no envio: o documento, a versão mascarada da tela e o destino completo de cada convite. O valor
+ * aleatório entra no SHA-256: sem ele, quem visse a tela mascarada poderia testar CPFs até o código bater.
+ */
 interface StoredTerm {
+  readonly salt: string;
   readonly document: PackageTermContent;
   readonly screen: PackageTermContent;
   readonly destinations: Partial<Record<PackageTermSignerRole, string>>;
 }
 
+const documentHash = (t: Pick<StoredTerm, 'salt' | 'document'>): string =>
+  sha256Hex(`${t.salt}.${JSON.stringify(t.document)}`);
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
 const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
 const LIVE = ['sent', 'signed'];
@@ -93,6 +103,7 @@ export class PackageTermsService {
     private readonly sales: SalesService,
     private readonly cipher: PackageTermCipher,
     private readonly signature: SignatureProvider,
+    private readonly reveals: IdentifierRevealService,
   ) {}
 
   // ---------------------------------------------------------------- leitura
@@ -148,9 +159,9 @@ export class PackageTermsService {
       unitId: sale.unitId,
       payer: payer ? { personId: payer.id, name: payer.displayName } : null,
       partiesVersion: contract?.version ?? 0,
-      parties: this.partyIds(contract),
+      parties: facts.parties,
       content: live ? this.stored(live).screen : termContent(facts, false),
-      pendencies: live ? [] : termPendencies(facts),
+      pendencies: live ? cancellationPendencies(facts) : termPendencies(facts),
       changedSinceReview: live || !contract ? [] : reviewChanges(contract.review, review),
       signers: live ? this.signersOf(live) : signers.map(signerView),
       fingerprint: this.fingerprint(sale.tenantId, facts, signers),
@@ -177,7 +188,7 @@ export class PackageTermsService {
     item: SaleItemRow,
     contract: ContractRow | null,
   ): Promise<TermFacts> {
-    const parties = this.partyIds(contract);
+    const chosen = this.partyIds(contract);
     const [unit, entity, setting, version, term, pack] = await Promise.all([
       tx.unit.findUniqueOrThrow({ where: { id: sale.unitId } }),
       tx.legalEntity.findUniqueOrThrow({ where: { id: sale.legalEntityId } }),
@@ -191,14 +202,20 @@ export class PackageTermsService {
     ]);
     const people = await this.parties.people(
       tx,
-      [item.beneficiaryPersonId, sale.payerPersonId, ...Object.values(parties)],
+      [item.beneficiaryPersonId, sale.payerPersonId, ...Object.values(chosen)],
       unit.timezone,
     );
+    const parties = currentParties(chosen, people);
     const beneficiary = people.get(item.beneficiaryPersonId!);
     const saleDate = sale.confirmedAt ? todayIn(unit.timezone, sale.confirmedAt) : null;
     const representative = setting?.representativeUserId
       ? await tx.user.findFirst({
-          where: { id: setting.representativeUserId, status: 'active' },
+          // Quem saiu da unidade não assina mais por ela.
+          where: {
+            id: setting.representativeUserId,
+            status: 'active',
+            memberships: { some: { OR: [{ unitId: null }, { unitId: sale.unitId }] } },
+          },
           select: { id: true, name: true, email: true },
         })
       : null;
@@ -211,6 +228,8 @@ export class PackageTermsService {
       moneyToCents(m2(sale.paidTotal)) -
       moneyToCents(m2(sale.refundedTotal)) -
       moneyToCents(m2(sale.refundPendingTotal));
+    // O termo é do que foi contratado: o cancelamento de doses muda o total da venda, não o do contrato.
+    const contracted = doses.contractedCents ?? moneyToCents(m2(item.total));
     return {
       saleNumber: sale.number,
       saleStatus: sale.status,
@@ -251,8 +270,9 @@ export class PackageTermsService {
       usageMonths: version.usageMonths,
       endsOn: doses.endsOn,
       lines: doses.lines,
-      total: m2(item.total),
-      saleTotal: m2(sale.total),
+      total: centsToMoney(contracted),
+      cancelledDoses: doses.cancelled,
+      saleTotal: centsToMoney(moneyToCents(m2(sale.total)) - moneyToCents(m2(item.total)) + contracted),
       otherItems: sale.items.length > 1,
       openCents: moneyToCents(m2(sale.total)) - paid,
       payments: sale.payments
@@ -267,15 +287,26 @@ export class PackageTermsService {
     };
   }
 
-  /** As doses contratadas: da venda confirmada, os direitos gravados; do orçamento, a mesma conta da confirmação. */
+  /**
+   * As doses contratadas: da venda confirmada, os direitos gravados (inclusive os cancelados depois, que contam à parte);
+   * do orçamento, a mesma conta da confirmação.
+   */
   private async doses(tx: TenantTransactionClient, sale: SaleRow, item: SaleItemRow, day: string) {
     let rows: { vaccineId: string; position: number; cents: bigint }[];
     let endsOn: string | null = null;
+    let contractedCents: bigint | null = null;
+    let cancelled: TermFacts['cancelledDoses'] = 'none';
     if (sale.confirmedAt) {
       const saved = await tx.doseEntitlement.findMany({
-        where: { saleItemId: item.id, status: { not: 'cancelled' } },
+        where: { saleItemId: item.id },
         orderBy: [{ packageItemPosition: 'asc' }, { doseIndex: 'asc' }, { id: 'asc' }],
-        select: { vaccineId: true, packageItemPosition: true, allocatedAmount: true, usableUntil: true },
+        select: {
+          vaccineId: true,
+          packageItemPosition: true,
+          allocatedAmount: true,
+          usableUntil: true,
+          status: true,
+        },
       });
       rows = saved.map((d) => ({
         vaccineId: d.vaccineId,
@@ -284,6 +315,10 @@ export class PackageTermsService {
       }));
       const ends = saved.flatMap((d) => (d.usableUntil ? [isoDay(d.usableUntil)] : [])).sort();
       endsOn = ends[0] ?? null;
+      const out = saved.filter((d) => d.status === 'cancelled').length;
+      if (out > 0) cancelled = out === saved.length ? 'all' : 'some';
+      if (out > 0 && saved.every((d) => d.allocatedAmount))
+        contractedCents = rows.reduce((sum, r) => sum + r.cents, 0n);
     } else {
       const prices = await currentPrices(tx, sale.unitId, this.clock.now());
       try {
@@ -311,7 +346,7 @@ export class PackageTermsService {
       if (line) line.doses += 1;
       else lines.set(key, { vaccineName: name.get(r.vaccineId) ?? '', doses: 1, unitCents: r.cents });
     }
-    return { lines: [...lines.values()], endsOn };
+    return { lines: [...lines.values()], endsOn, contractedCents, cancelled };
   }
 
   /** A unidade da venda e as autorizadas pela versão, do mesmo CNPJ (ou de outro, com a chave da rede ligada). */
@@ -352,7 +387,7 @@ export class PackageTermsService {
   private stored(d: DocumentRow): StoredTerm {
     const text = this.cipher.open({ tenantId: d.tenantId, documentId: d.id }, d.contentSealed);
     const stored = JSON.parse(text) as StoredTerm;
-    if (sha256Hex(JSON.stringify(stored.document)) !== d.contentSha256) {
+    if (documentHash(stored) !== d.contentSha256) {
       throw new Error('O termo guardado não confere com o SHA-256 gravado no envio');
     }
     return stored;
@@ -450,6 +485,14 @@ export class PackageTermsService {
       } else {
         await tx.packageContract.create({ data: { ...data, tenantId: sale.tenantId, saleItemId: item.id } });
       }
+      // O rascunho aberto em outra tela traz as escolhas antigas: com a versão nova, ele avisa em vez de apagar estas.
+      if (sale.status === 'draft') {
+        await tx.sale.update({
+          where: { id: sale.id },
+          data: { version: { increment: 1 }, updatedBy: auth.user.id },
+        });
+        sale.version += 1;
+      }
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -479,9 +522,10 @@ export class PackageTermsService {
     itemId: string,
     documentId: string | null,
   ): Promise<PackageTermPrint> {
-    return this.db.run(async (tx) => {
+    const outcome = await this.db.run(async (tx): Promise<PackageTermPrint | { limited: number }> => {
       const { sale, item } = await this.load(tx, auth, saleId, itemId);
-      // O papel traz o CPF completo: só quem vende na unidade imprime, e cada impressão fica na auditoria.
+      // O papel traz o CPF completo: só quem vende na unidade imprime, dentro do mesmo limite de "Mostrar completo" da
+      // ficha, e a auditoria guarda de quem foram os documentos.
       if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
       const document = await tx.packageTermDocument.findFirst({
         where: { saleItemId: item.id, ...(documentId ? { id: documentId } : { status: { in: LIVE } }) },
@@ -511,6 +555,12 @@ export class PackageTermsService {
           signers: termSigners(facts).map(signerView),
         };
       }
+      const shown =
+        out.kind === 'draft'
+          ? []
+          : [out.content.contractor, out.content.financialGuardian].flatMap((p) => (p?.document ? [p.personId] : []));
+      const limited = await this.reveals.consume(tx, auth, client, shown.length);
+      if (limited) return limited;
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -519,12 +569,16 @@ export class PackageTermsService {
           action: 'package_term.printed',
           entityType: document ? 'package_term_document' : 'package_contract',
           entityId: document?.id ?? item.id,
-          changes: { saleId: sale.id, kind: out.kind, status: out.status },
+          changes: { saleId: sale.id, kind: out.kind, status: out.status, personIds: shown },
         },
         tx,
       );
       return out;
     });
+    if ('limited' in outcome) {
+      throw new ProblemException('patient.usage_limit_reached', { retryAfterSeconds: outcome.limited });
+    }
+    return outcome;
   }
 
   // ---------------------------------------------------------------- envio e assinatura
@@ -560,6 +614,7 @@ export class PackageTermsService {
       }
       const id = randomUUID();
       const stored: StoredTerm = {
+        salt: randomBytes(16).toString('hex'),
         document: termContent(facts, true),
         screen: termContent(facts, false),
         destinations: Object.fromEntries(signers.map((s) => [s.role, s.contact!.value])),
@@ -572,7 +627,7 @@ export class PackageTermsService {
           unitId: sale.unitId,
           provider: mode,
           contentSealed: this.cipher.seal({ tenantId: sale.tenantId, documentId: id }, JSON.stringify(stored)),
-          contentSha256: sha256Hex(JSON.stringify(stored.document)),
+          contentSha256: documentHash(stored),
           review: await this.reviewOf(tx, sale, item, contract, facts),
           sentAt: this.clock.now(),
           sentBy: auth.user.id,
@@ -761,7 +816,7 @@ export class PackageTermsService {
     ]);
     const chosen = await tx.user.findMany({
       where: { id: { in: saved.flatMap((s) => (s.representativeUserId ? [s.representativeUserId] : [])) } },
-      select: { id: true, name: true, status: true },
+      select: { id: true, name: true },
     });
     return units.map((u) => {
       const s = saved.find((x) => x.unitId === u.id);
@@ -776,7 +831,7 @@ export class PackageTermsService {
         cnpj: u.legalEntity.cnpj,
         address: joinAddress(u),
         representative: user
-          ? { userId: user.id, name: user.name, role: s!.representativeRole!, active: user.status === 'active' }
+          ? { userId: user.id, name: user.name, role: s!.representativeRole!, active: people.has(user.id) }
           : null,
         contactPhone: s?.contactPhone ?? null,
         contactEmail: s?.contactEmail ?? null,

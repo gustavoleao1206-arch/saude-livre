@@ -67,7 +67,7 @@ import {
   type SaleRow,
   saleView,
 } from './sale-views.js';
-import { SalePartiesService } from './sale-parties.service.js';
+import { type DraftContract, SalePartiesService } from './sale-parties.service.js';
 import { unitToday } from '../cash/cash.service.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
 import {
@@ -581,8 +581,9 @@ export class SalesService {
     totals: ReturnType<typeof priceSale>,
     firstPosition = 1,
     packageRefs: readonly (PackageRef | null)[] = [],
-    contracts: Awaited<ReturnType<SalePartiesService['forDraft']>> = [],
-  ): Promise<void> {
+    contracts: readonly DraftContract[] = [],
+  ): Promise<string[]> {
+    const ids: string[] = [];
     for (const [i, item] of items.entries()) {
       const line = totals.lines[i]!;
       const row = await tx.saleItem.create({
@@ -610,7 +611,8 @@ export class SalesService {
         },
         select: { id: true },
       });
-      const contract = contracts[i];
+      ids.push(row.id);
+      const contract = contracts[i]?.contract;
       if (contract) {
         await tx.packageContract.create({
           data: {
@@ -627,6 +629,7 @@ export class SalesService {
         });
       }
     }
+    return ids;
   }
 
   /** ADR-0065: as escolhas de cada pacote do rascunho (as enviadas, ou as já gravadas quando a tela não as envia). */
@@ -685,7 +688,7 @@ export class SalesService {
         },
       });
       const contracts = await this.contractsFor(tx, auth, input.unitId, input);
-      await this.writeItems(
+      const itemIds = await this.writeItems(
         tx,
         auth.session.tenantId,
         sale.id,
@@ -694,6 +697,13 @@ export class SalesService {
         totals,
         1,
         packageRefs,
+        contracts,
+      );
+      await this.parties.auditDraft(
+        tx,
+        { ...actorOf(auth, client), unitId: input.unitId, unitName: null },
+        sale.id,
+        itemIds,
         contracts,
       );
       await this.audit.record(
@@ -772,7 +782,7 @@ export class SalesService {
       );
       const contracts = await this.contractsFor(tx, auth, sale.unitId, input, sale.items);
       await tx.saleItem.deleteMany({ where: { saleId: sale.id } });
-      await this.writeItems(
+      const itemIds = await this.writeItems(
         tx,
         auth.session.tenantId,
         sale.id,
@@ -781,6 +791,13 @@ export class SalesService {
         totals,
         1,
         packageRefs,
+        contracts,
+      );
+      await this.parties.auditDraft(
+        tx,
+        { ...actorOf(auth, client), unitId: sale.unitId, unitName: null },
+        sale.id,
+        itemIds,
         contracts,
       );
       await tx.sale.update({
@@ -1155,6 +1172,11 @@ export class SalesService {
         });
       }
       await this.cancelAll(tx, sale, auth.user.id, input.reason);
+      await this.parties.cancelSentTerms(
+        tx,
+        { ...actorOf(auth, client), unitId: sale.unitId, unitName: null },
+        sale.id,
+      );
       if (sale.customerKind === 'company') {
         await reduceInvoice(tx, sale.id, 0n, auth.user.id, `Venda cancelada: ${input.reason}`, this.clock.now());
       }
@@ -1274,6 +1296,11 @@ export class SalesService {
       }
       if (rows.length) await tx.doseEntitlement.createMany({ data: rows });
       await applyCancellation(tx, lines, auth.user.id, now);
+      await this.parties.cancelSentTerms(
+        tx,
+        { ...actorOf(auth, client), unitId: sale.unitId, unitName: null },
+        sale.id,
+      );
       if (immediate) {
         const timezone = auth.units.find((unit) => unit.id === sale.unitId)!.timezone;
         await checkImmediateStock(tx, saleDay(sale.unitId, timezone, now), added, 'add');

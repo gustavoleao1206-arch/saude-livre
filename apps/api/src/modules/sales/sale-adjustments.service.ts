@@ -34,6 +34,7 @@ import { postFinance } from '../finance/finance-ledger.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { applyCancellation, cancellationOf } from './sale-cancellation.js';
 import { assertInvoiceReducible, reduceInvoice } from './sale-invoice.js';
+import { SalePartiesService } from './sale-parties.service.js';
 import { assertSaleUnit, counterSession } from './sale-payments.service.js';
 import {
   loadSale,
@@ -89,6 +90,7 @@ export class SaleAdjustmentsService {
     private readonly cursors: CursorCodec,
     private readonly keys: PaymentKeyCipher,
     private readonly sales: SalesService,
+    private readonly parties: SalePartiesService,
   ) {}
 
   private canRead(auth: RequestAuth) {
@@ -404,6 +406,7 @@ export class SaleAdjustmentsService {
       );
     }
     await applyCancellation(tx, lines, auth.user.id, now);
+    await this.parties.cancelSentTerms(tx, actor, sale.id);
     await recomputeSaleTotals(tx, sale.id, auth.user.id);
     const left = await tx.saleItem.findMany({
       where: { saleId: sale.id },

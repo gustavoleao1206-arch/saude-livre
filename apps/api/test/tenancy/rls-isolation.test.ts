@@ -2215,6 +2215,12 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
               );
               params[1] = doc!.id;
             }
+            // ADR-0065: quem assina entra na mesma transação do envio (o controle envia um termo novo).
+            if (table === 'package_term_signers') {
+              const [sent, ...sentParams] = inserts.package_term_documents(b);
+              const [document] = await tx.$queryRawUnsafe<{ id: string }[]>(`${sent} RETURNING id`, ...sentParams);
+              params[1] = document!.id;
+            }
             // A grade e os dados do termo são um por unidade: o controle cria a unidade (desfeita com o resto).
             if (table === 'unit_schedule_settings' || table === 'package_term_settings') {
               const [unit] = await tx.$queryRawUnsafe<{ id: string }[]>(

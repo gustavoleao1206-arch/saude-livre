@@ -22,6 +22,7 @@ import {
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
+import { RequireCsrfOnRead } from '../../core/auth/csrf.guard.js';
 import { CurrentAuth, type RequestAuth } from '../../core/auth/request-auth.js';
 import { ApiIdempotencyKey, CurrentRequest, type RequestMeta } from '../../core/http/request-meta.js';
 import { IdempotencyService } from '../../core/idempotency/idempotency.service.js';
@@ -80,7 +81,7 @@ export class SaleItemTermController {
   @RequirePermission('sales.write')
   @ApiOperation({ operationId: 'printPackageTerm', summary: 'Documento para impressão (auditado)' })
   @ResponseSchema(PackageTermPrintSchema, { description: 'Documento para o papel' })
-  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found')
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'resource.not_found', 'patient.usage_limit_reached')
   print(
     @Param('id', { schema: UuidSchema }) id: string,
     @Param('itemId', { schema: UuidSchema }) itemId: string,
@@ -150,13 +151,14 @@ export class SaleItemTermController {
 @ApiUnitHeader()
 @Controller({ path: 'patients/:id/package-contracts', version: '1' })
 @RequirePermission('sales.read')
+@RequireCsrfOnRead()
 export class PatientPackageContractsController {
   constructor(private readonly terms: PackageTermsService) {}
 
   @Get()
   @ApiOperation({ operationId: 'listPatientPackageContracts', summary: 'Pacotes e termos ligados à pessoa' })
   @ResponseSchema(PackageContractListSchema, { description: 'Só das unidades em que a pessoa da sessão lê vendas' })
-  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found', 'auth.csrf_failed')
   list(
     @Param('id', { schema: UuidSchema }) id: string,
     @CurrentAuth() auth: RequestAuth,
