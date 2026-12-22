@@ -30,7 +30,9 @@ import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
 import { createAccountingMock } from "../../src/mocks/accounting/data";
 import { createCashMock } from "../../src/mocks/commerce/cash";
 import { createCompaniesMock } from "../../src/mocks/commerce/companies";
+import { createDocumentReadingMock } from "../../src/mocks/commerce/documents";
 import { createFinanceMock } from "../../src/mocks/commerce/finance";
+import type { DocumentReadingData } from "../../src/features/finance/document-reading-data";
 import { createFiscalMock, getFiscalStore } from "../../src/mocks/fiscal/data";
 import { runFiscalDistributionMock } from "../../src/mocks/fiscal/distribution";
 import { createSalesMock } from "../../src/mocks/commerce/sales";
@@ -49,6 +51,7 @@ interface Apis {
   sales: SalesData;
   cash: CashData;
   finance: FinanceData;
+  documents: DocumentReadingData;
   companies: CompaniesData;
   fiscal: FiscalData;
   packages: PackagesData;
@@ -387,6 +390,21 @@ const ROUTES = [
   // --- títulos, baixas, transferências, extrato, fluxo de caixa e alertas (4.4, Etapa 4b)
   route("GET", "finance/titles", 200, (a, _i, q) => a.finance.titles(q as never)),
   route("POST", "finance/titles", 201, (a, _i, _q, b) => a.finance.createTitle(b), IDEM),
+  // o documento da conta (0.85.0): rotas fixas antes das com `:id`
+  route("GET", "finance/titles/read-document/status", 200, (a) => a.documents.status()),
+  route("POST", "finance/titles/document-matches", 200, async (a, _i, _q, b) => ({
+    items: await a.documents.matches(b),
+  })),
+  route(
+    "POST",
+    "finance/titles/link-document",
+    200,
+    async (a, _i, _q, b) => ({ items: await a.documents.link(b) }),
+    IDEM,
+  ),
+  route("GET", "finance/titles/:id/attachments", 200, async (a, [id]) => ({
+    items: await a.documents.attachments(id!),
+  })),
   // receita recebida e despesa já paga (0.16.1): rotas fixas antes das com `:id`
   route("POST", "finance/titles/received", 201, (a, _i, _q, b) => a.finance.createReceivedTitle(b), IDEM),
   route("POST", "finance/titles/paid", 201, (a, _i, _q, b) => a.finance.createPaidTitle(b), IDEM),
@@ -717,6 +735,7 @@ export function createFakeCommerceApi(tenantOf: (world: string) => string) {
       sales: createSalesMock(scoped),
       cash: createCashMock(scoped),
       finance: createFinanceMock(scoped),
+      documents: createDocumentReadingMock(scoped),
       companies: createCompaniesMock(scoped),
       accounting: createAccountingMock(scoped),
       fiscal: createFiscalMock(scoped),

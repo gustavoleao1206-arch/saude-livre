@@ -29,6 +29,15 @@ describe("buildCsp", () => {
     }
   });
 
+  it("quadros: só o documento aberto da memória da tela (ADR-0064), nunca uma página", () => {
+    for (const isDev of [true, false]) {
+      const frame = buildCsp({ nonce: "n", isDev })
+        .split("; ")
+        .find((d) => d.startsWith("frame-src"));
+      expect(frame).toBe("frame-src blob:");
+    }
+  });
+
   it("em desenvolvimento: libera eval (React) e websocket do HMR", () => {
     const csp = buildCsp({ nonce: "abc", isDev: true });
     expect(csp).toContain("'unsafe-eval'");

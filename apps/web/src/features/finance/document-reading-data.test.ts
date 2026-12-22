@@ -4,12 +4,16 @@ import { ProblemError } from "@/lib/api/problem";
 import {
   createDocumentReadingData,
   documentFileKind,
+  DOCUMENT_PHOTO_MAX_BYTES,
   documentFileProblem,
   emptyFinanceDraft,
   financeDraftFromNfe,
   matchSupplier,
   withPaymentCode,
 } from "./document-reading-data";
+
+vi.unmock("./document-reading-data");
+vi.unmock("@/features/finance/document-reading-data");
 
 const UNIT = "019a0000-0000-7000-8000-000000000001";
 const SUPPLIER = "019a0000-0000-7000-8000-000000000003";
@@ -60,12 +64,15 @@ describe("fachada da leitura de documentos (ADR-0037)", () => {
     expect(documentFileKind(new File(["x"], "nota.xml"))).toEqual({ kind: "nfe_xml" });
     expect(documentFileProblem(new File(["x"], "planilha.xlsx"))).toMatch(/PDF/);
     expect(documentFileProblem(new File([], "vazio.pdf"))).toMatch(/vazio/);
-    const big = new File([new Uint8Array(C.DOCUMENT_READING_MAX_BYTES + 1)], "grande.jpg");
-    expect(documentFileProblem(big)).toMatch(/5 MB/);
+    const bytes = (size: number, name: string) => new File([new Uint8Array(size)], name);
+    expect(documentFileProblem(bytes(C.DOCUMENT_READING_MAX_BYTES + 1, "grande.pdf"))).toMatch(/5 MB/);
+    // A foto do celular passa de 5 MB: a tela a reduz antes de enviar (ADR-0037).
+    expect(documentFileProblem(bytes(C.DOCUMENT_READING_MAX_BYTES + 1, "celular.jpg"))).toBeNull();
+    expect(documentFileProblem(bytes(DOCUMENT_PHOTO_MAX_BYTES + 1, "enorme.jpg"))).toMatch(/30 MB/);
     expect(documentFileProblem(new File(["x"], "conta.jpg"))).toBeNull();
   });
 
-  it("o XML da nota vira o rascunho da primeira duplicata, com o aviso das parcelas, e o fornecedor liga pelo CNPJ", () => {
+  it("o XML da nota vira o rascunho com todas as duplicatas, o total e a emissão, e o fornecedor liga pelo CNPJ", () => {
     const draft = financeDraftFromNfe(nfe);
     expect(draft).toMatchObject({
       reading: { source: "local", kind: "nfe", warnings: ["several_installments"] },
@@ -73,8 +80,15 @@ describe("fachada da leitura de documentos (ADR-0037)", () => {
       documentNumber: "1234",
       description: "Nota fiscal 1234",
       dueOn: "2026-12-30",
-      amount: "150.00",
+      amount: "300.00",
+      documentTotal: "300.00",
+      series: "1",
+      issuedOn: "2026-12-01",
       installments: 2,
+      parcels: [
+        { dueOn: "2026-12-30", amount: "150.00", paymentCode: null },
+        { dueOn: "2027-01-30", amount: "150.00", paymentCode: null },
+      ],
     });
     expect(C.FinanceTitleDocumentDraftSchema.parse(draft)).toEqual(draft);
     const linked = matchSupplier(draft, [{ id: SUPPLIER, cnpj: "11222333000181", status: "active" }]);

@@ -449,7 +449,7 @@ function RecurringForm({
         options={optionsFor(manualExpenseCategories(options.categories))}
       />
       <Field name="description" label="Descrição" />
-      <Field name="documentNumber" label="Documento" />
+      <Field name="documentNumber" label="Número do documento" />
       <Field name="amount" label="Valor" type="money" />
       <Field name="firstDueOn" label="Primeiro vencimento" type="date" />
       <Field name="lastDueOn" label="Último vencimento (opcional)" type="date" />

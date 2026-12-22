@@ -659,7 +659,11 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
             fail("validation_failed", `counterparty.${v.counterparty.kind}Id`, "Selecione um cadastro ativo.");
           counterparty = { kind: v.counterparty.kind, id: r.id, name: r.corporateName };
         }
-        const parts = installmentPreview(v.amount, v.installments, v.dueOn);
+        const { parcels, issuedOn, ...values } = v;
+        const parts: { installment: number; dueOn: string; amount: string; paymentCode?: string | null }[] =
+          parcels.length > 1
+            ? parcels.map((p, i) => ({ installment: i + 1, ...p }))
+            : installmentPreview(v.amount, v.installments, v.dueOn);
         if (parts.some((p) => cents(p.amount) <= 0n))
           fail("validation_failed", "installments", "Cada parcela precisa de ao menos R$ 0,01.");
         const groupId = v.installments > 1 ? id() : null;
@@ -672,9 +676,10 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
                 db(),
                 s,
                 {
-                  ...v,
+                  ...values,
                   ...p,
-                  competence: v.competence ?? day(s, v.unitId).slice(0, 7),
+                  ...(issuedOn ? { issuedOn } : {}),
+                  competence: v.competence ?? (issuedOn ?? day(s, v.unitId)).slice(0, 7),
                   origin: "manual",
                   counterparty,
                   category,

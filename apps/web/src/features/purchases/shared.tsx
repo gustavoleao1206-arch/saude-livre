@@ -289,11 +289,14 @@ export function ListState({
 export function Modal({
   title,
   description = "Confira os dados antes de confirmar.",
+  wide = false,
   onClose,
   children,
 }: {
   title: string;
   description?: string;
+  /** Duas colunas no computador (o documento ao lado dos campos): ocupa quase a tela, e o clique fora não fecha. */
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -306,7 +309,8 @@ export function Modal({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        className={`max-h-[90dvh] overflow-y-auto ${wide ? "sm:max-w-3xl lg:max-w-6xl" : "sm:max-w-2xl"}`}
+        onInteractOutside={wide ? (e) => e.preventDefault() : undefined}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           restoreFocus(focus);

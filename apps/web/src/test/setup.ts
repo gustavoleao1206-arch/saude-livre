@@ -54,6 +54,11 @@ vi.mock("@/features/cash/data", async () => ({
 vi.mock("@/features/finance/data", async () => ({
   createFinanceData: (await import("@/mocks/commerce/finance")).createFinanceMock,
 }));
+// A leitura do documento da conta (ADR-0064): as funções puras ficam as de verdade; a chamada à API, não.
+vi.mock("@/features/finance/document-reading-data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/finance/document-reading-data")>()),
+  createDocumentReadingData: (await import("@/mocks/commerce/documents")).createDocumentReadingMock,
+}));
 vi.mock("@/features/companies/data", async () => ({
   createCompaniesData: (await import("@/mocks/commerce/companies")).createCompaniesMock,
 }));

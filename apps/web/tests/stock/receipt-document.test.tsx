@@ -306,7 +306,13 @@ it("consulta o status uma vez, inclusive em StrictMode, e avisa que a IA está d
   const stock = api();
   const status = vi
     .spyOn(stock, "receiptDocumentStatus")
-    .mockResolvedValue({ aiEnabled: false, monthlyLimit: 300, usedThisMonth: 0, estimatedCostUsd: "0.00" });
+    .mockResolvedValue({
+      aiEnabled: false,
+      ocrEnabled: false,
+      monthlyLimit: 300,
+      usedThisMonth: 0,
+      estimatedCostUsd: "0.00",
+    });
   mount(stock, true);
   expect(
     await screen.findByText(/A leitura dos itens por IA está desligada: da foto ou do PDF, só a chave da nota\./),
