@@ -15,7 +15,7 @@ _Atualizado em 22/12/2026 pelo Claude._
 - **Só interface:** nenhuma rota, contrato, tabela ou permissão nova. Sem migração.
 - **Desligada por padrão.** `SALES_PDV_UNITS` liga por unidade (ids separados por vírgulas, ou `*`), só onde `SALES_DESK_UNITS` já está ligada.
   Vazia, continua o balcão anterior, com os mesmos dados. Como ligar, conferir e voltar: `docs/vendas-caixa/PDV.md`.
-- **Pronta na branch `feature/claude-pdv-unificado`. Não integrada, não publicada e não ligada.** Parecer, matriz de preservação e resultado dos
+- **Integrada na `develop` em 22/12/2026**, com o OK do proprietário para juntar, publicar e ligar primeiro na Serraria. Parecer, matriz de preservação e resultado dos
   testes T01 a T12 em `.ai/reports/T-0100-review.md`.
 
 ## Preços e serviços: tela nova (21/12/2026, contratos 0.83.0, ADR-0062, T-0099)

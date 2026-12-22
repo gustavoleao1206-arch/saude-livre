@@ -2,7 +2,7 @@
 
 **Tarefa:** Vendas e Caixa (PDV), vender, receber e encaminhar no mesmo atendimento (ADR-0063, contratos 0.83.0, sem mudança)
 **Branch:** `feature/claude-pdv-unificado` · **Data:** 22/12/2026 · **Construída e revisada pelo Claude Code** (ADR-0051)
-**Decisão:** aprovada para integração na `develop`, **desligada**. Integrar, publicar e ligar dependem do OK do proprietário.
+**Decisão:** aprovada para integração na `develop`, **desligada por padrão**. O proprietário autorizou em 22/12/2026 juntar, publicar e ligar primeiro na Serraria.
 
 ## 1. O que muda
 
