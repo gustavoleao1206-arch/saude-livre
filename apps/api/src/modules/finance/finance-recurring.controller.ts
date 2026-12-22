@@ -38,7 +38,7 @@ const PROBLEMS = [
 ] as const;
 
 /**
- * Despesa fixa mensal (0.16.1, decisão 37). Ler: `finance.read`; criar, alterar, enviar, encerrar e cancelar:
+ * Despesa fixa mensal (0.16.1, decisão 37). Ler: `finance.read`; criar, alterar, enviar, pausar, retomar, encerrar e cancelar:
  * `finance.write`; aprovar e recusar: `finance.approve` (rede), outra pessoa que não criou nem alterou por último.
  */
 @ApiTags('financeiro: despesas fixas')
@@ -185,11 +185,52 @@ export class FinanceRecurringController {
     return this.run(auth, meta, body, 200, () => this.recurring.reject(auth, meta.client, id, body));
   }
 
+  @Post(':id/pause')
+  @RequirePermission('finance.write')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'pauseFinanceRecurring',
+    summary: 'Pausa a despesa fixa ativa (não gera até retomar; os títulos já gerados ficam)',
+  })
+  @ResponseSchema(FinanceRecurringPayableSchema, { description: 'Modelo pausado' })
+  @ApiProblems(...PROBLEMS)
+  pause(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceRecurringReasonRequestSchema }) body: FinanceRecurringReasonInput,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceRecurringPayable> {
+    return this.run(auth, meta, body, 200, () => this.recurring.pause(auth, meta.client, id, body));
+  }
+
+  @Post(':id/resume')
+  @RequirePermission('finance.write')
+  @HttpCode(HttpStatus.OK)
+  @ApiIdempotencyKey({ required: true })
+  @ApiOperation({
+    operationId: 'resumeFinanceRecurring',
+    summary: 'Retoma a despesa fixa pausada, de hoje em diante (os meses parados não são gerados)',
+  })
+  @ResponseSchema(FinanceRecurringPayableSchema, { description: 'Modelo ativo' })
+  @ApiProblems(...PROBLEMS)
+  resume(
+    @Param('id', { schema: UuidSchema }) id: string,
+    @Body({ schema: FinanceVersionRequestSchema }) body: FinanceVersionRequest,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<FinanceRecurringPayable> {
+    return this.run(auth, meta, body, 200, () => this.recurring.resume(auth, meta.client, id, body.version));
+  }
+
   @Post(':id/end')
   @RequirePermission('finance.write')
   @HttpCode(HttpStatus.OK)
   @ApiIdempotencyKey({ required: true })
-  @ApiOperation({ operationId: 'endFinanceRecurring', summary: 'Encerra a despesa fixa ativa (não gera mais)' })
+  @ApiOperation({
+    operationId: 'endFinanceRecurring',
+    summary: 'Encerra a despesa fixa ativa ou pausada (não gera mais)',
+  })
   @ResponseSchema(FinanceRecurringPayableSchema, { description: 'Modelo encerrado' })
   @ApiProblems(...PROBLEMS)
   end(

@@ -368,7 +368,8 @@ describe('encerramento e eliminação da rede (M15-6, ADR-0034)', () => {
     // 102: a chave da NFS-e na v1.02 (ADR-0050): só alarga a regra do formato em fiscal_distribution_documents, sem DML.
     // 103: a conferência da nota (ADR-0061): uma tabela nova, sem DML.
     // 104: o documento original da conta (ADR-0064): uma tabela nova, sem DML.
-    expect(names.length).toBe(104);
+    // 105 e 106: a tela nova do Financeiro (ADR-0064): colunas vazias, um índice, guardas e a baixa ligada, sem DML.
+    expect(names.length).toBe(106);
     for (const name of names) {
       const found = unfilteredTenantWrites(readFileSync(join(dir, name, 'migration.sql'), 'utf8'), tenantTables);
       problems.push(...found.map((f) => `${name}: ${f}`));

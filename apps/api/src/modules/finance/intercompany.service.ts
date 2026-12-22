@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import {
   centsToMoney,
@@ -14,9 +15,14 @@ import {
   type IntercompanyEntryListQueryParsed,
   type IntercompanyEntryPage,
   type IntercompanyPair,
+  type IntercompanyPosition,
+  type IntercompanyPositionPair,
   type IntercompanySettings,
   type IntercompanySettingsUpdateSchema,
+  type IntercompanySettlementInput,
+  type IntercompanyTitleSide,
   moneyToCents,
+  SettlementBatchCreateRequestSchema,
 } from '@sl/contracts';
 import type { z } from 'zod';
 import type { Prisma } from '../../generated/prisma/client.js';
@@ -32,6 +38,7 @@ import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { LOT_SELECT, type LotRow, stampOf, todayIn, toLotRef, userNames } from '../stock/stock-views.js';
+import { FinanceSettlementsService } from './finance-settlements.service.js';
 import { intercompanyConfig } from './intercompany-ledger.js';
 
 type SettingsInput = z.output<typeof IntercompanySettingsUpdateSchema>;
@@ -142,6 +149,7 @@ export class IntercompanyService {
     private readonly audit: AuditService,
     private readonly cursors: CursorCodec,
     private readonly clock: ClockService,
+    private readonly settlements: FinanceSettlementsService,
   ) {}
 
   // ================================================================ configuração
@@ -227,6 +235,11 @@ export class IntercompanyService {
       if (query.legalEntityId) {
         filters.push({
           OR: [{ creditorLegalEntityId: query.legalEntityId }, { debtorLegalEntityId: query.legalEntityId }],
+        });
+      }
+      if (query.otherLegalEntityId) {
+        filters.push({
+          OR: [{ creditorLegalEntityId: query.otherLegalEntityId }, { debtorLegalEntityId: query.otherLegalEntityId }],
         });
       }
       if (query.kind) filters.push({ kind: query.kind });
@@ -321,6 +334,256 @@ export class IntercompanyService {
         pairs: totals.map((p) => this.pairView(p, entities)),
         closable: monthEnded && closing === null && open.length > 0,
       };
+    });
+  }
+
+  // ================================================================ quem deve a quem (0.86.0, ADR-0064)
+
+  /**
+   * O que cada CNPJ deve ao outro hoje: as linhas ainda fora de um fechamento e o que falta pagar dos fechamentos. Um lado baixado
+   * sozinho já não é dívida: aparece à parte, como registro que falta no outro lado.
+   */
+  async position(): Promise<IntercompanyPosition> {
+    return this.db.run(async (tx) => {
+      const open = await tx.$queryRaw<
+        { creditor: string; debtor: string; kind: string; n: number; doses: number; amount: string; since: Date }[]
+      >`
+        SELECT e.creditor_legal_entity_id AS creditor, e.debtor_legal_entity_id AS debtor, e.kind, count(*)::int AS n,
+               sum(e.doses)::int AS doses, sum(e.amount)::text AS amount, min(e.competence) AS since
+          FROM intercompany_entries e
+         WHERE NOT EXISTS (
+           SELECT 1 FROM intercompany_closing_entries x
+             JOIN intercompany_closings c ON c.tenant_id = x.tenant_id AND c.id = x.closing_id
+            WHERE x.tenant_id = e.tenant_id AND x.entry_id = e.id AND c.status = 'closed')
+         GROUP BY 1, 2, 3`;
+      const closings = await tx.intercompanyClosing.findMany({
+        where: { status: 'closed' },
+        select: { id: true, number: true, competence: true, dueOn: true, pairs: true },
+        orderBy: { number: 'asc' },
+      });
+      const sides = await this.titleSides(
+        tx,
+        closings.flatMap((c) => c.pairs.flatMap((p) => [p.receivableTitleId, p.payableTitleId])),
+      );
+      const units = await this.unitNames(
+        tx,
+        closings.flatMap((c) => c.pairs.flatMap((p) => [p.creditorUnitId, p.debtorUnitId])),
+      );
+
+      type Source = { entries: number; doses: number; amount: bigint };
+      type Pair = {
+        a: string;
+        b: string;
+        /** O que `a` deve a `b`, com sinal. */
+        dose: Source;
+        transfer: Source;
+        since: string | null;
+        closings: { row: (typeof closings)[number]; pair: (typeof closings)[number]['pairs'][number]; sign: bigint }[];
+      };
+      const pairs = new Map<string, Pair>();
+      const pairOf = (x: string, y: string): Pair => {
+        const [a, b] = x < y ? [x, y] : [y, x];
+        const key = `${a}:${b}`;
+        const found = pairs.get(key) ?? {
+          a,
+          b,
+          dose: { entries: 0, doses: 0, amount: 0n },
+          transfer: { entries: 0, doses: 0, amount: 0n },
+          since: null,
+          closings: [],
+        };
+        pairs.set(key, found);
+        return found;
+      };
+      for (const e of open) {
+        const p = pairOf(e.creditor, e.debtor);
+        const sign = e.debtor === p.a ? 1n : -1n;
+        const source = e.kind === 'transfer' ? p.transfer : p.dose;
+        source.entries += e.n;
+        source.doses += Number(sign) * e.doses;
+        source.amount += sign * cents(e.amount);
+        const month = competenceOf(e.since);
+        if (p.since === null || month < p.since) p.since = month;
+      }
+      const leftOf = (pair: (typeof closings)[number]['pairs'][number]) => {
+        const receivable = cents(sides.get(pair.receivableTitleId ?? '')?.openAmount ?? '0.00');
+        const payable = cents(sides.get(pair.payableTitleId ?? '')?.openAmount ?? '0.00');
+        return { receivable, payable, open: receivable < payable ? receivable : payable };
+      };
+      for (const row of closings) {
+        for (const pair of row.pairs) {
+          const left = leftOf(pair);
+          if (left.receivable === 0n && left.payable === 0n) continue;
+          const p = pairOf(pair.creditorLegalEntityId, pair.debtorLegalEntityId);
+          p.closings.push({ row, pair, sign: pair.debtorLegalEntityId === p.a ? 1n : -1n });
+        }
+      }
+      const entities = await this.entities(
+        tx,
+        [...pairs.values()].flatMap((p) => [p.a, p.b]),
+      );
+      const views = [...pairs.values()].map((p): IntercompanyPositionPair => {
+        const toClose = p.dose.amount + p.transfer.amount;
+        const total = p.closings.reduce((sum, c) => sum + c.sign * leftOf(c.pair).open, toClose);
+        // Positivo: `a` deve a `b`. Negativo: os papéis e os sinais se invertem.
+        const turn = total < 0n ? -1n : 1n;
+        const [debtor, creditor] = total < 0n ? [p.b, p.a] : [p.a, p.b];
+        const source = (x: Source) => ({
+          entries: x.entries,
+          doses: Number(turn) * x.doses + 0,
+          amount: money(turn * x.amount),
+        });
+        return {
+          debtor: entities.get(debtor)!,
+          creditor: entities.get(creditor)!,
+          total: money(turn * total),
+          toClose: {
+            amount: money(turn * toClose),
+            dose: source(p.dose),
+            transfer: source(p.transfer),
+            since: p.since,
+          },
+          closings: p.closings.map(({ row, pair, sign }) => {
+            const left = leftOf(pair);
+            return {
+              id: row.id,
+              number: row.number,
+              competence: competenceOf(row.competence),
+              dueOn: dateOf(row.dueOn),
+              netAmount: money(turn * sign * cents(m2(pair.netAmount))),
+              open: money(turn * sign * left.open),
+              unmatched:
+                left.receivable === left.payable
+                  ? null
+                  : left.receivable > left.payable
+                    ? { side: 'receivable', amount: money(left.receivable - left.payable) }
+                    : { side: 'payable', amount: money(left.payable - left.receivable) },
+              debtorUnit: { id: pair.debtorUnitId, name: units.get(pair.debtorUnitId) ?? '' },
+              creditorUnit: { id: pair.creditorUnitId, name: units.get(pair.creditorUnitId) ?? '' },
+            };
+          }),
+        };
+      });
+      const size = (p: IntercompanyPositionPair) => cents(p.total);
+      views.sort((x, y) =>
+        size(y) > size(x) ? 1 : size(y) < size(x) ? -1 : x.debtor.name.localeCompare(y.debtor.name),
+      );
+      return { asOf: this.clock.now().toISOString(), pairs: views };
+    });
+  }
+
+  /** Como está cada conta do acerto e o que falta nela. */
+  private async titleSides(
+    tx: TenantTransactionClient,
+    ids: readonly (string | null)[],
+  ): Promise<Map<string, IntercompanyTitleSide>> {
+    const rows = await tx.financeTitle.findMany({
+      where: { id: { in: [...new Set(ids.filter((x): x is string => x !== null))] } },
+      select: { id: true, direction: true, status: true, amount: true, settledAmount: true, writtenOffAmount: true },
+    });
+    return new Map(
+      rows.map((r) => [
+        r.id,
+        {
+          titleId: r.id,
+          status: r.status as IntercompanyTitleSide['status'],
+          openAmount:
+            r.status === 'cancelled'
+              ? '0.00'
+              : money(cents(m2(r.amount)) - cents(m2(r.settledAmount)) - cents(m2(r.writtenOffAmount))),
+          blocked: r.status === 'to_review' || (r.direction === 'payable' && r.status === 'open'),
+        },
+      ]),
+    );
+  }
+
+  /**
+   * O acerto pago e recebido numa operação só (ADR-0064): uma baixa em cada CNPJ, com o mesmo valor e no mesmo dia, ligadas. A conta a
+   * pagar continua precisando da conferência e da aprovação de outra pessoa.
+   */
+  async settle(
+    auth: RequestAuth,
+    client: ClientInfo,
+    id: string,
+    input: IntercompanySettlementInput,
+  ): Promise<IntercompanyClosing> {
+    const tenantId = auth.session.tenantId;
+    return this.db.run(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`sl:intercompany-closing:${tenantId}`}))`;
+      const closing = await tx.intercompanyClosing.findUnique({ where: { id }, select: CLOSING_SELECT });
+      if (!closing) throw new ProblemException('resource.not_found');
+      if (closing.status !== 'closed') throw new ProblemException('intercompany.closing_state');
+      const pair = closing.pairs.find(
+        (p) =>
+          p.creditorLegalEntityId === input.creditorLegalEntityId &&
+          p.debtorLegalEntityId === input.debtorLegalEntityId,
+      );
+      if (!pair?.receivableTitleId || !pair.payableTitleId) {
+        throw fieldError('debtorLegalEntityId', 'Estes CNPJs não têm saldo a pagar neste acerto');
+      }
+      const [receivableId, payableId] = [pair.receivableTitleId, pair.payableTitleId];
+      await tx.$queryRaw`
+        SELECT id FROM finance_titles WHERE id = ANY(${[receivableId, payableId]}::uuid[]) ORDER BY id FOR UPDATE`;
+      const sides = await this.titleSides(tx, [receivableId, payableId]);
+      const [receivable, payable] = [
+        cents(sides.get(receivableId)!.openAmount),
+        cents(sides.get(payableId)!.openAmount),
+      ];
+      const most = receivable < payable ? receivable : payable;
+      if (moneyToCents(input.amount) > most) {
+        throw new ProblemException('finance.settlement_exceeds_open', {
+          errors: [{ path: 'amount', message: `Falta acertar R$ ${centsToMoney(most).replace('.', ',')}` }],
+        });
+      }
+      const link = { id: randomUUID(), kind: 'intercompany' } as const;
+      const side = async (titleId: string, accountId: string, field: 'debtorAccountId' | 'creditorAccountId') => {
+        try {
+          return await this.settlements.recordBatch(
+            tx,
+            auth,
+            client,
+            SettlementBatchCreateRequestSchema.parse({
+              accountId,
+              settledOn: input.settledOn,
+              lines: [{ titleId, principal: input.amount }],
+              reference: input.reference ?? `Acerto nº ${String(closing.number)}`,
+            }),
+            link,
+          );
+        } catch (error) {
+          // A recusa aponta para o campo desta tela: a baixa não conhece os dois lados.
+          if (error instanceof ProblemException && error.errors) {
+            const path = (p: string) => (p === 'accountId' ? field : p === 'settledOn' ? p : 'amount');
+            throw new ProblemException(error.code, {
+              ...(error.detail === undefined ? {} : { detail: error.detail }),
+              errors: error.errors.map((e) => ({ path: path(e.path), message: e.message })),
+            });
+          }
+          throw error;
+        }
+      };
+      const paid = await side(payableId, input.debtorAccountId, 'debtorAccountId');
+      const received = await side(receivableId, input.creditorAccountId, 'creditorAccountId');
+      const competence = competenceOf(closing.competence);
+      await this.audit.record(
+        {
+          ...actorOf(auth, client),
+          action: 'intercompany.settled',
+          entityType: 'intercompany_closing',
+          entityId: id,
+          entityLabel: `Acerto nº ${String(closing.number)} (${monthLabel(competence)})`,
+          changes: {
+            number: closing.number,
+            creditorLegalEntityId: input.creditorLegalEntityId,
+            debtorLegalEntityId: input.debtorLegalEntityId,
+            amount: input.amount,
+            settledOn: input.settledOn,
+            batchIds: [paid.id, received.id],
+          },
+        },
+        tx,
+      );
+      return this.closingView(tx, auth, id);
     });
   }
 
@@ -686,6 +949,10 @@ export class IntercompanyService {
         rows.flatMap((r) => [r.closedBy, r.reversedBy]),
       ),
     ]);
+    const sides = await this.titleSides(
+      tx,
+      pairs.flatMap((p) => [p.receivableTitleId, p.payableTitleId]),
+    );
     const canApprove = networkPermissions(auth.grants).includes('finance.approve');
     return rows.map((r) => {
       const reversed = stampOf(names, r.reversedAt, r.reversedBy);
@@ -715,6 +982,8 @@ export class IntercompanyService {
             debtorUnit: { id: p.debtorUnitId, name: units.get(p.debtorUnitId) ?? '' },
             receivableTitleId: p.receivableTitleId,
             payableTitleId: p.payableTitleId,
+            receivable: sides.get(p.receivableTitleId ?? '') ?? null,
+            payable: sides.get(p.payableTitleId ?? '') ?? null,
           })),
         closed: stampOf(names, r.closedAt, r.closedBy)!,
         reversed: reversed ? { ...reversed, reason: r.reverseReason ?? '' } : null,
