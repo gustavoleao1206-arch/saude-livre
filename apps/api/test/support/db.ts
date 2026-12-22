@@ -121,6 +121,7 @@ export const TENANT_TABLES = [
   'finance_categories',
   'card_acquirers',
   'card_fee_rules',
+  'finance_title_attachments',
   'finance_titles',
   // M05 (Etapa 4b)
   'client_companies',
@@ -188,6 +189,11 @@ export const TENANT_TABLES = [
   'vaccine_package_versions',
   'vaccine_package_items',
   'package_terms',
+  // ADR-0065: a contratação de cada pacote e o termo enviado.
+  'package_contracts',
+  'package_term_settings',
+  'package_term_documents',
+  'package_term_signers',
   // M09 C-27b (ADR-0013): o envio oficial à RNDS
   'rnds_outbox',
   // M07a (ADR-0018 e ADR-0019)

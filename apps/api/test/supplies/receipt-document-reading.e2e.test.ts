@@ -416,6 +416,7 @@ describe('ADR-0037 etapa 2: leitura da DANFE no recebimento (sl_test)', () => {
       monthlyLimit: 1,
       usedThisMonth: 1,
       estimatedCostUsd: '0.04',
+      ocrEnabled: false,
     });
   });
 

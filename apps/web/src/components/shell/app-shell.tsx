@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { LogOut, UserRound, FlaskConical } from "lucide-react";
 import type { SessionContext } from "@sl/contracts";
@@ -14,6 +14,7 @@ import { visibleNavigation, type NavigationItem } from "@/config/navigation";
 import { CatalogViewProvider, useCatalogView } from "@/features/catalog/workspace/rollout";
 import { PdvUnitsProvider } from "@/features/sales/pdv/rollout";
 import { usePdvMenu } from "@/features/sales/rollout";
+import { FinanceUnitsProvider, useFinanceWorkspace } from "@/features/finance/workspace/rollout";
 import {
   Sidebar,
   SidebarContent,
@@ -46,17 +47,30 @@ import { ThemeMenu } from "./theme-menu";
 /** Com o PDV, o balcão, a venda e o próprio caixa são a mesma área: o item continua marcado nas abas dela. */
 function current(item: NavigationItem, pathname: string, pdv: boolean) {
   if (pathname === item.href) return true;
+  // (ADR-0064) O detalhe da conta bancária, da despesa fixa e as telas da configuração marcam o item de onde se abrem.
+  if (item.section && FINANCE_CHILDREN[item.id]?.some((path) => pathname.startsWith(path))) return true;
   return pdv && item.id === "sales" && (pathname === "/caixa" || pathname.startsWith("/vendas/"));
 }
+const FINANCE_CHILDREN: Record<string, readonly string[]> = {
+  "finance-accounts": ["/financeiro/contas/", "/financeiro/saldo-inicial"],
+  "recurring-payables": ["/financeiro/despesas-fixas/"],
+  "finance-settings": ["/financeiro/categorias", "/financeiro/adquirentes", "/financeiro/unidade"],
+};
 function AppSidebar() {
   const router = useRouter();
   const session = useSession();
   const { permissions, networkPermissions } = session;
   const catalog = useCatalogView().available;
   const pdv = usePdvMenu();
+  const finance = useFinanceWorkspace();
   const { state, isMobile, setOpenMobile } = useSidebar();
   const pathname = usePathname();
   const compact = state === "collapsed" && !isMobile;
+  const menu = useRef<HTMLElement>(null);
+  useEffect(() => {
+    // O Financeiro fica no fim do menu: o item da tela aberta precisa aparecer sem a pessoa rolar.
+    if (finance) menu.current?.querySelector("[aria-current]")?.scrollIntoView?.({ block: "nearest" });
+  }, [finance, pathname]);
   return (
     <Sidebar collapsible="icon" className="print:hidden">
       <SidebarHeader className="px-4 py-4">
@@ -64,64 +78,72 @@ function AppSidebar() {
         {!compact && <UnitSelector placement="sidebar" />}
       </SidebarHeader>
       <SidebarContent>
-        <nav aria-label="Navegação principal">
-          {visibleNavigation(permissions, networkPermissions, { catalog, pdv }).map((group) => (
+        <nav ref={menu} aria-label="Navegação principal">
+          {visibleNavigation(permissions, networkPermissions, { catalog, pdv, finance }).map((group) => (
             <SidebarGroup key={group.label} className="px-3 py-1">
               <SidebarGroupLabel className="text-[10px] font-semibold uppercase tracking-widest">
                 {group.label}
               </SidebarGroupLabel>
               <SidebarMenu>
-                {group.items.map((item) => (
-                  <SidebarMenuItem key={item.id}>
-                    <SidebarMenuButton
-                      asChild={item.status === "available"}
-                      isActive={current(item, pathname, pdv)}
-                      tooltip={item.label + (item.status === "soon" ? " · Em breve" : "")}
-                      aria-label={item.label}
-                      aria-disabled={item.status === "soon" || undefined}
-                      onClick={() => {
-                        if (item.status === "available") setOpenMobile(false);
-                      }}
-                      className="gap-3"
-                    >
-                      {item.status === "available" ? (
-                        <Link
-                          href={item.href}
-                          aria-current={
-                            pathname === item.href ? "page" : current(item, pathname, pdv) ? "true" : undefined
-                          }
-                          onNavigate={
-                            item.id === "packages"
-                              ? (event) => {
-                                  const area = previousPackageArea(session);
-                                  if (!area || area === item.href) return;
-                                  event.preventDefault();
-                                  router.push(area);
-                                }
-                              : undefined
-                          }
-                        >
-                          <item.icon />
-                          <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
-                          {!compact && item.badge && (
-                            <span className="ml-auto rounded bg-sidebar-accent px-1.5 text-[10px] tabular-nums">
-                              {item.badge}
-                            </span>
-                          )}
-                        </Link>
-                      ) : (
-                        <>
-                          <item.icon />
-                          <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
-                          {!compact && (
-                            <span className="ml-auto shrink-0 rounded border border-sidebar-border px-1 text-[9px]">
-                              Em breve
-                            </span>
-                          )}
-                        </>
-                      )}
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
+                {group.items.map((item, index) => (
+                  <Fragment key={item.id}>
+                    {!compact && item.section && item.section !== group.items[index - 1]?.section && (
+                      <li className="px-2 pt-2 pb-0.5 text-[11px] font-medium text-sidebar-foreground/75 first:pt-0">
+                        {item.section}
+                      </li>
+                    )}
+                    <SidebarMenuItem>
+                      <SidebarMenuButton
+                        asChild={item.status === "available"}
+                        isActive={current(item, pathname, pdv)}
+                        tooltip={item.label + (item.status === "soon" ? " · Em breve" : "")}
+                        aria-label={item.label}
+                        aria-disabled={item.status === "soon" || undefined}
+                        onClick={() => {
+                          if (item.status === "available") setOpenMobile(false);
+                        }}
+                        className="gap-3"
+                      >
+                        {item.status === "available" ? (
+                          <Link
+                            className="scroll-my-6"
+                            href={item.href}
+                            aria-current={
+                              pathname === item.href ? "page" : current(item, pathname, pdv) ? "true" : undefined
+                            }
+                            onNavigate={
+                              item.id === "packages"
+                                ? (event) => {
+                                    const area = previousPackageArea(session);
+                                    if (!area || area === item.href) return;
+                                    event.preventDefault();
+                                    router.push(area);
+                                  }
+                                : undefined
+                            }
+                          >
+                            <item.icon />
+                            <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
+                            {!compact && item.badge && (
+                              <span className="ml-auto rounded bg-sidebar-accent px-1.5 text-[10px] tabular-nums">
+                                {item.badge}
+                              </span>
+                            )}
+                          </Link>
+                        ) : (
+                          <>
+                            <item.icon />
+                            <span className={compact ? "sr-only" : "truncate"}>{item.label}</span>
+                            {!compact && (
+                              <span className="ml-auto shrink-0 rounded border border-sidebar-border px-1 text-[9px]">
+                                Em breve
+                              </span>
+                            )}
+                          </>
+                        )}
+                      </SidebarMenuButton>
+                    </SidebarMenuItem>
+                  </Fragment>
                 ))}
               </SidebarMenu>
             </SidebarGroup>
@@ -201,6 +223,7 @@ export function AppShell({
   session,
   catalogUnits = [],
   pdvUnits = [],
+  financeUnits = [],
 }: {
   children: React.ReactNode;
   defaultOpen: boolean;
@@ -209,39 +232,46 @@ export function AppShell({
   catalogUnits?: readonly string[];
   /** As unidades com Vendas e Caixa (PDV) ligado: o menu e as telas mudam juntos (ADR-0063). */
   pdvUnits?: readonly string[];
+  /** As unidades com a tela nova do Financeiro: o menu e as telas mudam juntos (ADR-0064). */
+  financeUnits?: readonly string[];
 }) {
   return (
     <SessionProvider session={session}>
       <CatalogViewProvider units={catalogUnits}>
         <PdvUnitsProvider units={pdvUnits}>
-          <SidebarProvider defaultOpen={defaultOpen}>
-            <a href="#conteudo" className="print:hidden sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed">
-              Pular para o conteúdo
-            </a>
-            <AppSidebar />
-            <div className="min-w-0 flex-1">
-              <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
-                <SidebarTrigger className="size-10 shrink-0" />
-                <HeaderUnitSelector />
-                <div className="ml-auto flex items-center gap-0 sm:gap-2">
-                  <GlobalSearch />
-                  <Notifications />
-                  <ThemeMenu />
-                  <UserMenu />
-                </div>
-              </header>
-              <main
-                id="conteudo"
-                tabIndex={-1}
-                className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8"
+          <FinanceUnitsProvider units={financeUnits}>
+            <SidebarProvider defaultOpen={defaultOpen}>
+              <a
+                href="#conteudo"
+                className="print:hidden sr-only z-50 rounded bg-card p-3 focus:not-sr-only focus:fixed"
               >
-                {children}
-              </main>
-              <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
-                SAÚDE LIVRE CRM{session.demonstration !== false && " · Dados fictícios para demonstração"}
-              </footer>
-            </div>
-          </SidebarProvider>
+                Pular para o conteúdo
+              </a>
+              <AppSidebar />
+              <div className="min-w-0 flex-1">
+                <header className="print:hidden sticky top-0 z-20 flex h-20 items-center gap-1 border-b bg-card px-3 sm:gap-3 sm:px-6">
+                  <SidebarTrigger className="size-10 shrink-0" />
+                  <HeaderUnitSelector />
+                  <div className="ml-auto flex items-center gap-0 sm:gap-2">
+                    <GlobalSearch />
+                    <Notifications />
+                    <ThemeMenu />
+                    <UserMenu />
+                  </div>
+                </header>
+                <main
+                  id="conteudo"
+                  tabIndex={-1}
+                  className="mx-auto max-w-[1680px] space-y-6 p-4 outline-none sm:p-6 xl:p-8"
+                >
+                  {children}
+                </main>
+                <footer className="print:hidden px-4 pb-6 text-xs text-muted-foreground sm:px-6 xl:px-8">
+                  SAÚDE LIVRE CRM{session.demonstration !== false && " · Dados fictícios para demonstração"}
+                </footer>
+              </div>
+            </SidebarProvider>
+          </FinanceUnitsProvider>
         </PdvUnitsProvider>
       </CatalogViewProvider>
     </SessionProvider>

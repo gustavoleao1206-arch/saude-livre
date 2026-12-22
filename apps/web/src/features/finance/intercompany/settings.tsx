@@ -20,11 +20,15 @@ import {
   moneyInput,
 } from "@/features/sales/shared";
 import { ProblemError, problemMessage } from "@/lib/api/problem";
+import { useFinanceWorkspace } from "../workspace/rollout";
 import { LoadingRows, useIntercompany } from "./shared";
 
 export function IntercompanySettingsCard() {
   const session = useSession();
+  // Na tela nova, estas regras ficam junto das outras; o cartão só serve a quem não lê o Financeiro.
+  const included = useFinanceWorkspace() && session.permissions.includes("finance.read");
   if (
+    included ||
     !session.networkPermissions.some(
       (permission) => permission === "finance.read" || permission === "admin.settings.manage",
     )

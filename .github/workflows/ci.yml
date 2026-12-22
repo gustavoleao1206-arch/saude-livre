@@ -174,7 +174,7 @@ jobs:
   balcao:
     name: Vendas e caixa (balcão, estoque e fechamento)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     # Banco efêmero próprio. A regressão clássica continua no job e2e.
     env:
       SALES_DESK_UNITS: '*'
@@ -238,6 +238,79 @@ jobs:
         env:
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
+
+  telas-novas:
+    name: Telas novas (Financeiro, cadastro e termo)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    # Banco efêmero próprio, ao lado do job do balcão, que já leva de 17 a 25 min.
+    env:
+      SALES_DESK_UNITS: '*'
+      PACKAGE_WORKSPACE_UNITS: '*'
+      STOCK_CENTRAL_UNITS: '*'
+      # A tela nova do estoque (ADR-0061). O job e2e continua conferindo a central anterior.
+      STOCK_REDESIGN_UNITS: '*'
+      CATALOG_WORKSPACE_UNITS: '*'
+      # A tela nova de preços (ADR-0062). O job e2e continua conferindo a tela anterior.
+      PRICES_REDESIGN_UNITS: '*'
+    services:
+      postgres:
+        image: postgres:18.6-alpine3.24
+        env:
+          POSTGRES_PASSWORD: ci-superuser
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 3s --health-retries 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Papéis e bancos (mesmo script do Docker local)
+        run: sh infra/docker/postgres/init/01-roles.sh
+
+      - name: Dependências (lockfile congelado + políticas de cadeia de suprimentos)
+        run: pnpm install --frozen-lockfile
+
+      - name: Contratos
+        run: pnpm --filter @sl/contracts build
+
+      - name: Migrações (sl_test)
+        run: pnpm --filter @sl/api db:deploy
+
+      - name: Navegadores das telas novas
+        run: pnpm --filter @sl/web exec playwright install --with-deps chromium firefox
+
+      # O Financeiro novo (ADR-0064) entra desligado: o job e2e continua conferindo as telas anteriores.
+      - name: Financeiro novo no Chrome e no Firefox
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e financeiro.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Financeiro novo, da nota ao acerto, com API e PostgreSQL de teste
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-finance-redesign --workers=1 --retries=0 --reporter=list
+
+      # O cadastro novo, a contratação e o termo (ADR-0065) entram desligados: os passos sem a variável conferem as telas
+      # anteriores.
+      - name: Cadastro novo e termo do pacote no Chrome e no Firefox
+        env:
+          PATIENTS_REDESIGN_UNITS: '*'
+          SALES_PDV_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e cadastro-termo.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Da ficha ao termo, com API e PostgreSQL de teste
+        env:
+          PATIENTS_REDESIGN_UNITS: '*'
+          SALES_PDV_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-term --workers=1 --retries=0 --reporter=list
 
   segredos:
     name: Varredura de segredos (gitleaks)

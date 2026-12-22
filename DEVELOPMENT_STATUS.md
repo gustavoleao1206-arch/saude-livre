@@ -2,6 +2,40 @@
 
 _Atualizado em 22/12/2026 pelo Claude._
 
+## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. "Adicionar responsável" ficava depois do endereço e abria um segundo formulário; e o termo do
+  pacote era completado à mão, porque a venda não guardava quem contrata, quem representa nem quem assume a dívida.
+- **Ficha:** dados em dois terços e resumo em um terço, sem etapas. "Vincular responsável" abre um painel que começa pela busca; "Cadastrar aqui"
+  aproveita o que foi digitado. Nenhum papel vem marcado, e nenhum é desmarcado sozinho. "Salvar e voltar" leva ao orçamento, à venda ou ao termo.
+- **Contratação:** cada pacote vendido guarda quem contrata, quem representa e quem assume a dívida. O cadastro só sugere. Pagar não vira dívida.
+- **Termo:** uma montagem só, no servidor, com as pendências exatas, a conferência do que mudou, a impressão (CPF completo só em papel, com
+  auditoria) e o documento enviado guardado com SHA-256. O texto oficial das nove cláusulas entra como modelo, sem publicar sozinho.
+- **Sem provedor de assinatura:** o envio existe só simulado, fora de produção. Em produção, o termo é impresso.
+- **Migração** `20261222190000_m09_contratacao_e_termo`: quatro tabelas novas, sem mudar nada do que existe. A publicação exige o backup do
+  proprietário.
+- **Desligada por padrão.** `PATIENTS_REDESIGN_UNITS` liga por unidade. Vazia, continuam as telas anteriores, sem perder as escolhas gravadas. Como
+  ligar, conferir e voltar: `docs/cadastro-e-termo/ATIVACAO.md`.
+- **Vale também com a chave desligada:** no celular, a barra do total da venda não engole mais o toque no fim da tela.
+- **Integrada na `develop` em 22/12/2026, com o OK do proprietário. Ainda não publicada.** Parecer e oito testes em `.ai/reports/T-0102-review.md`.
+
+## Financeiro: leitura do documento da conta e dez telas novas (22/12/2026, contratos 0.85.0 e 0.86.0, ADR-0064, T-0101)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A leitura do documento em Contas a pagar não preenchia quase nada, e as telas do Financeiro estavam
+  confusas, com botões e avisos repetidos.
+- **Leitura do documento (vale nas duas versões da tela):** com a IA desligada, como na produção, a leitura só usava o código de barras. Agora lê os campos
+  impressos, todas as páginas e parcelas, o PDF travado para edição e o código de barras de fotos e páginas escaneadas. A nota sem vencimento
+  recebe o boleto e continua uma conta só. O arquivo original fica guardado na conta.
+- **As dez telas:** menu em quatro grupos, um cabeçalho, indicadores que abrem a lista que somaram, três filtros à vista, um botão por linha com o próximo passo
+  e o detalhe ao lado. No celular, cada conta vira um bloco.
+- **Operações novas:** abater o crédito de uma empresa na fatura dela sem entrada no caixa, pausar e retomar despesa fixa, tarifa da transferência e o acerto
+  entre CNPJs, inteiro ou em parte, nos dois lados.
+- **Três migrações, só de acréscimo:** `20261222120000`, `20261222160000` e `20261222170000`. Nenhuma permissão mudou.
+- **Telas desligadas por padrão.** `FINANCE_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`). Vazia, continua a tela anterior, com os mesmos
+  dados. Como publicar, ligar, conferir e voltar: `docs/financeiro/TELA-NOVA.md`.
+- **Integrada na `develop` em 22/12/2026, com o OK do proprietário. Ainda não publicada.** O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
+  `.ai/reports/T-0101-review.md`.
+
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 
 - **Por quê:** pedido do proprietário de 22/12/2026. A busca só acontecia ao digitar os 8 números; num CEP já salvo, ou preenchido pela consulta
@@ -10,7 +44,7 @@ _Atualizado em 22/12/2026 pelo Claude._
   continua igual.
 - **O que o botão faz:** busca o CEP do campo, repete a busca que falhou e pede os 8 números quando faltam. O que a pessoa digitou não é trocado:
   a tela mostra o endereço do CEP e diz quais campos manteve.
-- **Ainda não está no ar.**
+- **No ar desde 22/12/2026, às 17h53** (publicação 148, producao `d9723781`), nas duas unidades. Falta conferir com login e um CEP de verdade.
 
 ## Vendas e Caixa (PDV): vender, receber e encaminhar no mesmo atendimento (22/12/2026, contratos 0.83.0 sem mudança, ADR-0063, T-0100)
 

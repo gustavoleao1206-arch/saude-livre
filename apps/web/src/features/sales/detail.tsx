@@ -7,6 +7,9 @@ import { CommerceForm } from "@/features/sales/form-errors";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useFrontDesk, usePdv } from "./rollout";
+import { TermStatus } from "@/features/packages/contract/status";
+import { recordHref } from "@/features/patients/redesign/return";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 import { PdvSale } from "./pdv/sale";
 import { SaleHandoff } from "./desk-panel";
 import { useCallback, useState, useEffect } from "react";
@@ -168,6 +171,7 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
   );
   const desk = useFrontDesk();
   const pdv = usePdv();
+  const contracting = usePatientRedesign();
   const [action, setAction] = useState<"pay" | "cancel" | "exchange" | null>(desk && receive ? "pay" : null),
     [beneficiary, setBeneficiary] = useState<C.DoseEntitlement | null>(null),
     [correction, setCorrection] = useState<C.SalePayment | null>(null),
@@ -290,10 +294,14 @@ function SaleDetail({ id, receive }: { id: string; receive: boolean }) {
                     <p>{i.beneficiary?.name}</p>
                     <PackageWarnings item={i} />
                     {i.package && (
-                      <Link className="underline" href={`/vendas/${sale.id}/pacote/${i.id}`}>
-                        Imprimir termo do pacote
+                      <Link
+                        className={contracting ? "mr-2 underline" : "underline"}
+                        href={`/vendas/${sale.id}/pacote/${i.id}`}
+                      >
+                        {contracting ? "Contratação e termo" : "Imprimir termo do pacote"}
                       </Link>
                     )}
+                    {contracting && i.package && <TermStatus status={i.package.term} />}
                     {i.intent && <p>{C.SALE_ITEM_INTENT_LABELS[i.intent]}</p>}
                   </td>
                   <td>{i.quantity}</td>
@@ -554,6 +562,7 @@ export function SaleActions({
 }) {
   const { sales, can } = useCommerce();
   const [payerIncomplete, setPayerIncomplete] = useState(false);
+  const contracting = usePatientRedesign();
   const [action, setAction] = useState<"confirm" | "discard" | "cancel" | null>(null);
 
   return (
@@ -626,7 +635,14 @@ export function SaleActions({
               </>
             )}
             {payerIncomplete && can("patients.write") && (
-              <Link className="underline" href="/pacientes">
+              <Link
+                className="underline"
+                href={
+                  contracting && sale.payer
+                    ? recordHref(sale.payer.personId, { place: "venda", sale: sale.id }, "cpf")
+                    : "/pacientes"
+                }
+              >
                 Completar cadastro
               </Link>
             )}

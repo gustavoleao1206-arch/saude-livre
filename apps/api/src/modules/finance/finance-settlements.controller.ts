@@ -35,6 +35,7 @@ import {
   type FinanceTransferCreateInput,
   type SettlementBatchCreateInput,
 } from './finance-settlements.service.js';
+import { FinanceTitlesService } from './finance-titles.service.js';
 
 const NETWORK = { scope: 'network' } as const;
 const MONEY_PROBLEMS = [
@@ -154,6 +155,7 @@ export class SettlementsController {
 export class FinanceTransfersController {
   constructor(
     private readonly settlements: FinanceSettlementsService,
+    private readonly titles: FinanceTitlesService,
     private readonly idempotency: IdempotencyService,
   ) {}
 
@@ -194,7 +196,7 @@ export class FinanceTransfersController {
         storeResponse: false,
         required: true,
       },
-      () => this.settlements.createTransfer(auth, meta.client, body),
+      () => this.titles.createTransfer(auth, meta.client, body),
       { idOf: (t) => t.id, reload: (t) => this.settlements.getTransfer(auth, t) },
     );
   }

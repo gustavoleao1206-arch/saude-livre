@@ -123,6 +123,8 @@ interface TitleRow {
   issued_on: Date;
   due_on: Date | null;
   open: Num;
+  /** O valor de venda do que falta receber: no cartão, `open` já vem sem a taxa. */
+  gross: Num;
   settled_amount: Num;
   withholdings: unknown;
 }
@@ -293,7 +295,9 @@ export class BankReconciliationService {
       SELECT t.id, t.direction, t.origin, t.description, t.counterparty_name,
              coalesce(t.company_id, t.supplier_id, t.acquirer_id) AS counterparty_id, u.name AS unit_name, t.acquirer_id,
              q.name AS acquirer_name, t.issued_on, t.due_on, t.settled_amount, t.withholdings,
-             (coalesce(t.net_amount, t.amount) - t.settled_amount) * CASE WHEN t.direction = 'payable' THEN -1 ELSE 1 END AS open
+             (coalesce(t.net_amount, t.amount) - t.settled_amount) * CASE WHEN t.direction = 'payable' THEN -1 ELSE 1 END AS open,
+             round((coalesce(t.net_amount, t.amount) - t.settled_amount) * t.amount
+                   / nullif(coalesce(t.net_amount, t.amount), 0), 2) AS gross
         FROM finance_titles t
         JOIN units u ON u.id = t.unit_id
         LEFT JOIN card_acquirers q ON q.id = t.acquirer_id
@@ -361,6 +365,7 @@ export class BankReconciliationService {
         acquirer: { id, name: titles[0]!.acquirer_name ?? '' },
         dueOn,
         open: titles.reduce((sum, t) => sum + cents(t.open), 0n),
+        gross: titles.reduce((sum, t) => sum + cents(t.gross), 0n),
         installments: titles.length,
         titles: titles.length > MAX_SETTLEMENT_LINES ? [] : titles,
       };
@@ -531,6 +536,7 @@ export class BankReconciliationService {
           kind: 'movement',
           label: view.description,
           on: view.businessDate,
+          card: null,
           resolution: { kind: 'match', movementIds: [view.id] },
         });
       }
@@ -558,6 +564,7 @@ export class BankReconciliationService {
             kind: 'deposit' as const,
             label: `Depósito · ${d.from}`,
             on: dateOf(d.sent_on),
+            card: null,
             resolution: { kind: 'deposit' as const, transferId: d.id, note: null },
           })),
           ...cards.flatMap((c) =>
@@ -571,6 +578,11 @@ export class BankReconciliationService {
                     kind: 'card' as const,
                     label: `Repasse ${c.acquirer.name} · ${c.titles.length === 1 ? '1 parcela' : `${c.titles.length} parcelas`}`,
                     on: c.dueOn,
+                    card: {
+                      gross: centsToMoney(c.gross),
+                      fee: centsToMoney(c.gross - c.open),
+                      net: centsToMoney(c.open),
+                    },
                     resolution: this.settle(c.titles.map((t) => ({ id: t.id, open: m2(t.open), withholdings: [] }))),
                   },
                 ],
@@ -584,14 +596,15 @@ export class BankReconciliationService {
               ...bankTitleMatch(t),
               kind: 'title' as const,
               label: `${t.description} · ${t.counterparty}`,
+              card: null,
               resolution: this.settle([t]),
             };
           }),
         ];
         const byKey = new Map(candidates.map((c) => [c.key, c]));
         for (const p of matchBankLines(left, candidates)) {
-          const { kind, label, on, resolution } = byKey.get(p.key)!;
-          found.set(p.lineId, { kind, label, on, resolution });
+          const { kind, label, on, card, resolution } = byKey.get(p.key)!;
+          found.set(p.lineId, { kind, label, on, card, resolution });
         }
       }
       const items = rows.flatMap((r) => {

@@ -85,6 +85,21 @@ test("família vendida, recebida em duas partes e levada à sala numa tela só, 
       await page.screenshot({ path: join(process.env.CCA_EVIDENCE, `pdv-real-${name}.png`), animations: "disabled" });
   };
 
+  // A unidade atende das 0h às 23h55, para o teste não depender da hora em que roda (o padrão da rede fecha às 18h).
+  const schedule = await api<C.UnitSchedule>(`/appointment-schedules/${unitId}`);
+  const opened = await context.request.put(`/api/v1/appointment-schedules/${unitId}`, {
+    headers,
+    data: {
+      version: schedule.version,
+      slotMinutes: 5,
+      capacityPerSlot: 1,
+      minNoticeMinutes: 0,
+      maxAdvanceDays: 365,
+      hours: [1, 2, 3, 4, 5, 6, 7].map((weekday) => ({ weekday, start: "00:00", end: "23:55" })),
+    } satisfies C.UnitScheduleUpdateRequest,
+  });
+  expect(opened.ok(), `grade da unidade · HTTP ${String(opened.status())}`).toBe(true);
+
   // --- Cadastros sintéticos: duas pessoas, uma vacina com lote de 10 doses, o preço e o caixa.
   const tag = Array.from({ length: 6 }, () => String.fromCharCode(65 + randomInt(26))).join("");
   const person = (name: string) =>
@@ -156,7 +171,8 @@ test("família vendida, recebida em duas partes e levada à sala numa tela só, 
   });
   const pick = async (name: string) => {
     await page.getByRole("combobox", { name: "Paciente para novos itens" }).fill(name);
-    await page.getByRole("option", { name, exact: true }).click();
+    // Com a ficha nova (ADR-0065), a opção traz também o nascimento e o CPF mascarado.
+    await page.getByRole("option", { name: new RegExp(`^${name}`) }).click();
   };
   const add = async () => {
     await page.getByRole("combobox", { name: /Buscar vacina/ }).fill(vaccineName);
@@ -234,8 +250,9 @@ test("família vendida, recebida em duas partes e levada à sala numa tela só, 
   // --- A sala, uma pessoa por vez. Domingo e feriado a agenda fecha: a recusa aparece e a venda não muda.
   await page.getByRole("button", { name: "Encaminhar 2 pessoas à sala" }).click();
   const steps = page.getByRole("region", { name: "Próximos passos" });
-  const today = C.localDateTimeOf(new Date(), unit.timezone).date;
-  const closed = new Date(`${today}T12:00:00Z`).getUTCDay() === 0 || C.holidayOn(today, unit) !== null;
+  const { date: today, time } = C.localDateTimeOf(new Date(), unit.timezone);
+  const closed =
+    new Date(`${today}T12:00:00Z`).getUTCDay() === 0 || C.holidayOn(today, unit) !== null || time >= "23:55";
   if (closed) {
     await expect(steps.getByRole("alert")).toHaveCount(2);
     expect((await rights()).map((d) => d.status)).toEqual(["pending", "pending"]);

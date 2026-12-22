@@ -67,6 +67,7 @@ import {
   type SaleRow,
   saleView,
 } from './sale-views.js';
+import { type DraftContract, SalePartiesService } from './sale-parties.service.js';
 import { unitToday } from '../cash/cash.service.js';
 import { currentPrices, priceKey } from './sales-config.service.js';
 import {
@@ -156,6 +157,7 @@ export class SalesService {
     private readonly cursors: CursorCodec,
     private readonly clock: ClockService,
     @Inject(APP_ENV) private readonly env: Pick<Env, 'SALES_DESK_UNITS'>,
+    private readonly parties: SalePartiesService,
   ) {}
 
   private canRead(auth: RequestAuth) {
@@ -579,10 +581,12 @@ export class SalesService {
     totals: ReturnType<typeof priceSale>,
     firstPosition = 1,
     packageRefs: readonly (PackageRef | null)[] = [],
-  ): Promise<void> {
+    contracts: readonly DraftContract[] = [],
+  ): Promise<string[]> {
+    const ids: string[] = [];
     for (const [i, item] of items.entries()) {
       const line = totals.lines[i]!;
-      await tx.saleItem.create({
+      const row = await tx.saleItem.create({
         data: {
           tenantId,
           saleId,
@@ -605,8 +609,44 @@ export class SalesService {
           discountAmount: centsToMoney(line.discount),
           total: centsToMoney(line.total),
         },
+        select: { id: true },
       });
+      ids.push(row.id);
+      const contract = contracts[i]?.contract;
+      if (contract) {
+        await tx.packageContract.create({
+          data: {
+            tenantId,
+            saleItemId: row.id,
+            contractorPersonId: contract.contractorPersonId,
+            legalRepresentativePersonId: contract.legalRepresentativePersonId,
+            debtAssumedByPersonId: contract.debtAssumedByPersonId,
+            review: contract.review as Prisma.InputJsonValue,
+            version: contract.version,
+            decidedAt: contract.decidedAt,
+            decidedBy: contract.decidedBy,
+          },
+        });
+      }
     }
+    return ids;
+  }
+
+  /** ADR-0065: as escolhas de cada pacote do rascunho (as enviadas, ou as já gravadas quando a tela não as envia). */
+  private contractsFor(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    unitId: string,
+    input: { items: readonly SaleItemRequest[] },
+    previous: SaleRow['items'] = [],
+  ) {
+    return this.parties.forDraft(tx, {
+      items: input.items,
+      previous,
+      tenantId: auth.session.tenantId,
+      userId: auth.user.id,
+      timezone: auth.units.find((u) => u.id === unitId)?.timezone ?? 'America/Sao_Paulo',
+    });
   }
 
   async create(auth: RequestAuth, client: ClientInfo, input: SaleCreateInput): Promise<Sale> {
@@ -647,7 +687,25 @@ export class SalesService {
           updatedBy: auth.user.id,
         },
       });
-      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals, 1, packageRefs);
+      const contracts = await this.contractsFor(tx, auth, input.unitId, input);
+      const itemIds = await this.writeItems(
+        tx,
+        auth.session.tenantId,
+        sale.id,
+        input.items,
+        listPrices,
+        totals,
+        1,
+        packageRefs,
+        contracts,
+      );
+      await this.parties.auditDraft(
+        tx,
+        { ...actorOf(auth, client), unitId: input.unitId, unitName: null },
+        sale.id,
+        itemIds,
+        contracts,
+      );
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -670,7 +728,8 @@ export class SalesService {
     });
   }
 
-  private async writable(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<SaleRow> {
+  /** A venda travada para gravar: `sales.write` na unidade dela, balcão da unidade e acesso à empresa. */
+  async writable(tx: TenantTransactionClient, auth: RequestAuth, id: string): Promise<SaleRow> {
     const sale = await loadSale(tx, id, this.canRead(auth), true);
     if (!hasAt(auth.grants, sale.unitId, 'sales.write')) throw new ProblemException('access.forbidden');
     this.assertDeskUnit(auth, sale.unitId);
@@ -721,8 +780,26 @@ export class SalesService {
         input.saleDiscount,
         contract?.prices ?? null,
       );
+      const contracts = await this.contractsFor(tx, auth, sale.unitId, input, sale.items);
       await tx.saleItem.deleteMany({ where: { saleId: sale.id } });
-      await this.writeItems(tx, auth.session.tenantId, sale.id, input.items, listPrices, totals, 1, packageRefs);
+      const itemIds = await this.writeItems(
+        tx,
+        auth.session.tenantId,
+        sale.id,
+        input.items,
+        listPrices,
+        totals,
+        1,
+        packageRefs,
+        contracts,
+      );
+      await this.parties.auditDraft(
+        tx,
+        { ...actorOf(auth, client), unitId: sale.unitId, unitName: null },
+        sale.id,
+        itemIds,
+        contracts,
+      );
       await tx.sale.update({
         where: { id: sale.id },
         data: {
@@ -1095,6 +1172,11 @@ export class SalesService {
         });
       }
       await this.cancelAll(tx, sale, auth.user.id, input.reason);
+      await this.parties.cancelSentTerms(
+        tx,
+        { ...actorOf(auth, client), unitId: sale.unitId, unitName: null },
+        sale.id,
+      );
       if (sale.customerKind === 'company') {
         await reduceInvoice(tx, sale.id, 0n, auth.user.id, `Venda cancelada: ${input.reason}`, this.clock.now());
       }
@@ -1214,6 +1296,11 @@ export class SalesService {
       }
       if (rows.length) await tx.doseEntitlement.createMany({ data: rows });
       await applyCancellation(tx, lines, auth.user.id, now);
+      await this.parties.cancelSentTerms(
+        tx,
+        { ...actorOf(auth, client), unitId: sale.unitId, unitName: null },
+        sale.id,
+      );
       if (immediate) {
         const timezone = auth.units.find((unit) => unit.id === sale.unitId)!.timezone;
         await checkImmediateStock(tx, saleDay(sale.unitId, timezone, now), added, 'add');

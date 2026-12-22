@@ -326,3 +326,16 @@ export const CepValueSchema = z.string().regex(/^\d{8}$/);
 
 /** Formata o CEP como `00000-000`. */
 export const formatCep = (value: string): string => onlyDigits(value).replace(/^(\d{5})(\d{3})$/, '$1-$2');
+
+/** (0.87.0, ADR-0065) Telefone mascarado: `(82) •••••-1234`. O de fora do Brasil mostra só os quatro últimos. */
+export const maskPhone = (e164: string): string => {
+  const digits = onlyDigits(e164);
+  const last = digits.slice(-4);
+  return e164.startsWith('+55') ? `(${digits.slice(2, 4)}) •••••-${last}` : `+•••••${last}`;
+};
+
+/** (0.87.0, ADR-0065) E-mail mascarado: `m•••@exemplo.com`. */
+export const maskEmail = (email: string): string => {
+  const at = email.lastIndexOf('@');
+  return at < 1 ? '•••' : `${email.slice(0, 1)}•••${email.slice(at)}`;
+};

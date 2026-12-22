@@ -27,7 +27,7 @@ As respostas financeiras não contêm vacinas. PIX a confirmar usa contraparte g
 ```ts
 resetCommerceStore();
 commerceMockControls.latencyMs = 0;
-commerceMockControls.now = '2026-11-14T15:00:00Z';
+commerceMockControls.now = "2026-11-14T15:00:00Z";
 commerceMockControls.memberships[userId] = [
   { roleId: roleIds.unit_manager, unitId },
   { roleId: roleIds.network_admin, unitId: null },

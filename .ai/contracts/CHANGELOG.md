@@ -1,5 +1,104 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.87.0 — 2026-12-22 (Contratação e termo de cada pacote)
+
+ADR-0065, T-0102. Migração `20261222190000_m09_contratacao_e_termo`, só de acréscimo: `package_contracts`, `package_term_documents`,
+`package_term_signers` e `package_term_settings`. Os números 0.84.0 a 0.86.0 são do redesenho do Financeiro (ADR-0064), que anda em outra branch.
+
+### Novo
+- `SaleItemRequest.parties` (só em pacote): `contractorPersonId`, `legalRepresentativePersonId` e `debtAssumedByPersonId`. **Ausente mantém** as
+  escolhas já gravadas do mesmo pacote e beneficiário (as telas antigas não as enviam); **nulo limpa**. A mesma pessoa do contratante em
+  `debtAssumedByPersonId` vale como nulo: não há segundo devedor.
+- `SaleItem.package.parties` (nomes e `version` própria) e `SaleItem.package.term` (`sent`, `signed` ou `cancelled`).
+- `GET /sales/:id/items/:itemId/term` (`sales.read` na unidade da venda) → `PackageTermView`: a prévia preenchida pelo cadastro e pela
+  contratação, as pendências com o lugar exato que resolve cada uma (`target` e `personId`), quem assina com o destino mascarado, o que mudou
+  desde a conferência, o documento que vale e os envios cancelados. CPF e contato sempre mascarados. O total e as doses
+  são os contratados; o cancelamento aparece como pendência (`package_doses_cancelled`, `package_cancelled`), também no documento enviado.
+- `PUT /sales/:id/items/:itemId/parties` (`sales.write`): grava as escolhas no rascunho ou na venda confirmada, com a versão da contratação.
+  No rascunho, sobe também a versão da venda (`saleVersion`): o carrinho aberto em outra aba recebe 409 `resource.version_conflict`.
+  Com convite enviado ou termo assinado, 409 `package_term.locked`.
+- `POST /sales/:id/items/:itemId/term/print` (`sales.write`): o documento para o papel. Da venda confirmada, com o CPF completo, e fica na
+  auditoria; do orçamento, a prévia mascarada e sem número. `documentId` reimprime o que foi guardado, igual ao original. A impressão
+  com CPF gasta a cota do "Mostrar completo" (429 quando acaba).
+- `POST /sales/:id/items/:itemId/term/send` (`sales.write`; `Idempotency-Key`): recebe o `fingerprint` do que foi conferido. Recusa com 409
+  `package_term.changed` se algo mudou, 422 `package_term.incomplete` com pendência e 409 `package_term.signature_unavailable` sem provedor.
+- `POST /sales/:id/items/:itemId/term/cancel` (`sales.write`): invalida os convites e guarda o documento e as evidências. O assinado não se
+  cancela (409 `package_term.not_cancellable`).
+- `GET /patients/:id/package-contracts` (`sales.read`) → `PackageContractList`: os pacotes em que a pessoa é beneficiária, contratante, pagadora
+  ou responsável financeira, só das unidades em que a sessão tem a permissão. Como toda leitura de paciente, pede o
+  cabeçalho anti-CSRF.
+- `GET /package-term-settings` e `PUT /package-term-settings/:unitId` (`packages.manage`, rede): o representante da clínica e o contato de
+  cada unidade no termo.
+- `PACKAGE_TERM_MODEL_CLAUSES`/`PACKAGE_TERM_MODEL_BODY`: o texto oficial das nove cláusulas, com a razão social no campo `{{razao_social}}`.
+  `isPackageTermModel` diz se o termo publicado é o oficial, sem mudança de palavra.
+- `PACKAGE_TERM_FIELDS`, `fillTermFields`, `unknownTermFields` e `hasTermFields`: os campos `{{…}}` aceitos no texto.
+- `termContent`, `termPendencies` e `termSigners` (`package-term-build.ts`): a montagem única do termo, usada pela API e pela API fictícia.
+- `packagePartySuggestions` e `oneClickParties`: a regra única de sugestão pelo cadastro. O vínculo encerrado, o de pessoa inativa e o que
+  deixou de valer não entram; sem nascimento (`birthDateMissing`), ninguém é tratado como adulto; com mais de um representante, a
+  tela pede a escolha; o vínculo financeiro nunca vira dívida sozinho.
+- `maskPhone` e `maskEmail`.
+- Ações de auditoria `package_contract.*` e `package_term.printed|sent|signed|send_cancelled|settings_changed`.
+
+### Mudou
+- `PackageTermDraftRequest`: um campo `{{…}}` desconhecido no texto é recusado. Sairia impresso com as chaves.
+
+## 0.86.0 — 2026-12-22 (Financeiro, tela nova: busca, resumo, saldo projetado, crédito por cliente e acerto dos dois lados)
+
+ADR-0064, T-0101. Migrações `20261222160000_m06_financeiro_tela_nova` e `20261222170000_m06_encontro_de_contas`, só de acréscimo. Nenhum número
+que já existia muda: os campos novos vêm ao lado dos antigos.
+
+### Novo
+- `POST /finance/titles/search` (`finance.read`): a lista com texto (contraparte, documento, descrição e número da venda, sem acento nem maiúscula), janela
+  de vencimento (`overdue`, `today`, `next7`, `later`, `no_due`, sem sobreposição), período, `openOnly`, `approvalPending` e a ordem. O texto vai no corpo
+  porque pode ser o nome de uma pessoa.
+- `GET /finance/titles/summary?direction=&unitId=` (`finance.read`): quantidade e saldo em aberto em cada janela, a conferir e a aprovar.
+- `CashFlow.projection`: o saldo dia a dia, com o realizado até hoje (`cutoff`) e o previsto daí em diante, o primeiro dia negativo e o motivo quando o saldo
+  não aparece (`network_account`, `cash_session`). O a pagar vencido entra hoje; o a receber vencido fica à parte.
+- `GET /finance/movements` (`finance.read`): os lançamentos que explicam o fluxo, com a mesma regra do realizado. O caixa em uso fica de fora (decisão 20).
+- `POST /finance/customer-advances/customers/search` e `GET /finance/customer-advances/customers/:kind/:id` (`finance.read`): o crédito por cliente e o extrato
+  dele. O nome da pessoa só vem para quem tem `sales.read` na unidade da venda.
+- `POST /finance/customer-advances/offsets` (`finance.write`; `Idempotency-Key`): o crédito de uma empresa abate uma fatura dela, do mesmo CNPJ. São duas baixas
+  ligadas pela conta em trânsito, sem dinheiro no caixa nem no banco.
+- `GET /finance/intercompany/position` (`finance.read`, rede): quem deve a quem, com o que falta fechar e o que falta pagar.
+- `POST /finance/intercompany/closings/:id/settlements` (`finance.write`, rede; `Idempotency-Key`): paga na conta do devedor e recebe na do credor, inteiro ou
+  em parte. A conta a pagar continua precisando da conferência e da aprovação de outra pessoa.
+- `POST /finance/recurring-payables/:id/pause` e `/resume` (`finance.write`): situação `paused`, com `paused` e `resumed`. Os meses parados não são gerados.
+- `BankSuggestion.card` (nulo fora do cartão): o vendido, a taxa e o líquido do repasse sugerido.
+- `FinanceTransferListQuery` ganha `accountId` (qualquer um dos lados), `from` e `to` (o dia em que o dinheiro saiu).
+- `FinanceTransferCreateRequest.fee` e `FinanceTransfer.fee`: a tarifa do banco nasce junto, como despesa já paga, e se estorna na própria conta.
+- `FinanceStatement.items[].titles` e `titlesCount`: as contas que o movimento baixou, para o extrato dizer quem pagou ou recebeu, como no fluxo.
+- `FinanceStatement.period` (inicial, entradas, saídas e final), `SettlementBatch.link`, `FinanceTitleSettlement.linkKind`, `IntercompanyClosingPair.receivable` e
+  `payable`, `otherLegalEntityId` no extrato do acerto e a função `recurringDueDates`.
+- Ações de auditoria `finance.recurring_paused`, `finance.recurring_resumed`, `finance.credit_offset_recorded` e `intercompany.settled`.
+
+### Mudou
+- `POST /finance/settlements/:id/reversal`: a baixa ligada desfaz os dois lados juntos.
+
+## 0.85.0 — 2026-12-22 (Leitura do documento da conta a pagar e vínculo com a conta que já existe)
+
+ADR-0064, T-0101. Migração `20261222120000_m06_documento_da_conta`, só de acréscimo. A 0.84.0 ficou reservada para a frente de caixa
+(ADR-0063), que não precisou dela: o número não existe.
+
+### Novo
+- `POST /finance/titles/document-matches` (`finance.write`) → `FinanceDocumentMatchList`: as contas a pagar que podem ser as do documento lido, com o
+  nível (`duplicate`, `exact`, `possible`), os motivos e o que dá para fazer (`link`, `split`, `none`). Só leitura. Fornecedor e valor iguais, sozinhos,
+  dão no máximo `possible`.
+- `POST /finance/titles/link-document` (`finance.write`; `Idempotency-Key`) → `FinanceTitleList`: completa o vencimento, o código de pagamento e o número da
+  conta, ou divide a conta "a conferir" nas parcelas dos boletos, com a mesma origem. O valor total não muda, e repetir não muda nada.
+- `GET` e `POST /finance/titles/:id/attachments` e `GET /finance/titles/attachments/:id/file`: o arquivo original da conta (PDF, JPG, PNG, WebP ou XML; até 5 MB;
+  até 10 por conta). Só inclusão. O nome vai no cabeçalho `X-File-Name` (`encodeURIComponent`), nunca na URL.
+- `FinanceTitleDocumentDraft`: `supplier.cpfMasked`, `supplierSuggestions`, `series`, `issuedOn`, `documentTotal`, `parcels`, `uncertain`, `conflicts`, `payer`, `pages` e
+  `method`. O código de pagamento vale mais que o valor impresso, e a diferença vai em `conflicts`.
+- `DocumentReadingStatus.ocrEnabled`: o reconhecimento de texto das fotos está ligado no servidor.
+- `FinanceTitleCreateRequest`: `issuedOn` (a competência passa a ser a da emissão) e `parcels` (vencimento, valor e código de cada boleto).
+- Problemas `finance.payment_code_in_use` (409), `finance.attachment_invalid` (422) e `finance.attachment_limit` (409).
+- Ações de auditoria `finance.title_document_linked` e `finance.title_attachment_added`.
+
+### Mudou
+- `POST` e `PATCH /finance/titles`: o código de pagamento com valor fixo não entra em duas contas; a cancelada não conta (`finance.payment_code_in_use`).
+- `DocumentReadingWarning`: avisos novos (senha, arquivo com defeito, PDF sem texto nem imagem (`pdf_without_text`), foto sem reconhecimento, ilegível, páginas não lidas, mais de um boleto, mais de um fornecedor,
+  soma das parcelas, documento de outra unidade ou de outra empresa).
+
 ## 0.83.0 — 2026-12-21 (Tabela da tela de preços: o vigente, o agendado e a busca)
 
 ADR-0062, T-0099. Sem migração. Só leitura: nada muda no cadastro de preço nem nas rotas que já existem.

@@ -111,13 +111,19 @@ export function SupplyError({ error, reload }: { error?: unknown; reload?: () =>
     </div>
   );
 }
-function restoreFocus(origin: HTMLElement | null) {
+/** Devolve o foco a quem abriu a janela; se ele saiu da tela, à gaveta de baixo ou ao título da página. */
+export function restoreFocus(origin: HTMLElement | null, options?: FocusOptions) {
   if (origin?.isConnected && origin !== document.body && !origin.matches(":disabled")) {
-    origin.focus();
+    origin.focus(options);
     return;
   }
+  // Com uma gaveta ainda aberta por baixo, o foco fica nela: atrás dela, a página está fora do alcance do teclado.
+  const layer = Array.from(document.querySelectorAll<HTMLElement>('[role="dialog"][data-state="open"]')).at(-1);
   const fallback =
-    Array.from(document.querySelectorAll<HTMLElement>("[data-supply-result]")).find((el) => el.textContent) ??
+    Array.from((layer ?? document).querySelectorAll<HTMLElement>("[data-supply-result]")).find(
+      (el) => el.textContent,
+    ) ??
+    layer ??
     document.querySelector<HTMLElement>("main h1, h1");
   if (fallback) {
     fallback.tabIndex = -1;
@@ -289,11 +295,14 @@ export function ListState({
 export function Modal({
   title,
   description = "Confira os dados antes de confirmar.",
+  wide = false,
   onClose,
   children,
 }: {
   title: string;
   description?: string;
+  /** Duas colunas no computador (o documento ao lado dos campos): ocupa quase a tela, e o clique fora não fecha. */
+  wide?: boolean;
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -306,7 +315,8 @@ export function Modal({
       }}
     >
       <DialogContent
-        className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl"
+        className={`max-h-[90dvh] overflow-y-auto ${wide ? "sm:max-w-3xl lg:max-w-6xl" : "sm:max-w-2xl"}`}
+        onInteractOutside={wide ? (e) => e.preventDefault() : undefined}
         onCloseAutoFocus={(e) => {
           e.preventDefault();
           restoreFocus(focus);

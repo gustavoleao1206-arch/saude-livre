@@ -25,13 +25,22 @@ import { IsoDateSchema } from './patients.js';
  * recusar: `finance.approve` (rede).
  */
 
-export const FINANCE_RECURRING_STATUSES = ['draft', 'pending_approval', 'active', 'ended', 'cancelled'] as const;
+/** (0.86.0, ADR-0064) `paused`: não gera títulos até alguém retomar; os meses parados não são gerados depois. */
+export const FINANCE_RECURRING_STATUSES = [
+  'draft',
+  'pending_approval',
+  'active',
+  'paused',
+  'ended',
+  'cancelled',
+] as const;
 export const FinanceRecurringStatusSchema = z.enum(FINANCE_RECURRING_STATUSES, { error: 'Selecione a situação' });
 export type FinanceRecurringStatus = z.infer<typeof FinanceRecurringStatusSchema>;
 export const FINANCE_RECURRING_STATUS_LABELS: Record<FinanceRecurringStatus, string> = {
   draft: 'Rascunho',
   pending_approval: 'A aprovar',
   active: 'Ativa',
+  paused: 'Pausada',
   ended: 'Encerrada',
   cancelled: 'Cancelada',
 };
@@ -65,6 +74,9 @@ export const FinanceRecurringPayableSchema = z
     rejected: ReasonStampSchema.nullable(),
     ended: ReasonStampSchema.nullable(),
     cancelled: ReasonStampSchema.nullable(),
+    /** (0.86.0) A última pausa e a última retomada. */
+    paused: ReasonStampSchema.nullable(),
+    resumed: PersonStampSchema.nullable(),
     version: z.number().int().min(1),
   })
   .meta({ id: 'FinanceRecurringPayable' });
@@ -101,7 +113,7 @@ export const FinanceRecurringCreateRequestSchema = z
   .meta({ id: 'FinanceRecurringCreateRequest' });
 export type FinanceRecurringCreateRequest = z.input<typeof FinanceRecurringCreateRequestSchema>;
 
-/** Alteração (rascunho, a aprovar ou ativo): o modelo ativo volta para "a aprovar". */
+/** Alteração (rascunho, a aprovar, ativo ou pausado): o modelo ativo ou pausado volta para "a aprovar". */
 export const FinanceRecurringUpdateRequestSchema = z
   .object({
     version: VersionSchema,
@@ -123,3 +135,25 @@ export const FinanceRecurringReasonRequestSchema = z
   .object({ version: VersionSchema, reason: cleanText(3, 300) })
   .meta({ id: 'FinanceRecurringReasonRequest' });
 export type FinanceRecurringReasonRequest = z.input<typeof FinanceRecurringReasonRequestSchema>;
+
+/**
+ * (0.86.0) Os próximos vencimentos do modelo a partir de `from`, no mesmo dia de cada mês (ou no último dia do mês): a prévia do
+ * que a alteração alcança. A mesma conta da geração na API.
+ */
+export const recurringDueDates = (
+  rule: { firstDueOn: string; lastDueOn: string | null },
+  from: string,
+  limit: number,
+): string[] => {
+  const [year, month, day] = rule.firstDueOn.split('-').map(Number) as [number, number, number];
+  const out: string[] = [];
+  for (let i = 0; out.length < limit && i < 1200; i++) {
+    const start = new Date(Date.UTC(year, month - 1 + i, 1));
+    const last = new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1, 0)).getUTCDate();
+    start.setUTCDate(Math.min(day, last));
+    const due = start.toISOString().slice(0, 10);
+    if (rule.lastDueOn && due > rule.lastDueOn) break;
+    if (due >= from) out.push(due);
+  }
+  return out;
+};

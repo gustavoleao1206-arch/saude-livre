@@ -143,7 +143,7 @@ test("lança conta manual, outro perfil aprova e baixa no banco", async ({ page,
   let d = page.getByRole("dialog");
   await d.getByLabel("Nome da contraparte", { exact: true }).fill("Prestador sintético E2E");
   await d.getByLabel("Descrição", { exact: true }).fill("Conta manual E2E");
-  await d.getByLabel("Documento", { exact: true }).fill("DOC-E2E");
+  await d.getByLabel("Número do documento", { exact: true }).fill("DOC-E2E");
   await d.getByLabel("Categoria", { exact: true }).selectOption({ index: 1 });
   await d.getByLabel("Valor", { exact: true }).fill("123,45");
   await confirm(d, "Lançar títulos");

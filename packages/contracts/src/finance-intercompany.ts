@@ -2,6 +2,7 @@ import { z } from 'zod';
 import {
   booleanQuery,
   cleanMultilineText,
+  cleanText,
   CursorQuerySchema,
   IsoDateTimeSchema,
   nullableFormField,
@@ -11,7 +12,7 @@ import {
   UuidSchema,
   VersionSchema,
 } from './common.js';
-import { SignedMoneyValueSchema } from './finance.js';
+import { FinanceTitleStatusSchema, SignedMoneyValueSchema } from './finance.js';
 import { MoneySchema, MoneyValueSchema, moneyToCents, UnitPriceValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
 import { StockLotRefSchema } from './stock.js';
@@ -150,6 +151,8 @@ export const IntercompanyEntryListQuerySchema = CursorQuerySchema.extend({
   competence: CompetenceSchema.optional(),
   /** O CNPJ de qualquer um dos lados. */
   legalEntityId: UuidSchema.optional(),
+  /** (0.86.0) Com `legalEntityId`: só as linhas entre os dois. */
+  otherLegalEntityId: UuidSchema.optional(),
   kind: IntercompanyEntryKindSchema.optional(),
   /** `true`: só as que ainda não entraram num fechamento valendo. */
   open: booleanQuery().optional(),
@@ -196,6 +199,16 @@ export const IntercompanyBalanceSchema = z
   .meta({ id: 'IntercompanyBalance' });
 export type IntercompanyBalance = z.infer<typeof IntercompanyBalanceSchema>;
 
+/** (0.86.0, ADR-0064) A conta de um dos lados do acerto e o que falta nela. */
+export const IntercompanyTitleSideSchema = z.object({
+  titleId: UuidSchema,
+  status: FinanceTitleStatusSchema,
+  openAmount: MoneyValueSchema,
+  /** A pagar: ainda precisa da conferência ou da aprovação de outra pessoa antes da baixa. */
+  blocked: z.boolean(),
+});
+export type IntercompanyTitleSide = z.infer<typeof IntercompanyTitleSideSchema>;
+
 export const IntercompanyClosingPairSchema = IntercompanyPairSchema.extend({
   /** As unidades em que os títulos entraram (a mais antiga de cada CNPJ; pergunta Q2 do ADR-0030). */
   creditorUnit: UnitRefSchema,
@@ -203,6 +216,9 @@ export const IntercompanyClosingPairSchema = IntercompanyPairSchema.extend({
   /** Os títulos do M06 (nulos com o líquido zero). */
   receivableTitleId: UuidSchema.nullable(),
   payableTitleId: UuidSchema.nullable(),
+  /** (0.86.0) Como está cada lado; nulos com o líquido zero. */
+  receivable: IntercompanyTitleSideSchema.nullable(),
+  payable: IntercompanyTitleSideSchema.nullable(),
 }).meta({ id: 'IntercompanyClosingPair' });
 export type IntercompanyClosingPair = z.infer<typeof IntercompanyClosingPairSchema>;
 
@@ -267,3 +283,73 @@ export function firstDayAfter(competence: string): string {
   const [y, m] = competence.split('-').map(Number) as [number, number];
   return m === 12 ? `${String(y + 1)}-01-01` : `${String(y)}-${String(m + 1).padStart(2, '0')}-01`;
 }
+
+// ---------------------------------------------------------------- quem deve a quem (0.86.0, ADR-0064)
+
+const positionSource = z.object({
+  entries: z.number().int().min(0),
+  doses: z.number().int(),
+  amount: SignedMoneyValueSchema,
+});
+
+/**
+ * O que um CNPJ deve ao outro hoje. Os valores com sinal são do ponto de vista do devedor: positivo aumenta o que ele deve, negativo
+ * abate. `toClose` + a soma de `open` dos fechamentos = `total`.
+ */
+export const IntercompanyPositionPairSchema = z
+  .object({
+    debtor: IntercompanyEntitySchema,
+    creditor: IntercompanyEntitySchema,
+    /** Nunca negativo. Zero: os dois lados se compensam. */
+    total: MoneyValueSchema,
+    /** As linhas que ainda não entraram num fechamento, por motivo. */
+    toClose: z.object({
+      amount: SignedMoneyValueSchema,
+      dose: positionSource,
+      transfer: positionSource,
+      since: CompetenceSchema.nullable(),
+    }),
+    /** Os fechamentos com saldo. */
+    closings: z.array(
+      z.object({
+        id: UuidSchema,
+        number: z.number().int().min(1),
+        competence: CompetenceSchema,
+        dueOn: IsoDateSchema,
+        /** O líquido do fechamento e o que falta pagar dele. */
+        netAmount: SignedMoneyValueSchema,
+        open: SignedMoneyValueSchema,
+        /** Só um dos lados foi baixado: quanto falta registrar, e em qual conta. */
+        unmatched: z.object({ side: z.enum(['receivable', 'payable']), amount: MoneyValueSchema }).nullable(),
+        debtorUnit: UnitRefSchema,
+        creditorUnit: UnitRefSchema,
+      }),
+    ),
+  })
+  .meta({ id: 'IntercompanyPositionPair' });
+export type IntercompanyPositionPair = z.infer<typeof IntercompanyPositionPairSchema>;
+
+/** `GET /finance/intercompany/position` (`finance.read`, de rede). */
+export const IntercompanyPositionSchema = z
+  .object({ asOf: IsoDateTimeSchema, pairs: z.array(IntercompanyPositionPairSchema) })
+  .meta({ id: 'IntercompanyPosition' });
+export type IntercompanyPosition = z.infer<typeof IntercompanyPositionSchema>;
+
+/**
+ * `POST /finance/intercompany/closings/:id/settlements` (`finance.write`, de rede, `Idempotency-Key`): paga o acerto na conta do
+ * devedor e o recebe na conta do credor, numa operação só. As duas baixas ficam ligadas, e o estorno de uma desfaz a outra. O CRM só
+ * registra: quem faz o pagamento é o banco.
+ */
+export const IntercompanySettlementRequestSchema = z
+  .object({
+    creditorLegalEntityId: z.uuid({ error: 'Selecione o CNPJ que recebe' }),
+    debtorLegalEntityId: z.uuid({ error: 'Selecione o CNPJ que paga' }),
+    amount: MoneySchema.refine((v) => moneyToCents(v) > 0n, 'O valor precisa ser maior que zero'),
+    settledOn: IsoDateSchema,
+    debtorAccountId: z.uuid({ error: 'Selecione a conta de quem paga' }),
+    creditorAccountId: z.uuid({ error: 'Selecione a conta de quem recebe' }),
+    reference: nullableFormField(cleanText(1, 120)).default(null),
+  })
+  .meta({ id: 'IntercompanySettlementRequest' });
+export type IntercompanySettlementRequest = z.input<typeof IntercompanySettlementRequestSchema>;
+export type IntercompanySettlementInput = z.output<typeof IntercompanySettlementRequestSchema>;

@@ -1,6 +1,7 @@
 import {
   ArrowDownToLine,
   ArrowLeftRight,
+  ArrowRightLeft,
   ArrowUpFromLine,
   BadgePercent,
   Banknote,
@@ -11,8 +12,10 @@ import {
   CalendarCheck,
   CalendarClock,
   CalendarDays,
+  CalendarSync,
   ChartNoAxesColumn,
   ChartNoAxesCombined,
+  ClipboardCheck,
   FileArchive,
   FileDown,
   FileUp,
@@ -55,6 +58,8 @@ export type NavigationItem = {
   /** A permissão vale só por um papel da rede toda: a tela não é de uma unidade. */
   network?: true;
   status: "available" | "soon";
+  /** Subtítulo do item dentro do grupo: o Financeiro com a tela nova (ADR-0064). */
+  section?: string;
   /** Contador ao lado do item. Só com número real vindo da API (nenhum item tem no M01). */
   badge?: number;
 };
@@ -469,15 +474,73 @@ export const navigation: NavigationGroup[] = [
   },
 ];
 /**
+ * (ADR-0064) O Financeiro com a tela nova: a navegação das dez rotas fica só aqui, em quatro grupos curtos. O caixa é o
+ * item da frente de caixa (ou a gestão, com o PDV), que não muda de regra.
+ */
+const financeItem = (
+  section: string,
+  id: string,
+  label: string,
+  path: string,
+  icon: LucideIcon,
+  extra: Partial<NavigationItem> = {},
+): NavigationItem => ({
+  id,
+  section,
+  label,
+  href: `/financeiro${path}`,
+  icon,
+  permission: "finance.read",
+  status: "available",
+  ...extra,
+});
+const [cashItem] = navigation.find((g) => g.label === GROUPS.finance)!.items;
+export const FINANCE_SECTIONS = {
+  overview: "Visão geral",
+  titles: "Recebimentos e pagamentos",
+  banks: "Bancos",
+  admin: "Administração",
+} as const;
+export const financeWorkspaceItems: NavigationItem[] = [
+  financeItem(FINANCE_SECTIONS.overview, "finance", "Fluxo de caixa", "", Wallet),
+  { ...cashItem!, section: FINANCE_SECTIONS.overview },
+  {
+    id: "cash-review",
+    section: FINANCE_SECTIONS.overview,
+    label: "Conferência de caixas",
+    href: "/vendas/aprovacoes",
+    icon: ClipboardCheck,
+    anyPermission: ["finance.read", "finance.write"],
+    status: "available",
+  },
+  financeItem(FINANCE_SECTIONS.titles, "receivables", "Contas a receber", "/receber", ArrowDownToLine),
+  financeItem(FINANCE_SECTIONS.titles, "payables", "Contas a pagar", "/pagar", ArrowUpFromLine),
+  financeItem(FINANCE_SECTIONS.titles, "customer-advances", "Adiantamento de clientes", "/adiantamentos", HandCoins),
+  financeItem(FINANCE_SECTIONS.titles, "recurring-payables", "Despesas fixas", "/despesas-fixas", CalendarSync),
+  financeItem(FINANCE_SECTIONS.banks, "finance-accounts", "Contas e extratos", "/contas", Landmark),
+  financeItem(FINANCE_SECTIONS.banks, "finance-transfers", "Transferências", "/transferencias", ArrowRightLeft),
+  financeItem(FINANCE_SECTIONS.banks, "reconciliation", "Conciliação", "/conciliacao", ListChecks),
+  financeItem(
+    FINANCE_SECTIONS.admin,
+    "finance-settings",
+    "Configurações do Financeiro",
+    "/configuracoes",
+    SlidersHorizontal,
+  ),
+  financeItem(FINANCE_SECTIONS.admin, "intercompany", "Acerto entre CNPJs", "/acerto-entre-cnpjs", Scale, {
+    network: true,
+  }),
+];
+/**
  * O menu do papel. `networkPermissions` são as permissões dos papéis da rede toda; sem elas, os itens de rede não
  * aparecem. `catalog`: o catálogo novo está ligado na unidade ativa, e quem vende também o consulta (ADR-0060). `pdv`:
  * Vendas e Caixa está ligado na unidade ativa (ADR-0063): a venda e o próprio caixa ficam em Comercial, e o Financeiro
- * ganha a gestão das mesmas sessões. Só experiência de uso: quem autoriza é a API.
+ * ganha a gestão das mesmas sessões. `finance`: a tela nova do Financeiro (ADR-0064). Só experiência de uso: quem autoriza é a API.
  */
 export function visibleNavigation(
   permissions: PermissionCode[],
   networkPermissions: PermissionCode[] = [],
-  { catalog = false, pdv = false }: { catalog?: boolean; pdv?: boolean } = {},
+  { catalog = false, pdv = false, finance = false }: { catalog?: boolean; pdv?: boolean; finance?: boolean } = {},
 ) {
   const named = (item: NavigationItem): NavigationItem => {
     if (!pdv) return item;
@@ -496,13 +559,20 @@ export function visibleNavigation(
   };
   const allows = (item: NavigationItem) => {
     if (item.id === "catalog" && catalog && permissions.includes("sales.read")) return true;
+    // Com o PDV, a gestão de caixas já traz a conferência; quem aprova vendas chega a ela por Vendas.
+    if (item.id === "cash-review" && (pdv || permissions.includes("sales.approve"))) return false;
     const granted = item.network ? networkPermissions : permissions;
     if (item.anyPermission) return item.anyPermission.some((p) => granted.includes(p));
     if (!item.permission || granted.includes(item.permission)) return true;
     return item.id === "applications" && granted.includes("applications.write");
   };
   return navigation
-    .map((group) => ({ ...group, items: group.items.map(named).filter(allows) }))
+    .map((group) => ({
+      ...group,
+      items: (finance && group.label === GROUPS.finance ? financeWorkspaceItems : group.items)
+        .map(named)
+        .filter(allows),
+    }))
     .filter((group) => group.items.length);
 }
 export const quickActions: NavigationItem[] = [

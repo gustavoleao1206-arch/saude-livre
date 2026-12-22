@@ -45,6 +45,8 @@ export * from './sale-price-table.js';
 export * from './cash.js';
 export * from './companies.js';
 export * from './finance-titles.js';
+// (0.85.0, ADR-0064) O documento da conta a pagar: a conta que já existe, o vínculo do boleto e o arquivo guardado.
+export * from './finance-title-documents.js';
 export * from './finance-recurring.js';
 export * from './finance-settlements.js';
 export * from './bank-statement-file.js';
@@ -99,3 +101,8 @@ export * from './catalog-workspace.js';
 export * from './catalog-rules.js';
 export * from './package-offers.js';
 export * from './package-journey.js';
+export * from './package-parties.js';
+export * from './package-term-fields.js';
+export * from './package-term-model.js';
+export * from './package-term-build.js';
+export * from './package-contract.js';

@@ -6,7 +6,11 @@ import { Button } from "@/components/ui/button";
 import { CommercePage, useCommerce, useLoad, LoadState, allPages, formatMoney } from "@/features/sales/shared";
 import { usePackages, Composition } from "./shared";
 import "@/features/sales/print.css";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
+import { Term, TermPage } from "./contract/term-page";
 export function PackagePrintPage({ id, itemId }: { id: string; itemId: string }) {
+  const redesign = usePatientRedesign();
+  if (redesign) return <TermPage id={id} itemId={itemId} />;
   return (
     <CommercePage title="Termo do pacote">
       <PackagePrint id={id} itemId={itemId} />
@@ -49,6 +53,10 @@ function PackagePrint({ id, itemId }: { id: string; itemId: string }) {
     };
   }, [printing]);
   const d = state.data;
+  // (ADR-0065) Com a tela nova desligada, dois casos seguem na contratação: o termo já enviado ou assinado, que é o
+  // documento guardado, e o texto com campos (o modelo oficial), que aqui sairia com as chaves à mostra.
+  if (C.partiesLocked(d?.item.package?.term) || (d?.term && C.hasTermFields(d.term.body)))
+    return <Term id={id} itemId={itemId} />;
   if (!d?.term || !d.version)
     return (
       <>

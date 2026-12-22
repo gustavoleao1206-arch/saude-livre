@@ -18,6 +18,8 @@ import { StatusBadge } from "@/components/ds/status-badge";
 import { GuardianFields, TextField, RelationshipFields } from "./fields";
 import { MotherSuggestion, type MotherGuardianInitial } from "./mother-suggestion";
 import { PatientSearch } from "./search";
+import { recordHref } from "./redesign/return";
+import { usePatientRedesign } from "./redesign/rollout";
 import {
   PersonList,
   dateLabel,
@@ -394,6 +396,8 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
     session.permissions.includes("sales.read") || session.permissions.includes("applications.write");
   const canReadApplications =
     session.permissions.includes("applications.read") || session.networkPermissions.includes("applications.read");
+  // (ADR-0065) Com a ficha nova, os vínculos mudam num lugar só.
+  const redesign = usePatientRedesign();
   const write = session.permissions.includes("patients.write"),
     reveal = session.permissions.includes("patients.identifiers.reveal");
   const canReactivate = ["deceased", "duplicate"].includes(p.inactivation?.reason ?? "")
@@ -433,6 +437,11 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
         </div>
         <div className="flex flex-wrap gap-2">
           {p.status === "active" && p.isPatient && <SaleShortcut personId={p.id} />}
+          {redesign && session.permissions.includes("sales.read") && (
+            <Button asChild variant="outline">
+              <Link href={`/pacientes/${p.id}/pacotes`}>Ver pacotes e termos</Link>
+            </Button>
+          )}
           <RecordControls
             label={p.displayName}
             variant="detail"
@@ -596,6 +605,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
               <Button
                 variant="outline"
                 onClick={() => {
+                  if (redesign) return router.push(recordHref(p.id, undefined, "responsavel"));
                   setGuardianInitial(undefined);
                   setAction("link");
                 }}
@@ -609,6 +619,7 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
                 patient={p}
                 onDone={done}
                 onLinkForm={(initial) => {
+                  if (redesign) return router.push(recordHref(p.id, undefined, "responsavel"));
                   setGuardianInitial(initial);
                   setAction("link");
                 }}
@@ -630,7 +641,10 @@ function PatientDetailContent({ patient: p, reload }: { patient: C.Patient; relo
                   <RecordControls
                     label={`Vínculo de ${g.guardian.displayName}`}
                     edit={{
-                      onSelect: () => setLinkAction({ link: g, end: false }),
+                      onSelect: () =>
+                        redesign
+                          ? router.push(recordHref(p.id, undefined, "vinculos"))
+                          : setLinkAction({ link: g, end: false }),
                       disabledReason: !write
                         ? "Sem permissão para alterar vínculos."
                         : p.status !== "active"

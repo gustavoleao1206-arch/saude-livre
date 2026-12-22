@@ -1,7 +1,7 @@
 // Rotas de PACIENTES da API fictícia dos E2E com mocks (somente testes; ver fake-api.ts). Mesmas
 // rotas, métodos e status da API real (M02 4.1–4.3); as regras e a massa são as do mock
-// `src/mocks/patients/data.ts` (o mesmo dos testes de componente), com uma massa NOVA por sessão: o
-// mock guarda o estado por tenant, e cada sessão recebe um tenant próprio.
+// `src/mocks/patients/data.ts` (o mesmo dos testes de componente), com uma massa por MUNDO (contexto do
+// navegador), no mesmo tenant fictício de vendas (`tenantOf`): a pessoa corrigida na ficha aparece no termo.
 //
 // Como a API real (M02 3.5):
 // - `X-Unit-Id` precisa ser uma unidade da sessão (`access.unit_not_allowed`) e vira a unidade da
@@ -9,7 +9,6 @@
 // - o cabeçalho anti-CSRF é exigido também no GET (`auth.csrf_failed`);
 // - `Idempotency-Key` é obrigatório nos três POST de criação (`validation_failed`); a repetição
 //   não é simulada.
-import { randomUUID } from "node:crypto";
 import { CSRF_HEADER_VALUE, type SessionContext } from "@sl/contracts";
 import type { PatientsData } from "../../src/features/patients/data";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
@@ -63,16 +62,15 @@ export interface PatientsRequest {
   search?: URLSearchParams;
 }
 
-export function createFakePatientsApi() {
+/** `tenantOf(mundo)`: o tenant fictício do mundo, o mesmo das vendas. */
+export function createFakePatientsApi(tenantOf: (world: string) => string) {
   // Sem espera artificial: a latência do mock é para a navegação no navegador, não para os E2E.
   patientMockControls.latencyMs = 0;
-  /** Um tenant fictício por sessão: o mock guarda a massa por tenant. */
-  const tenants = new Map<string, string>();
 
   const matches = (path: string) => ROUTES.some((r) => r.pattern.test(path));
 
   async function handle(
-    token: string,
+    world: string,
     session: SessionContext,
     request: PatientsRequest,
   ): Promise<{ status: number; body: unknown } | null> {
@@ -93,9 +91,7 @@ export function createFakePatientsApi() {
         }),
       );
     }
-    let tenantId = tenants.get(token);
-    if (!tenantId) tenants.set(token, (tenantId = randomUUID()));
-    const api = createPatientsMock({ ...session, tenant: { ...session.tenant, id: tenantId } });
+    const api = createPatientsMock({ ...session, tenant: { ...session.tenant, id: tenantOf(world) } });
     const ids = found.match!.slice(1).filter((v): v is string => v !== undefined);
     const result = await found.r.handler(api, ids, request.body as never, Object.fromEntries(request.search ?? []));
     return { status: found.r.status, body: result };

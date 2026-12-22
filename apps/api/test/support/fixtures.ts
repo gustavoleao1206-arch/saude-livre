@@ -874,6 +874,20 @@ export async function createTenantFixture(client: PrismaClient, label: string): 
         createdBy: user.id,
       },
     });
+    // ADR-0064: o arquivo original da conta.
+    await tx.financeTitleAttachment.create({
+      data: {
+        tenantId,
+        titleId: manualTitle.id,
+        unitId: unit.id,
+        fileName: 'conta.pdf',
+        contentType: 'application/pdf',
+        sizeBytes: 4,
+        sha256: '0'.repeat(64),
+        data: new Uint8Array([0x25, 0x50, 0x44, 0x46]),
+        createdBy: user.id,
+      },
+    });
 
     return {
       label,

@@ -170,6 +170,12 @@ const EnvSchema = z
     ASSERTIVA_CLIENT_ID: z.string().trim().min(1).max(512).optional(),
     ASSERTIVA_CLIENT_SECRET: z.string().trim().min(1).max(512).optional(),
     /**
+     * (ADR-0065) Assinatura eletrônica do termo do pacote. `disabled`: o envio fica indisponível e a impressão segue
+     * (padrão em produção: não há provedor contratado); `simulated`: grava o envio sem convidar ninguém (padrão fora de
+     * produção, recusado em produção).
+     */
+    SIGNATURE_PROVIDER: z.enum(['disabled', 'simulated']).optional(),
+    /**
      * (ADR-0022) Consulta do cartão CNPJ na Receita. `simulated`: dados fictícios, sem chamada externa (padrão fora de
      * produção, recusado em produção); `brasilapi`: dados abertos da Receita pela BrasilAPI, gratuita (padrão em
      * produção, escolha do proprietário em 28/11/2026); `disabled`: a consulta responde indisponível.
@@ -195,6 +201,11 @@ const EnvSchema = z
     DOCUMENT_READER: z.enum(['disabled', 'simulated', 'anthropic']).optional(),
     /** Segredo: só no ambiente do servidor, definido pelo dono da VPS (nunca no repositório). */
     ANTHROPIC_API_KEY: z.string().trim().min(20).optional(),
+    /**
+     * (ADR-0064) Reconhecimento de texto de fotos e páginas escaneadas no próprio servidor. `disabled` (padrão em todo
+     * ambiente): só o texto dos PDFs; `tesseract`: exige o programa na imagem do servidor (`INSTALL_OCR=true` na montagem).
+     */
+    DOCUMENT_OCR: z.enum(['disabled', 'tesseract']).default('disabled'),
     /**
      * (ADR-0015) Emissor de NFS-e. `simulated`: autoriza com chave fictícia, sem valor fiscal (padrão fora de
      * produção, recusado em produção); `disabled`: a fila não é processada (padrão em produção até o emissor
@@ -309,6 +320,10 @@ const EnvSchema = z
       path: ['CPF_LOOKUP_PROVIDER'],
     },
   )
+  .refine((env) => !(env.NODE_ENV === 'production' && env.SIGNATURE_PROVIDER === 'simulated'), {
+    message: 'A assinatura simulada não vale em produção (use disabled)',
+    path: ['SIGNATURE_PROVIDER'],
+  })
   .refine((env) => !(env.NODE_ENV === 'production' && env.CNPJ_LOOKUP_PROVIDER === 'simulated'), {
     message: 'A consulta de CNPJ simulada não vale em produção (use brasilapi ou disabled)',
     path: ['CNPJ_LOOKUP_PROVIDER'],
@@ -374,6 +389,7 @@ const EnvSchema = z
       FISCAL_PROVIDER,
       RNDS_PROVIDER,
       WHATSAPP_PROVIDER,
+      SIGNATURE_PROVIDER,
       ...env
     }) => ({
       ...env,
@@ -388,6 +404,8 @@ const EnvSchema = z
       DOCUMENT_READER: DOCUMENT_READER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       FISCAL_PROVIDER: FISCAL_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       RNDS_PROVIDER: RNDS_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
+      SIGNATURE_PROVIDER:
+        SIGNATURE_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
       WHATSAPP_PROVIDER:
         WHATSAPP_PROVIDER ?? (NODE_ENV === 'production' ? ('disabled' as const) : ('simulated' as const)),
     }),

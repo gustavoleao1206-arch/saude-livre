@@ -645,6 +645,7 @@ export function createStockMock(session: C.SessionContext): StockData {
       await write("stock.receive");
       return C.DocumentReadingStatusSchema.parse({
         aiEnabled: true,
+        ocrEnabled: false,
         monthlyLimit: 300,
         usedThisMonth: 0,
         estimatedCostUsd: "0.00",

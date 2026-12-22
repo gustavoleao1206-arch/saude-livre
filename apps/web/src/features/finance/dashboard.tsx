@@ -19,6 +19,9 @@ import {
   formatMoney,
 } from "@/features/sales/shared";
 import { SignedMoney, unitToday } from "./shared";
+import { CashFlowWorkspace } from "./workspace/cash-flow";
+import { FinanceSwitch } from "./workspace/frame";
+import { SettingsWorkspace } from "./workspace/settings";
 export const alertLabels: Record<C.FinanceAlertKind, string> = {
   title_to_review: "Títulos a conferir",
   payable_to_approve: "Pagamentos a aprovar",
@@ -34,9 +37,14 @@ export const alertLabels: Record<C.FinanceAlertKind, string> = {
 };
 export function FinanceDashboardPage() {
   return (
-    <CommercePage title="Fluxo de caixa" finance permission="finance.read">
-      <Dashboard />
-    </CommercePage>
+    <FinanceSwitch
+      next={<CashFlowWorkspace />}
+      classic={
+        <CommercePage title="Fluxo de caixa" finance permission="finance.read">
+          <Dashboard />
+        </CommercePage>
+      }
+    />
   );
 }
 function Dashboard() {
@@ -256,6 +264,9 @@ function Dashboard() {
   );
 }
 export function FinanceConfigurationPage() {
+  return <FinanceSwitch next={<SettingsWorkspace />} classic={<ClassicConfiguration />} />;
+}
+function ClassicConfiguration() {
   return (
     <CommercePage title="Configurações financeiras" finance permission="finance.read">
       <Section title="Configuração da rede">

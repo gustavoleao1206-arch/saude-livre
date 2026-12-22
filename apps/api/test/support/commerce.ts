@@ -1,6 +1,7 @@
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
 import type { TestBrowser } from './auth-app.js';
 import { inTenant } from './auth-fixtures.js';
+import { syntheticPdf } from './documents.js';
 import { chave, type Familia } from './patients.js';
 
 /**
@@ -40,6 +41,8 @@ export interface Comercial {
   readonly contratoId: string;
   /** (Etapa 4b, parte 3) Conta a pagar manual em aberto (contraparte em texto, categoria de despesa). */
   readonly tituloId: string;
+  /** (0.85.0) O arquivo original guardado nessa conta. */
+  readonly arquivoDaContaId: string;
   /** (0.16.1) Despesa fixa mensal em rascunho (contraparte em texto, categoria de despesa). */
   readonly despesaFixaId: string;
   /** (Etapa 4b, parte 4) Baixa de um título manual a receber na conta bancária, a linha e uma transferência. */
@@ -276,6 +279,14 @@ export async function semearComercial(
     empresaCnpj,
     contratoId: contrato.id,
     tituloId: titulos.items[0]!.id,
+    arquivoDaContaId: (
+      await created<{ id: string }>(
+        nav.post(`/finance/titles/${titulos.items[0]!.id}/attachments`, syntheticPdf({ lines: [`Conta ${rotulo}`] }), {
+          headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'conta.pdf', ...chave().headers },
+        }),
+        'arquivo da conta',
+      )
+    ).id,
     despesaFixaId: (
       await created<{ id: string }>(
         nav.post(

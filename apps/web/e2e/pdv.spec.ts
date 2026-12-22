@@ -208,6 +208,9 @@ test("T05 · sem caixa cadastrado: um aviso, o cadastro com volta e a venda prep
   await expect(page).toHaveURL(/\/financeiro\/contas\?voltar=balcao$/);
   await page.getByRole("link", { name: "Voltar ao balcão" }).click();
   await expect(page).toHaveURL(/\/vendas$/);
+  await expect(notice).toHaveCount(1);
+  // A tela ainda pode estar consultando o caixa: encerra a simulação sem falhar pela resposta que não terminou.
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("T05 · falha na consulta do caixa não vira “sem caixa”", async ({ page, context }) => {

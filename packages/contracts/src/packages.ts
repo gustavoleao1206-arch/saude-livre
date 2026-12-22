@@ -18,6 +18,7 @@ import { ApplicationDoseSchema } from './applications.js';
 import { PercentValueSchema } from './finance.js';
 import { allocateLargestRemainder, MoneyValueSchema } from './money.js';
 import { DoseEntitlementStatusSchema } from './sales.js';
+import { unknownTermFields } from './package-term-fields.js';
 
 /*
  * M09 Pacotes de vacinação — C-18 (0.14.0; `.ai/architecture/M09-pacotes.md`, seção 3; ADR-0016).
@@ -285,6 +286,17 @@ export type PackageTermList = z.infer<typeof PackageTermListSchema>;
  */
 export const PackageTermDraftRequestSchema = z
   .object({ body: cleanMultilineText(20, PACKAGE_TERM_BODY_MAX) })
+  .superRefine((v, ctx) => {
+    // (0.87.0, ADR-0065) Um campo que o sistema não preenche sairia impresso com as chaves.
+    const unknown = unknownTermFields(v.body);
+    if (unknown.length) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['body'],
+        message: `Campo desconhecido no texto: ${unknown.map((f) => `{{${f}}}`).join(', ')}`,
+      });
+    }
+  })
   .meta({ id: 'PackageTermDraftRequest' });
 export type PackageTermDraftRequest = z.input<typeof PackageTermDraftRequestSchema>;
 

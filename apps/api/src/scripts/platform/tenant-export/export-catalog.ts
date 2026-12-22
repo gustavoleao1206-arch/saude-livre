@@ -1,4 +1,5 @@
 import { FiscalDocumentCipher } from '../../../core/crypto/fiscal-document.js';
+import { PackageTermCipher } from '../../../core/crypto/package-term.js';
 import { PaymentKeyCipher } from '../../../core/crypto/payment-key.js';
 import { PiiCipher } from '../../../core/crypto/pii.js';
 import { nfeText } from '../../../modules/fiscal/nfe/nfe-reader.js';
@@ -41,6 +42,9 @@ export const EXCLUDED_COLUMNS: Readonly<Record<string, string>> = {
   'tenant_brands.logo': 'arquivo do logotipo (a rede tem o original; o tipo, as dimensões e o SHA-256 saem)',
   // ADR-0045 etapa 4: o conteúdo do arquivo do descarte, da avaliação técnica e da ocorrência do equipamento.
   'stock_attachments.data': 'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
+  // ADR-0064: o arquivo original da conta a pagar.
+  'finance_title_attachments.data':
+    'arquivo enviado (a rede tem o original; o nome, o tipo, o tamanho e o SHA-256 saem)',
   // ADR-0060: a foto da apresentação.
   'vaccine_product_images.data': 'foto da apresentação (a rede tem a original; o tipo, as dimensões e o SHA-256 saem)',
 };
@@ -96,12 +100,14 @@ export interface Openers {
   readonly pii: PiiCipher;
   readonly paymentKey: PaymentKeyCipher;
   readonly fiscalDocument: FiscalDocumentCipher;
+  readonly packageTerm: PackageTermCipher;
 }
 
 export const openersFrom = (env: { DATA_ENCRYPTION_KEY: string }): Openers => ({
   pii: new PiiCipher(env),
   paymentKey: new PaymentKeyCipher(env),
   fiscalDocument: new FiscalDocumentCipher(env),
+  packageTerm: new PackageTermCipher(env),
 });
 
 type Row = Record<string, unknown>;
@@ -227,6 +233,18 @@ export const DECRYPTED_COLUMNS: Readonly<Record<string, DecryptedColumn>> = {
           sealed,
         ),
       ),
+  },
+  // ADR-0065: o termo do pacote como foi enviado, e o comprovante de cada assinatura.
+  'package_term_documents.content_sealed': {
+    as: 'content',
+    needs: ['id'],
+    open: (o, tenantId, row, sealed) => o.packageTerm.open({ tenantId, documentId: text(row, 'id') }, sealed),
+  },
+  'package_term_signers.receipt_sealed': {
+    as: 'receipt',
+    needs: ['document_id', 'role'],
+    open: (o, tenantId, row, sealed) =>
+      o.packageTerm.openReceipt({ tenantId, documentId: text(row, 'document_id') }, text(row, 'role'), sealed),
   },
   'fiscal_documents.nfse_xml_sealed': {
     as: 'nfse_xml',

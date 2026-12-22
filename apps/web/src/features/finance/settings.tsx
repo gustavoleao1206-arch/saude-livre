@@ -20,11 +20,18 @@ import {
   brazilianMoneySchema,
   moneyInput,
 } from "@/features/sales/shared";
+import { FinanceSwitch } from "./workspace/frame";
+import { SettingsWorkspace } from "./workspace/settings";
 export function FinanceSettingsPage() {
   return (
-    <CommercePage title="Configurações da unidade" finance permission="finance.read">
-      <Settings />
-    </CommercePage>
+    <FinanceSwitch
+      next={<SettingsWorkspace />}
+      classic={
+        <CommercePage title="Configurações da unidade" finance permission="finance.read">
+          <Settings />
+        </CommercePage>
+      }
+    />
   );
 }
 function Settings() {

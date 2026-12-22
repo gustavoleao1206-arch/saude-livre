@@ -453,6 +453,8 @@ export const BankSuggestionSchema = z.object({
   /** O par, em texto: "Baixa de títulos", "PIX da venda nº 120", "Repasse Cielo, 12 parcelas". */
   label: z.string(),
   on: IsoDateSchema,
+  /** (0.86.0, ADR-0064) Só no repasse do cartão: o vendido, a taxa e o que a adquirente deposita. `net` = `gross` − `fee`. */
+  card: z.object({ gross: MoneyValueSchema, fee: MoneyValueSchema, net: MoneyValueSchema }).nullable(),
   /** Pronto para enviar em `items[].resolution`. */
   resolution: BankResolutionSchema,
 });

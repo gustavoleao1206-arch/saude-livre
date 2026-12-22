@@ -1,4 +1,5 @@
 import * as C from "@sl/contracts";
+import { choiceRequest, savedChoice, type ContractChoice } from "@/features/packages/contract/choice";
 import { moneyInput, parseBrazilianMoney } from "@/features/purchases/money";
 
 export type Person = { personId: string; name: string };
@@ -11,6 +12,8 @@ export type Row = {
   key: string;
   sourceAppointmentItemId?: string;
   packageQuote?: C.PackageQuote;
+  /** (ADR-0065) Quem contrata, representa e assume a dívida deste pacote. */
+  parties?: ContractChoice | null;
   itemKind: C.SaleItemKind;
   itemId: string;
   itemName: string;
@@ -44,19 +47,11 @@ export function asCart(sale?: C.Sale): Cart {
     discount: asDiscount(sale?.saleDiscount),
     notes: sale?.notes ?? "",
     rows:
-      sale?.items.map(
-        ({
-          id,
-          itemId,
-          itemKind,
-          itemName,
-          quantity,
-          beneficiary,
-          intent,
-          discount,
-          sourceAppointmentItemId,
-          packageQuote,
-        }) => ({
+      sale?.items.map((item) => {
+        const { id, itemId, itemKind, itemName, quantity, beneficiary, intent, discount } = item;
+        const { sourceAppointmentItemId, packageQuote } = item;
+        const parties = savedChoice(item);
+        return {
           key: id,
           itemId,
           itemKind,
@@ -67,8 +62,9 @@ export function asCart(sale?: C.Sale): Cart {
           discount: asDiscount(discount),
           sourceAppointmentItemId,
           ...(packageQuote && { packageQuote }),
-        }),
-      ) ?? [],
+          ...(parties && { parties }),
+        };
+      }) ?? [],
   };
 }
 
@@ -107,8 +103,11 @@ function readDiscount(d: Discount, base: bigint) {
   }
 }
 
-/** Mesmas bases, limites e rateio de centavos do cálculo de venda. A API relê os preços e decide a alçada. */
-export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, unitId: string) {
+/**
+ * Mesmas bases, limites e rateio de centavos do cálculo de venda. A API relê os preços e decide a alçada.
+ * Sem `contracting` (tela anterior), as escolhas da contratação não vão no pedido e o servidor mantém as gravadas.
+ */
+export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, unitId: string, contracting = false) {
   const table = new Map(prices.map((p) => [itemKey(p), p]));
   const items: C.SaleItemRequest[] = [];
   const amounts: bigint[] = [];
@@ -126,6 +125,8 @@ export function quote(cart: Cart, prices: C.SaleCurrentPrice[], limit: string, u
     items.push({
       ...(row.packageQuote && { packageQuote: row.packageQuote }),
       ...(row.sourceAppointmentItemId && { sourceAppointmentItemId: row.sourceAppointmentItemId }),
+      ...(contracting &&
+        row.itemKind === "package" && { parties: choiceRequest(row.parties, row.beneficiary?.personId) }),
       itemId: row.itemId,
       itemKind: row.itemKind,
       quantity: Number(row.quantity),

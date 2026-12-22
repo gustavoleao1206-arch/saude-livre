@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowRight, ArrowUpRight, CircleCheck, ReceiptText } from "lucide-react";
+import { TermStatus } from "@/features/packages/contract/status";
+import { usePatientRedesign } from "@/features/patients/redesign/rollout";
 import * as C from "@sl/contracts";
 import { Button } from "@/components/ui/button";
 import { useAutoRefresh } from "@/features/stock/center/common";
@@ -79,6 +81,7 @@ function Attendance({
   state: { loading: boolean; error?: unknown; reload: () => void };
 }) {
   const { sales, unitId, session, timezone } = useCommerce();
+  const contracting = usePatientRedesign();
   const rights = useLoad(
     useCallback(
       () => allPages((cursor) => sales.entitlements({ unitId, saleId: sale.id, cursor })),
@@ -151,6 +154,18 @@ function Attendance({
                     {i.cancelledQuantity > 0 && ` · ${i.cancelledQuantity} cancelado(s)`}
                   </p>
                   {i.beneficiary && <p className="text-xs text-muted-foreground">{i.beneficiary.name}</p>}
+                  {contracting && i.package && (
+                    <p className="flex flex-wrap items-center gap-2 pt-1 text-xs">
+                      <Link
+                        href={`/vendas/${sale.id}/pacote/${i.id}`}
+                        prefetch={false}
+                        className="inline-flex min-h-8 items-center font-medium text-link underline"
+                      >
+                        Contratação e termo
+                      </Link>
+                      <TermStatus status={i.package.term} />
+                    </p>
+                  )}
                 </div>
                 <span className="shrink-0 whitespace-nowrap font-semibold tabular-nums">{formatMoney(i.total)}</span>
               </li>

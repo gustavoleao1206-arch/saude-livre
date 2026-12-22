@@ -9,6 +9,10 @@ import {
   FinanceAlertListSchema,
   type FinanceAlertQueryParsed,
   FinanceAlertQuerySchema,
+  type FinanceCashMovementPage,
+  FinanceCashMovementPageSchema,
+  type FinanceCashMovementQueryParsed,
+  FinanceCashMovementQuerySchema,
 } from '@sl/contracts';
 import { RequirePermission } from '../../core/access/require-permission.decorator.js';
 import { ApiUnitHeader } from '../../core/access/unit-scope.guard.js';
@@ -37,6 +41,20 @@ export class FinanceReportsController {
     @Query({ schema: CashFlowQuerySchema }) query: CashFlowQueryParsed,
   ): Promise<CashFlow> {
     return this.reports.cashFlow(auth, query);
+  }
+
+  @Get('movements')
+  @ApiOperation({
+    operationId: 'listFinanceCashMovements',
+    summary: 'Lançamentos do dinheiro no período, com a mesma regra do realizado no fluxo de caixa (cursor)',
+  })
+  @ResponseSchema(FinanceCashMovementPageSchema, { description: 'Página de lançamentos, do mais novo' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  movements(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: FinanceCashMovementQuerySchema }) query: FinanceCashMovementQueryParsed,
+  ): Promise<FinanceCashMovementPage> {
+    return this.reports.movements(auth, query);
   }
 
   @Get('alerts')

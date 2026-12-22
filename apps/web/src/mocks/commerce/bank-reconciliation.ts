@@ -307,6 +307,11 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
     }
     return [...groups.values()];
   };
+  /** O vendido na proporção do que falta receber; a taxa é a diferença para o líquido. */
+  const cardAmounts = (titles: readonly CardGroup["titles"][number][], open: bigint) => {
+    const gross = titles.reduce((sum, t) => sum + (signedOpen(t) * cents(t.gross)) / (cents(t.net) || 1n), 0n);
+    return { gross: C.centsToMoney(gross), fee: C.centsToMoney(gross - open), net: C.centsToMoney(open) };
+  };
   /** Os débitos em aberto das adquirentes: elas descontam de um repasse qualquer. */
   const cardDebits = (account: C.FinanceAccount): C.BankCardDebit[] =>
     openTitles(account)
@@ -658,6 +663,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
           kind: "movement",
           label: view.description,
           on: view.businessDate,
+          card: null,
           resolution: { kind: "match", movementIds: [view.id] },
         });
       }
@@ -672,6 +678,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
                 kind: "deposit" as const,
                 label: `Depósito · ${d.from.name}`,
                 on: d.movedOn,
+                card: null,
                 resolution: { kind: "deposit" as const, transferId: d.id, note: null },
               })),
               ...cardGroups(account, first, last)
@@ -683,6 +690,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
                   kind: "card" as const,
                   label: `Repasse ${c.acquirer.name} · ${c.titles.length === 1 ? "1 parcela" : `${c.titles.length} parcelas`}`,
                   on: c.dueOn,
+                  card: cardAmounts(c.titles, c.open),
                   resolution: settle(c.titles.map(titleOption).map((t) => ({ ...t, withholdings: [] }))),
                 })),
               ...openTitles(account)
@@ -695,6 +703,7 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
                     ...C.bankTitleMatch(option),
                     kind: "title" as const,
                     label: `${option.description} · ${option.counterparty}`,
+                    card: null,
                     resolution: settle([option]),
                   };
                 }),
@@ -703,8 +712,8 @@ export function createBankReconciliationMock(s: C.SessionContext): BankReconcili
         lines.filter((l) => !found.has(l.id)),
         candidates,
       )) {
-        const { kind, label, on, resolution } = candidates.find((c) => c.key === pair.key)!;
-        found.set(pair.lineId, { kind, label, on, resolution });
+        const { kind, label, on, card, resolution } = candidates.find((c) => c.key === pair.key)!;
+        found.set(pair.lineId, { kind, label, on, card, resolution });
       }
       const items = rows.flatMap((l) => {
         const suggestion = found.get(l.id);
