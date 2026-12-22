@@ -16,7 +16,8 @@ _Atualizado em 21/12/2026 pelo Claude._
   mesmos dados. Sem migração. Capturas antes e depois em `docs/precos-servicos/capturas/`.
 - **No ar desde 21/12/2026 às 22h36** (publicação 144, producao `16265e40`, main `f1525f82`), com o OK do proprietário ("Pode publicar").
   Não repetir. **Ligada só na Serraria** desde as 23h09 de 21/12/2026 ("Ligar na Serraria": `PRICES_REDESIGN_UNITS` com o id da Serraria,
-  reinício 145). A Ponta Verde continua na tela anterior e só liga com novo OK. Parecer e testes em
+  reinício 145). Conferida no login do proprietário às 23h20, sem gravar: 13 itens com preço, busca sem acento, histórico com Esc e "Novo
+  preço" fechado sem cadastrar. A Ponta Verde continua na tela anterior (sem preços vigentes) e só liga com novo OK. Parecer e testes em
   `.ai/reports/T-0099-review.md`.
 
 ## Nota de teste: a tela explica as três regras do município (21/12/2026, contratos 0.82.0, ADR-0049 §4.11)
