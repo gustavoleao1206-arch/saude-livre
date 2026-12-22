@@ -1,0 +1,156 @@
+/* A tela nova do Financeiro (ADR-0064). A largura que vale é a da área útil (`@container`), não a da janela: o menu lateral
+   pode estar aberto. */
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 0.875rem;
+}
+.table th {
+  position: sticky;
+  top: 5rem;
+  z-index: 1;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  padding: 0.625rem 0.75rem;
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--muted-foreground);
+  white-space: nowrap;
+}
+.table th:first-child {
+  border-top-left-radius: 0.75rem;
+}
+.table th:last-child {
+  border-top-right-radius: 0.75rem;
+}
+.table td {
+  border-bottom: 1px solid var(--border);
+  padding: 0.75rem;
+  vertical-align: middle;
+}
+.table tbody tr:last-child td {
+  border-bottom: 0;
+}
+.table tbody tr:hover,
+.table tbody tr[data-open="true"] {
+  background: color-mix(in srgb, var(--muted) 55%, transparent);
+}
+.table tbody tr[data-selected="true"] {
+  background: var(--info-soft);
+}
+.table [data-cell="money"] {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.table [data-cell="date"] {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.table [data-cell="check"] {
+  width: 2.75rem;
+  padding-right: 0;
+}
+.table [data-cell="action"] {
+  text-align: right;
+  white-space: nowrap;
+}
+.table [data-cell="main"] {
+  min-width: 0;
+  overflow-wrap: break-word;
+}
+.label {
+  display: none;
+}
+
+/* O bloco compacto: identificação e saldo em cima, vencimento e situação embaixo, a ação no fim. */
+@container (max-width: 43.99rem) {
+  .table,
+  .table tbody,
+  .table tfoot {
+    display: block;
+  }
+  .table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .table tr {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: 0.75rem;
+    row-gap: 0.375rem;
+    align-items: start;
+    padding: 0.75rem 0.875rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .table td {
+    display: block;
+    border: 0;
+    padding: 0;
+  }
+  .table [data-cell="check"] {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    width: 1.25rem;
+  }
+  .table [data-cell="main"] {
+    grid-column: 2;
+    grid-row: 1;
+  }
+  .table tr:not(:has([data-cell="check"])) [data-cell="main"] {
+    grid-column: 1 / span 2;
+  }
+  .table [data-cell="money"][data-lead="true"] {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .table [data-cell="aux"]:has(+ [data-cell="action"]) {
+    grid-column: 1 / span 2;
+    align-self: center;
+  }
+  .table [data-cell="date"],
+  .table [data-cell="aux"]:not(:has(+ [data-cell="action"])),
+  .table [data-cell="money"]:not([data-lead="true"]) {
+    grid-column: 1 / -1;
+    text-align: left;
+    white-space: normal;
+  }
+  .table tr:has([data-cell="check"]) [data-cell="date"] {
+    grid-column: 2 / -1;
+  }
+  .table tr:has([data-cell="check"]) [data-cell="aux"]:has(+ [data-cell="action"]) {
+    grid-column: 2;
+  }
+  .table [data-cell]:empty {
+    display: none;
+  }
+  .table [data-cell="action"] {
+    grid-column: 3;
+    display: flex;
+    justify-content: flex-end;
+    align-items: center;
+    gap: 0.5rem;
+  }
+  .label {
+    display: inline;
+    color: var(--muted-foreground);
+  }
+}
+
+/* As duas cores das séries, conferidas para daltonismo e contraste no claro e no escuro. */
+.chart {
+  --flow-in: #0072a2;
+  --flow-out: #b8791c;
+}
+:global(.dark) .chart {
+  --flow-in: #3f93bd;
+  --flow-out: #c48a2c;
+}
