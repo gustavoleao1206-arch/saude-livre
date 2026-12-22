@@ -19,6 +19,16 @@ _Atualizado em 22/12/2026 pelo Claude._
 - **Não integrada nem publicada.** Espera o OK do proprietário. O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
   `.ai/reports/T-0101-review.md`.
 
+## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A busca só acontecia ao digitar os 8 números; num CEP já salvo, ou preenchido pela consulta
+  do CPF, não havia como pedir o endereço.
+- **Onde:** no componente do CEP (`features/addresses/cep-lookup.tsx`), usado no cadastro e na edição de paciente e de unidade. A busca automática
+  continua igual.
+- **O que o botão faz:** busca o CEP do campo, repete a busca que falhou e pede os 8 números quando faltam. O que a pessoa digitou não é trocado:
+  a tela mostra o endereço do CEP e diz quais campos manteve.
+- **Ainda não está no ar.**
+
 ## Vendas e Caixa (PDV): vender, receber e encaminhar no mesmo atendimento (22/12/2026, contratos 0.83.0 sem mudança, ADR-0063, T-0100)
 
 - **Por quê:** pedido do proprietário de 22/12/2026. A recepção confirmava a venda numa tela, abria o caixa em outra, recebia numa janela e
