@@ -6,12 +6,17 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { useCommerce } from "./shared";
 import { createDraft } from "./quick-sale-data";
 import type { Cart, Quote } from "./quick-sale-model";
+import { readUsed, USED, withUsed } from "./pdv/doses";
 
-export function useDraftGuard(pending: boolean, locked: boolean) {
+export function useDraftGuard(
+  pending: boolean,
+  locked: boolean,
+  question = "Há alterações não salvas. Sair e perder essas alterações?",
+) {
   useEffect(() => {
     if (!pending && !locked) return;
     const guard = (e: Event) => {
-      if (locked || !window.confirm("Há alterações não salvas. Sair e perder essas alterações?")) {
+      if (locked || !window.confirm(question)) {
         e.preventDefault();
         return false;
       }
@@ -37,7 +42,7 @@ export function useDraftGuard(pending: boolean, locked: boolean) {
       window.removeEventListener("beforeunload", unload);
       document.removeEventListener("click", navigation, true);
     };
-  }, [pending, locked]);
+  }, [pending, locked, question]);
 }
 
 type Attempt = { input: SaleCreateRequest; key: string; snapshot: string };
@@ -145,7 +150,13 @@ export function useSaleDraft(
         if (!sale && window.location.pathname.endsWith("/vendas/nova")) {
           // Só o identificador do rascunho já gravado. Nenhum cadastro ou item em armazenamento local.
           try {
-            window.history.replaceState(null, "", window.location.pathname + "?rascunho=" + data.id);
+            // As doses de pacote já escolhidas (ADR-0063) seguem no endereço, também só por identificador.
+            const used = new URLSearchParams(window.location.search).get(USED);
+            window.history.replaceState(
+              null,
+              "",
+              withUsed(window.location.pathname + "?rascunho=" + data.id, readUsed(used)),
+            );
           } catch {
             // Alguns navegadores bloqueiam o histórico. O id da API e a recuperação pelo balcão continuam válidos.
           }
@@ -168,8 +179,14 @@ export function useSaleDraft(
     }, 1200);
     return () => window.clearTimeout(timer);
   }, [changed, saving, paused, failed, input, priceChanged, save]);
+  /** (ADR-0063) O rascunho foi excluído nesta tela: o próximo item cria outro, em vez de gravar no que saiu. */
+  const forget = useCallback(() => {
+    setSaved({ sale: undefined, snapshot });
+    setFailure(undefined);
+  }, [snapshot]);
   return {
     sale,
+    forget,
     saving,
     save,
     changed,

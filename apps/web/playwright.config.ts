@@ -30,6 +30,8 @@ const STOCK_REDESIGN_REAL_SPEC = /stock-redesign-real\.spec\.ts$/;
 const DESK_REAL_SPEC = /vendas-balcao-real\.spec\.ts$/;
 // ADR-0062 (T-0099): a tela nova de preços com a API real. Também no job do balcão.
 const PRICES_REAL_SPEC = /precos-real\.spec\.ts$/;
+// ADR-0063 (T-0100): Vendas e Caixa (PDV), da venda à sala, com a API real. No job do balcão, num passo próprio.
+const PDV_REAL_SPEC = /pdv-real\.spec\.ts$/;
 // O seed de evidências usa o mesmo nome sintético nas verificações de primeiro acesso.
 if (FULLSTACK && process.env.SALES_DESK_UNITS === "*" && process.env.CCA_EVIDENCE)
   process.env.E2E_ADMIN_NAME = "Marina Exemplo";
@@ -63,6 +65,7 @@ if (process.env.STOCK_CENTRAL_UNITS === "*") FIREFOX_SPECS.push(/stock-workspace
 if (process.env.STOCK_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/stock-redesign\.spec\.ts$/);
 if (process.env.CATALOG_WORKSPACE_UNITS === "*") FIREFOX_SPECS.push(/catalog-workspace\.spec\.ts$/);
 if (process.env.PRICES_REDESIGN_UNITS === "*") FIREFOX_SPECS.push(/precos\.spec\.ts$/);
+if (process.env.SALES_PDV_UNITS === "*") FIREFOX_SPECS.push(/pdv\.spec\.ts$/);
 
 export default defineConfig({
   testDir: "./e2e",
@@ -156,6 +159,17 @@ export default defineConfig({
               {
                 name: "fullstack-stock-redesign",
                 testMatch: STOCK_REDESIGN_REAL_SPEC,
+                dependencies: ["fullstack-admin"],
+                retries: 0,
+                use: { ...devices["Desktop Chrome"] },
+              },
+            ]
+          : []),
+        ...(process.env.SALES_PDV_UNITS === "*" && process.env.SALES_DESK_UNITS === "*"
+          ? [
+              {
+                name: "fullstack-pdv",
+                testMatch: PDV_REAL_SPEC,
                 dependencies: ["fullstack-admin"],
                 retries: 0,
                 use: { ...devices["Desktop Chrome"] },
@@ -274,6 +288,7 @@ export default defineConfig({
             CATALOG_REAL_SPEC,
             STOCK_REDESIGN_REAL_SPEC,
             PRICES_REAL_SPEC,
+            PDV_REAL_SPEC,
             FINANCE_REAL_SPEC,
             APPLICATIONS_REAL_SPEC,
             APPOINTMENTS_REAL_SPEC,

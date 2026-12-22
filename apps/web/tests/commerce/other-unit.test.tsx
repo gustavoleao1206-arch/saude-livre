@@ -5,6 +5,8 @@ import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import * as C from "@sl/contracts";
 import { OtherUnitSalesPage, OtherUnitPaymentForm } from "@/features/sales/other-unit";
+import { PdvUnitsProvider } from "@/features/sales/pdv/rollout";
+import { DeskProvider } from "@/features/sales/rollout";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { installBrowserMocks } from "../browser-mocks";
@@ -30,6 +32,7 @@ vi.mock("@/features/patients/data", () => ({ createPatientsData: () => ({ search
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push: vi.fn() }),
   usePathname: () => "/vendas/outra-unidade",
+  useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/lib/session/data", () => ({ changeActiveUnit: vi.fn() }));
 const unitId = reception().activeUnitId!;
@@ -112,8 +115,16 @@ function mount(node: ReactNode, s = reception()) {
 const change = (name: string, value: string) =>
   fireEvent.change(screen.getByLabelText(name, { exact: true }), { target: { value } });
 const click = (name: string) => userEvent.setup().click(screen.getByRole("button", { name }));
-async function find() {
-  mount(<OtherUnitSalesPage />);
+async function find(pdv = false) {
+  if (pdv)
+    mount(
+      <PdvUnitsProvider units={[unitId]}>
+        <DeskProvider units={[unitId]}>
+          <OtherUnitSalesPage />
+        </DeskProvider>
+      </PdvUnitsProvider>,
+    );
+  else mount(<OtherUnitSalesPage />);
   change("Buscar pessoa que paga por nome", "Pagador");
   await waitFor(() => expect(calls.search).toHaveBeenCalledWith({ query: "Pagador" }));
   await userEvent.setup().click(screen.getByRole("combobox", { name: "Pessoa que paga" }));
@@ -254,4 +265,21 @@ it.each(["claro", "escuro"])("axe na busca, no resultado e no pagamento no tema 
       (await axe.run(screen.getByRole("dialog"), { rules: { "color-contrast": { enabled: false } } })).violations,
     ).toEqual([]);
   }
+});
+
+it("no PDV, a busca e o saldo ficam parados enquanto há um pagamento em conferência", async () => {
+  calls.current.mockResolvedValue({
+    session: { id: cid(73), status: "open", dayOver: false, register: { id: cid(76), name: "Caixa sintético" } },
+  });
+  calls.pay.mockRejectedValue(new TypeError("rede"));
+  await find(true);
+  await click("Receber venda 4321");
+  await screen.findByLabelText("Valor a receber");
+  await confirmPayment();
+  await screen.findByRole("button", { name: "Repetir o mesmo registro" }, { timeout: 4000 });
+  expect(screen.getByRole("button", { name: "Atualizar saldo" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Buscar venda" })).toBeDisabled();
+  await click("Corrigir os dados");
+  await waitFor(() => expect(screen.getByRole("button", { name: "Atualizar saldo" })).toBeEnabled());
+  expect(calls.pay).toHaveBeenCalledTimes(1);
 });

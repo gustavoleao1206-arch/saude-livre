@@ -11,6 +11,7 @@ import { SaleRecordControls } from "./detail";
 import { DiscountField } from "./quick-sale-items";
 import type { Cart, Discount, Quote } from "./quick-sale-model";
 import type { useSaleDraft } from "./use-sale-draft";
+import { usePdv } from "./rollout";
 
 export function SaleReview({
   sale,
@@ -29,6 +30,9 @@ export function SaleReview({
   onClose: () => void;
   confirm: () => void;
 }) {
+  const { can } = useCommerce();
+  const pdv = usePdv();
+  const receiving = pdv && !approve && sale.billing === "counter" && can("sales.cash.operate");
   const [ack, setAck] = useState(false);
   const [checked, setChecked] = useState(false);
   return (
@@ -85,6 +89,13 @@ export function SaleReview({
           <p>O pedido segue para aprovação independente. Aguarde a decisão para receber.</p>
         ) : sale.company ? (
           <p>Esta confirmação gera a fatura do contrato no Financeiro.</p>
+        ) : pdv ? (
+          <p>
+            Confirmar não cobra.{" "}
+            {receiving
+              ? "O recebimento abre em seguida, nesta mesma tela. Se você sair, a venda fica em Vendas a receber."
+              : "A venda fica em Vendas a receber, para quem opera o caixa."}
+          </p>
         ) : (
           <p>O recebimento será registrado separadamente no caixa.</p>
         )}
@@ -119,7 +130,11 @@ export function SaleReview({
           </Button>
           {!online && <p role="alert">Sem conexão. Retome a conferência ao reconectar.</p>}
           <Button loading={busy} disabled={!online || !checked || (!!overlap.length && !ack)} onClick={confirm}>
-            {sale.items.some((i) => i.beneficiary) ? "Confirmar beneficiários e continuar" : "Confirmar operação"}
+            {receiving
+              ? "Confirmar e receber"
+              : sale.items.some((i) => i.beneficiary)
+                ? "Confirmar beneficiários e continuar"
+                : "Confirmar operação"}
           </Button>
         </div>
       </div>
@@ -180,12 +195,18 @@ export function Summary({
   conflict: boolean;
   completed: (sale: C.Sale) => void;
 }) {
+  const { can } = useCommerce();
+  const pdv = usePdv();
   const { sale, saving, uncertain, changed, priceChanged } = draft;
   const totals = quote.totals;
   const received = sale?.paidTotal ?? "0.00";
   const balance = totals ? C.centsToMoney(C.moneyToCents(totals.total) - C.moneyToCents(received)) : undefined;
   const disabled = busy || saving || conflict || uncertain || !quote.input || !!block || priceChanged;
-  const action = totals?.approval ? "Solicitar aprovação" : "Confirmar venda";
+  const action = totals?.approval
+    ? "Solicitar aprovação"
+    : pdv && cart.customerKind === "person" && can("sales.cash.operate")
+      ? "Confirmar e receber"
+      : "Confirmar venda";
   const total = totals ? formatMoney(totals.total) : "—";
   const failure = error ?? draft.error;
   const next = (
