@@ -231,11 +231,14 @@ test("família vendida, recebida em duas partes e levada à sala numa tela só, 
   expect(new Set(charges.map((c) => c.key)).size).toBe(2);
   await evidence("quitada");
 
-  // --- A sala, uma pessoa por vez. Domingo e feriado a agenda fecha: a recusa aparece e a venda não muda.
+  // --- A sala, uma pessoa por vez. Com a unidade fechada a recusa aparece e a venda não muda. Fecha no domingo, no
+  //     feriado e também FORA DO HORÁRIO (a grade padrão da rede é 08h–18h de segunda a sexta e 08h–12h no sábado):
+  //     o encaixe responde `appointment.unit_closed` nos três casos. Quem decide é o servidor, com a mesma conta do
+  //     encaixe (`openNow`) — conferir aqui só o dia da semana reprovava a CI que rodasse de noite.
+  const agenda = await api<C.AppointmentNextAvailable>(`/appointments/next-available?unitId=${unitId}`);
+  const closed = !agenda.openNow;
   await page.getByRole("button", { name: "Encaminhar 2 pessoas à sala" }).click();
   const steps = page.getByRole("region", { name: "Próximos passos" });
-  const today = C.localDateTimeOf(new Date(), unit.timezone).date;
-  const closed = new Date(`${today}T12:00:00Z`).getUTCDay() === 0 || C.holidayOn(today, unit) !== null;
   if (closed) {
     await expect(steps.getByRole("alert")).toHaveCount(2);
     expect((await rights()).map((d) => d.status)).toEqual(["pending", "pending"]);

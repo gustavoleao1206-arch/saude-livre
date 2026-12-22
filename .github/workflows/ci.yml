@@ -174,7 +174,9 @@ jobs:
   balcao:
     name: Vendas e caixa (balcão, estoque e fechamento)
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    # 40 min: com o PDV de ponta a ponta (ADR-0063) o job passou a encostar nos 25 e foi cancelado no meio do último
+    # passo em 22/12/2026. O limite é rede de segurança contra travamento, não orçamento de tempo.
+    timeout-minutes: 40
     # Banco efêmero próprio. A regressão clássica continua no job e2e.
     env:
       SALES_DESK_UNITS: '*'
