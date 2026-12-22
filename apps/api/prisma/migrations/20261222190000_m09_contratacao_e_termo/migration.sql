@@ -243,22 +243,54 @@ CREATE TRIGGER "package_term_signers_guard" BEFORE UPDATE ON "package_term_signe
   FOR EACH ROW EXECUTE FUNCTION package_term_signers_guard();
 
 -- ------------------------------------------------------------------ RLS e privilégios
-DO $$
-DECLARE t text;
-BEGIN
-  FOREACH t IN ARRAY ARRAY['package_contracts', 'package_term_settings', 'package_term_documents', 'package_term_signers']
-  LOOP
-    EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
-    EXECUTE format('ALTER TABLE %I FORCE ROW LEVEL SECURITY', t);
-    EXECUTE format($p$CREATE POLICY tenant_isolation ON %I
-      USING ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
-      WITH CHECK ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid)$p$, t);
-    EXECUTE format('CREATE POLICY tenant_purge_read ON %I FOR SELECT TO sl_owner USING ("tenant_id" = (SELECT tenant_purge_target()))', t);
-    EXECUTE format('CREATE POLICY tenant_purge_delete ON %I FOR DELETE TO sl_owner USING ("tenant_id" = (SELECT tenant_purge_target()))', t);
-    EXECUTE format('REVOKE ALL ON %I FROM sl_app, sl_readonly', t);
-    EXECUTE format('GRANT SELECT, INSERT ON %I TO sl_app', t);
-  END LOOP;
-END $$;
+ALTER TABLE "package_contracts" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "package_contracts" FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON "package_contracts"
+  USING ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY tenant_purge_read ON "package_contracts" FOR SELECT TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+CREATE POLICY tenant_purge_delete ON "package_contracts" FOR DELETE TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+REVOKE ALL ON "package_contracts" FROM sl_app, sl_readonly;
+GRANT SELECT, INSERT ON "package_contracts" TO sl_app;
+
+ALTER TABLE "package_term_settings" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "package_term_settings" FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON "package_term_settings"
+  USING ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY tenant_purge_read ON "package_term_settings" FOR SELECT TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+CREATE POLICY tenant_purge_delete ON "package_term_settings" FOR DELETE TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+REVOKE ALL ON "package_term_settings" FROM sl_app, sl_readonly;
+GRANT SELECT, INSERT ON "package_term_settings" TO sl_app;
+
+ALTER TABLE "package_term_documents" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "package_term_documents" FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON "package_term_documents"
+  USING ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY tenant_purge_read ON "package_term_documents" FOR SELECT TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+CREATE POLICY tenant_purge_delete ON "package_term_documents" FOR DELETE TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+REVOKE ALL ON "package_term_documents" FROM sl_app, sl_readonly;
+GRANT SELECT, INSERT ON "package_term_documents" TO sl_app;
+
+ALTER TABLE "package_term_signers" ENABLE ROW LEVEL SECURITY;
+ALTER TABLE "package_term_signers" FORCE ROW LEVEL SECURITY;
+CREATE POLICY tenant_isolation ON "package_term_signers"
+  USING ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid)
+  WITH CHECK ("tenant_id" = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
+CREATE POLICY tenant_purge_read ON "package_term_signers" FOR SELECT TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+CREATE POLICY tenant_purge_delete ON "package_term_signers" FOR DELETE TO sl_owner
+  USING ("tenant_id" = (SELECT tenant_purge_target()));
+REVOKE ALL ON "package_term_signers" FROM sl_app, sl_readonly;
+GRANT SELECT, INSERT ON "package_term_signers" TO sl_app;
+
 GRANT UPDATE ("contractor_person_id", "legal_representative_person_id", "debt_assumed_by_person_id", "review", "version",
   "decided_at", "decided_by") ON "package_contracts" TO sl_app;
 GRANT UPDATE ("representative_user_id", "representative_role", "contact_phone", "contact_email", "version",
