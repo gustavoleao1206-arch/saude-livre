@@ -201,6 +201,19 @@ export const FinanceTitleListItemSchema = z.object(titleCore).meta({ id: 'Financ
 export type FinanceTitleListItem = z.infer<typeof FinanceTitleListItemSchema>;
 
 /**
+ * (0.86.0, ADR-0064) Duas baixas que nascem e se estornam juntas:
+ * - `credit_offset`: o crédito de uma empresa abate uma fatura dela, sem dinheiro;
+ * - `intercompany`: o acerto entre CNPJs, pago na conta de um e recebido na conta do outro.
+ */
+export const SETTLEMENT_LINK_KINDS = ['credit_offset', 'intercompany'] as const;
+export const SettlementLinkKindSchema = z.enum(SETTLEMENT_LINK_KINDS);
+export type SettlementLinkKind = z.infer<typeof SettlementLinkKindSchema>;
+export const SETTLEMENT_LINK_KIND_LABELS: Record<SettlementLinkKind, string> = {
+  credit_offset: 'Encontro de contas',
+  intercompany: 'Acerto entre CNPJs',
+};
+
+/**
  * (0.6.1) Linha de baixa do título, com o estorno: o histórico no detalhe e o id da linha para estornar
  * (`POST /finance/settlements/:id/reversal`).
  */
@@ -222,6 +235,8 @@ export const FinanceTitleSettlementSchema = z
     amount: SignedMoneyValueSchema,
     recorded: PersonStampSchema,
     reversed: ReasonStampSchema.nullable(),
+    /** (0.86.0, ADR-0064) A baixa é um dos dois lados de um encontro de contas: o estorno desfaz os dois. */
+    linkKind: SettlementLinkKindSchema.nullable(),
   })
   .meta({ id: 'FinanceTitleSettlement' });
 export type FinanceTitleSettlement = z.infer<typeof FinanceTitleSettlementSchema>;
@@ -433,6 +448,89 @@ export const FINANCE_TITLE_OPEN_STATUSES: readonly FinanceTitleStatus[] = [
   'approved',
   'partially_settled',
 ];
+
+// ---------------------------------------------------------------- busca e resumo da lista (0.86.0, ADR-0064)
+
+/**
+ * As janelas de vencimento, pelo dia de cada unidade. Nenhuma se sobrepõe à outra: um título em aberto está em uma, e só uma.
+ * `next7`: de amanhã até o sétimo dia; `later`: depois disso.
+ */
+export const FINANCE_DUE_WINDOWS = ['overdue', 'today', 'next7', 'later', 'no_due'] as const;
+export const FinanceDueWindowSchema = z.enum(FINANCE_DUE_WINDOWS, { error: 'Selecione o vencimento' });
+export type FinanceDueWindow = z.infer<typeof FinanceDueWindowSchema>;
+export const FINANCE_DUE_WINDOW_LABELS: Record<FinanceDueWindow, string> = {
+  overdue: 'Vencidas',
+  today: 'Vencem hoje',
+  next7: 'Próximos 7 dias',
+  later: 'Mais adiante',
+  no_due: 'Sem vencimento',
+};
+
+export const FINANCE_TITLE_ORDERS = ['due_asc', 'due_desc'] as const;
+export const FinanceTitleOrderSchema = z.enum(FINANCE_TITLE_ORDERS, { error: 'Selecione a ordem' });
+export type FinanceTitleOrder = z.infer<typeof FinanceTitleOrderSchema>;
+
+/**
+ * `POST /finance/titles/search` (`finance.read`): a lista da tela nova. O texto vai no corpo porque pode ser o nome de uma
+ * pessoa. Procura na contraparte, no número do documento, na descrição e no número da venda, sem acento nem maiúscula.
+ */
+export const FinanceTitleSearchRequestSchema = z
+  .object({
+    direction: FinanceTitleDirectionSchema,
+    search: z.string().trim().max(120, 'Use até 120 caracteres').default(''),
+    unitId: z.uuid({ error: 'Selecione a unidade' }).nullable().default(null),
+    status: FinanceTitleStatusSchema.nullable().default(null),
+    /** Só o que tem saldo a baixar. Com `due`, já vale por si. */
+    openOnly: z.boolean().default(false),
+    due: FinanceDueWindowSchema.nullable().default(null),
+    dueFrom: IsoDateSchema.nullable().default(null),
+    dueTo: IsoDateSchema.nullable().default(null),
+    origin: FinanceTitleOriginSchema.nullable().default(null),
+    companyId: z.uuid().nullable().default(null),
+    supplierId: z.uuid().nullable().default(null),
+    acquirerId: z.uuid().nullable().default(null),
+    recurringPayableId: z.uuid().nullable().default(null),
+    /** A pagar que ainda espera a aprovação de outra pessoa. */
+    approvalPending: z.boolean().default(false),
+    postReviewPending: z.boolean().default(false),
+    order: FinanceTitleOrderSchema.default('due_asc'),
+    cursor: CursorQuerySchema.shape.cursor,
+    limit: CursorQuerySchema.shape.limit,
+  })
+  .superRefine((q, ctx) => {
+    if (q.dueFrom && q.dueTo && q.dueFrom > q.dueTo) {
+      ctx.addIssue({ code: 'custom', path: ['dueTo'], message: 'O fim deve ser igual ou posterior ao início' });
+    }
+  })
+  .meta({ id: 'FinanceTitleSearchRequest' });
+export type FinanceTitleSearchRequest = z.input<typeof FinanceTitleSearchRequestSchema>;
+export type FinanceTitleSearchInput = z.output<typeof FinanceTitleSearchRequestSchema>;
+
+const titleBucket = z.object({ count: z.number().int().min(0), amount: MoneyValueSchema });
+
+/**
+ * `GET /finance/titles/summary?direction=&unitId=` (`finance.read`): o saldo em aberto em cada janela de vencimento. A soma das
+ * cinco é `open`. O débito da adquirente é uma conta a pagar sem vencimento: ela o desconta de um repasse.
+ */
+export const FinanceTitleSummaryQuerySchema = z.object({
+  direction: FinanceTitleDirectionSchema,
+  unitId: z.uuid({ error: 'Selecione a unidade' }).optional(),
+});
+export type FinanceTitleSummaryQuery = z.input<typeof FinanceTitleSummaryQuerySchema>;
+export const FinanceTitleSummarySchema = z
+  .object({
+    direction: FinanceTitleDirectionSchema,
+    unitId: UuidSchema.nullable(),
+    /** O dia de hoje na unidade (na rede, o da primeira unidade). */
+    today: IsoDateSchema,
+    open: titleBucket,
+    due: z.object({ overdue: titleBucket, today: titleBucket, next7: titleBucket, later: titleBucket, no_due: titleBucket }),
+    /** Trabalho parado, também dentro de `open`: a conferir e a aprovar. */
+    toReview: titleBucket,
+    toApprove: titleBucket,
+  })
+  .meta({ id: 'FinanceTitleSummary' });
+export type FinanceTitleSummary = z.infer<typeof FinanceTitleSummarySchema>;
 
 export const MAX_MANUAL_TITLE_INSTALLMENTS = 60;
 

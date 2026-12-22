@@ -11,7 +11,7 @@ import {
   UuidSchema,
 } from './common.js';
 import { FinanceAccountKindSchema, FinanceMovementKindSchema, SignedMoneyValueSchema } from './finance.js';
-import { FinanceTitleDirectionSchema } from './finance-titles.js';
+import { FinanceTitleDirectionSchema, SettlementLinkKindSchema } from './finance-titles.js';
 import { MoneySchema, MoneyValueSchema, moneyToCents } from './money.js';
 import { IsoDateSchema } from './patients.js';
 import { WithholdingSchema, WithholdingsInputSchema, withholdingsCents } from './withholdings.js';
@@ -140,6 +140,8 @@ export const SettlementBatchSchema = z
     reference: z.string().nullable(),
     lines: z.array(SettlementSchema),
     recorded: PersonStampSchema,
+    /** (0.86.0, ADR-0064) O outro lado, quando a baixa nasceu de um encontro de contas ou de um acerto entre CNPJs. */
+    link: z.object({ kind: SettlementLinkKindSchema, batchId: UuidSchema }).nullable(),
   })
   .meta({ id: 'SettlementBatch' });
 export type SettlementBatch = z.infer<typeof SettlementBatchSchema>;
@@ -165,6 +167,19 @@ export const FINANCE_TRANSFER_KIND_LABELS: Record<FinanceTransferKind, string> =
   deposit: 'Depósito do cofre no banco',
 };
 
+/**
+ * (0.86.0, ADR-0064) A tarifa que o banco cobrou pela transferência: uma despesa já paga, lançada junto, na conta de origem ou na
+ * de destino. A conferência posterior de outra pessoa vale como nas outras despesas já pagas.
+ */
+export const FinanceTransferFeeInputSchema = z.object({
+  amount: MoneySchema.refine((v) => moneyToCents(v) > 0n, 'A tarifa precisa ser maior que zero'),
+  /** A conta que pagou a tarifa. */
+  side: z.enum(['from', 'to'], { error: 'Selecione a conta da tarifa' }).default('from'),
+  unitId: z.uuid({ error: 'Selecione a unidade da despesa' }),
+  categoryId: z.uuid({ error: 'Selecione a categoria da tarifa' }),
+});
+export type FinanceTransferFeeInput = z.input<typeof FinanceTransferFeeInputSchema>;
+
 export const FinanceTransferCreateRequestSchema = z
   .object({
     kind: FinanceTransferKindSchema,
@@ -174,6 +189,7 @@ export const FinanceTransferCreateRequestSchema = z
     note: nullableFormField(cleanText(3, 300)).default(null),
     /** (0.78.0, ADR-0059 §6) O dia em que o dinheiro saiu; sem ele, hoje. */
     movedOn: IsoDateSchema.nullable().default(null),
+    fee: FinanceTransferFeeInputSchema.nullable().default(null),
   })
   .refine((v) => v.fromAccountId !== v.toAccountId, {
     message: 'Escolha contas diferentes',
@@ -216,6 +232,8 @@ export const FinanceTransferSchema = z
     received: PersonStampSchema.nullable(),
     /** (0.23.0) O estorno: quem, quando e o motivo. */
     reversed: PersonStampSchema.extend({ reason: z.string() }).nullable(),
+    /** (0.86.0) A tarifa lançada junto. O estorno da transferência não a desfaz: ela se estorna na própria conta. */
+    fee: z.object({ titleId: UuidSchema, amount: MoneyValueSchema }).nullable(),
   })
   .meta({ id: 'FinanceTransfer' });
 export type FinanceTransfer = z.infer<typeof FinanceTransferSchema>;
@@ -234,6 +252,14 @@ export type FinanceTransferReversalRequest = z.input<typeof FinanceTransferRever
 export const FinanceTransferListQuerySchema = CursorQuerySchema.extend({
   kind: FinanceTransferKindSchema.optional(),
   status: FinanceTransferStatusSchema.optional(),
+  /** (0.86.0) A conta de qualquer um dos lados e o período do dia em que o dinheiro saiu. */
+  accountId: z.uuid({ error: 'Selecione a conta' }).optional(),
+  from: IsoDateSchema.optional(),
+  to: IsoDateSchema.optional(),
+}).superRefine((q, ctx) => {
+  if (q.from && q.to && q.from > q.to) {
+    ctx.addIssue({ code: 'custom', path: ['to'], message: 'O fim deve ser igual ou posterior ao início' });
+  }
 });
 export type FinanceTransferListQuery = z.input<typeof FinanceTransferListQuerySchema>;
 export type FinanceTransferListQueryParsed = z.output<typeof FinanceTransferListQuerySchema>;
@@ -274,6 +300,23 @@ export type FinanceMovementListQueryParsed = z.output<typeof FinanceMovementList
 
 /** Extrato: movimentos do mais novo ao mais antigo. O saldo só para quem tem `finance.read` de rede (S11). */
 export const FinanceStatementSchema = pageOf(FinanceMovementSchema)
-  .extend({ balance: SignedMoneyValueSchema.nullable(), asOf: IsoDateTimeSchema })
+  .extend({
+    balance: SignedMoneyValueSchema.nullable(),
+    asOf: IsoDateTimeSchema,
+    /**
+     * (0.86.0, ADR-0064) O período pedido: saldo inicial + entradas − saídas = saldo final. Nulo para quem não vê o saldo da conta.
+     * Sem `from`, desde o primeiro lançamento; sem `to`, até o último.
+     */
+    period: z
+      .object({
+        from: IsoDateSchema.nullable(),
+        to: IsoDateSchema.nullable(),
+        opening: SignedMoneyValueSchema,
+        inflow: MoneyValueSchema,
+        outflow: MoneyValueSchema,
+        closing: SignedMoneyValueSchema,
+      })
+      .nullable(),
+  })
   .meta({ id: 'FinanceStatement' });
 export type FinanceStatement = z.infer<typeof FinanceStatementSchema>;
