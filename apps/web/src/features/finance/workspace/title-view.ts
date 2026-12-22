@@ -49,7 +49,7 @@ export function identity(t: C.FinanceTitleListItem, network: boolean): string {
   return [
     t.documentNumber && `Doc. ${t.documentNumber}`,
     t.installments > 1 && !/parcela/i.test(t.description) && `parcela ${t.installment} de ${t.installments}`,
-    t.saleNumber && !t.description.includes(`venda nº ${t.saleNumber}`) && `venda nº ${t.saleNumber}`,
+    t.saleNumber && !new RegExp(`venda nº ${t.saleNumber}(?!\\d)`).test(t.description) && `venda nº ${t.saleNumber}`,
     network && t.unitName,
   ]
     .filter(Boolean)
