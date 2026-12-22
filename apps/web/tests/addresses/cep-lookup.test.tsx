@@ -288,3 +288,83 @@ it("trocar a sessão descarta busca anterior e usa as novas permissões", async 
   await enter("57035-456");
   expect(await screen.findByText(C.problemCodeInfo("access.forbidden").message)).toBeVisible();
 });
+
+// Pedido do proprietário de 22/12/2026: um botão ao lado do CEP.
+const button = () => screen.getByRole("button", { name: "Buscar endereço" });
+
+it("botão: busca o CEP que já estava salvo, sem digitar de novo, e leva o foco ao Número", async () => {
+  mount({ postalCode: "57035-123", city: "Recife" });
+  expect(requests).not.toHaveBeenCalled();
+  await userEvent.setup().click(button());
+  await found();
+  expect(requests).toHaveBeenCalledExactlyOnceWith("57035123");
+  expect(input("Logradouro")).toHaveValue("Rua Simulada 123");
+  expect(input("Cidade")).toHaveValue("Maceió");
+  expect(input("Número")).toHaveFocus();
+});
+
+it("botão: não envia o formulário e não repete a busca em andamento nem a já respondida", async () => {
+  mount();
+  const submit = vi.fn((event: Event) => event.preventDefault());
+  input("CEP").closest("form")!.addEventListener("submit", submit);
+  addressesMockControls.delayMs = 60;
+  fireEvent.change(input("CEP"), { target: { value: "57035123" } });
+  const user = userEvent.setup();
+  await user.dblClick(button());
+  expect(screen.getByRole("status")).toHaveTextContent("Buscando o endereço…");
+  await found();
+  expect(input("Número")).toHaveFocus();
+  await user.click(button());
+  await found();
+  expect(requests).toHaveBeenCalledTimes(1);
+  expect(submit).not.toHaveBeenCalled();
+});
+
+it("botão: CEP vazio ou incompleto pede os 8 números, sem consultar", async () => {
+  mount();
+  const user = userEvent.setup();
+  await user.click(button());
+  expect(screen.getByRole("status")).toHaveTextContent("Digite os 8 números do CEP para buscar o endereço.");
+  expect(input("CEP")).toHaveFocus();
+  await user.type(input("CEP"), "57035");
+  await user.click(button());
+  expect(screen.getByRole("status")).toHaveTextContent("Digite os 8 números do CEP para buscar o endereço.");
+  expect(requests).not.toHaveBeenCalled();
+});
+
+it("botão: mostra o endereço do CEP e avisa o que manteve; com o campo apagado, preenche", async () => {
+  mount();
+  const user = userEvent.setup();
+  await user.type(input("Logradouro"), "Rua escolhida");
+  await enter("57035-123");
+  await found();
+  await user.click(button());
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Endereço do CEP: Rua Simulada 123, Bairro Simulado, Maceió/AL. Mantivemos o que já estava em Logradouro. Para trocar, apague o campo e busque de novo.",
+  );
+  expect(input("Logradouro")).toHaveValue("Rua escolhida");
+  await user.clear(input("Logradouro"));
+  await user.click(button());
+  await found();
+  expect(input("Logradouro")).toHaveValue("Rua Simulada 123");
+});
+
+it("botão: tenta de novo quando a consulta estava fora do ar", async () => {
+  mount();
+  await enter("99000-123");
+  await screen.findByText(C.problemCodeInfo("address.cep_lookup_unavailable").message);
+  const before = requests.mock.calls.length;
+  await userEvent.setup().click(button());
+  await waitFor(() => expect(requests.mock.calls.length).toBeGreaterThan(before));
+  expect(await screen.findByText(C.problemCodeInfo("address.cep_lookup_unavailable").message)).toBeVisible();
+});
+
+it("botão: a resposta não tira o foco de quem já está em outro campo", async () => {
+  mount({ postalCode: "57035-123" });
+  addressesMockControls.delayMs = 60;
+  const user = userEvent.setup();
+  await user.click(button());
+  await user.click(input("Complemento"));
+  await found();
+  expect(input("Complemento")).toHaveFocus();
+});

@@ -58,6 +58,35 @@ for (const width of [375, 1440])
     expect(urls.filter((url) => /57035|00123/.test(url))).toEqual([]);
   });
 
+for (const width of [375, 768, 1280])
+  test(`paciente (${String(width)}px): o botão "Buscar endereço" cabe ao lado do CEP e traz o endereço`, async ({
+    page,
+    context,
+  }) => {
+    await useProfile(context, "recepcao");
+    await page.setViewportSize({ width, height: 1000 });
+    await page.goto("/pacientes/novo");
+    const cep = page.getByLabel("CEP", { exact: true });
+    const search = page.getByRole("button", { name: "Buscar endereço", exact: true });
+    await search.click();
+    await expect(page.getByText("Digite os 8 números do CEP para buscar o endereço.")).toBeVisible();
+    await expect(cep).toBeFocused();
+    await cep.fill("57035-123");
+    await expect(page.getByLabel("Logradouro", { exact: true })).toHaveValue("Rua Simulada 123");
+    // O campo apagado volta com um clique, sem digitar o CEP outra vez.
+    await page.getByLabel("Logradouro", { exact: true }).fill("");
+    await search.click();
+    await expect(page.getByLabel("Logradouro", { exact: true })).toHaveValue("Rua Simulada 123");
+    await expect(page.getByLabel("Número", { exact: true })).toBeFocused();
+    // Lado a lado, com os 9 caracteres do CEP inteiros, sem rolagem lateral.
+    const [field, action] = [await cep.boundingBox(), await search.boundingBox()];
+    expect(Math.abs(field!.y - action!.y)).toBeLessThanOrEqual(1);
+    expect(action!.x).toBeGreaterThanOrEqual(field!.x + field!.width);
+    expect(await cep.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await axe(page);
+  });
+
 test("paciente: a consulta fora do ar avisa e não trava o cadastro", async ({ page, context }) => {
   await useProfile(context, "recepcao");
   await page.goto("/pacientes/novo");
