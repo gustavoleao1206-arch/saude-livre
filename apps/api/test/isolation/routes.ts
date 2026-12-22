@@ -11917,6 +11917,88 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     tenant: na('o limite e a contagem do mês são da rede da sessão (RLS): não recebe id, filtro nem referência'),
     contencao: na(SEM_ALVO),
   },
+  // ---------------------------------------------------------------- 0.85.0 (ADR-0064): o documento e a conta que já existe
+  'POST /finance/titles/document-matches': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles/document-matches', corpo: {}, status: [400] }),
+    tenant: async (_m, v, atk, vic) => {
+      const buscar = (corpo: object) => atk.admin.post('/finance/titles/document-matches', corpo);
+      await unidadeAlheia(v, 'busca da conta na unidade de outro tenant', (unitId) => buscar({ unitId }), vic);
+      const res = await comoInexistente(
+        v,
+        'busca da conta com o fornecedor de outro tenant',
+        (supplierId) => buscar({ unitId: atk.unitId, supplierId, amount: '10.00' }),
+        vic.suprimentos.fornecedorId,
+      );
+      vazia(v, 'busca da conta com o fornecedor de outro tenant', res);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/link-document': {
+    acesso: FIN_ESCREVER,
+    inocua: () => ({ caminho: '/finance/titles/link-document', corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await comoInexistente(
+        v,
+        'vínculo do documento à conta de outro tenant',
+        (titleId) =>
+          atk.admin.post(
+            '/finance/titles/link-document',
+            { titles: [{ titleId, version: 1, parcels: [{ dueOn: '2026-12-31', amount: '10.00' }] }] },
+            chave(),
+          ),
+        vic.comercial.tituloId,
+      );
+      v.problema('vínculo do documento à conta de outro tenant', res, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/titles/{id}/attachments': {
+    acesso: FIN_LER,
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/attachments`, status: [404] }),
+    tenant: (_m, v, atk, vic) =>
+      semRastro(
+        v,
+        'GET /finance/titles/:id/attachments',
+        atk.admin,
+        'get',
+        (id) => `/finance/titles/${id}/attachments`,
+        vic.comercial.tituloId,
+      ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /finance/titles/{id}/attachments': {
+    acesso: FIN_ESCREVER,
+    // Sem o nome do arquivo no cabeçalho: recusado antes de procurar a conta.
+    inocua: () => ({ caminho: `/finance/titles/${rnd()}/attachments`, corpo: {}, status: [400], idempotente: true }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await comoInexistente(
+        v,
+        'arquivo na conta de outro tenant',
+        (id) =>
+          atk.admin.send('post', `/finance/titles/${id}/attachments`, PDF_SINTETICO, {
+            headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'conta.pdf', ...chave().headers },
+          }),
+        vic.comercial.tituloId,
+      );
+      v.problema('arquivo na conta de outro tenant', res, 'resource.not_found');
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /finance/titles/attachments/{id}/file': {
+    acesso: FIN_LER,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/finance/titles/attachments/${rnd()}/file`, status: [404] }),
+    tenant: porId(
+      'GET /finance/titles/attachments/:id/file',
+      'get',
+      (id) => `/finance/titles/attachments/${id}/file`,
+      (vic) => vic.comercial.arquivoDaContaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
   // ---------------------------------------------------------------- 0.41.0 (ADR-0037, etapa 2): a DANFE do recebimento
   'POST /stock/receipts/read-document': {
     acesso: EST_RECEBER,

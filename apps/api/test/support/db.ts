@@ -121,6 +121,7 @@ export const TENANT_TABLES = [
   'finance_categories',
   'card_acquirers',
   'card_fee_rules',
+  'finance_title_attachments',
   'finance_titles',
   // M05 (Etapa 4b)
   'client_companies',

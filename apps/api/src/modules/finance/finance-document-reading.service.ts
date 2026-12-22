@@ -2,26 +2,30 @@ import { Injectable } from '@nestjs/common';
 import {
   centsToMoney,
   type DocumentKind,
+  type DocumentReadingMethod,
   type DocumentReadingStatus,
   type DocumentReadingWarning,
+  type FinanceDocumentParcel,
   type FinanceDraftField,
   type FinanceTitleDocumentDraft,
   findDocumentCodes,
   isValidCnpj,
   moneyToCents,
-  type NfeKeyOk,
   normalizeCnpj,
   parsePaymentCode,
-  type PaymentCodeOk,
   readNfeAccessKey,
 } from '@sl/contracts';
 import { actorOf } from '../../core/audit/actor.js';
 import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { DocumentAiService, type DocumentAiOutcome } from '../../core/documents/document-ai.service.js';
-import type { FinanceDocumentExtraction } from '../../core/documents/document-reader.provider.js';
+import { type DocumentFields, parcelsTotal, readDocumentFields } from '../../core/documents/document-fields.js';
+import type { DocumentPage } from '../../core/documents/document-layout.js';
+import { DocumentOcr, type OcrFailure } from '../../core/documents/document-ocr.js';
+import type { AiDocumentMediaType, FinanceDocumentExtraction } from '../../core/documents/document-reader.provider.js';
 import { acceptedDocument, cleanLine, normalizeAmount, normalizeDate } from '../../core/documents/document-values.js';
-import { extractPdfText } from '../../core/documents/pdf-text.js';
+import { pdfLayout } from '../../core/documents/pdf-layout.js';
+import { parsePdf, pdfTexts } from '../../core/documents/pdf-text.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import type { ClientInfo } from '../../core/http/client-info.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
@@ -34,18 +38,56 @@ const RECURRING_OPEN_STATUSES = ['to_review', 'open', 'approved'];
 
 const isoDay = (d: Date): string => d.toISOString().slice(0, 10);
 
+/** Palavras do nome que distinguem uma empresa (sem o tipo societário nem as preposições). */
+const nameTokens = (name: string): string[] =>
+  name
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toUpperCase()
+    .split(/[^A-Z0-9]+/)
+    .filter(
+      (t) => t.length > 2 && !/^(LTDA|EIRELI|EPP|MEI|CIA|COM|DOS|DAS|SERVICOS?|COMERCIO|INDUSTRIA|BRASIL)$/.test(t),
+    );
+
+/** A foto trouxe texto de verdade: algumas palavras lidas com certeza (sombra e mesa viram letras soltas). */
+const isLegible = (page: DocumentPage): boolean =>
+  page.words.filter((w) => w.confidence >= 60 && w.text.length > 2).length >= 5;
+
+/** Uma página só com linhas soltas (o que o texto corrido achou). */
+const pageOfLines = (lines: readonly string[]): DocumentPage => ({
+  words: lines.map((text, i) => ({ text, x0: 0, x1: text.length, top: i * 10, bottom: i * 10 + 5, confidence: 100 })),
+});
+
+/** A tela espera a resposta por 30 s: a leitura inteira termina antes disso. */
+const READING_BUDGET_MS = 25_000;
+/** Com a IA ligada, o reconhecimento de texto deixa tempo para ela. */
+const OCR_SHARE_WITH_AI_MS = 10_000;
+/** Páginas escaneadas lidas por arquivo. */
+const MAX_OCR_PAGES = 6;
+/** Diferença de centavos aceita entre a soma das parcelas e o total da nota (a mesma da nota de vacina). */
+const TOTAL_TOLERANCE_CENTS = 5n;
+
 interface LocalReading {
-  readonly paymentCode: PaymentCodeOk | null;
-  readonly nfeKey: NfeKeyOk | null;
-  /** CNPJs válidos soltos no texto, sem os da própria rede. */
-  readonly cnpjs: readonly string[];
+  readonly fields: DocumentFields;
+  readonly method: DocumentReadingMethod;
+  readonly pages: { readonly total: number; readonly read: number };
+  /** O arquivo não abriu (senha ou dano): nem a IA tenta. */
+  readonly unreadable: boolean;
+}
+
+interface OwnCompanies {
+  /** CNPJ da unidade desta leitura. */
+  readonly unitCnpj: string;
+  readonly cnpjs: ReadonlySet<string>;
+  /** As unidades em que a pessoa lança, pelo CNPJ. */
+  readonly units: ReadonlyMap<string, { readonly id: string; readonly name: string }>;
 }
 
 /**
- * Leitura de conta a pagar (ADR-0037): o PDF ou a foto → rascunho do lançamento manual. Primeiro a leitura grátis (o
- * texto do PDF, com os códigos conferidos pelos dígitos verificadores); quando falta o valor, o vencimento ou quem
- * recebe, a IA, dentro dos limites. Nada é gravado além do registro da leitura por IA (custo) e da auditoria; o arquivo
- * fica só nesta requisição.
+ * Leitura de conta a pagar (ADR-0037 e ADR-0064): o PDF ou a foto → rascunho do lançamento manual. Primeiro a leitura
+ * grátis: o texto do PDF com a posição de cada palavra (o rótulo ligado ao valor) e, com o reconhecimento de texto ligado
+ * no servidor, as fotos e as páginas escaneadas. Quando ainda falta o valor, o vencimento ou quem recebe, a IA, dentro dos
+ * limites. Nada é gravado além do registro da leitura por IA (custo) e da auditoria; o arquivo fica só nesta requisição.
  */
 @Injectable()
 export class FinanceDocumentReadingService {
@@ -53,6 +95,7 @@ export class FinanceDocumentReadingService {
     private readonly db: TenantDb,
     private readonly audit: AuditService,
     private readonly ai: DocumentAiService,
+    private readonly ocr: DocumentOcr,
   ) {}
 
   /** O uso da IA no mês (a tela avisa antes; o administrador vê o custo). */
@@ -66,8 +109,10 @@ export class FinanceDocumentReadingService {
     contentType: string | undefined,
     body: unknown,
   ): Promise<FinanceTitleDocumentDraft> {
+    const deadline = Date.now() + READING_BUDGET_MS;
+    const writable = unitsWith(auth.grants, auth.units, 'finance.write');
     const unitId = auth.requestUnitId ?? auth.activeUnitId;
-    if (!unitId || !unitsWith(auth.grants, auth.units, 'finance.write').includes(unitId)) {
+    if (!unitId || !writable.includes(unitId)) {
       throw new ProblemException('validation_failed', {
         errors: [{ path: 'unitId', message: 'Mude a unidade ativa para uma em que você lança no financeiro' }],
       });
@@ -75,42 +120,65 @@ export class FinanceDocumentReadingService {
     const mediaType = acceptedDocument(contentType, body);
     const bytes = body as Buffer;
     const warnings = new Set<DocumentReadingWarning>();
-
-    // 1. A leitura grátis: o texto do PDF (as fotos são lidas na tela, pelo leitor de código de barras do navegador).
-    let texts: readonly string[] = [];
-    let encrypted = false;
-    if (mediaType === 'application/pdf') {
-      const pdf = extractPdfText(bytes);
-      if (pdf.ok) texts = pdf.texts;
-      else if (pdf.reason === 'encrypted') encrypted = true;
-    }
-    const { today, ownCnpjs, aiGate } = await this.db.run(async (tx) => {
+    const { today, own, aiGate } = await this.db.run(async (tx) => {
       const day = isoDay(await unitToday(tx, unitId));
-      const own = await tx.legalEntity.findMany({ select: { cnpj: true } });
-      return { today: day, ownCnpjs: new Set(own.map((e) => e.cnpj)), aiGate: await this.ai.peekGate(tx, auth) };
+      const [companies, units] = await Promise.all([
+        tx.legalEntity.findMany({ select: { cnpj: true } }),
+        tx.unit.findMany({
+          where: { status: 'active' },
+          orderBy: { name: 'asc' },
+          select: { id: true, name: true, legalEntity: { select: { cnpj: true } } },
+        }),
+      ]);
+      const reachable = new Map<string, { id: string; name: string }>();
+      for (const u of units) {
+        if (writable.includes(u.id) && !reachable.has(u.legalEntity.cnpj))
+          reachable.set(u.legalEntity.cnpj, { id: u.id, name: u.name });
+      }
+      const company: OwnCompanies = {
+        unitCnpj: units.find((u) => u.id === unitId)?.legalEntity.cnpj ?? '',
+        cnpjs: new Set(companies.map((e) => e.cnpj)),
+        units: reachable,
+      };
+      return { today: day, own: company, aiGate: await this.ai.peekGate(tx, auth) };
     });
-    const local = this.readLocal(texts, today, ownCnpjs);
+
+    // 1. A leitura grátis: o texto do PDF e, com o reconhecimento ligado, as fotos e as páginas escaneadas.
+    const local = await this.readLocal(
+      bytes,
+      mediaType,
+      { today, ownCnpjs: own.cnpjs },
+      aiGate === null ? Math.min(deadline, Date.now() + OCR_SHARE_WITH_AI_MS) : deadline,
+      warnings,
+    );
 
     // 2. A IA, quando a leitura grátis não basta.
     let ai: DocumentAiOutcome<FinanceDocumentExtraction> = { data: null, usage: null };
-    const localSupplierKnown = local.nfeKey !== null || local.cnpjs.length === 1;
-    const localEnough = !!local.paymentCode?.amount && !!local.paymentCode.dueOn && localSupplierKnown;
-    if (encrypted) {
-      warnings.add('pdf_unreadable');
-    } else if (!localEnough) {
+    const f = local.fields;
+    const supplierKnown = f.beneficiary.cnpj !== null || f.otherCnpjs.length === 1;
+    const settled = (parcel: { dueOn: string | null; amount: string | null }) => !!parcel.dueOn && !!parcel.amount;
+    const localEnough = supplierKnown && (f.parcels.length > 0 ? f.parcels.every(settled) : settled(f));
+    if (!local.unreadable && !localEnough) {
       if (aiGate !== null) {
         warnings.add(aiGate);
       } else {
         const consumed = await this.db.run((tx) => this.ai.consume(tx, auth));
         if (consumed !== null) warnings.add(consumed);
-        else ai = await this.ai.call(() => this.ai.reader.readFinanceDocument(bytes, mediaType), warnings);
+        else {
+          ai = await this.ai.call(
+            () => this.ai.reader.readFinanceDocument(bytes, mediaType, Math.max(5_000, deadline - Date.now())),
+            warnings,
+          );
+        }
       }
     }
+    // A IA leu o que a leitura grátis não alcançou: o aviso do reconhecimento desligado não ajuda mais.
+    if (ai.data) for (const w of ['ocr_disabled', 'ocr_unavailable', 'illegible'] as const) warnings.delete(w);
 
     // 3. As regras locais sobre o que a IA trouxe, o fornecedor, a categoria e a despesa fixa.
     return this.db.run(async (tx) => {
       if (ai.usage) await this.ai.record(tx, auth, unitId, 'finance_title', ai.usage);
-      const draft = await this.buildDraft(tx, unitId, today, ownCnpjs, local, ai.data, warnings);
+      const draft = await this.buildDraft(tx, unitId, today, own, local, ai.data, warnings);
       await this.audit.record(
         {
           ...actorOf(auth, client),
@@ -123,6 +191,10 @@ export class FinanceDocumentReadingService {
             bytes: bytes.length,
             source: draft.reading.source,
             kind: draft.reading.kind,
+            method: draft.method,
+            pages: draft.pages.total,
+            pagesRead: draft.pages.read,
+            parcels: draft.parcels.length,
             warnings: draft.reading.warnings,
             filled: draft.filled,
             ...(ai.usage
@@ -143,18 +215,93 @@ export class FinanceDocumentReadingService {
 
   // ---------------------------------------------------------------- leitura grátis
 
-  private readLocal(texts: readonly string[], today: string, ownCnpjs: ReadonlySet<string>): LocalReading {
-    const codes = new Map<string, PaymentCodeOk>();
-    const keys = new Map<string, NfeKeyOk>();
-    const cnpjs = new Set<string>();
-    for (const text of texts) {
-      const found = findDocumentCodes(text, today);
-      for (const code of found.paymentCodes) if (!codes.has(code.barcode)) codes.set(code.barcode, code);
-      for (const key of found.nfeKeys) if (!keys.has(key.key)) keys.set(key.key, key);
-      for (const cnpj of found.cnpjs) if (!ownCnpjs.has(cnpj)) cnpjs.add(cnpj);
+  private async readLocal(
+    bytes: Buffer,
+    mediaType: AiDocumentMediaType,
+    options: { readonly today: string; readonly ownCnpjs: ReadonlySet<string> },
+    deadline: number,
+    warnings: Set<DocumentReadingWarning>,
+  ): Promise<LocalReading> {
+    const pages: DocumentPage[] = [];
+    let texts: readonly string[] = [];
+    let total = 1;
+    let fromText = 0;
+    /** As imagens a reconhecer, por página. */
+    const images: (readonly Buffer[])[] = [];
+    if (mediaType === 'application/pdf') {
+      const parsed = parsePdf(bytes);
+      if (!parsed.ok)
+        return this.unreadable(parsed.reason === 'encrypted' ? 'pdf_password' : 'file_damaged', options, warnings);
+      const extracted = pdfTexts(parsed.pdf);
+      if (extracted.ok) texts = extracted.texts;
+      const layout = pdfLayout(parsed.pdf);
+      if (layout.length === 0 && texts.every((t) => t.trim() === ''))
+        return this.unreadable('file_damaged', options, warnings);
+      total = Math.max(1, layout.length);
+      for (const page of layout) {
+        if (page.words.length > 0) pages.push(page);
+        if (page.scanned) images.push(page.images.map((i) => i.data));
+        else if (page.words.length > 0) fromText++;
+      }
+      // Uma imagem que não abre (formato raro do escâner) também conta como página não lida.
+    } else images.push([bytes]);
+
+    let fromImage = 0;
+    let weak = 0;
+    let failure: OcrFailure | null = null;
+    for (const [i, list] of images.entries()) {
+      if (i >= MAX_OCR_PAGES || list.length === 0) continue;
+      const words: DocumentPage[] = [];
+      for (const image of list) {
+        const read = await this.ocr.read(image, deadline);
+        if (read.ok) words.push(read.page);
+        else failure ??= read.reason;
+      }
+      if (words.length === 0) {
+        if (failure) break;
+        continue;
+      }
+      const legible = words.filter(isLegible);
+      if (legible.length > 0) {
+        fromImage++;
+        pages.push(...legible);
+      } else weak++;
     }
-    const nfeKey = [...keys.values()].find((k) => !ownCnpjs.has(k.issuerCnpj)) ?? null;
-    return { paymentCode: [...codes.values()][0] ?? null, nfeKey, cnpjs: [...cnpjs] };
+    if (failure === 'disabled') warnings.add('ocr_disabled');
+    else if (failure !== null) warnings.add('ocr_unavailable');
+    const read = fromText + fromImage;
+    if (weak > 0 && read === 0) warnings.add('illegible');
+    else if (read > 0 && read < fromText + images.length) warnings.add('pages_not_read');
+
+    let fields = readDocumentFields(pages, options);
+    // O texto corrido acha o código que a posição não achou (um PDF fora do padrão).
+    if (texts.length > 0 && !fields.parcels.some((p) => p.code) && fields.nfeKey === null) {
+      const found = texts.map((t) => findDocumentCodes(t, options.today));
+      const lines = [
+        ...found.flatMap((x) => x.paymentCodes.map((c) => c.digitableLine)),
+        ...found.flatMap((x) => x.nfeKeys.map((k) => k.key)),
+        ...found.flatMap((x) => x.cnpjs),
+      ];
+      if (lines.length > 0) fields = readDocumentFields([...pages, pageOfLines([...new Set(lines)])], options);
+    }
+    const method: DocumentReadingMethod =
+      fromText > 0 && fromImage > 0
+        ? 'mixed'
+        : fromImage > 0
+          ? 'ocr'
+          : fromText > 0 || pages.length > 0
+            ? 'text'
+            : 'none';
+    return { fields, method, pages: { total, read }, unreadable: false };
+  }
+
+  private unreadable(
+    reason: 'pdf_password' | 'file_damaged',
+    options: { readonly today: string; readonly ownCnpjs: ReadonlySet<string> },
+    warnings: Set<DocumentReadingWarning>,
+  ): LocalReading {
+    warnings.add(reason);
+    return { fields: readDocumentFields([], options), method: 'none', pages: { total: 0, read: 0 }, unreadable: true };
   }
 
   // ---------------------------------------------------------------- o rascunho
@@ -163,106 +310,220 @@ export class FinanceDocumentReadingService {
     tx: TenantTransactionClient,
     unitId: string,
     today: string,
-    ownCnpjs: ReadonlySet<string>,
+    own: OwnCompanies,
     local: LocalReading,
     ai: FinanceDocumentExtraction | null,
     warnings: Set<DocumentReadingWarning>,
   ): Promise<FinanceTitleDocumentDraft> {
+    const f = local.fields;
+    const uncertain = new Set<FinanceDraftField>(f.uncertain);
+    /** O lido do documento vale; o lido com dúvida cede ao da IA. */
+    const prefer = (field: FinanceDraftField, read: string | null, fromAi: string | null): string | null => {
+      if (read !== null && (!uncertain.has(field) || fromAi === null)) return read;
+      if (fromAi !== null) uncertain.delete(field);
+      return fromAi;
+    };
+
     // O código: o lido no texto vale mais; o da IA só se passar nos dígitos verificadores.
-    let code = local.paymentCode;
-    if (!code && ai?.paymentCode) {
+    let parcels: FinanceDocumentParcel[] = f.parcels.map((p) => ({
+      dueOn: p.dueOn,
+      amount: p.amount,
+      paymentCode: p.code?.digitableLine ?? null,
+    }));
+    let code = f.parcels.length === 1 ? f.parcels[0]!.code : null;
+    const anyCode = f.parcels.some((p) => p.code !== null);
+    if (f.invalidCode) warnings.add('code_invalid');
+    if (!anyCode && ai?.paymentCode) {
       const parsed = parsePaymentCode(ai.paymentCode, today);
-      if (parsed.ok) code = parsed;
-      else warnings.add('code_invalid');
+      if (parsed.ok) {
+        warnings.delete('code_invalid');
+        // Um código só, numa nota de várias parcelas, não diz de qual delas é.
+        if (parcels.length <= 1) {
+          code = parsed;
+          parcels = [];
+        }
+      } else warnings.add('code_invalid');
     }
-    let nfeKey = local.nfeKey;
+    let nfeKey = f.nfeKey;
     if (!nfeKey && ai?.nfeKey) {
       const parsed = readNfeAccessKey(ai.nfeKey);
-      if (parsed.ok && !ownCnpjs.has(parsed.issuerCnpj)) nfeKey = parsed;
+      if (parsed.ok && !own.cnpjs.has(parsed.issuerCnpj)) nfeKey = parsed;
     }
 
     // O valor e o vencimento do código valem mais que os lidos.
-    const aiAmount = normalizeAmount(ai?.amount);
-    const aiDue = normalizeDate(ai?.dueOn);
-    let amount = aiAmount;
-    if (code?.amount) {
-      if (aiAmount && aiAmount !== code.amount) warnings.add('amount_from_code');
-      amount = code.amount;
+    const conflicts: FinanceTitleDocumentDraft['conflicts'] = [];
+    const several = parcels.length > 1;
+    let amount: string | null;
+    let dueOn: string | null;
+    if (several) {
+      amount = parcelsTotal(f.parcels);
+      dueOn = parcels[0]!.dueOn;
+      uncertain.delete('amount');
+      uncertain.delete('dueOn');
+      warnings.add(parcels.filter((p) => p.paymentCode).length > 1 ? 'several_payment_codes' : 'several_installments');
+    } else {
+      const printedAmount = prefer('amount', f.amount ?? parcels[0]?.amount ?? f.total, normalizeAmount(ai?.amount));
+      const printedDue = prefer('dueOn', f.dueOn ?? parcels[0]?.dueOn ?? null, normalizeDate(ai?.dueOn));
+      amount = code?.amount ?? printedAmount;
+      dueOn = code?.dueOn ?? printedDue;
+      if (code?.amount) {
+        uncertain.delete('amount');
+        if (printedAmount && printedAmount !== code.amount) {
+          warnings.add('amount_from_code');
+          conflicts.push({ field: 'amount', printed: printedAmount });
+        }
+      }
+      if (code?.dueOn) {
+        uncertain.delete('dueOn');
+        if (printedDue && printedDue !== code.dueOn) {
+          warnings.add('due_date_from_code');
+          conflicts.push({ field: 'dueOn', printed: printedDue });
+        }
+      }
     }
-    let dueOn = aiDue;
-    if (code?.dueOn) {
-      if (aiDue && aiDue !== code.dueOn) warnings.add('due_date_from_code');
-      dueOn = code.dueOn;
+    const documentTotal = f.total;
+    if (several && amount && documentTotal) {
+      const diff = moneyToCents(amount) - moneyToCents(documentTotal);
+      if (diff > TOTAL_TOLERANCE_CENTS || diff < -TOTAL_TOLERANCE_CENTS) warnings.add('parcels_total_differs');
     }
+    if (f.severalSuppliers) warnings.add('several_suppliers');
 
-    // Quem recebe: o emitente da nota; senão o CNPJ do texto que é fornecedor; senão o da IA; senão o único do texto.
+    // Quem recebe: o emitente da nota; senão o CNPJ do beneficiário; senão o do texto que é fornecedor; senão o da IA.
     const aiCnpj = ai?.issuerCnpj && isValidCnpj(ai.issuerCnpj) ? normalizeCnpj(ai.issuerCnpj) : null;
-    const candidates = [...new Set([...local.cnpjs, ...(aiCnpj && !ownCnpjs.has(aiCnpj) ? [aiCnpj] : [])])];
+    const labelled = nfeKey?.issuerCnpj ?? f.beneficiary.cnpj;
+    const candidates = [
+      ...new Set([
+        ...(labelled ? [labelled] : []),
+        ...f.otherCnpjs,
+        ...(aiCnpj && !own.cnpjs.has(aiCnpj) ? [aiCnpj] : []),
+      ]),
+    ];
     const suppliers = await tx.supplier.findMany({
-      where: { cnpj: { in: [...candidates, ...(nfeKey ? [nfeKey.issuerCnpj] : [])] } },
+      where: { cnpj: { in: candidates } },
       select: { id: true, cnpj: true, corporateName: true, tradeName: true, status: true },
     });
     const registered = (cnpj: string) => suppliers.find((s) => s.cnpj === cnpj) ?? null;
-    let cnpj: string | null = null;
-    if (nfeKey) cnpj = nfeKey.issuerCnpj;
-    else {
+    let cnpj = labelled;
+    if (!cnpj) {
       const matches = candidates.filter((c) => registered(c));
       if (matches.length === 1) cnpj = matches[0]!;
-      else if (aiCnpj && !ownCnpjs.has(aiCnpj)) cnpj = aiCnpj;
-      else if (local.cnpjs.length === 1) cnpj = local.cnpjs[0]!;
+      else if (aiCnpj && !own.cnpjs.has(aiCnpj)) cnpj = aiCnpj;
+      else if (f.otherCnpjs.length === 1) cnpj = f.otherCnpjs[0]!;
     }
     const supplierRow = cnpj ? registered(cnpj) : null;
     const supplierId = supplierRow?.status === 'active' ? supplierRow.id : null;
     const supplierName = supplierRow
       ? (supplierRow.tradeName ?? supplierRow.corporateName)
-      : cleanLine(ai?.issuerName, 2, 120);
+      : prefer('supplier', f.beneficiary.name, cleanLine(ai?.issuerName, 2, 120));
+    if (supplierRow) uncertain.delete('supplier');
     if (cnpj && !supplierRow) warnings.add('supplier_not_registered');
-    const supplier = cnpj || supplierName ? { supplierId, name: supplierName, cnpj } : null;
+    const supplier =
+      cnpj || supplierName ? { supplierId, name: supplierName, cnpj, cpfMasked: f.beneficiary.cpfMasked } : null;
+    const supplierSuggestions = supplierRow || !supplierName ? [] : await this.similarSuppliers(tx, supplierName);
 
-    const installments =
-      ai?.installments && ai.installments > 1 && ai.installments <= 60 ? Math.trunc(ai.installments) : null;
-    if (installments) warnings.add('several_installments');
-    const documentNumber = cleanLine(ai?.documentNumber, 1, 60) ?? (nfeKey ? nfeKey.number : null);
+    const installments = several
+      ? parcels.length
+      : ai?.installments && ai.installments > 1 && ai.installments <= 60
+        ? Math.trunc(ai.installments)
+        : null;
+    if (installments && !several) warnings.add('several_installments');
+    const documentNumber =
+      prefer('documentNumber', f.documentNumber, cleanLine(ai?.documentNumber, 1, 60)) ?? nfeKey?.number ?? null;
+    const series = nfeKey?.series ?? f.series;
+    const segment = code?.segment ?? f.parcels.find((p) => p.code?.segment)?.code?.segment ?? null;
     const description =
+      f.description ??
       cleanLine(ai?.description, 3, 300) ??
-      (code?.segment ? code.segment.label : null) ??
+      (segment ? segment.label : null) ??
       (nfeKey ? `Nota fiscal ${nfeKey.number}${supplierName ? ` - ${supplierName}` : ''}`.slice(0, 300) : null);
 
     const kind: DocumentKind = code
       ? code.kind === 'boleto'
         ? 'boleto'
         : 'utility_bill'
-      : nfeKey
-        ? 'nfe'
-        : (ai?.kind ?? 'other');
+      : f.kind !== 'other'
+        ? f.kind
+        : nfeKey
+          ? 'nfe'
+          : (ai?.kind ?? 'other');
+
+    const payerCnpj = f.payer.cnpj;
+    const payer: FinanceTitleDocumentDraft['payer'] = payerCnpj
+      ? {
+          cnpj: payerCnpj,
+          name: f.payer.name,
+          owner: payerCnpj === own.unitCnpj ? 'active_unit' : own.cnpjs.has(payerCnpj) ? 'other_unit' : 'other',
+          unitId: own.units.get(payerCnpj)?.id ?? null,
+          unitName: own.units.get(payerCnpj)?.name ?? null,
+        }
+      : null;
+    if (payer?.owner === 'other_unit') warnings.add('payer_other_unit');
+    if (payer?.owner === 'other') warnings.add('payer_not_ours');
 
     const categoryId = supplierId ? await this.lastCategory(tx, unitId, supplierId) : null;
     const recurringMatch = supplierId ? await this.recurringMatch(tx, unitId, supplierId, dueOn ?? today) : null;
 
     const values: Record<FinanceDraftField, unknown> = {
-      supplier: cnpj ?? supplierId,
+      supplier: cnpj ?? supplierId ?? supplierName,
       documentNumber,
       description,
       dueOn,
       amount,
       paymentCode: code?.digitableLine ?? null,
       categoryId,
+      issuedOn: f.issuedOn,
+      series,
     };
     const filled = (Object.keys(values) as FinanceDraftField[]).filter((k) => values[k] !== null && values[k] !== '');
-    if (filled.length === 0 && !warnings.has('pdf_unreadable')) warnings.add('nothing_found');
+    const explained = ['pdf_password', 'file_damaged', 'ocr_disabled', 'ocr_unavailable', 'illegible'] as const;
+    if (filled.length === 0 && !explained.some((w) => warnings.has(w))) warnings.add('nothing_found');
     return {
       reading: { source: ai ? 'ai' : 'local', kind, warnings: [...warnings] },
       filled,
       supplier,
+      supplierSuggestions,
       documentNumber,
+      series,
       description,
+      issuedOn: f.issuedOn,
       dueOn,
       amount,
+      documentTotal,
       paymentCode: code?.digitableLine ?? null,
       categoryId,
       installments,
+      parcels: several ? parcels : [],
+      uncertain: [...uncertain].filter((k) => filled.includes(k)),
+      conflicts,
+      payer,
+      pages: local.pages,
+      method: local.method,
       recurringMatch,
     };
+  }
+
+  /** Fornecedores ativos de nome parecido com o lido, quando o CNPJ não está no documento ou não está cadastrado. */
+  private async similarSuppliers(
+    tx: TenantTransactionClient,
+    name: string,
+  ): Promise<FinanceTitleDocumentDraft['supplierSuggestions']> {
+    const wanted = nameTokens(name);
+    if (wanted.length === 0) return [];
+    const rows = await tx.supplier.findMany({
+      where: { status: 'active' },
+      orderBy: { corporateName: 'asc' },
+      take: 1000,
+      select: { id: true, cnpj: true, corporateName: true, tradeName: true },
+    });
+    return rows
+      .map((row) => {
+        const known = new Set([...nameTokens(row.corporateName), ...nameTokens(row.tradeName ?? '')]);
+        return { row, score: wanted.filter((t) => known.has(t)).length / wanted.length };
+      })
+      .filter((x) => x.score >= 0.5)
+      .sort((a, b) => b.score - a.score)
+      .slice(0, 5)
+      .map(({ row }) => ({ id: row.id, name: row.tradeName ?? row.corporateName, cnpj: row.cnpj }));
   }
 
   /** A categoria da última conta a pagar do fornecedor (a desta unidade primeiro). */

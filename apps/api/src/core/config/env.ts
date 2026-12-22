@@ -196,6 +196,11 @@ const EnvSchema = z
     /** Segredo: só no ambiente do servidor, definido pelo dono da VPS (nunca no repositório). */
     ANTHROPIC_API_KEY: z.string().trim().min(20).optional(),
     /**
+     * (ADR-0064) Reconhecimento de texto de fotos e páginas escaneadas no próprio servidor. `disabled` (padrão em todo
+     * ambiente): só o texto dos PDFs; `tesseract`: exige o programa na imagem do servidor (`INSTALL_OCR=true` na montagem).
+     */
+    DOCUMENT_OCR: z.enum(['disabled', 'tesseract']).default('disabled'),
+    /**
      * (ADR-0015) Emissor de NFS-e. `simulated`: autoriza com chave fictícia, sem valor fiscal (padrão fora de
      * produção, recusado em produção); `disabled`: a fila não é processada (padrão em produção até o emissor
      * nacional, decisão F3).

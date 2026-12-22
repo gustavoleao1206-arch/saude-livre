@@ -3002,6 +3002,26 @@ model FinanceTitle {
   @@map("finance_titles")
 }
 
+/// ADR-0064: arquivo original (PDF, foto ou XML) da conta. Só inclusão.
+model FinanceTitleAttachment {
+  tenantId    String   @map("tenant_id") @db.Uuid
+  id          String   @id @default(dbgenerated("uuidv7()")) @db.Uuid
+  titleId     String   @map("title_id") @db.Uuid
+  unitId      String   @map("unit_id") @db.Uuid
+  fileName    String   @map("file_name")
+  contentType String   @map("content_type")
+  sizeBytes   Int      @map("size_bytes")
+  sha256      String   @db.Char(64)
+  data        Bytes
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  createdBy   String   @map("created_by") @db.Uuid
+
+  @@unique([tenantId, id])
+  @@unique([tenantId, titleId, sha256], map: "finance_title_attachments_once")
+  @@index([tenantId, sha256], map: "finance_title_attachments_sha256_idx")
+  @@map("finance_title_attachments")
+}
+
 /// Despesa fixa mensal (decisão 37, M06-revisao-financeiro 4.5): o modelo aprovado gera o título de cada mês.
 model FinanceRecurringPayable {
   tenantId          String    @map("tenant_id") @db.Uuid

@@ -59,7 +59,7 @@ sl_wipe_tenant_data() {
       "cash_reversal_requests", "finance_recurring_payables", "finance_accounts",
       "finance_balances", "finance_movements", "bank_statement_imports", "bank_statement_lines",
       "bank_reconciliations", "bank_reconciliation_items", "finance_transfers", "finance_openings", "finance_unit_settings",
-      "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles",
+      "finance_categories", "card_acquirers", "card_fee_rules", "finance_titles", "finance_title_attachments",
       "client_companies", "company_contracts", "company_contract_prices", "finance_settlement_batches",
       "finance_settlements",
       "professional_registries", "screening_questionnaires", "screening_questions", "vaccine_applications",

@@ -212,6 +212,47 @@ describe('nota recebida vira conta a pagar (sl_test)', () => {
       );
     });
 
+    it('ADR-0064: a nota de serviço dividida nos dois boletos; a busca não lança de novo, e o cancelamento alcança as duas', async () => {
+      await ligar();
+      const nota = chega({ number: 950 });
+      await buscar();
+      const [conta] = await titulos();
+      const detalheDaConta = await titulo(conta!.id);
+      const total = Number(detalheDaConta.amount);
+      const partes = [(total - 100).toFixed(2), '100.00'];
+      const ligada = await financeiro.post(
+        '/finance/titles/link-document',
+        {
+          titles: [
+            {
+              titleId: conta!.id,
+              version: detalheDaConta.version,
+              parcels: partes.map((amount, i) => ({ dueOn: dia(30 * (i + 1)), amount })),
+            },
+          ],
+        },
+        chave(),
+      );
+      expectStatus(ligada, 200);
+      const contas = await titulos();
+      expect(contas.map((c) => c.distributionDocumentId)).toEqual([
+        conta!.distributionDocumentId,
+        conta!.distributionDocumentId,
+      ]);
+      expect((await detalhe(conta!.distributionDocumentId!)).payables!.map((p) => p.amount).sort()).toEqual(
+        [...partes].sort(),
+      );
+
+      await avancar(HOUR);
+      chega({ number: 950 });
+      await buscar();
+      expect(await titulos()).toHaveLength(2);
+      await avancar(HOUR);
+      cancela(nota);
+      await buscar();
+      expect((await titulos()).map((c) => c.status)).toEqual(['cancelled', 'cancelled']);
+    });
+
     it('a antiga entra pelo botão, uma vez; conferida e aprovada como as outras; cancelada, entra de novo', async () => {
       const supplier = await admin.post(
         '/suppliers',

@@ -248,7 +248,8 @@ export interface DocumentReader {
   /** `false`: a IA não está ligada neste servidor (`DOCUMENT_READER=disabled`). */
   readonly enabled: boolean;
   /** Lança `DocumentReaderUnavailableError`. */
-  readFinanceDocument(bytes: Buffer, mediaType: AiDocumentMediaType): Promise<DocumentAiResult>;
+  /** `timeoutMs`: o que resta do prazo da tela (ADR-0064); sem ele, o padrão do leitor. */
+  readFinanceDocument(bytes: Buffer, mediaType: AiDocumentMediaType, timeoutMs?: number): Promise<DocumentAiResult>;
   /** (Etapa 2) A DANFE do recebimento de estoque. Lança `DocumentReaderUnavailableError`. */
   readStockInvoice(bytes: Buffer, mediaType: AiDocumentMediaType): Promise<DocumentAiResult<StockInvoiceExtraction>>;
 }
@@ -377,13 +378,14 @@ interface ExtractionSpec<T> {
   readonly instruction: string;
   readonly maxTokens: number;
   readonly timeoutMs: number;
+  readonly maxRetries?: number;
 }
 
 /**
  * Claude Opus 5.5 pela biblioteca oficial (`@anthropic-ai/sdk`). Esforço `low` (extração simples), saída estruturada
  * e o fallback do servidor ligado (`fallbacks: "default"`): se o modelo recusar, outro modelo da Anthropic termina a
- * mesma leitura. Uma nova tentativa no máximo e um prazo curto (60 s na conta, 120 s na nota, que tem mais itens): a
- * pessoa está esperando na tela.
+ * mesma leitura. Um prazo curto: na conta, o que resta dos 25 s da leitura, sem nova tentativa (ADR-0064); na nota, que
+ * tem mais itens, 120 s e uma nova tentativa.
  */
 export class AnthropicDocumentReader implements DocumentReader {
   readonly enabled = true;
@@ -393,14 +395,16 @@ export class AnthropicDocumentReader implements DocumentReader {
     this.client = new Anthropic({ apiKey, maxRetries: 1, timeout: 60_000, logLevel: 'off' });
   }
 
-  readFinanceDocument(bytes: Buffer, mediaType: AiDocumentMediaType): Promise<DocumentAiResult> {
+  readFinanceDocument(bytes: Buffer, mediaType: AiDocumentMediaType, timeoutMs = 25_000): Promise<DocumentAiResult> {
     return this.extract(bytes, mediaType, {
       schema: FinanceDocumentExtractionSchema,
       jsonSchema: FINANCE_EXTRACTION_JSON_SCHEMA,
       system: SYSTEM_PROMPT,
       instruction: USER_INSTRUCTION,
       maxTokens: 8000,
-      timeoutMs: 60_000,
+      // Sem segunda tentativa: a tela desiste em 30 s, e a pessoa tem "Tentar novamente".
+      timeoutMs,
+      maxRetries: 0,
     });
   }
 
@@ -437,7 +441,7 @@ export class AnthropicDocumentReader implements DocumentReader {
           system: spec.system,
           messages: [{ role: 'user', content: [document, { type: 'text', text: spec.instruction }] }],
         },
-        { timeout: spec.timeoutMs },
+        { timeout: spec.timeoutMs, ...(spec.maxRetries === undefined ? {} : { maxRetries: spec.maxRetries }) },
       );
     } catch (error) {
       // Só a classe e o status: a mensagem do erro não vai para o log (pode citar o pedido).

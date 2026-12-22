@@ -410,6 +410,11 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'bytes',
     'source',
     'kind',
+    // ADR-0064: só contagens e o caminho da leitura.
+    'method',
+    'pages',
+    'pagesRead',
+    'parcels',
     'warnings',
     'filled',
     'keyRead',
@@ -870,6 +875,8 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'nfeDocumentId',
     // 0.75.0 (ADR-0056): o mês informado
     'competence',
+    // 0.85.0 (ADR-0064): a emissão do documento
+    'issuedOn',
     ...WITHHOLDING_FIELDS.map((tax) => `withholdings.${tax}`),
   ],
   'finance.title_updated': [
@@ -880,6 +887,14 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     // ADR-0037: `set` ou `removed`, nunca o código.
     'paymentCode',
   ],
+  // ADR-0064: o documento ligado à conta (só se veio o código, nunca o código) e o arquivo guardado (sem o nome dele).
+  'finance.title_document_linked': [
+    ...['dueOn', 'documentNumber', 'amount'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+    'paymentCode',
+    'installments',
+    'titleIds',
+  ],
+  'finance.title_attachment_added': ['attachmentId', 'contentType', 'sizeBytes', 'sha256'],
   'finance.title_reviewed': ['amount'],
   'finance.title_approved': ['amount'],
   'finance.title_cancelled': ['amount', 'reason'],

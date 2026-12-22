@@ -328,6 +328,8 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
       'stock_disposals',
       'stock_disposal_items',
       'stock_attachments',
+      // ADR-0064: o arquivo da conta é só de inclusão.
+      'finance_title_attachments',
       // ADR-0045 etapa 5: a regra do alerta e a execução da rotina mudam só as colunas delas (privilégio por coluna; a
       // execução encerrada não muda, gatilho); o relatório programado é só de inclusão; nada se apaga.
       'stock_alert_rules',
@@ -561,6 +563,7 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         card_fee_rules: 1,
         // recebível do cartão (baixado em parte) e o lançamento manual
         finance_titles: 4,
+        finance_title_attachments: 1,
         client_companies: 1,
         company_contracts: 1,
         company_contract_prices: 1,
@@ -1212,6 +1215,16 @@ describe('RLS: isolamento entre tenants (papel sl_app)', () => {
         t.tenantId,
         t.unitId,
         t.disposalId,
+        t.userId,
+      ],
+      finance_title_attachments: (t) => [
+        `INSERT INTO finance_title_attachments (tenant_id, title_id, unit_id, file_name, content_type, size_bytes, sha256,
+           data, created_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, 'outro.pdf', 'application/pdf', 4, repeat('1', 64), '\\x25504446',
+           $4::uuid)`,
+        t.tenantId,
+        t.financeTitleId,
+        t.unitId,
         t.userId,
       ],
       // ADR-0045 etapa 5: outro tipo de alerta, outro período e outro relatório (os do fixture já existem).

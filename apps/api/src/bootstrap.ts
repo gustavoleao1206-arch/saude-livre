@@ -13,6 +13,8 @@ import {
   BANK_STATEMENT_MAX_BYTES,
   DOCUMENT_READING_FILE_TYPES,
   DOCUMENT_READING_MAX_BYTES,
+  FINANCE_TITLE_FILE_MAX_BYTES,
+  FINANCE_TITLE_FILE_TYPES,
   FISCAL_IBPT_FILE_MAX_BYTES,
   FISCAL_IBPT_FILE_TYPE,
   NFE_DOCUMENT_FILE_TYPE,
@@ -104,6 +106,11 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
   app.use(
     '/api/v1/finance/bank-reconciliation/statements',
     express.raw({ type: BANK_STATEMENT_FILE_TYPE, limit: BANK_STATEMENT_MAX_BYTES }),
+  );
+  // (ADR-0064) O arquivo original da conta a pagar, só nesta rota e só nestes tipos: até 5 MB (acima, 413).
+  app.use(
+    '/api/v1/finance/titles/:id/attachments',
+    express.raw({ type: [...FINANCE_TITLE_FILE_TYPES], limit: FINANCE_TITLE_FILE_MAX_BYTES }),
   );
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });

@@ -2,6 +2,7 @@ import { Global, Module } from '@nestjs/common';
 import { APP_ENV } from '../config/config.module.js';
 import type { Env } from '../config/env.js';
 import { DocumentAiService } from './document-ai.service.js';
+import { DocumentOcr } from './document-ocr.js';
 import {
   AnthropicDocumentReader,
   DisabledDocumentReader,
@@ -13,7 +14,8 @@ import {
 /**
  * Leitura de documentos por IA (ADR-0037), para as telas que a usam (contas a pagar e recebimento de estoque; depois o
  * cartão de vacina). O provedor vem de `DOCUMENT_READER`; a chave da Anthropic, de `ANTHROPIC_API_KEY` (segredo do
- * servidor, conferido na subida: `anthropic` sem a chave não sobe).
+ * servidor, conferido na subida: `anthropic` sem a chave não sobe). O reconhecimento de texto no próprio servidor
+ * (ADR-0064) vem de `DOCUMENT_OCR` e fica desligado por padrão.
  */
 @Global()
 @Module({
@@ -28,8 +30,13 @@ import {
             ? new SimulatedDocumentReader()
             : new DisabledDocumentReader(),
     },
+    {
+      provide: DocumentOcr,
+      inject: [APP_ENV],
+      useFactory: (env: Env): DocumentOcr => new DocumentOcr(env.DOCUMENT_OCR === 'tesseract'),
+    },
     DocumentAiService,
   ],
-  exports: [DOCUMENT_READER, DocumentAiService],
+  exports: [DOCUMENT_READER, DocumentOcr, DocumentAiService],
 })
 export class DocumentsModule {}

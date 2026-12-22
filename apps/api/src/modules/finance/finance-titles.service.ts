@@ -53,6 +53,7 @@ import { addMonthsClamped } from '../sales/sale-invoice.js';
 import { contractWithholdings } from '../companies/contract-withholdings.js';
 import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
 import { FinanceSettlementsService, TITLES_NEEDING_APPROVAL } from './finance-settlements.service.js';
+import { assertPaymentCodesFree } from './payment-codes.js';
 import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
 export type FinanceTitleCreateInput = z.output<typeof FinanceTitleCreateRequestSchema>;
@@ -95,7 +96,12 @@ const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
  * Rótulo do título na auditoria, gerado pelo servidor (revisão da 4b, S8): a descrição do lançamento manual
  * é texto livre e pode trazer um nome.
  */
-const titleLabel = (row: { direction: string; origin: string; installmentNumber: number; installmentCount: number }) =>
+export const titleLabel = (row: {
+  direction: string;
+  origin: string;
+  installmentNumber: number;
+  installmentCount: number;
+}) =>
   `${FINANCE_TITLE_DIRECTION_LABELS[row.direction as FinanceTitleDirection]} · ${
     FINANCE_TITLE_ORIGIN_LABELS[row.origin as FinanceTitleOrigin]
   } · parcela ${String(row.installmentNumber)}/${String(row.installmentCount)}`;
@@ -151,7 +157,7 @@ export class FinanceTitlesService {
 
   // ---------------------------------------------------------------- visão
 
-  private async views(tx: TenantTransactionClient, rows: readonly TitleRow[], detail = true): Promise<FinanceTitle[]> {
+  async views(tx: TenantTransactionClient, rows: readonly TitleRow[], detail = true): Promise<FinanceTitle[]> {
     if (rows.length === 0) return [];
     const extras = detail ? await this.detailExtras(tx, rows) : null;
     const ids = (pick: (r: TitleRow) => string | null) => [...new Set(rows.map(pick).filter((x): x is string => !!x))];
@@ -390,6 +396,28 @@ export class FinanceTitlesService {
     return (await this.views(tx, [row]))[0]!;
   }
 
+  /** Os títulos como na lista: sem as pessoas, a chave nem o código de pagamento. */
+  async items(tx: TenantTransactionClient, rows: readonly TitleRow[]): Promise<FinanceTitleListItem[]> {
+    return (await this.views(tx, rows, false)).map(
+      ({
+        paymentKeyMasked: _k,
+        paymentCode: _pc,
+        created: _c,
+        reviewed: _r,
+        approved: _a,
+        cancelled: _x,
+        settlements: _s,
+        amountChangedBy: _acb,
+        lateCharges: _l,
+        writtenOff: _w,
+        chargesAuthorization: _ca,
+        note: _n,
+        withholdings: _wh,
+        ...item
+      }): FinanceTitleListItem => item,
+    );
+  }
+
   // ---------------------------------------------------------------- leitura
 
   async list(auth: RequestAuth, query: FinanceTitleListQueryParsed): Promise<FinanceTitlePage> {
@@ -446,26 +474,8 @@ export class FinanceTitlesService {
           id: last.id,
         }),
       );
-      const items = await this.views(tx, page.items, false);
       return {
-        items: items.map(
-          ({
-            paymentKeyMasked: _k,
-            paymentCode: _pc,
-            created: _c,
-            reviewed: _r,
-            approved: _a,
-            cancelled: _x,
-            settlements: _s,
-            amountChangedBy: _acb,
-            lateCharges: _l,
-            writtenOff: _w,
-            chargesAuthorization: _ca,
-            note: _n,
-            withholdings: _wh,
-            ...item
-          }): FinanceTitleListItem => item,
-        ),
+        items: await this.items(tx, page.items),
         nextCursor: page.nextCursor,
       };
     });
@@ -497,7 +507,7 @@ export class FinanceTitlesService {
   // ---------------------------------------------------------------- apoio da escrita
 
   /** Trava o título (visível e com `code` na unidade dele). */
-  private async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string, code: string): Promise<TitleRow> {
+  async lock(tx: TenantTransactionClient, auth: RequestAuth, id: string, code: string): Promise<TitleRow> {
     await tx.$queryRaw`SELECT id FROM finance_titles WHERE id = ${id}::uuid FOR UPDATE`;
     const row = await tx.financeTitle.findUnique({ where: { id } });
     if (!row || !this.readable(auth).includes(row.unitId)) throw new ProblemException('resource.not_found');
@@ -546,7 +556,8 @@ export class FinanceTitlesService {
     }
   }
 
-  private async write(tx: TenantTransactionClient, id: string, data: Prisma.FinanceTitleUpdateInput): Promise<void> {
+  /** Grava e traduz a recusa dos gatilhos. */
+  async write(tx: TenantTransactionClient, id: string, data: Prisma.FinanceTitleUpdateInput): Promise<void> {
     try {
       await tx.financeTitle.update({ where: { id }, data });
     } catch (error) {
@@ -614,9 +625,21 @@ export class FinanceTitlesService {
         await this.assertAccount(tx, input.expectedAccountId, unit.legalEntityId, input.unitId);
       }
       const counterparty = await manualCounterparty(tx, input.counterparty);
-      const parts = splitInstallments(moneyToCents(input.amount), input.installments);
+      // (ADR-0064) As parcelas do documento, cada uma com o vencimento, o valor e o código; sem elas, partes iguais.
+      const parts =
+        input.parcels.length > 0
+          ? input.parcels.map((p) => moneyToCents(p.amount))
+          : splitInstallments(moneyToCents(input.amount), input.installments);
       if (parts.some((p) => p <= 0n)) throw fieldError('installments', 'Cada parcela precisa de ao menos R$ 0,01');
-      const issuedOn = await unitToday(tx, input.unitId);
+      const today = await unitToday(tx, input.unitId);
+      if (input.issuedOn && input.issuedOn > dateOf(today)) {
+        throw fieldError('issuedOn', 'A emissão não pode ser no futuro');
+      }
+      const issuedOn = input.issuedOn ? dateColumn(input.issuedOn) : today;
+      await assertPaymentCodesFree(tx, auth.session.tenantId, [
+        input.paymentCode,
+        ...input.parcels.map((p) => p.paymentCode),
+      ]);
       const firstDue = dateColumn(input.dueOn);
       const groupId = input.installments > 1 ? randomUUID() : null;
       const ids: string[] = [];
@@ -636,11 +659,11 @@ export class FinanceTitlesService {
                 : input.description,
             categoryId: input.categoryId,
             expectedAccountId: input.expectedAccountId,
-            // (ADR-0037) Só a conta a pagar de uma parcela traz o código (o contrato confere).
-            paymentCode: input.paymentCode,
+            // (ADR-0037) Só a conta a pagar traz o código: o da conta única ou o de cada parcela (o contrato confere).
+            paymentCode: input.parcels[i]?.paymentCode ?? input.paymentCode,
             issuedOn,
             competenceOn: monthColumn(input.competence),
-            dueOn: addMonthsClamped(firstDue, i),
+            dueOn: input.parcels[i] ? dateColumn(input.parcels[i].dueOn) : addMonthsClamped(firstDue, i),
             amount: centsToMoney(amount),
             withholdings: storedWithholdings(input.withholdings),
             installmentNumber: i + 1,
@@ -667,7 +690,8 @@ export class FinanceTitlesService {
         counterpartyKind: input.counterparty.kind,
         titleIds: ids,
         // (ADR-0037) Só se veio o código, nunca o código.
-        paymentCode: input.paymentCode !== null,
+        paymentCode: input.paymentCode !== null || input.parcels.some((p) => p.paymentCode !== null),
+        ...(input.issuedOn ? { issuedOn: input.issuedOn } : {}),
         ...(input.competence ? { competence: input.competence } : {}),
         ...(input.withholdings.length > 0 ? { withholdings: storedWithholdings(input.withholdings) } : {}),
       });
@@ -854,6 +878,7 @@ export class FinanceTitlesService {
       if (codeChanged && input.paymentCode !== null && row.direction !== 'payable') {
         throw fieldError('paymentCode', 'O código de pagamento é só da conta a pagar');
       }
+      if (codeChanged) await assertPaymentCodesFree(tx, auth.session.tenantId, [input.paymentCode], [id]);
       const withheld = input.withholdings === undefined ? undefined : storedWithholdings(input.withholdings);
       const withheldChanged = withheld !== undefined && JSON.stringify(withheld) !== JSON.stringify(this.storedOf(row));
       if (withheldChanged) {
