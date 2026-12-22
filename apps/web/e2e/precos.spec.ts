@@ -234,6 +234,11 @@ for (const size of [
       // Em espaço menor, só os ícones, com dica no foco e o nome inteiro no rótulo.
       const action = hpv.getByRole("button", { name: "Novo preço de HPV nonavalente" });
       await expect(action).toHaveText("");
+      // A dica fecha quando a página rola: rola até o botão e espera a rolagem assentar antes do foco.
+      await action.evaluate(async (el) => {
+        el.scrollIntoView({ block: "center" });
+        for (let i = 0; i < 3; i++) await new Promise((done) => requestAnimationFrame(done));
+      });
       await action.focus();
       await expect(page.getByRole("tooltip", { name: "Novo preço" })).toBeVisible();
       await page.keyboard.press("Escape");
