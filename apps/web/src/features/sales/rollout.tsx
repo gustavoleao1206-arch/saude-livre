@@ -2,7 +2,8 @@
 import { createContext, useContext, useSyncExternalStore, type ReactNode } from "react";
 import { DeskMemory } from "./desk-filters";
 import { useSession } from "@/lib/session/session-provider";
-const rollout = createContext({ enabled: false, available: false, toggle: () => {} });
+import { usePdvAvailable } from "./pdv/rollout";
+const rollout = createContext({ enabled: false, available: false, pdv: false, toggle: () => {} });
 const changed = "sales-view-changed";
 function listen(onChange: () => void) {
   window.addEventListener(changed, onChange);
@@ -12,9 +13,9 @@ function listen(onChange: () => void) {
     window.removeEventListener("storage", onChange);
   };
 }
-export function DeskProvider({ units, children }: { units: string[]; children: ReactNode }) {
+/** A "Visão clássica" desta pessoa na unidade ativa, guardada só nesta aba. */
+function useClassicView() {
   const s = useSession();
-  const available = !!s.activeUnitId && units.includes(s.activeUnitId);
   const key = ["sales-view", s.tenant.id, s.user.id, s.activeUnitId].join(".");
   const classic = useSyncExternalStore(
     listen,
@@ -27,6 +28,18 @@ export function DeskProvider({ units, children }: { units: string[]; children: R
     },
     () => false,
   );
+  return { key, classic };
+}
+/** (ADR-0063) O PDV para o menu e a busca geral, que ficam fora do provedor: a visão clássica traz os itens de volta. */
+export function usePdvMenu() {
+  const { classic } = useClassicView();
+  return usePdvAvailable() && !classic;
+}
+export function DeskProvider({ units, children }: { units: string[]; children: ReactNode }) {
+  const s = useSession();
+  const available = !!s.activeUnitId && units.includes(s.activeUnitId);
+  const pdvAvailable = usePdvAvailable();
+  const { key, classic } = useClassicView();
   const toggle = () => {
     if (!window.dispatchEvent(new Event("sales-view-will-change", { cancelable: true }))) return;
     try {
@@ -38,7 +51,9 @@ export function DeskProvider({ units, children }: { units: string[]; children: R
     }
   };
   return (
-    <rollout.Provider value={{ enabled: available && !classic, available, toggle }}>
+    <rollout.Provider
+      value={{ enabled: available && !classic, available, pdv: available && pdvAvailable && !classic, toggle }}
+    >
       <DeskMemory>{children}</DeskMemory>
     </rollout.Provider>
   );
@@ -48,4 +63,8 @@ export function useDeskView() {
 }
 export function useFrontDesk() {
   return useDeskView().enabled;
+}
+/** (ADR-0063) Vender, receber e encaminhar no mesmo atendimento. Na "Visão clássica", vale a tela anterior. */
+export function usePdv() {
+  return useDeskView().pdv;
 }

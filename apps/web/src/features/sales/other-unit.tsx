@@ -1,5 +1,5 @@
 "use client";
-import { useFrontDesk } from "./rollout";
+import { useFrontDesk, usePdv } from "./rollout";
 import Link from "next/link";
 import { useCallback, useMemo, useState } from "react";
 import { useFormContext, useWatch } from "react-hook-form";
@@ -20,6 +20,7 @@ import {
   SupplyError,
   formatMoney,
   moneyInput,
+  dateTime,
   brazilianMoneySchema,
   parseBrazilianMoney,
   optionsFor,
@@ -29,6 +30,7 @@ import { CommerceForm, SupplyForm } from "./form-errors";
 import { contractInput } from "./validation";
 import { createOtherUnitSalesData } from "./other-unit-data";
 import { Receipt } from "./receipt";
+import { OtherUnitReceive } from "./pdv/other-unit";
 export function OtherUnitSalesPage() {
   return (
     <CommercePage title="Receber venda de outra unidade" permission="sales.cash.operate">
@@ -37,8 +39,9 @@ export function OtherUnitSalesPage() {
   );
 }
 function OtherUnitSales() {
-  const { session, unitId, sales } = useCommerce();
+  const { session, unitId, sales, timezone } = useCommerce();
   const desk = useFrontDesk();
+  const pdv = usePdv();
   const data = useMemo(() => createOtherUnitSalesData(session, desk), [session, desk]);
   const [results, setResults] = useState<C.SaleOtherUnitSummary[]>();
   const [selected, setSelected] = useState<C.SaleOtherUnitSummary>();
@@ -47,6 +50,42 @@ function OtherUnitSales() {
   const [pendingReceipt, setPendingReceipt] = useState<{ saleId: string; paymentId: string }>();
   const [printing, setPrinting] = useState(false);
   const [message, setMessage] = useState("");
+  // (ADR-0063) O saldo é o da hora da consulta: a busca fica guardada só nesta tela, para reler antes de receber.
+  const [query, setQuery] = useState<C.SaleOtherUnitQuery>();
+  const [readAt, setReadAt] = useState<string>();
+  const [refreshing, setRefreshing] = useState(false);
+  const [readError, setReadError] = useState<unknown>();
+  const [conferring, setConferring] = useState(false);
+  async function reread() {
+    if (!query) return;
+    setReadError(undefined);
+    setRefreshing(true);
+    try {
+      setResults((await data.find(query)).items);
+      setReadAt(new Date().toISOString());
+    } catch (error) {
+      setReadError(error);
+    } finally {
+      setRefreshing(false);
+    }
+  }
+  function paid(sale: C.Sale, payment?: C.SalePayment) {
+    setSelected(undefined);
+    setConferring(false);
+    setResults((rows) =>
+      rows?.map((r) =>
+        r.id === sale.id ? { ...r, paid: sale.paidTotal, openBalance: sale.openBalance, version: sale.version } : r,
+      ),
+    );
+    setMessage("Pagamento recebido na unidade ativa do caixa.");
+    if (payment) {
+      setPendingReceipt({ saleId: sale.id, paymentId: payment.id });
+      void print(sale.id, payment.id);
+    } else
+      setMessage(
+        "Pagamento recebido. Não foi possível identificar o recibo; procure a conferência do caixa antes de tentar outro recebimento.",
+      );
+  }
   async function print(saleId: string, paymentId: string) {
     setPrinting(true);
     setReceiptError(undefined);
@@ -62,20 +101,24 @@ function OtherUnitSales() {
     <>
       <Notice>A consulta de vendas de outras unidades do mesmo CNPJ fica registrada na auditoria.</Notice>
       <Section title="Localizar venda">
-        <SupplyForm
-          schema={C.SaleOtherUnitQuerySchema}
-          defaults={{ unitId, number: "", personId: "" }}
-          label="Buscar venda"
-          onSave={async (v) => {
-            setResults(undefined);
-            setSelected(undefined);
-            const result = await data.find(v);
-            setResults(result.items);
-          }}
-        >
-          <PersonField name="personId" label="Pessoa que paga" />
-          <Field name="number" label="Número da venda" type="number" required />
-        </SupplyForm>
+        <fieldset disabled={conferring} className="min-w-0">
+          <SupplyForm
+            schema={C.SaleOtherUnitQuerySchema}
+            defaults={{ unitId, number: "", personId: "" }}
+            label="Buscar venda"
+            onSave={async (v) => {
+              setResults(undefined);
+              setSelected(undefined);
+              const result = await data.find(v);
+              setResults(result.items);
+              setQuery(v);
+              setReadAt(new Date().toISOString());
+            }}
+          >
+            <PersonField name="personId" label="Pessoa que paga" />
+            <Field name="number" label="Número da venda" type="number" required />
+          </SupplyForm>
+        </fieldset>
       </Section>
       <Result focusKey={message}>{message}</Result>
       {results?.length === 0 && (
@@ -106,12 +149,42 @@ function OtherUnitSales() {
             ))}
           </dl>
           {C.moneyToCents(sale.openBalance) > 0 ? (
-            <Button onClick={() => setSelected(sale)}>Receber venda {sale.number}</Button>
+            !(pdv && selected?.id === sale.id) && (
+              <Button disabled={conferring} onClick={() => setSelected(sale)}>
+                Receber venda {sale.number}
+              </Button>
+            )
           ) : (
             <p>Venda quitada.</p>
           )}
+          {pdv && readAt && (
+            <p className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+              Saldo consultado às {dateTime(readAt, timezone).slice(-5)}.
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                loading={refreshing}
+                disabled={conferring}
+                onClick={() => void reread()}
+              >
+                Atualizar saldo
+              </Button>
+            </p>
+          )}
+          {pdv && selected?.id === sale.id && (conferring || C.moneyToCents(sale.openBalance) > 0n) && (
+            <OtherUnitReceive
+              sale={sale}
+              read={async () => (query ? (await data.find(query)).items : [])}
+              onStale={() => void reread()}
+              onPaid={paid}
+              onClose={() => setSelected(undefined)}
+              onPending={setConferring}
+            />
+          )}
         </Section>
       ))}
+      <SupplyError error={readError} />
       <SupplyError error={receiptError} />
       {pendingReceipt && (
         <Button
@@ -122,29 +195,9 @@ function OtherUnitSales() {
           Imprimir recibo do pagamento
         </Button>
       )}
-      {selected && (
+      {selected && !pdv && (
         <Modal title={`Receber venda ${selected.number}`} onClose={() => setSelected(undefined)}>
-          <OtherUnitPaymentForm
-            sale={selected}
-            onPaid={(sale, payment) => {
-              setSelected(undefined);
-              setResults((rows) =>
-                rows?.map((r) =>
-                  r.id === sale.id
-                    ? { ...r, paid: sale.paidTotal, openBalance: sale.openBalance, version: sale.version }
-                    : r,
-                ),
-              );
-              setMessage("Pagamento recebido na unidade ativa do caixa.");
-              if (payment) {
-                setPendingReceipt({ saleId: sale.id, paymentId: payment.id });
-                void print(sale.id, payment.id);
-              } else
-                setMessage(
-                  "Pagamento recebido. Não foi possível identificar o recibo; procure a conferência do caixa antes de tentar outro recebimento.",
-                );
-            }}
-          />
+          <OtherUnitPaymentForm sale={selected} onPaid={paid} />
         </Modal>
       )}
       {receipt && <Receipt receipt={receipt} onClose={() => setReceipt(undefined)} />}

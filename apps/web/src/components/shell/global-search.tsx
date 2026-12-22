@@ -9,6 +9,7 @@ import { Search } from "lucide-react";
 import { useSession } from "@/lib/session/session-provider";
 import { quickActions, visibleNavigation } from "@/config/navigation";
 import { useCatalogView } from "@/features/catalog/workspace/rollout";
+import { usePdvMenu } from "@/features/sales/rollout";
 import { Button } from "@/components/ui/button";
 import { Kbd } from "@/components/ui/kbd";
 import {
@@ -25,6 +26,7 @@ export function GlobalSearch() {
   const session = useSession();
   const { permissions, networkPermissions } = session;
   const catalog = useCatalogView().available;
+  const pdv = usePdvMenu();
   const api = useMemo(() => createPatientsData(session), [session]);
   const [query, setQuery] = useState("");
   const [result, setResult] = useState<{
@@ -141,7 +143,7 @@ export function GlobalSearch() {
             )}
             {!canSearch && <CommandEmpty>Nenhum resultado encontrado.</CommandEmpty>}
             <CommandGroup heading="Navegação">
-              {visibleNavigation(permissions, networkPermissions, { catalog })
+              {visibleNavigation(permissions, networkPermissions, { catalog, pdv })
                 .flatMap((group) => group.items)
                 .filter((item) => item.label.toLocaleLowerCase("pt-BR").includes(query.toLocaleLowerCase("pt-BR")))
                 .map((item) => (

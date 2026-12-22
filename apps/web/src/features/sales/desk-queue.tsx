@@ -22,9 +22,19 @@ import { Filter } from "@/features/finance/shared";
 import { useAutoRefresh } from "@/features/stock/center/common";
 import { allPages, formatMoney, useCommerce, useLoad, useDebounced, SupplyError, LoadState } from "./shared";
 import { useQueueFilters } from "./desk-filters";
-import { type Filters, searchDesk, primaryAction, applicationText, integrationText, paymentText } from "./desk-model";
+import {
+  type Filters,
+  searchDesk,
+  primaryAction,
+  pdvAction,
+  applicationText,
+  integrationText,
+  paymentText,
+} from "./desk-model";
+import { usePdv } from "./rollout";
+import { ProblemError } from "@/lib/api/problem";
 import { DeskPanel } from "./desk-panel";
-import { useTill, canReceive } from "./desk-shell";
+import { useTill, canReceive } from "./till";
 
 const cards = [
   [
@@ -109,6 +119,7 @@ function CompanyFilter({ value, change }: { value?: string; change: (value: stri
 export function DeskQueue() {
   const { session, can, timezone, sales, unitId } = useCommerce(),
     till = useTill();
+  const pdv = usePdv();
   const [view, setView] = useQueueFilters(),
     { filters: q, advanced } = view;
   const [selected, setSelected] = useState<Selected>();
@@ -164,6 +175,13 @@ export function DeskQueue() {
     };
   }, [selected, reload]);
   useEffect(() => () => abort.current?.abort(), []);
+  // "Próximo atendimento" volta com a busca pronta para a próxima pessoa.
+  const { search: ready } = view;
+  useEffect(() => {
+    if (!ready) return;
+    search.current?.focus();
+    setView((prev) => ({ ...prev, search: undefined }));
+  }, [ready, setView]);
   const page = state.data;
   useEffect(() => {
     if (page && focus.current) {
@@ -196,10 +214,21 @@ export function DeskQueue() {
       ...(full ? { day: "2-digit", month: "2-digit" } : { second: "2-digit" }),
     }).format(new Date(at));
   const restricted = !can("fiscal.read") && !can("applications.read");
+  const denied = state.error instanceof ProblemError && state.error.status === 403;
+  // Sem conexão, a última fila lida continua à vista no PDV. Cada ação relê a venda antes de gravar.
+  const kept = pdv && !denied && !!page;
   const filtered = Object.entries(q).some(([k, v]) => k !== "offset" && !!v && v !== "all");
   return (
     <div className="@container space-y-3 pb-6">
-      <div className="grid grid-cols-2 gap-2 @[720px]:grid-cols-4 @[880px]:gap-3">
+      <div
+        role="group"
+        aria-label="Indicadores da fila"
+        className={
+          pdv
+            ? "grid grid-cols-2 gap-1.5 @[720px]:grid-cols-4"
+            : "grid grid-cols-2 gap-2 @[720px]:grid-cols-4 @[880px]:gap-3"
+        }
+      >
         {cards.map(([key, label, Icon, color, description]) => {
           const hidden = key === "issues" && restricted;
           return (
@@ -210,17 +239,33 @@ export function DeskQueue() {
               aria-pressed={q.quick === key}
               disabled={hidden}
               title={hidden ? "Acesso restrito" : description}
-              className="flex min-h-20 flex-row items-center justify-center gap-2 rounded-xl border bg-card p-2 sm:p-3 text-left shadow-xs transition hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-70 aria-pressed:border-primary aria-pressed:ring-1 aria-pressed:ring-primary @[880px]:flex-row @[880px]:items-center @[880px]:justify-start @[880px]:gap-3 @[880px]:p-4"
+              className={
+                pdv
+                  ? "flex min-h-11 items-center gap-2 rounded-lg border bg-card px-2.5 py-1.5 text-left transition hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-70 aria-pressed:border-primary aria-pressed:ring-1 aria-pressed:ring-primary"
+                  : "flex min-h-20 flex-row items-center justify-center gap-2 rounded-xl border bg-card p-2 sm:p-3 text-left shadow-xs transition hover:border-primary/60 focus-visible:outline-2 focus-visible:outline-ring disabled:opacity-70 aria-pressed:border-primary aria-pressed:ring-1 aria-pressed:ring-primary @[880px]:flex-row @[880px]:items-center @[880px]:justify-start @[880px]:gap-3 @[880px]:p-4"
+              }
             >
-              <span className={`grid size-7 shrink-0 place-items-center rounded-lg @[880px]:size-10 ${color}`}>
-                <Icon aria-hidden className="size-5" />
-              </span>
-              <span className="flex flex-col gap-0.5">
-                <span className="text-xs font-medium text-muted-foreground">{label}</span>
-                <strong className="text-xl leading-6 tracking-tight tabular-nums">
-                  {hidden ? <span className="text-sm">Restrito</span> : (page?.[key] ?? "—")}
-                </strong>
-              </span>
+              {pdv ? (
+                <>
+                  <Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+                  <span className="min-w-0 flex-1 text-xs font-medium">{label}</span>
+                  <strong className="text-base tabular-nums">
+                    {hidden ? <span className="text-xs">Restrito</span> : (page?.[key] ?? "—")}
+                  </strong>
+                </>
+              ) : (
+                <>
+                  <span className={`grid size-7 shrink-0 place-items-center rounded-lg @[880px]:size-10 ${color}`}>
+                    <Icon aria-hidden className="size-5" />
+                  </span>
+                  <span className="flex flex-col gap-0.5">
+                    <span className="text-xs font-medium text-muted-foreground">{label}</span>
+                    <strong className="text-xl leading-6 tracking-tight tabular-nums">
+                      {hidden ? <span className="text-sm">Restrito</span> : (page?.[key] ?? "—")}
+                    </strong>
+                  </span>
+                </>
+              )}
             </button>
           );
         })}
@@ -357,9 +402,13 @@ export function DeskQueue() {
           <div role="alert" className="space-y-2 border-t p-4 text-sm">
             <p className="flex items-center gap-2">
               <CloudOff className="size-4" aria-hidden />
-              Fila sem atualização. Confira a conexão antes de receber.
+              {denied && pdv
+                ? "Acesso restrito. Seu papel não consulta a fila desta unidade."
+                : kept
+                  ? `Sem conexão com o sistema. Esta é a fila das ${dt(page.asOf)}.`
+                  : "Fila sem atualização. Confira a conexão antes de receber."}
             </p>
-            <SupplyError error={state.error} />
+            {!(denied && pdv) && <SupplyError error={state.error} />}
             <Button variant="outline" onClick={reload}>
               Tentar novamente
             </Button>
@@ -370,7 +419,7 @@ export function DeskQueue() {
             Consultando atendimentos…
           </p>
         )}
-        {page && !busy && !invalid && !state.error && (
+        {page && !busy && !invalid && (!state.error || kept) && (
           <div aria-busy={state.loading}>
             {!page.rows.length ? (
               <div className="space-y-2 border-t p-5 text-center text-sm">
@@ -410,7 +459,7 @@ export function DeskQueue() {
                 </div>
                 <ul className="divide-y">
                   {page.rows.map((r) => {
-                    const a = primaryAction(r, session);
+                    const a = pdv ? pdvAction(r, session) : primaryAction(r, session);
                     const label = r.appointment
                       ? "Agendamento"
                       : r.number
@@ -466,7 +515,22 @@ export function DeskQueue() {
                           </Status>
                         </div>
                         <div className="col-span-2 flex justify-end @[790px]:col-span-1">
-                          {a.pay && typeof till === "object" && !till.mine && till.free ? (
+                          {pdv && a.href ? (
+                            <Button
+                              asChild
+                              variant={a.pay && canReceive(till) ? "default" : "outline"}
+                              className="h-auto min-h-9 text-xs tabular-nums"
+                            >
+                              <Link
+                                prefetch={false}
+                                href={a.href}
+                                onClick={() => setView((prev) => ({ ...prev, focus: r.id }))}
+                              >
+                                {a.text}
+                                <ChevronRight aria-hidden />
+                              </Link>
+                            </Button>
+                          ) : a.pay && typeof till === "object" && !till.mine && till.free ? (
                             <Button asChild variant="outline" className="h-auto min-h-9 text-xs">
                               <Link
                                 href={`/caixa?receber=${r.id}&unidade=${unitId}`}

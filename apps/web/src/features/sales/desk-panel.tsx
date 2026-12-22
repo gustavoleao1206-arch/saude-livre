@@ -11,6 +11,7 @@ import { ScheduleDose } from "./quick-sale-shortcut";
 import { PaymentForm } from "./payment";
 import { Receipt } from "./receipt";
 import { useAutoRefresh } from "@/features/stock/center/common";
+import { usePdv } from "./rollout";
 
 type Row = C.SalesDeskRow;
 type Event = { at: string; who: string; label: string; appointmentId?: string | null };
@@ -59,7 +60,7 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
     </section>
   );
 }
-function Integration({ row, kind }: { row: Row; kind: "fiscal" | "rnds" }) {
+export function Integration({ row, kind }: { row: Row; kind: "fiscal" | "rnds" }) {
   const { session, can, timezone } = useCommerce();
   const i = row[kind],
     isFiscal = kind === "fiscal",
@@ -275,6 +276,7 @@ function AppointmentPanel({ row }: { row: Row }) {
 }
 function SalePanel({ row, pay, onUpdate }: { row: Row; pay: boolean; onUpdate: () => void }) {
   const { sales, unitId, can } = useCommerce();
+  const pdv = usePdv();
   const [taking, setTaking] = useState(pay),
     [saved, setSaved] = useState<C.Sale>(),
     [receipt, setReceipt] = useState<C.SaleReceipt>();
@@ -331,9 +333,16 @@ function SalePanel({ row, pay, onUpdate }: { row: Row; pay: boolean; onUpdate: (
                 <Link href={`/vendas/${s.id}/editar`}>Continuar venda</Link>
               </Button>
             )}
-            {receive && !taking && (
-              <Button onClick={() => setTaking(true)}>Receber {formatMoney(s.openBalance)}</Button>
-            )}
+            {pdv
+              ? s.status === "confirmed" && (
+                  <Button asChild>
+                    <Link href={`/vendas/${s.id}?acao=receber`} prefetch={false}>
+                      {receive ? `Receber ${formatMoney(s.openBalance)}` : "Abrir atendimento"}
+                    </Link>
+                  </Button>
+                )
+              : receive &&
+                !taking && <Button onClick={() => setTaking(true)}>Receber {formatMoney(s.openBalance)}</Button>}
             {s.status === "awaiting_approval" && <p>Aguardando decisão de outra pessoa com alçada.</p>}
             {s.billing === "invoice" && <p>O Financeiro registra a baixa da fatura.</p>}
             {hasPayment && !receive && <p>Recebimento pela equipe de caixa.</p>}

@@ -1,6 +1,22 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 21/12/2026 pelo Claude._
+_Atualizado em 22/12/2026 pelo Claude._
+
+## Vendas e Caixa (PDV): vender, receber e encaminhar no mesmo atendimento (22/12/2026, contratos 0.83.0 sem mudança, ADR-0063, T-0100)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. A recepção confirmava a venda numa tela, abria o caixa em outra, recebia numa janela e
+  registrava a chegada em Agendamentos, procurando a pessoa de novo.
+- **Recepção:** a venda confirmada continua na mesma área, já no recebimento. "Abrir caixa" é um painel por cima da venda. A dose de um pacote
+  pago entra sem nova cobrança. "Encaminhar à sala" registra a chegada de cada pessoa. O mesmo atendimento medido antes e depois (caixa fechado,
+  venda nova, dinheiro, uma pessoa à sala): de 26 para 20 ações e de 6 para 3 telas.
+- **Financeiro:** "Gestão de caixas" (`/financeiro/caixas`) abre a conferência das mesmas sessões. Nenhuma permissão mudou, e o valor esperado
+  continua escondido de quem opera.
+- **Resposta perdida de pagamento:** a tela consulta a venda antes de repetir, e repetir usa a mesma chave. Não há cobrança dupla.
+- **Só interface:** nenhuma rota, contrato, tabela ou permissão nova. Sem migração.
+- **Desligada por padrão.** `SALES_PDV_UNITS` liga por unidade (ids separados por vírgulas, ou `*`), só onde `SALES_DESK_UNITS` já está ligada.
+  Vazia, continua o balcão anterior, com os mesmos dados. Como ligar, conferir e voltar: `docs/vendas-caixa/PDV.md`.
+- **Integrada na `develop` em 22/12/2026**, com o OK do proprietário para juntar, publicar e ligar primeiro na Serraria. Parecer, matriz de preservação e resultado dos
+  testes T01 a T12 em `.ai/reports/T-0100-review.md`.
 
 ## Preços e serviços: tela nova (21/12/2026, contratos 0.83.0, ADR-0062, T-0099)
 
@@ -14,7 +30,10 @@ _Atualizado em 21/12/2026 pelo Claude._
 - **Serviços e Alçadas:** as mesmas operações, no mesmo padrão de leitura.
 - **Desligada por padrão.** `PRICES_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`). Vazia, continua a tela anterior, com os
   mesmos dados. Sem migração. Capturas antes e depois em `docs/precos-servicos/capturas/`.
-- **Na `develop` desde 21/12/2026, com o OK do proprietário ("Pode juntar"). Ainda não está no ar.** Parecer e testes em
+- **No ar desde 21/12/2026 às 22h36** (publicação 144, producao `16265e40`, main `f1525f82`), com o OK do proprietário ("Pode publicar").
+  Não repetir. **Ligada só na Serraria** desde as 23h09 de 21/12/2026 ("Ligar na Serraria": `PRICES_REDESIGN_UNITS` com o id da Serraria,
+  reinício 145). Conferida no login do proprietário às 23h20, sem gravar: 13 itens com preço, busca sem acento, histórico com Esc e "Novo
+  preço" fechado sem cadastrar. A Ponta Verde continua na tela anterior (sem preços vigentes) e só liga com novo OK. Parecer e testes em
   `.ai/reports/T-0099-review.md`.
 
 ## Nota de teste: a tela explica as três regras do município (21/12/2026, contratos 0.82.0, ADR-0049 §4.11)
@@ -44,8 +63,10 @@ _Atualizado em 21/12/2026 pelo Claude._
   anterior continua, e cada pessoa pode voltar a ela. Como ligar e conferir: `docs/estoque-cca/TELA-NOVA.md`.
 - **Migração `20261221180000_estoque_conferencia_da_nota`:** só cria a tabela `stock_receipt_drafts`. Nenhum saldo, lote, custo ou cadastro muda.
 - **No ar desde 21/12/2026 às 20h33** (publicação 142, producao `7a5ddb9d`, main `b3da710a`), com backup e OK do proprietário. A migração entrou na subida do contêiner
-  (que só fica saudável com ela aplicada). Não repetir. **Continua desligada:** `STOCK_REDESIGN_UNITS` não foi definida; ligar só com o OK do
-  proprietário (recomendado: Serraria primeiro). Parecer e testes em `.ai/reports/T-0098-review.md`.
+  (que só fica saudável com ela aplicada). Não repetir. **Ligada só na Serraria** desde as 20h41 de 21/12/2026 ("Ligar na serraria":
+  `STOCK_REDESIGN_UNITS` com o id da Serraria, reinício 143). Conferida no login do proprietário às 20h53, sem gravar: 171 disponíveis, 13
+  vacinas com saldo e 18 sem, iguais à central anterior; "Nova entrada" abre sem nota em conferência. A Ponta Verde continua na central anterior
+  e só liga com novo OK. Parecer e testes em `.ai/reports/T-0098-review.md`.
 
 ## Emissor nacional no leiaute v1.02 (21/12/2026, sem mudar os contratos, ADR-0049 §3 e ADR-0050)
 

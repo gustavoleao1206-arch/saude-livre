@@ -37,6 +37,9 @@ import { isConflict, useDraftGuard, useSaleDraft } from "./use-sale-draft";
 import { Commitments, Identification } from "./quick-sale-people";
 import { CartItem, ItemFinder } from "./quick-sale-items";
 import { SaleReview, Summary } from "./quick-sale-summary";
+import { usePdv } from "./rollout";
+import { DosesOnly, UsedDoses, useEditorDoses } from "./pdv/used-doses";
+import { withUsed } from "./pdv/doses";
 
 export function QuickSale({ id, offer }: { id?: string; offer?: ChosenOffer }) {
   return (
@@ -198,11 +201,13 @@ function useTables(cart: Cart) {
 }
 
 // Não soma saldos de respostas diferentes. A chave vazia representa venda sem beneficiário individual.
-function useContexts(cart: Cart, person: Person | null) {
+function useContexts(cart: Cart, person: Person | null, others: readonly string[]) {
   const { can, session } = useCommerce();
   const personal = can("patients.read") && can("sales.read");
   const persons = personal
-    ? [...new Set([person?.personId, ...cart.rows.map((r) => r.beneficiary?.personId)].filter(Boolean))].sort()
+    ? [
+        ...new Set([person?.personId, ...cart.rows.map((r) => r.beneficiary?.personId), ...others].filter(Boolean)),
+      ].sort()
     : [];
   if (!persons.length && personal && cart.payer) persons.push(cart.payer.personId);
   if (!persons.length || cart.rows.some((r) => r.itemKind === "vaccine" && !r.beneficiary)) persons.push("");
@@ -305,7 +310,9 @@ function Editor({ seed }: { seed: Seed }) {
         !prices.some((p) => p.itemKind === "package" && p.itemId === r.itemId && p.price === r.packageQuote?.price),
     );
   const needsComposition = !!packageIds && !compositions.data;
-  const { state, load } = useContexts(cart, person);
+  const pdv = usePdv();
+  const doses = useEditorDoses(pdv);
+  const { state, load } = useContexts(cart, person, doses.people);
   const contexts: Contexts = state.data?.map ?? new Map();
   const selected = contexts.get(person?.personId ?? "") ?? contexts.get("") ?? contexts.values().next().value;
   const stockIssues = itemIssues(cart.rows, contexts);
@@ -391,11 +398,36 @@ function Editor({ seed }: { seed: Seed }) {
         rows: cart.rows.map((r) => (r.itemKind !== "service" && !r.beneficiary ? { ...r, beneficiary: next } : r)),
       });
   }
+  /** A dose já paga entra no lugar de uma cobrança: sai uma dose da linha, nunca a linha inteira por engano. */
+  function takeDose(id: string, row?: Row) {
+    if (!doses.add(id)) {
+      setInfo("Este atendimento já tem o máximo de doses escolhidas. Encaminhe estas antes de escolher outras.");
+      return;
+    }
+    if (!row) return;
+    const left = Number(row.quantity) - 1;
+    edit({
+      rows:
+        left >= 1
+          ? cart.rows.map((r) => (r.key === row.key ? { ...r, quantity: String(left) } : r))
+          : cart.rows.filter((r) => r.key !== row.key),
+    });
+  }
+  /** O rascunho saiu, e a escolha das doses fica. */
+  function discarded() {
+    if (window.location.pathname.endsWith("/vendas/nova")) {
+      draft.forget();
+      window.history.replaceState(null, "", withUsed("/vendas/nova", doses.ids));
+    } else router.replace(withUsed("/vendas/nova", doses.ids));
+  }
   function complete(sale: C.Sale) {
     if (!live.current) return;
     setOutcome(sale);
-    const receive = sale.status === "confirmed" && sale.billing === "counter" && C.moneyToCents(sale.openBalance) > 0n;
-    router.replace(`/vendas/${sale.id}${receive ? "?acao=receber" : ""}`);
+    const owes = sale.billing === "counter" && C.moneyToCents(sale.openBalance) > 0n;
+    // No PDV, o atendimento continua na mesma área, com ou sem saldo a receber (ADR-0063).
+    const stay = sale.status === "confirmed" && (pdv || owes);
+    const href = `/vendas/${sale.id}${stay ? "?acao=receber" : ""}`;
+    router.replace(pdv && stay ? withUsed(href, doses.ids) : href);
   }
   async function run(action: () => Promise<void>) {
     if (running.current || draft.saving || blocked) return;
@@ -547,8 +579,11 @@ function Editor({ seed }: { seed: Seed }) {
             focusPackage={seed.person?.personId === person.personId ? seed.packageId : undefined}
             importAppointment={(id) => void run(() => importAppointment(id))}
             busy={busy || draft.saving}
+            used={doses.ids}
+            use={pdv ? (id) => takeDose(id) : undefined}
           />
         )}
+        {pdv && <UsedDoses doses={doses} />}
         <div className="surface min-w-0 space-y-4 p-4">
           <LoadState state={table} />
           {!!packageIds && <LoadState state={compositions} />}
@@ -643,7 +678,10 @@ function Editor({ seed }: { seed: Seed }) {
                 {row.beneficiary && (
                   <UsePackageDose
                     personId={row.beneficiary.personId}
-                    rights={matchingRights(row, context, compositions.data?.get(row.itemId))}
+                    rights={matchingRights(row, context, compositions.data?.get(row.itemId)).filter(
+                      (r) => !doses.ids.includes(r.id),
+                    )}
+                    use={pdv && row.itemKind === "vaccine" ? (id) => takeDose(id, row) : undefined}
                   />
                 )}
               </Fragment>
@@ -671,21 +709,25 @@ function Editor({ seed }: { seed: Seed }) {
           </div>
         </div>
       </fieldset>
-      <Summary
-        cart={cart}
-        draft={draft}
-        quote={value}
-        limit={limit}
-        changeDiscount={(discount) => edit({ discount })}
-        block={block}
-        busy={busy}
-        online={online}
-        error={error}
-        conflict={blocked}
-        completed={complete}
-        save={() => void run(save)}
-        proceed={() => void run(proceed)}
-      />
+      {pdv && !cart.rows.length && doses.ids.length > 0 && !draft.uncertain && !blocked ? (
+        <DosesOnly doses={doses} draft={draft.sale} saving={draft.saving} discarded={discarded} />
+      ) : (
+        <Summary
+          cart={cart}
+          draft={draft}
+          quote={value}
+          limit={limit}
+          changeDiscount={(discount) => edit({ discount })}
+          block={block}
+          busy={busy}
+          online={online}
+          error={error}
+          conflict={blocked}
+          completed={complete}
+          save={() => void run(save)}
+          proceed={() => void run(proceed)}
+        />
+      )}
       {review && (
         <SaleReview
           sale={review.sale}

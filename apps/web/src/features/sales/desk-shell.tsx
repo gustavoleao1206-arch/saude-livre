@@ -1,5 +1,5 @@
 "use client";
-import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -13,20 +13,11 @@ import {
   ChartNoAxesColumn,
   Tags,
 } from "lucide-react";
-import { CASH_SESSION_STATUS_LABELS, type CashSessionMine } from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
-import { createCashData } from "@/features/cash/data";
 import { Button } from "@/components/ui/button";
 import { useDeskView } from "./rollout";
+import { canReceive, Till, tillLabel, useTillState } from "./till";
 
-type State = { mine: CashSessionMine | null; registers: number; free: boolean } | "loading" | "restricted" | "error";
-const Till = createContext<State>("restricted");
-export function useTill() {
-  return useContext(Till);
-}
-export function canReceive(till: State) {
-  return typeof till === "object" && till.mine?.status === "open" && !till.mine.dayOver;
-}
 const tabs = [
   ["/vendas", "Balcão", LayoutList],
   ["/vendas/aprovacoes", "Aprovações", BadgeCheck],
@@ -51,53 +42,10 @@ export function DeskShell({
     unitId = s.activeUnitId,
     path = usePathname(),
     { toggle } = useDeskView();
-  const cash = useMemo(() => createCashData(s), [s]);
-  const canOperate = s.permissions.includes("sales.cash.operate");
-  const [till, setTill] = useState<State>(canOperate ? "loading" : "restricted");
-  useEffect(() => {
-    if (!canOperate) return;
-    let seq = 0;
-    const refresh = async () => {
-      if (document.hidden) return;
-      const current = ++seq;
-      try {
-        const { session: mine } = await cash.current({ unitId });
-        const registers = mine ? [] : (await cash.options({ unitId })).registers;
-        if (current === seq) setTill({ mine, registers: registers.length, free: registers.some((r) => !r.busy) });
-      } catch {
-        if (current === seq) setTill("error");
-      }
-    };
-    const refreshNow = () => {
-      void refresh();
-    };
-    refreshNow();
-    const timer = setInterval(refreshNow, 30000);
-    window.addEventListener("focus", refreshNow);
-    document.addEventListener("visibilitychange", refreshNow);
-    window.addEventListener("cash-session-changed", refreshNow);
-    return () => {
-      seq++;
-      clearInterval(timer);
-      window.removeEventListener("focus", refreshNow);
-      document.removeEventListener("visibilitychange", refreshNow);
-      window.removeEventListener("cash-session-changed", refreshNow);
-    };
-  }, [canOperate, unitId, cash]);
+  const { till, canOperate } = useTillState(s);
   const opened = canReceive(till);
   const noRegister = typeof till === "object" && !till.mine && !till.registers;
-  const state =
-    typeof till === "string"
-      ? { restricted: "Caixa restrito", loading: "Consultando caixa…", error: "Caixa sem conexão" }[till]
-      : till.mine
-        ? till.mine.register.name +
-          " · " +
-          (till.mine.dayOver ? "Dia encerrado" : opened ? "Aberto" : CASH_SESSION_STATUS_LABELS[till.mine.status])
-        : noRegister
-          ? "Sem caixa cadastrado"
-          : till.free
-            ? "Caixa fechado"
-            : "Caixas ocupados";
+  const state = tillLabel(till);
   const maySetup = s.networkPermissions.includes("finance.settings.manage") && s.permissions.includes("finance.read");
   const sales = s.permissions.includes("sales.read");
   const onDesk = path === "/vendas";

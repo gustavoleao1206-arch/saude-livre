@@ -2,7 +2,9 @@
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Banknote, ShieldCheck } from "lucide-react";
-import { useFrontDesk } from "@/features/sales/rollout";
+import { registerSetupHref } from "@/features/sales/pdv/return";
+import { useFrontDesk, usePdv } from "@/features/sales/rollout";
+import { OpeningForm } from "./opening";
 import { SessionMovements, PENDING_REVERSAL_NOTICE } from "./movements";
 import { CommerceForm } from "@/features/sales/form-errors";
 import { contractInput } from "@/features/sales/validation";
@@ -27,8 +29,9 @@ import {
   dateLabel,
 } from "@/features/sales/shared";
 export function CashPage({ resume }: { resume?: string } = {}) {
+  const pdv = usePdv();
   return (
-    <CommercePage title="Frente de caixa" permission="sales.cash.operate">
+    <CommercePage title={pdv ? "Meu caixa" : "Frente de caixa"} permission="sales.cash.operate">
       <MySession resume={resume} />
     </CommercePage>
   );
@@ -37,6 +40,7 @@ function MySession({ resume }: { resume?: string }) {
   const router = useRouter();
   const { cash, unitId, can, network, session } = useCommerce();
   const desk = useFrontDesk();
+  const pdv = usePdv();
   const resumeSale =
     desk && resume && can("sales.write") && can("sales.read") ? `/vendas/${resume}?acao=receber` : null;
   const state = useLoad(
@@ -90,7 +94,7 @@ function MySession({ resume }: { resume?: string }) {
                     network("finance.settings.manage") &&
                     can("finance.read") && (
                       <Button asChild>
-                        <Link href="/financeiro/contas">Cadastrar caixa</Link>
+                        <Link href={pdv ? registerSetupHref("/caixa") : "/financeiro/contas"}>Cadastrar caixa</Link>
                       </Button>
                     )}
                   <Button
@@ -104,41 +108,21 @@ function MySession({ resume }: { resume?: string }) {
                   </Button>
                 </div>
               ) : (
-                <>
-                  <Notice>
-                    Conte o dinheiro disponível. Se a abertura precisar de revisão, outra pessoa fará a recontagem.
-                  </Notice>
-                  <CommerceForm
-                    schema={z
-                      .object({ registerId: z.string(), countedAmount: brazilianMoneySchema() })
-                      .transform((v) => ({ ...v, unitId }))
-                      .transform(contractInput(C.CashSessionOpenRequestSchema))}
-                    defaults={{
-                      registerId: desk && free.length === 1 ? free[0]!.id : "",
-                      countedAmount: desk ? "" : "0,00",
-                    }}
-                    label="Confirmar abertura"
-                    onSave={async (v) => {
-                      const r = await cash.open(v);
-                      if (resumeSale && r.status === "open" && !r.dayOver) router.replace(resumeSale);
-                      done(
-                        r,
-                        r.status === "opening_review"
-                          ? "Abertura em revisão: aguarde a recontagem de outra pessoa."
-                          : "Caixa aberto. Você já pode receber vendas.",
-                      );
-                    }}
-                  >
-                    <div className={desk ? "grid min-w-0 gap-4 sm:grid-cols-2" : "space-y-5"}>
-                      <Field
-                        name="registerId"
-                        label="Caixa da unidade"
-                        options={optionsFor(state.data.options.registers.filter((r) => !r.busy))}
-                      />
-                      <Field name="countedAmount" label="Dinheiro contado na abertura" type="money" />
-                    </div>
-                  </CommerceForm>
-                </>
+                <OpeningForm
+                  unitId={unitId}
+                  registers={free}
+                  desk={desk}
+                  open={async (v) => {
+                    const r = await cash.open(v);
+                    if (resumeSale && r.status === "open" && !r.dayOver) router.replace(resumeSale);
+                    done(
+                      r,
+                      r.status === "opening_review"
+                        ? "Abertura em revisão: aguarde a recontagem de outra pessoa."
+                        : "Caixa aberto. Você já pode receber vendas.",
+                    );
+                  }}
+                />
               )}
             </Section>
             {desk && (
@@ -162,7 +146,7 @@ function MySession({ resume }: { resume?: string }) {
                   Informe apenas o dinheiro contado. Se houver divergência, aguarde a revisão de outra pessoa em
                   Aprovações.
                 </p>
-                {can("sales.read") && (
+                {can("sales.read") && !pdv && (
                   <Link className="inline-flex min-h-9 items-center font-medium underline" href="/vendas">
                     Voltar ao balcão
                   </Link>
