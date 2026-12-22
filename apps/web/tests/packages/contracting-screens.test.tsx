@@ -102,6 +102,8 @@ describe("contratação e termo", () => {
     expect(await screen.findByRole("button", { name: "O próprio paciente contrata" })).toBeVisible();
     expect(screen.queryByRole("group", { name: /Quem representa/ })).toBeNull();
     fireEvent.click(button("O próprio paciente contrata"));
+    // O botão some: o foco fica no quadro, e não no começo da página.
+    expect(screen.getByRole("heading", { name: "Quem contrata e quem assina" })).toHaveFocus();
     await screen.findByText("Escolhas salvas. A prévia foi atualizada.");
     expect(signers().getAllByRole("listitem")).toHaveLength(2);
     expect(preview().queryByText("CPF do responsável financeiro")).toBeNull();

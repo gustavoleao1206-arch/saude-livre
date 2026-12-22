@@ -24,12 +24,13 @@ const volumes = [
 ] as const;
 
 const evidence = async (page: Page, name: string, fullPage = false) => {
-  if (process.env.CCA_EVIDENCE)
-    await page.screenshot({
-      path: `${process.env.CCA_EVIDENCE}/${name}.png`,
-      animations: "disabled",
-      ...(fullPage && { fullPage }),
-    });
+  if (!process.env.CCA_EVIDENCE) return;
+  await settled(page);
+  await page.screenshot({
+    path: `${process.env.CCA_EVIDENCE}/${name}.png`,
+    animations: "disabled",
+    ...(fullPage && { fullPage }),
+  });
 };
 const settled = async (page: Page) => {
   await expect(page.getByText(/Carregando/)).toHaveCount(0);

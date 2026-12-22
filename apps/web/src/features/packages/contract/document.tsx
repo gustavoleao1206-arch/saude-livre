@@ -99,17 +99,17 @@ export function TermDocument({
             }
           />
         </dl>
-        <table className="w-full table-fixed border-collapse text-left">
+        <table className="w-full border-collapse text-left">
           <caption className="pb-1 text-left font-semibold">Vacinas e valores do pacote</caption>
           <thead>
             <tr className="border-b border-current align-bottom">
-              <th scope="col" className="w-[44%] py-1 pr-2 font-medium">
+              <th scope="col" className="py-1 pr-2 font-medium">
                 Vacina
               </th>
-              <th scope="col" className="py-1 pr-2 text-right font-medium">
+              <th scope="col" className="py-1 pr-2 text-right font-medium whitespace-nowrap">
                 Doses
               </th>
-              <th scope="col" className="py-1 pr-2 text-right font-medium">
+              <th scope="col" className="py-1 pr-2 text-right font-medium whitespace-nowrap">
                 Por dose
               </th>
               <th scope="col" className="py-1 text-right font-medium">
@@ -120,10 +120,10 @@ export function TermDocument({
           <tbody>
             {c.lines.map((l, i) => (
               <tr key={i} className="border-b align-top">
-                <td className="py-1 pr-2 break-words">{l.vaccineName}</td>
+                <td className="py-1 pr-2 wrap-anywhere">{l.vaccineName}</td>
                 <td className="py-1 pr-2 text-right tabular-nums">{l.doses}</td>
-                <td className="py-1 pr-2 text-right tabular-nums">{formatMoney(l.unitPrice)}</td>
-                <td className="py-1 text-right tabular-nums">{formatMoney(l.subtotal)}</td>
+                <td className="py-1 pr-2 text-right whitespace-nowrap tabular-nums">{formatMoney(l.unitPrice)}</td>
+                <td className="py-1 text-right whitespace-nowrap tabular-nums">{formatMoney(l.subtotal)}</td>
               </tr>
             ))}
           </tbody>
@@ -132,7 +132,7 @@ export function TermDocument({
               <th scope="row" colSpan={3} className="py-1 pr-2 text-right font-semibold">
                 Total do pacote
               </th>
-              <td className="py-1 text-right font-semibold tabular-nums">{formatMoney(c.total)}</td>
+              <td className="py-1 text-right font-semibold whitespace-nowrap tabular-nums">{formatMoney(c.total)}</td>
             </tr>
           </tfoot>
         </table>

@@ -360,7 +360,9 @@ export function Summary({
           O rascunho não recebe pagamentos, movimenta estoque ou emite documentos fiscais.
         </p>
       </aside>
-      <div className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t bg-background px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] shadow-lg lg:hidden print:hidden [body:has(input:focus)_&]:hidden [body:has(textarea:focus)_&]:hidden">
+      {/* Some enquanto se digita e volta com um atraso: se voltasse na hora, apareceria embaixo do dedo e engoliria o toque
+          que tirou o cursor do campo. */}
+      <div className="fixed inset-x-0 bottom-0 z-20 flex flex-wrap items-center justify-between gap-2 border-t bg-background px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] shadow-lg transition-[visibility] delay-300 duration-0 lg:hidden print:hidden [body:has(input:focus,textarea:focus)_&]:invisible [body:has(input:focus,textarea:focus)_&]:delay-0">
         <div className="min-w-0 break-words">
           <p className="text-xs text-muted-foreground">Total</p>
           <strong className="tabular-nums">{total}</strong>

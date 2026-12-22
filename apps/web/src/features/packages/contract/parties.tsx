@@ -63,6 +63,9 @@ export function ContractParties({
     return () => window.removeEventListener("focus", back);
   }, [reload]);
   const [editing, setEditing] = useState<boolean>();
+  // Os dois botões da sugestão somem ao serem usados: o foco fica no título do quadro, e não no começo da página.
+  const title = useRef<HTMLHeadingElement>(null);
+  const keepFocus = () => title.current?.focus({ preventScroll: true });
   const suggestions = state.data;
   // A escolha é da pessoa que recebe as doses: trocar o beneficiário recomeça.
   const choice = value?.beneficiaryId === beneficiary.personId ? value : null;
@@ -76,7 +79,7 @@ export function ContractParties({
   return (
     <section aria-labelledby={id} className="min-w-0 space-y-3 rounded-lg border p-3 text-sm">
       <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <h4 id={id} className="flex items-center gap-2 font-semibold">
+        <h4 ref={title} id={id} tabIndex={-1} className="flex items-center gap-2 font-semibold">
           <PenLine aria-hidden className="size-4 shrink-0 text-primary" />
           {heading}
         </h4>
@@ -103,13 +106,23 @@ export function ContractParties({
               className="h-auto min-h-9 whitespace-normal text-left"
               disabled={disabled}
               onClick={() => {
+                keepFocus();
                 setEditing(false);
                 onChange(oneClick);
               }}
             >
               {suggestions.self ? "O próprio paciente contrata" : `${oneClick.contractor!.name} contrata e representa`}
             </Button>
-            <Button type="button" size="sm" variant="ghost" disabled={disabled} onClick={() => setEditing(true)}>
+            <Button
+              type="button"
+              size="sm"
+              variant="ghost"
+              disabled={disabled}
+              onClick={() => {
+                keepFocus();
+                setEditing(true);
+              }}
+            >
               Escolher outra pessoa
             </Button>
           </div>
