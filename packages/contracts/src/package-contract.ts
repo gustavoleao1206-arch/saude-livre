@@ -33,9 +33,12 @@ export type PackageTermTarget = z.infer<typeof PackageTermTargetSchema>;
 export const PACKAGE_TERM_PENDENCIES = {
   sale_not_confirmed: 'A venda ainda não foi confirmada. Esta é só uma prévia',
   sale_cancelled: 'A venda foi cancelada',
+  package_cancelled: 'Este pacote foi cancelado',
+  package_doses_cancelled: 'Parte das doses foi cancelada depois da venda. O termo mostra o que foi contratado',
   contractor_missing: 'Falta escolher quem contrata',
   contractor_inactive: 'O cadastro do contratante está inativo',
   contractor_minor: 'O contratante é menor de idade. Escolha o representante legal ou outra pessoa',
+  contractor_represented: 'O beneficiário tem representante legal. Escolha quem contrata por ele',
   contractor_document_missing: 'Falta o CPF do contratante',
   contractor_contact_missing: 'Falta o WhatsApp ou o e-mail do contratante',
   beneficiary_birth_date_missing: 'Falta a data de nascimento do beneficiário',
@@ -97,6 +100,8 @@ export const PackageTermPaymentSchema = z.object({
   amount: MoneyValueSchema,
   installments: z.number().int().min(1),
   installmentAmount: MoneyValueSchema,
+  /** Só quando difere das outras: a primeira parcela leva os centavos que sobram. */
+  firstInstallmentAmount: MoneyValueSchema.nullable(),
   paidOn: IsoDateSchema,
 });
 
@@ -172,7 +177,7 @@ export const PackageTermDocumentSchema = z
     signedAt: IsoDateTimeSchema.nullable(),
     cancelled: ReasonStampSchema.nullable(),
     signers: z.array(PackageTermSignerSchema),
-    /** SHA-256 do documento guardado: prova que o original não mudou. */
+    /** SHA-256 do documento guardado, com um valor aleatório dele: prova que o original não mudou. */
     sha256: z.string().length(64),
     /** O que mudou no cadastro ou na contratação depois do envio (o documento guardado não muda). */
     changedSince: z.array(z.string()),
@@ -198,7 +203,7 @@ export const PackageTermViewSchema = z
     }),
     /** O documento que vale agora: a prévia, ou o conteúdo guardado do que foi enviado ou assinado. */
     content: PackageTermContentSchema,
-    /** Vazia com documento enviado ou assinado. */
+    /** Com documento enviado ou assinado, só o que foi cancelado depois. */
     pendencies: z.array(PackageTermPendencySchema),
     /** O que mudou no cadastro desde a última conferência das escolhas. */
     changedSinceReview: z.array(z.string()),

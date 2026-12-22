@@ -60,6 +60,7 @@ export const PACKAGE_TERM_DOCUMENT_STATUS_LABELS: Record<PackageTermDocumentStat
 export interface PartySuggestionSource {
   readonly id: string;
   readonly displayName: string;
+  readonly birthDate: string | null;
   readonly isMinor: boolean;
   readonly guardians: readonly {
     readonly relationship: GuardianRelationship;
@@ -81,12 +82,14 @@ export interface PartySuggestion {
   readonly relationship: GuardianRelationship | null;
 }
 export interface PartySuggestions {
-  /** O próprio paciente pode contratar (maior de idade, sem curador). */
+  /** O próprio paciente pode contratar (maior de idade, sem curador). Sem o nascimento no cadastro, não se sabe. */
   readonly self: PartySuggestion | null;
   readonly legalRepresentatives: readonly PartySuggestion[];
   readonly financialGuardians: readonly PartySuggestion[];
   /** A representação é necessária (menor, ou adulto com curador). */
   readonly representationRequired: boolean;
+  /** Falta a data de nascimento: sem ela o cadastro não diz se a pessoa pode contratar por si. */
+  readonly birthDateMissing: boolean;
 }
 
 /**
@@ -104,11 +107,16 @@ export function packagePartySuggestions(patient: PartySuggestionSource): PartySu
     (l) => l.isLegal && l.legalEffective && isLegalRelationshipValidFor(l.relationship, patient.isMinor),
   );
   const representationRequired = patient.isMinor || legal.length > 0;
+  const birthDateMissing = patient.birthDate === null;
   return {
-    self: representationRequired ? null : { personId: patient.id, name: patient.displayName, relationship: null },
+    self:
+      representationRequired || birthDateMissing
+        ? null
+        : { personId: patient.id, name: patient.displayName, relationship: null },
     legalRepresentatives: legal.map(of),
     financialGuardians: active.filter((l) => l.isFinancial && !l.guardian.isMinor).map(of),
     representationRequired,
+    birthDateMissing,
   };
 }
 

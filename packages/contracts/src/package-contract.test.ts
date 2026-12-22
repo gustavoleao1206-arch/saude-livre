@@ -1,6 +1,8 @@
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import {
+  cancellationPendencies,
+  currentParties,
   fillTermFields,
   isPackageTermModel,
   normalizePackageParties,
@@ -11,8 +13,13 @@ import {
   packagePartySuggestions,
   PackageTermDraftRequestSchema,
   PackageTermUnitSettingsRequestSchema,
+  type PartyPerson,
   type PartySuggestionSource,
   SaleItemRequestSchema,
+  termContent,
+  type TermFacts,
+  termPendencies,
+  termSigners,
   unknownTermFields,
 } from './index.js';
 
@@ -30,13 +37,20 @@ const link = (n: number, over: Partial<Link> = {}): Link => ({
 const child = (guardians: Link[]): PartySuggestionSource => ({
   id: ID(1),
   displayName: 'Criança Teste',
+  birthDate: '2024-03-10',
   isMinor: true,
   guardians,
 });
 
 describe('quem contrata, representa e assume a dívida (ADR-0065)', () => {
   it('adulto sem curador: o próprio paciente contrata com um clique, sem representante', () => {
-    const s = packagePartySuggestions({ id: ID(1), displayName: 'Adulto Teste', isMinor: false, guardians: [] });
+    const s = packagePartySuggestions({
+      id: ID(1),
+      displayName: 'Adulto Teste',
+      birthDate: '1980-05-20',
+      isMinor: false,
+      guardians: [],
+    });
     expect(s.representationRequired).toBe(false);
     expect(oneClickParties(s)).toEqual({
       contractorPersonId: ID(1),
@@ -90,6 +104,12 @@ describe('quem contrata, representa e assume a dívida (ADR-0065)', () => {
     expect(s).toMatchObject({ self: null, representationRequired: true });
   });
 
+  it('sem a data de nascimento, ninguém é oferecido como adulto: a tela pede a data', () => {
+    const s = packagePartySuggestions({ ...child([]), birthDate: null, isMinor: false });
+    expect(s).toMatchObject({ self: null, birthDateMissing: true, representationRequired: false });
+    expect(oneClickParties(s)).toBeNull();
+  });
+
   it('a mesma pessoa contrata e assume a dívida: fica uma identificação só', () => {
     const base = { contractorPersonId: ID(2), legalRepresentativePersonId: null };
     expect(normalizePackageParties({ ...base, debtAssumedByPersonId: ID(2) }).debtAssumedByPersonId).toBeNull();
@@ -102,6 +122,99 @@ describe('quem contrata, representa e assume a dívida (ADR-0065)', () => {
     expect(SaleItemRequestSchema.parse({ ...item, parties: null }).parties).toBeNull();
     const vaccine = { ...item, itemKind: 'vaccine' as const, intent: 'immediate' as const };
     expect(SaleItemRequestSchema.safeParse({ ...vaccine, parties: {} }).success).toBe(false);
+  });
+});
+
+const partyPerson = (n: number, over: Partial<PartyPerson> = {}): PartyPerson => ({
+  id: ID(n),
+  documentName: `Pessoa ${n} Teste`,
+  displayName: `Pessoa ${n}`,
+  birthDate: '1980-05-20',
+  isMinor: false,
+  active: true,
+  document: { open: `CPF ${n}`, masked: `CPF •${n}` },
+  contact: { channel: 'whatsapp', value: `+55829${String(n).padStart(8, '0')}`, hint: `•••${n}` },
+  ...over,
+});
+/** Um pacote de uma criança (1), contratado e representado pela mãe (2), pago e completo. */
+const facts = (over: Partial<TermFacts> = {}): TermFacts => ({
+  saleNumber: 10,
+  saleStatus: 'confirmed',
+  saleDate: '2026-12-22',
+  unit: {
+    name: 'Unidade Teste',
+    corporateName: 'Clínica Teste Ltda',
+    cnpj: '11222333000181',
+    address: 'Rua de Exemplo, 100',
+    phone: '8233334455',
+    email: null,
+  },
+  clinic: { userId: ID(90), name: 'Equipe Teste', role: 'Administração', email: 'equipe@exemplo.test' },
+  parties: { contractorPersonId: ID(2), legalRepresentativePersonId: ID(2), debtAssumedByPersonId: null },
+  people: new Map(
+    [1, 2, 3].map((n) => [ID(n), partyPerson(n, n === 1 ? { birthDate: '2024-03-10', isMinor: true } : {})]),
+  ),
+  beneficiaryPersonId: ID(1),
+  payerPersonId: ID(2),
+  legalLinks: new Map([[ID(2), 'mother']]),
+  packageName: 'Pacote Teste',
+  units: ['Unidade Teste'],
+  usageMonths: 12,
+  endsOn: '2027-12-22',
+  lines: [{ vaccineName: 'Vacina de teste', doses: 2, unitCents: 5000n }],
+  total: '100.00',
+  cancelledDoses: 'none',
+  saleTotal: '100.00',
+  otherItems: false,
+  openCents: 0n,
+  payments: [{ method: 'credit_card', amount: '100.00', installments: 1, paidOn: '2026-12-22' }],
+  term: { version: 1, body: PACKAGE_TERM_MODEL_BODY },
+  ...over,
+});
+const codes = (f: TermFacts) => termPendencies(f).map((p) => p.code);
+
+describe('a montagem do termo (ADR-0065)', () => {
+  it('as parcelas somam o valor pago, com o centavo que sobra na primeira', () => {
+    const pay = (amount: string, installments: number) =>
+      termContent(facts({ payments: [{ method: 'credit_card', amount, installments, paidOn: '2026-12-22' }] }), false)
+        .payments[0]!;
+    expect(codes(facts())).toEqual([]);
+    expect(pay('100.00', 3)).toMatchObject({ installmentAmount: '33.33', firstInstallmentAmount: '33.34' });
+    expect(pay('90.00', 3)).toMatchObject({ installmentAmount: '30.00', firstInstallmentAmount: null });
+    expect(pay('100.00', 1)).toMatchObject({ installmentAmount: '100.00', firstInstallmentAmount: null });
+  });
+
+  it('o cancelamento vira aviso: o total contratado não muda, e o termo enviado também avisa', () => {
+    const some = facts({ cancelledDoses: 'some' });
+    expect(termContent(some, false)).toMatchObject({ total: '100.00', lines: [{ doses: 2, subtotal: '100.00' }] });
+    expect(codes(some)).toEqual(['package_doses_cancelled']);
+    expect(cancellationPendencies(some).map((p) => p.code)).toEqual(['package_doses_cancelled']);
+    expect(codes(facts({ cancelledDoses: 'all' }))).toContain('package_cancelled');
+    expect(cancellationPendencies(facts())).toEqual([]);
+  });
+
+  it('o adulto com curador não contrata por si', () => {
+    const people = new Map([1, 2].map((n) => [ID(n), partyPerson(n)]));
+    const f = facts({
+      people,
+      legalLinks: new Map([[ID(2), 'curator']]),
+      parties: { contractorPersonId: ID(1), legalRepresentativePersonId: ID(2), debtAssumedByPersonId: null },
+    });
+    expect(codes(f)).toEqual(['contractor_represented']);
+    expect(codes({ ...f, parties: { ...f.parties, contractorPersonId: ID(2) } })).toEqual([]);
+  });
+
+  it('dois cadastros unificados são uma pessoa: sem segundo devedor nem segunda assinatura', () => {
+    // O cadastro 3 virou duplicado do 2: a leitura do 3 devolve a pessoa 2.
+    const people = new Map([...facts().people, [ID(3), partyPerson(2)]]);
+    const chosen = { contractorPersonId: ID(2), legalRepresentativePersonId: ID(3), debtAssumedByPersonId: ID(3) };
+    const parties = currentParties(chosen, people);
+    expect(parties).toEqual({
+      contractorPersonId: ID(2),
+      legalRepresentativePersonId: ID(2),
+      debtAssumedByPersonId: null,
+    });
+    expect(termSigners(facts({ people, parties })).map((s) => s.role)).toEqual(['contractor', 'clinic']);
   });
 });
 

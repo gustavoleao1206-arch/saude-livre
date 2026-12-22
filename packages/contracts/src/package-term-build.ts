@@ -1,5 +1,5 @@
 import { formatCnpj, formatPhone, maskEmail } from './br.js';
-import { centsToMoney, moneyToCents } from './money.js';
+import { centsToMoney, moneyToCents, splitInstallments } from './money.js';
 import {
   PACKAGE_TERM_PENDENCIES,
   type PackageTermContent,
@@ -9,7 +9,7 @@ import {
   type PackageTermSignerRole,
   type PackageTermTarget,
 } from './package-contract.js';
-import type { PackagePartiesInput } from './package-parties.js';
+import { normalizePackageParties, type PackagePartiesInput } from './package-parties.js';
 import { fillTermFields, type PackageTermField } from './package-term-fields.js';
 import { isPackageTermModel } from './package-term-model.js';
 import type { GuardianRelationship } from './patients.js';
@@ -69,14 +69,32 @@ export interface TermFacts {
   readonly units: readonly string[];
   readonly usageMonths: number | null;
   readonly endsOn: string | null;
+  /** As doses e o total contratados na venda. O cancelamento posterior não os muda: ele aparece como pendência. */
   readonly lines: readonly { vaccineName: string; doses: number; unitCents: bigint }[];
   readonly total: string;
+  readonly cancelledDoses: 'none' | 'some' | 'all';
   readonly saleTotal: string;
   readonly otherItems: boolean;
   readonly openCents: bigint;
   readonly payments: readonly { method: PaymentMethod; amount: string; installments: number; paidOn: string }[];
   readonly term: { readonly version: number; readonly body: string };
 }
+
+/**
+ * As escolhas pelo cadastro que vale hoje. Dois cadastros da mesma pessoa, unificados depois da escolha, viram uma
+ * identificação só: quem contrata não reaparece como responsável financeiro.
+ */
+export const currentParties = (
+  parties: PackagePartiesInput,
+  people: ReadonlyMap<string, PartyPerson>,
+): PackagePartiesInput => {
+  const of = (id: string | null) => (id ? (people.get(id)?.id ?? id) : null);
+  return normalizePackageParties({
+    contractorPersonId: of(parties.contractorPersonId),
+    legalRepresentativePersonId: of(parties.legalRepresentativePersonId),
+    debtAssumedByPersonId: of(parties.debtAssumedByPersonId),
+  });
+};
 
 const brDate = (iso: string | null): string => (iso ? iso.split('-').reverse().join('/') : '');
 const brMoney = (value: string): string =>
@@ -138,10 +156,14 @@ export function termContent(f: TermFacts, open: boolean): PackageTermContent {
       subtotal: centsToMoney(l.unitCents * BigInt(l.doses)),
     })),
     total: f.total,
-    payments: f.payments.map((p) => ({
-      ...p,
-      installmentAmount: centsToMoney(moneyToCents(p.amount) / BigInt(p.installments)),
-    })),
+    payments: f.payments.map((p) => {
+      const [first = 0n, other = first] = splitInstallments(moneyToCents(p.amount), p.installments);
+      return {
+        ...p,
+        installmentAmount: centsToMoney(other),
+        firstInstallmentAmount: first === other ? null : centsToMoney(first),
+      };
+    }),
     paymentSharedWithSale: f.otherItems ? f.saleTotal : null,
     clinicRepresentative: f.clinic ? { name: f.clinic.name, role: f.clinic.role } : null,
     termVersion: f.term.version,
@@ -230,6 +252,8 @@ export function termPendencies(f: TermFacts): PackageTermPendency[] {
 
   if (f.saleStatus === 'cancelled') add('sale_cancelled', 'print', null);
   else if (f.saleNumber === null) add('sale_not_confirmed', 'print', null);
+  else if (f.cancelledDoses === 'all') add('package_cancelled', 'print', null);
+  else if (f.cancelledDoses === 'some') add('package_doses_cancelled', 'send', null);
 
   const contractor = get(f.parties.contractorPersonId);
   if (!contractor) add('contractor_missing', 'print', 'parties');
@@ -240,6 +264,10 @@ export function termPendencies(f: TermFacts): PackageTermPendency[] {
     if (!contractor.contact) add('contractor_contact_missing', 'send', 'person', contractor.id);
   }
   const beneficiary = get(f.beneficiaryPersonId);
+  // Quem tem representante legal não contrata sozinho (o menor já aparece acima).
+  if (contractor && contractor.id === beneficiary?.id && !contractor.isMinor && f.legalLinks.size > 0) {
+    add('contractor_represented', 'print', 'parties', contractor.id);
+  }
   if (!beneficiary?.birthDate) {
     add('beneficiary_birth_date_missing', 'print', 'person', beneficiary?.id ?? f.beneficiaryPersonId);
   }
@@ -273,6 +301,15 @@ export function termPendencies(f: TermFacts): PackageTermPendency[] {
   }
   return out;
 }
+
+/** O que ainda importa mostrar com o documento já enviado ou assinado: o que foi cancelado depois dele. */
+export const cancellationPendencies = (f: TermFacts): PackageTermPendency[] =>
+  termPendencies(f).filter((p) => CANCELLATIONS.includes(p.code));
+const CANCELLATIONS: readonly PackageTermPendencyCode[] = [
+  'sale_cancelled',
+  'package_cancelled',
+  'package_doses_cancelled',
+];
 
 /** O que a conferência acompanha: mudou depois dela (ou do envio), a tela destaca. */
 export const REVIEW_LABELS: Readonly<Record<string, string>> = {

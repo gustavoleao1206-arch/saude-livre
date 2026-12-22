@@ -25526,6 +25526,7 @@ export interface components {
         amount: string;
         installments: number;
         installmentAmount: string;
+        firstInstallmentAmount: string | null;
         /** Format: date */
         paidOn: string;
       }[];
@@ -25549,9 +25550,12 @@ export interface components {
       code:
         | 'sale_not_confirmed'
         | 'sale_cancelled'
+        | 'package_cancelled'
+        | 'package_doses_cancelled'
         | 'contractor_missing'
         | 'contractor_inactive'
         | 'contractor_minor'
+        | 'contractor_represented'
         | 'contractor_document_missing'
         | 'contractor_contact_missing'
         | 'beneficiary_birth_date_missing'
@@ -64608,6 +64612,16 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
+      /** @description Problem (application/problem+json): `patient.usage_limit_reached` */
+      429: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
     };
   };
   sendPackageTerm: {
@@ -64825,7 +64839,7 @@ export interface operations {
           'application/json': components['schemas']['Problem'];
         };
       };
-      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed` */
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
       403: {
         headers: {
           [name: string]: unknown;
