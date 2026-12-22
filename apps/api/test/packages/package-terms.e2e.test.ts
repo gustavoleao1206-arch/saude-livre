@@ -744,7 +744,7 @@ describe('Contratação e termo do pacote (sl_test)', () => {
       });
       await tx.saleItem.update({ where: { id: item.id }, data: { total: '150.00' } });
     });
-    let v = await termo(venda);
+    const v = await termo(venda);
     expect(v.content.lines).toEqual([
       { vaccineName: 'Influenza de teste', doses: 2, unitPrice: '125.00', subtotal: '250.00' },
     ]);

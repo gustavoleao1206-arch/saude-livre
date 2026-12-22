@@ -606,7 +606,6 @@ export class PatientsService {
 
   /** "Mostrar completo": exige a permissão própria (no controller), é auditado e limitado. */
   async revealIdentifiers(auth: RequestAuth, client: ClientInfo, id: string): Promise<PatientIdentifiers> {
-    const tenantId = auth.session.tenantId;
     const outcome = await this.db.run(async (tx): Promise<Outcome<PatientIdentifiers>> => {
       const row = await this.store.requireRow(tx, id);
       const limited = await this.reveals.consume(tx, auth, client);
