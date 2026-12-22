@@ -370,6 +370,57 @@ describe('Financeiro, tela nova: leituras e operações da ADR-0064 (sl_*_test)'
     expect(await divergences()).toEqual([]);
   });
 
+  it('extrato e fluxo dizem quem recebeu; quem lê só uma unidade não recebe a baixa que junta a da outra', async () => {
+    const FOR = unitId(net, 'FOR-01');
+    const { legalEntityId: shared } = await inT((tx) =>
+      tx.unit.findUniqueOrThrow({ where: { id: SSA() }, select: { legalEntityId: true } }),
+    );
+    const bank = await created('/finance/accounts', {
+      kind: 'bank',
+      name: 'Conta das duas unidades',
+      legalEntityId: shared,
+      bankCode: '001',
+      branch: '1234-5',
+      accountNumber: '65432-1',
+    });
+    const supplier = await created('/suppliers', {
+      cnpj: cnpjFrom('556667770001'),
+      corporateName: 'Energia Fictícia SA',
+    });
+    const counterparty = { kind: 'supplier', supplierId: supplier.id };
+    const approved = async (unit: string, description: string) => {
+      const title = await newTitle({ unitId: unit, counterparty, description, dueOn: await day() });
+      expectStatus(await finance.post(`/finance/titles/${title.id}/approve`, { version: title.version }, chave()), 200);
+      return { titleId: title.id, principal: '100.00' };
+    };
+    const pay = async (lines: object[]) =>
+      expectStatus(await settle({ accountId: bank.id, settledOn: await day(), lines }), 201);
+    await pay([await approved(SSA(), 'Energia de Salvador')]);
+    await pay([await approved(SSA(), 'Água de Salvador'), await approved(FOR, 'Água de Fortaleza')]);
+
+    const roles = await systemRoleIds(owner, net.tenantId);
+    const local = (
+      await createUser(t, admin, { memberships: [{ roleId: roles.unit_manager, unitId: SSA() }] }, { login: true })
+    ).browser!;
+    const statement = async (b: TestBrowser) =>
+      FinanceStatementSchema.parse((await b.get(`/finance/accounts/${bank.id}/movements`)).body).items;
+    const flow = async (b: TestBrowser) =>
+      FinanceCashMovementPageSchema.parse(
+        (await b.get(`/finance/movements?from=${await day()}&to=${await day()}`)).body,
+      ).items;
+    const names = (items: readonly { titles: { description: string; counterparty: { name: string } }[] }[]) =>
+      items.map((m) => m.titles.map((x) => `${x.counterparty.name}: ${x.description}`));
+    for (const read of [statement, flow]) {
+      expect(names(await read(admin))).toEqual([
+        ['Energia Fictícia SA: Água de Salvador', 'Energia Fictícia SA: Água de Fortaleza'],
+        ['Energia Fictícia SA: Energia de Salvador'],
+      ]);
+      // A baixa das duas unidades é da rede; a Gerência de Salvador recebe só a dela.
+      expect(names(await read(local))).toEqual([['Energia Fictícia SA: Energia de Salvador']]);
+    }
+    expectNoInternalFields([...local.responses]);
+  });
+
   it('lista de transferências: filtra pela conta de qualquer lado e pelo dia em que o dinheiro saiu', async () => {
     await receive(bankId, '1000.00');
     const make = async (body: object) => {

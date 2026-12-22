@@ -362,10 +362,16 @@ function Statement({
                 <Row key={m.id}>
                   <Cell kind="date">{shortDate(m.businessDate)}</Cell>
                   <Cell kind="main">
-                    <span className="font-medium break-words">{m.description}</span>
+                    {/* Quem pagou ou recebeu vem primeiro: é o que se compara com o extrato do banco. */}
+                    <span className="font-medium break-words">
+                      {m.titles[0]?.counterparty.name ?? m.description}
+                      {m.titlesCount > 1 && ` · ${m.titlesCount} contas`}
+                    </span>
                     <span className="block text-xs break-words text-muted-foreground">
                       {[
-                        !m.description.startsWith(C.FINANCE_MOVEMENT_KIND_LABELS[m.kind]) &&
+                        m.titles[0] && (m.titlesCount > 1 ? m.description : m.titles[0].description),
+                        !m.titles[0] &&
+                          !m.description.startsWith(C.FINANCE_MOVEMENT_KIND_LABELS[m.kind]) &&
                           C.FINANCE_MOVEMENT_KIND_LABELS[m.kind],
                         m.unitName && m.unitName !== account?.unitName && m.unitName,
                       ]

@@ -8,7 +8,6 @@ import {
   type FinanceAlert,
   type FinanceAlertList,
   type FinanceAlertQueryParsed,
-  type FinanceCashMovement,
   type FinanceCashMovementPage,
   type FinanceCashMovementQueryParsed,
   FINANCE_TITLE_FLAG_LABELS,
@@ -27,7 +26,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { unitToday } from '../cash/cash.service.js';
 import { unitsWith } from '../purchases/purchase-rules.js';
 import { FinanceSettlementsService, TITLES_NEEDING_APPROVAL } from './finance-settlements.service.js';
-import { counterpartyOf } from './finance-titles.service.js';
+import { settledTitles } from './finance-counterparty.js';
 
 type Num = { toFixed(d: number): string } | null;
 const cents = (v: Num): bigint => (v === null ? 0n : moneyToCents(v.toFixed(2)));
@@ -366,9 +365,9 @@ export class FinanceReportsService {
           where: { id: { in: [...new Set(ordered.map((r) => r.accountId))] } },
           select: { id: true, name: true },
         }),
-        this.settledTitles(
+        settledTitles(
           tx,
-          ordered.flatMap((r) => (r.settlementBatchId ? [r.settlementBatchId] : [])),
+          ordered.map((r) => r.settlementBatchId),
         ),
       ]);
       const account = new Map(accounts.map((a) => [a.id, a]));
@@ -386,43 +385,6 @@ export class FinanceReportsService {
         hiddenRegisters: registers.length,
       };
     });
-  }
-
-  /** As contas baixadas em cada lote, com a contraparte. */
-  private async settledTitles(
-    tx: TenantTransactionClient,
-    batchIds: readonly string[],
-  ): Promise<Map<string, FinanceCashMovement['titles']>> {
-    const out = new Map<string, FinanceCashMovement['titles']>();
-    if (batchIds.length === 0) return out;
-    const lines = await tx.financeSettlement.findMany({
-      where: { batchId: { in: [...new Set(batchIds)] } },
-      select: { batchId: true, titleId: true },
-      orderBy: { id: 'asc' },
-    });
-    const titles = await tx.financeTitle.findMany({
-      where: { id: { in: [...new Set(lines.map((l) => l.titleId))] } },
-      select: {
-        id: true,
-        description: true,
-        counterpartyKind: true,
-        counterpartyName: true,
-        companyId: true,
-        supplierId: true,
-        acquirerId: true,
-        personId: true,
-        counterpartyLegalEntityId: true,
-      },
-    });
-    const title = new Map(titles.map((t) => [t.id, t]));
-    for (const line of lines) {
-      const t = title.get(line.titleId);
-      if (!t) continue;
-      const list = out.get(line.batchId) ?? [];
-      list.push({ id: t.id, description: t.description, counterparty: counterpartyOf(t) });
-      out.set(line.batchId, list);
-    }
-    return out;
   }
 
   /** Alertas do Financeiro (4b), das unidades com `finance.read`; a divergência do razão, só para a rede. */

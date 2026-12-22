@@ -24,6 +24,7 @@ que já existia muda: os campos novos vêm ao lado dos antigos.
 - `BankSuggestion.card` (nulo fora do cartão): o vendido, a taxa e o líquido do repasse sugerido.
 - `FinanceTransferListQuery` ganha `accountId` (qualquer um dos lados), `from` e `to` (o dia em que o dinheiro saiu).
 - `FinanceTransferCreateRequest.fee` e `FinanceTransfer.fee`: a tarifa do banco nasce junto, como despesa já paga, e se estorna na própria conta.
+- `FinanceStatement.items[].titles` e `titlesCount`: as contas que o movimento baixou, para o extrato dizer quem pagou ou recebeu, como no fluxo.
 - `FinanceStatement.period` (inicial, entradas, saídas e final), `SettlementBatch.link`, `FinanceTitleSettlement.linkKind`, `IntercompanyClosingPair.receivable` e
   `payable`, `otherLegalEntityId` no extrato do acerto e a função `recurringDueDates`.
 - Ações de auditoria `finance.recurring_paused`, `finance.recurring_resumed`, `finance.credit_offset_recorded` e `intercompany.settled`.

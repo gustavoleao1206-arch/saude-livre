@@ -105837,7 +105837,7 @@
           "items": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/FinanceMovement"
+              "$ref": "#/components/schemas/FinanceMovementWithTitles"
             }
           },
           "nextCursor": {
@@ -105907,7 +105907,7 @@
         ],
         "additionalProperties": false
       },
-      "FinanceMovement": {
+      "FinanceMovementWithTitles": {
         "type": "object",
         "properties": {
           "id": {
@@ -105995,6 +105995,36 @@
               "name"
             ],
             "additionalProperties": false
+          },
+          "titles": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                },
+                "description": {
+                  "type": "string"
+                },
+                "counterparty": {
+                  "$ref": "#/components/schemas/FinanceCounterparty"
+                }
+              },
+              "required": [
+                "id",
+                "description",
+                "counterparty"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "titlesCount": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
           }
         },
         "required": [
@@ -106008,7 +106038,9 @@
           "settlementBatchId",
           "transferId",
           "sessionId",
-          "recorded"
+          "recorded",
+          "titles",
+          "titlesCount"
         ],
         "additionalProperties": false
       },
@@ -106415,24 +106447,6 @@
             ],
             "additionalProperties": false
           },
-          "account": {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "format": "uuid",
-                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
-              },
-              "name": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "id",
-              "name"
-            ],
-            "additionalProperties": false
-          },
           "titles": {
             "type": "array",
             "items": {
@@ -106462,6 +106476,24 @@
             "type": "integer",
             "minimum": 0,
             "maximum": 9007199254740991
+          },
+          "account": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ],
+            "additionalProperties": false
           }
         },
         "required": [
@@ -106476,9 +106508,9 @@
           "transferId",
           "sessionId",
           "recorded",
-          "account",
           "titles",
-          "titlesCount"
+          "titlesCount",
+          "account"
         ],
         "additionalProperties": false
       },

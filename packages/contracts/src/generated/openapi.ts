@@ -18200,7 +18200,7 @@ export interface components {
       reason: string;
     };
     FinanceStatement: {
-      items: components['schemas']['FinanceMovement'][];
+      items: components['schemas']['FinanceMovementWithTitles'][];
       nextCursor: string | null;
       balance: string | null;
       /** Format: date-time */
@@ -18216,7 +18216,7 @@ export interface components {
         closing: string;
       } | null;
     };
-    FinanceMovement: {
+    FinanceMovementWithTitles: {
       /** Format: uuid */
       id: string;
       /** @enum {string} */
@@ -18252,6 +18252,13 @@ export interface components {
         userId: string | null;
         name: string;
       };
+      titles: {
+        /** Format: uuid */
+        id: string;
+        description: string;
+        counterparty: components['schemas']['FinanceCounterparty'];
+      }[];
+      titlesCount: number;
     };
     CashFlow: {
       /** Format: date */
@@ -18358,11 +18365,6 @@ export interface components {
         userId: string | null;
         name: string;
       };
-      account: {
-        /** Format: uuid */
-        id: string;
-        name: string;
-      };
       titles: {
         /** Format: uuid */
         id: string;
@@ -18370,6 +18372,11 @@ export interface components {
         counterparty: components['schemas']['FinanceCounterparty'];
       }[];
       titlesCount: number;
+      account: {
+        /** Format: uuid */
+        id: string;
+        name: string;
+      };
     };
     FinanceAlertList: {
       items: components['schemas']['FinanceAlert'][];

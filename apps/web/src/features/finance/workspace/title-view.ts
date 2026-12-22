@@ -44,12 +44,16 @@ export const sumOpen = (titles: readonly C.FinanceTitleListItem[]) =>
   C.centsToMoney(
     titles.reduce((n, t) => n + C.moneyToCents(t.openAmount) * (t.origin === "acquirer_debit" ? -1n : 1n), 0n),
   );
-/** O que identifica a conta, sem repetir o fornecedor. */
+/** O que identifica a conta, sem repetir o fornecedor nem o que a descrição já diz ("venda nº 3", "Venda 3", "parcela 1/3"). */
 export function identity(t: C.FinanceTitleListItem, network: boolean): string {
+  const said = (pattern: string) => new RegExp(pattern, "i").test(t.description);
   return [
     t.documentNumber && `Doc. ${t.documentNumber}`,
-    t.installments > 1 && !/parcela/i.test(t.description) && `parcela ${t.installment} de ${t.installments}`,
-    t.saleNumber && !new RegExp(`venda nº ${t.saleNumber}(?!\\d)`).test(t.description) && `venda nº ${t.saleNumber}`,
+    t.installments > 1 &&
+      !said("parcela") &&
+      !said(`(?<!\\d)${t.installment}/${t.installments}(?!\\d)`) &&
+      `parcela ${t.installment} de ${t.installments}`,
+    t.saleNumber && !said(`venda (nº )?${t.saleNumber}(?!\\d)`) && `venda nº ${t.saleNumber}`,
     network && t.unitName,
   ]
     .filter(Boolean)

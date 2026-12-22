@@ -1,7 +1,6 @@
 import { z } from 'zod';
 import { CursorQuerySchema, IsoDateTimeSchema, listOf, pageOf, UuidSchema } from './common.js';
-import { FinanceCounterpartySchema } from './finance-titles.js';
-import { FinanceMovementSchema } from './finance-settlements.js';
+import { FinanceMovementWithTitlesSchema } from './finance-settlements.js';
 import { SignedMoneyValueSchema } from './finance.js';
 import { MoneyValueSchema } from './money.js';
 import { IsoDateSchema } from './patients.js';
@@ -211,11 +210,8 @@ export const FinanceCashMovementQuerySchema = CursorQuerySchema.extend({
 export type FinanceCashMovementQuery = z.input<typeof FinanceCashMovementQuerySchema>;
 export type FinanceCashMovementQueryParsed = z.output<typeof FinanceCashMovementQuerySchema>;
 
-export const FinanceCashMovementSchema = FinanceMovementSchema.extend({
+export const FinanceCashMovementSchema = FinanceMovementWithTitlesSchema.extend({
   account: z.object({ id: UuidSchema, name: z.string() }),
-  /** As contas baixadas pelo movimento (até três; `titlesCount` diz o total). */
-  titles: z.array(z.object({ id: UuidSchema, description: z.string(), counterparty: FinanceCounterpartySchema })),
-  titlesCount: z.number().int().min(0),
 }).meta({ id: 'FinanceCashMovement' });
 export type FinanceCashMovement = z.infer<typeof FinanceCashMovementSchema>;
 export const FinanceCashMovementPageSchema = pageOf(FinanceCashMovementSchema)

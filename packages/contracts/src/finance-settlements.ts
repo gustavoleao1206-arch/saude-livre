@@ -11,7 +11,7 @@ import {
   UuidSchema,
 } from './common.js';
 import { FinanceAccountKindSchema, FinanceMovementKindSchema, SignedMoneyValueSchema } from './finance.js';
-import { FinanceTitleDirectionSchema, SettlementLinkKindSchema } from './finance-titles.js';
+import { FinanceCounterpartySchema, FinanceTitleDirectionSchema, SettlementLinkKindSchema } from './finance-titles.js';
 import { MoneySchema, MoneyValueSchema, moneyToCents } from './money.js';
 import { IsoDateSchema } from './patients.js';
 import { WithholdingSchema, WithholdingsInputSchema, withholdingsCents } from './withholdings.js';
@@ -298,8 +298,15 @@ export const FinanceMovementListQuerySchema = CursorQuerySchema.extend({
 export type FinanceMovementListQuery = z.input<typeof FinanceMovementListQuerySchema>;
 export type FinanceMovementListQueryParsed = z.output<typeof FinanceMovementListQuerySchema>;
 
+/** (0.86.0) O movimento com as contas que ele baixou: até três, e `titlesCount` diz o total. */
+export const FinanceMovementWithTitlesSchema = FinanceMovementSchema.extend({
+  titles: z.array(z.object({ id: UuidSchema, description: z.string(), counterparty: FinanceCounterpartySchema })),
+  titlesCount: z.number().int().min(0),
+}).meta({ id: 'FinanceMovementWithTitles' });
+export type FinanceMovementWithTitles = z.infer<typeof FinanceMovementWithTitlesSchema>;
+
 /** Extrato: movimentos do mais novo ao mais antigo. O saldo só para quem tem `finance.read` de rede (S11). */
-export const FinanceStatementSchema = pageOf(FinanceMovementSchema)
+export const FinanceStatementSchema = pageOf(FinanceMovementWithTitlesSchema)
   .extend({
     balance: SignedMoneyValueSchema.nullable(),
     asOf: IsoDateTimeSchema,

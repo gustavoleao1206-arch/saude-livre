@@ -9,8 +9,6 @@ import {
   FINANCE_TITLE_DIRECTION_LABELS,
   INVOICE_TOTAL_TOLERANCE_CENTS,
   FINANCE_TITLE_ORIGIN_LABELS,
-  type FinanceCounterparty,
-  type FinanceCounterpartyKind,
   type FinanceDueWindow,
   type FinanceTitle,
   type FinanceTitleCreateRequestSchema,
@@ -61,6 +59,7 @@ import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { addMonthsClamped } from '../sales/sale-invoice.js';
 import { contractWithholdings } from '../companies/contract-withholdings.js';
 import { CATEGORY_RULE_SELECT, expenseCategoryRefusal } from './finance-category-rules.js';
+import { counterpartyOf } from './finance-counterparty.js';
 import {
   FinanceSettlementsService,
   type FinanceTransferCreateInput,
@@ -102,16 +101,6 @@ export async function manualCounterparty(
   }
   return { counterpartyKind: 'other', counterpartyName: counterparty.name };
 }
-
-/** A contraparte como nas telas: o nome gravado no título e o id do cadastro, se houver. */
-export const counterpartyOf = (
-  r: Pick<TitleRow, 'counterpartyKind' | 'counterpartyName' | 'companyId' | 'supplierId' | 'acquirerId'> &
-    Partial<Pick<TitleRow, 'personId' | 'counterpartyLegalEntityId'>>,
-): FinanceCounterparty => ({
-  kind: r.counterpartyKind as FinanceCounterpartyKind,
-  id: r.companyId ?? r.supplierId ?? r.acquirerId ?? r.personId ?? r.counterpartyLegalEntityId ?? null,
-  name: r.counterpartyName,
-});
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });

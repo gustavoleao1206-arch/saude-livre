@@ -132,6 +132,10 @@
   .table [data-cell]:empty {
     display: none;
   }
+  /* A linha que ainda não pode ser marcada guarda o lugar da caixa: os nomes ficam na mesma coluna. */
+  .table [data-cell="check"]:empty {
+    display: block;
+  }
   .table [data-cell="action"] {
     grid-column: 3;
     display: flex;

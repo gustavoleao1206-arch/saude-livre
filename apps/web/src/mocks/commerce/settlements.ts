@@ -213,7 +213,7 @@ export function createSettlementOperations(s: C.SessionContext): SettlementOpera
         )
         .slice()
         .reverse()
-        .map((m) => movementView(db(), s, m));
+        .map((m) => withTitles(db(), s, movementView(db(), s, m)));
       const seen = network("finance.read") || !["bank", "transit"].includes(account.kind);
       const on = (m: Movement) => m.businessDate ?? day(s, m.unitId ?? s.activeUnitId!, m.at);
       const own = db().movements.filter((m) => m.accountId === key);
@@ -258,6 +258,14 @@ export function movementView(db: CommerceStore, s: C.SessionContext, m: Movement
     sessionId: db.sessions.find((r) => r.id === m.refId)?.id ?? null,
     recorded: m.recorded ?? { at: m.at, userId: null, name: "Sistema" },
   });
+}
+
+/** O movimento com as contas que ele baixou: o que o identifica no extrato e no fluxo. */
+export function withTitles(db: CommerceStore, s: C.SessionContext, m: C.FinanceMovement): C.FinanceMovementWithTitles {
+  const titles = (db.batches.find((b) => b.id === m.settlementBatchId)?.lines ?? [])
+    .map((l) => titleView(db, s, find(db.titles, l.titleId)))
+    .map((t) => ({ id: t.id, description: t.description, counterparty: t.counterparty }));
+  return { ...m, titles: titles.slice(0, 3), titlesCount: titles.length };
 }
 
 /** A unidade do dinheiro que andou: a do cofre ou, sem cofre, a da conta de uma unidade. */

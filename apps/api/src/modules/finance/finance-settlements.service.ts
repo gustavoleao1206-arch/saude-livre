@@ -41,6 +41,7 @@ import type { TenantTransactionClient } from '../../core/tenancy/tenant-transact
 import { unitToday } from '../cash/cash.service.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { CATEGORY_RULE_SELECT, expenseCategoryRefusal, fixedAssetCategories } from './finance-category-rules.js';
+import { settledTitles } from './finance-counterparty.js';
 import { balanceOf, postFinance } from './finance-ledger.js';
 import { storedWithholdings, withholdingItems, withholdingsLeft } from './withholdings.js';
 
@@ -1053,8 +1054,18 @@ export class FinanceSettlementsService {
       // O saldo da conta bancária e o do trânsito (do CNPJ inteiro) só para a rede (S11; revisão da 4b, S5).
       const showBalance = network || (account.unitId !== null && account.kind !== 'bank');
       const balance = showBalance ? await balanceOf(tx, accountId) : null;
+      const [views, titles] = await Promise.all([
+        this.movementViews(tx, page.items),
+        settledTitles(
+          tx,
+          page.items.map((r) => r.settlementBatchId),
+        ),
+      ]);
       return {
-        items: await this.movementViews(tx, page.items),
+        items: views.map((v) => {
+          const settled = v.settlementBatchId ? (titles.get(v.settlementBatchId) ?? []) : [];
+          return { ...v, titles: settled.slice(0, 3), titlesCount: settled.length };
+        }),
         nextCursor: page.nextCursor,
         balance,
         period: showBalance ? await this.period(tx, accountId, query) : null,

@@ -16,7 +16,7 @@ import {
   type CommerceStore,
   type Movement,
 } from "./store";
-import { movementView } from "./settlements";
+import { movementView, withTitles } from "./settlements";
 import { titleView } from "./titles";
 /** Independent reconciliation: never repairs the records while checking them. */
 function ledgerDiverges(db: CommerceStore) {
@@ -284,18 +284,10 @@ export function createReportOperations(
         .reverse()
         .sort((a, b) => movedOn(b).localeCompare(movedOn(a)))
         .map((m) => {
-          const view = movementView(db(), s, m);
-          const batch = db().batches.find((b) => b.id === view.settlementBatchId);
           const account = find(db().accounts, m.accountId);
-          const titles = (batch?.lines ?? []).map((l) => {
-            const t = titleView(db(), s, find(db().titles, l.titleId));
-            return { id: t.id, description: t.description, counterparty: t.counterparty };
-          });
           return {
-            ...view,
+            ...withTitles(db(), s, movementView(db(), s, m)),
             account: { id: account.id, name: account.name },
-            titles: titles.slice(0, 3),
-            titlesCount: titles.length,
           };
         });
       return parse(C.FinanceCashMovementPageSchema, { ...page(rows, q), hiddenRegisters: registers.size });

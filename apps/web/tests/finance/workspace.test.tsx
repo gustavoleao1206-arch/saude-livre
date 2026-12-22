@@ -186,6 +186,10 @@ describe("situação, vencimento e soma", () => {
   it("não repete no documento o que a descrição já diz", () => {
     expect(identity(title({ description: "Devolução · venda nº 22", saleNumber: 22 }), false)).toBe("");
     expect(identity(title({ description: "Fatura · venda nº 220", saleNumber: 22 }), false)).toBe("venda nº 22");
+    expect(identity(title({ description: "Venda 3 · PIX a confirmar (recibo 3)", saleNumber: 3 }), false)).toBe("");
+    expect(
+      identity(title({ description: "Venda 2 · Visa 1/3", saleNumber: 2, installment: 1, installments: 3 }), false),
+    ).toBe("");
     expect(identity(title({ documentNumber: "101", installment: 2, installments: 3 }), false)).toBe(
       "Doc. 101 · parcela 2 de 3",
     );
