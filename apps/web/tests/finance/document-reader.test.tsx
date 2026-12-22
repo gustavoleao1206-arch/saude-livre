@@ -173,7 +173,10 @@ it.each(["document.file_invalid", "validation_failed"] as const)(
       ),
     ).toBeVisible();
     await userEvent.click(screen.getByRole("button", { name: "Preencher manualmente" }));
-    expect(within(screen.getByRole("dialog")).getByLabelText("Descrição")).toHaveValue("");
+    const form = within(screen.getByRole("dialog"));
+    expect(form.getByLabelText(/^Descrição/)).toHaveValue("");
+    // A data de hoje pareceria lida do documento.
+    expect(form.getByLabelText(/^Vencimento/)).toHaveValue("");
   },
 );
 it("status limitado avisa uma vez; falha não impede leitor", async () => {

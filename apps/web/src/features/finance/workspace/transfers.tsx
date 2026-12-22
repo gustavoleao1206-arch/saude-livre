@@ -123,6 +123,7 @@ function Transfers() {
   return (
     <FinanceFrame
       title="Transferências"
+      every
       description="Entre bancos e cofres do mesmo CNPJ. O sistema registra; quem move o dinheiro é o banco."
       action={
         usable.some((a) => canAt(a.unitId, "finance.write")) && (
@@ -544,11 +545,18 @@ function Fee({ accounts }: { accounts: readonly C.FinanceAccount[] }) {
     ...(from?.kind === "bank" ? { from: from.name } : {}),
     ...(to?.kind === "bank" ? { to: to.name } : {}),
   };
+  const units = session.units.filter(
+    (u) => canAt(u.id, "finance.write") && (!from || u.legalEntityId === from.legalEntityId),
+  );
+  // Com a conta de outro CNPJ escolhida, a unidade ativa não serve: vale a da conta ou a única que resta.
+  const unit = units.find((u) => u.id === from?.unitId) ?? (units.length === 1 ? units[0] : undefined);
   const { setValue, getValues } = useFormContext();
   const only = from && from.kind !== "bank" && to?.kind === "bank" ? "to" : from?.kind === "bank" ? "from" : null;
   useEffect(() => {
     // O cofre não paga tarifa: com um banco só, é ele quem paga.
     if (only && !(getValues("fee.side") in banks)) setValue("fee.side", only);
+    const chosen = getValues("fee.unitId");
+    if (chosen !== (unit?.id ?? "") && !units.some((u) => u.id === chosen)) setValue("fee.unitId", unit?.id ?? "");
   });
   return (
     <div className="space-y-4">
@@ -559,15 +567,7 @@ function Fee({ accounts }: { accounts: readonly C.FinanceAccount[] }) {
           <div className="grid gap-4 sm:grid-cols-2">
             <Field name="fee.amount" label="Valor da tarifa" type="money" />
             <Field name="fee.side" label="Quem pagou a tarifa" options={banks} />
-            <Field
-              name="fee.unitId"
-              label="Unidade da despesa"
-              options={optionsFor(
-                session.units.filter(
-                  (u) => canAt(u.id, "finance.write") && (!from || u.legalEntityId === from.legalEntityId),
-                ),
-              )}
-            />
+            <Field name="fee.unitId" label="Unidade da despesa" options={optionsFor(units)} />
             <Field
               name="fee.categoryId"
               label="Categoria da tarifa"

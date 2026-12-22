@@ -12,7 +12,7 @@ import { DocumentTitleDialog } from "../documents/flow";
 import { BatchResult, ReverseSettlementDialog, reversalLock } from "../settlements";
 import { competenceLabel } from "../title-competence";
 import type { FinanceOptions } from "../title-form";
-import { PaymentOnlyForm, paymentOnly } from "../title-payment";
+import { DueDateForm, missingDue, PaymentOnlyForm, paymentOnly } from "../title-payment";
 import {
   NoteLink,
   PaymentCodeDetail,
@@ -131,6 +131,14 @@ function TitlePanel({
   const [main, ...others] = [...tasks].sort((a, b) => RANK.indexOf(a) - RANK.indexOf(b));
   const lines = t.settlements;
   const withheld = C.moneyToCents(t.withholdingAmount) > 0n;
+  const saveDue = async (changes: C.FinanceTitleUpdateRequest) => {
+    await withConflict(finance.updateTitle(t.id, changes), () => {
+      setDating(false);
+      onStale();
+    });
+    setDating(false);
+    onChange("Vencimento informado.");
+  };
   return (
     <>
       <div className="rounded-xl border bg-muted/40 px-4 py-3">
@@ -174,12 +182,8 @@ function TitlePanel({
               <FileUp aria-hidden="true" />
               Anexar boleto
             </Button>
-            {(t.status === "to_review" ? tasks.includes("review") : paymentOnly(t)) && (
-              <Button
-                variant="outline"
-                disabled={!options}
-                onClick={() => (t.status === "to_review" ? setTask("review") : setDating(true))}
-              >
+            {missingDue(t) && (
+              <Button variant="outline" disabled={!options} onClick={() => setDating(true)}>
                 Digitar a data
               </Button>
             )}
@@ -459,18 +463,11 @@ function TitlePanel({
       )}
       {dating && options && (
         <Modal title="Informar o vencimento" onClose={() => setDating(false)}>
-          <PaymentOnlyForm
-            title={t}
-            accounts={options.accounts}
-            onSave={async (changes) => {
-              await withConflict(finance.updateTitle(t.id, changes), () => {
-                setDating(false);
-                onStale();
-              });
-              setDating(false);
-              onChange("Conta atualizada.");
-            }}
-          />
+          {paymentOnly(t) ? (
+            <PaymentOnlyForm title={t} accounts={options.accounts} onSave={saveDue} />
+          ) : (
+            <DueDateForm title={t} onSave={saveDue} />
+          )}
         </Modal>
       )}
       {attaching && options && (

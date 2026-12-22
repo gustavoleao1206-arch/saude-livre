@@ -56,6 +56,7 @@ function Workspace() {
   return (
     <FinanceFrame
       title="Conciliação"
+      every
       description={
         tab === "banco"
           ? "O que o banco mostra, ao lado do que está no sistema"

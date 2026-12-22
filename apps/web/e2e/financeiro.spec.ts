@@ -3,7 +3,9 @@
 // lateral; os estados de carregando, erro, vazio e sem resultado; filtros à vista e no endereço; a gaveta que não perde o
 // lugar; os perfis; e a volta à tela anterior.
 import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
+import type { FinanceTitle, FinanceTitleDocumentDraft } from "@sl/contracts";
+import { emptyFinanceDraft } from "../src/features/finance/documents/empty-draft";
 import { useProfile } from "./support/env";
 
 test.skip(process.env.FINANCE_REDESIGN_UNITS !== "*", "Ativar o Financeiro novo para as unidades de demonstração");
@@ -267,6 +269,7 @@ test("Contas a pagar: Mais filtros conta o que está em uso e a gaveta volta ao 
     .selectOption({ label: "Lançamento manual" });
   await page.keyboard.press("Escape");
   await expect(page.getByRole("button", { name: /^Mais filtros\s*1 em uso$/ })).toBeVisible();
+  await expect(rows(page, "Contas a pagar").first()).toBeVisible();
   const count = await rows(page, "Contas a pagar").count();
   expect(count).toBeGreaterThan(0);
   await page.evaluate(() => scrollTo(0, 240));
@@ -337,6 +340,263 @@ test("Contas a pagar: o erro ao gravar explica e não apaga o que foi digitado",
   await expect(d.getByRole("alert").first()).toBeVisible();
   await expect(d.getByLabel("Descrição", { exact: true })).toHaveValue("Conta de luz sintética");
   await expect(d.getByLabel("Valor", { exact: true })).toHaveValue(/150,00/);
+});
+
+const TITLES = "/api/v1/finance/titles";
+const sameId = "019a0000-0000-7000-8000-0000000000aa";
+const draftOf = (values: Partial<FinanceTitleDocumentDraft>): FinanceTitleDocumentDraft => ({
+  ...emptyFinanceDraft({ source: "local", kind: "boleto", warnings: [] }),
+  filled: (["description", "documentNumber", "dueOn", "amount"] as const).filter((f) => values[f]),
+  ...values,
+});
+const refused = (code: string, status: number) => ({
+  status,
+  contentType: "application/problem+json",
+  body: JSON.stringify({ type: "about:blank", title: "Recusado", status, code }),
+});
+/** A leitura responde o que o teste quiser, um arquivo de cada vez; a busca por conta parecida não acha nada. */
+async function readings(page: Page, answers: (FinanceTitleDocumentDraft | null)[]) {
+  await page.route(`**${TITLES}/read-document`, (route) => {
+    const next = answers.shift();
+    return next ? route.fulfill({ json: next }) : route.fulfill(refused("document.unreadable", 422));
+  });
+  await page.route(`**${TITLES}/document-matches`, (route) => route.fulfill({ json: { items: [] } }));
+}
+const choose = (scope: Locator, name: string) =>
+  scope
+    .getByLabel("Arquivo do documento", { exact: true })
+    .setInputFiles({ name, mimeType: "application/pdf", buffer: Buffer.from(`%PDF-1.4 ${name}`) });
+
+test("leitura: enquanto o arquivo sobe não dá para lançar a conta outra vez, e fechar não perde o aviso", async ({
+  page,
+  context,
+}) => {
+  await useProfile(context, "admin");
+  await readings(page, [draftOf({ description: "Conta de luz fictícia", dueOn: "2027-01-15", amount: "150.00" })]);
+  let created = 0;
+  let release = () => {};
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**${TITLES}`, (route) => {
+    if (route.request().method() === "POST") created++;
+    return route.fallback();
+  });
+  await page.route(`**${TITLES}/*/attachments`, async (route) => {
+    if (route.request().method() !== "POST") return route.fallback();
+    await held;
+    await route.fulfill(refused("service_unavailable", 503)).catch(() => {});
+  });
+  await page.goto("/financeiro/pagar");
+  await settled(page);
+  await page.getByRole("button", { name: "Ler documento", exact: true }).click();
+  const d = page.getByRole("dialog");
+  await choose(d, "luz.pdf");
+  await expect(d).toHaveAccessibleName("Conferir lançamento");
+  await expect(d.getByLabel(/^Valor/)).toHaveValue("150,00");
+  await d.getByLabel("Unidade do título", { exact: true }).selectOption({ index: 1 });
+  await d.getByLabel("Nome da contraparte", { exact: true }).fill("Energia fictícia");
+  await d.getByLabel("Categoria", { exact: true }).selectOption({ index: 1 });
+  const check = d.getByLabel("Conferi os dados e confirmo esta operação", { exact: true });
+  if (await check.count()) await check.check();
+  await d.locator('button[type="submit"]').click();
+  await expect(d.getByText(/Guardando o arquivo na conta/)).toBeVisible();
+  await expect(d.locator('button[type="submit"]')).toHaveCount(0);
+  await expect(d.getByLabel(/^Valor/)).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(d).toHaveCount(0);
+  await expect(page.getByText(/^Conta lançada/)).toHaveCount(1);
+  await expect(rows(page, "Contas a pagar")).toHaveCount(7);
+  release();
+  expect(created).toBe(1);
+});
+
+test("leitura: o segundo arquivo não herda os dados do primeiro", async ({ page, context }) => {
+  await useProfile(context, "admin");
+  await readings(page, [
+    draftOf({ description: "Conta do primeiro arquivo", documentNumber: "7001", amount: "150.00" }),
+  ]);
+  await page.goto("/financeiro/pagar");
+  await settled(page);
+  await page.getByRole("button", { name: "Ler documento", exact: true }).click();
+  const d = page.getByRole("dialog");
+  await choose(d, "primeiro.pdf");
+  await expect(d.getByLabel(/^Valor/)).toHaveValue("150,00");
+  await d.getByLabel(/^Descrição/).fill("Conta corrigida à mão");
+  await d.getByRole("button", { name: "Trocar arquivo" }).click();
+  await choose(d, "segundo.pdf");
+  await expect(d.getByRole("heading", { name: "Não foi possível ler o documento" })).toBeVisible();
+  await d.getByRole("button", { name: "Preencher manualmente" }).click();
+  await expect(d.getByLabel(/^Valor/)).toHaveValue("0,00");
+  await expect(d.getByLabel(/^Descrição/)).toHaveValue("");
+  await expect(d.getByLabel(/^Número do documento/)).toHaveValue("");
+});
+
+test("conta sem vencimento: o carnê pergunta qual parcela é a desta conta, e a data também se digita", async ({
+  page,
+  context,
+}) => {
+  await useProfile(context, "admin");
+  const parcels = ["2027-01-10", "2027-02-10", "2027-03-10"].map((dueOn) => ({
+    dueOn,
+    amount: "123.45",
+    paymentCode: null,
+  }));
+  await readings(page, [draftOf({ dueOn: parcels[0]!.dueOn, amount: "370.35", installments: 3, parcels })]);
+  // A conta aberta no detalhe chega sem o vencimento, como a nota de compra que ainda não tem boleto.
+  let detail: FinanceTitle | undefined;
+  await page.route(new RegExp(`${TITLES}/[0-9a-f-]{36}$`), async (route) => {
+    if (route.request().method() !== "GET") return route.fallback();
+    const response = await route.fetch();
+    // O modo de desenvolvimento repete a consulta e abandona a primeira.
+    const title = (await response.json().catch(() => null)) as FinanceTitle | null;
+    if (!title) return;
+    detail = { ...title, dueOn: null, paymentCode: null };
+    await route.fulfill({ json: detail });
+  });
+  const links: { titles: { parcels: { dueOn: string }[] }[] }[] = [];
+  await page.route(`**${TITLES}/link-document`, (route) => {
+    links.push(route.request().postDataJSON() as (typeof links)[number]);
+    return route.fulfill({ json: { items: [{ ...detail!, dueOn: "2027-02-10" }] } });
+  });
+  await page.route(`**${TITLES}/*/attachments`, (route) =>
+    route.request().method() === "POST"
+      ? route.fulfill({
+          status: 201,
+          json: {
+            id: sameId,
+            titleId: detail!.id,
+            fileName: "carne.pdf",
+            contentType: "application/pdf",
+            sizeBytes: 20,
+            created: detail!.created,
+          },
+        })
+      : route.fallback(),
+  );
+  await page.goto("/financeiro/pagar");
+  await settled(page);
+  await page.getByRole("button", { name: /abrir Conta administrativa 3$/ }).click();
+  const drawer = page.getByRole("dialog").first();
+  await expect(drawer.getByText("Falta o vencimento.")).toBeVisible();
+  await drawer.getByRole("button", { name: "Digitar a data" }).click();
+  const dating = page.getByRole("dialog", { name: "Informar o vencimento" });
+  await expect(dating.getByLabel(/^Vencimento/)).toBeEditable();
+  await page.keyboard.press("Escape");
+  await expect(dating).toHaveCount(0);
+  await expect(drawer).toBeVisible();
+
+  await drawer.getByRole("button", { name: "Anexar boleto" }).click();
+  const d = page.getByRole("dialog", { name: "Anexar documento" });
+  await choose(d, "carne.pdf");
+  const question = d.getByRole("group", { name: "Qual parcela do documento é a desta conta?" });
+  await expect(question.getByRole("radio")).toHaveCount(3);
+  await expect(question.getByRole("radio", { checked: true })).toHaveCount(0);
+  // Sem a resposta, nada para confirmar.
+  await expect(d.locator('button[type="submit"]')).toHaveCount(0);
+  await question.getByRole("radio", { name: /10\/02\/2027/ }).check();
+  const check = d.getByLabel("Conferi os dados e confirmo esta operação", { exact: true });
+  if (await check.count()) await check.check();
+  await d.locator('button[type="submit"]').click();
+  await expect(d).toHaveCount(0);
+  expect(links).toHaveLength(1);
+  expect(links[0]!.titles[0]!.parcels.map((p) => p.dueOn)).toEqual(["2027-02-10"]);
+});
+
+test("a seleção só vale para as contas à vista, e soltar um arquivo com uma janela aberta não troca de página", async ({
+  page,
+  context,
+}) => {
+  await useProfile(context, "admin");
+  await page.goto("/financeiro/pagar?escopo=rede");
+  await settled(page);
+  const bar = page.getByRole("region", { name: "Contas selecionadas" });
+  await page
+    .getByRole("checkbox", { name: /^Selecionar/ })
+    .first()
+    .check();
+  await expect(bar).toContainText("1 conta selecionada");
+  await page.route(`**${TITLES}/search`, (route) => route.fulfill({ json: { items: [], nextCursor: null } }));
+  await page.getByRole("group", { name: "Unidades da consulta" }).getByRole("button").first().click();
+  await expect(rows(page, "Contas a pagar")).toHaveCount(0);
+  await expect(bar).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Nova despesa", exact: true }).click();
+  await page.getByRole("menuitem", { name: /^Preencher manualmente/ }).click();
+  await expect(page.getByRole("dialog", { name: "Nova despesa" })).toBeVisible();
+  const taken = await page.evaluate(() => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.items.add(new File(["%PDF-1.4"], "solto.pdf", { type: "application/pdf" }));
+    const target = document.querySelector("[role=dialog] h2")!;
+    return ["dragover", "drop"].map(
+      (name) => !target.dispatchEvent(new DragEvent(name, { bubbles: true, cancelable: true, dataTransfer })),
+    );
+  });
+  expect(taken).toEqual([true, true]);
+  await expect(page.getByRole("dialog")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "Nova despesa" })).toBeVisible();
+});
+
+test("a gaveta aberta por um atalho devolve o foco ao título da página", async ({ page, context }) => {
+  await useProfile(context, "admin");
+  await page.goto("/financeiro/pagar");
+  await settled(page);
+  await page.getByRole("button", { name: /abrir Conta administrativa 3$/ }).click();
+  await expect(page.getByRole("dialog")).toContainText("R$ 123,45");
+  await page.reload();
+  await expect(page.getByRole("dialog")).toContainText("R$ 123,45");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(heading(page, "Contas a pagar")).toBeFocused();
+});
+
+test("Configurações: se outra pessoa salvou antes, o aviso e o valor digitado ficam para salvar de novo", async ({
+  page,
+  context,
+}) => {
+  await useProfile(context, "admin");
+  let refusals = 1;
+  await page.route(/\/finance\/unit-settings\//, (route) =>
+    route.request().method() === "PUT" && refusals-- > 0
+      ? route.fulfill(refused("resource.version_conflict", 409))
+      : route.fallback(),
+  );
+  await page.goto("/financeiro/configuracoes");
+  await settled(page);
+  await page.getByRole("button", { name: /^Limite por despesa paga pelo caixa/ }).click();
+  const d = page.getByRole("dialog", { name: "Limite por despesa paga pelo caixa" });
+  const field = d.getByLabel("Limite por despesa paga pelo caixa", { exact: true });
+  await field.fill("77,00");
+  await d.getByRole("button", { name: "Confirmar e salvar" }).click();
+  await expect(d.getByRole("alert").first()).toContainText("alterado por outra pessoa");
+  await settled(page);
+  await expect(field).toHaveValue(/77,00/);
+  await expect(d.getByText("Alteração pendente:")).toBeVisible();
+  await d.getByRole("button", { name: "Confirmar e salvar" }).click();
+  await expect(d).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Limite por despesa paga pelo caixa/ })).toContainText("R$ 77,00");
+});
+
+test("Contas a receber: o erro nos encargos abre a área recolhida e mostra o motivo", async ({ page, context }) => {
+  await useProfile(context, "admin");
+  await page.goto("/financeiro/receber");
+  await settled(page);
+  await page.getByRole("checkbox", { name: /^Selecionar Aurora.*parcela 1\/3$/ }).check();
+  await page.getByRole("button", { name: "Receber selecionadas" }).click();
+  const d = page.getByRole("dialog");
+  const box = d.locator("details").filter({ hasText: "Juros, multa, desconto ou retenção" }).first();
+  const discount = d.getByLabel("Desconto", { exact: true });
+  await expect(discount).toBeAttached();
+  // A conta vencida já mostra os encargos do contrato; nas outras a área começa recolhida.
+  if (!(await discount.isVisible())) await box.locator("summary").first().click();
+  await discount.fill("1000000,00");
+  await box.locator("summary").first().click();
+  await expect(discount).toBeHidden();
+  const account = d.getByLabel("Entra em qual conta", { exact: true });
+  if (!(await account.inputValue())) await account.selectOption({ index: 1 });
+  const check = d.getByLabel("Conferi os dados e confirmo esta operação", { exact: true });
+  if (await check.count()) await check.check();
+  await d.locator('button[type="submit"]').click();
+  await expect(d.getByRole("alert").first()).toBeVisible();
+  await expect(discount).toBeVisible();
 });
 
 test("perfis: a Gerência consulta só a unidade, sem ações de rede; quem não lê o Financeiro não entra", async ({

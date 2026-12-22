@@ -2,8 +2,8 @@
 import { RecordActions } from "@/components/ds/record-actions";
 import { DeleteDialog } from "@/components/ds/delete-dialog";
 import Link from "next/link";
-import { useCallback, useState, useEffect, useMemo, type ReactNode } from "react";
-import { useFormContext, useWatch } from "react-hook-form";
+import { useCallback, useState, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { useFormContext, useFormState, useWatch } from "react-hook-form";
 import { z } from "zod";
 import * as C from "@sl/contracts";
 import { CommerceForm } from "@/features/sales/form-errors";
@@ -233,7 +233,7 @@ function SettlementEditor({
               help={workspace ? "Um valor menor que o saldo deixa o resto em aberto." : undefined}
             />
           </div>
-          <Charges folded={workspace} title={t}>
+          <Charges folded={workspace} title={t} index={i}>
             {workspace && <ChargesLimit title={t} index={i} />}
             <div className="grid gap-3 sm:grid-cols-2">
               {!["acquirer_debit", "refund", "sale_credit"].includes(t.origin) && (
@@ -279,17 +279,29 @@ function SettlementEditor({
 function Charges({
   folded,
   title: t,
+  index,
   children,
 }: {
   folded: boolean;
   title: C.FinanceTitleListItem;
+  index: number;
   children: ReactNode;
 }) {
+  const box = useRef<HTMLDetailsElement>(null);
+  const { errors } = useFormState();
+  const line = (errors.lines as Record<number, Record<string, unknown>> | undefined)?.[index];
+  const failed = !!line && Object.keys(line).some((key) => key !== "principal");
+  // Um erro lá dentro abre a área e leva o foco ao campo: recolhida, ela esconderia o motivo da recusa.
+  useEffect(() => {
+    if (!failed || !box.current || box.current.open) return;
+    box.current.open = true;
+    box.current.querySelector<HTMLElement>("[aria-invalid=true]")?.focus();
+  }, [failed]);
   if (["acquirer_debit", "refund", "sale_credit"].includes(t.origin)) return null;
   if (!folded) return <>{children}</>;
   const expected = !!plannedOf(t) || ("lateCharges" in t && !!t.lateCharges && t.overdue);
   return (
-    <details open={expected} className="rounded-lg border">
+    <details ref={box} open={expected} className="rounded-lg border">
       <summary className="min-h-10 cursor-pointer rounded-lg px-3 py-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring">
         Juros, multa, desconto ou retenção
       </summary>
@@ -390,6 +402,7 @@ function SettlementTotal({
   options: FinanceOptions;
   acquirer: boolean;
 }) {
+  const workspace = useFinanceWorkspace();
   const { control } = useFormContext();
   const input = useWatch({ control, name: "lines" });
   const deposited = useWatch({ control, name: "deposited" });
@@ -408,20 +421,22 @@ function SettlementTotal({
   }, 0n);
   return (
     <div className="space-y-3">
-      <dl className="grid gap-x-6 gap-y-2 rounded-lg border bg-muted/40 p-3 text-sm sm:grid-cols-3">
-        <div>
-          <dt className="text-muted-foreground">Contas nesta baixa</dt>
-          <dd className="font-medium">{titles.length}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">{payable ? "Sai de" : "Entra em"}</dt>
-          <dd className="font-medium">{account?.name ?? "Escolha a conta"}</dd>
-        </div>
-        <div>
-          <dt className="text-muted-foreground">Continua em aberto</dt>
-          <dd className="font-medium">{formatMoney(C.centsToMoney(left))}</dd>
-        </div>
-      </dl>
+      {workspace && (
+        <dl className="grid gap-x-6 gap-y-2 rounded-lg border bg-muted/40 p-3 text-sm sm:grid-cols-3">
+          <div>
+            <dt className="text-muted-foreground">Contas nesta baixa</dt>
+            <dd className="font-medium">{titles.length}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">{payable ? "Sai de" : "Entra em"}</dt>
+            <dd className="font-medium">{account?.name ?? "Escolha a conta"}</dd>
+          </div>
+          <div>
+            <dt className="text-muted-foreground">Continua em aberto</dt>
+            <dd className="font-medium">{formatMoney(C.centsToMoney(left))}</dd>
+          </div>
+        </dl>
+      )}
       <p className="font-semibold">
         Total das linhas: <SignedMoney value={C.centsToMoney(sum)} />
       </p>

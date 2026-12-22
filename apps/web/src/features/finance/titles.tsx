@@ -9,7 +9,7 @@ import * as C from "@sl/contracts";
 import { TitleAttachments } from "./documents/attachments";
 import { DocumentTitleFlow } from "./documents/flow";
 import { CounterpartyFields, ExpectedAccount, TitleForm, useFinanceOptions, type FinanceOptions } from "./title-form";
-import { PaymentOnlyForm, paymentOnly } from "./title-payment";
+import { missingDue, PaymentOnlyForm, paymentOnly } from "./title-payment";
 import { withholdingText } from "./withholdings";
 import { Button } from "@/components/ui/button";
 import { CommerceForm } from "@/features/sales/form-errors";
@@ -661,6 +661,8 @@ export function TitleTaskDialog({
   const { finance } = useCommerce();
   // A nota de serviço não traz o vencimento, e sem ele a conta nunca apareceria como vencida.
   const needsDue = task === "review" && t.origin === "received_note" && !t.dueOn;
+  // A nota que entrou pelo Estoque sem duplicatas também aceita a data aqui, mas pode esperar o boleto.
+  const asksDue = task === "review" && missingDue(t);
   return (
     <Modal
       title={
@@ -750,7 +752,7 @@ export function TitleTaskDialog({
                   categoryId: z.string().optional(),
                   dueOn: needsDue
                     ? z.string().min(1, "Informe o vencimento").pipe(C.IsoDateSchema)
-                    : z.string().optional(),
+                    : z.union([z.literal(""), C.IsoDateSchema]).optional(),
                 })
           }
           defaults={{ version: t.version, reason: "", categoryId: t.category?.id ?? "", dueOn: "" }}
@@ -759,7 +761,7 @@ export function TitleTaskDialog({
             const filled = v as { categoryId?: string; dueOn?: string };
             const changes = {
               ...(filled.categoryId && filled.categoryId !== t.category?.id ? { categoryId: filled.categoryId } : {}),
-              ...(needsDue && filled.dueOn ? { dueOn: filled.dueOn } : {}),
+              ...(asksDue && filled.dueOn ? { dueOn: filled.dueOn } : {}),
             };
             if (task === "review" && Object.keys(changes).length) {
               const updated = await withConflict(
@@ -801,12 +803,16 @@ export function TitleTaskDialog({
               help="Escolha a categoria para conferir este título."
             />
           )}
-          {needsDue && (
+          {asksDue && (
             <Field
               name="dueOn"
-              label="Vencimento"
+              label={needsDue ? "Vencimento" : "Vencimento (opcional)"}
               type="date"
-              help="A nota não traz o vencimento. Confira no boleto ou no contrato."
+              help={
+                needsDue
+                  ? "A nota não traz o vencimento. Confira no boleto ou no contrato."
+                  : "Em branco, a conta espera o boleto."
+              }
             />
           )}
           {task === "notReceived" && <Field name="reason" label="Motivo" type="textarea" />}

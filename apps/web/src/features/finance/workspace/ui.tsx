@@ -8,7 +8,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { EmptyState } from "@/components/ds/empty-state";
 import { formatMoney } from "@/features/purchases/money";
-import { SupplyError } from "@/features/purchases/shared";
+import { restoreFocus, SupplyError } from "@/features/purchases/shared";
 import styles from "./workspace.module.css";
 
 export type Tone = "danger" | "warning" | "success" | "info" | "neutral";
@@ -537,7 +537,7 @@ export function Drawer({
         className="gap-0 p-0 data-[side=right]:w-full data-[side=right]:sm:max-w-xl"
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (origin?.isConnected) origin.focus({ preventScroll: true });
+          restoreFocus(origin, { preventScroll: true });
         }}
       >
         <div className="border-b px-4 py-4 pr-14 sm:px-6">

@@ -87,6 +87,7 @@ export function FinanceFrame({
   title,
   description,
   scoped = false,
+  every = false,
   back,
   action,
   toggle = true,
@@ -97,6 +98,8 @@ export function FinanceFrame({
   description?: ReactNode;
   /** Mostra a escolha entre a unidade ativa e todas. */
   scoped?: boolean;
+  /** A tela não se divide por unidade: diz que junta todas as que a pessoa vê. */
+  every?: boolean;
   back?: { href: string; label: string };
   action?: ReactNode;
   /** O atalho para a tela anterior, só nas telas que têm as duas versões. */
@@ -124,7 +127,10 @@ export function FinanceFrame({
           <h1 className="text-xl font-bold tracking-tight sm:text-[28px] sm:leading-9">{title}</h1>
           <p className="mt-0.5 text-sm text-muted-foreground">
             {scoped || !description ? <span className="font-medium text-foreground">{scope.label}</span> : null}
-            {scoped && description ? " · " : null}
+            {every && scope.network ? (
+              <span className="font-medium text-foreground">Todas as unidades que você vê</span>
+            ) : null}
+            {(scoped || (every && scope.network)) && description ? " · " : null}
             {description}
           </p>
         </div>

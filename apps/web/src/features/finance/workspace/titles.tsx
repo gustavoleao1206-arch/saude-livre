@@ -110,7 +110,9 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
   const options = useFinanceOptions();
   const [search, setSearch] = useRemembered(direction);
   const settledSearch = useDebounced(search);
-  const [selected, setSelected] = useState<C.FinanceTitleListItem[]>([]);
+  const [picked, setPicked] = useState<readonly string[]>([]);
+  /** As contas da baixa em lote, fixas enquanto a janela está aberta: a lista que recarrega atrás não mexe no que foi digitado. */
+  const [batch, setBatch] = useState<C.FinanceTitleListItem[]>([]);
   const [dialog, setDialog] = useState<"new" | "settled" | "batch" | null>(null);
   const [task, setTask] = useState<TitleTask | null>(null);
 
@@ -169,8 +171,10 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
   const summary = useLoad(
     useCallback(() => finance.titleSummary({ direction, ...(unitId ? { unitId } : {}) }), [finance, direction, unitId]),
   );
+  // Só entra na baixa o que está à vista e ainda pode ser baixado: trocar a unidade ou voltar no navegador muda a lista.
+  const selected = list.items.filter((t) => picked.includes(t.id) && selectable(t, canAt(t.unitId, "finance.write")));
   const change = (values: Record<string, string | null>) => {
-    setSelected([]);
+    setPicked([]);
     update(values);
   };
   const clear = () => {
@@ -195,7 +199,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
   };
   const finished = (message: string) => {
     setDialog(null);
-    setSelected([]);
+    setPicked([]);
     refresh();
     toast.success(message);
   };
@@ -205,7 +209,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
       de: null,
       ate: null,
       // A janela conta só saldo em aberto: com "Pagas" na tela, as duas escolhas não combinam.
-      ...(value && !withBalance ? { situacao: null, conferencia: null } : {}),
+      ...(value && !withBalance ? { situacao: recurringId ? "abertas" : null, conferencia: null } : {}),
     });
   const labels = viewLabels(payable);
   const views = VIEWS.filter((v) => payable || !["aprovar", "aprovadas", "pagas-conferir"].includes(v));
@@ -333,7 +337,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
             placeholder={payable ? "Fornecedor, documento ou descrição" : "Cliente, empresa, convênio ou documento"}
             value={search}
             onChange={(v) => {
-              setSelected([]);
+              setPicked([]);
               setSearch(v);
             }}
           />
@@ -440,7 +444,7 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
                 canPostReview={canAt(t.unitId, "finance.approve")}
                 selected={selected.some((s) => s.id === t.id)}
                 open={opened === t.id}
-                onSelect={(on) => setSelected((old) => (on ? [...old, t] : old.filter((s) => s.id !== t.id)))}
+                onSelect={(on) => setPicked((old) => (on ? [...old, t.id] : old.filter((id) => id !== t.id)))}
                 onOpen={(next) => {
                   setTask(next);
                   update({ conta: t.id });
@@ -477,10 +481,16 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
             <p className={issue ? "text-danger" : "text-muted-foreground"}>{issue ?? selected[0]!.counterparty.name}</p>
           </div>
           <div className="flex gap-2">
-            <Button variant="outline" onClick={() => setSelected([])}>
+            <Button variant="outline" onClick={() => setPicked([])}>
               Limpar
             </Button>
-            <Button disabled={!!issue || !options.data} onClick={() => setDialog("batch")}>
+            <Button
+              disabled={!!issue || !options.data}
+              onClick={() => {
+                setBatch(selected);
+                setDialog("batch");
+              }}
+            >
               {payable ? "Pagar selecionadas" : "Receber selecionadas"}
             </Button>
           </div>
@@ -518,14 +528,14 @@ function Titles({ direction, title }: { direction: C.FinanceTitleDirection; titl
           }
           description={
             dialog === "batch"
-              ? `${plural(selected.length, "conta", "contas")} de ${selected[0]?.counterparty.name ?? ""}. Confira a soma e a conta bancária antes de confirmar.`
+              ? `${plural(batch.length, "conta", "contas")} de ${batch[0]?.counterparty.name ?? ""}. Confira a soma e a conta bancária antes de confirmar.`
               : "Escolha a unidade e confira os dados antes de confirmar."
           }
           onClose={() => setDialog(null)}
         >
           {dialog === "batch" ? (
             <SettlementForm
-              titles={selected}
+              titles={batch}
               options={options.data}
               onDone={(b) =>
                 finished(
@@ -705,22 +715,27 @@ function NewExpense({
     busy.current = !!reading;
   }, [reading]);
   useEffect(() => {
-    const files = (e: DragEvent) =>
-      !busy.current && !document.querySelector("[role=dialog]") && !!e.dataTransfer?.types.includes("Files");
+    // Sem isto, o arquivo solto fora de uma área própria abriria no lugar do sistema e a pessoa perderia o que digitou.
+    const loose = (e: DragEvent) =>
+      !e.defaultPrevented &&
+      !!e.dataTransfer?.types.includes("Files") &&
+      !(e.target instanceof HTMLInputElement && e.target.type === "file");
+    const free = () => !busy.current && !document.querySelector("[role=dialog]");
     const drag = (e: DragEvent) => {
-      if (!files(e)) return;
+      if (!loose(e)) return;
       e.preventDefault();
-      setOver(true);
+      if (free()) setOver(true);
+      else e.dataTransfer!.dropEffect = "none";
     };
     const leave = (e: DragEvent) => {
       if (!e.relatedTarget) setOver(false);
     };
     const drop = (e: DragEvent) => {
       setOver(false);
-      if (!files(e)) return;
+      if (!loose(e)) return;
       e.preventDefault();
       const file = e.dataTransfer?.files[0];
-      if (file) setReading({ file });
+      if (file && free()) setReading({ file });
     };
     window.addEventListener("dragover", drag);
     window.addEventListener("dragleave", leave);

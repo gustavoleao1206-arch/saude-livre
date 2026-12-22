@@ -124,7 +124,7 @@ function Settings() {
     value: formatMoney(d.unit[field]),
     words: "caixa dinheiro limite",
     locked,
-    editor: <UnitMoney key={d.unit.version} settings={d.unit} field={field} label={name} help={help} {...editor} />,
+    editor: <UnitMoney settings={d.unit} field={field} label={name} help={help} {...editor} />,
   });
   const groups: Group[] = [
     {
@@ -140,12 +140,7 @@ function Settings() {
           words: "banco recebimento",
           locked,
           editor: (
-            <ReceivingAccount
-              key={d.unit.version}
-              settings={d.unit}
-              banks={d.banks.filter((a) => a.legalEntityId === entity)}
-              {...editor}
-            />
+            <ReceivingAccount settings={d.unit} banks={d.banks.filter((a) => a.legalEntityId === entity)} {...editor} />
           ),
         },
         money(
@@ -236,7 +231,7 @@ function Settings() {
                 value: d.between.crossEntityEnabled ? "Ligado" : "Desligado",
                 words: "acerto matriz filial",
                 locked: network("admin.settings.manage") ? null : "Só o administrador da rede altera.",
-                editor: <Between key={d.between.version} settings={d.between} {...editor} />,
+                editor: <Between settings={d.between} {...editor} />,
               },
               {
                 key: "taxa-dose",
@@ -246,7 +241,7 @@ function Settings() {
                 value: formatMoney(d.between.feePerDose),
                 words: "acerto entre cnpjs",
                 locked,
-                editor: <DoseFee key={d.between.version} settings={d.between} {...editor} />,
+                editor: <DoseFee settings={d.between} {...editor} />,
               },
             ],
           },
@@ -370,7 +365,7 @@ function RuleRow({ rule: r, onOpen }: { rule: Rule; onOpen: () => void }) {
 interface EditorProps {
   onDirty: (dirty: boolean) => void;
   onSaved: () => void;
-  /** Outra pessoa salvou antes: os valores da tela ficaram velhos. */
+  /** Outra pessoa salvou antes: busca o valor de agora. O que foi digitado fica no campo, para conferir e salvar de novo. */
   onStale: () => void;
 }
 const SAVE = "Confirmar e salvar";
@@ -498,12 +493,12 @@ function Between({ settings, ...editor }: EditorProps & { settings: C.Intercompa
   const label = (on: unknown) => (on ? "ligado" : "desligado");
   return (
     <SupplyForm
-      schema={C.IntercompanySettingsUpdateSchema}
-      defaults={{ version: settings.version, crossEntityEnabled: settings.crossEntityEnabled }}
+      schema={z.object({ crossEntityEnabled: z.boolean() })}
+      defaults={{ crossEntityEnabled: settings.crossEntityEnabled }}
       label={SAVE}
       savedMessage=""
       preventUnchanged
-      onSave={guarded((v) => data.updateSettings(v), editor)}
+      onSave={guarded((v) => data.updateSettings({ ...v, version: settings.version }), editor)}
     >
       <SwitchField />
       <Pending
@@ -543,9 +538,11 @@ function DoseFee({ settings, ...editor }: EditorProps & { settings: C.Intercompa
   return (
     <SupplyForm
       schema={z
-        .object({ version: z.number(), feePerDose: brazilianMoneySchema() })
-        .transform(contractInput(C.IntercompanySettingsUpdateSchema))}
-      defaults={{ version: settings.version, feePerDose: moneyInput(settings.feePerDose) }}
+        .object({ feePerDose: brazilianMoneySchema() })
+        .transform((v, ctx) =>
+          contractInput(C.IntercompanySettingsUpdateSchema)({ ...v, version: settings.version }, ctx),
+        )}
+      defaults={{ feePerDose: moneyInput(settings.feePerDose) }}
       label={SAVE}
       savedMessage=""
       preventUnchanged

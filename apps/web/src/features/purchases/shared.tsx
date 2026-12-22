@@ -111,9 +111,10 @@ export function SupplyError({ error, reload }: { error?: unknown; reload?: () =>
     </div>
   );
 }
-function restoreFocus(origin: HTMLElement | null) {
+/** Devolve o foco a quem abriu a janela; se ele saiu da tela, à gaveta de baixo ou ao título da página. */
+export function restoreFocus(origin: HTMLElement | null, options?: FocusOptions) {
   if (origin?.isConnected && origin !== document.body && !origin.matches(":disabled")) {
-    origin.focus();
+    origin.focus(options);
     return;
   }
   // Com uma gaveta ainda aberta por baixo, o foco fica nela: atrás dela, a página está fora do alcance do teclado.

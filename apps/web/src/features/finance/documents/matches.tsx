@@ -196,7 +196,7 @@ function MatchCard({
           </Button>
           <div id={id} hidden={!open}>
             {open && (
-              <LinkForm
+              <LinkDocument
                 title={t}
                 draft={draft}
                 split={action === "split"}
@@ -235,11 +235,96 @@ const lineSchema = z.object({
   paymentCode: z.string().nullable(),
 });
 
+/** Um aviso que serve para a lista e para o detalhe: a conta da lista não traz o código que já tem. */
+type LinkTitle = Pick<
+  C.FinanceTitleListItem,
+  "id" | "version" | "amount" | "dueOn" | "documentNumber" | "unitName" | "description" | "installment" | "installments"
+> & { readonly paymentCode?: string | null };
+
+/** A parcela do documento que é desta conta, quando só uma pode ser; nula quando a pessoa precisa dizer. */
+export function parcelOf(title: LinkTitle, parcels: readonly C.FinanceDocumentParcel[]): number | null {
+  const only = (test: (p: C.FinanceDocumentParcel, i: number) => boolean) => {
+    const found = parcels.flatMap((p, i) => (test(p, i) ? [i] : []));
+    return found.length === 1 ? found[0]! : null;
+  };
+  const sameAmount = (p: C.FinanceDocumentParcel) =>
+    p.amount !== null && C.moneyToCents(p.amount) === C.moneyToCents(title.amount);
+  return (
+    only((p) => !!title.paymentCode && p.paymentCode === title.paymentCode) ??
+    only((p) => sameAmount(p) && title.dueOn !== null && p.dueOn === title.dueOn) ??
+    only(sameAmount) ??
+    only((p, i) => sameAmount(p) && title.installments === parcels.length && title.installment === i + 1)
+  );
+}
+
+/** O documento com várias parcelas numa conta só: a pessoa confere qual delas é a desta conta. */
+export function LinkDocument({
+  title,
+  draft,
+  split,
+  parcel = null,
+  replacesPaymentCode = false,
+  onLink,
+}: {
+  title: LinkTitle;
+  draft: C.FinanceTitleDocumentDraft;
+  split: boolean;
+  /** A parcela que a busca já ligou a esta conta. */
+  parcel?: number | null;
+  replacesPaymentCode?: boolean;
+  onLink: (titles: C.FinanceTitleLinkDocumentRequest["titles"]) => Promise<void>;
+}) {
+  const id = useId();
+  const parcels = documentParcels(draft);
+  const choose = !split && parcel === null && parcels.length > 1;
+  const [picked, setPicked] = useState<number | null>(() => (choose ? parcelOf(title, parcels) : parcel));
+  const code = parcels[picked ?? 0]?.paymentCode ?? null;
+  const replaces =
+    title.paymentCode === undefined
+      ? replacesPaymentCode
+      : title.paymentCode !== null && (split || (code !== null && code !== title.paymentCode));
+  return (
+    <div className="space-y-4">
+      {choose && (
+        <fieldset className="min-w-0 space-y-2">
+          <legend className="text-sm font-medium">Qual parcela do documento é a desta conta?</legend>
+          {parcels.map((p, i) => (
+            <label key={i} className="flex min-h-11 items-center gap-3 rounded-lg border px-3 py-2 text-sm">
+              <input
+                type="radio"
+                name={id}
+                className="size-4 shrink-0"
+                checked={picked === i}
+                onChange={() => setPicked(i)}
+              />
+              <span>
+                Parcela {i + 1} · {p.dueOn ? `vence em ${dateLabel(p.dueOn)}` : "sem vencimento"} ·{" "}
+                {p.amount ? formatMoney(p.amount) : "sem valor"}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+      {(!choose || picked !== null) && (
+        <LinkForm
+          key={picked ?? "todas"}
+          title={title}
+          draft={draft}
+          split={split}
+          parcel={picked}
+          replacesPaymentCode={replaces}
+          onLink={onLink}
+        />
+      )}
+    </div>
+  );
+}
+
 /**
  * O que muda na conta que já existe. O valor total não muda: com uma parcela, completa o vencimento e o código; com mais,
  * divide a conta, e o que falta do valor fica numa parcela sem vencimento, à espera do outro boleto.
  */
-export function LinkForm({
+function LinkForm({
   title: t,
   draft,
   split,
@@ -247,10 +332,7 @@ export function LinkForm({
   replacesPaymentCode,
   onLink,
 }: {
-  title: Pick<
-    C.FinanceTitleListItem,
-    "id" | "version" | "amount" | "dueOn" | "documentNumber" | "unitName" | "description"
-  >;
+  title: LinkTitle;
   draft: C.FinanceTitleDocumentDraft;
   split: boolean;
   parcel: number | null;
@@ -331,7 +413,9 @@ export function LinkForm({
         {!t.documentNumber && draft.documentNumber && <p className="text-sm">Documento: {draft.documentNumber}</p>}
         {replacesPaymentCode && (
           <p className="rounded-lg bg-warning-soft p-3 text-sm">
-            Esta conta já tem um código de pagamento, que será trocado pelo do documento.
+            {split
+              ? "Esta conta já tem um código de pagamento, do valor inteiro: ele sai, e cada parcela fica com o do boleto dela."
+              : "Esta conta já tem um código de pagamento, que será trocado pelo do documento."}
           </p>
         )}
         {otherAmount && <DifferentAmount document={one.amount!} title={t.amount} />}

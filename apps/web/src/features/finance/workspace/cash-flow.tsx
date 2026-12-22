@@ -621,7 +621,9 @@ function Attention({
     [
       "Dinheiro em trânsito",
       flow.inTransit,
-      "Saiu do caixa e ainda não foi confirmado.",
+      scope.network && !scope.all
+        ? "Sangrias e depósitos desta unidade sem confirmação. A lista abre com todas as unidades."
+        : "Sangrias e depósitos ainda sem confirmação.",
       "/financeiro/transferencias?situacao=transito",
     ],
     [
@@ -699,6 +701,8 @@ function Attention({
   );
 }
 
+/** Até quantas páginas de 100 contas a explicação soma; acima disso, a lista completa responde melhor. */
+const EXPLAIN_PAGES = 5;
 /** Os lançamentos por trás de um número: o que já aconteceu e o que está previsto. */
 function ExplainDrawer({ explain: e, cutoff, onClose }: { explain: Explain; cutoff: string; onClose: () => void }) {
   const { finance } = useCommerce();
@@ -711,18 +715,27 @@ function ExplainDrawer({ explain: e, cutoff, onClose }: { explain: Explain; cuto
   const forecastFrom = maxDay(e.from, cutoff);
   const state = useLoad(
     useCallback(async () => {
-      const titles = (direction: C.FinanceTitleDirection) =>
-        future && e.side !== (direction === "payable" ? "in" : "out")
-          ? finance.searchTitles({
-              direction,
-              unitId,
-              openOnly: true,
-              // O que já venceu a pagar pode sair a qualquer momento: conta no dia do corte.
-              dueFrom: direction === "payable" && e.from <= cutoff ? null : forecastFrom,
-              dueTo: e.to,
-              limit: 100,
-            })
-          : null;
+      const titles = async (direction: C.FinanceTitleDirection) => {
+        if (!future || e.side === (direction === "payable" ? "in" : "out")) return null;
+        const items: C.FinanceTitleListItem[] = [];
+        let cursor: string | undefined;
+        for (let n = 0; n < EXPLAIN_PAGES; n++) {
+          const page = await finance.searchTitles({
+            direction,
+            unitId,
+            openOnly: true,
+            // O que já venceu a pagar pode sair a qualquer momento: conta no dia do corte.
+            dueFrom: direction === "payable" && e.from <= cutoff ? null : forecastFrom,
+            dueTo: e.to,
+            cursor,
+            limit: 100,
+          });
+          items.push(...page.items);
+          if (!page.nextCursor) return { items, more: false };
+          cursor = page.nextCursor;
+        }
+        return { items, more: true };
+      };
       const [moves, payable, receivable] = await Promise.all([
         past
           ? finance.cashMovements({
@@ -740,9 +753,10 @@ function ExplainDrawer({ explain: e, cutoff, onClose }: { explain: Explain; cuto
     }, [finance, unitId, e, cutoff, past, future, forecastFrom]),
   );
   const d = state.data;
-  const total = (page: C.FinanceTitlePage | null | undefined) =>
+  const total = (page: { items: readonly C.FinanceTitleListItem[] } | null | undefined) =>
     C.centsToMoney((page?.items ?? []).reduce((n, t) => n + cents(t.openAmount), 0n));
-  const explainsBalance = !past || e.from === cutoff;
+  // Com contas demais para listar, a soma da lista não fecha com o saldo: a conta pronta não aparece.
+  const explainsBalance = (!past || e.from === cutoff) && !d?.payable?.more && !d?.receivable?.more;
   return (
     <>
       <Drawer
@@ -772,7 +786,11 @@ function ExplainDrawer({ explain: e, cutoff, onClose }: { explain: Explain; cuto
                 <section key={direction} className="space-y-2">
                   <h3 className="flex items-baseline justify-between gap-3 text-sm font-semibold">
                     {direction === "payable" ? "Previsto a pagar" : "Previsto a receber"}
-                    <Money value={total(page)} />
+                    {page.more ? (
+                      <span className="font-normal text-muted-foreground">as {page.items.length} primeiras</span>
+                    ) : (
+                      <Money value={total(page)} />
+                    )}
                   </h3>
                   <ul className="divide-y rounded-xl border bg-card">
                     {page.items.map((t) => (
@@ -795,10 +813,14 @@ function ExplainDrawer({ explain: e, cutoff, onClose }: { explain: Explain; cuto
                       </li>
                     ))}
                   </ul>
-                  {page.nextCursor && (
+                  {page.more && (
                     <Link
                       className="text-sm text-link underline"
-                      href={scope.href(`/financeiro/${direction === "payable" ? "pagar" : "receber"}`)}
+                      href={scope.href(
+                        direction === "payable"
+                          ? `/financeiro/pagar?prazo=periodo${e.from <= cutoff ? "" : `&de=${forecastFrom}`}&ate=${e.to}`
+                          : `/financeiro/receber?prazo=periodo&de=${forecastFrom}&ate=${e.to}`,
+                      )}
                     >
                       Há mais contas: ver a lista completa
                     </Link>

@@ -11,11 +11,12 @@ import {
   documentFileProblem,
   matchSupplier,
   type DocumentReadingStage,
+  emptyFinanceDraft,
   type StoredDocument,
 } from "../document-reading-data";
 import { TitleForm, type FinanceOptions } from "../title-form";
 import { DocumentIntake, ReadingFailure, readingErrorMessage, readingFailure, ReadingStages } from "./intake";
-import { DocumentMatches, LinkForm, matchRequest } from "./matches";
+import { documentParcels, DocumentMatches, LinkDocument, matchRequest } from "./matches";
 import { DocumentPreview } from "./preview";
 import { ReviewPanes } from "./review-panes";
 
@@ -29,13 +30,16 @@ type Step =
   | { readonly name: "form"; readonly kept: FieldValues }
   /** A despesa fixa já gerou a conta do mês: atualiza a que existe. */
   | { readonly name: "edit"; readonly title: C.FinanceTitle }
-  /** A conta foi gravada, e só o arquivo não foi guardado: tentar de novo nunca lança outra conta. */
+  /** A conta foi gravada, e falta só o arquivo: o formulário sai da tela, e tentar de novo nunca lança outra conta. */
   | { readonly name: "store"; readonly titleId: string; readonly done: string };
 
 const monthLabel = (iso: string) =>
   new Intl.DateTimeFormat("pt-BR", { month: "long", year: "numeric", timeZone: "UTC" }).format(
     new Date(`${iso}T12:00:00Z`),
   );
+
+/** Sem leitura, o vencimento fica em branco: a data de hoje pareceria lida do documento. */
+const UNREAD = emptyFinanceDraft({ source: "local", kind: "other", warnings: [] });
 
 /**
  * Ler o documento, conferir ao lado dele e salvar (ADR-0064). Serve os pagamentos, a despesa fixa e o detalhe da conta
@@ -112,12 +116,20 @@ export function DocumentTitleDialog({
       setError(undefined);
       setMatches([]);
       const problem = documentFileProblem(chosen);
+      // Outro documento no lugar de um que foi lido: o que veio do anterior e as correções dele saem. Na nova tentativa do
+      // mesmo arquivo, ficam.
+      if (last.current !== chosen) {
+        if (last.current && useful.current) kept.current = {};
+        setDraft(undefined);
+      }
       if (problem) {
+        last.current = undefined;
+        useful.current = false;
+        stored.current = undefined;
+        setFile(undefined);
         setStep({ name: "failed", reason: problem, retry: false });
         return;
       }
-      // Outro documento no lugar de um que foi lido: as correções eram do anterior. Na nova tentativa, elas ficam.
-      if (last.current && last.current !== chosen && useful.current) kept.current = {};
       last.current = chosen;
       useful.current = false;
       setFile(chosen);
@@ -174,28 +186,38 @@ export function DocumentTitleDialog({
     void read(initialFile);
   }, [initialFile, read]);
 
+  /** A conta já mudou: a tela de trás recebe o aviso uma vez só, também quando a pessoa fecha antes de o arquivo subir. */
+  const ended = useRef(false);
+  const finish = useCallback(
+    (message: string) => {
+      if (ended.current) return;
+      ended.current = true;
+      onDone(message);
+      onClose();
+    },
+    [onClose, onDone],
+  );
   const store = useCallback(
     async (titleId: string, done: string) => {
       if (!file) {
-        onDone(done);
-        onClose();
+        finish(done);
         return;
       }
+      // O formulário sai já: enquanto o arquivo sobe, um segundo clique lançaria a conta outra vez.
+      setStep({ name: "store", titleId, done });
       setBusy(true);
       setError(undefined);
       try {
         await data.attach(titleId, (await (stored.current ?? data.toStore(file))).file);
-        onDone(`${done} O arquivo ficou guardado na conta.`);
-        onClose();
+        finish(`${done} O arquivo ficou guardado na conta.`);
       } catch (e) {
         setError(e);
         stored.current = undefined;
-        setStep({ name: "store", titleId, done });
       } finally {
         setBusy(false);
       }
     },
-    [data, file, onClose, onDone],
+    [data, file, finish],
   );
   const link = async (titles: C.FinanceTitleLinkDocumentRequest["titles"]) => {
     const linked = await data.link({ documentNumber: draft?.documentNumber ?? null, titles });
@@ -218,6 +240,10 @@ export function DocumentTitleDialog({
     setStep({ name: "pick" });
   };
   const close = () => {
+    if (step.name === "store") {
+      finish(step.done);
+      return;
+    }
     const edited = (step.name === "form" || step.name === "edit") && Object.keys(kept.current).length > 0;
     if (edited && !leaving) setLeaving(true);
     else onClose();
@@ -230,7 +256,7 @@ export function DocumentTitleDialog({
     [before],
   );
 
-  const wide = !!file && ["matches", "form", "edit", "failed"].includes(step.name);
+  const wide = !!file && ["matches", "form", "edit", "failed", "store"].includes(step.name);
   const recurring = draft?.recurringMatch;
   const body =
     step.name === "pick" ? (
@@ -246,23 +272,22 @@ export function DocumentTitleDialog({
       />
     ) : step.name === "store" ? (
       <div className="space-y-4">
-        <Notice>{step.done} Só o arquivo não foi guardado.</Notice>
-        <SupplyError error={error} />
-        <div className="flex flex-wrap gap-2">
-          <Button loading={busy} onClick={() => void store(step.titleId, step.done)}>
-            Guardar o arquivo de novo
-          </Button>
-          <Button
-            variant="outline"
-            disabled={busy}
-            onClick={() => {
-              onDone(step.done);
-              onClose();
-            }}
-          >
-            Fechar sem o arquivo
-          </Button>
-        </div>
+        {error === undefined ? (
+          <p role="status">{step.done} Guardando o arquivo na conta…</p>
+        ) : (
+          <>
+            <Notice>{step.done} Só o arquivo não foi guardado.</Notice>
+            <SupplyError error={error} />
+            <div className="flex flex-wrap gap-2">
+              <Button loading={busy} onClick={() => void store(step.titleId, step.done)}>
+                Guardar o arquivo de novo
+              </Button>
+              <Button variant="outline" disabled={busy} onClick={() => finish(step.done)}>
+                Fechar sem o arquivo
+              </Button>
+            </div>
+          </>
+        )}
       </div>
     ) : options ? (
       <>
@@ -336,7 +361,7 @@ export function DocumentTitleDialog({
                 direction="payable"
                 options={options}
                 title={step.name === "edit" ? step.title : undefined}
-                draft={draft}
+                draft={draft ?? (file && UNREAD)}
                 defaultUnitId={unitId}
                 kept={step.name === "form" ? step.kept : undefined}
                 onValues={onValues}
@@ -413,13 +438,13 @@ function TargetTitle({
   onLink: (titles: C.FinanceTitleLinkDocumentRequest["titles"]) => Promise<void>;
   onStore: (titleId: string, done: string) => Promise<void>;
 }) {
-  const [busy, setBusy] = useState(false);
   const open = ["to_review", "open", "approved"].includes(title.status) && title.settledAmount === "0.00";
-  const sum = draft.parcels.reduce((s, p) => s + (p.amount ? C.moneyToCents(p.amount) : 0n), 0n);
+  const parcels = documentParcels(draft);
+  const sum = parcels.reduce((s, p) => s + (p.amount ? C.moneyToCents(p.amount) : 0n), 0n);
   const splittable =
     title.status === "to_review" &&
     title.installments === 1 &&
-    draft.parcels.length > 1 &&
+    parcels.length > 1 &&
     sum <= C.moneyToCents(title.amount);
   return (
     <section aria-label="Conta que recebe o documento" className="space-y-3 rounded-xl border p-4">
@@ -427,28 +452,10 @@ function TargetTitle({
       <p className="text-sm text-muted-foreground">
         {title.counterparty.name} · {title.unitName}
       </p>
-      {open && (draft.dueOn || draft.paymentCode || splittable) && (
-        <LinkForm
-          title={title}
-          draft={draft}
-          split={splittable}
-          parcel={null}
-          replacesPaymentCode={
-            title.paymentCode !== null && draft.paymentCode !== null && title.paymentCode !== draft.paymentCode
-          }
-          onLink={onLink}
-        />
+      {open && parcels.some((p) => p.dueOn || p.paymentCode) && (
+        <LinkDocument title={title} draft={draft} split={splittable} onLink={onLink} />
       )}
-      <Button
-        type="button"
-        variant="outline"
-        loading={busy}
-        onClick={async () => {
-          setBusy(true);
-          await onStore(title.id, "Nada mudou na conta.");
-          setBusy(false);
-        }}
-      >
+      <Button type="button" variant="outline" onClick={() => void onStore(title.id, "Nada mudou na conta.")}>
         Só guardar o arquivo
       </Button>
     </section>

@@ -276,6 +276,7 @@ function RecurringDrawer({
 }) {
   const { finance, canAt } = useCommerce();
   const tasksOf = useRecurringTasks();
+  const scope = useFinanceScope();
   const state = useLoad(useCallback(() => finance.recurringPayable(id), [finance, id]));
   const titles = useLoad(
     useCallback(
@@ -387,7 +388,7 @@ function RecurringDrawer({
                 return (
                   <li key={t.id}>
                     <Link
-                      href={`/financeiro/pagar?recurringId=${r.id}&conta=${t.id}`}
+                      href={scope.href(`/financeiro/pagar?recurringId=${r.id}&conta=${t.id}`)}
                       className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-1 px-3 py-2 text-sm outline-none hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring"
                     >
                       <span className="font-medium">
@@ -405,7 +406,7 @@ function RecurringDrawer({
             {r.generatedCount > 0 && (
               <Link
                 className="inline-flex min-h-8 items-center text-sm text-link underline"
-                href={`/financeiro/pagar?recurringId=${r.id}`}
+                href={scope.href(`/financeiro/pagar?recurringId=${r.id}`)}
               >
                 Ver todas em Contas a pagar
               </Link>

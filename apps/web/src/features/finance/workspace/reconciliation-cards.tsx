@@ -34,12 +34,17 @@ const STATUS: Record<C.CardDayStatus, { param: string; tone: Tone }> = {
   received: { param: "recebidos", tone: "success" },
 };
 const PARAMS = ["atrasados", "a-vencer", "recebidos"] as const;
-/** O recebido em parte também espera dinheiro: entra com os atrasados. */
-const VIEW: Record<(typeof PARAMS)[number], readonly C.CardDayStatus[]> = {
-  atrasados: ["overdue", "partial"],
-  "a-vencer": ["upcoming"],
-  recebidos: ["received", "partial"],
-};
+type CardDay = C.CardReceivablesReport["days"][number];
+/** O que falta de um dia recebido em parte é atraso ou vem a vencer pela data, como na soma dos indicadores. */
+export const isLate = (day: Pick<CardDay, "dueOn" | "open">, today: string) => !zero(day.open) && day.dueOn < today;
+export function cardDayIn(
+  view: (typeof PARAMS)[number],
+  day: Pick<CardDay, "dueOn" | "open" | "settled">,
+  today: string,
+) {
+  if (view === "recebidos") return !zero(day.settled);
+  return view === "atrasados" ? isLate(day, today) : !zero(day.open) && !isLate(day, today);
+}
 const ORDER: readonly C.CardDayStatus[] = ["overdue", "partial", "upcoming", "received"];
 const zero = (value: string) => C.moneyToCents(value) === 0n;
 const percent = (value: string | null) => (value === null ? "—" : `${value.replace("-", "−").replace(".", ",")}%`);
@@ -61,13 +66,19 @@ export function CardPayouts() {
   // O ajuste é do repasse inteiro, de várias unidades: só quem vê o financeiro da rede consulta.
   const adjusted = network("finance.read");
   const report = state.data;
+  const today = unitToday(timezone);
   const pick = (value: (typeof PARAMS)[number]) => ({
     active: view === value,
     onSelect: () => update({ situacao: view === value ? null : value }),
   });
   const days = (report?.days ?? [])
-    .filter((d) => !view || VIEW[view].includes(d.status))
-    .toSorted((a, b) => ORDER.indexOf(a.status) - ORDER.indexOf(b.status) || a.dueOn.localeCompare(b.dueOn));
+    .filter((d) => !view || cardDayIn(view, d, today))
+    .toSorted(
+      (a, b) =>
+        Number(isLate(b, today)) - Number(isLate(a, today)) ||
+        ORDER.indexOf(a.status) - ORDER.indexOf(b.status) ||
+        a.dueOn.localeCompare(b.dueOn),
+    );
   return (
     <>
       <Toolbar>
@@ -154,7 +165,7 @@ export function CardPayouts() {
                         <Chip tone={STATUS[d.status].tone}>{C.CARD_DAY_STATUS_LABELS[d.status]}</Chip>
                       </Cell>
                       <Cell kind="action">
-                        {VIEW.atrasados.includes(d.status) && (
+                        {isLate(d, today) && (
                           <Button asChild size="sm" variant="outline" className="h-9 px-3">
                             <Link
                               href={`/financeiro/conciliacao?de=${d.dueOn}&ate=${addDays(d.dueOn, C.BANK_MATCH_WINDOWS.card.to)}`}
