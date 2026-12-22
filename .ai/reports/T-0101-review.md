@@ -96,6 +96,9 @@ Tudo no código final, em 22/12/2026, neste computador:
 | Dependências (`pnpm audit`, nível alto) | Nada novo |
 | Segredos (gitleaks) | Nada encontrado, em cada commit |
 
+**Depois de trazer a `develop` (`584e5940`, botão do CEP) para a branch (`d26d2aed`)**, o que mudou foi só no web, e foi testado de novo: 4.479 testes de unidade, o
+Financeiro novo e o CEP no navegador e, com as variáveis da CI, a tela de Preços com o Financeiro ligado e desligado (20 em cada). Tudo passou. A API é a mesma da tabela.
+
 **O que falhou no caminho, e por quê:**
 
 - As 3 falhas com a variável vazia (`organization-receita`, `stock` e `sessao`, nenhuma do Financeiro) foram duas de tempo esgotado e uma recarga interrompida,

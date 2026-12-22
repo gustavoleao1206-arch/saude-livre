@@ -3,7 +3,7 @@ id: T-0101
 titulo: Financeiro — leitura do documento da conta e dez telas novas
 branch: feature/claude-financeiro-redesenho
 worktree: ../saude-livre-worktrees/financeiro-redesenho
-base: develop@70152511
+base: develop@584e5940
 contrato: 0.85.0 (documento da conta) e 0.86.0 (telas)
 depende_de: []
 criada_em: 2026-12-22
