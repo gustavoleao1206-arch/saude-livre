@@ -21,7 +21,7 @@ ADR-0064, T-0101. Migração `20261222120000_m06_documento_da_conta`, só de acr
 
 ### Mudou
 - `POST` e `PATCH /finance/titles`: o código de pagamento com valor fixo não entra em duas contas; a cancelada não conta (`finance.payment_code_in_use`).
-- `DocumentReadingWarning`: avisos novos (senha, arquivo com defeito, foto sem reconhecimento, ilegível, páginas não lidas, mais de um boleto, mais de um fornecedor,
+- `DocumentReadingWarning`: avisos novos (senha, arquivo com defeito, PDF sem texto nem imagem (`pdf_without_text`), foto sem reconhecimento, ilegível, páginas não lidas, mais de um boleto, mais de um fornecedor,
   soma das parcelas, documento de outra unidade ou de outra empresa).
 
 ## 0.83.0 — 2026-12-21 (Tabela da tela de preços: o vigente, o agendado e a busca)

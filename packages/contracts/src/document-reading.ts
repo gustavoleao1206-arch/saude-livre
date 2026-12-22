@@ -99,6 +99,7 @@ export const DOCUMENT_READING_WARNINGS = [
   // 0.85.0 (ADR-0064): o motivo da falha, as páginas, os vários boletos e de quem é a conta.
   'pdf_password',
   'file_damaged',
+  'pdf_without_text',
   'ocr_disabled',
   'ocr_unavailable',
   'illegible',
@@ -132,6 +133,8 @@ export const DOCUMENT_READING_WARNING_LABELS: Record<DocumentReadingWarning, str
   pdf_unreadable: 'O PDF está protegido ou danificado.',
   pdf_password: 'Este PDF pede senha para abrir. Salve uma cópia sem senha ou envie uma foto do documento.',
   file_damaged: 'O arquivo está danificado e não abriu. Baixe de novo ou envie uma foto do documento.',
+  pdf_without_text:
+    'O PDF abriu, mas não tem texto nem imagem que dê para ler. Pode estar incompleto: baixe de novo ou envie uma foto.',
   ocr_disabled: 'A leitura de fotos e de páginas escaneadas não está ligada neste servidor. Preencha o que faltou.',
   ocr_unavailable: 'A leitura da imagem não respondeu agora. Tente de novo ou preencha o que faltou.',
   illegible: 'A imagem não ficou legível. Tire outra foto, de perto, com luz e sem sombra.',
