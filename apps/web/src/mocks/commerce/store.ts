@@ -171,6 +171,8 @@ export interface CommerceStore {
   /** (ADR-0067) As importações de contrato e o que cada aditivo pendente muda. */
   imports: StoredImport[];
   amendmentDrafts: Record<string, StoredAmendment>;
+  /** Quem alterou o rascunho de cada contrato: não ativa. */
+  contractEditors: Record<string, string[]>;
   batches: C.SettlementBatch[];
   financeTransfers: C.FinanceTransfer[];
   paymentKeys: Record<string, string>;

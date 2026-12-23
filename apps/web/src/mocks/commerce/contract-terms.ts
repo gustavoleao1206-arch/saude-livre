@@ -29,6 +29,7 @@ export const contractDefaults = (u: { id: string; name: string }) => ({
   amendments: [],
   deadlines: [],
   withholding: null,
+  activationNeedsOther: false,
   activated: null,
   ended: null,
   cancelled: null,
