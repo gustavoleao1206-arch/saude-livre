@@ -36,6 +36,14 @@ ADR-0066, T-0103. Migração `20261222230000_m08_envio_datasus`, só de acrésci
 - O estorno de dose já confirmada não sai mais sozinho: `cancellation.awaitingDecision` fica verdadeiro até a decisão de uma pessoa.
 - `officialRecordLabel` aceita `resolution` e `awaitingDecision`.
 
+## 0.87.1 — 2026-12-22 (Quem pode aprovar a conta, já na lista)
+
+ADR-0064, T-0101. Sem migração.
+
+### Novo
+- `FinanceTitleListItem.approvalNeedsOther` (também no detalhe): a conta espera aprovação, mas não a de quem está lendo, que lançou, conferiu ou
+  mudou o valor dela ou de outra parcela dela. É a mesma regra que recusa `POST /finance/titles/:id/approve` com `finance.self_approval`.
+
 ## 0.87.0 — 2026-12-22 (Contratação e termo de cada pacote)
 
 ADR-0065, T-0102. Migração `20261222190000_m09_contratacao_e_termo`, só de acréscimo: `package_contracts`, `package_term_documents`,

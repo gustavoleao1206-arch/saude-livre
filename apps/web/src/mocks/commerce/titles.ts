@@ -64,6 +64,17 @@ function withholdingsOf(
         : [];
   return items.length ? { source: t.direction === "payable" ? "title" : "contract", items } : null;
 }
+/** Como na API: lançou, conferiu ou mudou o valor da conta, ou lançou ou mudou o valor de outra parcela dela. */
+function involved(db: CommerceStore, s: C.SessionContext, t: Title): boolean {
+  const me = s.user.id;
+  const wrote = (v: Title) => v.meta?.created?.userId === me || v.amountChangedBy === me;
+  const group = t.meta?.groupId;
+  return (
+    wrote(t) ||
+    t.meta?.reviewed?.userId === me ||
+    (!!group && db.titles.some((v) => v.meta?.groupId === group && wrote(v)))
+  );
+}
 export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.FinanceTitle {
   const sale = db.sales.find(
     (r) =>
@@ -82,6 +93,11 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
   const created = t.origin === "acquirer_debit" ? refund?.executed : (payment?.received ?? refund?.created);
   const contract = t.origin === "sale_invoice" ? db.contracts.find((c) => c.id === t.contractId) : undefined;
   const flags = t.meta?.flags ?? [];
+  const approvalRequired =
+    ["to_review", "open"].includes(t.status) &&
+    needsApproval(t) &&
+    !t.meta?.approved &&
+    !flags.includes("approval_waived");
   return parse(C.FinanceTitleSchema, {
     id: t.id,
     direction: t.direction,
@@ -149,11 +165,8 @@ export function titleView(db: CommerceStore, s: C.SessionContext, t: Title): C.F
     settledAmount: money(settled),
     openAmount: money(open),
     overdue: C.FINANCE_TITLE_OPEN_STATUSES.includes(t.status) && !!t.dueOn && t.dueOn < day(s, t.unitId) && open > 0n,
-    approvalRequired:
-      ["to_review", "open"].includes(t.status) &&
-      needsApproval(t) &&
-      !t.meta?.approved &&
-      !flags.includes("approval_waived"),
+    approvalRequired,
+    approvalNeedsOther: approvalRequired && involved(db, s, t),
   });
 }
 export function newTitle(
@@ -189,6 +202,7 @@ export function newTitle(
     flags: [],
     overdue: false,
     approvalRequired: false,
+    approvalNeedsOther: false,
     version: 1,
     createdAt: now(),
     paymentKeyMasked: null,
@@ -570,8 +584,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
       }
       if (kind === "approve") {
         if (!needsApproval(t) || t.status !== "open") fail("finance.invalid_transition");
-        if (m.created?.userId === s.user.id || m.reviewed?.userId === s.user.id || t.amountChangedBy === s.user.id)
-          fail("finance.self_approval");
+        if (involved(db(), s, t)) fail("finance.self_approval");
         m.approved = stamp(s);
         t.status = "approved";
       }
