@@ -232,6 +232,13 @@ export function pendingIssuesOf(p: PendingFacts, today: string): PatientPendingI
   return codes.map((code) => ({ code, label: PATIENT_PENDING_ISSUE_LABELS[code] }));
 }
 
+/**
+ * A conferência das pendências foi completa? O responsável legal só é conferido no cadastro ativo: do menor inativo sem
+ * outra pendência não se pode dizer "sem pendências" (ADR-0073).
+ */
+export const pendingFullyChecked = (p: { active: boolean; birthDate: string | null }, today: string): boolean =>
+  p.active || !ageFacts(p.birthDate, today).isMinor;
+
 // ---------------------------------------------------------------- consentimentos
 
 export interface LatestConsent {

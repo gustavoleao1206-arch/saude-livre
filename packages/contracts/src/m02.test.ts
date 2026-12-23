@@ -28,6 +28,8 @@ import {
   normalizePersonName,
   normalizePhone,
   PatientCreateRequestSchema,
+  PatientDirectoryItemSchema,
+  PatientDirectoryRequestSchema,
   PatientInactivateRequestSchema,
   PatientSearchRequestSchema,
   PatientUpdateRequestSchema,
@@ -428,5 +430,42 @@ describe('Papéis e permissões de pacientes (0.3.3)', () => {
       CreateRoleRequestSchema.safeParse({ ...base, permissions: ['patients.read', 'patients.write'] }).success,
     ).toBe(true);
     expect(paths(UpdateRoleRequestSchema.safeParse({ permissions: ['patients.write'] }))).toEqual(['permissions']);
+  });
+});
+
+describe('A lista com a busca junto (0.96.0, ADR-0073)', () => {
+  it('o termo é opcional; em branco é a lista; o incompleto é recusado no campo', () => {
+    expect(PatientDirectoryRequestSchema.parse({})).toEqual({ page: 1, pageSize: 50, status: 'active' });
+    expect(PatientDirectoryRequestSchema.parse({ query: '  ' }).query).toBe('');
+    expect(PatientDirectoryRequestSchema.parse({ query: ' Ana  Exemplo ', pageSize: 25 })).toMatchObject({
+      query: 'Ana  Exemplo',
+      pageSize: 25,
+    });
+    for (const query of ['ab', '123', 'ana 1', '529.982.247-24'])
+      expect(pathsOf(PatientDirectoryRequestSchema.safeParse({ query })), query).toEqual(['query']);
+    for (const campo of [{ page: 0 }, { pageSize: 30 }, { initial: 'Á' }, { status: 'x' }, { registeredUnitId: 'x' }])
+      expect(pathsOf(PatientDirectoryRequestSchema.safeParse(campo))).toEqual(Object.keys(campo));
+  });
+
+  it('o item diz as pendências, se a conferência foi completa e por quem a pessoa veio', () => {
+    const item = {
+      id: UUID,
+      displayName: 'Clara Exemplo',
+      birthDate: '2020-05-10',
+      age: 6,
+      isMinor: true,
+      isPatient: true,
+      cpfHint: null,
+      registeredUnitName: 'Unidade Exemplo',
+      status: 'active',
+      hasPendingIssues: true,
+      pendingIssues: [{ code: 'cpf_pending_minor', label: 'Menor ainda sem CPF' }],
+      pendingIssuesChecked: true,
+      guardianMatch: { source: 'guardian', displayName: 'Ana Exemplo', relationship: 'mother', isLegal: true },
+    };
+    expect(PatientDirectoryItemSchema.parse(item)).toEqual(item);
+    const pelaFicha = { ...item, guardianMatch: { source: 'mother_on_record', displayName: 'Ana Exemplo' } };
+    expect(PatientDirectoryItemSchema.parse(pelaFicha)).toEqual(pelaFicha);
+    expect(PatientDirectoryItemSchema.safeParse({ ...item, guardianMatch: { source: 'outro' } }).success).toBe(false);
   });
 });

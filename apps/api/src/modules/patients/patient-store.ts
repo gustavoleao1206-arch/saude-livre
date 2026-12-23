@@ -10,7 +10,9 @@ import {
   maskForeignDocument,
   type MotherSuggestion,
   type Patient,
+  type PatientDirectoryItem,
   type PatientDuplicateCandidate,
+  type PatientGuardianMatch,
   type PatientListItem,
   type PatientRef,
   type PatientSex,
@@ -37,6 +39,7 @@ import {
   isoDateOf,
   type MotherCandidate,
   motherMatch,
+  pendingFullyChecked,
   pendingIssuesOf,
   possibleDuplicateReason,
   todayIn,
@@ -596,6 +599,21 @@ export class PatientStore {
 
   /** Itens de lista (busca, últimos abertos), na ordem dos ids recebidos. */
   async listItems(tx: TenantTransactionClient, ids: readonly string[], today: string): Promise<PatientListItem[]> {
+    return (await this.directoryItems(tx, ids, today)).map(
+      ({ pendingIssues: _issues, pendingIssuesChecked: _checked, guardianMatch: _match, ...item }) => item,
+    );
+  }
+
+  /**
+   * (ADR-0073) Os itens da lista com a busca junto, na ordem dos ids: as pendências do cadastro com o texto e, em
+   * `matches`, o responsável que trouxe a pessoa. Duas consultas, seja qual for o tamanho da página.
+   */
+  async directoryItems(
+    tx: TenantTransactionClient,
+    ids: readonly string[],
+    today: string,
+    matches: ReadonlyMap<string, PatientGuardianMatch> = new Map(),
+  ): Promise<PatientDirectoryItem[]> {
     if (ids.length === 0) return [];
     const rows = await tx.patient.findMany({ where: { id: { in: [...ids] } }, select: LIST_SELECT });
     const minors = rows.filter((r) => ageFacts(isoDateOf(r.birthDate), today).isMinor).map((r) => r.id);
@@ -617,6 +635,7 @@ export class PatientStore {
         birthDate,
         today,
       );
+      const pendingIssues = this.pendingFor(row, today, legal);
       return [
         {
           id: row.id,
@@ -628,7 +647,10 @@ export class PatientStore {
           cpfHint: this.cpfHint(row),
           registeredUnitName: row.registeredUnit.name,
           status: row.status as PatientListItem['status'],
-          hasPendingIssues: this.pendingFor(row, today, legal).length > 0,
+          hasPendingIssues: pendingIssues.length > 0,
+          pendingIssues,
+          pendingIssuesChecked: pendingFullyChecked({ active: row.status === 'active', birthDate }, today),
+          guardianMatch: matches.get(id) ?? null,
         },
       ];
     });

@@ -17,6 +17,17 @@ Pronta em `feature/claude-central-premium`, a pedido do proprietário. **Desliga
 - **O envio ao DATASUS continua desligado**, e a sala escreve isso. Sem responsável técnico, os retornos calculados continuam para revisão.
 - Ligar, homologar e voltar: `docs/central-vacinacao/sala/README.md`. Os 12 critérios: `docs/central-vacinacao/sala/CENARIOS.md`. Parecer: `.ai/reports/T-0111-review.md`.
 
+## Na `develop` em 23/12/2026: lista de Pacientes nova (ADR-0073, contratos 0.96.0, T-0110)
+
+Juntada com o OK do proprietário ("Pode juntar"), desligada. Falta o OK dele para publicar e para ligar. **Sem migração.**
+
+- **A lista começa logo:** 7 pacientes inteiros em 1073 × 818 com o menu aberto (antes, 2). Busca, unidade, situação e inicial ficam na mesma tela, sem abas.
+- **Uma busca só,** por nome, CPF, telefone ou responsável, em todos os cadastros que a pessoa pode ver. Quem veio pela mãe diz isso na linha.
+- **Voltar da ficha** devolve a busca, os filtros, a página, a altura e o paciente. O texto buscado fica só na memória da aba.
+- **Pendências por escrito,** com "Sem pendências" separado de "Não informado".
+- **Chave por unidade:** `PATIENTS_LIST_REDESIGN_UNITS`, vazia por padrão. Não é a `PATIENTS_REDESIGN_UNITS` (ficha e termo), já ligada.
+- Ligar, conferir e voltar atrás: `docs/pacientes/ATIVACAO.md`. Parecer: `.ai/reports/T-0110-review.md`.
+
 ## Na `develop` em 23/12/2026: as três entregas juntas (contratos 0.95.0)
 
 - **Juntas com o OK do proprietário ("Pode juntar"), sem publicar:** recebimento de vacinas, boletos nas notas e correção de dose no DATASUS, nos três blocos abaixo.

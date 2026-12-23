@@ -3,7 +3,7 @@
 ## 0.97.0 — 2026-12-23 (sala de vacinação por atendimento e Visão geral da gestão)
 
 ADR-0074, T-0111, pedido do proprietário de 23/12/2026. Migração `20261228090000_m08_transferencia_do_atendimento`: uma tabela nova, vazia.
-Nenhuma linha existente muda. A 0.96.0 é da lista de Pacientes (T-0110). Só acréscimos: quem usa a 0.95.0 continua funcionando.
+Nenhuma linha existente muda. Só acréscimos: quem usa a 0.96.0 continua funcionando.
 
 ### Novo (`vaccination-room.ts`)
 - `POST /vaccination-center/room/query`: a sala, uma linha por atendimento da agenda, com as doses agrupadas. Etapas `waiting`, `in_service`,
@@ -23,6 +23,27 @@ Nenhuma linha existente muda. A 0.96.0 é da lista de Pacientes (T-0110). Só ac
 - `ApplicationCreateRequest.appointmentId`: com ele, a API confere o atendimento, a pessoa, a unidade e o responsável. Sem ele, como antes.
 - `VaccinationQueueRequest.origin` aceita também `private` e `company`; `VaccinationDose.originKind` diz a origem.
 - `VaccinationHistoryRequest` ganha `professionalId`, `origin` e `payment`.
+
+## 0.96.0 — 2026-12-23 (Pacientes: a lista com a busca junto)
+
+ADR-0073, T-0110, pedido do proprietário de 23/12/2026. Sem migração. Só acréscimos: nenhuma rota ou formato existente muda.
+
+### Novo
+- `POST /patients/directory` (`patients.read`) → `PatientDirectoryPage`: a lista e a busca numa consulta só. O corpo é o de `GET /patients`
+  (`page`, `pageSize`, `status`, `initial`, `registeredUnitId`) mais `query`, opcional: nome, CPF, CNS ou telefone da pessoa **ou do
+  responsável com vínculo ativo**. O termo vai no corpo, nunca na URL. `total` sai da mesma consulta da página.
+  - Com `patients.list` na unidade: o termo é opcional, com todas as páginas.
+  - Só com `patients.read`: o termo é obrigatório (400 em `query`), vêm até 50 (`truncated`) e não há página seguinte (400 em `page`).
+- `PatientDirectoryItem`: o item da lista mais `pendingIssues` (as pendências do cadastro, com o texto), `pendingIssuesChecked` (`false` quando
+  alguma conferência não foi feita: a tela diz "Não informado", e não "Sem pendências") e `guardianMatch`.
+- `PatientGuardianMatch`: por que a pessoa apareceu quando o termo não é dela. `guardian` traz o nome, o parentesco e se é responsável legal;
+  `mother_on_record` é o nome da mãe escrito na ficha do menor, que não é vínculo.
+
+### Limites e auditoria
+- Cada consulta conta uma busca no limite por hora, como `GET /patients` e `POST /patients/search`. A busca por identificador sem resultado
+  conta no limite do dia.
+- Auditoria: `patient.listed` (sem termo) ou `patient.searched` (com termo), com o tipo do termo, a quantidade e os filtros usados. Nunca o
+  termo nem nomes.
 
 ## 0.95.0 — 2026-12-23 (DATASUS: a correção como retificação oficial e o prazo no sino)
 

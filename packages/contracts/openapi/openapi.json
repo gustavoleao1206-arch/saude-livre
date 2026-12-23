@@ -9104,6 +9104,110 @@
         ]
       }
     },
+    "/api/v1/patients/directory": {
+      "post": {
+        "description": "O termo (nome, CPF, CNS ou telefone, da pessoa ou do responsável com vínculo ativo) vai no corpo, nunca na URL. Com `patients.list` na unidade, o termo é opcional, com todas as páginas e o total; só com `patients.read`, o termo é obrigatório, com até 50 resultados, sem página seguinte (`truncated`). Traz as pendências do cadastro e, quando a pessoa veio pelo responsável, quem é ele. Cada página conta no limite de buscas e é auditada com o tipo e a quantidade, nunca o termo nem os nomes.",
+        "operationId": "browsePatients",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatientDirectoryRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Uma página, com o total da mesma consulta",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PatientDirectoryPage"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Problem (application/problem+json): `patient.usage_limit_reached`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "A lista de pacientes com a busca junto (ADR-0073)",
+        "tags": [
+          "pacientes"
+        ]
+      }
+    },
     "/api/v1/patients/recent": {
       "get": {
         "operationId": "listRecentPatients",
@@ -91853,6 +91957,276 @@
         ],
         "additionalProperties": false
       },
+      "PatientDirectoryRequest": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "default": 1,
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "pageSize": {
+            "default": 50,
+            "description": "25, 50 ou 100 itens por página (padrão 50)",
+            "type": "integer",
+            "minimum": -9007199254740991,
+            "maximum": 9007199254740991
+          },
+          "registeredUnitId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "initial": {
+            "type": "string",
+            "enum": [
+              "A",
+              "B",
+              "C",
+              "D",
+              "E",
+              "F",
+              "G",
+              "H",
+              "I",
+              "J",
+              "K",
+              "L",
+              "M",
+              "N",
+              "O",
+              "P",
+              "Q",
+              "R",
+              "S",
+              "T",
+              "U",
+              "V",
+              "W",
+              "X",
+              "Y",
+              "Z"
+            ]
+          },
+          "status": {
+            "default": "active",
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive",
+              "all"
+            ]
+          },
+          "query": {
+            "type": "string",
+            "maxLength": 100
+          }
+        }
+      },
+      "PatientDirectoryPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatientDirectoryItem"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "page": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "pageSize": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991
+          },
+          "truncated": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "pageSize",
+          "truncated"
+        ],
+        "additionalProperties": false
+      },
+      "PatientDirectoryItem": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "birthDate": {
+            "nullable": true,
+            "type": "string",
+            "format": "date",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+          },
+          "age": {
+            "nullable": true,
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "isMinor": {
+            "type": "boolean"
+          },
+          "isPatient": {
+            "type": "boolean"
+          },
+          "cpfHint": {
+            "nullable": true,
+            "type": "string"
+          },
+          "registeredUnitName": {
+            "nullable": true,
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "hasPendingIssues": {
+            "type": "boolean"
+          },
+          "pendingIssues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PatientPendingIssue"
+            }
+          },
+          "pendingIssuesChecked": {
+            "type": "boolean"
+          },
+          "guardianMatch": {
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PatientGuardianMatch"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "displayName",
+          "birthDate",
+          "age",
+          "isMinor",
+          "isPatient",
+          "cpfHint",
+          "registeredUnitName",
+          "status",
+          "hasPendingIssues",
+          "pendingIssues",
+          "pendingIssuesChecked",
+          "guardianMatch"
+        ],
+        "additionalProperties": false
+      },
+      "PatientPendingIssue": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "cpf_missing",
+              "cpf_pending_minor",
+              "phone_missing",
+              "birth_date_missing",
+              "sex_missing",
+              "legal_guardian_missing"
+            ]
+          },
+          "label": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "label"
+        ],
+        "additionalProperties": false
+      },
+      "PatientGuardianMatch": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "guardian"
+                ]
+              },
+              "displayName": {
+                "type": "string"
+              },
+              "relationship": {
+                "type": "string",
+                "enum": [
+                  "mother",
+                  "father",
+                  "tutor",
+                  "judicial_guardian",
+                  "curator",
+                  "grandparent",
+                  "sibling",
+                  "other"
+                ]
+              },
+              "isLegal": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "displayName",
+              "relationship",
+              "isLegal"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "mother_on_record"
+                ]
+              },
+              "displayName": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "source",
+              "displayName"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
       "PatientRecentList": {
         "type": "object",
         "properties": {
@@ -93000,30 +93374,6 @@
           "isLegal",
           "isFinancial",
           "legalEffective"
-        ],
-        "additionalProperties": false
-      },
-      "PatientPendingIssue": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "enum": [
-              "cpf_missing",
-              "cpf_pending_minor",
-              "phone_missing",
-              "birth_date_missing",
-              "sex_missing",
-              "legal_guardian_missing"
-            ]
-          },
-          "label": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "code",
-          "label"
         ],
         "additionalProperties": false
       },

@@ -1145,6 +1145,26 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/patients/directory': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * A lista de pacientes com a busca junto (ADR-0073)
+     * @description O termo (nome, CPF, CNS ou telefone, da pessoa ou do responsável com vínculo ativo) vai no corpo, nunca na URL. Com `patients.list` na unidade, o termo é opcional, com todas as páginas e o total; só com `patients.read`, o termo é obrigatório, com até 50 resultados, sem página seguinte (`truncated`). Traz as pendências do cadastro e, quando a pessoa veio pelo responsável, quem é ele. Cada página conta no limite de buscas e é auditada com o tipo e a quantidade, nunca o termo nem os nomes.
+     */
+    post: operations['browsePatients'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/patients/recent': {
     parameters: {
       query?: never;
@@ -13351,6 +13371,102 @@ export interface components {
       page: number;
       pageSize: number;
     };
+    PatientDirectoryRequest: {
+      /** @default 1 */
+      page: number;
+      /**
+       * @description 25, 50 ou 100 itens por página (padrão 50)
+       * @default 50
+       */
+      pageSize: number;
+      /** Format: uuid */
+      registeredUnitId?: string;
+      /** @enum {string} */
+      initial?:
+        | 'A'
+        | 'B'
+        | 'C'
+        | 'D'
+        | 'E'
+        | 'F'
+        | 'G'
+        | 'H'
+        | 'I'
+        | 'J'
+        | 'K'
+        | 'L'
+        | 'M'
+        | 'N'
+        | 'O'
+        | 'P'
+        | 'Q'
+        | 'R'
+        | 'S'
+        | 'T'
+        | 'U'
+        | 'V'
+        | 'W'
+        | 'X'
+        | 'Y'
+        | 'Z';
+      /**
+       * @default active
+       * @enum {string}
+       */
+      status: 'active' | 'inactive' | 'all';
+      query?: string;
+    };
+    PatientDirectoryPage: {
+      items: components['schemas']['PatientDirectoryItem'][];
+      total: number;
+      page: number;
+      pageSize: number;
+      truncated: boolean;
+    };
+    PatientDirectoryItem: {
+      /** Format: uuid */
+      id: string;
+      displayName: string;
+      /** Format: date */
+      birthDate: string | null;
+      age: number | null;
+      isMinor: boolean;
+      isPatient: boolean;
+      cpfHint: string | null;
+      registeredUnitName: string | null;
+      /** @enum {string} */
+      status: 'active' | 'inactive';
+      hasPendingIssues: boolean;
+      pendingIssues: components['schemas']['PatientPendingIssue'][];
+      pendingIssuesChecked: boolean;
+      guardianMatch: components['schemas']['PatientGuardianMatch'] | null;
+    };
+    PatientPendingIssue: {
+      /** @enum {string} */
+      code:
+        | 'cpf_missing'
+        | 'cpf_pending_minor'
+        | 'phone_missing'
+        | 'birth_date_missing'
+        | 'sex_missing'
+        | 'legal_guardian_missing';
+      label: string;
+    };
+    PatientGuardianMatch:
+      | {
+          /** @enum {string} */
+          source: 'guardian';
+          displayName: string;
+          /** @enum {string} */
+          relationship:
+            'mother' | 'father' | 'tutor' | 'judicial_guardian' | 'curator' | 'grandparent' | 'sibling' | 'other';
+          isLegal: boolean;
+        }
+      | {
+          /** @enum {string} */
+          source: 'mother_on_record';
+          displayName: string;
+        };
     PatientRecentList: {
       items: components['schemas']['PatientListItem'][];
     };
@@ -13657,17 +13773,6 @@ export interface components {
       isLegal: boolean;
       isFinancial: boolean;
       legalEffective: boolean;
-    };
-    PatientPendingIssue: {
-      /** @enum {string} */
-      code:
-        | 'cpf_missing'
-        | 'cpf_pending_minor'
-        | 'phone_missing'
-        | 'birth_date_missing'
-        | 'sex_missing'
-        | 'legal_guardian_missing';
-      label: string;
     };
     MotherSuggestion: {
       /** @enum {string} */
@@ -39994,6 +40099,73 @@ export interface operations {
       };
       /** @description Problem (application/problem+json): `patient.guardian_required`, `patient.guardian_invalid`, `consent.guardian_required`, `consent.term_invalid` */
       422: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  browsePatients: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['PatientDirectoryRequest'];
+      };
+    };
+    responses: {
+      /** @description Uma página, com o total da mesma consulta */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['PatientDirectoryPage'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `patient.usage_limit_reached` */
+      429: {
         headers: {
           [name: string]: unknown;
         };
