@@ -50,7 +50,47 @@ locais. **Navegador** é `boletos.spec.ts`, no Chrome e no Firefox, com a API fi
 
 ## 4. Achados da revisão
 
-@@ACHADOS@@
+Duas revisões independentes, uma da API e do banco e outra das telas, feitas por quem não construiu. Nenhum achado mudava o total de uma compra.
+
+**API e banco (9 achados).** Corrigidos com teste, menos o 4 e o 9:
+
+| # | Achado | Correção |
+|---|---|---|
+| 1 | Desfazer uma troca podia devolver o boleto errado | A foto guarda qual boleto estava em cada parcela; desfazer é exato, na ordem inversa |
+| 2 | Desfazer deixava na conta o código do boleto desfeito | O código sai; o que estava antes, sem boleto, é digitado de novo |
+| 3 | Pela tela antiga, quem lança trocava o código de uma conta já aprovada | 403 em `PATCH` e `link-document`; mudar o valor encerra o boleto |
+| 4 | O ADR prometia a marca de compra repetida no recebimento de vacinas | O arquivo é da T-0107. O ADR diz que ficou de fora, e a lista da seção 6 também |
+| 5 | "2026/11" e "2026/12" contavam como o mesmo número | O número se compara inteiro |
+| 6 | O rascunho aceitava como alvo a conta de outra unidade da rede | Só a própria unidade: 400 para quem acessa as duas, 404 para quem não acessa |
+| 7 | A função do banco aceitava duas mudanças no mesmo item | Recusa a combinação |
+| 8 | Vencimento diferente entrava sem aviso em três caminhos | Sempre pede a conferência da pessoa, também na troca |
+| 9 | Desfazer não devolve a permissão de aprovar a quem dividiu | Mantido de propósito. A tela avisa antes, e o guia explica |
+
+**Telas (18 achados).** Todos corrigidos: a linha saía do lugar enquanto a pessoa digitava; um arquivo com erro parava os outros; não dava para recusar a nota achada nem
+escolher a nota de cada boleto; a mensagem de conta mudada não recarregava; fechar a janela no meio da leitura perdia o aviso; no celular, a rolagem voltava ao começo; e
+detalhes de foco e de nomes para o leitor de tela.
+
+**No ensaio completo, mais quatro:** as sugestões traziam todas as contas do fornecedor (agora, até três, e só as que esperam boleto); a sobra do saldo pedia confirmação com
+um boleto ainda sem valor; a caixa de confirmar só marcava depois da resposta do servidor; e o rodapé fixo cobria o campo com o foco.
+
+### Segurança e LGPD
+
+- Rede e unidade vêm da sessão. As quinze rotas novas estão no teste de isolamento entre redes, nos dois sentidos.
+- As quatro tabelas têm RLS e só aceitam o que a API precisa; o histórico só recebe inclusão. O saldo só muda pela função do banco, que confere o total.
+- Todo `POST` que grava pede `Idempotency-Key`. A confirmação trava a conferência, as contas e os códigos, e recusa a prévia velha.
+- A linha digitável não vai para o endereço, o console, o armazenamento do navegador, os registros nem a auditoria (ensaios próprios). Na tela aparecem os seis últimos números.
+- O arquivo é lido num processo à parte, com limite de tempo, tipo e tamanho. O texto lido é só dado.
+
+### Antes e depois, no ensaio com banco real (nove notas inventadas)
+
+| | Antes | Depois de vincular três boletos a uma nota |
+|---|---|---|
+| Total de Contas a pagar | R$ 41.423,33 | R$ 41.423,33 |
+| Compras em aberto | 9 | 9, em 11 parcelas |
+| Sem vencimento | R$ 41.423,33 | R$ 38.258,53 (menos R$ 3.164,80, o valor da nota) |
+| A nota | R$ 3.164,80, 1 parcela, sem boleto | R$ 3.164,80, 3 parcelas, 3 boletos |
+| Aprovação | espera outra pessoa | espera outra pessoa, em cada parcela |
+| Pagamentos, caixa e Contábil | nenhum lançamento | nenhum lançamento |
 
 ## 5. Verificações executadas
 
@@ -62,4 +102,7 @@ locais. **Navegador** é `boletos.spec.ts`, no Chrome e no Firefox, com a API fi
 - A causa dos campos vazios na máquina do proprietário (a soma aparecia e as linhas não): não foi reproduzida. Na tela nova a soma sai das próprias linhas.
 - Foto de boleto tirada com um celular de verdade, e o leitor de tela num aparelho.
 - Varredura do HawkScan: não rodou, porque falta a chave do serviço nesta máquina.
-@@NAO@@
+- **O recebimento de vacinas não avisa a compra repetida.** O arquivo é da T-0107. O quadro da conta mostra "Contas parecidas".
+- A leitura por IA e a de páginas escaneadas continuam desligadas e não foram ligadas para testar.
+- O caminho no Financeiro com duas pessoas que mexem na mesma conta: por regra, nenhuma das duas aprova, e falta uma terceira.
+
