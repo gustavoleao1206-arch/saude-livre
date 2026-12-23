@@ -21,6 +21,10 @@ import {
   type PatientCpfLookupResult,
   PatientCpfLookupRequestSchema,
   PatientCpfLookupResultSchema,
+  type PatientDirectoryPage,
+  PatientDirectoryPageSchema,
+  PatientDirectoryRequestSchema,
+  type PatientDirectoryRequestParsed,
   PatientDuplicateCheckRequestSchema,
   type PatientDuplicateCheckResult,
   PatientDuplicateCheckResultSchema,
@@ -128,6 +132,28 @@ export class PatientsController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<PatientPage> {
     return this.patients.list(auth, meta.client, query);
+  }
+
+  @Post('directory')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    operationId: 'browsePatients',
+    summary: 'A lista de pacientes com a busca junto (ADR-0073)',
+    description:
+      'O termo (nome, CPF, CNS ou telefone, da pessoa ou do responsável com vínculo ativo) vai no corpo, nunca na URL. ' +
+      'Com `patients.list` na unidade, o termo é opcional, com todas as páginas e o total; só com `patients.read`, o ' +
+      'termo é obrigatório, com até 50 resultados, sem página seguinte (`truncated`). Traz as pendências do cadastro e, ' +
+      'quando a pessoa veio pelo responsável, quem é ele. Cada página conta no limite de buscas e é auditada com o tipo ' +
+      'e a quantidade, nunca o termo nem os nomes.',
+  })
+  @ResponseSchema(PatientDirectoryPageSchema, { description: 'Uma página, com o total da mesma consulta' })
+  @ApiProblems(...ADMIN_WRITE_PROBLEMS, 'patient.usage_limit_reached')
+  directory(
+    @Body({ schema: PatientDirectoryRequestSchema }) body: PatientDirectoryRequestParsed,
+    @CurrentAuth() auth: RequestAuth,
+    @CurrentRequest() meta: RequestMeta,
+  ): Promise<PatientDirectoryPage> {
+    return this.patients.directory(auth, meta.client, body);
   }
 
   @Get('recent')

@@ -8,6 +8,7 @@
 import { randomUUID } from "node:crypto";
 import type { BrowserContext, Cookie } from "@playwright/test";
 import { apiCookieNames } from "../../src/lib/api/cookies";
+import type { MatrixScenario } from "../../src/mocks/official-records/matrix";
 import type { MockProfile } from "../../src/mocks/session";
 
 /** Prefixo dos tokens de sessão por perfil reconhecidos pela API fictícia. */
@@ -102,4 +103,13 @@ function worldOf(context: BrowserContext): string {
  */
 export async function useProfile(context: BrowserContext, profile: MockProfile): Promise<void> {
   await replaceSession(context, profileCookie(profile, `${worldOf(context)}-${randomUUID()}`));
+}
+
+/** (ADR-0075) O mesmo, na rede fictícia com uma matriz e uma filial, no cenário pedido do Envio ao DATASUS. */
+export async function signInMatrix(
+  context: BrowserContext,
+  profile: MockProfile,
+  scenario: MatrixScenario,
+): Promise<void> {
+  await replaceSession(context, profileCookie(profile, `${worldOf(context)}-${scenario}-${randomUUID()}`));
 }

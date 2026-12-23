@@ -307,7 +307,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     # Dois grupos em paralelo, cada um com o seu banco efêmero: juntos passariam do limite. Uma falha não esconde a outra.
-    # comercial: Financeiro, boletos, cadastro, termo e empresas. vacinas: DATASUS, recebimento e Central de Vacinação.
+    # comercial: Financeiro, boletos, cadastro, termo, lista de pacientes e empresas. vacinas: DATASUS, recebimento e Central de Vacinação.
     strategy:
       fail-fast: false
       matrix:
@@ -399,6 +399,19 @@ jobs:
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-term --workers=1 --retries=0 --reporter=list
 
+      # A lista nova de Pacientes (ADR-0073) entra desligada: o job e2e continua conferindo a tela anterior.
+      - name: Lista de Pacientes no Chrome e no Firefox
+        if: matrix.grupo == 'comercial'
+        env:
+          PATIENTS_LIST_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e pacientes-lista.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Lista de Pacientes, com API e PostgreSQL de teste
+        if: matrix.grupo == 'comercial'
+        env:
+          PATIENTS_LIST_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-patients-list --workers=1 --retries=0 --reporter=list
+
       # O Envio ao DATASUS (ADR-0066) entra desligado: os passos sem a variável conferem a tela anterior. Nada fala com a
       # RNDS: a API fictícia no primeiro passo e o transmissor desligado no segundo.
       - name: Envio ao DATASUS no Chrome e no Firefox
@@ -406,6 +419,16 @@ jobs:
         env:
           OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e envio-datasus.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      # A tela da matriz (ADR-0075) entra desligada. Ligada com `*`, a filial continua na tela dela.
+      - name: Envio ao DATASUS da matriz no Chrome e no Firefox
+        if: matrix.grupo == 'vacinas'
+        env:
+          OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
+          OFFICIAL_RECORDS_MATRIX_UNITS: '*'
+          VACCINATION_CENTER_UNITS: '*'
+          CATALOG_WORKSPACE_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e envio-matriz.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
       - name: Da dose aplicada à fila do envio, com API e PostgreSQL de teste
         if: matrix.grupo == 'vacinas'

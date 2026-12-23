@@ -6928,6 +6928,38 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
     },
     contencao: na(SEM_ALVO),
   },
+  // ADR-0073: a lista com a busca junto (pelo nome, CPF ou telefone, também do responsável).
+  'POST /patients/directory': {
+    acesso: PACIENTES_LER,
+    inocua: () => ({ caminho: '/patients/directory', corpo: { pageSize: 1 }, status: [400] }),
+    tenant: async (m, v, atk, vic) => {
+      const rota = 'POST /patients/directory';
+      const tudo = { status: 'all', pageSize: 100 };
+      await soDoProprio(m, v, rota, await atk.admin.post('/patients/directory', tudo), atk, vic, 'patients');
+      // O nome comum às duas famílias e o da mãe da outra rede: só cadastros da própria rede, também pelo responsável.
+      const nome = await atk.admin.post('/patients/directory', { ...tudo, query: 'Isolamento' });
+      await soDoProprio(m, v, `${rota} (nome)`, nome, atk, vic, 'patients');
+      for (const query of [vic.familia.nomeMae, vic.familia.maeCpf])
+        await soDoProprio(
+          m,
+          v,
+          `${rota} (responsável da outra rede)`,
+          await atk.admin.post('/patients/directory', { ...tudo, query }),
+          atk,
+          vic,
+          'patients',
+          { podeSerVazia: true },
+        );
+      const alvo = await comoInexistente(
+        v,
+        `${rota} com a unidade de outro tenant`,
+        (unitId) => atk.admin.post('/patients/directory', { registeredUnitId: unitId }),
+        vic.unitId,
+      );
+      v.problema(`${rota} com a unidade de outro tenant`, alvo, 'validation_failed', 'registeredUnitId');
+    },
+    contencao: na(SEM_ALVO),
+  },
   'GET /patients/recent': {
     acesso: PACIENTES_LER,
     csrfNaLeitura: true,

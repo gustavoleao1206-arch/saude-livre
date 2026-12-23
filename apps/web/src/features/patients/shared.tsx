@@ -4,6 +4,7 @@ import Link from "next/link";
 import type * as C from "@sl/contracts";
 import { useSession } from "@/lib/session/session-provider";
 import { createPatientsData } from "./data";
+import { usePatientsHref } from "./directory/rollout";
 import { ProblemError, problemMessage, problemRetryAt, problemFieldErrors } from "@/lib/api/problem";
 import { EmptyState } from "@/components/ds/empty-state";
 import { ErrorState } from "@/components/ds/error-state";
@@ -70,12 +71,13 @@ export function PatientPage({
 }) {
   const session = useSession();
   const allowed = session.permissions.includes(permission);
+  const list = usePatientsHref();
   return (
     <div className="min-w-0 space-y-6">
       <PageHeader
         title={title}
         description="Cadastro único de pessoas da rede"
-        breadcrumb={[{ label: "Pacientes", href: "/pacientes" }, { label: title }]}
+        breadcrumb={[{ label: "Pacientes", href: list }, { label: title }]}
         actions={allowed ? actions : undefined}
       />
       {allowed ? (

@@ -14,12 +14,12 @@ import { formatDate, formatNumber } from "@/lib/format";
 import { useSession } from "@/lib/session/session-provider";
 import { ageLabel, PatientError, patientFieldErrors, selectClass, unitToday, usePatients } from "./shared";
 
-type ListQuery = C.PatientListQueryParsed;
+export type ListQuery = C.PatientListQueryParsed;
 type ListTab = "todos" | "buscar";
-const defaults = C.PatientListQuerySchema.parse({});
+export const defaults = C.PatientListQuerySchema.parse({});
 
 // Reconstrói a URL exclusivamente com valores validados; nunca propaga termos de busca.
-function listParams(query: ListQuery, tab: ListTab) {
+export function listParams(query: ListQuery, tab: ListTab) {
   const params = new URLSearchParams({
     aba: tab,
     pagina: String(query.page),
@@ -31,10 +31,8 @@ function listParams(query: ListQuery, tab: ListTab) {
   return params.toString();
 }
 
-export function usePatientListLocation() {
-  const params = useSearchParams();
-  const router = useRouter();
-  const session = useSession();
+/** O que o endereço pede, só com valores válidos: o resto vira o padrão. */
+export function readListParams(params: Pick<URLSearchParams, "get">, session: C.SessionContext) {
   const fields = C.PatientListQuerySchema.shape;
   const page = fields.page.safeParse(params.get("pagina") ?? undefined).data ?? defaults.page;
   const pageSize = fields.pageSize.safeParse(params.get("tamanho") ?? undefined).data ?? defaults.pageSize;
@@ -43,11 +41,17 @@ export function usePatientListLocation() {
   const unitId = fields.registeredUnitId.safeParse(params.get("unidade") ?? undefined).data;
   const registeredUnitId = session.units.some((unit) => unit.id === unitId) ? unitId : undefined;
   const tab: ListTab = params.get("aba") === "buscar" ? "buscar" : "todos";
-  const query = useMemo(
-    () => ({ page, pageSize, status, initial, registeredUnitId }),
-    [page, pageSize, status, initial, registeredUnitId],
-  );
-  const canonical = listParams(query, tab);
+  const query: ListQuery = { page, pageSize, status, initial, registeredUnitId };
+  return { tab, query };
+}
+
+export function usePatientListLocation() {
+  const params = useSearchParams();
+  const router = useRouter();
+  const session = useSession();
+  const { tab, query: asked } = readListParams(params, session);
+  const canonical = listParams(asked, tab);
+  const query = useMemo(() => readListParams(new URLSearchParams(canonical), session).query, [canonical, session]);
   const current = params.toString();
   useEffect(() => {
     if (current !== canonical) router.replace(`/pacientes?${canonical}`, { scroll: false });
