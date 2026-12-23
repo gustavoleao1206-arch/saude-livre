@@ -312,6 +312,7 @@ export function UnitChoice({ value, onChange }: { value: string | null; onChange
   return (
     <Choice
       label="Unidade"
+      className="sm:max-w-48"
       value={value ?? ""}
       options={[["", "Todas"], ...units.map((u) => [u.id, u.name] as const)]}
       onChange={(v) => onChange(v || null)}

@@ -501,7 +501,7 @@ function places(book: ReviewBuilder, input: ReviewInput): void {
     served = order(active.filter((u) => ours.some((p) => p.cnpj === u.cnpj)).map((u) => u.id));
     if (served.length > 0) evidence = { value: '', source: ours[0]!.source, documentId: ours[0]!.documentId };
     if (served.length > 0 && served.length < active.length)
-      doubt = 'O PDF só cita o CNPJ desta unidade. Confira se outra também atende.';
+      doubt = 'O PDF só cita o CNPJ. Confira quais unidades o contrato atende.';
   }
   const fallback = activeUnitId && active.some((u) => u.id === activeUnitId) ? activeUnitId : (active[0]?.id ?? null);
   const receiver = book.value('receivingUnitId');

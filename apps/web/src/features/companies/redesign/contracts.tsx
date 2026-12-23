@@ -127,7 +127,7 @@ function Contracts() {
           />
           <Choice
             label="Empresa"
-            className="max-w-64"
+            className="sm:max-w-48"
             value={companyId ?? ""}
             options={[["", "Todas"], ...(options.data ?? []).map((c) => [c.id, c.corporateName] as const)]}
             onChange={(v) => update({ empresa: v || null })}
@@ -144,6 +144,7 @@ function Contracts() {
           />
           <Choice
             label="Vigência"
+            className="sm:max-w-44"
             value={validity ?? ""}
             options={[
               ["", "Todas"],

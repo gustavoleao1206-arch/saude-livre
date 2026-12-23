@@ -21,6 +21,8 @@ test.skip(
   "Ativar Empresas e contratos para as unidades da rede de teste",
 );
 test.describe.configure({ mode: "serial" });
+// O campo de data segue o idioma do navegador, não o do contexto.
+test.use({ launchOptions: { args: ["--lang=pt-BR"] } });
 
 const digits = (n: number) => Array.from({ length: n }, () => randomInt(10));
 function cpfFicticio() {
@@ -428,6 +430,8 @@ test("o aditivo muda só o pacote, espera outra pessoa e não mexe no que já fo
   await expect(prices).toContainText("Atual");
   await expect(prices).toContainText("R$ 690,00");
   await expect(prices).toContainText("40,00");
+  await expect(page.getByText("Tudo salvo")).toBeVisible();
+  await prices.scrollIntoViewIfNeeded();
   await evidence(page, "aditivo");
   await accessible(page);
   await confirm("Aditivo lançado, esperando aprovação.");
@@ -438,7 +442,7 @@ test("o aditivo muda só o pacote, espera outra pessoa e não mexe no que já fo
   await second.goto(`/empresas/contratos/${contractId}`);
   await second.getByRole("button", { name: "Aprovar aditivo" }).click();
   await second.getByRole("dialog").getByRole("button", { name: "Aprovar aditivo" }).click();
-  await expect(second.getByText(/^Aditivo aprovado/)).toBeVisible();
+  await expect(second.getByText("Aditivo aprovado. A tabela nova já conta a partir da vigência dele.")).toBeVisible();
   const now = await contractOf(contractId);
   expect(now.priceTables).toHaveLength(2);
   expect(priceOf(now, packId)).toBe("650.00");

@@ -89,6 +89,8 @@ for (const width of [1440, 768, 390]) {
       .click();
     await expect(page.getByRole("link", { name: "Importar contrato em PDF" }).first()).toBeInViewport();
     await sound(page);
+    // No computador, a busca e os filtros cabem numa linha.
+    if (width === 1440) expect((await page.locator("main").getByRole("search").boundingBox())!.height).toBeLessThan(60);
     await evidence(page, `contratos-${width}`);
     await page
       .locator("main")

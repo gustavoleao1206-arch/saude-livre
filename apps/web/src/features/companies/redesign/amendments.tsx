@@ -32,10 +32,10 @@ export function Amendments({
             <div className="flex flex-wrap items-center justify-between gap-2">
               <p className="font-semibold">
                 {a.sequence}º aditivo
-                {a.externalNumber && (
+                {a.externalNumber && Number.parseInt(a.externalNumber, 10) !== a.sequence && (
                   <span className="font-normal text-muted-foreground"> · nº {a.externalNumber}</span>
                 )}
-                <span className="font-normal text-muted-foreground"> · vale desde {shortDate(a.effectiveOn)}</span>
+                <span className="font-normal text-muted-foreground"> · a partir de {shortDate(a.effectiveOn)}</span>
               </p>
               <Chip tone={tones[a.status]}>{C.CONTRACT_AMENDMENT_STATUS_LABELS[a.status]}</Chip>
             </div>
