@@ -5,6 +5,7 @@ import type { Prisma } from '../../generated/prisma/client.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { ProblemException } from '../../core/errors/problem.exception.js';
 import { unitToday } from '../cash/cash.service.js';
+import { saleContract } from '../companies/contract-state.js';
 
 const m2 = (v: { toFixed(d: number): string }): string => v.toFixed(2);
 const cents = (v: { toFixed(d: number): string }): bigint => moneyToCents(m2(v));
@@ -47,18 +48,17 @@ export async function issueInvoice(
 ): Promise<number> {
   const total = moneyToCents(sale.total);
   if (total === 0n) return 0;
-  const [contract, company] = await Promise.all([
-    tx.companyContract.findUniqueOrThrow({
-      where: { id: sale.contractId },
-      select: { paymentTermDays: true, installments: true },
-    }),
+  const today = await unitToday(tx, sale.unitId);
+  // As condições do dia da venda (ADR-0067): o aditivo que só vale depois não muda esta fatura.
+  const [{ state }, company] = await Promise.all([
+    saleContract(tx, sale.contractId, today.toISOString().slice(0, 10)).then((c) => c!),
     tx.clientCompany.findUniqueOrThrow({ where: { id: sale.companyId }, select: { corporateName: true } }),
   ]);
+  const installments = BigInt(state.values.installments!);
   // Total menor que um centavo por parcela: menos parcelas (cada título tem ao menos R$ 0,01).
-  const count = Number(total < BigInt(contract.installments) ? total : BigInt(contract.installments));
+  const count = Number(total < installments ? total : installments);
   const parts = splitInstallments(total, count);
-  const today = await unitToday(tx, sale.unitId);
-  const firstDue = new Date(today.getTime() + contract.paymentTermDays * DAY_MS);
+  const firstDue = new Date(today.getTime() + Number(state.values.paymentTermDays) * DAY_MS);
   const expectedAccountId = await invoiceAccount(tx, sale.unitId, legalEntityId);
   const groupId = randomUUID();
   await tx.financeTitle.createMany({

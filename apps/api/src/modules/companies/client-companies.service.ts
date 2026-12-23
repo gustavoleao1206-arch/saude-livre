@@ -25,6 +25,9 @@ import { CursorCodec, pageFrom } from '../../core/pagination/cursor.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { noChanges } from '../catalog/catalog.service.js';
+import { CompanyContractsService } from './company-contracts.service.js';
+import { CNPJ_FRAGMENT, companyLabel } from './company-label.js';
+import { groupBy } from './group-by.js';
 
 export type ClientCompanyCreateInput = z.output<typeof ClientCompanyCreateRequestSchema>;
 export type ClientCompanyUpdateInput = z.output<typeof ClientCompanyUpdateRequestSchema>;
@@ -52,10 +55,9 @@ const SELECT = {
   createdAt: true,
   updatedAt: true,
 } as const satisfies Prisma.ClientCompanySelect;
-type Row = Prisma.ClientCompanyGetPayload<{ select: typeof SELECT }>;
+export type ClientCompanyRow = Prisma.ClientCompanyGetPayload<{ select: typeof SELECT }>;
+type Row = ClientCompanyRow;
 
-/** Busca por CNPJ: só quando o texto, sem máscara, é um trecho possível de CNPJ. */
-const CNPJ_FRAGMENT = /^[0-9A-Z]{2,14}$/;
 const CONTACT_FIELDS = ['contactName', 'contactEmail', 'contactPhone'] as const;
 type ContactField = (typeof CONTACT_FIELDS)[number];
 const PLAIN_FIELDS = [
@@ -78,7 +80,7 @@ const addressColumns = (a: AddressInput | null) => ({
   city: a?.city ?? null,
   uf: a?.uf ?? null,
 });
-const addressOf = (row: Row): Address => ({
+export const addressOf = (row: Row): Address => ({
   postalCode: row.postalCode,
   street: row.street,
   number: row.number,
@@ -112,21 +114,13 @@ export const canManageCompanies = (auth: RequestAuth): boolean =>
  * Empresas clientes (M05 2.4.9, Etapa 4b). Ler com `companies.read` (lista mínima); gerir e ver o contato
  * com `companies.manage` de rede. Sem exclusão; o CNPJ não muda.
  */
-/**
- * Rótulo da empresa na auditoria (decisão 32): o CNPJ mascarado, sem a razão social (a de MEI costuma trazer
- * nome e CPF).
- */
-export const companyLabel = (cnpj: string): string => {
-  const c = cnpj.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
-  return `Empresa ••.•••.${c.slice(5, 8)}/${c.slice(8, 12)}-••`;
-};
-
 @Injectable()
 export class ClientCompaniesService {
   constructor(
     private readonly db: TenantDb,
     private readonly audit: AuditService,
     private readonly cursors: CursorCodec,
+    private readonly contracts: CompanyContractsService,
   ) {}
 
   private async view(tx: TenantTransactionClient, row: Row, contactVisible: boolean): Promise<ClientCompany> {
@@ -160,6 +154,16 @@ export class ClientCompaniesService {
     return this.db.run(async (tx) => {
       const filters: Prisma.ClientCompanyWhereInput[] = [];
       if (query.status) filters.push({ status: query.status });
+      const visible = await this.contracts.visibleTo(tx, auth);
+      if (query.unitId) {
+        const served = await tx.companyContract.findMany({
+          where: {
+            AND: [visible, await this.contracts.servedBy(tx, [query.unitId]), { status: { in: ['draft', 'active'] } }],
+          },
+          select: { companyId: true },
+        });
+        filters.push({ id: { in: served.map((k) => k.companyId) } });
+      }
       if (query.q) {
         const cnpj = normalizeCnpj(query.q);
         filters.push({
@@ -184,8 +188,31 @@ export class ClientCompaniesService {
       const page = pageFrom(rows, query.limit, (last) =>
         this.cursors.encodeName('client_companies', owner, { name: last.corporateName, id: last.id }),
       );
+      // A validade de hoje, só dos contratos que a pessoa lê.
+      const today = this.contracts.today(auth, query.unitId);
+      const running = await tx.companyContract.findMany({
+        where: {
+          AND: [visible, { companyId: { in: page.items.map((r) => r.id) }, status: 'active' }],
+          OR: [{ endsOn: null }, { endsOn: { gte: new Date(`${today}T00:00:00Z`) } }],
+        },
+        select: { companyId: true, startsOn: true, endsOn: true },
+        orderBy: { endsOn: 'asc' },
+      });
+      const byCompany = groupBy(running, (k) => k.companyId);
       return {
-        items: page.items.map((r): ClientCompanyListItem => ({ ...r, status: r.status as ActiveStatus })),
+        items: page.items.map((r): ClientCompanyListItem => {
+          const own = byCompany.get(r.id) ?? [];
+          return {
+            ...r,
+            status: r.status as ActiveStatus,
+            contractsInForce: own.filter((k) => k.startsOn.toISOString().slice(0, 10) <= today).length,
+            nextEndsOn:
+              own
+                .find((k) => k.endsOn)
+                ?.endsOn?.toISOString()
+                .slice(0, 10) ?? null,
+          };
+        }),
         nextCursor: page.nextCursor,
       };
     });
@@ -217,37 +244,45 @@ export class ClientCompaniesService {
   }
 
   async create(auth: RequestAuth, client: ClientInfo, input: ClientCompanyCreateInput): Promise<ClientCompany> {
+    return this.db.run(async (tx) => this.view(tx, await this.createIn(tx, auth, client, input), true));
+  }
+
+  /** Cadastra na transação de quem chama (a importação do contrato cria a empresa e o contrato juntos). */
+  async createIn(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    input: ClientCompanyCreateInput,
+  ): Promise<Row> {
     const { address, ...rest } = input;
-    return this.db.run(async (tx) => {
-      let row: Row;
-      try {
-        row = await tx.clientCompany.create({
-          data: {
-            tenantId: auth.session.tenantId,
-            ...rest,
-            ...addressColumns(address),
-            createdBy: auth.user.id,
-            updatedBy: auth.user.id,
-          },
-          select: SELECT,
-        });
-      } catch (error) {
-        if (isUniqueViolation(error)) throw new ProblemException('company.cnpj_duplicate');
-        throw error;
-      }
-      await this.audit.record(
-        {
-          ...actorOf(auth, client),
-          action: 'client_company.created',
-          entityType: 'client_company',
-          entityId: row.id,
-          entityLabel: companyLabel(row.cnpj),
-          changes: auditable({ ...rest, address: addressColumns(address) }),
+    let row: Row;
+    try {
+      row = await tx.clientCompany.create({
+        data: {
+          tenantId: auth.session.tenantId,
+          ...rest,
+          ...addressColumns(address),
+          createdBy: auth.user.id,
+          updatedBy: auth.user.id,
         },
-        tx,
-      );
-      return this.view(tx, row, true);
-    });
+        select: SELECT,
+      });
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new ProblemException('company.cnpj_duplicate');
+      throw error;
+    }
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'client_company.created',
+        entityType: 'client_company',
+        entityId: row.id,
+        entityLabel: companyLabel(row.cnpj),
+        changes: auditable({ ...rest, address: addressColumns(address) }),
+      },
+      tx,
+    );
+    return row;
   }
 
   async update(
@@ -259,54 +294,67 @@ export class ClientCompaniesService {
     return this.db.run(async (tx) => {
       const current = await this.lock(tx, id);
       assertVersion(current, input.version);
-      const before: Record<string, unknown> = {};
-      const after: Record<string, unknown> = {};
-      const data: Prisma.ClientCompanyUpdateInput = {};
-      for (const key of PLAIN_FIELDS) {
-        const value = input[key];
-        if (value === undefined || value === current[key]) continue;
-        before[key] = current[key];
-        after[key] = value;
-        (data as Record<string, unknown>)[key] = value;
-      }
-      if (input.address !== undefined) {
-        const next = addressColumns(input.address);
-        const prev = addressOf(current);
-        if ((Object.keys(next) as (keyof typeof next)[]).some((k) => next[k] !== prev[k])) {
-          before.address = prev;
-          after.address = next;
-          Object.assign(data, next);
-        }
-      }
-      if (Object.keys(after).length === 0) throw noChanges();
-      const row = await tx.clientCompany.update({
-        where: { id },
-        data: { ...data, version: { increment: 1 }, updatedBy: auth.user.id },
-        select: SELECT,
-      });
-      // O contato: só QUE mudou (o valor anterior e o novo ficam fora da trilha).
-      const contactChanged = CONTACT_FIELDS.filter((k: ContactField) => k in after);
-      const strip = (o: Record<string, unknown>) => {
-        const { contactName: _n, contactEmail: _e, contactPhone: _p, ...restOf } = o;
-        return restOf;
-      };
-      await this.audit.record(
-        {
-          ...actorOf(auth, client),
-          action: 'client_company.updated',
-          entityType: 'client_company',
-          entityId: id,
-          entityLabel: companyLabel(row.cnpj),
-          changes: {
-            before: strip(before),
-            after: strip(after),
-            ...(contactChanged.length > 0 ? { contactFieldsChanged: contactChanged } : {}),
-          },
-        },
-        tx,
-      );
+      const row = await this.changeIn(tx, auth, client, current, input);
+      if (!row) throw noChanges();
       return this.view(tx, row, true);
     });
+  }
+
+  /** Altera na transação de quem chama. Nulo quando nada muda. */
+  async changeIn(
+    tx: TenantTransactionClient,
+    auth: RequestAuth,
+    client: ClientInfo,
+    current: Row,
+    input: Omit<ClientCompanyUpdateInput, 'version'>,
+  ): Promise<Row | null> {
+    const before: Record<string, unknown> = {};
+    const after: Record<string, unknown> = {};
+    const data: Prisma.ClientCompanyUpdateInput = {};
+    for (const key of PLAIN_FIELDS) {
+      const value = input[key];
+      if (value === undefined || value === current[key]) continue;
+      before[key] = current[key];
+      after[key] = value;
+      (data as Record<string, unknown>)[key] = value;
+    }
+    if (input.address !== undefined) {
+      const next = addressColumns(input.address);
+      const prev = addressOf(current);
+      if ((Object.keys(next) as (keyof typeof next)[]).some((k) => next[k] !== prev[k])) {
+        before.address = prev;
+        after.address = next;
+        Object.assign(data, next);
+      }
+    }
+    if (Object.keys(after).length === 0) return null;
+    const row = await tx.clientCompany.update({
+      where: { id: current.id },
+      data: { ...data, version: { increment: 1 }, updatedBy: auth.user.id },
+      select: SELECT,
+    });
+    // O contato: só QUE mudou (o valor anterior e o novo ficam fora da trilha).
+    const contactChanged = CONTACT_FIELDS.filter((k: ContactField) => k in after);
+    const strip = (o: Record<string, unknown>) => {
+      const { contactName: _n, contactEmail: _e, contactPhone: _p, ...restOf } = o;
+      return restOf;
+    };
+    await this.audit.record(
+      {
+        ...actorOf(auth, client),
+        action: 'client_company.updated',
+        entityType: 'client_company',
+        entityId: current.id,
+        entityLabel: companyLabel(row.cnpj),
+        changes: {
+          before: strip(before),
+          after: strip(after),
+          ...(contactChanged.length > 0 ? { contactFieldsChanged: contactChanged } : {}),
+        },
+      },
+      tx,
+    );
+    return row;
   }
 
   async setStatus(
@@ -361,7 +409,11 @@ export class ClientCompaniesService {
     );
   }
 
-  private async lock(tx: TenantTransactionClient, id: string): Promise<Row> {
+  findByCnpj(tx: TenantTransactionClient, cnpj: string): Promise<Row | null> {
+    return tx.clientCompany.findFirst({ where: { cnpj }, select: SELECT });
+  }
+
+  async lock(tx: TenantTransactionClient, id: string): Promise<Row> {
     await tx.$queryRaw`SELECT id FROM client_companies WHERE id = ${id}::uuid FOR NO KEY UPDATE`;
     const row = await tx.clientCompany.findUnique({ where: { id }, select: SELECT });
     if (!row) throw new ProblemException('resource.not_found');

@@ -78,6 +78,15 @@ export const PURGE_STEPS: readonly (readonly string[])[] = [
   ['company_contract_prices'],
   // ADR-0057: aponta o contrato e quem gravou.
   ['company_contract_withholdings'],
+  // ADR-0067: o item aponta a tabela e o documento; a tabela, o aditivo; o documento, o aditivo e a importação; o
+  // aditivo, a importação; todos, o contrato (que sai depois da venda e do item, que o apontam).
+  ['company_contract_price_items'],
+  ['company_contract_price_tables'],
+  ['company_contract_documents'],
+  ['company_contract_amendments'],
+  ['company_contract_imports'],
+  ['company_contract_terms'],
+  ['company_contract_units'],
   ['crm_contacts'],
   ['external_doses'],
   ['finance_balances'],

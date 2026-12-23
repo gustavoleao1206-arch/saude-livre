@@ -119,8 +119,10 @@ describe('Etapa 4b: empresas clientes e contratos (sl_test)', () => {
     expect(listed.items.length).toBeGreaterThanOrEqual(1);
     expect(Object.keys(page.items[0]!).sort()).toEqual([
       'cnpj',
+      'contractsInForce',
       'corporateName',
       'id',
+      'nextEndsOn',
       'status',
       'tradeName',
       'version',

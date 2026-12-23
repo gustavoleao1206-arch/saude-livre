@@ -55,6 +55,7 @@ import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import { noChanges } from '../catalog/catalog.service.js';
 import { unitToday } from '../cash/cash.service.js';
+import { CONTRACT_SELECT, contractStates } from '../companies/contract-state.js';
 import { hasAt, unitsWith } from '../purchases/purchase-rules.js';
 import { addMonthsClamped } from '../sales/sale-invoice.js';
 import { contractWithholdings } from '../companies/contract-withholdings.js';
@@ -286,7 +287,7 @@ export class FinanceTitlesService {
                 amount: m2(r.chargesAuthorizedAmount),
               }
             : null,
-        lateCharges: (r.contractId && extras?.lateCharges.get(r.contractId)) || null,
+        lateCharges: extras?.lateCharges.get(r.id) ?? null,
         withholdings:
           extras && OPEN.has(status) && open > 0n
             ? this.withholdings(r, centsToMoney(open), extras, today.get(r.unitId) ?? dateOf(this.clock.now()))
@@ -331,10 +332,7 @@ export class FinanceTitlesService {
         orderBy: [{ recordedAt: 'asc' }, { id: 'asc' }],
       }),
       contractIds.length
-        ? tx.companyContract.findMany({
-            where: { id: { in: contractIds } },
-            select: { id: true, lateFinePercent: true, lateInterestPercent: true },
-          })
+        ? tx.companyContract.findMany({ where: { id: { in: contractIds } }, select: CONTRACT_SELECT })
         : Promise.resolve([]),
       contractWithholdings(tx, contractIds),
     ]);
@@ -390,12 +388,17 @@ export class FinanceTitlesService {
       });
       settlements.set(l.titleId, list);
     }
-    const lateCharges = new Map(
-      contracts.map((c) => [
-        c.id,
-        { finePercent: c.lateFinePercent.toFixed(2), interestPercentPerMonth: c.lateInterestPercent.toFixed(2) },
-      ]),
-    );
+    // A multa e os juros são os do dia da fatura (ADR-0067): o aditivo de depois não muda a conta já lançada.
+    const lateCharges = new Map<string, { finePercent: string; interestPercentPerMonth: string }>();
+    for (const title of rows) {
+      const contract = contracts.find((c) => c.id === title.contractId);
+      if (!contract) continue;
+      const state = (await contractStates(tx, [contract], () => dateOf(title.issuedOn))).get(contract.id)!;
+      lateCharges.set(title.id, {
+        finePercent: state.values.lateFinePercent!,
+        interestPercentPerMonth: state.values.lateInterestPercent!,
+      });
+    }
     const withheld = new Map<string, unknown[]>();
     for (const l of lines) {
       if (!l.reversedAt) withheld.set(l.titleId, [...(withheld.get(l.titleId) ?? []), l.withholdings]);

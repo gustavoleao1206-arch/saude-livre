@@ -10,6 +10,8 @@ import {
   type ImmunizerType,
   type VaccineCardGroup,
   type VaccineRoute,
+  contractPriceFor,
+  priceTableOn,
 } from '@sl/contracts';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { ClockService } from '../../core/clock/clock.service.js';
@@ -17,12 +19,14 @@ import { ProblemException } from '../../core/errors/problem.exception.js';
 import { TenantDb } from '../../core/tenancy/tenant-db.service.js';
 import type { TenantTransactionClient } from '../../core/tenancy/tenant-transaction.js';
 import type { Prisma } from '../../generated/prisma/client.js';
+import { priceTables, usableTables } from '../companies/contract-prices.js';
+import { CONTRACT_SELECT, contractStates, inForceOn } from '../companies/contract-state.js';
 import { hasAt } from '../purchases/purchase-rules.js';
 import { saleLotSplit } from '../sales/sale-availability.js';
 import { pickCurrentPrices, PRICE_ORDER, PRICE_SELECT } from '../sales/sales-config.service.js';
 import { expiredVialDoses, lotUnderRecall } from '../stock/lot-eligibility.js';
 import { pendingDosesByVaccine } from '../stock/stock-pending-rules.js';
-import { dateOf, dateOrNull, todayIn, unitOf } from '../stock/stock-views.js';
+import { dateOf, todayIn, unitOf } from '../stock/stock-views.js';
 
 const fieldError = (path: string, message: string) =>
   new ProblemException('validation_failed', { errors: [{ path, message }] });
@@ -330,44 +334,55 @@ export class CatalogFactsService {
     const now = this.clock.now();
     const today = new Map(units.map((u) => [u.id, todayIn(u.timezone, now)]));
     return this.db.run(async (tx) => {
+      const unitIds = units.map((u) => u.id);
+      const attended = await tx.companyContractUnit.findMany({
+        where: { unitId: { in: unitIds } },
+        select: { contractId: true },
+      });
       const contracts = await tx.companyContract.findMany({
         where: {
-          unitId: { in: units.map((u) => u.id) },
           status: 'active',
+          OR: [{ unitId: { in: unitIds } }, { id: { in: attended.map((a) => a.contractId) } }],
           ...(filter.contractId ? { id: filter.contractId } : {}),
         },
         orderBy: { number: 'asc' },
-        select: { id: true, number: true, companyId: true, unitId: true, startsOn: true, endsOn: true },
+        select: CONTRACT_SELECT,
       });
-      const open = contracts.filter((c) => {
-        const day = today.get(c.unitId)!;
-        return dateOf(c.startsOn) <= day && (!c.endsOn || dateOf(c.endsOn) >= day);
-      });
-      const prices = await tx.companyContractPrice.findMany({
-        where: {
-          contractId: { in: open.map((c) => c.id) },
-          itemKind: 'vaccine',
-          ...(filter.vaccineId ? { vaccineId: filter.vaccineId } : {}),
-        },
-        select: { contractId: true, vaccineId: true, price: true },
-      });
-      const companies = await tx.clientCompany.findMany({
-        where: { id: { in: open.map((c) => c.companyId) } },
-        select: { id: true, corporateName: true, tradeName: true },
-      });
-      return open.map((c) => {
-        const company = companies.find((x) => x.id === c.companyId);
-        return {
-          id: c.id,
-          number: c.number,
-          unitId: c.unitId,
-          companyName: company?.tradeName ?? company?.corporateName ?? '',
-          endsOn: dateOrNull(c.endsOn),
-          prices: new Map(
-            prices.filter((p) => p.contractId === c.id).map((p) => [p.vaccineId!, p.price.toFixed(2)] as const),
-          ),
-        };
-      });
+      const [companies, tables] = await Promise.all([
+        tx.clientCompany.findMany({
+          where: { id: { in: contracts.map((c) => c.companyId) } },
+          select: { id: true, corporateName: true, tradeName: true },
+        }),
+        priceTables(tx, contracts),
+      ]);
+      const out = [];
+      // Um contrato que atende duas unidades aparece em cada uma, com a tabela e o preço de lá.
+      for (const unit of units) {
+        const day = today.get(unit.id)!;
+        const states = await contractStates(tx, contracts, () => day);
+        for (const contract of contracts) {
+          const state = states.get(contract.id)!;
+          if (!state.unitIds.includes(unit.id) || !inForceOn(state, day)) continue;
+          const table = priceTableOn(usableTables(tables.get(contract.id) ?? [], contract.status), day);
+          const company = companies.find((x) => x.id === contract.companyId);
+          out.push({
+            id: contract.id,
+            number: contract.number,
+            unitId: unit.id,
+            companyName: company?.tradeName ?? company?.corporateName ?? '',
+            endsOn: state.values.endsOn ?? null,
+            prices: new Map(
+              (table?.items ?? [])
+                .filter((i) => i.itemKind === 'vaccine' && (!filter.vaccineId || i.itemId === filter.vaccineId))
+                .flatMap((i) => {
+                  const price = contractPriceFor(table!.items, i, unit.id);
+                  return price ? [[i.itemId, price.price] as const] : [];
+                }),
+            ),
+          });
+        }
+      }
+      return out.sort((a, b) => a.number - b.number);
     });
   }
 

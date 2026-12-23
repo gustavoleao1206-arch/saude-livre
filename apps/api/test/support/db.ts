@@ -127,6 +127,14 @@ export const TENANT_TABLES = [
   'client_companies',
   'company_contracts',
   'company_contract_prices',
+  // ADR-0067: condições, unidades, importação, aditivos, documentos e tabelas de preço.
+  'company_contract_units',
+  'company_contract_terms',
+  'company_contract_imports',
+  'company_contract_amendments',
+  'company_contract_documents',
+  'company_contract_price_tables',
+  'company_contract_price_items',
   'finance_settlement_batches',
   'finance_settlements',
   // M08 (Etapa 5)

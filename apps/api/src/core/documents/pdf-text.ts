@@ -737,6 +737,8 @@ export interface ParsedPdf {
   readonly dictionaries: readonly string[];
   /** Os streams com texto, na ordem do arquivo. */
   readonly contents: readonly { readonly num: number; readonly data: string }[];
+  /** Os que só desenham imagens (a página escaneada): dizem o lugar da imagem na folha. */
+  readonly drawings: readonly { readonly num: number; readonly data: string }[];
   readonly cmaps: readonly CMap[];
   readonly cmapByObject: ReadonlyMap<number, CMap>;
   /** Decifra um stream do arquivo protegido que abre sem senha; nulo no arquivo sem proteção. */
@@ -773,6 +775,7 @@ export function parsePdf(input: Uint8Array, limits: Partial<PdfTextLimits> = {})
     const cmaps = new Map<string, CMap>();
     const cmapByObject = new Map<number, CMap>();
     const contents: { num: number; data: string }[] = [];
+    const drawings: { num: number; data: string }[] = [];
     const budget = { used: 0 };
     for (const stream of streams) {
       if (NO_TEXT.test(stream.dict)) continue;
@@ -788,11 +791,22 @@ export function parsePdf(input: Uint8Array, limits: Partial<PdfTextLimits> = {})
           cmapByObject.set(stream.num, cmap);
         }
       } else if (/\bBT\b/.test(data) && /\bET\b/.test(data)) contents.push({ num: stream.num, data });
+      else if (data.length < 4096 && /\bDo\b/.test(data)) drawings.push({ num: stream.num, data });
     }
     if (streams.length === 0 && objects.size === 0) return { ok: false, reason: 'malformed' };
     return {
       ok: true,
-      pdf: { bytes, streams, objects, dictionaries, contents, cmaps: [...cmaps.values()], cmapByObject, decrypt },
+      pdf: {
+        bytes,
+        streams,
+        objects,
+        dictionaries,
+        contents,
+        drawings,
+        cmaps: [...cmaps.values()],
+        cmapByObject,
+        decrypt,
+      },
     };
   } catch {
     // Defesa final: entrada ruim nunca derruba quem chama.

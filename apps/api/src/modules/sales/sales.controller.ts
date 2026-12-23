@@ -8,6 +8,10 @@ import {
   DoseEntitlementSchema,
   EntitlementBeneficiaryRequestSchema,
   type Sale,
+  type SaleAgreementList,
+  SaleAgreementListSchema,
+  type SaleAgreementQuery,
+  SaleAgreementQuerySchema,
   SaleCancelRequestSchema,
   type SaleContext,
   SaleContextSchema,
@@ -216,6 +220,22 @@ export class SalesController {
       () => this.sales.create(auth, meta.client, body),
       (id) => this.sales.get(auth, id),
     );
+  }
+
+  @Get('agreements')
+  @RequirePermission('sales.write')
+  @ApiOperation({
+    operationId: 'listSaleAgreements',
+    summary: 'Os convênios que valem hoje na unidade para a venda à pessoa, com os preços',
+    description: 'Só contrato ativo, na vigência, pago pelo beneficiário e com tabela aprovada.',
+  })
+  @ResponseSchema(SaleAgreementListSchema, { description: 'Convênios, pelo número do contrato' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed')
+  agreements(
+    @CurrentAuth() auth: RequestAuth,
+    @Query({ schema: SaleAgreementQuerySchema }) query: SaleAgreementQuery,
+  ): Promise<SaleAgreementList> {
+    return this.sales.agreements(auth, query.unitId);
   }
 
   @Get('summary')

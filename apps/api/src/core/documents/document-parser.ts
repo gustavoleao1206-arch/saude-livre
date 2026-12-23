@@ -1,7 +1,10 @@
 import { Worker } from 'node:worker_threads';
 import { Injectable, Logger } from '@nestjs/common';
 import type { DocumentPage } from './document-layout.js';
-import type { FieldOptions, FieldsReading, ParserJob, PdfSummary } from './document-parser.worker.js';
+import type { ContractReading } from './contract-reading.js';
+import type { ContractPage } from './contract-text.js';
+import type { ContractSummary, FieldOptions, FieldsReading, ParserJob, PdfSummary } from './document-parser.worker.js';
+import type { PlacedImage } from './pdf-layout.js';
 
 export interface ParserLimits {
   /** Tempo de cada passo (abrir o arquivo; ligar os rótulos aos valores). */
@@ -104,6 +107,21 @@ export class DocumentParsing {
   /** Os campos das páginas abertas, com as do reconhecimento de texto. Nulo: passou do limite. */
   fields(extra: readonly DocumentPage[], options: FieldOptions): Promise<FieldsReading | null> {
     return this.step({ kind: 'fields', extra, options }) as Promise<FieldsReading | null>;
+  }
+
+  /** (ADR-0067) Abre um contrato: o que há em cada página, com o texto guardado na thread. */
+  contract(bytes: Uint8Array, maxPages: number): Promise<ContractSummary | null> {
+    return this.step({ kind: 'contract', bytes, maxPages }) as Promise<ContractSummary | null>;
+  }
+
+  /** As imagens de uma página escaneada do contrato aberto. */
+  contractImage(page: number, maxPages: number): Promise<readonly PlacedImage[] | null> {
+    return this.step({ kind: 'contract-image', page, maxPages }) as Promise<readonly PlacedImage[] | null>;
+  }
+
+  /** O que o contrato diz, juntando as páginas do reconhecimento de imagem. */
+  contractFields(extra: readonly ContractPage[]): Promise<ContractReading | null> {
+    return this.step({ kind: 'contract-fields', extra }) as Promise<ContractReading | null>;
   }
 
   close(): void {

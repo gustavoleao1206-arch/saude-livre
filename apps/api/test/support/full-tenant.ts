@@ -5,6 +5,7 @@ import { addAssessmentRows, type AssessmentFixture } from './assessments.js';
 import { addApplicationRows, type ApplicationFixture } from './applications.js';
 import { addBrandRows, type BrandFixture } from './brand.js';
 import { addCatalogRows, type CatalogFixture } from './catalog.js';
+import { addCompanyContractRows, type CompanyContractFixture } from './company-contracts.js';
 import { addConsumableRows, type ConsumableFixture } from './consumables.js';
 import { addCreditRows, type CreditFixture } from './fiscal-credits.js';
 import { addDocumentReadRows, type DocumentReadFixture } from './document-reads.js';
@@ -51,7 +52,8 @@ export type FullTenantFixture = BaseFixture &
   AccountingFixture &
   BankStatementFixture &
   AssessmentFixture &
-  PackageContractFixture;
+  PackageContractFixture &
+  CompanyContractFixture;
 
 export async function createFullTenantFixture(
   client: PrismaClient,
@@ -100,5 +102,7 @@ export async function createFullTenantFixture(
     ...(await addBankStatementRows(client, base)),
     // ADR-0065: a contratação de um pacote, os dados da unidade no termo e um termo enviado.
     ...(await addPackageContractRows(client, { ...base, ...applications })),
+    // ADR-0067: um contrato ativo com condições, unidade, importação, documento, aditivo e tabelas de preço.
+    ...(await addCompanyContractRows(client, base)),
   };
 }

@@ -10,6 +10,8 @@ export interface DocumentWord {
   readonly bottom: number;
   /** De 0 a 100: 100 no texto do PDF, a certeza do reconhecimento na foto. */
   readonly confidence: number;
+  /** A caixa na imagem original, em pixels (só quando a leitura da foto a pede). */
+  readonly at?: { readonly x: number; readonly y: number; readonly w: number; readonly h: number };
 }
 
 export interface DocumentPage {

@@ -57,6 +57,8 @@ export type NameCursorList =
   | 'dose_entitlements'
   | 'client_companies'
   | 'company_contracts'
+  // (ADR-0067)
+  | 'company_contract_imports'
   | 'finance_titles'
   | 'finance_transfers'
   | 'finance_movements'

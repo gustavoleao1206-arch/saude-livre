@@ -939,6 +939,7 @@ async function cursorAlheio(
     // ADR-0060: o catálogo da unidade do atacante.
     catalog_vaccines: `/catalog/vaccines?unitId=${atk.unitId}`,
     catalog_products: `/catalog/products?unitId=${atk.unitId}`,
+    company_contract_imports: '/company-contract-imports',
   }[lista];
   const alvo = await comoInexistente(
     v,
@@ -11832,6 +11833,333 @@ export const ROTAS: Readonly<Record<string, Rota>> = {
         { version: 1, reason: ISOLAMENTO },
         true,
       ),
+    contencao: na(SEM_ALVO),
+  },
+
+  // ================================================================ 0.89.0 (ADR-0067): importação, aditivos e documentos
+  'GET /client-companies/{id}/history': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/client-companies/${rnd()}/history`, status: [404] }),
+    tenant: porId(
+      'GET /client-companies/{id}/history',
+      'get',
+      (id) => `/client-companies/${id}/history`,
+      (vic) => vic.comercial.empresaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /client-companies/{id}/documents': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/client-companies/${rnd()}/documents`, status: [404] }),
+    tenant: porId(
+      'GET /client-companies/{id}/documents',
+      'get',
+      (id) => `/client-companies/${id}/documents`,
+      (vic) => vic.comercial.empresaId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contracts/search': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: '/company-contracts/search', corpo: {}, status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      const buscar = (corpo: object) => atk.admin.post('/company-contracts/search', corpo);
+      await soDoProprio(
+        m,
+        v,
+        'POST /company-contracts/search',
+        await buscar({ limit: 100 }),
+        atk,
+        vic,
+        'company_contracts',
+      );
+      for (const [campo, q] of [
+        ['pelo nome', vic.comercial.empresaNome],
+        ['pelo CNPJ', vic.comercial.empresaCnpj],
+      ])
+        vazia(v, `busca de contratos ${campo!} da empresa de outro tenant`, await buscar({ q }));
+      for (const [campo, id] of [
+        ['companyId', vic.comercial.empresaId],
+        ['unitId', vic.unitId],
+      ]) {
+        const res = await comoInexistente(
+          v,
+          `busca de contratos com ${campo!} de outro tenant`,
+          (alvo) => buscar({ [campo!]: alvo }),
+          id!,
+        );
+        vazia(v, `busca de contratos com ${campo!} de outro tenant`, res);
+      }
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contracts/summary': {
+    acesso: EMPRESAS_LER,
+    inocua: () => ({ caminho: '/company-contracts/summary', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      await comoInexistente(
+        v,
+        'números da unidade de outro tenant',
+        (id) => atk.admin.get(`/company-contracts/summary?unitId=${id}`),
+        vic.unitId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contracts/responsibles': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: '/company-contracts/responsibles', status: [200] }),
+    tenant: async (_m, v, atk, vic) => {
+      const res = await atk.admin.get('/company-contracts/responsibles');
+      if (!v.status('GET /company-contracts/responsibles', res, 200)) return;
+      semIdsDe(v, 'GET /company-contracts/responsibles', res, vic);
+      v.verdade('as pessoas são só da própria rede', !JSON.stringify(res.body).includes(vic.adminId));
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contracts/documents/{documentId}/file': {
+    acesso: EMPRESAS_GERIR,
+    csrfNaLeitura: true,
+    inocua: () => ({ caminho: `/company-contracts/documents/${rnd()}/file`, status: [404] }),
+    tenant: porId(
+      'GET /company-contracts/documents/{documentId}/file',
+      'get',
+      (id) => `/company-contracts/documents/${id}/file`,
+      (vic) => vic.comercial.documentoContratoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contracts/{id}/history': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contracts/${rnd()}/history`, status: [404] }),
+    tenant: porId(
+      'GET /company-contracts/{id}/history',
+      'get',
+      (id) => `/company-contracts/${id}/history`,
+      (vic) => vic.comercial.contratoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contracts/{id}/documents': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contracts/${rnd()}/documents`, status: [404] }),
+    tenant: porId(
+      'GET /company-contracts/{id}/documents',
+      'get',
+      (id) => `/company-contracts/${id}/documents`,
+      (vic) => vic.comercial.contratoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'PUT /company-contracts/{id}/responsible': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({
+      caminho: `/company-contracts/${rnd()}/responsible`,
+      corpo: { responsibleUserId: null },
+      status: [404],
+    }),
+    tenant: porId(
+      'PUT /company-contracts/{id}/responsible',
+      'put',
+      (id) => `/company-contracts/${id}/responsible`,
+      (vic) => vic.comercial.contratoId,
+      () => ({ responsibleUserId: null }),
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contracts/{id}/amendments/{amendmentId}/approve': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({
+      caminho: `/company-contracts/${rnd()}/amendments/${rnd()}/approve`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /company-contracts/{id}/amendments/{amendmentId}/approve',
+      'post',
+      (id) => `/company-contracts/${id}/amendments/${rnd()}/approve`,
+      (vic) => vic.comercial.contratoId,
+      () => ({ version: 1 }),
+      true,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contracts/{id}/amendments/{amendmentId}/reject': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({
+      caminho: `/company-contracts/${rnd()}/amendments/${rnd()}/reject`,
+      corpo: { version: 1, reason: ISOLAMENTO },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /company-contracts/{id}/amendments/{amendmentId}/reject',
+      'post',
+      (id) => `/company-contracts/${id}/amendments/${rnd()}/reject`,
+      (vic) => vic.comercial.contratoId,
+      () => ({ version: 1, reason: ISOLAMENTO }),
+      true,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'GET /sales/agreements': {
+    acesso: VENDAS_ESCREVER,
+    inocua: () => ({ caminho: `/sales/agreements?unitId=${rnd()}`, status: [400] }),
+    tenant: listaDaUnidade('GET /sales/agreements', (u) => `/sales/agreements?unitId=${u}`),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contract-imports/files': {
+    acesso: EMPRESAS_GERIR,
+    // Corpo JSON não é arquivo: recusado antes de qualquer leitura.
+    inocua: () => ({ caminho: '/company-contract-imports/files', corpo: {}, status: [422] }),
+    tenant: async (_m, v, atk, vic) => {
+      const enviar = (query: string) =>
+        atk.admin.post(
+          `/company-contract-imports/files?${query}`,
+          syntheticPdf({ lines: [`Documento fictício ${rnd()}`] }),
+          { headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'contrato.pdf' } },
+        );
+      for (const [campo, id] of [
+        ['importId', vic.comercial.importacaoContratoId],
+        ['companyId', vic.comercial.empresaId],
+        ['contractId', vic.comercial.contratoId],
+      ]) {
+        const res = await comoInexistente(
+          v,
+          `envio com ${campo!} de outro tenant`,
+          (alvo) => enviar(`${campo!}=${alvo}`),
+          id!,
+        );
+        v.verdade(`envio com ${campo!} de outro tenant é recusado`, res.status >= 400);
+      }
+      // O arquivo idêntico ao da outra rede não a revela: aqui ele é novo.
+      const rotulo = vic.nome;
+      const igual = await atk.admin.post(
+        '/company-contract-imports/files',
+        syntheticPdf({ lines: [`Contrato de convênio fictício da rede ${rotulo}`] }),
+        { headers: { 'Content-Type': 'application/pdf', 'X-File-Name': 'contrato.pdf' } },
+      );
+      if (!v.status('envio do mesmo arquivo de outro tenant', igual, 200)) return;
+      const corpo = igual.body as { importId: string; duplicate: boolean };
+      v.igual('o arquivo igual de outra rede não é repetido', corpo.duplicate, false);
+      v.verdade('a importação é nova', corpo.importId !== vic.comercial.importacaoContratoId);
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contract-imports': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: '/company-contract-imports', status: [200] }),
+    tenant: async (m, v, atk, vic) => {
+      semIdsDe(v, 'GET /company-contract-imports', await atk.admin.get('/company-contract-imports?limit=100'), vic);
+      await cursorAlheio(
+        m,
+        v,
+        'cursor emitido em outro tenant (company_contract_imports)',
+        atk,
+        vic,
+        'company_contract_imports',
+        vic.comercial.importacaoContratoId,
+      );
+    },
+    contencao: na(SEM_ALVO),
+  },
+  'GET /company-contract-imports/{id}': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contract-imports/${rnd()}`, status: [404] }),
+    tenant: porId(
+      'GET /company-contract-imports/{id}',
+      'get',
+      (id) => `/company-contract-imports/${id}`,
+      (vic) => vic.comercial.importacaoContratoId,
+      undefined,
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'PATCH /company-contract-imports/{id}': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contract-imports/${rnd()}`, corpo: { version: 1 }, status: [404] }),
+    tenant: porId(
+      'PATCH /company-contract-imports/{id}',
+      'patch',
+      (id) => `/company-contract-imports/${id}`,
+      (vic) => vic.comercial.importacaoContratoId,
+      () => ({ version: 1 }),
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contract-imports/{id}/reread': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contract-imports/${rnd()}/reread`, corpo: { version: 1 }, status: [404] }),
+    tenant: porId(
+      'POST /company-contract-imports/{id}/reread',
+      'post',
+      (id) => `/company-contract-imports/${id}/reread`,
+      (vic) => vic.comercial.importacaoContratoId,
+      () => ({ version: 1 }),
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contract-imports/{id}/documents/{documentId}/remove': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({
+      caminho: `/company-contract-imports/${rnd()}/documents/${rnd()}/remove`,
+      corpo: { version: 1 },
+      status: [404],
+    }),
+    tenant: porId(
+      'POST /company-contract-imports/{id}/documents/{documentId}/remove',
+      'post',
+      (id) => `/company-contract-imports/${id}/documents/${rnd()}/remove`,
+      (vic) => vic.comercial.importacaoContratoId,
+      () => ({ version: 1 }),
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contract-imports/{id}/discard': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({ caminho: `/company-contract-imports/${rnd()}/discard`, corpo: { version: 1 }, status: [404] }),
+    tenant: porId(
+      'POST /company-contract-imports/{id}/discard',
+      'post',
+      (id) => `/company-contract-imports/${id}/discard`,
+      (vic) => vic.comercial.importacaoContratoId,
+      () => ({ version: 1 }),
+      false,
+    ),
+    contencao: na(SEM_ALVO),
+  },
+  'POST /company-contract-imports/{id}/confirm': {
+    acesso: EMPRESAS_GERIR,
+    inocua: () => ({
+      caminho: `/company-contract-imports/${rnd()}/confirm`,
+      corpo: { version: 1 },
+      status: [404],
+      idempotente: true,
+    }),
+    tenant: porId(
+      'POST /company-contract-imports/{id}/confirm',
+      'post',
+      (id) => `/company-contract-imports/${id}/confirm`,
+      (vic) => vic.comercial.importacaoContratoId,
+      () => ({ version: 1 }),
+      true,
+    ),
     contencao: na(SEM_ALVO),
   },
 

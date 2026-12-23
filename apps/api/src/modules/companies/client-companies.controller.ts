@@ -11,6 +11,10 @@ import {
   ClientCompanyPageSchema,
   ClientCompanySchema,
   ClientCompanyUpdateRequestSchema,
+  type CompanyHistory,
+  CompanyHistorySchema,
+  type ContractDocumentList,
+  ContractDocumentListSchema,
   UuidSchema,
   type VersionedRequest,
   VersionedRequestSchema,
@@ -27,6 +31,7 @@ import {
   ClientCompaniesService,
   type ClientCompanyUpdateInput,
 } from './client-companies.service.js';
+import { CompanyRecordsService } from './company-records.service.js';
 
 const MANAGE = { scope: 'network' } as const;
 
@@ -41,6 +46,7 @@ const MANAGE = { scope: 'network' } as const;
 export class ClientCompaniesController {
   constructor(
     private readonly companies: ClientCompaniesService,
+    private readonly records: CompanyRecordsService,
     private readonly idempotency: IdempotencyService,
   ) {}
 
@@ -117,6 +123,33 @@ export class ClientCompaniesController {
     @CurrentRequest() meta: RequestMeta,
   ): Promise<ClientCompany> {
     return this.companies.get(auth, id, meta.client);
+  }
+
+  @Get(':id/history')
+  @RequirePermission('companies.manage', MANAGE)
+  @ApiOperation({
+    operationId: 'getClientCompanyHistory',
+    summary: 'O que mudou no cadastro da empresa e nos contratos dela, do mais novo ao mais antigo',
+  })
+  @ResponseSchema(CompanyHistorySchema, { description: 'Histórico' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  history(@CurrentAuth() auth: RequestAuth, @Param('id', { schema: UuidSchema }) id: string): Promise<CompanyHistory> {
+    return this.records.companyHistory(auth, id);
+  }
+
+  @Get(':id/documents')
+  @RequirePermission('companies.manage', MANAGE)
+  @ApiOperation({
+    operationId: 'listClientCompanyDocuments',
+    summary: 'Os documentos dos contratos da empresa, sem o conteúdo',
+  })
+  @ResponseSchema(ContractDocumentListSchema, { description: 'Documentos, do mais novo ao mais antigo' })
+  @ApiProblems(...ADMIN_READ_PROBLEMS, 'validation_failed', 'resource.not_found')
+  documents(
+    @CurrentAuth() auth: RequestAuth,
+    @Param('id', { schema: UuidSchema }) id: string,
+  ): Promise<ContractDocumentList> {
+    return this.records.companyDocuments(auth, id);
   }
 
   @Patch(':id')

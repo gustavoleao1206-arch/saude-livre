@@ -7,6 +7,8 @@ import helmet from 'helmet';
 import {
   CATALOG_IMAGE_MAX_BYTES,
   CATALOG_IMAGE_TYPES,
+  CONTRACT_DOCUMENT_MAX_BYTES,
+  CONTRACT_DOCUMENT_TYPE,
   DATA_IMPORT_FILE_TYPES,
   DATA_IMPORT_MAX_BYTES,
   BANK_STATEMENT_FILE_TYPE,
@@ -112,6 +114,16 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
     '/api/v1/finance/titles/:id/attachments',
     express.raw({ type: [...FINANCE_TITLE_FILE_TYPES], limit: FINANCE_TITLE_FILE_MAX_BYTES }),
   );
+  // (ADR-0067) O PDF do contrato ou do anexo, só nesta rota e só nesse tipo: até 15 MB (acima, 413). O corpo nunca vai
+  // para o log. A revisão de uma tabela grande passa dos 100 KB do leitor padrão: até 1 MB, só na importação.
+  app.use(
+    '/api/v1/company-contract-imports/files',
+    express.raw({ type: CONTRACT_DOCUMENT_TYPE, limit: CONTRACT_DOCUMENT_MAX_BYTES }),
+  );
+  const contractImportBody = express.json({ limit: '1mb' });
+  app.use('/api/v1/company-contract-imports', (req: Request, res: Response, next: NextFunction) => {
+    contractImportBody(req, res, next);
+  });
   app.setGlobalPrefix('api');
   app.enableVersioning({ type: VersioningType.URI, defaultVersion: '1' });
   // Esquemas dos contratos (@Body/@Query/@Param({ schema })) → `validation_failed` (Problem).
