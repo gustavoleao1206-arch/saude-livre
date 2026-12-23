@@ -565,7 +565,21 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   // NUNCA nome, identificador, telefone, data de nascimento nem o termo da busca: o evento guarda
   // o id do paciente (`entity_id`) e só metadados. Textos livres (observação, motivo) não entram.
   // (ADR-0012) `result` e `source` da consulta de CPF: nunca o CPF, o nascimento ou o nome.
-  'patient.searched': ['kind', 'results', 'truncated', 'includeInactive', 'dateFilter', 'result', 'source'],
+  // (ADR-0073) Na lista com a busca junto: a página, o total, "houve filtro" e quantos vieram pelo responsável.
+  'patient.searched': [
+    'kind',
+    'results',
+    'truncated',
+    'includeInactive',
+    'dateFilter',
+    'result',
+    'source',
+    'page',
+    'total',
+    'throughGuardian',
+    'unitFilter',
+    'initialFilter',
+  ],
   // ADR-0036: a página e os filtros usados (sim ou não), nunca a unidade, a letra ou os nomes.
   'patient.listed': ['page', 'pageSize', 'results', 'total', 'status', 'unitFilter', 'initialFilter'],
   'patient.created': [

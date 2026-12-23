@@ -578,6 +578,98 @@ export function createPatientsMock(session: C.SessionContext): PatientsData {
         pageSize: q.pageSize,
       };
     },
+    async directory(input) {
+      // ADR-0073: a lista com a busca junto, com as regras da API (permissão, termo, unidade, limite e ordem).
+      await authorize("patients.read");
+      const q = parse(C.PatientDirectoryRequestSchema, input);
+      const full = session.permissions.includes("patients.list");
+      const term = q.query ? C.classifyPatientQuery(q.query) : null;
+      if (!term && !full) fieldFail("validation_failed", "query", C.PATIENT_QUERY_HINT);
+      if (!full && q.page > 1)
+        fieldFail("validation_failed", "page", "A busca não tem página seguinte. Refine o termo.");
+      const unitName = q.registeredUnitId
+        ? (
+            session.units.find((u) => u.id === q.registeredUnitId) ??
+            fieldFail("validation_failed", "registeredUnitId", "Unidade não encontrada")
+          ).name
+        : null;
+      const u = usage();
+      const byIdentifier = term !== null && term.kind !== "name";
+      limit(u.searches, patientMockControls.limits.searchesPerHour, hour);
+      if (byIdentifier) limit(u.misses, patientMockControls.limits.missesPerDay, day);
+      u.searches.push(Date.now());
+      const key = (p: Person) => C.normalizePersonName(p.socialName || p.fullName);
+      const matches = (p: Person) => {
+        switch (term?.kind) {
+          case "name": {
+            const name = C.normalizePersonName(`${p.fullName} ${p.socialName ?? ""}`);
+            return term.terms.every((w) => name.includes(w));
+          }
+          case "cpf_or_phone":
+            return p.cpf === term.cpf || p.phones.some((ph) => ph.number === term.phone);
+          case "cns":
+            return p.cns === term.cns;
+          case "phone":
+            return p.phones.some((ph) => ph.number === term.phone);
+          default:
+            return false;
+        }
+      };
+      const through = (p: Person): C.PatientGuardianMatch | null => {
+        const link = activeLinks(p.id)
+          .filter((l) => matches(person(l.guardianId)))
+          .sort((a, b) => Number(b.isLegal) - Number(a.isLegal))[0];
+        if (link) {
+          const guardian = person(link.guardianId);
+          return {
+            source: "guardian",
+            displayName: guardian.socialName || guardian.fullName,
+            relationship: link.relationship,
+            isLegal: link.isLegal,
+          };
+        }
+        const mother = p.motherName && p.birthDate && minor(p) ? C.normalizePersonName(p.motherName) : null;
+        return mother && term?.kind === "name" && term.terms.every((w) => mother.includes(w))
+          ? { source: "mother_on_record", displayName: p.motherName! }
+          : null;
+      };
+      const prefix = term?.kind === "name" ? term.terms.join(" ") : null;
+      const starts = (p: Person) => prefix !== null && key(p).startsWith(prefix);
+      const found = db.people
+        .filter(
+          (p) =>
+            (q.status === "all" || p.status === q.status) &&
+            (unitName === null || p.registeredUnitName === unitName) &&
+            (!q.initial || key(p).startsWith(q.initial.toLowerCase())),
+        )
+        .map((p) => {
+          const own = !term || matches(p);
+          return { p, own, match: own ? null : through(p) };
+        })
+        .filter(({ own, match }) => own || match)
+        .sort(
+          (a, b) =>
+            Number(b.own) - Number(a.own) ||
+            Number(starts(b.p)) - Number(starts(a.p)) ||
+            (key(a.p) === key(b.p) ? (a.p.id < b.p.id ? -1 : 1) : key(a.p) < key(b.p) ? -1 : 1),
+        );
+      if (byIdentifier && !found.length) u.misses.push(Date.now());
+      const start = (q.page - 1) * q.pageSize;
+      const page = found.slice(start, start + (full ? q.pageSize : 50));
+      const truncated = !full && found.length > page.length;
+      return {
+        items: page.map(({ p, match }) => ({
+          ...list(p),
+          pendingIssues: pending(p),
+          pendingIssuesChecked: p.status === "active" || !minor(p),
+          guardianMatch: match,
+        })),
+        total: truncated ? page.length : found.length,
+        page: q.page,
+        pageSize: q.pageSize,
+        truncated,
+      };
+    },
     async duplicateCheck(input) {
       await authorize("patients.write");
       return candidates(parse(C.PatientDuplicateCheckRequestSchema, input));

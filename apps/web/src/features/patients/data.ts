@@ -39,6 +39,12 @@ export interface PatientsData {
    * unidade e uma letra: nunca nome ou documento.
    */
   list(query: C.PatientListQuery): Promise<C.PatientPage>;
+  /**
+   * `POST /patients/directory` (`patients.read`, ADR-0073): a lista com a busca junto. O termo (nome, CPF, CNS ou telefone,
+   * da pessoa ou do responsável) vai no CORPO, nunca na URL. Com `patients.list`, o termo é opcional, com todas as páginas e o
+   * total; sem ela, o termo é obrigatório, com até 50, sem página seguinte (`truncated`).
+   */
+  directory(input: C.PatientDirectoryRequest): Promise<C.PatientDirectoryPage>;
   /** `POST /patients/duplicate-check` (`patients.write`): mesmo identificador e provável duplicidade. */
   duplicateCheck(input: C.PatientDuplicateCheckRequest): Promise<C.PatientDuplicateCheckResult>;
   /**
@@ -140,6 +146,14 @@ export function createPatientsData(session: C.SessionContext): PatientsData {
         C.PatientPageSchema,
         await browserApi.GET("/api/v1/patients", {
           params: { header: unit, query: parseInput(C.PatientListQuerySchema, query) },
+        }),
+      ),
+    directory: async (input) =>
+      parseData(
+        C.PatientDirectoryPageSchema,
+        await browserApi.POST("/api/v1/patients/directory", {
+          params: { header: unit },
+          body: parseInput(C.PatientDirectoryRequestSchema, input),
         }),
       ),
     duplicateCheck: async (input) =>

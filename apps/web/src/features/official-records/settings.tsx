@@ -146,29 +146,8 @@ function UnitCard({
   onSaved: (value: C.OfficialRecordUnitSettings) => void;
   onStale: () => void;
 }) {
-  const { unit, credential, connection: last } = value;
-  const [editing, setEditing] = useState(false);
-  const [testing, setTesting] = useState(false);
-  const [error, setError] = useState<unknown>();
-  const latch = useRef(false);
+  const { unit } = value;
   const link = connection([{ id: unit.id, name: unit.name, timezone: unit.timezone, channel: value.channel }]);
-  const test = async () => {
-    if (latch.current) return;
-    latch.current = true;
-    setTesting(true);
-    setError(undefined);
-    try {
-      const result = await data.testConnection(unit.id);
-      onSaved(result.settings);
-      if (result.ok) toast.success(result.message);
-      else toast.error(result.message);
-    } catch (cause) {
-      setError(cause);
-    } finally {
-      latch.current = false;
-      setTesting(false);
-    }
-  };
   return (
     <Panel title={unit.name} aside={<Chip tone={link.tone}>{link.text}</Chip>}>
       <div className="grid gap-x-8 gap-y-5 px-4 py-4 @3xl:grid-cols-2">
@@ -199,63 +178,127 @@ function UnitCard({
             })}
           </ul>
         </div>
-        <div className="min-w-0 space-y-4">
-          <h3 className="text-sm font-semibold">
-            Credencial
-            {environment && environment !== "simulated" ? ` de ${ENVIRONMENT_NAMES[environment].toLowerCase()}` : ""}
-          </h3>
-          {editing || !credential ? (
-            <CredentialForm
-              key={credential?.version ?? "nova"}
-              value={value}
-              data={data}
-              onCancel={credential ? () => setEditing(false) : undefined}
-              onSaved={(next, message) => {
-                setEditing(false);
-                onSaved(next);
-                toast.success(message);
-              }}
-              onStale={onStale}
-            />
-          ) : (
-            <>
-              <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
-                <Fact label="Identificador do solicitante">{credential.requesterId}</Fact>
-                <Fact label="CNES autorizado">{credential.authorizedCnes}</Fact>
-                <Fact label="Validade da credencial">
-                  {credential.validUntil ? shortDate(credential.validUntil) : "Não informada"}
-                </Fact>
-                <Fact label="Início do envio por aqui">
-                  {credential.sendsFrom ? formatDateTimeIn(credential.sendsFrom, unit.timezone) : "Ainda não definido"}
-                </Fact>
-                <Fact label="Envio desta unidade">{credential.enabled ? "Ligado" : "Pausado"}</Fact>
-                <Fact label="Última mudança">
-                  {formatDateTimeIn(credential.updated.at, unit.timezone)}, por {credential.updated.name}
-                </Fact>
-              </dl>
-              {last && (
-                <p className="text-sm text-muted-foreground">
-                  Último teste em {formatDateTimeIn(last.at, unit.timezone)}: {last.message}
-                </p>
-              )}
-              <ErrorNotice error={error} />
-              <div className="flex flex-wrap gap-2">
-                <Button size="sm" variant="outline" loading={testing} onClick={() => void test()}>
-                  <PlugZap aria-hidden="true" />
-                  Testar conexão
-                </Button>
-                <Button size="sm" variant="outline" disabled={testing} onClick={() => setEditing(true)}>
-                  {credential.enabled ? "Alterar ou pausar" : "Alterar ou ligar"}
-                </Button>
-              </div>
-              <p className="text-xs text-muted-foreground">
-                O teste entra na RNDS e sai. Nenhuma dose é criada nem enviada.
-              </p>
-            </>
-          )}
-        </div>
+        <CredentialArea value={value} environment={environment} data={data} onSaved={onSaved} onStale={onStale} />
       </div>
     </Panel>
+  );
+}
+
+/**
+ * A credencial da unidade: os dados, o teste de conexão e o formulário que liga ou pausa. A tela da matriz (ADR-0075) usa
+ * esta mesma área e passa o que falta antes de cada passo, para o motivo aparecer junto do controle.
+ */
+export function CredentialArea({
+  value,
+  environment,
+  data,
+  onSaved,
+  onStale,
+  beforeTest,
+  beforeEnabling,
+}: {
+  value: C.OfficialRecordUnitSettings;
+  environment: C.OfficialRecordEnvironment | null;
+  data: OfficialRecordsData;
+  onSaved: (value: C.OfficialRecordUnitSettings) => void;
+  onStale: () => void;
+  /** Por que o teste ainda não pode ser feito. Presente, o botão espera. */
+  beforeTest?: string;
+  /** O que falta para ligar, no lugar do aviso geral. */
+  beforeEnabling?: string;
+}) {
+  const { unit, credential, connection: last } = value;
+  const [editing, setEditing] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const latch = useRef(false);
+  const why = `teste-${unit.id}`;
+  const test = async () => {
+    if (latch.current) return;
+    latch.current = true;
+    setTesting(true);
+    setError(undefined);
+    try {
+      const result = await data.testConnection(unit.id);
+      onSaved(result.settings);
+      if (result.ok) toast.success(result.message);
+      else toast.error(result.message);
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      latch.current = false;
+      setTesting(false);
+    }
+  };
+  return (
+    <div className="min-w-0 space-y-4">
+      <h3 className="text-sm font-semibold">
+        Credencial
+        {environment && environment !== "simulated" ? ` de ${ENVIRONMENT_NAMES[environment].toLowerCase()}` : ""}
+      </h3>
+      {editing || !credential ? (
+        <CredentialForm
+          key={credential?.version ?? "nova"}
+          value={value}
+          data={data}
+          onCancel={credential ? () => setEditing(false) : undefined}
+          onSaved={(next, message) => {
+            setEditing(false);
+            onSaved(next);
+            toast.success(message);
+          }}
+          onStale={onStale}
+          beforeEnabling={beforeEnabling}
+        />
+      ) : (
+        <>
+          <dl className="grid gap-x-6 gap-y-3 text-sm sm:grid-cols-2">
+            <Fact label="Identificador do solicitante">{credential.requesterId}</Fact>
+            <Fact label="CNES autorizado">{credential.authorizedCnes}</Fact>
+            <Fact label="Validade da credencial">
+              {credential.validUntil ? shortDate(credential.validUntil) : "Não informada"}
+            </Fact>
+            <Fact label="Início do envio por aqui">
+              {credential.sendsFrom ? formatDateTimeIn(credential.sendsFrom, unit.timezone) : "Ainda não definido"}
+            </Fact>
+            <Fact label="Envio desta unidade">{credential.enabled ? "Ligado" : "Pausado"}</Fact>
+            <Fact label="Última mudança">
+              {formatDateTimeIn(credential.updated.at, unit.timezone)}, por {credential.updated.name}
+            </Fact>
+          </dl>
+          {last && (
+            <p className="text-sm text-muted-foreground">
+              Último teste em {formatDateTimeIn(last.at, unit.timezone)}: {last.message}
+            </p>
+          )}
+          <ErrorNotice error={error} />
+          <div className="flex flex-wrap gap-2">
+            <Button
+              size="sm"
+              variant="outline"
+              loading={testing}
+              disabled={!!beforeTest}
+              aria-describedby={beforeTest ? why : undefined}
+              onClick={() => void test()}
+            >
+              <PlugZap aria-hidden="true" />
+              Testar conexão
+            </Button>
+            <Button size="sm" variant="outline" disabled={testing} onClick={() => setEditing(true)}>
+              {credential.enabled ? "Alterar ou pausar" : "Alterar ou ligar"}
+            </Button>
+          </div>
+          {beforeTest && (
+            <p id={why} className="text-sm text-muted-foreground">
+              {beforeTest}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            O teste entra na RNDS e sai. Nenhuma dose é criada nem enviada.
+          </p>
+        </>
+      )}
+    </div>
   );
 }
 function Fact({ label, children }: { label: string; children: ReactNode }) {
@@ -307,12 +350,14 @@ function CredentialForm({
   onCancel,
   onSaved,
   onStale,
+  beforeEnabling,
 }: {
   value: C.OfficialRecordUnitSettings;
   data: OfficialRecordsData;
   onCancel?: () => void;
   onSaved: (value: C.OfficialRecordUnitSettings, message: string) => void;
   onStale: () => void;
+  beforeEnabling?: string;
 }) {
   const { unit, credential } = value;
   const [requesterId, setRequester] = useState(credential?.requesterId ?? "");
@@ -403,9 +448,11 @@ function CredentialForm({
         <legend className="px-1 text-sm font-medium">Ligar o envio</legend>
         {!canEnable && (
           <p className="text-sm text-muted-foreground">
-            {swapped || !credential
-              ? "Salve a credencial e teste a conexão antes de ligar."
-              : "Resolva o que falta na lista ao lado e teste a conexão antes de ligar."}
+            {beforeEnabling && !(swapped && credential)
+              ? beforeEnabling
+              : swapped || !credential
+                ? "Salve a credencial e teste a conexão antes de ligar."
+                : "Resolva o que falta na lista ao lado e teste a conexão antes de ligar."}
           </p>
         )}
         <label className="flex items-start gap-3 text-sm">

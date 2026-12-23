@@ -1,5 +1,5 @@
 "use client";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
 import * as C from "@sl/contracts";
@@ -52,6 +52,7 @@ export function SendPanel({
   onClose,
   onChange,
   onOpen,
+  explain,
 }: {
   id: string;
   data: OfficialRecordsData;
@@ -62,6 +63,8 @@ export function SendPanel({
   onChange: () => void;
   /** Abre outra dose no mesmo painel. */
   onOpen: (id: string) => void;
+  /** (ADR-0075) O texto que a tela da matriz põe logo abaixo da situação. As outras telas não passam nada. */
+  explain?: (detail: C.OfficialRecordDetail) => ReactNode;
 }) {
   const state = useLoad(useCallback(() => data.detail(id), [data, id]));
   const { reload } = state;
@@ -93,6 +96,7 @@ export function SendPanel({
             onChange();
           }}
           onOpen={onOpen}
+          explain={explain}
         />
       )}
     </Drawer>
@@ -105,12 +109,14 @@ function Content({
   act,
   onChange,
   onOpen,
+  explain,
 }: {
   detail: C.OfficialRecordDetail;
   data: OfficialRecordsData;
   act: Act;
   onChange: () => void;
   onOpen: (id: string) => void;
+  explain?: (detail: C.OfficialRecordDetail) => ReactNode;
 }) {
   const session = useSession();
   const { item, actions, issues, previousApplicationId: previous, correctedById: corrected } = detail;
@@ -147,6 +153,7 @@ function Content({
             </p>
           )}
         </div>
+        {explain?.(detail)}
         {issues.length > 0 && (
           <ul className="space-y-3 text-sm">
             {issues.map((issue) => {
