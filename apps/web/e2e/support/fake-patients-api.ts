@@ -33,6 +33,9 @@ const ROUTES = [
   // ADR-0040: as mães já cadastradas (antes de `patients/:id`, que só casa com um UUID).
   route("GET", "patients/mother-links/preview", 200, (api) => api.motherLinksPreview()),
   route("POST", "patients/mother-links", 200, (api, _ids, body) => api.applyMotherLinks(body), true),
+  // ADR-0069: o sexo que falta, pelo primeiro nome.
+  route("GET", "patients/sex-backfill/preview", 200, (api) => api.sexBackfillPreview()),
+  route("POST", "patients/sex-backfill", 200, (api, _ids, body) => api.applySexBackfill(body), true),
   route("GET", "patients/:id", 200, (api, [id]) => api.get(id!)),
   route("PATCH", "patients/:id", 200, (api, [id], body) => api.update(id!, body)),
   route("POST", "patients/:id/reveal-identifiers", 200, (api, [id]) => api.revealIdentifiers(id!)),

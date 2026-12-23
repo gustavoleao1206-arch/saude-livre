@@ -7,8 +7,8 @@ import { StockAlertKindSchema, StockAlertSchema } from './stock.js';
 // ADR-0025 (M14a e M14c): a central de avisos junta, na hora, os alertas que os módulos já calculam para quem lê, na
 // unidade pedida. Sem tabela de avisos: só o "visto" por pessoa e a configuração das rotinas prontas da rede.
 
-/** `companies` (0.89.0, ADR-0067): os prazos dos contratos de empresa. */
-export const NOTIFICATION_SOURCES = ['stock', 'finance', 'sales', 'companies'] as const;
+/** `companies` (0.89.0, ADR-0067): os prazos dos contratos de empresa. `purchases` (0.92.0): a sugestão de compra da semana. */
+export const NOTIFICATION_SOURCES = ['stock', 'finance', 'sales', 'companies', 'purchases'] as const;
 export const NotificationSourceSchema = z.enum(NOTIFICATION_SOURCES);
 export type NotificationSource = z.infer<typeof NotificationSourceSchema>;
 export const NOTIFICATION_SOURCE_LABELS: Record<NotificationSource, string> = {
@@ -16,6 +16,7 @@ export const NOTIFICATION_SOURCE_LABELS: Record<NotificationSource, string> = {
   finance: 'Financeiro',
   sales: 'Vendas e caixa',
   companies: 'Empresas e contratos',
+  purchases: 'Compras',
 };
 
 export const CONTRACT_ALERT_KINDS = ['contract_renewal', 'contract_ends', 'contract_adjustment'] as const;
@@ -23,11 +24,17 @@ export const ContractAlertKindSchema = z.enum(CONTRACT_ALERT_KINDS);
 export type ContractAlertKind = z.infer<typeof ContractAlertKindSchema>;
 
 /** `módulo:tipo:entidade` (a entidade, ou a unidade quando o alerta não aponta uma). */
-export const NOTIFICATION_KEY_PATTERN = /^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$/;
+export const NOTIFICATION_KEY_PATTERN = /^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$/;
 export const NotificationKeySchema = z
   .string({ error: 'Chave do aviso inválida' })
   .max(120)
   .regex(NOTIFICATION_KEY_PATTERN, 'Chave do aviso inválida');
+
+/**
+ * (0.92.0, ADR-0025) O financeiro na central: os alertas do módulo mais `title_due_soon` (o título que vence de hoje até o prazo da
+ * rotina), que só a central calcula. A lista de alertas do Financeiro (`GET /finance/alerts`) não muda.
+ */
+export const NotificationFinanceKindSchema = z.enum([...FinanceAlertKindSchema.options, 'title_due_soon']);
 
 const common = {
   key: NotificationKeySchema,
@@ -51,9 +58,15 @@ export const NotificationSchema = z
       entityType: StockAlertSchema.shape.entityType,
       ...common,
     }),
-    z.object({ source: z.literal('finance'), kind: FinanceAlertKindSchema, entityType: z.null(), ...common }),
+    z.object({ source: z.literal('finance'), kind: NotificationFinanceKindSchema, entityType: z.null(), ...common }),
     z.object({ source: z.literal('sales'), kind: SalesAlertKindSchema, entityType: z.null(), ...common }),
     z.object({ source: z.literal('companies'), kind: ContractAlertKindSchema, entityType: z.null(), ...common }),
+    z.object({
+      source: z.literal('purchases'),
+      kind: z.literal('purchase_suggestion'),
+      entityType: z.null(),
+      ...common,
+    }),
   ])
   .meta({ id: 'Notification' });
 export type Notification = z.infer<typeof NotificationSchema>;
@@ -96,6 +109,9 @@ export const NOTIFICATION_ROUTINES = [
   'daily_stock_check',
   'inventory_overdue',
   'open_vial_expired',
+  // (0.92.0, ADR-0025) O título vencendo nos próximos dias e a sugestão de compra da semana.
+  'title_due_soon',
+  'purchase_suggestion_weekly',
 ] as const;
 export const NotificationRoutineSchema = z.enum(NOTIFICATION_ROUTINES, { error: 'Selecione a rotina' });
 export type NotificationRoutine = z.infer<typeof NotificationRoutineSchema>;
@@ -108,6 +124,8 @@ export const NOTIFICATION_ROUTINE_CATALOG: Record<
     readonly kind: string;
     readonly label: string;
     readonly days: { readonly min: number; readonly max: number; readonly default: number } | null;
+    /** (0.92.0) Situação enquanto a rede não configurar: a sugestão de compra da semana nasce desligada. */
+    readonly enabledByDefault: boolean;
   }
 > = {
   temperature_reading_late: {
@@ -115,37 +133,49 @@ export const NOTIFICATION_ROUTINE_CATALOG: Record<
     kind: 'temperature_reading_late',
     label: 'Temperatura sem registro no horário',
     days: null,
+    enabledByDefault: true,
   },
   lot_expiring: {
     source: 'stock',
     kind: 'lot_expiring',
     label: 'Lote perto do vencimento',
     days: { min: 1, max: 90, default: 30 },
+    enabledByDefault: true,
   },
   transfer_to_receive: {
     source: 'stock',
     kind: 'transfer_to_receive',
     label: 'Transferência a receber',
     days: null,
+    enabledByDefault: true,
   },
   package_dose_overdue: {
     source: 'sales',
     kind: 'package_dose_overdue',
     label: 'Dose de pacote atrasada',
     days: null,
+    enabledByDefault: true,
   },
-  title_overdue: { source: 'finance', kind: 'title_overdue', label: 'Título vencido', days: null },
+  title_overdue: {
+    source: 'finance',
+    kind: 'title_overdue',
+    label: 'Título vencido',
+    days: null,
+    enabledByDefault: true,
+  },
   cash_session_day_over: {
     source: 'sales',
     kind: 'cash_session_day_over',
     label: 'Caixa aberto de um dia anterior',
     days: null,
+    enabledByDefault: true,
   },
   daily_stock_check: {
     source: 'stock',
     kind: 'daily_check_pending',
     label: 'Conferência do estoque do dia',
     days: null,
+    enabledByDefault: true,
   },
   /** O prazo é o intervalo máximo entre dois inventários completos aprovados na unidade. */
   inventory_overdue: {
@@ -153,12 +183,28 @@ export const NOTIFICATION_ROUTINE_CATALOG: Record<
     kind: 'inventory_overdue',
     label: 'Inventário completo atrasado',
     days: { min: 1, max: 180, default: 30 },
+    enabledByDefault: true,
   },
   open_vial_expired: {
     source: 'stock',
     kind: 'open_vial_expired',
     label: 'Frasco multidose aberto vencido',
     days: null,
+    enabledByDefault: true,
+  },
+  title_due_soon: {
+    source: 'finance',
+    kind: 'title_due_soon',
+    label: 'Título vencendo nos próximos dias',
+    days: { min: 1, max: 30, default: 7 },
+    enabledByDefault: true,
+  },
+  purchase_suggestion_weekly: {
+    source: 'purchases',
+    kind: 'purchase_suggestion',
+    label: 'Sugestão de compra da semana',
+    days: null,
+    enabledByDefault: false,
   },
 };
 

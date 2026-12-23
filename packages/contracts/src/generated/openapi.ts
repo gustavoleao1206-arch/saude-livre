@@ -1436,6 +1436,46 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  '/api/v1/patients/sex-backfill/preview': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Prévia: quantos pacientes sem sexo o primeiro nome resolve (só contagens)
+     * @description Para cada paciente ativo com o sexo em branco, deduz o sexo do primeiro nome pelo dicionário do ADR-0069. Nome ambíguo ou fora do dicionário fica de fora. "Não informado" não entra: é escolha de quem cadastra. Nada é gravado.
+     */
+    get: operations['previewSexBackfill'];
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  '/api/v1/patients/sex-backfill': {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    get?: never;
+    put?: never;
+    /**
+     * Grava o sexo deduzido nos cadastros que estão em branco
+     * @description `expectedFillable` é o número da prévia que a pessoa viu: se o de agora for outro, 409 e nada é gravado. Preenche até 1.000 por chamada, em lotes travados; o cadastro que deixou de estar em branco desde a prévia é pulado (`skipped`), nunca sobrescrito.
+     */
+    post: operations['applySexBackfill'];
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   '/api/v1/suppliers': {
     parameters: {
       query?: never;
@@ -10707,6 +10747,7 @@ export interface components {
         | 'patient.guardian_required'
         | 'patient.guardian_invalid'
         | 'patient.mother_links_changed'
+        | 'patient.sex_backfill_changed'
         | 'patient.last_legal_guardian'
         | 'patient.inactive'
         | 'patient.invalid_duplicate_target'
@@ -12245,6 +12286,7 @@ export interface components {
         | 'patient.guardian_updated'
         | 'patient.guardian_ended'
         | 'patient.mother_links_applied'
+        | 'patient.sex_backfill_applied'
         | 'patient.consent_recorded'
         | 'patient.usage_limit_reached'
         | 'consent_term.drafted'
@@ -13434,6 +13476,23 @@ export interface components {
       skipped: number;
       preview: components['schemas']['MotherLinkPreview'];
     };
+    SexBackfillPreview: {
+      withoutSex: number;
+      fillable: number;
+      female: number;
+      male: number;
+      ambiguousName: number;
+      /** Format: date-time */
+      checkedAt: string;
+    };
+    SexBackfillApplyRequest: {
+      expectedFillable: number;
+    };
+    SexBackfillResult: {
+      filled: number;
+      skipped: number;
+      preview: components['schemas']['SexBackfillPreview'];
+    };
     SupplierPage: {
       items: components['schemas']['SupplierListItem'][];
       nextCursor: string | null;
@@ -13770,7 +13829,8 @@ export interface components {
             | 'acquirer_debit_open'
             | 'ledger_divergence'
             | 'paid_upfront_to_review'
-            | 'recurring_to_approve';
+            | 'recurring_to_approve'
+            | 'title_due_soon';
           /** @enum {string|null} */
           entityType: null;
           key: string;
@@ -13833,6 +13893,25 @@ export interface components {
           refId: string | null;
           at: string;
           seen: boolean;
+        }
+      | {
+          /** @enum {string} */
+          source: 'purchases';
+          /** @enum {string} */
+          kind: 'purchase_suggestion';
+          /** @enum {string|null} */
+          entityType: null;
+          key: string;
+          /** @enum {string} */
+          severity: 'info' | 'warning' | 'critical';
+          /** Format: uuid */
+          unitId: string | null;
+          unitName: string | null;
+          message: string;
+          /** Format: uuid */
+          refId: string | null;
+          at: string;
+          seen: boolean;
         };
     NotificationSeenRequest: {
       keys: string[];
@@ -13854,7 +13933,9 @@ export interface components {
         | 'cash_session_day_over'
         | 'daily_stock_check'
         | 'inventory_overdue'
-        | 'open_vial_expired';
+        | 'open_vial_expired'
+        | 'title_due_soon'
+        | 'purchase_suggestion_weekly';
       enabled: boolean;
       days: number | null;
       /** Format: date-time */
@@ -13872,7 +13953,9 @@ export interface components {
           | 'cash_session_day_over'
           | 'daily_stock_check'
           | 'inventory_overdue'
-          | 'open_vial_expired';
+          | 'open_vial_expired'
+          | 'title_due_soon'
+          | 'purchase_suggestion_weekly';
         enabled: boolean;
         days?: number | null;
       }[];
@@ -17538,6 +17621,8 @@ export interface components {
         | 'daily_stock_check'
         | 'inventory_overdue'
         | 'open_vial_expired'
+        | 'title_due_soon'
+        | 'purchase_suggestion_weekly'
         | null;
       costs: boolean;
       /** Format: date-time */
@@ -24388,6 +24473,7 @@ export interface components {
         | 'patient.guardian_updated'
         | 'patient.guardian_ended'
         | 'patient.mother_links_applied'
+        | 'patient.sex_backfill_applied'
         | 'patient.consent_recorded'
         | 'patient.usage_limit_reached'
         | 'consent_term.drafted'
@@ -36494,6 +36580,7 @@ export interface operations {
           | 'patient.guardian_updated'
           | 'patient.guardian_ended'
           | 'patient.mother_links_applied'
+          | 'patient.sex_backfill_applied'
           | 'patient.consent_recorded'
           | 'patient.usage_limit_reached'
           | 'consent_term.drafted'
@@ -39547,6 +39634,118 @@ export interface operations {
         };
       };
       /** @description Problem (application/problem+json): `conflict.idempotency`, `patient.mother_links_changed` */
+      409: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  previewSexBackfill: {
+    parameters: {
+      query?: never;
+      header?: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody?: never;
+    responses: {
+      /** @description Contagens */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SexBackfillPreview'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+    };
+  };
+  applySexBackfill: {
+    parameters: {
+      query?: never;
+      header: {
+        /** @description Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela. */
+        'x-unit-id'?: string;
+        /** @description Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`). */
+        'Idempotency-Key': string;
+      };
+      path?: never;
+      cookie?: never;
+    };
+    requestBody: {
+      content: {
+        'application/json': components['schemas']['SexBackfillApplyRequest'];
+      };
+    };
+    responses: {
+      /** @description Resultado e a prévia de depois */
+      200: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/json': components['schemas']['SexBackfillResult'];
+        };
+      };
+      /** @description Problem (application/problem+json): `validation_failed` */
+      400: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired` */
+      401: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed` */
+      403: {
+        headers: {
+          [name: string]: unknown;
+        };
+        content: {
+          'application/problem+json': components['schemas']['Problem'];
+          'application/json': components['schemas']['Problem'];
+        };
+      };
+      /** @description Problem (application/problem+json): `conflict.idempotency`, `patient.sex_backfill_changed` */
       409: {
         headers: {
           [name: string]: unknown;

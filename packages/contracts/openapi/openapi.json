@@ -6053,6 +6053,7 @@
                 "patient.guardian_updated",
                 "patient.guardian_ended",
                 "patient.mother_links_applied",
+                "patient.sex_backfill_applied",
                 "patient.consent_recorded",
                 "patient.usage_limit_reached",
                 "consent_term.drafted",
@@ -11169,6 +11170,183 @@
           }
         },
         "summary": "Liga as mães encontradas como mãe, responsável legal e financeira",
+        "tags": [
+          "pacientes"
+        ]
+      }
+    },
+    "/api/v1/patients/sex-backfill/preview": {
+      "get": {
+        "description": "Para cada paciente ativo com o sexo em branco, deduz o sexo do primeiro nome pelo dicionário do ADR-0069. Nome ambíguo ou fora do dicionário fica de fora. \"Não informado\" não entra: é escolha de quem cadastra. Nada é gravado.",
+        "operationId": "previewSexBackfill",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Contagens",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SexBackfillPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Prévia: quantos pacientes sem sexo o primeiro nome resolve (só contagens)",
+        "tags": [
+          "pacientes"
+        ]
+      }
+    },
+    "/api/v1/patients/sex-backfill": {
+      "post": {
+        "description": "`expectedFillable` é o número da prévia que a pessoa viu: se o de agora for outro, 409 e nada é gravado. Preenche até 1.000 por chamada, em lotes travados; o cadastro que deixou de estar em branco desde a prévia é pulado (`skipped`), nunca sobrescrito.",
+        "operationId": "applySexBackfill",
+        "parameters": [
+          {
+            "name": "x-unit-id",
+            "in": "header",
+            "description": "Unidade em que a requisição age (UUID). Sem o cabeçalho, vale a unidade ativa da sessão (`PUT /me/active-unit`). Precisa ser uma unidade ativa com vínculo do usuário (com vínculo de rede, qualquer unidade ativa da rede); caso contrário, 403 `access.unit_not_allowed` (auditado). As permissões de unidade são conferidas nela.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "Chave única por tentativa (8–255 caracteres ASCII visíveis, ex.: UUID). Repetir a mesma chave com o mesmo corpo em até 24 h devolve o resultado da primeira execução sem repeti-la; com outro corpo, ou enquanto a primeira ainda roda, responde `conflict.idempotency`. **Obrigatório** nesta rota (sem ele, `validation_failed`).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SexBackfillApplyRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Resultado e a prévia de depois",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SexBackfillResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Problem (application/problem+json): `validation_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem (application/problem+json): `auth.unauthenticated`, `auth.session_expired`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Problem (application/problem+json): `auth.tenant_suspended`, `auth.mfa_required`, `auth.password_change_required`, `auth.mfa_enrollment_required`, `access.forbidden`, `access.unit_not_allowed`, `auth.csrf_failed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Problem (application/problem+json): `conflict.idempotency`, `patient.sex_backfill_changed`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              },
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "summary": "Grava o sexo deduzido nos cadastros que estão em branco",
         "tags": [
           "pacientes"
         ]
@@ -84339,6 +84517,7 @@
               "patient.guardian_required",
               "patient.guardian_invalid",
               "patient.mother_links_changed",
+              "patient.sex_backfill_changed",
               "patient.last_legal_guardian",
               "patient.inactive",
               "patient.invalid_duplicate_target",
@@ -87423,6 +87602,7 @@
               "patient.guardian_updated",
               "patient.guardian_ended",
               "patient.mother_links_applied",
+              "patient.sex_backfill_applied",
               "patient.consent_recorded",
               "patient.usage_limit_reached",
               "consent_term.drafted",
@@ -90965,6 +91145,87 @@
         ],
         "additionalProperties": false
       },
+      "SexBackfillPreview": {
+        "type": "object",
+        "properties": {
+          "withoutSex": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "fillable": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "female": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "male": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "ambiguousName": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "checkedAt": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          }
+        },
+        "required": [
+          "withoutSex",
+          "fillable",
+          "female",
+          "male",
+          "ambiguousName",
+          "checkedAt"
+        ],
+        "additionalProperties": false
+      },
+      "SexBackfillApplyRequest": {
+        "type": "object",
+        "properties": {
+          "expectedFillable": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 1000000
+          }
+        },
+        "required": [
+          "expectedFillable"
+        ]
+      },
+      "SexBackfillResult": {
+        "type": "object",
+        "properties": {
+          "filled": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "skipped": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "preview": {
+            "$ref": "#/components/schemas/SexBackfillPreview"
+          }
+        },
+        "required": [
+          "filled",
+          "skipped",
+          "preview"
+        ],
+        "additionalProperties": false
+      },
       "SupplierPage": {
         "type": "object",
         "properties": {
@@ -91660,7 +91921,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -91733,7 +91994,8 @@
                   "acquirer_debit_open",
                   "ledger_divergence",
                   "paid_upfront_to_review",
-                  "recurring_to_approve"
+                  "recurring_to_approve",
+                  "title_due_soon"
                 ]
               },
               "entityType": {
@@ -91746,7 +92008,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -91832,7 +92094,7 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -91910,7 +92172,83 @@
               "key": {
                 "type": "string",
                 "maxLength": 120,
-                "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+              },
+              "severity": {
+                "type": "string",
+                "enum": [
+                  "info",
+                  "warning",
+                  "critical"
+                ]
+              },
+              "unitId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "unitName": {
+                "nullable": true,
+                "type": "string"
+              },
+              "message": {
+                "type": "string"
+              },
+              "refId": {
+                "nullable": true,
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              "at": {
+                "type": "string"
+              },
+              "seen": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "source",
+              "kind",
+              "entityType",
+              "key",
+              "severity",
+              "unitId",
+              "unitName",
+              "message",
+              "refId",
+              "at",
+              "seen"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "source": {
+                "type": "string",
+                "enum": [
+                  "purchases"
+                ]
+              },
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "purchase_suggestion"
+                ]
+              },
+              "entityType": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  null
+                ]
+              },
+              "key": {
+                "type": "string",
+                "maxLength": 120,
+                "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
               },
               "severity": {
                 "type": "string",
@@ -91973,7 +92311,7 @@
             "items": {
               "type": "string",
               "maxLength": 120,
-              "pattern": "^(stock|finance|sales|companies):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
+              "pattern": "^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$"
             }
           }
         },
@@ -92024,7 +92362,9 @@
               "cash_session_day_over",
               "daily_stock_check",
               "inventory_overdue",
-              "open_vial_expired"
+              "open_vial_expired",
+              "title_due_soon",
+              "purchase_suggestion_weekly"
             ]
           },
           "enabled": {
@@ -92055,8 +92395,8 @@
         "type": "object",
         "properties": {
           "items": {
-            "minItems": 9,
-            "maxItems": 9,
+            "minItems": 11,
+            "maxItems": 11,
             "type": "array",
             "items": {
               "type": "object",
@@ -92072,7 +92412,9 @@
                     "cash_session_day_over",
                     "daily_stock_check",
                     "inventory_overdue",
-                    "open_vial_expired"
+                    "open_vial_expired",
+                    "title_due_soon",
+                    "purchase_suggestion_weekly"
                   ]
                 },
                 "enabled": {
@@ -106759,7 +107101,9 @@
               "cash_session_day_over",
               "daily_stock_check",
               "inventory_overdue",
-              "open_vial_expired"
+              "open_vial_expired",
+              "title_due_soon",
+              "purchase_suggestion_weekly"
             ]
           },
           "costs": {
@@ -131031,6 +131375,7 @@
               "patient.guardian_updated",
               "patient.guardian_ended",
               "patient.mother_links_applied",
+              "patient.sex_backfill_applied",
               "patient.consent_recorded",
               "patient.usage_limit_reached",
               "consent_term.drafted",

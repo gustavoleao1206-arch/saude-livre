@@ -80,7 +80,7 @@ describe('conferência do estoque físico (0.40.0)', () => {
       NOTIFICATION_ROUTINES.map((routine) => ({
         routine,
         enabled: true,
-        days: routine === 'lot_expiring' ? 30 : routine === 'inventory_overdue' ? overdue : null,
+        days: routine === 'inventory_overdue' ? overdue : (NOTIFICATION_ROUTINE_CATALOG[routine].days?.default ?? null),
       }));
     expect(NotificationSettingsUpdateSchema.safeParse({ items: items(30) }).success).toBe(true);
     for (const bad of [null, 0, 181]) {
