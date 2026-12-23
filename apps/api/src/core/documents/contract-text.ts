@@ -55,10 +55,15 @@ export function fold(text: string): string {
   return out;
 }
 
-const CPF = /(?<![\d./-])\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?![\d/]|\.\d)/g;
-const RG = /\b(RG|R\.G\.|Identidade)((?:\s*(?:n[ºo°.]*|:|sob|civil))*\s*)[\d.xX-]{5,}/gi;
+/** O CPF com ou sem pontuação, com espaço no meio ou partido entre duas linhas. */
+const CPF = /(?<![\d./-])\d{3}\s?[.,]?\s?\d{3}\s?[.,]?\s?\d{3}\s?[-–—./]?\s?\d{2}(?![\d/]|[.,]\d)/g;
+const RG =
+  /\b(RG|R\.G\.|Identidade)((?:\s*(?:n[ºo°.]*|:|sob|civil|RG))*\s*)(?:[A-Z]{2}\s?[-–.]?\s?)?\d[\d.\sxX-]{3,}[\dxX]/gi;
 /** O documento pessoal de quem assina não interessa ao cadastro. */
 export const maskPersonal = (text: string): string => text.replace(CPF, '•••').replace(RG, '$1$2•••');
+/** O nome sem o CPF: a razão social do MEI termina com o número da pessoa. */
+export const withoutPersonal = (text: string): string =>
+  oneLine(maskPersonal(text).replace(/(?:\bCPF\b[\s:nNºo°.]*)?•••/g, ' ')).replace(/[\s,;:–-]+$/, '');
 
 /** Uma linha, sem espaço sobrando. */
 export const oneLine = (text: string): string => text.replace(/\s+/g, ' ').trim();
@@ -76,6 +81,8 @@ export class ContractText {
   /** Igual a `folded`, com espaço no lugar da quebra de linha que só segue o parágrafo. */
   readonly flat: string;
   readonly lines: readonly TextLine[];
+  /** Onde estão os documentos pessoais: o trecho cortado no meio de um deles também sai mascarado. */
+  private readonly personal: readonly { start: number; end: number }[];
   private parts: readonly Sentence[] | null = null;
 
   constructor(pages: readonly ContractPage[]) {
@@ -103,6 +110,28 @@ export class ContractText {
     this.folded = fold(text);
     this.flat = this.folded.replace(/\n/g, (_, at: number) => (this.startsItem(at + 1) ? '\n' : ' '));
     this.lines = lines;
+    this.personal = [CPF, RG].flatMap((re) =>
+      [...text.matchAll(re)].map((m) => ({
+        start: m.index + (m[1] === undefined ? 0 : m[1].length + m[2]!.length),
+        end: m.index + m[0].length,
+      })),
+    );
+  }
+
+  /** O pedaço do texto, sem CPF nem RG. */
+  private open(start: number, end: number): string {
+    const hidden = this.personal
+      .filter((p) => p.start < end && p.end > start)
+      .sort((a, b) => a.start - b.start || b.end - a.end);
+    let out = '';
+    let at = start;
+    for (const p of hidden) {
+      if (p.end <= at) continue;
+      if (p.start >= at) out += this.text.slice(at, p.start);
+      out += '•••';
+      at = p.end;
+    }
+    return out + this.text.slice(at, Math.max(at, end));
   }
 
   /** A linha abre outra cláusula, outro item ou outro rótulo ("Fim: …"). */
@@ -196,7 +225,7 @@ export class ContractText {
       while (from > sentence.start && !/\s/.test(this.text[from - 1]!)) from--;
       while (to < sentence.end && !/\s/.test(this.text[to]!)) to++;
     }
-    const cut = oneLine(maskPersonal(this.text.slice(from, to)));
+    const cut = oneLine(this.open(from, to));
     return `${from > sentence.start ? '… ' : ''}${cut}${to < sentence.end ? ' …' : ''}`.slice(0, MAX_QUOTE * 2);
   }
 }

@@ -1,5 +1,5 @@
 import { isValidCnpj, normalizeCnpj, normalizePhone, UF_CODES } from '@sl/contracts';
-import { type ContractText, type Excerpt, oneLine } from './contract-text.js';
+import { type ContractText, type Excerpt, maskPersonal, oneLine, withoutPersonal } from './contract-text.js';
 
 /**
  * (ADR-0067) As partes do contrato: quem são, pelo papel que o texto dá a cada uma, e a qualificação delas. Quem é a clínica e quem é
@@ -120,7 +120,7 @@ function segments(doc: ContractText, end: number): Segment[] {
 }
 
 const NAME_STOP =
-  /,?\s*(?:pessoa\s+juridica|inscrit[oa]|sociedade|empresa\s+(?:privada|individual)|com\s+sede|estabelecid|cnpj|c\.n\.p\.j|com\s+registro|entidade|associacao\s+civil|neste\s+ato|situad|localizad|doravante|nome\s+fantasia|\(|\n\s*(?:cnpj|endereco|razao)|\s[-–]\s*cnpj)/;
+  /,?\s*(?:pessoa\s+(?:juridica|fisica)|brasileir[oa]|portador|cpf|c\.p\.f|\brg\b|cedula\s+de|residente|domiciliad|solteir[oa]|casad[oa]|divorciad|viuv[oa]|nascid[oa]|maior,|inscrit[oa]|sociedade|empresa\s+(?:privada|individual)|com\s+sede|estabelecid|cnpj|c\.n\.p\.j|com\s+registro|entidade|associacao\s+civil|neste\s+ato|situad|localizad|doravante|nome\s+fantasia|\(|\n\s*(?:cnpj|endereco|razao)|\s[-–]\s*cnpj)/;
 
 /** O nome antes da qualificação, sem o rótulo da parte nem "de um lado". */
 function nameIn(doc: ContractText, segment: Segment, cnpjAt: number | null): { start: number; end: number } | null {
@@ -287,6 +287,9 @@ function representativeIn(doc: ContractText, segment: Segment, put: Put): void {
   if (office) put('representativeRole', from + office.index, from + office.index + office[1]!.length);
 }
 
+const NAME_KEYS = new Set<PartyFieldKey>(['corporateName', 'tradeName', 'contactName', 'representativeName']);
+const WITHOUT_CPF = 'O nome no PDF traz o CPF da pessoa, que não é copiado. Confira a razão social.';
+
 function detailsOf(
   doc: ContractText,
   segment: Segment,
@@ -296,8 +299,17 @@ function detailsOf(
   const put: Put = (key, start, end, clean) => {
     if (fields[key]) return;
     const raw = oneLine(doc.text.slice(start, end)).replace(/^[\s,;:–-]+|[\s,;:–-]+$/g, '');
-    const value = clean ? clean(raw, doc.folded.slice(start, end).trim()) : raw;
-    if (value) fields[key] = { value, source: doc.excerpt(start, end) };
+    const value = clean
+      ? clean(raw, doc.folded.slice(start, end).trim())
+      : NAME_KEYS.has(key)
+        ? withoutPersonal(raw)
+        : maskPersonal(raw);
+    if (value)
+      fields[key] = {
+        value,
+        source: doc.excerpt(start, end),
+        ...(key === 'corporateName' && value !== raw ? { note: WITHOUT_CPF } : {}),
+      };
   };
   const area = doc.flat.slice(segment.start, segment.end);
   const labelled = (key: PartyFieldKey, pattern: RegExp, clean?: (v: string) => string | null): void => {
@@ -356,7 +368,7 @@ export function readParties(doc: ContractText): PartyFound[] {
       if (name && hint !== null)
         out.push({
           cnpj: null,
-          name: oneLine(doc.text.slice(name.start, name.end)),
+          name: withoutPersonal(doc.text.slice(name.start, name.end)),
           roleText,
           hint,
           source: doc.excerpt(name.start, name.end),
@@ -377,7 +389,7 @@ export function readParties(doc: ContractText): PartyFound[] {
       const fields = detailsOf(doc, own.length === 1 ? segment : part, partName ?? (own.length > 1 ? null : name));
       out.push({
         cnpj: c.cnpj,
-        name: name ? oneLine(doc.text.slice(name.start, name.end)) : '',
+        name: name ? withoutPersonal(doc.text.slice(name.start, name.end)) : '',
         roleText,
         hint,
         source: doc.excerpt(c.start, c.end),
@@ -386,7 +398,7 @@ export function readParties(doc: ContractText): PartyFound[] {
             ? {
                 ...fields,
                 corporateName: {
-                  value: oneLine(doc.text.slice(name.start, name.end)),
+                  value: withoutPersonal(doc.text.slice(name.start, name.end)),
                   source: doc.excerpt(name.start, name.end),
                 },
               }

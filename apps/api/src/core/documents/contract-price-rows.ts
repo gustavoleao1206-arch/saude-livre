@@ -5,13 +5,15 @@ import {
   countOf,
   type Excerpt,
   fold,
+  maskPersonal,
   oneLine,
   type TextLine,
 } from './contract-text.js';
 
 /**
  * (ADR-0067) Os preços do contrato: a tabela, mesmo quando continua na outra folha, e o preço escrito no meio da cláusula. A dose
- * avulsa e o pacote ficam separados, e o total do pacote nunca vira preço por dose. Dúvida vira aviso para a pessoa, não valor.
+ * avulsa e o pacote ficam separados, e o total do pacote nunca vira preço por dose. Dúvida vira aviso para a pessoa, não valor:
+ * quando não dá para saber qual é o preço, ele fica em branco, com o motivo.
  */
 export interface PriceFound {
   readonly description: string;
@@ -141,14 +143,35 @@ const SECTION =
 const ENDS =
   /^(clausula|paragrafo|§|obs|observac|\d{1,2}(\.\d{1,2})+\s|as\s+partes|e,?\s+por\s+estarem|testemunhas|assinatura|total\s+geral)/;
 
-const kindOfSection = (folded: string): ContractPriceKind | null =>
-  /pacote|combo/.test(folded)
+interface Section {
+  readonly kind: ContractPriceKind;
+  /** "Doses avulsas": o preço é de uma dose. Só "Vacinas" não diz isso. */
+  readonly single: boolean;
+}
+const sectionOf = (folded: string): Section | null => {
+  const kind = /pacote|combo/.test(folded)
     ? 'package'
     : /servico|procedimento|exame/.test(folded)
       ? 'service'
       : /dose|vacina/.test(folded)
         ? 'vaccine'
         : null;
+  return kind && { kind, single: /avulsa/.test(folded) };
+};
+
+const PER_DOSE = /\bunitari[oa]\b|\b(?:por|cada|da|de|uma)\s+dose\b|\bavulsa\b|\bdose$/;
+
+/** O que sobra do título da coluna de preço sem as palavras de preço: "Preço Ponta Verde" → "ponta verde". */
+const columnLabel = (text: string): string =>
+  oneLine(
+    text.replace(
+      /\b(?:precos?|valor(?:es)?|unitari[oa]|total|avulsa|doses?|pacotes?|combos?|esquema|completo|convenio|unidades?|clinica|filial|por|para|n?[ao]s?|d[aeo]s?|em)\b|r[$s]|[()/:–-]/g,
+      ' ',
+    ),
+  );
+/** Títulos que não são de unidade: forma de pagamento ou tipo de pessoa. */
+const NOT_A_PLACE =
+  /\b(vista|prazo|pix|cartao|credito|debito|boleto|dinheiro|especie|parcelad[oa]|colaborador(?:es)?|funcionari[oa]s?|dependentes?|titular(?:es)?|associad[oa]s?|beneficiari[oa]s?|conveniad[oa]s?|criancas?|adult[oa]s?|pediatric[oa]|infantil|idos[oa]s?|final|com|sem|desconto|novo|atual|anterior|antigo|vigente)\b/;
 
 /** "3 doses", "3 (três) doses", "pacote com 3". */
 export function dosesIn(folded: string): number | null {
@@ -167,11 +190,16 @@ interface Table {
   readonly spans: { start: number; end: number }[];
 }
 
+interface Money {
+  readonly column: HeaderColumn;
+  readonly amount: string;
+}
 interface Draft {
   cells: Map<Column, string>;
-  extraMoney: string[];
+  /** Todos os valores da linha, cada um com a coluna dele. */
+  money: Money[];
   lines: TextLine[];
-  section: ContractPriceKind | null;
+  section: Section | null;
 }
 
 export function readPriceTables(doc: ContractText): Table {
@@ -180,7 +208,7 @@ export function readPriceTables(doc: ContractText): Table {
   const { lines } = doc;
   const foldedLine = (line: TextLine): string => doc.folded.slice(line.start, line.end);
   let columns: HeaderColumn[] | null = null;
-  let section: ContractPriceKind | null = null;
+  let section: Section | null = null;
   let open: Draft | null = null;
   let idle = 0;
   let start = 0;
@@ -221,29 +249,30 @@ export function readPriceTables(doc: ContractText): Table {
         if (columns) close(line.start);
         start = line.start;
         const above = lines[i - 1] ? foldedLine(lines[i - 1]!) : '';
-        section = SECTION.test(above) ? kindOfSection(above) : null;
+        section = SECTION.test(above) ? sectionOf(above) : null;
       }
       columns = next;
       i += height - 1;
       continue;
     }
     if (!columns) continue;
-    if (ENDS.test(folded) || (/^anexo\b/.test(folded) && amountIn(folded) === null)) {
+    const placed = place(line, columns);
+    // "1.1  Hepatite B  R$ 250,00" é uma linha numerada da tabela, e não a cláusula 1.1.
+    const numbered = /^\d{1,2}(\.\d{1,2})+\s/.test(folded) && placed.money.length > 0 && placed.cells.has('name');
+    if ((ENDS.test(folded) && !numbered) || (/^anexo\b/.test(folded) && amountIn(folded) === null)) {
       close(line.start);
       continue;
     }
-    const placed = place(line, columns);
-    const money = placed.money;
-    if (money) {
+    if (placed.money.length > 0) {
       flush();
       idle = 0;
-      open = { cells: placed.cells, extraMoney: placed.extra, lines: [line], section };
+      open = { ...placed, lines: [line], section };
       continue;
     }
     const name = placed.cells.get('name') ?? '';
     if (SECTION.test(folded) && !/\d+\s*dose/.test(folded)) {
       flush();
-      section = kindOfSection(folded);
+      section = sectionOf(folded);
       idle = 0;
       continue;
     }
@@ -268,12 +297,12 @@ export function readPriceTables(doc: ContractText): Table {
       folded.length < 100 &&
       below &&
       !place(below, columns).cells.get('name') &&
-      place(below, columns).money
+      place(below, columns).money.length > 0
     ) {
       flush();
       const next = place(below, columns);
       next.cells.set('name', name);
-      open = { cells: next.cells, extraMoney: next.extra, lines: [line, below], section };
+      open = { ...next, lines: [line, below], section };
       idle = 0;
       i++;
       continue;
@@ -285,13 +314,9 @@ export function readPriceTables(doc: ContractText): Table {
 }
 
 /** Cada célula na coluna mais próxima do cabeçalho; um valor em reais nunca cai na coluna do nome. */
-function place(
-  line: TextLine,
-  columns: readonly HeaderColumn[],
-): { cells: Map<Column, string>; extra: string[]; money: boolean } {
+function place(line: TextLine, columns: readonly HeaderColumn[]): { cells: Map<Column, string>; money: Money[] } {
   const cells = new Map<Column, string>();
-  const extra: string[] = [];
-  let money = false;
+  const money: Money[] = [];
   const isMoney = (c: Column): boolean => c === 'price' || c === 'package' || c === 'list';
   for (const cell of cellsOf(line.words)) {
     const amount = amountIn(cell.folded);
@@ -309,15 +334,12 @@ function place(
     const best = [...options].sort((a, b) => distance(a) - distance(b))[0];
     if (!best) continue;
     if (amount !== null && isMoney(best.kind)) {
-      money = true;
-      if (cells.has(best.kind)) {
-        extra.push(amount);
-        continue;
-      }
+      money.push({ column: best, amount });
+      if (cells.has(best.kind)) continue;
     }
     cells.set(best.kind, `${cells.get(best.kind) ?? ''} ${cell.text}`.trim());
   }
-  return { cells, extra, money };
+  return { cells, money };
 }
 
 const percentIn = (folded: string): string | null => {
@@ -326,23 +348,42 @@ const percentIn = (folded: string): string | null => {
   return value > 0 && value < 100 ? value.toFixed(2) : null;
 };
 const clean = (text: string, max: number): string | null =>
-  oneLine(text.replace(/\.{3,}|_{3,}/g, ' '))
+  oneLine(maskPersonal(text).replace(/\.{3,}|_{3,}/g, ' '))
     .replace(/^[\s–:;,.-]+|[\s–:;,-]+$/g, '')
     .slice(0, max) || null;
 
+/** Uma coluna de preço por unidade ("Preço Serraria | Preço Ponta Verde"): os nomes, ou nulo quando não é esse o caso. */
+function placeColumns(draft: Draft, columns: readonly HeaderColumn[]): string[] | null {
+  const repeated = (['price', 'package'] as const).filter((k) => columns.filter((c) => c.kind === k).length > 1);
+  if (repeated.length === 0 || draft.cells.has('unit')) return null;
+  const labels = columns.filter((c) => repeated.some((k) => k === c.kind)).map((c) => columnLabel(c.text));
+  const unique = [...new Set(labels)];
+  return unique.length > 1 && unique.every((l) => /[a-z]{3}/.test(l) && !NOT_A_PLACE.test(l)) ? unique : null;
+}
+
 /** As linhas de preço de uma linha da tabela: com a dose avulsa e o pacote lado a lado, são duas. */
 function rowsOf(doc: ContractText, draft: Draft, columns: readonly HeaderColumn[]): PriceFound[] {
+  const places = placeColumns(draft, columns);
+  if (places)
+    return places.flatMap((label) => {
+      const own = columns.filter((c) => (c.kind !== 'price' && c.kind !== 'package') || columnLabel(c.text) === label);
+      const money = draft.money.filter((m) => own.includes(m.column));
+      const cells = new Map([...draft.cells].filter(([kind]) => kind !== 'price' && kind !== 'package'));
+      for (const m of money) if (m.column.kind !== 'list') cells.set(m.column.kind, `R$ ${m.amount.replace('.', ',')}`);
+      cells.set('unit', label);
+      return cells.has('price') || cells.has('package') ? rowsOf(doc, { ...draft, cells, money }, own) : [];
+    });
   const get = (kind: Column): string => draft.cells.get(kind) ?? '';
   const amount = (kind: Column): string | null => amountIn(fold(get(kind)));
-  const description = clean(get('name').replace(/^\d{1,3}\s*[.)–-]?\s+(?=\D)/, ''), 300);
+  const description = clean(get('name').replace(/^\d{1,3}(?:\.\d{1,2})*\s*[.)–-]?\s+(?=\D)/, ''), 300);
   if (!description) return [];
   const folded = fold(description);
   const at = { start: draft.lines[0]!.start, end: draft.lines.at(-1)!.end };
   const written =
     dosesIn(folded) ??
     (/^\D*\d{1,2}\D*$/.test(get('doses')) ? Number(/\d{1,2}/.exec(get('doses'))![0]) : dosesIn(fold(get('doses'))));
-  const isPackage = /\b(pacote|combo|kit|esquema\s+completo)\b/.test(folded) || draft.section === 'package';
-  const isSingle = /\b(dose\s+avulsa|avulsa|por\s+dose|dose\s+unica)\b/.test(folded) || draft.section === 'vaccine';
+  const isPackage = /\b(pacote|combo|kit|esquema\s+completo)\b/.test(folded) || draft.section?.kind === 'package';
+  const isSingle = /\b(dose\s+avulsa|avulsa|por\s+dose|dose\s+unica)\b/.test(folded) || draft.section?.single === true;
   const discount = percentIn(fold(get('discount')));
   const list = amount('list');
   const base = {
@@ -352,17 +393,21 @@ function rowsOf(doc: ContractText, draft: Draft, columns: readonly HeaderColumn[
     removed: false,
     source: { ...doc.excerpt(at.start, at.end), quote: rowQuote(draft) },
   };
-  const issues =
-    draft.extraMoney.length > 0 ? ['Há mais de um valor na mesma linha. Confira qual é o preço do convênio.'] : [];
+  // Dois preços para o mesmo item, sem o título dizer de quem é cada um: a pessoa informa o que vale.
+  const doubtful = (['price', 'package'] as const).some(
+    (k) => new Set(draft.money.filter((m) => m.column.kind === k).map((m) => m.amount)).size > 1,
+  );
   const make = (
     kind: ContractPriceKind | null,
     quantity: number,
     price: string | null,
     extra: string[] = [],
   ): PriceFound => {
-    const own = [...issues, ...extra];
-    let final = price;
-    if (final === null && list !== null && discount !== null) {
+    const own = doubtful ? ['Há mais de um preço na mesma linha do PDF. Informe o do convênio.', ...extra] : [...extra];
+    let final = doubtful ? null : price;
+    if (doubtful) {
+      // Sem conta nenhuma sobre um valor em dúvida.
+    } else if (final === null && list !== null && discount !== null) {
       final = discounted(list, discount);
       own.push(`Preço calculado: ${br(list)} menos ${discount.replace('.', ',')}%. O PDF não traz o valor final.`);
     } else if (
@@ -384,14 +429,15 @@ function rowsOf(doc: ContractText, draft: Draft, columns: readonly HeaderColumn[
       issue: own.join(' ') || null,
     };
   };
+  const kindHere = draft.section?.kind ?? null;
   const single = amount('price');
   const total = amount('package');
   const hasSingle = columns.some((c) => c.kind === 'price');
   if (single !== null && total !== null) {
     // Uma dose só, com unitário e total iguais, é a mesma linha.
-    if (!isPackage && (written === null || written === 1) && single === total) return [make(draft.section, 1, single)];
+    if (!isPackage && (written === null || written === 1) && single === total) return [make(kindHere, 1, single)];
     return [
-      ...(isPackage ? [] : [make(draft.section === 'service' ? 'service' : 'vaccine', 1, single)]),
+      ...(isPackage ? [] : [make(kindHere === 'service' ? 'service' : 'vaccine', 1, single)]),
       make('package', written ?? 1, total, written === null ? ['O PDF não diz quantas doses o pacote tem.'] : []),
     ];
   }
@@ -402,7 +448,7 @@ function rowsOf(doc: ContractText, draft: Draft, columns: readonly HeaderColumn[
     ];
   // "Hepatite B — 3 doses — R$ 690,00": o texto não diz se o valor é de cada dose ou do total.
   if (written !== null && written > 1 && !isSingle && value !== null) {
-    const perDose = columns.some((c) => c.kind === 'price' && /unitario|por\s+dose|dose|avulsa/.test(c.text));
+    const perDose = columns.some((c) => c.kind === 'price' && PER_DOSE.test(oneLine(c.text)));
     return perDose
       ? [make('vaccine', 1, value)]
       : [
@@ -411,18 +457,19 @@ function rowsOf(doc: ContractText, draft: Draft, columns: readonly HeaderColumn[
           ]),
         ];
   }
-  return [make(isSingle ? 'vaccine' : draft.section, 1, value)];
+  return [make(isSingle ? 'vaccine' : kindHere, 1, value)];
 }
 
 const rowQuote = (draft: Draft): string =>
-  draft.lines
-    .map((l) =>
-      cellsOf(l.words)
-        .map((c) => c.text)
-        .join(' | '),
-    )
-    .join(' ')
-    .slice(0, 300);
+  maskPersonal(
+    draft.lines
+      .map((l) =>
+        cellsOf(l.words)
+          .map((c) => c.text)
+          .join(' | '),
+      )
+      .join(' '),
+  ).slice(0, 300);
 const br = (money: string): string => `R$ ${money.replace('.', ',')}`;
 
 /** O preço com o desconto, em centavos inteiros. */
@@ -437,6 +484,10 @@ export function discounted(list: string, percent: string): string {
 const IN_TEXT = /r[$s]\s*(\d{1,3}(?:\.\d{3})+(?:,\d{2})?|\d{1,6}(?:,\d{2})?)(?![\d,.]\d)/g;
 const ITEM =
   /\b(?:vacinas?|imunizantes?|servicos?\s+de|consultas?\s+de|exames?\s+de)\s+(?:contra\s+(?:a\s+|o\s+)?|d[aeo]\s+)?((?:[a-z0-9-]+)(?:\s+(?!(?:no|na|nos|nas|em|por|pel[oa]|com|sera|fica[a-z]*|passa[a-z]*|tera|custa[a-z]*|vale[a-z]*|r[$s]?|cujo|e|que|ao|a|o|valor|preco|doses?|avulsa|pacote|para)\b)[a-z0-9()-]+){0,4})/;
+
+/** O valor citado só para comparar. */
+const BEFORE_VALUE =
+  /\b(?:antes|anterior(?:mente)?|antig[oa]|ate\s+entao|(?:no|em)\s+(?:lugar|vez)\s+de|em\s+substituicao\s+ao?)\b[^,;.]{0,30}$|\b(?:economia|desconto)\s+de\s*$/;
 
 /** "A dose avulsa da vacina contra Hepatite B custa R$ 250,00 e o pacote de 3 doses, R$ 690,00." */
 export function readPriceSentences(doc: ContractText, skip: readonly { start: number; end: number }[]): PriceFound[] {
@@ -463,11 +514,27 @@ export function readPriceSentences(doc: ContractText, skip: readonly { start: nu
     }
     if (!/\b(dose|doses|pacote|combo|vacina|vacinas|consulta|exame|servico)\b/.test(folded)) continue;
     if (/\b(multa|juros|tarifa|taxa|minimo|teto|limite|frete|deslocamento)\b/.test(folded)) continue;
-    const seen = [...folded.matchAll(IN_TEXT)];
     let from = 0;
-    seen.forEach((m) => {
+    /** A linha do valor anterior desta frase. */
+    let last: number | null = null;
+    /** O valor anterior já passou: o próximo é o novo, mesmo com o item escrito depois. */
+    let replaced = false;
+    for (const m of folded.matchAll(IN_TEXT)) {
       const context = folded.slice(from, m.index);
       const contextAt = from;
+      const after = folded.slice(m.index + m[0].length).replace(/^\s*\([^)]{0,120}\)/, '');
+      // "de R$ 250,00 (…) para R$ 230,00", "custava R$ 250,00, passa a R$ 230,00": o primeiro é o preço anterior ou cheio.
+      if (
+        (/^\s*,?\s*(?:para|por)\s+(?:o\s+valor\s+de\s+)?r[$s]\s*\d/.test(after) &&
+          /\b(?:de|do\s+valor\s+de)\s*$/.test(context)) ||
+        /^\s*,?\s*(?:e\s+)?(?:pass(?:a|am|ara|arao|ando)|sera\s+(?:de|reajustad))\b[^;.]{0,60}?r[$s]\s*\d/.test(
+          after,
+        ) ||
+        BEFORE_VALUE.test(context)
+      ) {
+        replaced = true;
+        continue;
+      }
       from = m.index + m[0].length;
       const price = amountIn(`r$ ${m[1]!}`);
       const isPackage = /\b(pacote|combo|esquema\s+completo)\b/.test(context);
@@ -475,18 +542,30 @@ export function readPriceSentences(doc: ContractText, skip: readonly { start: nu
         /\b(avulsa|por\s+dose|cada\s+dose|a\s+dose|unitari[oa])\b/.test(
           `${context} ${folded.slice(from, from + 20)}`,
         ) && !isPackage;
-      if (!price || (!isPackage && !isSingle && !ITEM.test(context))) return;
-      // "de R$ 750,00 por R$ 690,00": o primeiro é o preço anterior ou cheio.
-      if (/^\s*(?:para|por)\s*$/.test(folded.slice(from, from + 5)) && /\bde\s*$/.test(context)) return;
+      if (!price) continue;
+      if (!isPackage && !isSingle && !ITEM.test(context) && !(replaced && last === null && item)) {
+        // Outro valor para o mesmo item ("R$ 250,00 na Serraria e R$ 240,00 na Ponta Verde"): a pessoa informa o que vale.
+        if (last !== null && out[last]!.price !== price)
+          out[last] = {
+            ...out[last]!,
+            price: null,
+            issue: 'A frase do PDF traz mais de um valor para este item. Informe o do convênio.',
+          };
+        continue;
+      }
       const own = ITEM.exec(context) ?? item;
       const inContext = ITEM.exec(context);
       const at = own ? (inContext ? contextAt : 0) + own.index + own[0].length - own[1]!.length : null;
       const doses = dosesIn(context);
-      const name = own && at !== null ? oneLine(doc.text.slice(start + at, start + at + own[1]!.length)) : null;
+      const name =
+        own && at !== null
+          ? oneLine(doc.text.slice(start + at, start + at + own[1]!.length)).replace(/\s+(?:d[aeo]s?|e)$/i, '')
+          : null;
       const issues = [
         ...(name ? [] : ['O texto não diz de qual vacina é este preço.']),
         ...(isPackage && doses === null ? ['O PDF não diz quantas doses o pacote tem.'] : []),
       ];
+      last = out.length;
       out.push({
         description: name ? (isPackage ? `Pacote ${name}` : name) : isPackage ? 'Pacote' : 'Dose avulsa',
         itemKind: isPackage
@@ -506,7 +585,7 @@ export function readPriceSentences(doc: ContractText, skip: readonly { start: nu
         removed: false,
         source: doc.excerpt(start + m.index, start + m.index + m[0].length),
       });
-    });
+    }
   }
   return out;
 }

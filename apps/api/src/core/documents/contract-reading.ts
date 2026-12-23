@@ -38,6 +38,8 @@ export interface ContractReading {
   readonly facts: Facts;
   readonly prices: readonly PriceFound[];
   readonly annexes: { readonly cited: readonly CitedAnnex[]; readonly present: readonly string[] };
+  /** Quantas páginas deram esta leitura: a releitura que lê menos não apaga a melhor. */
+  readonly extent?: { readonly read: number; readonly images: number };
 }
 
 export const EMPTY_READING: ContractReading = {
@@ -99,7 +101,7 @@ export function readContract(pages: readonly ContractPage[]): ContractReading {
   }
   signature(book);
   objectOf(book);
-  duration(book, sentences);
+  duration(book, sentences, kind);
   return {
     version: CONTRACT_READING_VERSION,
     kind,
@@ -251,12 +253,24 @@ function signature(book: FactBook): void {
 
 const ABOUT_TABLE = /\b(tabela|precos|valores)\b/;
 const RENEWS = /\b(renov|prorrog)/;
+/** "Certidão válida até…", "alvará com validade…": a data é de outro papel, não do contrato. */
+const OTHER_PAPER =
+  /\b(?:certidao|certidoes|alvaras?|licencas?|propostas?|orcamentos?|apolices?|seguros?|certificados?|procuracao|procuracoes|laudos?|registros?|carteiras?|crachas?|cotacao|cotacoes)\b(?![^.;]*\b(?:contrato|convenio|vigencia|vigora|vigorara|vigera|presente)\b)/;
+/** "Substitui o contrato vigente desde…": a data é do contrato antigo. */
+const OLD_CONTRACT =
+  /\b(?:substitu|revog)[a-z]*\b[^.;]{0,60}\b(?:contrato|convenio|instrumento|termo)\b|\b(?:contrato|convenio|instrumento)\s+(?:anterior|original|antigo)\b/;
+const THIS_CONTRACT = /\b(?:presente|este|vigora|vigorara|vigera|passa\s+a|novo)\b/;
+const aboutAnother = (lead: string): boolean => {
+  if (OTHER_PAPER.test(lead)) return true;
+  const old = OLD_CONTRACT.exec(lead);
+  return old !== null && !THIS_CONTRACT.test(lead.slice(old.index + old[0].length));
+};
 
 function period(book: FactBook, s: Sentence, kind: ContractDocumentKind): void {
   const { folded } = s;
   const dates = datesIn(folded, s.start);
   const terms =
-    /\b(vigencia|vigorara|vigorar|vigente|vigentes|vigor|validade|valid[oa]s?|vale|prazo|inicio|termino|efeitos)\b/.test(
+    /\b(vigencia|vigora[a-z]*|viger[a-z]*|vige|vigente|vigentes|vigor|validade|valid[oa]s?|vale|prazo|inicio|termino|efeitos)\b/.test(
       folded,
     ) ||
     (kind === 'amendment' && /\ba\s+partir\s+de\b/.test(folded));
@@ -277,6 +291,7 @@ function period(book: FactBook, s: Sentence, kind: ContractDocumentKind): void {
   let finish: (typeof dates)[number] | undefined;
   for (const d of dates) {
     const lead = before(d.start);
+    if (kind !== 'amendment' && aboutAnother(folded.slice(0, d.start - s.start))) continue;
     if (/(?:assinad|firmad|celebrad|datad)[oa]?\s*(?:em|de)?\s*(?:o\s+dia\s+)?$/.test(lead)) continue;
     if (
       /(?:\bate|\ba|\btermin[a-z]*(?:\s+em)?|\bfim(?:\s+em)?|\bfind[a-z]*(?:\s+em)?|\bencerr[a-z-]*(?:\s+em)?|\bvenc[a-z]*(?:\s+em)?)\s*:?\s*(?:o\s+)?(?:dia\s+)?$/.test(
@@ -313,11 +328,16 @@ function period(book: FactBook, s: Sentence, kind: ContractDocumentKind): void {
   if (finish) book.put('endsOn', finish.iso, finish.start, finish.end);
 }
 
-/** "Prazo de 12 meses" sem a data do fim: calcula e avisa. */
-function duration(book: FactBook, sentences: readonly Sentence[]): void {
-  if (book.has('endsOn') || book.has('indefinite')) return;
+/** "Prazo de 12 meses" sem a data do fim: calcula e avisa. Com a data escrita, confere se as duas batem. */
+function duration(book: FactBook, sentences: readonly Sentence[], kind: ContractDocumentKind): void {
+  if (book.has('indefinite') || (kind === 'amendment' && book.has('endsOn'))) return;
   for (const s of sentences) {
-    if (!/\b(vigencia|vigorara|vigor|validade)\b/.test(s.folded) || RENEWS.test(s.folded) || ABOUT_TABLE.test(s.folded))
+    if (
+      !/\b(vigencia|vigora[a-z]*|viger[a-z]*|vigor|validade)\b/.test(s.folded) ||
+      RENEWS.test(s.folded) ||
+      ABOUT_TABLE.test(s.folded) ||
+      aboutAnother(s.folded)
+    )
       continue;
     const m = new RegExp(`\\b${COUNT}\\s*(meses|mes|anos|ano)\\b`).exec(s.folded);
     const count = m && countOf(m[1], m[2]);
@@ -333,8 +353,13 @@ function duration(book: FactBook, sentences: readonly Sentence[]): void {
     const [y, mo, d] = from.value.split('-').map(Number) as [number, number, number];
     const lastDay = new Date(Date.UTC(y, mo - 1 + months + 1, 0)).getUTCDate();
     const end = new Date(Date.UTC(y, mo - 1 + months, Math.min(d, lastDay)) - 86_400_000);
+    const printed = book.facts.endsOn ?? [];
+    // "12 meses, de 01/03/2027 a 01/03/2028": um ou dois dias de diferença é jeito de contar, não contradição.
+    if (printed.some((f) => Math.abs(Date.parse(f.value) - end.getTime()) <= 2 * 86_400_000)) return;
     book.put('endsOn', end.toISOString().slice(0, 10), ...at, {
-      note: `Calculado: ${written} a partir de ${from.value.split('-').reverse().join('/')}. O PDF não escreve a data do fim.`,
+      note:
+        `Calculado: ${written} a partir de ${from.value.split('-').reverse().join('/')}.` +
+        (printed.length > 0 ? ' O PDF escreve outra data de fim.' : ' O PDF não escreve a data do fim.'),
     });
     return;
   }
@@ -364,16 +389,40 @@ function payment(book: FactBook, s: Sentence): void {
       folded,
     );
   if (!lateness) {
-    if (byPerson && !/\bnao\s+(?:sera|serao|havera|caber)[^.;]{0,30}$/.test(folded.slice(0, byPerson.index)))
-      book.put('payer', 'beneficiary', ...at(byPerson));
+    // "Nenhum valor será cobrado dos colaboradores", "sem custo para o beneficiário": é o contrário.
+    const denied =
+      byPerson &&
+      /\b(?:nao|nenhuma?|sem\s+(?:qualquer\s+)?(?:custos?|onus|cobranca|pagamento|coparticipacao)|vedad[oa]|proibid[oa]|isent[oa]s?|tampouco|gratuit[a-z]*)\b[^.;]{0,70}$/.test(
+        folded.slice(0, byPerson.index + byPerson[0].length),
+      );
+    if (byPerson && !denied) book.put('payer', 'beneficiary', ...at(byPerson));
     if (byCompany) book.put('payer', 'company', ...at(byCompany));
     methods(book, s);
     const cash = /\ba\s+vista\b/.exec(folded);
-    const days = [...folded.matchAll(new RegExp(`${COUNT}\\s*dias?\\b(\\s+(?:corridos|uteis))?`, 'g'))].find(
-      (m) =>
-        !/\b(antecedencia|aviso|suspens|superior|carencia)\b/.test(folded.slice(Math.max(0, m.index - 50), m.index)),
-    );
-    if (days) {
+    const days = [...folded.matchAll(new RegExp(`${COUNT}\\s*dias?\\b(\\s+(?:corridos|uteis))?`, 'g'))].find((m) => {
+      const after = folded.slice(m.index + m[0].length, m.index + m[0].length + 45);
+      return (
+        !/\b(antecedencia|aviso|suspens[a-z]*|superior|carencia)\b/.test(
+          folded.slice(Math.max(0, m.index - 50), m.index),
+        ) &&
+        // O prazo para conferir ou contestar a fatura não é o do pagamento.
+        !/^[^,;]*\b(contest|impugn|questiona|reclama|diverg|glosa|confer[ei]|verifica|analis|corrig|manifest)/.test(
+          after,
+        )
+      );
+    });
+    const list = /(\d{1,3})((?:\s*(?:\/|,|e)\s*\d{1,3}){1,11})\s*(?:\([^)]{1,80}\)\s*)?dias\b/.exec(folded);
+    // "30/60/90 dias": prazos que crescem.
+    const steps = list ? [list[1]!, ...(list[2]!.match(/\d+/g) ?? [])].map(Number) : [];
+    const several = list && steps.every((n, i) => n >= 5 && (i === 0 || n > steps[i - 1]!)) ? list : null;
+    if (several) {
+      const printed = oneLine(book.doc.text.slice(...at(several)));
+      const note = `O contrato fala em ${printed}. Confira o prazo da primeira parcela e o número de parcelas.`;
+      book.put('paymentTermDays', String(steps[0]), ...at(several), { note, printed });
+      book.put('installments', String(steps.length), ...at(several), { note, printed });
+      const event = eventOf(folded.slice(several.index));
+      if (event) book.put('paymentTermEvent', event, ...at(several));
+    } else if (days) {
       const value = countOf(days[1], days[2]);
       const useful = days[3]?.includes('uteis') ?? false;
       const range = [start + days.index, start + days.index + days[0].length] as const;

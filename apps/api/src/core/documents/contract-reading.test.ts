@@ -111,6 +111,36 @@ describe('um convênio completo, com a tabela em duas folhas', () => {
     expect(all).not.toContain('529.982.247-25');
     expect(all).not.toContain('1234567 SSP');
   });
+
+  it('o CPF não escapa partido em duas linhas, com espaço, com barra ou dentro do nome', () => {
+    const cpf = /529[\s.]*982[\s.]*247/;
+    const mei = read([
+      { title: 'CONTRATO DE VACINAÇÃO' },
+      `CONTRATANTE: JOSÉ EXEMPLO DA SILVA 52998224725, inscrita no CNPJ nº ${formatted(SAMPLE_CLIENT.cnpj)}, com sede em Maceió/AL.`,
+      `CONTRATADA: ${SAMPLE_CLINIC.name}, CNPJ ${formatted(SAMPLE_CLINIC.cnpj)}.`,
+      'INTERVENIENTE ANUENTE: MARIA EXEMPLO DE SOUZA, brasileira, casada, CPF nº 529.982.247-25, identidade nº MG-12.345.678.',
+      { title: 'CLÁUSULA PRIMEIRA – DO OBJETO' },
+      'Vacinação dos colaboradores. Responde pelo contrato a pessoa de CPF 529 982 247 25, também escrito 529.982.247/25 e 529.982.247 – 25.',
+    ]);
+    const all = JSON.stringify(mei);
+    expect(all).not.toMatch(cpf);
+    expect(all).not.toContain('52998224725');
+    expect(all).not.toContain('12.345.678"');
+    expect(all).not.toContain('MG-12');
+    const client = mei.parties.find((x) => x.cnpj === SAMPLE_CLIENT.cnpj)!;
+    expect(client.name).toBe('JOSÉ EXEMPLO DA SILVA');
+    expect(client.fields.corporateName).toMatchObject({ value: 'JOSÉ EXEMPLO DA SILVA' });
+    expect(client.fields.corporateName!.note).toContain('CPF');
+    expect(mei.parties.find((x) => x.hint === 'intermediary')!.name).toBe('MARIA EXEMPLO DE SOUZA');
+  });
+
+  it('o CPF que quebra no fim da linha também sai mascarado', () => {
+    for (let pad = 0; pad < 24; pad++) {
+      const text = `${'a'.repeat(pad)} Assina pela contratante a pessoa com vigência de poderes até 31/12/2027 e CPF nº 529.982.247- 25 no contrato vigente.`;
+      const r = read([{ title: 'CONTRATO DE VACINAÇÃO' }, { title: 'CLÁUSULA PRIMEIRA – DO PRAZO' }, text]);
+      expect(JSON.stringify(r)).not.toMatch(/529\.982/);
+    }
+  });
 });
 
 describe('partes', () => {
@@ -168,6 +198,33 @@ describe('vigência e contradições', () => {
     expect(r.facts.endsOn![1]!.source.quote).toContain('encerra-se em 30/11/2027');
   });
 
+  it('a validade de uma certidão não vira o fim do contrato', () => {
+    const r = clauses(
+      '1.1. O contrato terá vigência de 12 (doze) meses, com início em 01/03/2027.',
+      '1.2. A CONTRATADA manterá certidão negativa válida até 30/06/2027 e alvará com validade até 15/08/2027.',
+    );
+    expect(values(r, 'startsOn')).toEqual(['2027-03-01']);
+    expect(values(r, 'endsOn')).toEqual(['2028-02-29']);
+    expect(r.facts.endsOn![0]!.note).toContain('Calculado: 12 meses');
+  });
+
+  it('as datas do contrato antigo não valem para o novo', () => {
+    const r = clauses(
+      '1.1. Este instrumento substitui o contrato vigente desde 01/03/2024, com término em 28/02/2027.',
+      '1.2. O presente vigora de 01/03/2027 a 28/02/2028.',
+    );
+    expect(values(r, 'startsOn')).toEqual(['2027-03-01']);
+    expect(values(r, 'endsOn')).toEqual(['2028-02-28']);
+  });
+
+  it('a duração que não bate com a data escrita aparece como contradição', () => {
+    const r = clauses('1.1. O contrato vigerá por 12 (doze) meses, de 01/03/2027 a 31/08/2027.');
+    expect(values(r, 'endsOn')).toEqual(['2027-08-31', '2028-02-29']);
+    // Um dia a mais ou a menos é só o jeito de contar.
+    const same = clauses('1.1. O contrato vigerá por 12 (doze) meses, de 01/03/2027 a 01/03/2028.');
+    expect(values(same, 'endsOn')).toEqual(['2028-03-01']);
+  });
+
   it('prazo em meses calcula o fim e avisa', () => {
     const r = clauses('O contrato terá vigência de 12 (doze) meses, com início em 15 de março de 2027.');
     expect(values(r, 'startsOn')).toEqual(['2027-03-15']);
@@ -215,6 +272,28 @@ describe('quem paga', () => {
     expect(values(r, 'payer')).toEqual(['company']);
     expect(r.facts.paymentTermDays![0]).toMatchObject({ value: '240', printed: '240 (duzentos e quarenta) dias' });
     expect(values(r, 'paymentTermEvent')).toEqual(['invoice_receipt']);
+  });
+
+  it('dizer que não se cobra do colaborador não faz dele o pagador', () => {
+    expect(values(pay('Nenhum valor será cobrado dos colaboradores.'), 'payer')).toEqual([]);
+    expect(values(pay('É vedada a cobrança de valores, a serem pagos pelos beneficiários.'), 'payer')).toEqual([]);
+    expect(
+      values(pay('Nenhum valor será cobrado dos colaboradores; os serviços serão pagos pela CONTRATANTE.'), 'payer'),
+    ).toEqual(['company']);
+  });
+
+  it('o prazo para contestar a fatura não é o do pagamento', () => {
+    const r = pay(
+      'A CONTRATANTE terá 5 dias para contestar a fatura, e o pagamento ocorrerá em 30 dias após a emissão da nota fiscal.',
+    );
+    expect(values(r, 'paymentTermDays')).toEqual(['30']);
+  });
+
+  it('30/60/90 dias são três parcelas, com aviso', () => {
+    const r = pay('O pagamento das faturas será efetuado pela CONTRATANTE em 30/60/90 dias da emissão da nota fiscal.');
+    expect(r.facts.paymentTermDays).toMatchObject([{ value: '30' }]);
+    expect(r.facts.installments).toMatchObject([{ value: '3' }]);
+    expect(r.facts.installments![0]!.note).toContain('30/60/90 dias');
   });
 });
 
@@ -313,6 +392,107 @@ describe('preços', () => {
       ['Tríplice viral', null, 1, '120.00'],
     ]);
     expect(r.prices[0]!.paymentMethod).toBe('Cartão em até 3 vezes');
+  });
+
+  const clause = (text: string) =>
+    read([{ title: 'TERMO ADITIVO Nº 1 AO CONTRATO Nº 7' }, { title: 'CLÁUSULA PRIMEIRA – DOS PREÇOS' }, text]);
+
+  it('“de X para Y” traz o preço novo, e não o antigo', () => {
+    const texts = [
+      '1.1. A dose avulsa da vacina contra Hepatite B passa de R$ 250,00 (duzentos e cinquenta reais) para R$ 230,00 (duzentos e trinta reais).',
+      '1.1. A dose avulsa da vacina contra Hepatite B passa de R$ 250,00 para R$ 230,00.',
+      '1.1. A dose avulsa da vacina contra Hepatite B custava R$ 250,00 (duzentos e cinquenta reais), passa a custar R$ 230,00.',
+      '1.1. Fica alterado o preço da dose avulsa da vacina contra Hepatite B de R$ 250,00 para R$ 230,00.',
+    ];
+    for (const text of texts) expect(prices(clause(text))).toEqual([['Hepatite B', 'vaccine', 1, '230.00']]);
+    expect(
+      prices(clause('1.1. Fica alterado o preço da vacina contra Hepatite B de R$ 250,00 para R$ 230,00.')),
+    ).toEqual([['Hepatite B', null, 1, '230.00']]);
+    expect(
+      prices(
+        clause(
+          '1.1. O pacote de 3 doses da vacina contra Hepatite B passa de R$ 690,00 (seiscentos e noventa reais) para R$ 660,00.',
+        ),
+      ),
+    ).toEqual([['Pacote Hepatite B', 'package', 3, '660.00']]);
+  });
+
+  it('dois valores para o mesmo item na frase: a pessoa informa', () => {
+    const r = clause('1.1. A vacina contra Hepatite B custará R$ 250,00 na Serraria e R$ 240,00 na Ponta Verde.');
+    expect(r.prices).toMatchObject([{ description: 'Hepatite B', price: null }]);
+    expect(r.prices[0]!.issue).toContain('mais de um valor');
+  });
+
+  it('o total de três doses não vira o preço de uma', () => {
+    const rows = [['Hepatite B', '3', 'R$ 690,00']];
+    for (const [title, price] of [
+      ['Tabela de vacinas e valores', 'Valor'],
+      ['Tabela', 'Valor das doses'],
+    ] as const) {
+      const r = annex({ table: { columns: [60, 250, 420], header: ['Vacina', 'Doses', price], rows } }, { title });
+      expect(r.prices).toMatchObject([{ description: 'Hepatite B', quantity: 3, price: '690.00' }]);
+      expect(r.prices[0]!.issue).toContain('3 doses');
+    }
+    const section = annex({
+      table: { columns: [60, 250, 420], header: ['Item', 'Doses', 'Valor'], rows: [['VACINAS', '', ''], ...rows] },
+    });
+    expect(section.prices).toMatchObject([{ quantity: 3, price: '690.00' }]);
+    const each = annex({
+      table: {
+        columns: [60, 250, 420],
+        header: ['Vacina', 'Doses', 'Valor por dose'],
+        rows: [['Hepatite B', '3', 'R$ 250,00']],
+      },
+    });
+    expect(prices(each)).toEqual([['Hepatite B', 'vaccine', 1, '250.00']]);
+  });
+
+  it('uma coluna de preço por unidade vira uma linha para cada uma', () => {
+    const r = annex({
+      table: {
+        columns: [60, 250, 400],
+        header: ['Vacina', 'Preço Serraria', 'Preço Ponta Verde'],
+        rows: [
+          ['Hepatite B', 'R$ 250,00', 'R$ 240,00'],
+          ['Influenza', 'R$ 90,00', 'R$ 85,00'],
+        ],
+      },
+    });
+    expect(r.prices.map((p) => [p.description, p.unitText, p.price])).toEqual([
+      ['Hepatite B', 'serraria', '250.00'],
+      ['Hepatite B', 'ponta verde', '240.00'],
+      ['Influenza', 'serraria', '90.00'],
+      ['Influenza', 'ponta verde', '85.00'],
+    ]);
+  });
+
+  it('dois preços sem dizer de quem são ficam em branco, com o motivo', () => {
+    const r = annex({
+      table: {
+        columns: [60, 250, 400],
+        header: ['Vacina', 'Preço colaborador', 'Preço dependente'],
+        rows: [['Hepatite B', 'R$ 250,00', 'R$ 280,00']],
+      },
+    });
+    expect(r.prices).toMatchObject([{ description: 'Hepatite B', price: null }]);
+    expect(r.prices[0]!.issue).toContain('mais de um preço');
+  });
+
+  it('linhas numeradas 1.1 e 1.2 continuam na tabela', () => {
+    const r = annex({
+      table: {
+        columns: [60, 420],
+        header: ['Vacina', 'Preço por dose'],
+        rows: [
+          ['1.1 Hepatite B', 'R$ 250,00'],
+          ['1.2 Influenza', 'R$ 90,00'],
+        ],
+      },
+    });
+    expect(prices(r)).toEqual([
+      ['Hepatite B', null, 1, '250.00'],
+      ['Influenza', null, 1, '90.00'],
+    ]);
   });
 });
 
