@@ -60,14 +60,14 @@ suítes inteiras entraram só ajustes de texto e de largura dos filtros: o que e
 | Formatação, lint e tipos do repositório inteiro | sem erro, com 2 avisos já conhecidos do React Compiler |
 | Contratos | 56 arquivos, 731 testes, sem falha |
 | Telas (Vitest), suíte inteira | 273 arquivos, 4.632 testes, sem falha |
-| API, suíte inteira, com PostgreSQL de teste, em quatro partes | 2.646 passaram, 43 pulados e 15 falharam, em cinco arquivos (seção 7) |
-| API, os cinco arquivos de novo, um de cada vez | 73 passaram, nenhuma falha. Inclui o isolamento entre redes e a eliminação da rede |
+| API, suíte inteira, com PostgreSQL de teste, na CI | 219 arquivos passaram e 7 pulados; 2.660 testes passaram e 44 pulados; **nenhuma falha** |
+| API, suíte inteira nesta máquina, em quatro partes ao mesmo tempo | 2.646 passaram e 15 falharam por excesso de carga (seção 7). Os cinco arquivos, um de cada vez: 73 passaram, nenhuma falha |
 | Navegador, API fictícia: `empresas.spec` no Chrome e no Firefox | 16 passaram: 1440, 768 e 390 px, tema escuro, só teclado e axe |
 | Navegador, API e banco reais, build de produção: `empresas-real.spec` | 24 passaram |
 | PDF escaneado com o Tesseract de verdade (contrato fictício de 3 folhas, em imagem e um pouco torto) | 22 de 23 campos e os 40 preços iguais aos do PDF digital, em 6,5 segundos. A diferença: "Anexo I" lido como "Anexo \|" |
 | Telas anteriores, com a chave desligada (job "E2E" da CI) | 528 passaram com a API fictícia e 100 com a API e o banco reais; nenhuma falha |
 | `gitleaks` e `pnpm audit` de produção, nível alto | nenhum vazamento; nenhum alerta alto |
-| CI do GitHub na branch | rodada 51249234437: tudo certo, menos o OpenAPI (seção 7). A rodada do código corrigido está na ficha da tarefa |
+| CI do GitHub na branch | rodada 51255876102, no código final (`e2548232`): os cinco jobs verdes |
 
 ## 5. Revisões independentes
 
