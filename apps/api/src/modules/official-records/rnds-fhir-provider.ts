@@ -260,8 +260,11 @@ export class FhirRndsProvider implements RndsProvider {
 
     const environment = channel.environment;
     // 410: a RNDS responde assim ao que já foi excluído (Nota Técnica 9/2021-CGISD/DATASUS, item 4).
-    if (request.method === 'DELETE' && [204, 410].includes(res.status))
+    if (request.method === 'DELETE' && res.status === 204)
       return { ok: true, environment, externalId: input.registeredId! };
+    // O 410 fala só deste identificador: substituído por uma retificação em dúvida, outro registro ainda pode valer.
+    if (request.method === 'DELETE' && res.status === 410)
+      return this.verify(channel, input, professional, requesterId);
     if (request.method === 'POST' && res.status === 201) {
       const id = rndsLocationId(res.headers.location);
       const other = rndsLocationId(res.headers['content-location']);
@@ -378,7 +381,9 @@ export class FhirRndsProvider implements RndsProvider {
     // Mesmo identificador com outra pessoa: nunca vincula sozinho.
     const person = riaContent(input.record).person;
     const known = input.record.patient.cns ?? (person?.length === 15 ? person : null);
-    if (known && rows.some((r) => r.cns !== null && r.cns !== known)) return this.refuse(RNDS_DUPLICATE_CODE);
+    // O registro que esta retificação substitui, ou que esta exclusão apaga, já é nosso: pode ter saído com o CNS errado.
+    const strange = input.kind === 'cancel' ? [] : rows.filter((r) => r.id !== input.registeredId);
+    if (known && strange.some((r) => r.cns !== null && r.cns !== known)) return this.refuse(RNDS_DUPLICATE_CODE);
 
     // O que já foi substituído por outra linha não é o registro em vigor, seja qual for a situação que a RNDS mostre nele.
     const replaced = new Set(rows.flatMap((r) => r.replaces));

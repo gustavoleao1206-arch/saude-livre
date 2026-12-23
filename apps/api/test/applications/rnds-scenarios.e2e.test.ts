@@ -843,6 +843,81 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     expect(await state(nova)).toBe('homologated');
   });
 
+  it('08i. a correção na Central não leva a resposta recusada nem perde a dose registrada por outra via', async () => {
+    const corrigir = async (a: { id: string; lot: { id: string }; site: string; applied: { at: string } }) => {
+      const res = await w.admin.post(
+        `/applications/${a.id}/rectification`,
+        { lotId: a.lot.id, dose: 'D2', site: a.site, appliedAt: a.applied.at, reason: 'Era a segunda dose (fictício)' },
+        chave(),
+      );
+      expectStatus(res, 201);
+      return VaccineApplicationSchema.parse(res.body).id;
+    };
+    // Registrada pelo outro sistema: o registro certo aparece na lista e espera uma pessoa.
+    await w.completeRegistry();
+    const fora = await w.dose();
+    expectStatus(await w.decide(fora.id, { decision: 'external' }), 200);
+    const d = await w.detail(await corrigir(fora), w.admin);
+    expect(d).toMatchObject({ previousApplicationId: fora.id, item: { state: 'previous_record' } });
+    expect(d.actions).toEqual(['mark_external', 'release']);
+
+    // Retificação recusada e abandonada: vale a resposta que a RNDS já tinha aceitado.
+    await w.enableUnit(w.mcz, CNES.mcz);
+    const aceita = await w.dose();
+    await w.queue();
+    const recusada = { group: '001801', maternal: '2' };
+    expectStatus(await w.decide(aceita.id, { decision: 'replace', ria: recusada }), 200);
+    rnds.plan.push({ status: 422, body: outcome('ERR872', 'Substituição inválida') });
+    await w.queue();
+    expectStatus(await w.decide(aceita.id, { decision: 'keep' }), 200);
+    const certa = await corrigir(aceita);
+    expectStatus(await w.decide(aceita.id, { decision: 'exclude', cause: 'duplicate' }), 200);
+    await w.queue();
+    await w.queue();
+    const documento = JSON.stringify(rnds.valid(certa)[0]!.bundle);
+    expect(documento).toContain('000210');
+    expect(documento).not.toContain(recusada.group);
+  });
+
+  it('08j. a retificação que troca o CNS e perde a resposta não deixa a exclusão falsa nem a dose em dobro', async () => {
+    await pronto();
+    const retificar = async (...consulta: { status: number }[]) => {
+      const [dose] = await w.sell([{ itemKind: 'vaccine', itemId: w.sup.vacinaId }]);
+      const a = await w.apply(dose!.entitlementId);
+      await w.queue();
+      await w.setChildCns();
+      expectStatus(await w.decide(a.id, { decision: 'replace' }), 200);
+      rnds.plan.push('drop');
+      rnds.lookupPlan.push(...consulta);
+      await w.queue();
+      return { a, entitlementId: dose!.entitlementId };
+    };
+    const refazer = async (x: { a: { id: string }; entitlementId: string }) => {
+      const reason = 'Lançamento errado (fictício)';
+      expectStatus(await w.admin.post(`/applications/${x.a.id}/reversal`, { reason }, chave()), 200);
+      const b = await w.apply(x.entitlementId, { dose: 'D2' });
+      expectStatus(await w.decide(x.a.id, { decision: 'exclude', cause: 'duplicate' }), 200);
+      for (let i = 0; i < 4; i += 1) {
+        await w.advance(11 * MINUTE);
+        await w.queue();
+      }
+      return [rnds.valid(x.a.id).length, rnds.valid(b.id).length];
+    };
+    // O registro substituído saiu com o CNS antigo: ele não faz a retificação parecer de outra pessoa.
+    const x = await retificar();
+    expect(await state(x.a.id)).toBe('homologated');
+    expect(await refazer(x)).toEqual([0, 1]);
+
+    // O CNS mudou outra vez com a retificação em dúvida: o 410 do registro antigo não prova a exclusão, e o novo espera.
+    const y = await retificar({ status: 503 });
+    await w.setChildCns();
+    await w.advance(11 * MINUTE);
+    await w.queue();
+    expect(await state(y.a.id)).toBe('duplicate');
+    expect(await refazer(y)).toEqual([1, 0]);
+    expect(await state(y.a.id)).toBe('uncertain');
+  });
+
   it('09. sem permissão na unidade, nada aparece; homologação e produção não dividem fila nem resultado', async () => {
     await pronto();
     const a = await w.dose();
