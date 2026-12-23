@@ -96,7 +96,15 @@ Não mexe em estoque nem na aplicação.
 - Esquemas de resgate, gestantes e condições especiais: o ADR-0014 já os deixou fora das regras.
 - Dose aplicada com data anterior em lote que venceu depois: a baixa é recusada, e o caso vai para a contagem do estoque com o responsável técnico.
 
-## 8. Voltar atrás
+## 8. Confirmado pelo proprietário (23/12/2026)
+
+- Dose com data anterior: acima de 15 minutos, só Gerente ou administrador, com motivo e até 7 dias.
+- A Recepção vê a fila e os retornos, sem dado clínico e sem registrar aplicação.
+- São recusados a correção para um lote já vencido e o registro atrasado da dose de um pacote fora do prazo.
+
+Continua em aberto quem é o responsável técnico que aprova as regras do calendário.
+
+## 9. Voltar atrás
 
 Esvaziar a variável e reiniciar o site volta à tela anterior na hora, sem perder dado. A migração só acrescenta colunas e tabelas; a API anterior continua
 funcionando com ela aplicada.

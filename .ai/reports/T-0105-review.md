@@ -93,8 +93,8 @@ de corrigir.
 | 6. As páginas seguintes da busca por CPF não contavam no limite | Corrigido. `queue.e2e` |
 | 7. Aplicar e marcar o retorno ao mesmo tempo dava erro interno | Corrigido, com disputa de verdade no teste. `effects.e2e` |
 | 8. Dava para mudar a previsão de uma unidade sem ter permissão nela | Corrigido: `forecast.other_unit`. `effects.e2e` |
-| 9. Corrigir para um lote que já venceu é recusado, mesmo que valesse no dia | **Mantido.** O vencido não sai do estoque sem o controle duplo. Vai ao proprietário e ao responsável técnico |
-| 10. A dose aplicada no prazo do pacote e registrada depois dele é recusada | **Mantido.** Vai ao proprietário |
+| 9. Corrigir para um lote que já venceu é recusado, mesmo que valesse no dia | **Mantido.** O vencido não sai do estoque sem o controle duplo. Confirmado pelo proprietário em 23/12/2026 |
+| 10. A dose aplicada no prazo do pacote e registrada depois dele é recusada | **Mantido.** Confirmado pelo proprietário em 23/12/2026 |
 | 11. A dose sem custo corrigida depois não aparecia no fechamento do mês da correção | Corrigido, sem mudar o mês fechado. `effects.e2e` |
 | 12. A nota pedia conferência em toda correção, e a tela de vendas usava outra regra | Corrigido: uma regra só, nas duas telas. `fiscal-package-notes.e2e` |
 
@@ -146,11 +146,16 @@ de corrigir.
 
 ## 8. Decisões do proprietário
 
-1. **Registrar com data anterior:** hoje, só quem pode corrigir (Gerente ou administrador), até 7 dias, com motivo. Recomendado manter.
-2. **Regras de intervalo do calendário:** o responsável técnico aprova na própria Central. Falta definir quem é, e o registro profissional dele precisa ser gravado por
-   outro administrador.
-3. **Recepção na Central:** vê a fila e os retornos, sem dado clínico e sem registrar. Recomendado manter.
-4. **Lote já vencido na correção e pacote fora do prazo no registro atrasado:** hoje são recusados (achados 9 e 10). Recomendado manter.
+Mantidas pelo proprietário em 23/12/2026, como já estavam no código:
+
+1. **Registrar com data anterior:** acima de 15 minutos, só quem pode corrigir (Gerente ou administrador), até 7 dias, com motivo.
+2. **Recepção na Central:** vê a fila e os retornos, sem dado clínico e sem registrar.
+3. **Lote já vencido na correção e pacote fora do prazo no registro atrasado:** são recusados (achados 9 e 10).
+
+Em aberto:
+
+- **Regras de intervalo do calendário:** o responsável técnico aprova na própria Central. Falta o proprietário definir quem é, e o registro profissional dessa pessoa
+  precisa ser gravado por outro administrador.
 
 ## 9. Integração
 
