@@ -4,7 +4,7 @@ _Atualizado em 23/12/2026 pelo Claude._
 
 ## Em revisão em 23/12/2026: recebimento de vacinas novo (ADR-0070, contratos 0.93.0, T-0107)
 
-Pedido do proprietário de 23/12/2026. Na branch `feature/claude-recebimento-vacinas`, fora da `develop`.
+Pedido do proprietário de 23/12/2026. Na branch `feature/claude-recebimento-vacinas`, fora da `develop`. CI da branch verde.
 
 - **A tela:** a lista dos itens de um lado e o item do outro, sem janela por cima. "Identificado" e "Conferido" são coisas diferentes, e cada
   pendência diz a causa e leva ao campo.

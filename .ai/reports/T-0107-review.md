@@ -97,4 +97,16 @@ Neste computador, em 23/12/2026:
 
 ## CI da branch
 
-Em andamento quando este parecer foi escrito.
+Rodada 51372765962, no commit `270478bd`: **os oito jobs passaram**, em 36 minutos.
+
+| Job | Resultado |
+|---|---|
+| Testes da API, partes 1 e 2 | 230 arquivos, 2.817 testes, passou (45 pulados, como já era) |
+| Testes do site e dos contratos, tipos e lint | 278 arquivos com 4.778 testes e 59 com 763, passou |
+| Navegador, com a API fictícia | 532 cenários, passou (170 pulados) |
+| Navegador, com API e banco de verdade; Vendas e caixa; segredos | passou |
+| Telas novas | passou em 35 min 31 s, com limite de 45. Recebimento: 14 cenários no Chrome e no Firefox e 20 com API e PostgreSQL de teste |
+
+**Neste computador, a API inteira não fechou limpa:** 15 falhas em quatro arquivos, com a máquina sobrecarregada por outras duas sessões. Repetidos sozinhos, três
+arquivos passaram inteiros. No quarto (`isolation.e2e`), a varredura (c) passou outra vez dos 120 segundos e atrapalhou a contagem da seguinte (d). Os quatro passaram na CI, e
+o isolamento passou nos 10 testes.

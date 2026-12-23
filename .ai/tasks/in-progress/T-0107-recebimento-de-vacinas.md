@@ -37,3 +37,4 @@ tela de hoje.
 
 ## Histórico
 - 2026-12-23 — criada e iniciada (pedido do proprietário); causa reproduzida com dados fictícios antes de qualquer mudança
+- 2026-12-23 — construída e revisada; CI da branch verde (51372765962, `270478bd`). Fica aqui até entrar na `develop`; ligar em produção é decisão do proprietário
