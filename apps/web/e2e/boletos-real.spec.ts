@@ -1,6 +1,6 @@
 // ADR-0071 (T-0108): os boletos vinculados à nota, com a API e o banco de verdade, sobre a rede do bootstrap --demo. Só dados
 // sintéticos, pela tela e com duas pessoas: quem recebeu a nota vincula os boletos, e a outra aprova e paga.
-// 1. o PDF com três boletos acha a nota de R$ 3.164,80: uma compra, três parcelas, o mesmo total e as outras notas intactas;
+// 1. o PDF com três boletos acha a nota de R$ 3.721,60: uma compra, três parcelas, o mesmo total e as outras notas intactas;
 // 2. o mesmo arquivo de novo não lança nem vincula nada;
 // 3. as páginas escaneadas são lidas no navegador; o que falta se preenche à mão, e a conferência espera na volta;
 // 4. com R$ 300,00 já pagos de R$ 1.000,00, dois boletos de R$ 350,00 dividem só o saldo, e a baixa continua;
@@ -67,12 +67,12 @@ const brl = (value: string) =>
     `R\\$\\s${Number(value).toLocaleString("pt-BR", { minimumFractionDigits: 2 }).replaceAll(".", "\\.")}(?!\\d)`,
   );
 
-/** As notas da rede de teste, sorteadas a cada execução. As três primeiras têm os valores simulados do pedido. */
+/** As notas da rede de teste, sorteadas a cada execução. As três primeiras têm valores inventados. */
 const FIRST = randomInt(100_000, 500_000);
 const NOTES = {
-  three: { number: FIRST, total: "3164.80" },
-  second: { number: FIRST + 1, total: "14169.46" },
-  third: { number: FIRST + 2, total: "19919.07" },
+  three: { number: FIRST, total: "3721.60" },
+  second: { number: FIRST + 1, total: "8250.00" },
+  third: { number: FIRST + 2, total: "12480.35" },
   scanned: { number: FIRST + 3, total: "400.00" },
   partial: { number: FIRST + 4, total: "1000.00" },
   staged: { number: FIRST + 5, total: "900.00" },
@@ -366,7 +366,7 @@ test("três boletos no PDF: acha a nota, vincula com uma confirmação, e o tota
   const before = await position();
   const noDue = (await summary()).due.no_due.amount;
   threeFile = contractPdf(
-    [105_493, 105_493, 105_494].map((cents, i) =>
+    [124_053, 124_053, 124_054].map((cents, i) =>
       boletoPage({ note: NOTES.three.number, parcel: String(i + 1), dueOn: threeDues[i]!, cents }),
     ),
   );
@@ -376,10 +376,10 @@ test("três boletos no PDF: acha a nota, vincula com uma confirmação, e o tota
   await saved(d);
   const card = d.getByLabel("Resumo da vinculação");
   for (const [label, value] of [
-    ["Saldo atual da compra", "3164.80"],
-    ["Total dos 3 boletos novos", "3164.80"],
+    ["Saldo atual da compra", "3721.60"],
+    ["Total dos 3 boletos novos", "3721.60"],
     ["Diferença", "0.00"],
-    ["Saldo depois da vinculação", "3164.80"],
+    ["Saldo depois da vinculação", "3721.60"],
   ] as const)
     await expect(card.locator("div").filter({ hasText: label }).first()).toContainText(brl(value));
   await expect(card).toContainText("A aprovar por outra pessoa");
@@ -392,17 +392,17 @@ test("três boletos no PDF: acha a nota, vincula com uma confirmação, e o tota
   await evidence(admin, "01-previa-tres-boletos");
   await d.getByRole("button", { name: `Vincular 3 boletos à NF ${String(NOTES.three.number)}`, exact: true }).click();
   const result = d.getByText(`3 boletos vinculados à NF ${String(NOTES.three.number)}. Saldo mantido em`);
-  await expect(result).toContainText(brl("3164.80"));
+  await expect(result).toContainText(brl("3721.60"));
   await evidence(admin, "02-resultado");
   await done(admin);
 
   expect(await position()).toEqual(before);
   const after = await obligation("three");
-  expect(after.summary).toMatchObject({ amount: "3164.80", openAmount: "3164.80", parcels: 3, status: "open" });
+  expect(after.summary).toMatchObject({ amount: "3721.60", openAmount: "3721.60", parcels: 3, status: "open" });
   expect(after.parcels.map((p) => [p.title.amount, p.title.dueOn, !!p.boleto])).toEqual([
-    ["1054.93", threeDues[0], true],
-    ["1054.93", threeDues[1], true],
-    ["1054.94", threeDues[2], true],
+    ["1240.53", threeDues[0], true],
+    ["1240.53", threeDues[1], true],
+    ["1240.54", threeDues[2], true],
   ]);
   expect(after.parcels.map((p) => p.title.id)).toContain(ids.three);
   for (const other of ["second", "third"] as const)
@@ -413,7 +413,7 @@ test("três boletos no PDF: acha a nota, vincula com uma confirmação, e o tota
       firstDueOn: null,
     });
   // Sai de "Sem vencimento" exatamente o valor da nota.
-  expect(moneyToCents(noDue) - moneyToCents((await summary()).due.no_due.amount)).toBe(moneyToCents("3164.80"));
+  expect(moneyToCents(noDue) - moneyToCents((await summary()).due.no_due.amount)).toBe(moneyToCents("3721.60"));
 
   // A lista: uma conta, três parcelas que se abrem.
   const list = admin.getByRole("table", { name: "Contas a pagar" });

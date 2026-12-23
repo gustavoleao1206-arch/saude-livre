@@ -44,7 +44,7 @@ beforeEach(() => {
 });
 
 const user = userEvent.setup({ delay: null });
-const THREE = [105_493, 105_493, 105_494] as const;
+const THREE = [124_053, 124_053, 124_054] as const;
 const DUES = ["2026-12-10", "2027-01-10", "2027-02-10"] as const;
 const three = (base = 1) => THREE.map((cents, i) => boletoLine(DUES[i]!, cents, base + i));
 const db = () => getCommerceStore(admin());
@@ -136,7 +136,7 @@ describe("chave por unidade", () => {
   });
 
   it("desligada, a conta e a lista ficam como antes", async () => {
-    const t = note("4521", "3164.80");
+    const t = note("4521", "3721.60");
     const view = render(tree(<TitleDetailPage id={t.id} />, false));
     expect(await screen.findByRole("heading", { level: 1 })).toBeVisible();
     expect(await screen.findByText("Nota fiscal nº 4521 (série 1)", { exact: false })).toBeVisible();
@@ -157,8 +157,8 @@ describe("chave por unidade", () => {
 
 describe("vincular a partir da conta", () => {
   it("três linhas digitáveis: uma compra, três parcelas, o mesmo saldo e a aprovação de outra pessoa", async () => {
-    const t = note("4521", "3164.80");
-    note("4522", "14169.46");
+    const t = note("4521", "3721.60");
+    note("4522", "8250.00");
     const before = openTotal();
     const section = await detail(t.id);
     expect(section.getByText("Uma compra, 1 parcela · nenhuma com boleto")).toBeVisible();
@@ -169,15 +169,15 @@ describe("vincular a partir da conta", () => {
     expect(d.getByText("Nota desta vinculação")).toBeVisible();
     const summary = within(d.getByLabelText("Resumo da vinculação"));
     for (const [label, value] of [
-      ["Saldo atual da compra", "3.164,80"],
-      ["Total dos 3 boletos novos", "3.164,80"],
+      ["Saldo atual da compra", "3.721,60"],
+      ["Total dos 3 boletos novos", "3.721,60"],
       ["Diferença", "0,00"],
-      ["Saldo depois da vinculação", "3.164,80"],
+      ["Saldo depois da vinculação", "3.721,60"],
     ] as const)
       expect(summary.getByText(label).nextElementSibling).toHaveTextContent(value);
     expect(summary.getByText("A aprovar por outra pessoa")).toBeVisible();
     // A soma e as linhas saem do mesmo cálculo: nunca há soma com os campos vazios.
-    expect(d.getByText(/Subtotal identificado/)).toHaveTextContent("R$ 3.164,80");
+    expect(d.getByText(/Subtotal identificado/)).toHaveTextContent("R$ 3.721,60");
     expect(d.getAllByText("Conferido")).toHaveLength(3);
     expect(d.getByText("vence em 10/12/2026")).toBeVisible();
     // Só o fim do código aparece.
@@ -187,7 +187,7 @@ describe("vincular a partir da conta", () => {
 
     await user.click(d.getByRole("button", { name: "Vincular 3 boletos à NF 4521" }));
     expect(await dialog().findByText(/3 boletos vinculados à NF 4521\. Saldo mantido em/)).toHaveTextContent(
-      money("R$ 3.164,80"),
+      money("R$ 3.721,60"),
     );
     expect(dialog().getByText(/A conta espera a aprovação de outra pessoa/)).toBeVisible();
     expect(dialog().getByRole("link", { name: "Ver a conta e as 3 parcelas" })).toHaveAttribute(
@@ -198,9 +198,9 @@ describe("vincular a partir da conta", () => {
 
     expect(await section.findByText("Uma compra, 3 parcelas · 3 com boleto")).toBeVisible();
     const o = await createBoletosMock(admin()).obligation(t.id);
-    expect(o.parcels.map((p) => p.title.amount)).toEqual(["1054.93", "1054.93", "1054.94"]);
+    expect(o.parcels.map((p) => p.title.amount)).toEqual(["1240.53", "1240.53", "1240.54"]);
     expect(o.parcels.map((p) => p.title.dueOn)).toEqual([...DUES]);
-    expect(o.summary).toMatchObject({ id: t.id, amount: "3164.80", openAmount: "3164.80", status: "open" });
+    expect(o.summary).toMatchObject({ id: t.id, amount: "3721.60", openAmount: "3721.60", status: "open" });
     expect(openTotal()).toBe(before);
   });
 
@@ -248,7 +248,7 @@ describe("vincular a partir da conta", () => {
 
 describe("conferência guardada", () => {
   it("salvar para conferir guarda tudo; continuar abre do ponto em que parou", async () => {
-    const t = note("4540", "3164.80");
+    const t = note("4540", "3721.60");
     const section = await detail(t.id);
     await user.click(section.getByRole("button", { name: "Vincular boletos" }));
     await typeCodes(three(20));
@@ -262,7 +262,7 @@ describe("conferência guardada", () => {
   });
 
   it("descartar pede confirmação e não mexe nas contas", async () => {
-    const t = note("4541", "3164.80");
+    const t = note("4541", "3721.60");
     const section = await detail(t.id);
     await user.click(section.getByRole("button", { name: "Vincular boletos" }));
     await typeCodes(three(30));
@@ -270,13 +270,13 @@ describe("conferência guardada", () => {
     const ask = within(screen.getByRole("alertdialog", { name: "Descartar a conferência" }));
     await user.click(ask.getByRole("button", { name: "Descartar" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(titleView(db(), admin(), t)).toMatchObject({ amount: "3164.80", dueOn: null, installments: 1 });
+    expect(titleView(db(), admin(), t)).toMatchObject({ amount: "3721.60", dueOn: null, installments: 1 });
   });
 });
 
 describe("vincular a partir da lista", () => {
   it("valor igual só sugere: a pessoa escolhe a nota, e a lista mostra uma conta em três parcelas", async () => {
-    const t = note("4550", "3164.80");
+    const t = note("4550", "3721.60");
     const menu = await list();
     await user.click(menu);
     await user.click(await screen.findByRole("menuitem", { name: /Vincular boletos/ }));
@@ -345,7 +345,7 @@ describe("vincular a partir da lista", () => {
   });
 
   it("boleto que já está numa conta: avisa e não oferece vincular de novo", async () => {
-    const t = note("4552", "3164.80");
+    const t = note("4552", "3721.60");
     const api = createBoletosMock(admin());
     const draft = await api.create({ unitId: admin().activeUnitId!, targetId: t.id });
     const rows = three(60).map((code) => ({ ...emptyRow(), code }));
@@ -385,9 +385,9 @@ describe("ler documento", () => {
   };
 
   it("o boleto abre a conferência de vinculação com o arquivo, e nunca oferece lançar títulos", async () => {
-    note("4580", "3164.80");
+    note("4580", "3721.60");
     const code = three(200)[0]!;
-    await openReading({ paymentCode: code, amount: "1054.93", dueOn: DUES[0], filled: ["paymentCode"] });
+    await openReading({ paymentCode: code, amount: "1240.53", dueOn: DUES[0], filled: ["paymentCode"] });
     expect(await screen.findByRole("dialog", { name: /boletos/i })).toBeVisible();
     await settled();
     expect(dialog().getAllByText(/boletos\.pdf/)[0]).toBeVisible();
@@ -395,8 +395,8 @@ describe("ler documento", () => {
   });
 
   it('descartar dentro de "Ler documento" não diz que vinculou', async () => {
-    note("4581", "3164.80");
-    await openReading({ paymentCode: three(210)[0]!, amount: "1054.93", dueOn: DUES[0], filled: ["paymentCode"] });
+    note("4581", "3721.60");
+    await openReading({ paymentCode: three(210)[0]!, amount: "1240.53", dueOn: DUES[0], filled: ["paymentCode"] });
     await settled();
     await user.click(dialog().getByRole("button", { name: "Descartar" }));
     const ask = within(screen.getByRole("alertdialog", { name: "Descartar a conferência" }));
@@ -450,7 +450,7 @@ describe("parcelar, trocar, tirar e desfazer", () => {
   });
 
   it("trocar explica a diferença, tirar e desfazer pedem o motivo, e o total nunca muda", async () => {
-    const t = note("4561", "3164.80");
+    const t = note("4561", "3721.60");
     const section = await detail(t.id);
     await user.click(section.getByRole("button", { name: "Vincular boletos" }));
     await typeCodes(three(80));
@@ -462,7 +462,7 @@ describe("parcelar, trocar, tirar e desfazer", () => {
     // Boleto vencido, trocado por outro com juros: a parcela continua com o mesmo valor.
     await user.click(await section.findByRole("button", { name: /^Trocar o boleto\s*da parcela 1$/ }));
     fireEvent.change(dialog().getByLabelText("Linha digitável do boleto novo"), {
-      target: { value: boletoLine("2027-01-05", 106_493, 90) },
+      target: { value: boletoLine("2027-01-05", 125_053, 90) },
     });
     expect(await dialog().findByText(/Diferença para a parcela/)).toHaveTextContent(money("R$ 10,00"));
     fireEvent.change(dialog().getByLabelText("Juros"), { target: { value: "10,00" } });
@@ -472,8 +472,8 @@ describe("parcelar, trocar, tirar e desfazer", () => {
     await user.click(dialog().getByRole("button", { name: "Trocar o boleto" }));
     expect(await section.findByText("Boleto trocado. O anterior ficou no histórico.")).toBeVisible();
     let o = await createBoletosMock(admin()).obligation(t.id);
-    expect(o.parcels.map((p) => p.title.amount)).toContain("1054.93");
-    expect(o.endedBoletos).toMatchObject([{ status: "replaced", amount: "1054.93" }]);
+    expect(o.parcels.map((p) => p.title.amount)).toContain("1240.53");
+    expect(o.endedBoletos).toMatchObject([{ status: "replaced", amount: "1240.53" }]);
 
     await user.click(section.getByRole("button", { name: /^Tirar o boleto\s*da parcela 3$/ }));
     await user.click(dialog().getByRole("button", { name: "Tirar o boleto" }));
@@ -482,7 +482,7 @@ describe("parcelar, trocar, tirar e desfazer", () => {
     await user.click(dialog().getByRole("button", { name: "Tirar o boleto" }));
     expect(await section.findByText(/Boleto tirado da conta/)).toBeVisible();
     o = await createBoletosMock(admin()).obligation(t.id);
-    expect(o.summary).toMatchObject({ amount: "3164.80", openAmount: "3164.80", parcels: 3, parcelsWithBoleto: 2 });
+    expect(o.summary).toMatchObject({ amount: "3721.60", openAmount: "3721.60", parcels: 3, parcelsWithBoleto: 2 });
 
     await user.click(section.getByText("Mudanças nas parcelas e nos boletos"));
     await user.click(section.getByRole("button", { name: "Desfazer esta mudança" }));
@@ -490,7 +490,7 @@ describe("parcelar, trocar, tirar e desfazer", () => {
     await user.click(dialog().getByRole("button", { name: "Desfazer" }));
     expect(await section.findByText("Mudança desfeita.")).toBeVisible();
     o = await createBoletosMock(admin()).obligation(t.id);
-    expect(o.summary.openAmount).toBe("3164.80");
+    expect(o.summary.openAmount).toBe("3721.60");
   });
 });
 

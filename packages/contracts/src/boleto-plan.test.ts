@@ -92,9 +92,9 @@ const codes = (issues: readonly { code: string; level: string; acknowledged: boo
   issues.filter((i) => !level || i.level === level).map((i) => i.code);
 
 const THREE = [
-  { dueOn: '2027-01-15', cents: 105493 },
-  { dueOn: '2027-02-15', cents: 105493 },
-  { dueOn: '2027-03-15', cents: 105494 },
+  { dueOn: '2027-01-15', cents: 124053 },
+  { dueOn: '2027-02-15', cents: 124053 },
+  { dueOn: '2027-03-15', cents: 124054 },
 ];
 const proven = { beneficiaryCnpj: SUPPLIER, documentRef: '4521', payerCnpj: CLINIC };
 
@@ -128,8 +128,8 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
   });
 
   it('a prova confere o número inteiro: a fatura do mês passado não recebe o boleto deste mês', () => {
-    const code = barcode('2027-01-15', 105493);
-    const invoice = account([title(1, '1054.93')], { documentNumber: 'Fatura 2026/11' });
+    const code = barcode('2027-01-15', 124053);
+    const invoice = account([title(1, '1240.53')], { documentNumber: 'Fatura 2026/11' });
     const p = plan({ rows: [row(code, { ...proven, documentRef: '2026/12' })], obligations: [invoice] });
     expect(p.groups).toEqual([]);
     // Continua como sugestão, e escolher mesmo assim pede a confirmação da divergência.
@@ -140,14 +140,14 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
     });
     expect(codes(chosen.groups[0]!.issues, 'confirm')).toEqual(['reference_differs']);
     // Contas lançadas uma por parcela: cada boleto acha a sua.
-    const [one, two] = [1, 2].map((n) => account([title(n, '1054.93')], { documentNumber: `4521/${String(n)}` }));
+    const [one, two] = [1, 2].map((n) => account([title(n, '1240.53')], { documentNumber: `4521/${String(n)}` }));
     const own = plan({ rows: [row(code, { ...proven, documentRef: '4521/2' })], obligations: [one!, two!] });
     expect(own.groups.map((g) => g.obligation.id)).toEqual([two!.id]);
   });
 
   it('a nota que a pessoa recusou não volta sozinha nem como sugestão, mas ainda pode ser escolhida', () => {
-    const code = barcode('2027-01-15', 105493);
-    const nota = account([title(1, '1054.93')]);
+    const code = barcode('2027-01-15', 124053);
+    const nota = account([title(1, '1240.53')]);
     const rejectedIds = [nota.id];
     expect(plan({ rows: [row(code, proven)], obligations: [nota] }).groups).toHaveLength(1);
     const refused = plan({ rows: [row(code, { ...proven, rejectedIds })], obligations: [nota] });
@@ -182,8 +182,8 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
   });
 
   it('o código que já está na parcela com outra data pede a conferência do vencimento', () => {
-    const code = barcode('2027-01-15', 105493);
-    const nota = account([title(1, '1054.93', { barcode: code, dueOn: '2027-01-10' })]);
+    const code = barcode('2027-01-15', 124053);
+    const nota = account([title(1, '1240.53', { barcode: code, dueOn: '2027-01-10' })]);
     const links = [{ barcode: code, obligationId: nota.id, label: 'Nota 4521', boleto: false }];
     const p = plan({ rows: [row(code, proven)], obligations: [nota], links });
     expect(p.groups[0]).toMatchObject({ identification: 'linked_code', state: 'confirm' });
@@ -206,7 +206,7 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
   });
 
   it('a soma da tela sai das mesmas linhas que ela mostra: o que falta não entra e o repetido conta uma vez', () => {
-    const first = barcode('2027-01-15', 105493, 1);
+    const first = barcode('2027-01-15', 124053, 1);
     const p = plan({
       rows: [
         row(first, {}, { pages: [1] }),
@@ -222,13 +222,13 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
       pages: 3,
       pagesRead: 2,
       ready: 0,
-      identified: '1054.93',
+      identified: '1240.53',
       missingAmount: 1,
       missingDue: 1,
     });
     expect(seen.rows.map((r) => [r.effectiveAmount, r.effectiveDueOn, r.pages])).toEqual([
-      ['1054.93', '2027-01-15', [1]],
-      ['1054.93', '2027-01-15', [2]],
+      ['1240.53', '2027-01-15', [1]],
+      ['1240.53', '2027-01-15', [2]],
       [null, null, [3]],
     ]);
     expect(codes(seen.rows[1]!.issues)).toContain('code_repeated');
@@ -236,29 +236,29 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
 
   it('teste 01: três boletos na conta sem vencimento viram três parcelas da mesma compra', () => {
     const rows = THREE.map((b, i) => row(barcode(b.dueOn, b.cents, i + 1), proven));
-    const [group, ...others] = plan({ rows, obligations: [account([title(1, '3164.80')])] }).groups;
+    const [group, ...others] = plan({ rows, obligations: [account([title(1, '3721.60')])] }).groups;
     expect(others).toEqual([]);
     expect(group).toMatchObject({
       identification: 'supplier_number',
       state: 'ready',
       mode: 'schedule',
-      openBefore: 316480n,
-      newAmount: 316480n,
+      openBefore: 372160n,
+      newAmount: 372160n,
       withoutBoleto: 0n,
       difference: 0n,
       approval: 'pending',
       losesApproval: false,
     });
     expect(group!.parcels.map((p) => [p.titleId, p.number, p.dueOn, p.amount, p.state])).toEqual([
-      [uid(1), 1, '2027-01-15', '1054.93', 'new_boleto'],
-      [null, 2, '2027-02-15', '1054.93', 'new_boleto'],
-      [null, 3, '2027-03-15', '1054.94', 'new_boleto'],
+      [uid(1), 1, '2027-01-15', '1240.53', 'new_boleto'],
+      [null, 2, '2027-02-15', '1240.53', 'new_boleto'],
+      [null, 3, '2027-03-15', '1240.54', 'new_boleto'],
     ]);
   });
 
   it('teste 03: só o mesmo valor ou o mesmo nome sugere, nunca vincula', () => {
     const rows = THREE.map((b, i) => row(barcode(b.dueOn, b.cents, i + 1), { beneficiaryName: 'Fornecedor Exemplo' }));
-    const same = [account([title(1, '3164.80')]), account([title(2, '3164.80')], { documentNumber: '9000' })];
+    const same = [account([title(1, '3721.60')]), account([title(2, '3721.60')], { documentNumber: '9000' })];
     const result = plan({ rows, obligations: same });
     expect(result.groups).toEqual([]);
     expect(result.unassigned).toHaveLength(1);
@@ -269,11 +269,11 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
   });
 
   it('teste 03: com duas contas iguais, série diferente ou outra unidade, a prova documental não decide', () => {
-    const rows = [row(barcode('2027-01-15', 316480), proven, { series: '2' })];
-    const one = account([title(1, '3164.80')]);
+    const rows = [row(barcode('2027-01-15', 372160), proven, { series: '2' })];
+    const one = account([title(1, '3721.60')]);
     expect(plan({ rows, obligations: [one] }).groups).toEqual([]);
-    const plain = [row(barcode('2027-01-15', 316480), proven)];
-    expect(plan({ rows: plain, obligations: [one, account([title(2, '3164.80')])] }).groups).toEqual([]);
+    const plain = [row(barcode('2027-01-15', 372160), proven)];
+    expect(plan({ rows: plain, obligations: [one, account([title(2, '3721.60')])] }).groups).toEqual([]);
     expect(plan({ rows: plain, obligations: [{ ...one, unitId: uid(9) }] }).groups).toEqual([]);
     expect(plan({ rows: plain, obligations: [one] }).groups[0]!.state).toBe('ready');
   });
@@ -281,8 +281,8 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
   it('a chave da NF-e no arquivo prova a conta mesmo sem número no boleto', () => {
     const key = '27261211444777000161550010000045211000045215';
     const result = plan({
-      rows: [row(barcode('2027-01-15', 316480), {}, { nfeKey: key })],
-      obligations: [account([title(1, '3164.80')], { nfeKey: key })],
+      rows: [row(barcode('2027-01-15', 372160), {}, { nfeKey: key })],
+      obligations: [account([title(1, '3721.60')], { nfeKey: key })],
     });
     expect(result.groups[0]).toMatchObject({ identification: 'nfe_key', mode: 'attach', state: 'ready' });
   });
@@ -346,17 +346,17 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
 
   it('teste 05: dois de três boletos deixam o resto numa parcela só, que a pessoa confirma', () => {
     const rows = THREE.slice(0, 2).map((b, i) => row(barcode(b.dueOn, b.cents, i + 1), proven));
-    const obligations = [account([title(1, '3164.80')])];
+    const obligations = [account([title(1, '3721.60')])];
     const [first] = plan({ rows, obligations }).groups;
-    expect(first).toMatchObject({ state: 'confirm', withoutBoleto: 105494n, difference: 105494n });
+    expect(first).toMatchObject({ state: 'confirm', withoutBoleto: 124054n, difference: 124054n });
     expect(first!.parcels.map((p) => [p.dueOn, p.amount, p.state])).toEqual([
-      ['2027-01-15', '1054.93', 'new_boleto'],
-      ['2027-02-15', '1054.93', 'new_boleto'],
-      [null, '1054.94', 'without_boleto'],
+      ['2027-01-15', '1240.53', 'new_boleto'],
+      ['2027-02-15', '1240.53', 'new_boleto'],
+      [null, '1240.54', 'without_boleto'],
     ]);
     const accept = (confirmedRemainder: string) =>
       plan({ rows, obligations, targetsInput: [{ targetId: uid(1), confirmedRemainder }] }).groups[0]!.state;
-    expect(accept('1054.94')).toBe('ready');
+    expect(accept('1240.54')).toBe('ready');
     // O aceite vale para o saldo que a pessoa viu.
     expect(accept('1000.00')).toBe('confirm');
     // Falta o valor de um boleto: a sobra ainda vai mudar, e não se pede para confirmar.
@@ -369,12 +369,12 @@ describe('0.94.0 (ADR-0071): a prévia dos boletos', () => {
     expect(codes(unread.issues, 'confirm')).toEqual([]);
 
     const linked = account([
-      title(1, '1054.93', { dueOn: '2027-01-15', boleto: true, barcode: barcode('2027-01-15', 105493, 1) }),
-      title(2, '1054.93', { number: 2, dueOn: '2027-02-15', boleto: true, barcode: barcode('2027-02-15', 105493, 2) }),
-      title(3, '1054.94', { number: 3 }),
+      title(1, '1240.53', { dueOn: '2027-01-15', boleto: true, barcode: barcode('2027-01-15', 124053, 1) }),
+      title(2, '1240.53', { number: 2, dueOn: '2027-02-15', boleto: true, barcode: barcode('2027-02-15', 124053, 2) }),
+      title(3, '1240.54', { number: 3 }),
     ]);
-    const [last] = plan({ rows: [row(barcode('2027-03-15', 105494, 3), proven)], obligations: [linked] }).groups;
-    expect(last).toMatchObject({ mode: 'attach', state: 'ready', alreadyLinked: 210986n, withoutBoleto: 0n });
+    const [last] = plan({ rows: [row(barcode('2027-03-15', 124054, 3), proven)], obligations: [linked] }).groups;
+    expect(last).toMatchObject({ mode: 'attach', state: 'ready', alreadyLinked: 248106n, withoutBoleto: 0n });
   });
 
   it('teste 06: a conta paga em parte fecha no valor pago e só o saldo se divide', () => {

@@ -23,7 +23,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
   let owner: PrismaClient;
   let w: BoletoWorld;
 
-  const THREE = [105_493, 105_493, 105_494];
+  const THREE = [124_053, 124_053, 124_054];
   const three = (number = '4521', base = 1) =>
     THREE.map((cents, i) => ({ dueOn: w.due(20 + 30 * i), cents, free: freeDigits(base + i), number }));
   const issues = (d: BoletoDraft) =>
@@ -47,26 +47,26 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
 
   it('01 e 02: três boletos na nota certa, uma obrigação, o mesmo saldo e as outras contas intactas', async () => {
     const [note, second, third] = [
-      await w.note(4521, '3164.80'),
-      await w.note(4522, '14169.46'),
-      await w.note(4523, '19919.07'),
+      await w.note(4521, '3721.60'),
+      await w.note(4522, '8250.00'),
+      await w.note(4523, '12480.35'),
     ];
     const before = await w.summary();
-    expect(before.open).toEqual({ count: 3, amount: '37253.33' });
-    expect(before.due.no_due).toEqual({ count: 3, amount: '37253.33' });
+    expect(before.open).toEqual({ count: 3, amount: '24451.95' });
+    expect(before.due.no_due).toEqual({ count: 3, amount: '24451.95' });
     const ledger = await w.ledger();
 
     const draft = await w.addFile((await w.draft()).id, w.pdf(three()));
-    expect(draft.totals).toMatchObject({ codes: 3, pages: 3, pagesRead: 3, ready: 3, identified: '3164.80' });
+    expect(draft.totals).toMatchObject({ codes: 3, pages: 3, pagesRead: 3, ready: 3, identified: '3721.60' });
     expect(draft.unassigned).toEqual([]);
     expect(draft.groups).toHaveLength(1);
     expect(draft.groups[0]).toMatchObject({
-      target: { id: note.id, documentNumber: '4521', openAmount: '3164.80' },
+      target: { id: note.id, documentNumber: '4521', openAmount: '3721.60' },
       identification: 'supplier_number',
       state: 'ready',
-      openBefore: '3164.80',
-      openAfter: '3164.80',
-      newAmount: '3164.80',
+      openBefore: '3721.60',
+      openAfter: '3721.60',
+      newAmount: '3721.60',
       withoutBoleto: '0.00',
       difference: '0.00',
       approval: 'pending',
@@ -79,9 +79,9 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expect(done.rows).toEqual([]);
     expect(done.outcomes).toMatchObject([
       {
-        target: { id: note.id, amount: '3164.80' },
+        target: { id: note.id, amount: '3721.60' },
         boletos: 3,
-        balance: '3164.80',
+        balance: '3721.60',
         withoutBoleto: '0.00',
         approval: 'pending',
       },
@@ -90,12 +90,12 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     const after = await w.obligation(note.id);
     expect(after.summary).toMatchObject({
       id: note.id,
-      amount: '3164.80',
-      openAmount: '3164.80',
+      amount: '3721.60',
+      openAmount: '3721.60',
       parcels: 3,
       parcelsWithBoleto: 3,
     });
-    expect(amounts(after.parcels)).toEqual(['1054.93', '1054.93', '1054.94']);
+    expect(amounts(after.parcels)).toEqual(['1240.53', '1240.53', '1240.54']);
     expect(after.parcels.map((p) => p.title.dueOn)).toEqual([w.due(20), w.due(50), w.due(80)]);
     expect(after.parcels.map((p) => [p.title.installment, p.title.installments])).toEqual([
       [1, 3],
@@ -108,9 +108,9 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expect(new Set(after.parcels.map((p) => p.boleto?.attachmentId)).size).toBe(1);
 
     const summary = await w.summary();
-    expect(summary.open).toEqual({ count: 5, amount: '37253.33' });
+    expect(summary.open).toEqual({ count: 5, amount: '24451.95' });
     expect(summary.accounts).toBe(3);
-    expect(summary.due.no_due).toEqual({ count: 2, amount: '34088.53' });
+    expect(summary.due.no_due).toEqual({ count: 2, amount: '20730.35' });
     expect([await w.title(second.id), await w.title(third.id)]).toEqual([second, third]);
     expect(await w.ledger()).toEqual(ledger);
 
@@ -127,8 +127,8 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expect(audit[0]!.changes).toMatchObject({
       identification: 'supplier_number',
       boletos: 3,
-      before: { amount: '3164.80', open: '3164.80', parcels: 1 },
-      after: { amount: '3164.80', open: '3164.80', parcels: 3 },
+      before: { amount: '3721.60', open: '3721.60', parcels: 1 },
+      after: { amount: '3721.60', open: '3721.60', parcels: 3 },
     });
   });
 
@@ -165,7 +165,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
   });
 
   it('04: a leitura incompleta se completa à mão, com a IA e o reconhecimento desligados, e o rascunho se retoma', async () => {
-    const note = await w.note(4521, '3164.80');
+    const note = await w.note(4521, '3721.60');
     let draft = await w.addFile((await w.draft(note.id)).id, w.pdf(['blank', 'blank', 'blank']));
     expect(draft.imageReading).toBe(false);
     expect(draft.rows).toEqual([]);
@@ -174,9 +174,9 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
 
     // O navegador leu os três códigos; um deles repetido em outra página do mesmo arquivo.
     const lines = [
-      boletoLine(w.due(20), 105_493, freeDigits(1)),
+      boletoLine(w.due(20), 124_053, freeDigits(1)),
       boletoLine(w.due(50), 0, freeDigits(2)),
-      boletoLine(w.due(80), 105_494, freeDigits(3)),
+      boletoLine(w.due(80), 124_054, freeDigits(3)),
     ];
     const scanned = (code: string, page: number) => ({
       id: randomUUID(),
@@ -192,7 +192,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expect(draft.rows[0]!.pages).toEqual([1, 3]);
     // O código sem valor não ganha valor inventado: aparece como falta, e a soma é só a do que se sabe.
     expect(draft.rows[1]).toMatchObject({ effectiveAmount: null, effectiveDueOn: w.due(50), state: 'pending' });
-    expect(draft.totals).toMatchObject({ codes: 3, identified: '2109.87', missingAmount: 1, ready: 2 });
+    expect(draft.totals).toMatchObject({ codes: 3, identified: '2481.07', missingAmount: 1, ready: 2 });
     expect(draft.groups[0]!.state).toBe('blocked');
     expectProblem(await w.confirmRaw(draft), 422, 'finance.boleto_pending');
 
@@ -208,11 +208,11 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expect((await w.obligation(note.id)).drafts).toMatchObject([{ id: draft.id }]);
 
     draft = await w.save(again, {
-      rows: again.rows.map((r) => (r.effectiveAmount === null ? { ...rowInput(r), amount: '1054.93' } : rowInput(r))),
+      rows: again.rows.map((r) => (r.effectiveAmount === null ? { ...rowInput(r), amount: '1240.53' } : rowInput(r))),
     });
-    expect(draft.totals).toMatchObject({ identified: '3164.80', missingAmount: 0, ready: 3 });
+    expect(draft.totals).toMatchObject({ identified: '3721.60', missingAmount: 0, ready: 3 });
     const done = await w.confirm(draft);
-    expect(done.outcomes[0]).toMatchObject({ balance: '3164.80', boletos: 3 });
+    expect(done.outcomes[0]).toMatchObject({ balance: '3721.60', boletos: 3 });
     expect((await w.obligation(note.id)).parcels.map((p) => p.boleto?.source)).toEqual([
       'barcode',
       'barcode',
@@ -386,14 +386,14 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
   });
 
   it('07: o mesmo boleto não entra duas vezes, por nenhum caminho', async () => {
-    const note = await w.note(4521, '3164.80');
-    const other = await w.note(4599, '1054.93');
+    const note = await w.note(4521, '3721.60');
+    const other = await w.note(4599, '1240.53');
     const file = w.pdf([...three(), three()[0]!]);
     let draft = await w.addFile((await w.draft()).id, file);
     // A página repetida conta uma vez.
     expect(draft.rows).toHaveLength(3);
     expect(draft.rows[0]!.pages).toEqual([1, 4]);
-    expect(draft.totals.identified).toBe('3164.80');
+    expect(draft.totals.identified).toBe('3721.60');
     // O mesmo PDF, com outro nome, na mesma conferência.
     draft = await w.addFile(draft.id, file, 'segunda via.pdf');
     expect(draft.files).toHaveLength(1);
@@ -409,7 +409,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expect(draft.groups).toEqual([]);
 
     // Digitado em outra conta: avisa e não muda de lugar.
-    const line = boletoLine(three()[0]!.dueOn, 105_493, three()[0]!.free);
+    const line = boletoLine(three()[0]!.dueOn, 124_053, three()[0]!.free);
     draft = await w.save(await w.draft(other.id), { rows: [w.typed(line)] });
     expect(issues(draft)).toEqual(expect.arrayContaining(['linked_elsewhere']));
     expect(draft.groups).toEqual([]);
@@ -425,7 +425,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
         documentNumber: '4521',
         description: 'A mesma nota de novo',
         dueOn: w.due(20),
-        amount: '3164.80',
+        amount: '3721.60',
       },
       chave(),
     );
@@ -554,7 +554,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
   });
 
   it('10: duas pessoas, resposta perdida, falha no meio e pagamento durante a prévia', async () => {
-    const note = await w.note(4521, '3164.80');
+    const note = await w.note(4521, '3721.60');
     const ledger = await w.ledger();
     const file = w.pdf(three());
     const first = await w.addFile((await w.draft()).id, file);
@@ -571,7 +571,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     }
     const after = await w.obligation(note.id);
     expect(after.operations).toHaveLength(1);
-    expect(amounts(after.parcels)).toEqual(['1054.93', '1054.93', '1054.94']);
+    expect(amounts(after.parcels)).toEqual(['1240.53', '1240.53', '1240.54']);
     expect(await w.ledger()).toEqual(ledger);
     // A resposta se perdeu: a mesma chave devolve o que já foi feito.
     const winner = answers[0].status === 200 ? first : second;
@@ -613,7 +613,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
   });
 
   it('11: troca o boleto vencido, desfaz o vínculo errado e não mexe em parcela paga', async () => {
-    const note = await w.note(4521, '3164.80');
+    const note = await w.note(4521, '3721.60');
     const original = await w.obligation(note.id);
     await w.confirm(await w.addFile((await w.draft()).id, w.pdf(three())));
     let o = await w.obligation(note.id);
@@ -626,15 +626,15 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
         { version: target.title.version, dueOn: w.due(35), reason: 'Segunda via', ...body },
         chave(),
       );
-    const newLine = boletoLine(w.due(35), 106_493, freeDigits(70));
+    const newLine = boletoLine(w.due(35), 125_053, freeDigits(70));
     expectProblem(await replacement({ paymentCode: newLine }), 400, 'validation_failed');
     const replaced = await replacement({ paymentCode: newLine, interest: '10.00' });
     expectStatus(replaced, 200);
     o = FinanceObligationSchema.parse(replaced.body);
-    expect(o.summary).toMatchObject({ amount: '3164.80', openAmount: '3164.80' });
+    expect(o.summary).toMatchObject({ amount: '3721.60', openAmount: '3721.60' });
     expect(o.parcels[0]).toMatchObject({
-      title: { amount: '1054.93', dueOn: w.due(35) },
-      boleto: { amount: '1064.93', interest: '10.00', principal: '1054.93' },
+      title: { amount: '1240.53', dueOn: w.due(35) },
+      boleto: { amount: '1250.53', interest: '10.00', principal: '1240.53' },
     });
     expect(o.endedBoletos).toMatchObject([{ status: 'replaced', ended: { reason: 'Segunda via' } }]);
 
@@ -648,7 +648,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     o = await w.obligation(note.id);
     expect(o.parcels[0]).toMatchObject({
       title: { dueOn: w.due(20) },
-      boleto: { amount: '1054.93', status: 'active' },
+      boleto: { amount: '1240.53', status: 'active' },
     });
     expectProblem(await undo(swap!.id), 409, 'finance.operation_undone');
 
@@ -659,7 +659,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expect(o.parcels).toHaveLength(1);
     expect(o.parcels[0]).toMatchObject({
       state: 'without_boleto',
-      title: { id: note.id, dueOn: null, amount: '3164.80' },
+      title: { id: note.id, dueOn: null, amount: '3721.60' },
     });
     expect(o.endedBoletos.every((b) => b.status !== 'active')).toBe(true);
     expect(o.operations).toHaveLength(4);
@@ -675,7 +675,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     const paid = o.parcels[0]!;
     expectStatus(await w.approve(paid.title.id), 200);
     const bank = await w.bank();
-    expectStatus(await w.pay(bank, paid.title.id, '1054.93'), 201);
+    expectStatus(await w.pay(bank, paid.title.id, '1240.53'), 201);
     o = await w.obligation(note.id);
     expect(o.operations[0]!.canUndo).toBe(false);
     expectProblem(await undo(o.operations[0]!.id), 409, 'finance.boleto_paid');
@@ -698,8 +698,8 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     );
     expectStatus(removed, 200);
     expect(FinanceObligationSchema.parse(removed.body)).toMatchObject({
-      withoutBoleto: '1054.93',
-      summary: { amount: '3164.80', openAmount: '2109.87' },
+      withoutBoleto: '1240.53',
+      summary: { amount: '3721.60', openAmount: '2481.07' },
     });
   });
 
@@ -886,7 +886,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
   });
 
   it('12: quem não lança na unidade não vê nem vincula, e a lista e os filtros continuam certos', async () => {
-    const note = await w.note(4521, '3164.80');
+    const note = await w.note(4521, '3721.60');
     const draft = await w.addFile((await w.draft()).id, w.pdf(three()));
     const roles = await systemRoleIds(owner, w.net.tenantId);
     const elsewhere = w.net.units.find((u) => u.id !== w.unit)!.id;
@@ -922,7 +922,7 @@ describe('ADR-0071: boletos vinculados à nota (sl_test)', () => {
     expectProblem(
       await outsider!.post(
         `/finance/titles/${note.id}/schedule`,
-        { versions: [{ titleId: note.id, version: 1 }], parcels: [{ dueOn: null, amount: '3164.80' }] },
+        { versions: [{ titleId: note.id, version: 1 }], parcels: [{ dueOn: null, amount: '3721.60' }] },
         chave(),
       ),
       404,

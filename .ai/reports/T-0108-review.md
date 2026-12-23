@@ -35,8 +35,8 @@ locais. **Navegador** é `boletos.spec.ts`, no Chrome e no Firefox, com a API fi
 
 | # | Esperado | Observado | Prova |
 |---|---|---|---|
-| 01 | Três boletos de R$ 1.054,93, 1.054,93 e 1.054,94: uma obrigação, três parcelas, R$ 3.164,80, aprovação de outra pessoa | Igual. As duas parcelas de mesmo valor continuam. Quem lançou e vinculou recebe a recusa ao aprovar; a outra pessoa aprova | API, Real, Tela |
-| 02 | Total em R$ 37.253,33; "Sem vencimento" passa a R$ 34.088,53; as outras duas notas intactas | Igual. As outras duas voltam byte a byte iguais. O livro-razão não muda | API, Real |
+| 01 | Três boletos de R$ 1.240,53, 1.240,53 e 1.240,54: uma obrigação, três parcelas, R$ 3.721,60, aprovação de outra pessoa | Igual. As duas parcelas de mesmo valor continuam. Quem lançou e vinculou recebe a recusa ao aprovar; a outra pessoa aprova | API, Real, Tela |
+| 02 | Total em R$ 24.451,95; "Sem vencimento" passa a R$ 20.730,35; as outras duas notas intactas | Igual. As outras duas voltam byte a byte iguais. O livro-razão não muda | API, Real |
 | 03 | Prova inequívoca monta sozinha; coincidência exige escolha; unidade sem acesso nunca | CNPJ com número, ou a chave da nota, montam a prévia. Mesmo valor, grafia parecida ou só o número sugerem | API, Tela, Real |
 | 04 | IA desligada, página escaneada, campos ausentes: separa o lido do pendente, aceita correção e recupera | "Páginas com texto 0 de 2, códigos 2 de 2, prontos 1 de 2". O total só soma o que se sabe. A conferência volta do ponto em que parou | API, Real, Tela |
 | 05 | Parcelas antes, boletos depois: continuam três. Boleto único e em etapas | Os três boletos entram nas mesmas três parcelas, com os mesmos números de registro | API, Real, Tela |
@@ -88,10 +88,10 @@ compara o valor com o total da nota e com o da parcela (`boleto-linking.e2e`, te
 
 | | Antes | Depois de vincular três boletos a uma nota |
 |---|---|---|
-| Total de Contas a pagar | R$ 41.423,33 | R$ 41.423,33 |
+| Total de Contas a pagar | R$ 28.621,95 | R$ 28.621,95 |
 | Compras em aberto | 9 | 9, em 11 parcelas |
-| Sem vencimento | R$ 41.423,33 | R$ 38.258,53 (menos R$ 3.164,80, o valor da nota) |
-| A nota | R$ 3.164,80, 1 parcela, sem boleto | R$ 3.164,80, 3 parcelas, 3 boletos |
+| Sem vencimento | R$ 28.621,95 | R$ 24.900,35 (menos R$ 3.721,60, o valor da nota) |
+| A nota | R$ 3.721,60, 1 parcela, sem boleto | R$ 3.721,60, 3 parcelas, 3 boletos |
 | Aprovação | espera outra pessoa | espera outra pessoa, em cada parcela |
 | Pagamentos, caixa e Contábil | nenhum lançamento | nenhum lançamento |
 

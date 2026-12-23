@@ -44,15 +44,15 @@ describe('boletos do arquivo (ADR-0071)', () => {
   it('um boleto por página, com a página, o valor, a data e quem recebe', async () => {
     const slips = await read(
       placedPdf([
-        page('2027-01-10', 105493, '4521/1'),
-        page('2027-02-10', 105493, '4521/2'),
-        page('2027-03-10', 105494, '4521/3'),
+        page('2027-01-10', 124053, '4521/1'),
+        page('2027-02-10', 124053, '4521/2'),
+        page('2027-03-10', 124054, '4521/3'),
       ]),
     );
     expect(slips.map((s) => [s.page, s.documentRef, s.printedAmount, s.printedDueOn])).toEqual([
-      [1, '4521/1', '1054.93', '2027-01-10'],
-      [2, '4521/2', '1054.93', '2027-02-10'],
-      [3, '4521/3', '1054.94', '2027-03-10'],
+      [1, '4521/1', '1240.53', '2027-01-10'],
+      [2, '4521/2', '1240.53', '2027-02-10'],
+      [3, '4521/3', '1240.54', '2027-03-10'],
     ]);
     expect(slips[0]).toMatchObject({
       source: 'text',
