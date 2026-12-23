@@ -52,6 +52,10 @@ const fromNote = {
   cfop: maybe(20),
 };
 
+/** (0.93.0, ADR-0070) Como a apresentação do item foi escolhida. */
+export const RECEIPT_IDENTIFIED_BY = ['supplier_code', 'gtin', 'anvisa', 'box', 'person', 'registered'] as const;
+export type ReceiptIdentifiedBy = (typeof RECEIPT_IDENTIFIED_BY)[number];
+
 const DraftLotSchema = z.object({
   lotNumber: text(60),
   expiresOn: typedDate,
@@ -73,6 +77,25 @@ const DraftItemSchema = z.object({
   costs: DraftCostsSchema,
   confirmShortExpiry: z.boolean(),
   lots: z.array(DraftLotSchema).max(40),
+  // (0.93.0, ADR-0070) Opcionais: a conferência guardada antes não os tem, e a tela anterior não os conhece.
+  identifiedBy: z.enum(RECEIPT_IDENTIFIED_BY).nullable().optional(),
+  /** O que estava no item quando a pessoa concluiu a conferência dele. Mudou, confere de novo. */
+  conferredSignature: maybe(64).optional(),
+  refused: z.boolean().optional(),
+  refusedDoses: amount.optional(),
+  refusalReason: z.union([StockRefusalReasonSchema, z.literal('')]).optional(),
+  refusalNote: maybe(500).optional(),
+  rememberSupplierCode: z.boolean().optional(),
+  /** A última leitura da caixa que não confere com a nota, e o que a pessoa decidiu sobre ela. */
+  boxReading: z
+    .object({
+      gtin: maybe(14),
+      lotNumber: maybe(60),
+      expiresOn: maybe(20),
+      decision: z.enum(['pending', 'ignored', 'box']),
+    })
+    .nullable()
+    .optional(),
 });
 const DraftConsumableSchema = z.object({
   ...fromNote,
@@ -87,6 +110,8 @@ const DraftConsumableSchema = z.object({
   refusalNote: maybe(500),
   lotNumber: maybe(60),
   expiresOn: maybe(20),
+  /** (0.93.0) Como no item de vacina. */
+  conferredSignature: maybe(64).optional(),
 });
 const DraftRefusalSchema = z.object({
   productId: maybe(36),
@@ -137,6 +162,11 @@ const DraftSourceSchema = NfeDraftSchema.extend({
     .array(
       NfeDraftItemSchema.extend({
         gtin: maybe(20),
+        invalidGtin: maybe(30).optional(),
+        taxable: z
+          .object({ gtin: maybe(20), unitText: text(20), quantity: text(24) })
+          .nullable()
+          .optional(),
         supplierCode: maybe(60).optional(),
         ncm: maybe(20).optional(),
         cfop: maybe(20).optional(),
@@ -261,6 +291,8 @@ export function receiptDraftSource(note: NfeDraft): z.input<typeof DraftSourceSc
       ...item,
       description: item.description.slice(0, 500),
       commercialUnitText: item.commercialUnitText.slice(0, 20),
+      ...(item.invalidGtin ? { invalidGtin: item.invalidGtin.slice(0, 30) } : {}),
+      ...(item.taxable ? { taxable: { ...item.taxable, unitText: item.taxable.unitText.slice(0, 20) } } : {}),
     })),
   };
 }

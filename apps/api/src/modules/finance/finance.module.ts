@@ -16,6 +16,10 @@ import { BankStatementsService } from './bank-statements.service.js';
 import { FinanceChecksService } from './finance-checks.service.js';
 import { FinanceDocumentReadingController } from './finance-document-reading.controller.js';
 import { FinanceDocumentReadingService } from './finance-document-reading.service.js';
+import { BoletoDraftsController } from './boleto-drafts.controller.js';
+import { BoletoDraftsService } from './boleto-drafts.service.js';
+import { FinanceObligationsController } from './finance-obligations.controller.js';
+import { FinanceObligationsService } from './finance-obligations.service.js';
 import { FinanceTitleDocumentsController } from './finance-title-documents.controller.js';
 import { FinanceTitleDocumentsService } from './finance-title-documents.service.js';
 import { FinanceReconciliationService } from './finance-reconciliation.service.js';
@@ -65,6 +69,9 @@ import { IntercompanyService } from './intercompany.service.js';
     // ADR-0059: o extrato do banco, os cartões e os documentos que faltam.
     BankReconciliationController,
     FinanceChecksController,
+    // (ADR-0071) Os boletos vinculados à nota: a conferência e a compra com as parcelas.
+    BoletoDraftsController,
+    FinanceObligationsController,
   ],
   providers: [
     FinanceConfigService,
@@ -72,6 +79,8 @@ import { IntercompanyService } from './intercompany.service.js';
     FinanceTitlesService,
     FinanceDocumentReadingService,
     FinanceTitleDocumentsService,
+    FinanceObligationsService,
+    BoletoDraftsService,
     FinanceSettlementsService,
     FinanceReportsService,
     CustomerAdvancesService,

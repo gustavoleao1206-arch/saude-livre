@@ -26,6 +26,7 @@ export const STATE_TONES: Record<C.OfficialRecordState, Tone> = {
   external: "neutral",
   excluded: "neutral",
   kept: "neutral",
+  corrected: "neutral",
   not_sent: "neutral",
 };
 

@@ -99,6 +99,13 @@ const CONTRACT_FIELDS = [
   'priceItems',
 ];
 
+/** ADR-0071: as parcelas antes e depois de uma mudança que distribui o mesmo saldo. */
+const TITLE_OPERATION_FIELDS = [
+  'operationId',
+  'titleIds',
+  ...['amount', 'open', 'parcels', 'dueDates'].flatMap((f) => [`before.${f}`, `after.${f}`]),
+];
+
 export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly string[]>>> = {
   'auth.login_succeeded': ['via'],
   // `scope` (revisão final do M01): origem do bloqueio — `ip`, `device` (dispositivo confiável) ou `mfa`.
@@ -186,7 +193,16 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
   'external_dose.recorded': ['dose', 'place', 'source'],
   'external_dose.voided': [],
   // (ADR-0068) Só códigos e datas; motivos, relatos e observações são texto livre e ficam de fora.
-  'application.rectified': ['rectifiesId', 'changed', 'sameLot', 'movementId', 'closedForecasts', 'reopenedForecasts'],
+  'application.rectified': [
+    'rectifiesId',
+    'changed',
+    'sameLot',
+    'movementId',
+    // ADR-0072: o que valia para o registro oficial na hora da correção (um código). O que saiu está em `rnds_events`.
+    'officialEffect',
+    'closedForecasts',
+    'reopenedForecasts',
+  ],
   'application.document_printed': ['kind'],
   'vaccination_center.dose_viewed': ['blocks'],
   'vaccination_center.history_viewed': ['results', 'byPerson', 'byLot'],
@@ -968,6 +984,14 @@ export const AUDIT_CHANGE_FIELDS: Readonly<Partial<Record<AuditAction, readonly 
     'installments',
     'titleIds',
   ],
+  // ADR-0071: a conferência e as mudanças nas parcelas. Valores, datas e contagens; nunca o código, o CNPJ ou o arquivo.
+  'finance.boleto_draft_started': ['targetId'],
+  'finance.boleto_draft_discarded': ['boletos'],
+  'finance.boletos_linked': [...TITLE_OPERATION_FIELDS, 'identification', 'boletos', 'divergences'],
+  'finance.title_scheduled': TITLE_OPERATION_FIELDS,
+  'finance.boleto_replaced': [...TITLE_OPERATION_FIELDS, 'reason'],
+  'finance.boleto_removed': [...TITLE_OPERATION_FIELDS, 'reason'],
+  'finance.title_operation_undone': [...TITLE_OPERATION_FIELDS, 'undoes', 'reason'],
   'finance.title_attachment_added': ['attachmentId', 'contentType', 'sizeBytes', 'sha256'],
   'finance.title_reviewed': ['amount'],
   'finance.title_approved': ['amount'],

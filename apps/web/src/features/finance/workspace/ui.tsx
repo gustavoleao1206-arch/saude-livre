@@ -370,7 +370,8 @@ export function Panel({
 
 export interface Column {
   label: string;
-  kind?: "main" | "date" | "money" | "aux" | "action" | "check";
+  /** `wide`: a linha que se abre embaixo de outra, na largura toda. */
+  kind?: "main" | "date" | "money" | "aux" | "action" | "check" | "wide";
 }
 /** A tabela que vira blocos quando a área útil aperta, sem perder a leitura por linhas e colunas. */
 export function DataTable({

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import {
   addDays,
+  documentNumberKey,
   FINANCE_TITLE_FILE_NAME_HEADER,
   FinanceDocumentMatchListSchema,
   FinanceTitleAttachmentListSchema,
@@ -18,7 +19,6 @@ import {
 } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { PrismaClient } from '../../src/generated/prisma/client.js';
-import { documentNumberKey } from '../../src/modules/finance/finance-title-documents.service.js';
 import { todayIn } from '../../src/modules/patients/patient-rules.js';
 import {
   cnpjFrom,

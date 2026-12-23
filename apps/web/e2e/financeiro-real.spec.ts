@@ -398,6 +398,10 @@ test("pagamento em parte: R$ 400,00 de R$ 1.200,00 deixa R$ 800,00 previstos, de
   const check = d.getByLabel("Conferi os dados e confirmo esta operação", { exact: true });
   if (await check.count()) await check.check();
   await d.locator('button[type="submit"]').click();
+  // (ADR-0071) A nota dividida acima é do mesmo fornecedor, tem o mesmo valor e uma parcela sem vencimento: a tela avisa.
+  const similar = d.getByRole("region", { name: "Conta parecida" });
+  await expect(similar.getByRole("link", { name: "Ver a conta que já existe" })).toBeVisible();
+  await similar.getByRole("button", { name: "É outra compra: lançar mesmo assim" }).click();
   await expect(d).toHaveCount(0);
   const row = (page: Page) =>
     page.getByRole("table", { name: "Contas a pagar" }).locator("tbody tr").filter({ hasText: data.payable });

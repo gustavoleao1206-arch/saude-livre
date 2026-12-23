@@ -13,6 +13,8 @@ import {
   DATA_IMPORT_MAX_BYTES,
   BANK_STATEMENT_FILE_TYPE,
   BANK_STATEMENT_MAX_BYTES,
+  BOLETO_DRAFT_FILE_MAX_BYTES,
+  BOLETO_DRAFT_FILE_TYPES,
   DOCUMENT_READING_FILE_TYPES,
   DOCUMENT_READING_MAX_BYTES,
   FINANCE_TITLE_FILE_MAX_BYTES,
@@ -114,6 +116,16 @@ export function configureApp(app: NestExpressApplication, env: Env): NestExpress
     '/api/v1/finance/titles/:id/attachments',
     express.raw({ type: [...FINANCE_TITLE_FILE_TYPES], limit: FINANCE_TITLE_FILE_MAX_BYTES }),
   );
+  // (ADR-0071) O arquivo da conferência de boletos, só nesta rota e só nestes tipos: até 5 MB (acima, 413). O rascunho com
+  // muitos boletos passa dos 100 KB do leitor padrão: até 512 KB, só na conferência.
+  app.use(
+    '/api/v1/finance/boleto-drafts/:id/files',
+    express.raw({ type: [...BOLETO_DRAFT_FILE_TYPES], limit: BOLETO_DRAFT_FILE_MAX_BYTES }),
+  );
+  const boletoDraftBody = express.json({ limit: '512kb' });
+  app.use('/api/v1/finance/boleto-drafts', (req: Request, res: Response, next: NextFunction) => {
+    boletoDraftBody(req, res, next);
+  });
   // (ADR-0067) O PDF do contrato ou do anexo, só nesta rota e só nesse tipo: até 15 MB (acima, 413). O corpo nunca vai
   // para o log. A revisão de uma tabela grande passa dos 100 KB do leitor padrão: até 1 MB, só na importação.
   app.use(

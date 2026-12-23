@@ -2,7 +2,7 @@
 // número do indicador é o da lista que ele abre; conferir, voltar e fechar não registram nada; o duplo clique registra uma
 // aplicação; o vazio, a falha e a falta de acesso dizem coisas diferentes; e nenhum nome vai para o endereço.
 import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import * as C from "@sl/contracts";
 import { visibleNavigation } from "@/config/navigation";
@@ -13,6 +13,7 @@ import { ProblemError, problemFromCode } from "@/lib/api/problem";
 import { SessionProvider } from "@/lib/session/session-provider";
 import { centerStore, createVaccinationCenterMock, resetCenterStore } from "@/mocks/vaccination-center/data";
 import { CENTER, centerId, HERE, plusDays, SISTER } from "@/mocks/vaccination-center/store";
+import { pendingOfficialRecord } from "@/mocks/applications/data";
 import { getMockSession, type MockProfile } from "@/mocks/session";
 import { installBrowserMocks } from "../browser-mocks";
 
@@ -759,6 +760,42 @@ describe("registro, retorno, reação e carteira", () => {
       "aria-disabled",
       "true",
     );
+  });
+  it("antes de gravar, a correção diz o que acontece no DATASUS; só a hora do mesmo dia não vai para lá", async () => {
+    const u = user();
+    const correct = async () => {
+      open(`/aplicacoes?aba=historico&registro=${RECORD}`);
+      const drawer = await screen.findByRole("dialog", { name: /Maria Aparecida/ });
+      await u.click(await within(drawer).findByRole("button", { name: /^Mais:/ }));
+      await u.click(await screen.findByRole("menuitem", { name: "Corrigir registro" }));
+      await screen.findByLabelText("Local da aplicação");
+      return screen.getByRole("dialog", { name: "Corrigir registro" });
+    };
+    // Sem envio, nenhum aviso.
+    expect(await correct()).not.toHaveTextContent("Envio ao DATASUS");
+    cleanup();
+    const record = centerStore.records.find((r) => r.application.id === RECORD)!.application;
+    record.officialRecord = pendingOfficialRecord(record.applied.at);
+    const waiting = await correct();
+    expect(waiting).toHaveTextContent(C.RECTIFICATION_OFFICIAL_EFFECT_MESSAGES.first_send);
+    expect(within(waiting).getByRole("button", { name: "Gravar a correção" })).toBeVisible();
+    cleanup();
+
+    record.officialRecord = { ...record.officialRecord, status: "confirmed", environment: "homologation" };
+    const form = await correct();
+    expect(form).toHaveTextContent(C.RECTIFICATION_OFFICIAL_EFFECT_MESSAGES.replace);
+    const at = within(form).getByLabelText<HTMLInputElement>("Dia e hora em que a dose foi aplicada");
+    const [day, hour] = at.value.split("T") as [string, string];
+    fireEvent.change(at, { target: { value: `${day}T${hour === "00:01" ? "00:02" : "00:01"}` } });
+    expect(form).toHaveTextContent("nada será enviado");
+    expect(within(form).getByRole("button", { name: "Gravar a correção" })).toBeVisible();
+    await u.selectOptions(within(form).getByLabelText("Local da aplicação"), "right_deltoid");
+    fireEvent.change(at, { target: { value: `${day}T${hour}` } });
+    await u.type(within(form).getByLabelText("O que estava errado"), "Local anotado errado");
+    expect(centerStore.records).toHaveLength(1);
+    await u.click(within(form).getByRole("button", { name: "Gravar e retificar na RNDS" }));
+    await screen.findByText(/Local anotado errado/);
+    expect(centerStore.records).toHaveLength(2);
   });
   it("depois de corrigir, o “voltar” não reabre o registro que foi substituído", async () => {
     const u = user();

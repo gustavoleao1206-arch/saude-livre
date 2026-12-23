@@ -108,6 +108,20 @@ it("filtra por situação, tipo, atraso e período local sem URL", async () => {
   expect(screen.getByRole("alert")).toHaveTextContent("A data final");
   expect(window.location.search).toBe("");
 });
+it("aberta pelo aviso do sino, já vem só com os atrasados; o perto do prazo mostra a lista toda (ADR-0072)", async () => {
+  window.history.replaceState(null, "", "/aplicacoes/envios?prazo=atrasadas");
+  const view = mount();
+  await ready();
+  expect(calls.list).toHaveBeenLastCalledWith(expect.objectContaining({ late: "true" }));
+  expect(screen.getByRole("checkbox", { name: "Só atrasados" })).toBeChecked();
+  view.unmount();
+  window.history.replaceState(null, "", "/aplicacoes/envios?prazo=perto");
+  calls.list.mockClear();
+  mount();
+  await ready();
+  expect(calls.list.mock.calls.every(([q]) => !(q as { late?: string }).late)).toBe(true);
+  window.history.replaceState(null, "", "/");
+});
 it("pagina por cursor, confirma uma vez e atualiza a fila e contagens", async () => {
   const first = db.applications[0]!;
   for (let i = 0; i < 31; i++)

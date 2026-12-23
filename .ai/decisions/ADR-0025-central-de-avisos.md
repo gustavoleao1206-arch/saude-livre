@@ -38,6 +38,9 @@
    **Duas rotinas de 23/12/2026** (contratos 0.92.0, migração `20261224110000`):
    - **título vencendo nos próximos dias** (dias, de 1 a 30, padrão 7; ligada): o título em aberto que vence de hoje até o prazo, para quem tem `finance.read`. O vencido continua em "Título vencido";
    - **sugestão de compra da semana** (desligada até a rede ligar): para quem tem `purchases.write`, um aviso por semana com a contagem de vacinas com compra sugerida. A chave leva a semana ISO, então o aviso já visto volta na semana seguinte. Nenhum pedido é criado: o rascunho continua sendo feito por uma pessoa, na tela Sugestão de compra.
+
+   **Outras duas de 23/12/2026** (ADR-0072, contratos 0.95.0, migração `20261227100000`), ligadas, para quem tem `applications.read`, só com o envio ao DATASUS ligado na unidade:
+   - **envio ao DATASUS fora do prazo** e **envio ao DATASUS perto do prazo**: um aviso por unidade, com a contagem e o link da lista já filtrada. A chave leva o dia e o registro mais novo da contagem, então o aviso visto volta no dia seguinte ou quando outro registro entra.
 5. **Sem dado pessoal:** o aviso traz a mensagem pronta do módulo (contagens, vacina, lote, número), a unidade, a gravidade, a data e o link da entidade. Nunca o nome de paciente.
 6. **Desempenho:** a leitura roda os alertas dos módulos para uma unidade por vez.
    - O web pede ao abrir o sino e a cada 5 minutos com a aba visível.

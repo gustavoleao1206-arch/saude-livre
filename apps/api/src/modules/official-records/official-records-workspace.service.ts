@@ -24,6 +24,7 @@ import {
   type OfficialRecordState,
   type OfficialRecordVersion,
   officialRecordStatesOf,
+  type RectificationOfficialEffect,
   RNDS_LEPROSY_CONTACT_CODE,
   type VaccineRoute,
 } from '@sl/contracts';
@@ -50,9 +51,16 @@ import {
   soonSql,
 } from './official-records-query.js';
 import { RiaAssembler } from './ria-assembler.js';
-import { riaChanges, riaContent, type RiaContent, riaMissing } from './ria-bundle.js';
+import { riaChanges, riaContent, riaMissing } from './ria-bundle.js';
 import { RndsChannelService, type RndsChannelView } from './rnds-channel.service.js';
-import { isReviewCode, MISSING_ISSUES, RNDS_INVALID_DATA_CODE, rndsIssue, STATE_MESSAGES } from './rnds-errors.js';
+import {
+  CORRECTION_MESSAGES,
+  isReviewCode,
+  MISSING_ISSUES,
+  RNDS_INVALID_DATA_CODE,
+  rndsIssue,
+  STATE_MESSAGES,
+} from './rnds-errors.js';
 import { RNDS_PROVIDER, type RndsProvider } from './rnds-provider.js';
 
 type OverviewInput = z.output<typeof OfficialRecordOverviewRequestSchema>;
@@ -77,8 +85,25 @@ const UNSENT: readonly OfficialRecordState[] = [
 const HELD: readonly OfficialRecordState[] = ['previous_record', 'before_start'];
 /** A RNDS recusou a exclusão ou a retificação: nada mudou lá, e a pessoa pode desistir. O incerto não entra aqui. */
 const refusedChange = (row: OfficialRecordRow): boolean =>
-  row.active_status === 'error' && row.active_kind !== 'register' && !isReviewCode(row.active_code);
+  row.active_status === 'error' &&
+  (row.active_kind !== 'register' || row.correction === 'open') &&
+  !isReviewCode(row.active_code);
+/** (ADR-0072) A correção de um registro que a RNDS já tem, ou pode ter: não cabe dizer que veio de outra via. */
+const continuesRecord = (row: OfficialRecordRow): boolean => row.correction === 'open' || row.correction === 'busy';
 const ACCEPTED: readonly OfficialRecordState[] = ['confirmed', 'homologated', 'simulated'];
+
+/** (ADR-0072) Os prazos de uma unidade, para a central de avisos. */
+export interface OfficialRecordDeadlines {
+  readonly count: number;
+  readonly first: Date;
+  readonly last: Date;
+}
+export interface OfficialRecordDeadlineAlerts {
+  readonly late: OfficialRecordDeadlines | null;
+  readonly soon: OfficialRecordDeadlines | null;
+  /** O envio está ligado, mas a unidade não consegue enviar agora. */
+  readonly stopped: boolean;
+}
 
 const DECISION_TITLES: Record<string, string> = {
   replace: 'Retificação autorizada',
@@ -158,6 +183,37 @@ export class OfficialRecordsWorkspaceService {
         vaccines,
         vaccinators,
         canConfigure: unitIds.some((id) => hasAt(auth.grants, id, 'admin.units.manage')),
+      };
+    });
+  }
+
+  /**
+   * (ADR-0072) Para o sino: quantos registros da unidade passaram do prazo oficial ou estão perto dele, pela mesma conta da
+   * lista. A fila bloqueada (certificado vencido, RNDS fora do ar) também avisa, porque o prazo não para. Com o envio
+   * desligado, nulo: ninguém espera que a dose saia. Só números, sem pessoa nem dose; por isso não gera auditoria.
+   */
+  async deadlineAlerts(auth: RequestAuth, unitId: string): Promise<OfficialRecordDeadlineAlerts | null> {
+    const unit = requireUnit(auth, unitId, 'applications.read', 'ver os prazos do envio ao DATASUS');
+    if (this.provider.name === 'disabled') return null;
+    const now = this.clock.now();
+    return this.db.run(async (tx) => {
+      const views = await this.channels.views(tx, [unit.id]);
+      const channel = views[0]!;
+      // A situação do canal mostra primeiro o que falta (o certificado, por exemplo); quem diz se está ligado é a chave.
+      if (this.provider.name === 'fhir' && !channel.settings?.enabled) return null;
+      const query = officialRecordsSql({ unitIds: [unit.id], unfinished: true }, views, this.options(now), {
+        vaccines: [],
+        users: [],
+      });
+      const rows = await tx.$queryRaw<{ late: boolean; count: number; first: Date; last: Date }[]>`
+        SELECT ${lateSql(now)} AS late, count(*)::int AS count, min(x.deadline_at) AS first, max(x.deadline_at) AS last
+          FROM (${query}) x
+         WHERE ${lateSql(now)} OR ${soonSql(now)}
+         GROUP BY 1`;
+      return {
+        late: rows.find((r) => r.late) ?? null,
+        soon: rows.find((r) => !r.late) ?? null,
+        stopped: channel.state !== 'ready' && channel.state !== 'simulated',
       };
     });
   }
@@ -244,6 +300,31 @@ export class OfficialRecordsWorkspaceService {
       );
       return detail;
     });
+  }
+
+  /**
+   * (ADR-0072) O que corrigir esta aplicação na Central faria com o registro oficial dela, agora. A Central mostra antes de
+   * gravar. Quem chama já conferiu a permissão. Nulo quando a dose não tem envio.
+   */
+  async correctionEffect(tx: TenantTransactionClient, id: string): Promise<RectificationOfficialEffect | null> {
+    const app = await tx.vaccineApplication.findUniqueOrThrow({ where: { id }, select: { unitId: true } });
+    const { row } = await this.load(tx, app.unitId, id);
+    // Enviada só em outro ambiente (a homologação): neste, ela ainda não saiu.
+    if (!row) return (await tx.rndsOutbox.count({ where: { applicationId: id } })) > 0 ? 'first_send' : null;
+    if (row.state === 'before_start') return 'before_start';
+    if (row.state === 'external') return 'other_system';
+    const unsent =
+      row.register_status === 'skipped' ||
+      (['pending', 'error'].includes(row.register_status) && !isReviewCode(row.active_code));
+    if (unsent) {
+      const effects = { open: 'replace', busy: 'checking', used: 'already_replaced', gone: 'first_send' } as const;
+      return effects[row.correction ?? 'gone'];
+    }
+    if (row.register_status !== 'confirmed') return 'checking';
+    if (row.substitution) return 'already_replaced';
+    if (row.active_kind !== 'replace' || refusedChange(row)) return 'replace';
+    if (row.active_status === 'confirmed') return 'already_replaced';
+    return row.active_status === 'processing' || isReviewCode(row.active_code) ? 'checking' : 'replace';
   }
 
   // ---------------------------------------------------------------- retomar
@@ -345,7 +426,9 @@ export class OfficialRecordsWorkspaceService {
           break;
         }
         case 'release': {
-          if (!HELD.includes(row.state)) throw new ProblemException('official_record.not_allowed');
+          // A correção de um registro em conferência espera a resposta: liberada, ela poderia virar uma segunda dose.
+          if (!HELD.includes(row.state) || continuesRecord(row))
+            throw new ProblemException('official_record.not_allowed');
           await tx.rndsOutbox.update({
             where: { id: row.active_id },
             data: { ...decided, decision: 'release', status: 'pending', failures: 0, nextAttemptAt: now },
@@ -382,7 +465,7 @@ export class OfficialRecordsWorkspaceService {
   }
 
   private async markExternal(tx: TenantTransactionClient, auth: RequestAuth, row: OfficialRecordRow, reason: string) {
-    if (!UNSENT.includes(row.state) || row.active_kind !== 'register')
+    if (!UNSENT.includes(row.state) || row.active_kind !== 'register' || continuesRecord(row))
       throw new ProblemException('official_record.not_allowed');
     const now = this.clock.now();
     await tx.rndsOutbox.update({
@@ -401,9 +484,14 @@ export class OfficialRecordsWorkspaceService {
   ): Promise<void> {
     const tenantId = auth.session.tenantId;
     const already = await tx.rndsOutbox.findFirst({ where: { applicationId: row.application_id, kind: 'replace' } });
-    if (already) throw new ProblemException('official_record.already_replaced');
+    if (already || (row.substitution && row.register_status === 'confirmed'))
+      throw new ProblemException('official_record.already_replaced');
     if (!ACCEPTED.includes(row.state) || row.reversed_at) throw new ProblemException('official_record.not_allowed');
-    const accepted = await this.acceptedContent(tx, tenantId, row);
+    const accepted = await this.assembler.accepted(tx, {
+      tenantId,
+      applicationId: row.application_id,
+      patientId: row.person_id,
+    });
     const loaded = await this.assembler.read(tx, { tenantId, applicationId: row.application_id }, input.ria);
     const content = riaContent(loaded);
     const missing = riaMissing(content);
@@ -486,11 +574,20 @@ export class OfficialRecordsWorkspaceService {
     const app = await tx.vaccineApplication.findUnique({ where: { id }, select: { unitId: true } });
     // Outra unidade, outra rede ou inexistente: a mesma resposta.
     if (!app || !hasAt(auth.grants, app.unitId, 'applications.read')) throw new ProblemException('resource.not_found');
-    const views = await this.channels.views(tx, [app.unitId]);
-    const filter: OfficialRecordFilter = { unitIds: [app.unitId], applicationId: id };
+    const { row, channel } = await this.load(tx, app.unitId, id);
+    if (!row) throw new ProblemException('resource.not_found');
+    return { row, channel };
+  }
+
+  private async load(
+    tx: TenantTransactionClient,
+    unitId: string,
+    id: string,
+  ): Promise<{ row: OfficialRecordRow | undefined; channel: RndsChannelView }> {
+    const views = await this.channels.views(tx, [unitId]);
+    const filter: OfficialRecordFilter = { unitIds: [unitId], applicationId: id };
     const query = officialRecordsSql(filter, views, this.options(this.clock.now()), { vaccines: [], users: [] });
     const [row] = await tx.$queryRaw<OfficialRecordRow[]>`SELECT x.*, '0' AS sort_key FROM (${query}) x`;
-    if (!row) throw new ProblemException('resource.not_found');
     return { row, channel: views[0]! };
   }
 
@@ -532,22 +629,17 @@ export class OfficialRecordsWorkspaceService {
     });
   }
 
-  private open(tenantId: string, row: OfficialRecordRow, sealed: Uint8Array): Record<string, unknown> | null {
+  /** O motivo de uma decisão. Só abre com o número da aplicação em que foi gravado. */
+  private reason(
+    tenantId: string,
+    personId: string,
+    event: { applicationId: string; detailSealed: Uint8Array | null },
+  ) {
+    if (!event.detailSealed) return null;
     const data = JSON.parse(
-      this.pii.openNote({ tenantId, patientId: row.person_id }, 'application_note', sealed),
+      this.pii.openNote({ tenantId, patientId: personId }, 'application_note', event.detailSealed),
     ) as Record<string, unknown>;
-    return data.applicationId === row.application_id ? data : null;
-  }
-
-  /** O que a RNDS tem hoje desta dose, pela última versão aceita. */
-  private async acceptedContent(tx: TenantTransactionClient, tenantId: string, row: OfficialRecordRow) {
-    const version = await tx.rndsVersion.findFirst({
-      where: { applicationId: row.application_id },
-      orderBy: { number: 'desc' },
-      select: { documentSealed: true },
-    });
-    const data = version?.documentSealed ? this.open(tenantId, row, version.documentSealed) : null;
-    return (data?.content as RiaContent | undefined) ?? null;
+    return data.applicationId === event.applicationId && typeof data.reason === 'string' ? data.reason : null;
   }
 
   private document(tenantId: string, row: OfficialRecordRow): string | null {
@@ -574,7 +666,9 @@ export class OfficialRecordsWorkspaceService {
       targetId: targetId(i.target),
     });
     if (row.state === 'missing_data') return row.missing.map((m) => full(MISSING_ISSUES[m]));
-    const stateMessage = STATE_MESSAGES[row.state];
+    const waits = row.correction === 'busy' || row.correction === 'used' ? row.correction : 'other';
+    const correction = row.state === 'before_start' ? row.state : row.state === 'previous_record' ? waits : null;
+    const stateMessage = row.rectifies_id && correction ? CORRECTION_MESSAGES[correction] : STATE_MESSAGES[row.state];
     if (stateMessage) return [{ code: row.state, message: stateMessage, target: null, targetId: null }];
     const open = ['rejected', 'exhausted', 'duplicate', 'uncertain', 'retrying'].includes(row.state);
     if (!open || !row.active_code) return [];
@@ -612,20 +706,20 @@ export class OfficialRecordsWorkspaceService {
         if (decide) list.push('decide_exclusion');
         break;
       case 'duplicate':
-        if (decide) list.push('mark_external');
+        if (decide && !continuesRecord(row)) list.push('mark_external');
         if (write) list.push('check');
         break;
       case 'previous_record':
       case 'before_start':
-        if (decide) list.push('mark_external', 'release');
+        if (decide && !continuesRecord(row)) list.push('mark_external', 'release');
         break;
       case 'waiting_channel':
         if (can('admin.units.manage')) list.push('open_settings');
         break;
     }
     if (decide && refusedChange(row)) list.push('keep_record');
-    if (decide && row.active_kind === 'register' && UNSENT.includes(row.state) && !list.includes('mark_external'))
-      list.push('mark_external');
+    const unsent = row.active_kind === 'register' && UNSENT.includes(row.state) && !continuesRecord(row);
+    if (decide && unsent && !list.includes('mark_external')) list.push('mark_external');
     return list;
   }
 
@@ -680,7 +774,23 @@ export class OfficialRecordsWorkspaceService {
       where: { applicationId: id },
       orderBy: [{ occurredAt: 'asc' }, { id: 'asc' }],
     });
-    const versions = await tx.rndsVersion.findMany({ where: { applicationId: id }, orderBy: { number: 'asc' } });
+    // O registro na RNDS pode ter nascido de outra aplicação (ADR-0072): as versões são as dele, com a de cada correção.
+    const continues = row.corrects_id !== null && (row.substitution || (row.correction !== 'gone' && !row.external_id));
+    const originalId = continues ? row.corrects_id! : id;
+    const replacements = await tx.rndsOutbox.findMany({
+      where: { correctsApplicationId: originalId, replacesExternalId: { not: null }, status: 'confirmed' },
+      select: { id: true },
+    });
+    const versions = await tx.rndsVersion.findMany({
+      where: { OR: [{ applicationId: originalId }, { outboxId: { in: replacements.map((r) => r.id) } }] },
+      orderBy: { number: 'asc' },
+    });
+    const replaced = await tx.rndsEvent.findMany({
+      where: { outboxId: { in: versions.map((v) => v.outboxId) }, decision: 'replace' },
+    });
+    const excluded = await tx.rndsOutbox.count({
+      where: { applicationId: { in: versions.map((v) => v.applicationId) }, kind: 'cancel', status: 'confirmed' },
+    });
     const people = [row.vaccinator_id, ...events.map((e) => e.actorUserId)].filter((x) => x !== null);
     const names = new Map(
       (await tx.user.findMany({ where: { id: { in: people } }, select: { id: true, name: true } })).map((u) => [
@@ -689,15 +799,17 @@ export class OfficialRecordsWorkspaceService {
       ]),
     );
     const canDecide = hasAt(auth.grants, row.unit_id, 'applications.reverse');
-    const reasonOf = (sealed: Uint8Array | null): string | null => {
-      const reason = sealed && canDecide ? this.open(tenantId, row, sealed)?.reason : null;
-      return typeof reason === 'string' ? reason : null;
-    };
+    const reasonOf = (e: { applicationId: string; detailSealed: Uint8Array | null } | undefined): string | null =>
+      e && canDecide ? this.reason(tenantId, row.person_id, e) : null;
 
     let changes: string[] = [];
-    const replaceable = ACCEPTED.includes(row.state) && !row.reversed_at && !outbox.some((o) => o.kind === 'replace');
+    const replaceable =
+      ACCEPTED.includes(row.state) &&
+      !row.reversed_at &&
+      !row.substitution &&
+      !outbox.some((o) => o.kind === 'replace');
     if (replaceable) {
-      const accepted = await this.acceptedContent(tx, tenantId, row);
+      const accepted = await this.assembler.accepted(tx, { tenantId, applicationId: id, patientId: row.person_id });
       const current = await this.assembler.read(tx, { tenantId, applicationId: id });
       if (accepted) changes = riaChanges(accepted, riaContent(current));
       // Sem cadastro corrigido ainda cabe retificar o contexto (grupo, condição maternal): a tela mostra o que muda.
@@ -708,7 +820,6 @@ export class OfficialRecordsWorkspaceService {
       row.state === 'previous_record' && row.previous_id
         ? await tx.vaccineApplication.findUnique({ where: { id: row.previous_id }, select: { id: true, unitId: true } })
         : null;
-    const cancelled = outbox.find((o) => o.kind === 'cancel')?.status === 'confirmed';
     return {
       item: this.item(auth, row, now),
       recordedAt: row.created_at.toISOString(),
@@ -720,7 +831,7 @@ export class OfficialRecordsWorkspaceService {
       channel: channel.state,
       attempts: outbox.reduce((sum, o) => sum + o.attempts, 0),
       lastAttemptAt: row.last_attempt_at?.toISOString() ?? null,
-      localId: id,
+      localId: originalId,
       externalId: row.external_id,
       issues,
       canCompleteContext:
@@ -733,15 +844,14 @@ export class OfficialRecordsWorkspaceService {
         replacesExternalId: v.replacesExternalId,
         environment: v.environment as OfficialRecordEnvironment,
         confirmedAt: v.confirmedAt.toISOString(),
-        reason: reasonOf(
-          events.find((e) => e.outboxId === v.outboxId && e.decision === 'replace')?.detailSealed ?? null,
-        ),
-        status: i < versions.length - 1 ? 'replaced' : cancelled ? 'excluded' : 'current',
+        reason: reasonOf(replaced.find((e) => e.outboxId === v.outboxId)),
+        status: i < versions.length - 1 ? 'replaced' : excluded > 0 ? 'excluded' : 'current',
       })),
       actions,
       changes,
       // O anterior pode ser de uma unidade que esta pessoa não lê: aí ela não recebe nem o número.
       previousApplicationId: previous && hasAt(auth.grants, previous.unitId, 'applications.read') ? previous.id : null,
+      correctedById: row.state === 'corrected' ? row.corrected_by : null,
     };
   }
 
@@ -759,12 +869,14 @@ interface OutboxLike {
   readonly kind: string;
   readonly status: string;
   readonly externalId: string | null;
+  readonly replacesExternalId: string | null;
   readonly confirmedAt: Date | null;
   readonly createdAt: Date;
   readonly updatedAt: Date;
   readonly lastErrorCode: string | null;
 }
 interface EventLike {
+  readonly applicationId: string;
   readonly outboxId: string;
   readonly kind: string;
   readonly occurredAt: Date;
@@ -792,7 +904,7 @@ function timeline(
   outbox: readonly OutboxLike[],
   events: readonly EventLike[],
   names: ReadonlyMap<string, string>,
-  reasonOf: (sealed: Uint8Array | null) => string | null,
+  reasonOf: (event: EventLike) => string | null,
 ): OfficialRecordEvent[] {
   const list: OfficialRecordEvent[] = [
     {
@@ -814,13 +926,16 @@ function timeline(
     list.push({
       at: row.reversed_at.toISOString(),
       kind: 'reversed',
-      title: 'Aplicação estornada no CRM',
+      title: row.corrected_by ? 'Registro corrigido na Central de Vacinação' : 'Aplicação estornada no CRM',
       detail: null,
       actor: null,
     });
-  const kindOf = new Map(outbox.map((o) => [o.id, o.kind]));
+  // A correção que saiu como retificação do registro original (ADR-0072) fala como retificação.
+  const wordsOf = (o: OutboxLike | undefined) =>
+    KIND_WORDS[o?.kind === 'register' && o.replacesExternalId ? 'replace' : (o?.kind ?? 'register')]!;
+  const byId = new Map(outbox.map((o) => [o.id, o]));
   for (const e of events) {
-    const words = KIND_WORDS[kindOf.get(e.outboxId) ?? 'register']!;
+    const words = wordsOf(byId.get(e.outboxId));
     const [code] = (e.code ?? '').split(':');
     const reason = code ? rndsIssue(code).message : null;
     const actor = e.actorUserId ? (names.get(e.actorUserId) ?? null) : null;
@@ -864,7 +979,15 @@ function timeline(
           ...base,
           kind: 'decision',
           title: DECISION_TITLES[e.decision ?? ''] ?? 'Decisão registrada',
-          detail: reasonOf(e.detailSealed),
+          detail: reasonOf(e),
+        });
+        break;
+      case 'unchanged':
+        list.push({
+          ...base,
+          kind: 'unchanged',
+          title: 'Nada a enviar',
+          detail: 'A correção não mudou nenhum dado oficial: a RNDS já tem o registro certo.',
         });
         break;
     }
@@ -872,7 +995,7 @@ function timeline(
   for (const o of outbox) {
     if (events.some((e) => e.outboxId === o.id && ['confirmed', 'rejected', 'postponed', 'uncertain'].includes(e.kind)))
       continue;
-    const words = KIND_WORDS[o.kind] ?? KIND_WORDS.register!;
+    const words = wordsOf(o);
     if (o.confirmedAt)
       list.push({
         at: o.confirmedAt.toISOString(),

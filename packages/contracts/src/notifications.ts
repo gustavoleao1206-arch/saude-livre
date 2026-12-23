@@ -7,8 +7,18 @@ import { StockAlertKindSchema, StockAlertSchema } from './stock.js';
 // ADR-0025 (M14a e M14c): a central de avisos junta, na hora, os alertas que os módulos já calculam para quem lê, na
 // unidade pedida. Sem tabela de avisos: só o "visto" por pessoa e a configuração das rotinas prontas da rede.
 
-/** `companies` (0.89.0, ADR-0067): os prazos dos contratos de empresa. `purchases` (0.92.0): a sugestão de compra da semana. */
-export const NOTIFICATION_SOURCES = ['stock', 'finance', 'sales', 'companies', 'purchases'] as const;
+/**
+ * `companies` (0.89.0, ADR-0067): os prazos dos contratos de empresa. `purchases` (0.92.0): a sugestão de compra da semana.
+ * `official_records` (0.95.0, ADR-0072): o prazo oficial do envio ao DATASUS.
+ */
+export const NOTIFICATION_SOURCES = [
+  'stock',
+  'finance',
+  'sales',
+  'companies',
+  'purchases',
+  'official_records',
+] as const;
 export const NotificationSourceSchema = z.enum(NOTIFICATION_SOURCES);
 export type NotificationSource = z.infer<typeof NotificationSourceSchema>;
 export const NOTIFICATION_SOURCE_LABELS: Record<NotificationSource, string> = {
@@ -17,6 +27,7 @@ export const NOTIFICATION_SOURCE_LABELS: Record<NotificationSource, string> = {
   sales: 'Vendas e caixa',
   companies: 'Empresas e contratos',
   purchases: 'Compras',
+  official_records: 'Envio ao DATASUS',
 };
 
 export const CONTRACT_ALERT_KINDS = ['contract_renewal', 'contract_ends', 'contract_adjustment'] as const;
@@ -24,7 +35,8 @@ export const ContractAlertKindSchema = z.enum(CONTRACT_ALERT_KINDS);
 export type ContractAlertKind = z.infer<typeof ContractAlertKindSchema>;
 
 /** `módulo:tipo:entidade` (a entidade, ou a unidade quando o alerta não aponta uma). */
-export const NOTIFICATION_KEY_PATTERN = /^(stock|finance|sales|companies|purchases):[a-z_]{3,60}:[0-9a-z-]{4,36}$/;
+export const NOTIFICATION_KEY_PATTERN =
+  /^(stock|finance|sales|companies|purchases|official_records):[a-z_]{3,60}:[0-9a-z-]{4,36}$/;
 export const NotificationKeySchema = z
   .string({ error: 'Chave do aviso inválida' })
   .max(120)
@@ -35,6 +47,14 @@ export const NotificationKeySchema = z
  * rotina), que só a central calcula. A lista de alertas do Financeiro (`GET /finance/alerts`) não muda.
  */
 export const NotificationFinanceKindSchema = z.enum([...FinanceAlertKindSchema.options, 'title_due_soon']);
+
+/**
+ * (0.95.0, ADR-0072) As doses sem confirmação da RNDS que passaram do prazo oficial (`send_late`) ou estão perto dele
+ * (`send_due_soon`). Um aviso por unidade, só com a contagem: a tela abre a lista já filtrada.
+ */
+export const OFFICIAL_RECORD_ALERT_KINDS = ['send_late', 'send_due_soon'] as const;
+export const OfficialRecordAlertKindSchema = z.enum(OFFICIAL_RECORD_ALERT_KINDS);
+export type OfficialRecordAlertKind = z.infer<typeof OfficialRecordAlertKindSchema>;
 
 const common = {
   key: NotificationKeySchema,
@@ -64,6 +84,12 @@ export const NotificationSchema = z
     z.object({
       source: z.literal('purchases'),
       kind: z.literal('purchase_suggestion'),
+      entityType: z.null(),
+      ...common,
+    }),
+    z.object({
+      source: z.literal('official_records'),
+      kind: OfficialRecordAlertKindSchema,
       entityType: z.null(),
       ...common,
     }),
@@ -112,6 +138,9 @@ export const NOTIFICATION_ROUTINES = [
   // (0.92.0, ADR-0025) O título vencendo nos próximos dias e a sugestão de compra da semana.
   'title_due_soon',
   'purchase_suggestion_weekly',
+  // (0.95.0, ADR-0072) O prazo oficial do envio ao DATASUS. Sem aviso enquanto o envio da unidade estiver desligado.
+  'official_record_late',
+  'official_record_due_soon',
 ] as const;
 export const NotificationRoutineSchema = z.enum(NOTIFICATION_ROUTINES, { error: 'Selecione a rotina' });
 export type NotificationRoutine = z.infer<typeof NotificationRoutineSchema>;
@@ -205,6 +234,21 @@ export const NOTIFICATION_ROUTINE_CATALOG: Record<
     label: 'Sugestão de compra da semana',
     days: null,
     enabledByDefault: false,
+  },
+  official_record_late: {
+    source: 'official_records',
+    kind: 'send_late',
+    label: 'Dose fora do prazo de envio ao DATASUS',
+    days: null,
+    enabledByDefault: true,
+  },
+  /** A antecedência é a da tela do envio: 2 horas na sala com conexão, 24 horas na sala sem conexão. */
+  official_record_due_soon: {
+    source: 'official_records',
+    kind: 'send_due_soon',
+    label: 'Dose perto do prazo de envio ao DATASUS',
+    days: null,
+    enabledByDefault: true,
   },
 };
 

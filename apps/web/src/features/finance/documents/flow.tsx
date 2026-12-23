@@ -15,6 +15,8 @@ import {
   type StoredDocument,
 } from "../document-reading-data";
 import { TitleForm, type FinanceOptions } from "../title-form";
+import { BoletoLinkDialog } from "../boletos/link-dialog";
+import { useBoletoLinking } from "../boletos/rollout";
 import { DocumentIntake, ReadingFailure, readingErrorMessage, readingFailure, ReadingStages } from "./intake";
 import { documentParcels, DocumentMatches, LinkDocument, matchRequest } from "./matches";
 import { DocumentPreview } from "./preview";
@@ -24,6 +26,8 @@ type Step =
   | { readonly name: "pick" }
   | { readonly name: "reading"; readonly stage: DocumentReadingStage }
   | { readonly name: "failed"; readonly reason: string; readonly retry: boolean }
+  /** (ADR-0071) O documento é um boleto: vincula à nota que já existe, em vez de lançar outra conta. */
+  | { readonly name: "boletos" }
   /** A conta deste documento já existe, ou pode existir. */
   | { readonly name: "matches" }
   /** `kept`: o que a pessoa já tinha corrigido antes de ler de novo. */
@@ -38,6 +42,12 @@ const monthLabel = (iso: string) =>
     new Date(`${iso}T12:00:00Z`),
   );
 
+/** Boleto de cobrança (não a conta de consumo ou o tributo), num papel só ou em várias parcelas. */
+const isBoleto = (draft: C.FinanceTitleDocumentDraft) =>
+  !draft.recurringMatch &&
+  (draft.reading.kind === "boleto" ||
+    [draft.paymentCode, ...draft.parcels.map((p) => p.paymentCode)].some((code) => code?.length === 47));
+
 /** Sem leitura, o vencimento fica em branco: a data de hoje pareceria lida do documento. */
 const UNREAD = emptyFinanceDraft({ source: "local", kind: "other", warnings: [] });
 
@@ -47,8 +57,9 @@ const UNREAD = emptyFinanceDraft({ source: "local", kind: "other", warnings: [] 
  */
 export function DocumentTitleFlow({
   label = "Ler documento",
+  onClosed,
   ...props
-}: Omit<DocumentTitleDialogProps, "onClose"> & { label?: string }) {
+}: Omit<DocumentTitleDialogProps, "onClose"> & { label?: string; onClosed?: () => void }) {
   const [open, setOpen] = useState(false);
   const status = useDocumentReadingStatus();
   return (
@@ -56,7 +67,16 @@ export function DocumentTitleFlow({
       <Button type="button" variant="outline" disabled={!props.options} onClick={() => setOpen(true)}>
         {label}
       </Button>
-      {open && <DocumentTitleDialog {...props} status={status} onClose={() => setOpen(false)} />}
+      {open && (
+        <DocumentTitleDialog
+          {...props}
+          status={status}
+          onClose={() => {
+            setOpen(false);
+            onClosed?.();
+          }}
+        />
+      )}
     </>
   );
 }
@@ -106,6 +126,7 @@ export function DocumentTitleDialog({
   const suppliers = options?.suppliers;
   const ocr = status?.ocrEnabled;
   const lookupUnit = unitId ?? session.activeUnitId!;
+  const linking = useBoletoLinking(lookupUnit);
   const read = useCallback(
     async (chosen: File) => {
       if (!suppliers) return;
@@ -156,6 +177,10 @@ export function DocumentTitleDialog({
           return;
         }
         useful.current = true;
+        if (linking && isBoleto(next)) {
+          setStep({ name: "boletos" });
+          return;
+        }
         // A busca é uma ajuda: sem resposta, a pessoa segue para o lançamento.
         const sha256 = await stored.current.then((s) => s.sha256).catch(() => null);
         const found = await data
@@ -175,7 +200,7 @@ export function DocumentTitleDialog({
         if (live()) setStep({ name: "failed", reason: readingErrorMessage(e), retry: true });
       }
     },
-    [data, suppliers, ocr, lookupUnit, target],
+    [data, suppliers, ocr, lookupUnit, target, linking],
   );
 
   const started = useRef(false);
@@ -186,6 +211,10 @@ export function DocumentTitleDialog({
     void read(initialFile);
   }, [initialFile, read]);
 
+  /** Algum boleto foi vinculado: ao fechar, a tela de trás recarrega. */
+  const linked = useRef(false);
+  /** Outra coisa mudou no caminho (a conferência descartada, a despesa lançada sem o vínculo): recarrega sem aviso. */
+  const changed = useRef(false);
   /** A conta já mudou: a tela de trás recebe o aviso uma vez só, também quando a pessoa fecha antes de o arquivo subir. */
   const ended = useRef(false);
   const finish = useCallback(
@@ -269,6 +298,7 @@ export function DocumentTitleDialog({
         onRetry={step.retry && file ? () => void read(file) : undefined}
         onChange={restart}
         onManual={manual}
+        onBoleto={linking && file ? () => setStep({ name: "boletos" }) : undefined}
       />
     ) : step.name === "store" ? (
       <div className="space-y-4">
@@ -383,6 +413,29 @@ export function DocumentTitleDialog({
       </>
     ) : null;
 
+  if (step.name === "boletos" && file)
+    return (
+      <BoletoLinkDialog
+        unitId={lookupUnit}
+        options={options}
+        targetId={target?.id}
+        initialFiles={[file]}
+        seed={draft}
+        onLinked={() => {
+          linked.current = true;
+        }}
+        onChange={() => {
+          changed.current = true;
+        }}
+        onClose={() =>
+          linked.current
+            ? finish("Boletos vinculados. O total da compra não mudou.")
+            : changed.current
+              ? finish("")
+              : onClose()
+        }
+      />
+    );
   return (
     <Modal
       wide={wide}

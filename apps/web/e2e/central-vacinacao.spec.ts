@@ -51,7 +51,13 @@ const fits = async (page: Page, name: string) => {
   expect.soft(over.page, `rolagem lateral: ${name}`).toBeLessThanOrEqual(0);
   expect.soft(over.table, `tabela fora do quadro: ${name}`).toBeLessThanOrEqual(1);
 };
+/** Mede o contraste com a tela parada: no meio da passagem de desligado para ligado, o botão ainda está apagado. */
 const accessible = async (page: Page, name: string) => {
+  await page.waitForFunction(() =>
+    document
+      .getAnimations()
+      .every((a) => (a.playState !== "running" && !a.pending) || a.effect?.getComputedTiming().endTime === Infinity),
+  );
   const result = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21aa", "wcag22aa"]).analyze();
   expect
     .soft(
@@ -468,3 +474,38 @@ test("aprazamento: a data validada leva ao agendamento, e nenhum nome vai para o
   await expect(page.getByRole("link", { name: /^Agendar retorno: .*Clara Modelo/ })).toBeVisible();
   for (const url of urls) expect(url).not.toMatch(/clara|ana exemplo|maria/i);
 });
+
+for (const [name, width, height] of volumes)
+  test(`corrigir diz antes o que acontece na RNDS (ADR-0072): ${name}`, async ({ page, context }) => {
+    await signIn(context, "admin");
+    await page.setViewportSize({ width, height });
+    await page.route(/\/api\/v1\/applications\/[^/]+\/rectification$/, async (route) => {
+      if (route.request().method() !== "GET") return route.fallback();
+      const response = await route.fetch();
+      const options = (await response.json()) as C.RectificationOptions;
+      await route.fulfill({ response, json: { ...options, officialEffect: "replace" } });
+    });
+    await page.goto("/aplicacoes?aba=historico");
+    await page.getByRole("button", { name: /^Todo o período/ }).click();
+    await page
+      .getByRole("button", { name: /^Ver registro: .*Maria Aparecida/ })
+      .first()
+      .click();
+    const drawer = page.getByRole("dialog", { name: /Maria Aparecida/ });
+    // Pelo teclado: no celular, o selo do `next dev` fica por cima do rodapé do painel.
+    await drawer.getByRole("button", { name: /^Mais:/ }).press("Enter");
+    await page.getByRole("menuitem", { name: "Corrigir registro" }).click();
+    const form = page.getByRole("dialog", { name: "Corrigir registro" });
+    await expect(form).toContainText(C.RECTIFICATION_OFFICIAL_EFFECT_MESSAGES.replace);
+    const save = form.getByRole("button", { name: "Gravar e retificar na RNDS" });
+    await expect(save).toBeDisabled();
+    await form.getByLabel("Local da aplicação").selectOption("right_deltoid");
+    await form.getByLabel("O que estava errado").fill("Local anotado errado");
+    await expect(save).toBeEnabled();
+    await fits(page, `corrigir ${name}`);
+    await accessible(page, `corrigir ${name}`);
+    await evidence(page, `corrigir-rnds-${name}`);
+    await save.click();
+    await expect(form).toHaveCount(0);
+    await expect(drawer).toContainText("Local anotado errado");
+  });

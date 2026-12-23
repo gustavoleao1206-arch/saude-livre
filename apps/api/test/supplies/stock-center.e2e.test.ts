@@ -196,6 +196,18 @@ describe('ADR-0045: central do estoque (sl_test)', () => {
   };
   const quantities = (c: StockCenter) => c.kpis.quantity;
 
+  it('preço abaixo do custo: o lucro previsto vem negativo e a central continua respondendo', async () => {
+    await scenario();
+    t.clock.advance(60_000);
+    expectStatus(
+      await admin.post('/sale-prices', { itemKind: 'vaccine', itemId: vaccineId, unitId, price: '8.00' }, chave()),
+      201,
+    );
+    const c = await center(admin, `?unitId=${unitId}&periodDays=30`);
+    // 20 doses usáveis: 20 × 8,00 de venda menos 20 × 10,00 de custo.
+    expect(c.kpis.money).toMatchObject({ saleValue: '160.00', grossProfit: '-40.00', weightedMarginPct: -25 });
+  });
+
   it('uma unidade: cada dose numa só situação, nível, cobertura, ruptura, custos, margem e validade', async () => {
     await scenario();
     const c = await center(admin, `?unitId=${unitId}&periodDays=30`);

@@ -41,6 +41,8 @@ homologação.
 | 11 | Estornar e manter | Nada é enviado |
 | 12 | Recusa de uma exclusão ou retificação | "Tentar de novo" ou "Manter como está"; o registro aceito continua valendo |
 | 13 | Outra unidade, sem credencial | "Aguardando liberação"; nada sai pela credencial alheia |
+| 14 | Corrigir na Central o lote de uma dose aceita | Uma retificação, com o identificador local original; o original fica "Corrigida por outro registro" |
+| 15 | Corrigir de novo a dose do caso 14 | Nada sai; a tela pede a decisão sobre a versão que está na RNDS |
 
 **Pontos para confirmar com o DATASUS**, porque a documentação não fecha:
 

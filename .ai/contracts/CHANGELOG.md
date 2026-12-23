@@ -1,5 +1,96 @@
 # Changelog dos contratos (`@sl/contracts` / OpenAPI)
 
+## 0.95.0 — 2026-12-23 (DATASUS: a correção como retificação oficial e o prazo no sino)
+
+ADR-0072, T-0109. Migrações `20261227090000` (duas colunas vazias em `rnds_outbox`, regras do banco) e `20261227100000` (dois CHECKs da central
+de avisos). As versões 0.93.0 e 0.94.0 são de outras entregas (recebimento de vacinas e boletos nas notas).
+
+### Novo
+- `RectificationOptions.officialEffect` (`GET /applications/:id/rectification`): o que a correção faz com o registro oficial da dose, para
+  a tela dizer antes de gravar: `first_send`, `replace`, `checking`, `already_replaced`, `other_system`, `before_start` ou nulo (dose sem
+  envio). Os textos estão em `RECTIFICATION_OFFICIAL_EFFECT_MESSAGES`.
+- Situação `corrected` ("Corrigida por outro registro") no envio ao DATASUS: o registro aceito que depois foi corrigido na Central. Sem
+  grupo: não pede ação nem entra em "Confirmadas".
+- `OfficialRecordDetail.correctedById`: em `corrected`, o registro que nasceu da correção.
+- Evento `unchanged`: a correção não mudou nenhum dado oficial, e nada foi enviado.
+- Central de avisos: origem `official_records` ("Envio ao DATASUS"), tipos `send_late` e `send_due_soon`, e as rotinas
+  `official_record_late` e `official_record_due_soon`, ligadas e sem prazo próprio (vale o oficial).
+
+### Mudou
+- `OfficialRecordDetail.localId`: na correção que vai como retificação, é o identificador do registro original, que a RNDS já conhece.
+- `OfficialRecordDetail.versions`: as versões do registro na RNDS, mesmo quando nasceram de aplicações diferentes.
+- `POST /applications/:id/rectification`: a dose já aceita gera uma retificação oficial, e não mais um pedido de exclusão e um registro novo.
+  O pedido e a resposta não mudam.
+
+### Corrigido
+- `StockCenter.kpis.money.grossProfit` aceita valor negativo. A API já o devolvia com sinal quando o preço não cobria o custo, e a tela
+  recusava a resposta inteira.
+
+### Atenção
+- `PUT /notification-settings` pede todas as rotinas: agora são 13.
+
+## 0.94.0 — 2026-12-23 (boletos vinculados à nota em Contas a pagar)
+
+ADR-0071, T-0108, pedido do proprietário de 23/12/2026. Migração `20261226090000_m06_boletos_vinculados`: quatro tabelas, duas funções e
+duas travas atualizadas. Nenhuma linha existente muda. A 0.93.0 é do recebimento de vacinas (T-0107).
+
+### Novo (`boleto-linking.ts` e `boleto-plan.ts`)
+- **A conferência guardada:** `BoletoDraft`, com os arquivos, os boletos e a prévia calculada (`groups`, `unassigned`, `totals`).
+  `GET` e `POST /finance/boleto-drafts`, `GET` e `PUT /finance/boleto-drafts/:id`, `POST …/files` (o corpo é o arquivo),
+  `DELETE …/files/:fileId?version=`, `GET …/files/:fileId/file`, `POST …/discard` e `POST …/confirm`.
+- **A compra inteira:** `FinanceObligation` em `GET /finance/titles/:id/obligation`, por qualquer parcela: parcelas, boletos, histórico
+  e contas parecidas.
+- **Parcelar e corrigir:** `POST /finance/titles/:id/schedule`, `POST /finance/title-operations/:id/undo`, `POST /finance/boletos/:id/removal`
+  e `POST /finance/boletos/:id/replacement`.
+- **Busca manual:** `POST /finance/boleto-targets`. O número, o fornecedor e o CNPJ vão no corpo.
+- `planBoletoLinks` e `describeBoletoPlan`: as regras da prévia, as mesmas na API e na API fictícia do site. A soma e as linhas saem do
+  mesmo cálculo, e `planKey` muda quando uma conta muda.
+- `BoletoDraftRow.rejectedIds`: as contas que a pessoa recusou para o boleto ("Não é esta nota"), até 20. Não voltam como prova nem como
+  sugestão; a escolha explícita (`targetId`) continua valendo.
+- `FinanceBoletoReplacementRequest.dueConfirmed` (padrão `false`): o vencimento informado é diferente do que está no código e foi
+  conferido no papel. Sem ele, 400 em `dueOn`.
+- Problemas novos: `finance.possible_duplicate` (com `existingId`), `finance.preview_changed`, `finance.boleto_pending`,
+  `finance.boleto_draft_closed`, `finance.boleto_draft_limit`, `finance.schedule_total`, `finance.schedule_locked`,
+  `finance.boleto_paid`, `finance.operation_undone` e `finance.operation_not_last`.
+
+### Mudou, sem quebrar
+- `FinanceTitleCreateRequest.acknowledgeDuplicate` (padrão `false`): "é outra compra". Sem ele, a despesa com o mesmo fornecedor e número de
+  uma conta existente volta 409 `finance.possible_duplicate`.
+- `FinanceTitleSummary.accounts`: quantas compras diferentes há em aberto. `open.count` continua contando parcelas.
+- `POST /finance/titles/link-document` divide também a conta "em aberto", pela mesma função da conferência.
+- `PATCH /finance/titles/:id` e `link-document`: mudar ou apagar o código da conta aprovada que tem boleto pede `finance.approve` (403).
+  Mudar o valor da conta "a conferir" encerra o boleto dela.
+- O número do documento é comparado inteiro, com o que vem depois da barra ("2026/11" não é "2026/12").
+- Auditoria: ações dos boletos, com contagens e ids, nunca o código.
+
+### Atenção
+- Todo `POST` que grava pede `Idempotency-Key`, inclusive o do arquivo. A busca de contas não pede.
+
+## 0.93.0 — 2026-12-23 (recebimento de vacinas: identificação explicada, conferência e recusa por item)
+
+ADR-0070, T-0107. Migração `20261225090000_estoque_recebimento_por_item`, só de acréscimo (colunas vazias em `vaccine_products`,
+`stock_supplier_codes` e `stock_receipt_refusals`). Tudo é opcional: um cliente da 0.92.0 continua funcionando igual.
+
+### Novo
+- `receipt-match.ts`: a regra que identifica o item da nota, numa função pura usada pela API e pela API fictícia (`matchReceiptItem`,
+  `suggestReceiptProducts`, `readReceiptGtin`, `volumesInText`).
+- `acceptedCostParts` (`money.ts`): o custo do que foi aceito, parcela por parcela, fechando no centavo.
+- `VaccineProduct.volumeMl` (e na criação e na alteração): volume do frasco ou da seringa. Só ajuda a reconhecer a caixa.
+
+### Alterado (compatível)
+- `POST /stock/receipts`: cada item aceita `refusal: { doses, reason, note }`, com a quantidade e o custo da linha inteira; `lots` vazio só
+  quando o item foi recusado por inteiro; `rememberSupplierCode` (padrão `true`, como já era), `invoiceDescription` e `invoiceUnit`. O corpo
+  aceita `draft: { id, version }`: conferência alterada por outra tela responde 409 `resource.version_conflict`.
+- `StockReceipt.refusals[]`: `doses` e `invoiceItemNumber`, nulos nas recusas sem item.
+- `POST /stock/receipts/match`: os itens aceitam `commercialUnitText` e `taxableGtin`; a resposta traz `gtinStatus`, `review` (o que mudou desde
+  a última confirmação), `inactive` (desativadas com o mesmo código), `linkConfirmedAt` e, em cada sugestão, `reasons` e `cautions`.
+- `NfeDraftItem`: `invalidGtin` e `taxable`. `gtin` passa a ser só o da embalagem comercial; o da unidade tributável só vale quando ela é a mesma.
+- `StockReceiptDraftForm`: campos opcionais da conferência por item (`identifiedBy`, `conferredSignature`, recusa, `rememberSupplierCode` e
+  `boxReading`); nos insumos, só `conferredSignature`.
+
+### Atenção
+- A sugestão pelo texto mudou para as duas telas: antes, exigia metade das palavras do nome da vacina e quase nunca aparecia.
+
 ## 0.92.0 — 2026-12-23 (central de avisos: título vencendo e sugestão de compra da semana)
 
 ADR-0025, item 4 (M14c). Migração `20261224110000`: só amplia três CHECKs.

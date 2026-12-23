@@ -19,6 +19,7 @@ import { AuditService } from '../../core/audit/audit.service.js';
 import type { RequestAuth } from '../../core/auth/request-auth.js';
 import { DocumentAiService, type DocumentAiOutcome } from '../../core/documents/document-ai.service.js';
 import { type DocumentFields, parcelsTotal, readDocumentFields } from '../../core/documents/document-fields.js';
+import type { BoletoSlip, NumberedPage } from '../../core/documents/boleto-fields.js';
 import type { DocumentPage } from '../../core/documents/document-layout.js';
 import { DocumentOcr, type OcrFailure } from '../../core/documents/document-ocr.js';
 import { DocumentParser, type DocumentParsing } from '../../core/documents/document-parser.js';
@@ -66,6 +67,18 @@ interface LocalReading {
   readonly pages: { readonly total: number; readonly read: number };
   /** O arquivo não abriu (senha ou dano): nem a IA tenta. */
   readonly unreadable: boolean;
+}
+
+type UnreadableReason = 'pdf_password' | 'file_damaged' | 'pdf_without_text';
+interface OpenedPages {
+  readonly total: number;
+  readonly read: number;
+  readonly fromText: number;
+  readonly fromImage: number;
+  readonly withText: number;
+  readonly hasPages: boolean;
+  /** As páginas do reconhecimento de texto. */
+  readonly extra: readonly NumberedPage[];
 }
 
 interface OwnCompanies {
@@ -237,36 +250,53 @@ export class FinanceDocumentReadingService {
     deadline: number,
     warnings: Set<DocumentReadingWarning>,
   ): Promise<LocalReading> {
+    const opened = await this.openPages(parsing, bytes, mediaType, deadline, warnings);
+    if (typeof opened === 'string') return this.unreadable(opened, options, warnings);
+    const { total, read, fromText, fromImage, withText, hasPages, extra } = opened;
+    const reading = await parsing.fields(extra, options);
+    // Sem nenhuma página e sem código no texto solto: o arquivo chegou pela metade.
+    if (reading === null || (!hasPages && !reading.found)) return this.unreadable('file_damaged', options, warnings);
+    const method: DocumentReadingMethod =
+      fromText > 0 && fromImage > 0 ? 'mixed' : fromImage > 0 ? 'ocr' : withText > 0 ? 'text' : 'none';
+    return { fields: reading.fields, method, pages: { total, read }, unreadable: false };
+  }
+
+  /** Abre o arquivo e reconhece o texto das páginas escaneadas, se estiver ligado. Um texto diz por que o arquivo não abriu. */
+  private async openPages(
+    parsing: DocumentParsing,
+    bytes: Buffer,
+    mediaType: AiDocumentMediaType,
+    deadline: number,
+    warnings: Set<DocumentReadingWarning>,
+  ): Promise<OpenedPages | UnreadableReason> {
     let total = 1;
     let fromText = 0;
     let withText = 0;
     /** As imagens a reconhecer, por página. */
-    const images: (readonly Uint8Array[])[] = [];
+    const images: { readonly number: number; readonly list: readonly Uint8Array[] }[] = [];
     let hasPages = true;
     let failure: OcrFailure | null = null;
     if (mediaType === 'application/pdf') {
       const pdf = await parsing.pdf(bytes, this.ocr.enabled);
-      if (pdf === null || pdf.problem !== null)
-        return this.unreadable(pdf?.problem === 'encrypted' ? 'pdf_password' : 'file_damaged', options, warnings);
-      if (pdf.pages.length === 0 && !pdf.loose) return this.unreadable('file_damaged', options, warnings);
+      if (pdf === null || pdf.problem !== null) return pdf?.problem === 'encrypted' ? 'pdf_password' : 'file_damaged';
+      if (pdf.pages.length === 0 && !pdf.loose) return 'file_damaged';
       // Abriu, mas nenhuma página tem texto nem imagem: o conteúdo se perdeu ou o PDF só tem desenho.
-      if (pdf.pages.every((p) => !p.text && !p.scanned) && !pdf.loose)
-        return this.unreadable('pdf_without_text', options, warnings);
+      if (pdf.pages.every((p) => !p.text && !p.scanned) && !pdf.loose) return 'pdf_without_text';
       hasPages = pdf.pages.length > 0;
       total = Math.max(1, pdf.pages.length);
       withText = pdf.pages.filter((p) => p.text).length;
-      for (const page of pdf.pages) {
-        if (page.scanned) images.push(page.images);
+      for (const [i, page] of pdf.pages.entries()) {
+        if (page.scanned) images.push({ number: i + 1, list: page.images });
         else if (page.text) fromText++;
       }
       // Uma imagem que não abre (formato raro do escâner) também conta como página não lida.
-    } else images.push([bytes]);
+    } else images.push({ number: 1, list: [bytes] });
     if (images.length > 0 && !this.ocr.enabled) failure = 'disabled';
 
-    const extra: DocumentPage[] = [];
+    const extra: NumberedPage[] = [];
     let fromImage = 0;
     let weak = 0;
-    for (const [i, list] of images.entries()) {
+    for (const [i, { number, list }] of images.entries()) {
       if (i >= MAX_OCR_PAGES || list.length === 0) continue;
       const words: DocumentPage[] = [];
       for (const image of list) {
@@ -281,7 +311,7 @@ export class FinanceDocumentReadingService {
       const legible = words.filter(isLegible);
       if (legible.length > 0) {
         fromImage++;
-        extra.push(...legible);
+        extra.push(...legible.map((page) => ({ ...page, number, source: 'image' as const })));
       } else weak++;
     }
     if (failure === 'disabled') warnings.add('ocr_disabled');
@@ -289,17 +319,40 @@ export class FinanceDocumentReadingService {
     const read = fromText + fromImage;
     if (weak > 0 && read === 0) warnings.add('illegible');
     else if (read > 0 && read < fromText + images.length) warnings.add('pages_not_read');
+    return { total, read, fromText, fromImage, withText, hasPages, extra };
+  }
 
-    const reading = await parsing.fields(extra, options);
-    // Sem nenhuma página e sem código no texto solto: o arquivo chegou pela metade.
-    if (reading === null || (!hasPages && !reading.found)) return this.unreadable('file_damaged', options, warnings);
-    const method: DocumentReadingMethod =
-      fromText > 0 && fromImage > 0 ? 'mixed' : fromImage > 0 ? 'ocr' : withText > 0 ? 'text' : 'none';
-    return { fields: reading.fields, method, pages: { total, read }, unreadable: false };
+  // ---------------------------------------------------------------- os boletos do arquivo (ADR-0071)
+
+  /** O reconhecimento de imagens está ligado neste servidor. */
+  get imageReading(): boolean {
+    return this.ocr.enabled;
+  }
+
+  /**
+   * Os boletos de um arquivo, um por código, só com a leitura grátis: a conferência não depende da IA. O arquivo que não abre
+   * volta sem páginas, e a pessoa completa à mão.
+   */
+  async boletos(
+    bytes: Buffer,
+    mediaType: AiDocumentMediaType,
+    options: { readonly today: string; readonly ownCnpjs: ReadonlySet<string> },
+  ): Promise<{ readonly slips: readonly BoletoSlip[]; readonly pages: number; readonly pagesRead: number }> {
+    if (mediaType !== 'application/pdf' && !this.ocr.enabled) return { slips: [], pages: 1, pagesRead: 0 };
+    const deadline = Date.now() + READING_BUDGET_MS;
+    const parsing = this.parser.open(deadline);
+    try {
+      const opened = await this.openPages(parsing, bytes, mediaType, deadline, new Set());
+      if (typeof opened === 'string') return { slips: [], pages: 0, pagesRead: 0 };
+      const slips = await parsing.boletos(opened.extra, options);
+      return { slips: slips ?? [], pages: opened.total, pagesRead: slips ? opened.read : 0 };
+    } finally {
+      parsing.close();
+    }
   }
 
   private unreadable(
-    reason: 'pdf_password' | 'file_damaged' | 'pdf_without_text',
+    reason: UnreadableReason,
     options: { readonly today: string; readonly ownCnpjs: ReadonlySet<string> },
     warnings: Set<DocumentReadingWarning>,
   ): LocalReading {

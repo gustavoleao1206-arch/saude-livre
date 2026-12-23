@@ -231,6 +231,13 @@ export const TemperatureSchema = z
   .max(60, 'Temperatura fora do intervalo')
   .refine(hasOneDecimal, 'Use no máximo 1 casa decimal');
 
+/** (0.93.0, ADR-0070) Volume do frasco ou da seringa, em mL, com até 3 casas. */
+export const VolumeMlSchema = z
+  .number({ error: 'Informe o volume em mL' })
+  .min(0.01, 'O volume precisa ser maior que zero')
+  .max(100, 'Volume fora do intervalo')
+  .refine((v) => Math.abs(v * 1000 - Math.round(v * 1000)) < 1e-6, 'Use no máximo 3 casas decimais');
+
 const productConversionShape = {
   /** Doses por frasco (1 = monodose). */
   dosesPerVial: z.number({ error: 'Informe as doses por frasco' }).int().min(1).max(50),
@@ -261,6 +268,8 @@ export const VaccineProductSchema = z
     /** (0.69.0) Classificação fiscal: nula até alguém preencher. */
     ...itemTaxValueShape,
     ...productConversionShape,
+    /** (0.93.0) Só ajuda a reconhecer a caixa: nunca entra no cálculo de doses. Nulo até alguém preencher. */
+    volumeMl: z.number().nullable().optional(),
     /**
      * Já usada num pedido, recebimento ou lote: fatores de conversão, faixa e validade depois de
      * aberto não mudam mais (cadastre uma apresentação nova).
@@ -305,6 +314,7 @@ export const VaccineProductCreateRequestSchema = z
     dosesPerVial: productConversionShape.dosesPerVial,
     vialsPerPack: productConversionShape.vialsPerPack,
     openVialHours: productConversionShape.openVialHours.default(null),
+    volumeMl: VolumeMlSchema.nullable().default(null),
     storageMinC: TemperatureSchema.default(2),
     storageMaxC: TemperatureSchema.default(8),
   })
@@ -331,6 +341,7 @@ export const VaccineProductUpdateRequestSchema = z
     dosesPerVial: productConversionShape.dosesPerVial.optional(),
     vialsPerPack: productConversionShape.vialsPerPack.optional(),
     openVialHours: productConversionShape.openVialHours.optional(),
+    volumeMl: VolumeMlSchema.nullable().optional(),
     storageMinC: TemperatureSchema.optional(),
     storageMaxC: TemperatureSchema.optional(),
   })

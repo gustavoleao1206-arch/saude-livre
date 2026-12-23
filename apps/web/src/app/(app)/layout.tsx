@@ -8,6 +8,8 @@ import { PatientRedesignProvider } from "@/features/patients/redesign/rollout";
 import { patientRedesignUnits } from "@/features/patients/redesign/units";
 import { DeskProvider } from "@/features/sales/rollout";
 import { pdvUnits } from "@/features/sales/pdv/units";
+import { BoletoUnitsProvider } from "@/features/finance/boletos/rollout";
+import { boletoLinkingUnits } from "@/features/finance/boletos/units";
 import { financeRedesignUnits } from "@/features/finance/workspace/units";
 import { vaccinationCenterUnits } from "@/features/applications/center/units";
 import { OfficialRecordsProvider } from "@/features/official-records/rollout";
@@ -38,7 +40,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <PackageProvider units={packageUnits}>
           <PatientRedesignProvider units={patientRedesignUnits(session)}>
             <OfficialRecordsProvider units={officialRecordUnits(session)}>
-              <CompaniesUnitsProvider units={companiesRedesignUnits(session)}>{children}</CompaniesUnitsProvider>
+              <CompaniesUnitsProvider units={companiesRedesignUnits(session)}>
+                <BoletoUnitsProvider units={boletoLinkingUnits(session)}>{children}</BoletoUnitsProvider>
+              </CompaniesUnitsProvider>
             </OfficialRecordsProvider>
           </PatientRedesignProvider>
         </PackageProvider>

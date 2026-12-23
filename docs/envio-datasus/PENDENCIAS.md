@@ -1,6 +1,7 @@
 # Envio ao DATASUS: pendências e decisões
 
-Situação em 22/12/2026. Nada foi transmitido, nem à homologação.
+Situação em 23/12/2026. Nada foi transmitido, nem à homologação. O item que travava o envio no código (a correção de uma dose já aceita usar a substituição
+oficial) foi construído: ADR-0072.
 
 ## 1. Por unidade
 
@@ -15,7 +16,7 @@ Os números de CNES, CNPJ e CNS não ficam neste repositório, que é público. 
 | Homologação | Não iniciada | Não iniciada |
 | Credencial de produção | Não pedida | Não pedida |
 | Sistema anterior | Também envia doses à RNDS. Precisa parar antes de ligar | Conferir se envia |
-| Tela nova | Desligada | Desligada |
+| Tela nova | Ligada em 23/12/2026 (o envio continua desligado) | O mesmo |
 
 ## 2. Decisões do proprietário
 
@@ -26,7 +27,7 @@ Os números de CNES, CNPJ e CNS não ficam neste repositório, que é público. 
 | 3 | Uma credencial por CNPJ ou uma com filial como "filho"? | Uma por CNPJ: cada unidade já tem o próprio certificado, e um problema numa não para a outra |
 | 4 | Usar o mesmo certificado A1 das notas fiscais? | Sim. É o e-CNPJ da unidade, que o manual aceita, e já está guardado com segurança |
 | 5 | Quem pode retificar e excluir uma dose da RNDS? | Só quem já pode estornar aplicação. É o que foi feito |
-| 6 | Quando ligar a tela nova? | Logo depois da publicação, na Serraria primeiro, como as outras. Ela já ajuda a acertar cadastros antes do envio |
+| 6 | Quando ligar a tela nova? | Respondida em 23/12/2026: ligada nas duas unidades. Ela já ajuda a acertar cadastros antes do envio |
 
 ## 3. Decisões do responsável técnico
 
@@ -48,6 +49,9 @@ Estão no `ROTEIRO-INTEGRADOR.md`, passo 3. A principal: o profissional pode ser
 
 - Aplicações anteriores a 28/11/2026 não têm registro de envio e não aparecem na tela. São histórico: a RNDS as recebeu, se recebeu, por outra via.
 - O sistema não sabe se uma dose já está na RNDS por outra via antes de tentar. A proteção é a data de início e a marca "Já foram registradas".
-- A RNDS aceita uma substituição por documento. Depois dela, uma nova correção depende de orientação do DATASUS.
+- A RNDS aceita uma substituição por documento. Da segunda correção em diante, a tela do envio pede uma decisão: manter o que está na RNDS ou excluir, com causa
+  oficial. O caminho definitivo depende de orientação do DATASUS.
+- A marcação em lote aceita a dose anterior ao início do envio, corrigida ou não. São olhadas uma a uma a que já tinha sido marcada como registrada por outra via e foi
+  corrigida depois (o outro sistema ficou com o dado errado) e a que ganhou, na correção, uma data depois do início.
 - A conferência local usa um recorte dos perfis. O validador oficial em Java é etapa da homologação.
 - A dose aparece na carteira do cidadão pela própria RNDS. O CRM confirma o registro, não a exibição no aplicativo.

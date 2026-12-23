@@ -89,6 +89,34 @@ export const acquisitionCostCents = (parts: AcquisitionCostParts): bigint =>
   moneyToCents(parts.ipi) +
   moneyToCents(parts.icmsSt);
 
+/**
+ * (0.93.0, ADR-0070 §2.6) O custo de uma linha da nota que foi recusada em parte. `parts` é o da linha inteira; o aceito é
+ * proporcional às doses, com arredondamento meio para cima, e a soma das parcelas devolvidas fecha com ele no centavo.
+ */
+export function acceptedCostParts(parts: AcquisitionCostParts, accepted: number, total: number): AcquisitionCostParts {
+  if (!Number.isInteger(accepted) || !Number.isInteger(total) || total < 1 || accepted < 0 || accepted > total)
+    throw new RangeError('aceito e total inválidos');
+  if (accepted === total) return parts;
+  const portion = (cents: bigint) => divRound(cents * BigInt(accepted), BigInt(total));
+  const names = ['product', 'discount', 'freight', 'insurance', 'other', 'ipi', 'icmsSt'] as const;
+  const cents = Object.fromEntries(names.map((n) => [n, portion(moneyToCents(parts[n]))])) as Record<
+    (typeof names)[number],
+    bigint
+  >;
+  const line = acquisitionCostCents(parts);
+  const target = line > 0n ? portion(line) : 0n;
+  const sum = () => names.reduce((s, n) => (n === 'discount' ? s - cents[n] : s + cents[n]), 0n);
+  // A sobra do arredondamento, de poucos centavos, fica na maior parcela.
+  for (let diff = target - sum(); diff !== 0n; diff = target - sum()) {
+    if (diff > 0n) cents.product += diff;
+    else {
+      const largest = names.filter((n) => n !== 'discount').reduce((a, b) => (cents[b] > cents[a] ? b : a));
+      cents[largest] -= cents[largest] < -diff ? cents[largest] : -diff;
+    }
+  }
+  return Object.fromEntries(names.map((n) => [n, centsToMoney(cents[n])])) as unknown as AcquisitionCostParts;
+}
+
 /** Custo por dose em décimos de milésimo de real, arredondado meio para cima. `doses` ≥ 1. */
 export const costPerDoseTicks = (costCents: bigint, doses: number): bigint => {
   if (!Number.isInteger(doses) || doses < 1) throw new RangeError('doses deve ser inteiro positivo');

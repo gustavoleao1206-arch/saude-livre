@@ -67,7 +67,7 @@ const sumOf = (amounts: readonly string[]) =>
   C.centsToMoney(amounts.reduce((total, amount) => total + C.moneyToCents(amount), 0n));
 
 /** As parcelas do documento no rascunho: o valor é a soma, e o vencimento, o da primeira. */
-function withParcels(
+export function withParcels(
   draft: C.FinanceTitleDocumentDraft,
   parcels: readonly C.FinanceDocumentParcel[],
 ): C.FinanceTitleDocumentDraft {

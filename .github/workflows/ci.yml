@@ -303,10 +303,15 @@ jobs:
         run: bash scripts/e2e-fullstack.sh --project=fullstack-pdv --workers=1 --retries=0 --reporter=list
 
   telas-novas:
-    name: Telas novas (Financeiro, cadastro, termo, DATASUS, empresas e Central de Vacinação)
+    name: Telas novas (${{ matrix.grupo }})
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    # Banco efêmero próprio, ao lado do job do balcão, que já leva de 17 a 25 min.
+    # Dois grupos em paralelo, cada um com o seu banco efêmero: juntos passariam do limite. Uma falha não esconde a outra.
+    # comercial: Financeiro, boletos, cadastro, termo e empresas. vacinas: DATASUS, recebimento e Central de Vacinação.
+    strategy:
+      fail-fast: false
+      matrix:
+        grupo: [comercial, vacinas]
     env:
       SALES_DESK_UNITS: '*'
       PACKAGE_WORKSPACE_UNITS: '*'
@@ -352,24 +357,43 @@ jobs:
 
       # O Financeiro novo (ADR-0064) entra desligado: o job e2e continua conferindo as telas anteriores.
       - name: Financeiro novo no Chrome e no Firefox
+        if: matrix.grupo == 'comercial'
         env:
           FINANCE_REDESIGN_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e financeiro.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
       - name: Financeiro novo, da nota ao acerto, com API e PostgreSQL de teste
+        if: matrix.grupo == 'comercial'
         env:
           FINANCE_REDESIGN_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-finance-redesign --workers=1 --retries=0 --reporter=list
 
+      # Os boletos vinculados à nota (ADR-0071) entram desligados: os passos sem a variável conferem o "Ler documento" de antes.
+      - name: Boletos nas notas no Chrome e no Firefox
+        if: matrix.grupo == 'comercial'
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+          BOLETO_LINKING_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e boletos.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Do PDF dos boletos às parcelas da nota, com API e PostgreSQL de teste
+        if: matrix.grupo == 'comercial'
+        env:
+          FINANCE_REDESIGN_UNITS: '*'
+          BOLETO_LINKING_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-boletos --workers=1 --retries=0 --reporter=list
+
       # O cadastro novo, a contratação e o termo (ADR-0065) entram desligados: os passos sem a variável conferem as telas
       # anteriores.
       - name: Cadastro novo e termo do pacote no Chrome e no Firefox
+        if: matrix.grupo == 'comercial'
         env:
           PATIENTS_REDESIGN_UNITS: '*'
           SALES_PDV_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e cadastro-termo.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
       - name: Da ficha ao termo, com API e PostgreSQL de teste
+        if: matrix.grupo == 'comercial'
         env:
           PATIENTS_REDESIGN_UNITS: '*'
           SALES_PDV_UNITS: '*'
@@ -378,34 +402,53 @@ jobs:
       # O Envio ao DATASUS (ADR-0066) entra desligado: os passos sem a variável conferem a tela anterior. Nada fala com a
       # RNDS: a API fictícia no primeiro passo e o transmissor desligado no segundo.
       - name: Envio ao DATASUS no Chrome e no Firefox
+        if: matrix.grupo == 'vacinas'
         env:
           OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e envio-datasus.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
       - name: Da dose aplicada à fila do envio, com API e PostgreSQL de teste
+        if: matrix.grupo == 'vacinas'
         env:
           OFFICIAL_RECORDS_REDESIGN_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-datasus --workers=1 --retries=0 --reporter=list
 
       # Empresas e contratos novo, com a importação do PDF e o convênio na venda (ADR-0067), entra desligado.
       - name: Empresas e contratos no Chrome e no Firefox
+        if: matrix.grupo == 'comercial'
         env:
           COMPANIES_REDESIGN_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e empresas.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
       - name: Do contrato em PDF à venda, com API e PostgreSQL de teste
+        if: matrix.grupo == 'comercial'
         env:
           COMPANIES_REDESIGN_UNITS: '*'
           SALES_PDV_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-companies --workers=1 --retries=0 --reporter=list
 
+      # O recebimento de vacinas novo (ADR-0070) entra desligado: o job do balcão continua conferindo a conferência anterior.
+      - name: Recebimento de vacinas no Chrome e no Firefox
+        if: matrix.grupo == 'vacinas'
+        env:
+          RECEIVING_REDESIGN_UNITS: '*'
+        run: pnpm --filter @sl/web test:e2e recebimento.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
+
+      - name: Da nota ao estoque, com API e PostgreSQL de teste
+        if: matrix.grupo == 'vacinas'
+        env:
+          RECEIVING_REDESIGN_UNITS: '*'
+        run: bash scripts/e2e-fullstack.sh --project=fullstack-receiving --workers=1 --retries=0 --reporter=list
+
       # A Central de Vacinação (ADR-0068) entra desligada: o job e2e continua conferindo a tela Aplicações.
       - name: Central de Vacinação no Chrome e no Firefox
+        if: matrix.grupo == 'vacinas'
         env:
           VACCINATION_CENTER_UNITS: '*'
         run: pnpm --filter @sl/web test:e2e central-vacinacao.spec.ts --project=chromium --project=firefox --workers=1 --retries=0 --reporter=list
 
       - name: Do pacote pago à reação, com API e PostgreSQL de teste
+        if: matrix.grupo == 'vacinas'
         env:
           VACCINATION_CENTER_UNITS: '*'
         run: bash scripts/e2e-fullstack.sh --project=fullstack-center --workers=1 --retries=0 --reporter=list

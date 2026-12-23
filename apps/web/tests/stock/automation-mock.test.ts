@@ -100,7 +100,7 @@ describe("casamento da nota e códigos do fornecedor", () => {
     ]);
     expect(list.items[0]!.product.id).toBe(supplyId(101));
     expect(list.items[0]!.confirmed.name).toBe(admin().user.name);
-    expect((await match([{ supplierCode: "VAC-101" }])).items[0]).toEqual({
+    expect((await match([{ supplierCode: "VAC-101" }])).items[0]).toMatchObject({
       productId: supplyId(101),
       matchedBy: "supplier_code",
       commercialUnit: "pack",

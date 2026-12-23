@@ -7,7 +7,7 @@ import { ExternalLink, Plus, Trash2, TriangleAlert } from "lucide-react";
 import { FormField } from "@/components/ds/form-field";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogTitle } from "@/components/ui/dialog";
-import { AlsoCoversField, CardGroupField, formatAnvisa } from "@/features/catalog/catalog";
+import { AlsoCoversField, CardGroupField, formatAnvisa, volumeHelp, volumeLabel } from "@/features/catalog/catalog";
 import { RndsCodeField } from "@/features/catalog/rnds-codes";
 import { TaxFields, taxDefaults } from "@/features/catalog/tax-fields";
 import {
@@ -466,6 +466,7 @@ function ProductFields({
           dosesPerVial: 1,
           vialsPerPack: 1,
           openVialHours: null,
+          volumeMl: null,
           storageMinC: 2,
           storageMaxC: 8,
         }
@@ -525,7 +526,7 @@ function ProductFields({
             disabled={product?.locked}
             help="Obrigatória quando houver mais de uma dose por frasco."
           />
-          <span className="hidden sm:block" />
+          <Field name="volumeMl" label={volumeLabel} type="number" help={volumeHelp} />
           <Field
             name="storageMinC"
             label="Conservação mínima (°C) *"

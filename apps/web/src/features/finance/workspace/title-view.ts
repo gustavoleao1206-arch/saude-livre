@@ -37,6 +37,16 @@ export function situation(t: C.FinanceTitleListItem): { text: string; tone: Tone
   if (t.status === "approved") return { text: "Aprovada", tone: "info" };
   return { text: "Em aberto", tone: "neutral" };
 }
+/** (ADR-0071) A mesma situação, da compra inteira. */
+export function situationOf(o: C.FinanceObligationSummary): { text: string; tone: Tone } {
+  if (o.status === "cancelled") return { text: "Cancelada", tone: "neutral" };
+  if (o.status === "settled") return { text: "Paga", tone: "success" };
+  if (o.status === "to_review") return { text: "A conferir", tone: "warning" };
+  if (o.approvalRequired) return { text: "A aprovar", tone: "warning" };
+  if (o.status === "partially_settled") return { text: "Paga em parte", tone: "info" };
+  if (o.status === "approved") return { text: "Aprovada", tone: "info" };
+  return { text: "Em aberto", tone: "neutral" };
+}
 /** Uma ou várias contas do mesmo dono podem ser baixadas juntas; a API confere de novo. */
 export const selectable = (t: C.FinanceTitleListItem, canWrite: boolean) =>
   canWrite && !t.approvalRequired && ["open", "approved", "partially_settled"].includes(t.status);

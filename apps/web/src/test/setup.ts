@@ -59,6 +59,11 @@ vi.mock("@/features/finance/document-reading-data", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/features/finance/document-reading-data")>()),
   createDocumentReadingData: (await import("@/mocks/commerce/documents")).createDocumentReadingMock,
 }));
+// Os boletos vinculados à nota (ADR-0071): a prévia sai das mesmas funções de `@sl/contracts` que a API usa.
+vi.mock("@/features/finance/boletos-data", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@/features/finance/boletos-data")>()),
+  createBoletosData: (await import("@/mocks/commerce/boletos")).createBoletosMock,
+}));
 vi.mock("@/features/companies/data", async () => ({
   createCompaniesData: (await import("@/mocks/commerce/companies")).createCompaniesMock,
 }));

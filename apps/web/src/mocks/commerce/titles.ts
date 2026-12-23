@@ -747,6 +747,7 @@ export function createTitleOperations(s: C.SessionContext): TitleOperations {
         ),
         toReview: bucket(open.filter((t) => t.status === "to_review")),
         toApprove: bucket(open.filter((t) => t.status === "open" && t.approvalRequired)),
+        accounts: new Set(open.map((t) => t.groupId ?? t.id)).size,
       });
     },
     async title(key) {

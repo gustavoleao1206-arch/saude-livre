@@ -759,6 +759,33 @@ export const REVERSAL_DOSE_OUTCOME_LABELS: Record<(typeof REVERSAL_DOSE_OUTCOMES
   quarantine: 'Foi usada em outra pessoa, ou há dúvida',
 };
 
+/**
+ * (0.95.0, ADR-0072) O que a correção faz com o registro oficial da dose. A tela mostra antes de gravar; quem corrige já tem
+ * a permissão, o motivo e a confirmação que a retificação oficial exige.
+ */
+export const RECTIFICATION_OFFICIAL_EFFECTS = [
+  'first_send',
+  'replace',
+  'checking',
+  'already_replaced',
+  'other_system',
+  'before_start',
+] as const;
+export type RectificationOfficialEffect = (typeof RECTIFICATION_OFFICIAL_EFFECTS)[number];
+export const RECTIFICATION_OFFICIAL_EFFECT_MESSAGES: Record<RectificationOfficialEffect, string> = {
+  first_send: 'Este registro ainda não foi enviado ao DATASUS por aqui. Quando o envio acontecer, vai só o corrigido.',
+  replace:
+    'A RNDS já tem este registro. Ao gravar, a correção vai para lá como retificação oficial: o mesmo registro é atualizado, sem excluir nem duplicar a dose. A RNDS aceita uma retificação por registro.',
+  checking:
+    'O envio deste registro está em conferência na RNDS. A correção espera a resposta e segue sozinha. Se a RNDS já tiver usado a única retificação desta dose, uma pessoa decide em Envio ao DATASUS.',
+  already_replaced:
+    'A RNDS aceita uma retificação por registro, e a desta dose já foi usada. A correção vale no CRM, mas a RNDS continua com a versão anterior até uma pessoa decidir em Envio ao DATASUS.',
+  other_system:
+    'Esta dose foi registrada por outra via. Corrija também no sistema que a registrou: por aqui, nada sai sem a decisão de uma pessoa.',
+  before_start:
+    'A dose é anterior ao início do envio desta unidade. Confira o registro no sistema anterior: por aqui, nada sai sem a decisão de uma pessoa.',
+};
+
 /** `GET /applications/:id/rectification`: os lotes que podem ser o certo, inclusive o já registrado. */
 export const RectificationOptionsSchema = z
   .object({
@@ -766,6 +793,8 @@ export const RectificationOptionsSchema = z
     lots: z.array(ApplicationLotOptionSchema),
     /** A venda ou o nascimento: a hora corrigida não pode ser anterior. */
     earliest: IsoDateTimeSchema,
+    /** (0.95.0) O que acontece no envio ao DATASUS ao gravar; nulo quando a dose não tem envio. */
+    officialEffect: z.enum(RECTIFICATION_OFFICIAL_EFFECTS).nullable(),
   })
   .meta({ id: 'RectificationOptions' });
 export type RectificationOptions = z.infer<typeof RectificationOptionsSchema>;

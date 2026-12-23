@@ -2,7 +2,83 @@
 
 _Atualizado em 23/12/2026 pelo Claude._
 
-## Na `develop` em 23/12/2026: dois avisos novos no sino (ADR-0025, contratos 0.92.0)
+## Na `develop` em 23/12/2026: as três entregas juntas (contratos 0.95.0)
+
+- **Juntas com o OK do proprietário ("Pode juntar"), sem publicar:** recebimento de vacinas, boletos nas notas e correção de dose no DATASUS, nos três blocos abaixo.
+- **Quatro migrações** na próxima publicação (`20261225090000`, `20261226090000`, `20261227090000` e `20261227100000`): só acrescentam. Pede backup antes.
+- **Corrigido junto, no Estoque:** o lucro bruto previsto negativo (preço abaixo do custo) derrubava a tela; agora aparece com o sinal.
+- **CI:** o job das telas novas virou dois grupos em paralelo (`comercial` e `vacinas`), porque junto passaria do limite de 45 minutos.
+- **Ligar cada tela é outro OK, por unidade:** `RECEIVING_REDESIGN_UNITS` e `BOLETO_LINKING_UNITS`, vazias por padrão. O envio à RNDS continua desligado.
+
+## Na `develop` em 23/12/2026: correção de dose no DATASUS e prazo no sino (ADR-0072, contratos 0.95.0, T-0109)
+
+Junto na `develop` com o OK do proprietário; falta publicar. São os dois pontos que faltavam no Envio ao DATASUS. **Nada foi transmitido à RNDS**, e o envio continua desligado em produção.
+
+- **Corrigir na Central uma dose já aceita** gera uma única retificação oficial, com o identificador original e o id anterior. Antes, ficava à espera de uma exclusão
+  manual. A janela "Corrigir registro" diz, antes de gravar, o que acontece na RNDS. Nenhuma exclusão é automática.
+- **Prazo no sino:** registros perto do prazo e fora do prazo, por unidade, só com a contagem, também com a fila parada. O aviso abre a lista filtrada. Com o envio
+  desligado, não há aviso: hoje, em produção, nada muda no sino.
+- **Dois pontos pequenos resolvidos junto:** a dose corrigida enquanto o envio estava no ar, e recusada pela RNDS, não fica mais presa em "Espera o registro anterior"; e a
+  dose anterior ao início do envio, quando corrigida, entra na marcação em lote.
+- **Migrações** `20261227090000_m08_correcao_como_retificacao` e `20261227100000_m14c_avisos_prazo_datasus`: só acrescentam. Nenhuma linha muda.
+- **Falta antes de ligar o envio:** a homologação na RNDS (credenciais, casos do roteiro do integrador) e o sistema anterior parar de enviar.
+
+## Na `develop` em 23/12/2026: boletos vinculados à nota do Contas a pagar (ADR-0071, contratos 0.94.0, T-0108)
+
+Junto na `develop` com o OK do proprietário; falta publicar.
+
+- **A regra:** uma compra é uma conta só. Os boletos dividem o saldo dela em parcelas, com os vencimentos. O total, o caixa, o estoque e o Contábil não mudam, e
+  nada é aprovado nem pago. O banco confere o total na mesma transação (`finance_title_reschedule`).
+- **Dois caminhos:** "Ler documento" acha a nota; "Vincular boletos" e "Parcelar saldo" partem da conta. A conferência fica guardada, e o que não foi lido espera o
+  preenchimento. Trocar, tirar e desfazer pedem motivo.
+- **Só liga sozinho** com a chave da nota ou com o CNPJ e o número. Valor, fornecedor ou grafia parecidos só sugerem.
+- **Chave por unidade:** `BOLETO_LINKING_UNITS`, vazia por padrão, para as telas. Valem mesmo desligada, nas duas unidades: o aviso de compra repetida, a divisão da
+  conta "em aberto" pelo "Ler documento" e o código da conta aprovada, que só muda com quem aprova.
+- **Migração** `20261226090000_m06_boletos_vinculados`: quatro tabelas, duas funções e duas travas. Nenhuma linha existente muda.
+- **Fica para depois das duas entregas:** o aviso de compra repetida no recebimento de vacinas (T-0107).
+- Ligar, homologar e voltar atrás: `docs/financeiro/BOLETOS-NAS-NOTAS.md`. Parecer: `.ai/reports/T-0108-review.md`.
+
+## Na `develop` em 23/12/2026: recebimento de vacinas novo (ADR-0070, contratos 0.93.0, T-0107)
+
+Pedido do proprietário de 23/12/2026. Junto na `develop` com o OK do proprietário; falta publicar.
+
+- **A tela:** a lista dos itens de um lado e o item do outro, sem janela por cima. "Identificado" e "Conferido" são coisas diferentes, e cada
+  pendência diz a causa e leva ao campo.
+- **Identificação explicada:** código de barras, caixa lida, vínculo do fornecedor ou escolha de uma pessoa. Texto parecido só sugere.
+- **Cadastro da apresentação sem sair da nota**, com os parecidos à vista antes de salvar.
+- **Recusa por item, em doses:** o que voltou na porta não entra no saldo nem no custo por dose.
+- **Uma entrada só:** repetir depois de perder a resposta traz o comprovante, e a conferência alterada por outra pessoa não é confirmada.
+- **Migração** `20261225090000_estoque_recebimento_por_item`: seis colunas vazias em três tabelas. Nenhuma linha muda.
+- **Desligada por padrão.** `RECEIVING_REDESIGN_UNITS` liga por unidade, só onde a tela nova do estoque já vale. Como ligar, homologar e voltar:
+  `docs/estoque-cca/RECEBIMENTO.md`.
+- **Memória da montagem do site:** igual à da versão atual (passa com 1.750 MB e falha com 1.700, sem os testes, como na imagem).
+
+## Telas novas também na Ponta Verde: 23/12/2026, 12h56 (reinício 155)
+
+- **Ligadas nas duas unidades**, com o OK do proprietário ("Ligar também"): Estoque, Preços e serviços, Financeiro, Cadastro e Termo do Pacote, Empresas e contratos, Central de
+  Vacinação e Envio ao DATASUS (só a tela). Onde um bloco abaixo diz "ligada só na Serraria", vale este.
+- **Vendas e Caixa (PDV) continua só na Serraria** (`SALES_PDV_UNITS`): na Ponta Verde ainda faltam os preços e o caixa. Lá, a venda segue na tela anterior.
+- **O envio à RNDS continua desligado** (`RNDS_PROVIDER` sem valor).
+- **Testado antes, nessa combinação** (tudo ligado, sem o PDV; Chrome, API fictícia): 139 testes. No modo de desenvolvimento, com a máquina sobrecarregada, 120 passaram,
+  11 só na segunda tentativa, 1 foi pulado e 7 falharam, em `menu` e `vendas-balcao`. Os dois arquivos, repetidos na versão de produção junto com `quick-sale` e `vendas-tempo`, passaram: 18 de 18.
+- **Conferido no login do proprietário às 13h01, sem gravar:** as sete telas abrem na Ponta Verde, e Vendas continua na tela anterior. Lá ainda não há dose em estoque, preço, conta
+  financeira, caixa nem empresa cadastrada. O link "Cadastrar caixa" leva a Contas e extratos, onde se cria a conta do caixa.
+- **Como voltar atrás:** tirar o id da Ponta Verde da variável e reiniciar o web. Nenhum dado muda.
+
+## No ar desde 23/12/2026, 12h24: sexo pelo primeiro nome, dois avisos e as telas da Serraria (contratos 0.92.0)
+
+- **Publicação 154** (`producao` bae9dc47, `main` 84072310), com o backup e o OK do proprietário. A migração `20261224110000` entrou na subida. Conferido sem login: a entrada
+  responde, as telas internas pedem a entrada e as rotas novas recusam quem não entrou.
+- **Conferido no login do proprietário às 12h37, sem gravar:** na Serraria, as sete áreas da Central, o Envio ao DATASUS e a configuração dele; na Ponta Verde, as telas anteriores;
+  as duas rotinas novas de aviso e a contagem do sexo pelo primeiro nome. Ainda não há dose contratada nem aplicada: o atendimento completo de verdade falta.
+- **Detalhe visto:** o botão do sexo mostra o total que o nome resolve, mas cada confirmação grava até 1.000. Acima disso, é preciso confirmar de novo para o restante.
+- **Central de Vacinação e a tela nova do Envio ao DATASUS estão ligadas só na Serraria** (`VACCINATION_CENTER_UNITS` e `OFFICIAL_RECORDS_REDESIGN_UNITS`), com o OK do
+  proprietário, no mesmo reinício. A Ponta Verde só com novo OK.
+- **O envio à RNDS continua desligado** (`RNDS_PROVIDER` sem valor): nada é transmitido.
+- **Conferência dos dois pedidos em 23/12/2026:** relidos item a item contra o código. As duas telas passaram juntas no navegador, com todas as chaves da Serraria ligadas (31 testes,
+  Chrome, API fictícia); o que usa a ficha anterior de paciente passou à parte. Os dois pontos do DATASUS que faltavam estão prontos na branch da T-0109 (bloco no topo).
+
+## Dois avisos novos no sino (ADR-0025, contratos 0.92.0)
 
 Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. Trazidos para a versão atual na revisão pedida pelo proprietário.
 
@@ -13,12 +89,12 @@ Construídos em 29/11 e parados numa branch, porque a tela era de outra frente. 
 - **Acessibilidade:** cada campo de prazo tem o próprio nome (antes, dois teriam o mesmo).
 - **Migração** `20261224110000_m14c_avisos_titulo_e_compra`: só amplia três listas aceitas pelo banco. Nenhuma linha muda.
 
-## Na `develop` em 23/12/2026: o sexo que falta, preenchido pelo primeiro nome (ADR-0069, contratos 0.91.0, T-0106)
+## O sexo que falta, preenchido pelo primeiro nome (ADR-0069, contratos 0.91.0, T-0106)
 
 Pedido do proprietário de 18/12/2026, que tinha ficado parado com a CI vermelha. A importação do sistema antigo não trouxe o sexo, e cerca
 de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 
-- **Onde:** Configurações › Importar planilhas, card "Sexo pelo primeiro nome". "Conferir" só conta; "Preencher" grava, até 1.000 por vez.
+- **Onde:** Gestão e administração › Importar planilhas, card "Sexo pelo primeiro nome". "Conferir" só conta; "Preencher" grava, até 1.000 por vez.
   Só o administrador da rede vê.
 - **Nunca sobrescreve** quem já tem o sexo, inclusive "Não informado". Nome usado nos dois sexos ou fora da lista fica para o balcão.
 - **O que estava errado:** a gravação não subia a versão do cadastro, e o banco recusava tudo (erro 500). Corrigido, com os 12 testes verdes.
@@ -28,7 +104,7 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 ## No ar desde 23/12/2026, 10h00: DATASUS, Empresas e contratos e Central de Vacinação, desligados (contratos 0.90.0)
 
 - **Empresas e contratos está ligado na Serraria** desde 23/12/2026, 10h19 (`COMPANIES_REDESIGN_UNITS`, reinício 153), com o OK do proprietário, e conferido no login dele sem
-  gravar. DATASUS e Central continuam desligados nas duas unidades.
+  gravar. DATASUS e Central entraram desligados e foram ligados na Serraria às 12h24 (publicação 154).
 - **O que entrou:** Envio ao DATASUS (T-0103), Empresas e contratos (T-0104) e Central de Vacinação (T-0105), nesta ordem, com o OK do proprietário de 23/12/2026.
   Ligar cada um é outro OK.
 - **No ar desde 23/12/2026, 10h00** (publicação 152, `producao` d0d6a393, `main` 321dd316), com o backup e o OK do proprietário. As quatro migrações entraram na subida.
@@ -36,10 +112,8 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 - **Memória da montagem:** o site monta com 1.800 MB e falha com 1.700; o servidor para em 2.048. Reduzir antes da próxima entrega grande.
 - **Ligação entre a Central e o DATASUS:** a conferência pergunta o contato com hanseníase na BCG. A dose corrigida depois de aceita pela RNDS espera a decisão de uma
   pessoa sobre o registro anterior, e nunca sai em dobro (cenário 08h de `rnds-scenarios.e2e.test.ts`).
-- **Falta antes de ligar o envio:** usar a substituição oficial (`replace`) quando a Central corrige lote, data ou dose de um registro já aceito. Hoje o caminho é
-  decidir na tela do envio entre excluir e manter o anterior.
-- **Dois pontos pequenos, também antes de ligar o envio:** a dose corrigida enquanto o envio está no ar, e recusada pela RNDS, continua na lista como "Espera o registro
-  anterior"; e a dose anterior ao início do envio, quando corrigida, é marcada uma a uma, porque o "marcar em lote" a pula.
+- **O que faltava no código antes de ligar o envio** (a substituição oficial na correção e dois pontos menores da lista) foi resolvido na T-0109 (ADR-0072). Enquanto ela
+  não entra no ar, o caminho continua sendo decidir na tela do envio entre excluir e manter o anterior.
 - **Atualização simulada:** num banco na versão 9359829a (a que está no ar), com 194 tabelas preenchidas e 2.845 linhas fictícias, as quatro migrações entraram em poucos
   segundos e nenhuma linha mudou.
 - **CI:** os testes da API correm em duas metades, e o E2E com a API real tem job próprio. Nenhuma verificação mudou.
@@ -58,7 +132,7 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 - **Migração** `20261224100000_m08_central_de_vacinacao`: quatro colunas vazias, quatro tabelas novas e cinco funções do banco atualizadas e duas restrições ampliadas. Nenhuma linha existente muda. A publicação
   exige o backup do proprietário.
 - **Desligada por padrão.** `VACCINATION_CENTER_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/central-vacinacao/README.md`.
-- **Situação:** no ar desde 23/12/2026 (publicação 152), desligada. Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152), ligada só na Serraria desde as 12h24 (publicação 154). Parecer e dez cenários em `.ai/reports/T-0105-review.md` e `docs/central-vacinacao/CENARIOS.md`.
 
 ## Empresas e contratos, com importação do contrato em PDF (23/12/2026, contratos 0.89.0, ADR-0067, T-0104)
 
@@ -92,7 +166,7 @@ de 2.300 cadastros ficaram com a pendência "Paciente sem o sexo informado".
 - **Desligado por padrão**, com duas chaves: `OFFICIAL_RECORDS_REDESIGN_UNITS` (tela) e `RNDS_PROVIDER` (envio). Como ligar, conferir e voltar:
   `docs/envio-datasus/ATIVACAO.md`.
 - **Não homologado.** Nada foi enviado à RNDS. Faltam a credencial de cada unidade, a homologação e as decisões de `docs/envio-datasus/PENDENCIAS.md`.
-- **Situação:** no ar desde 23/12/2026 (publicação 152), desligado. Parecer e testes em `.ai/reports/T-0103-review.md`.
+- **Situação:** no ar desde 23/12/2026 (publicação 152). Tela ligada só na Serraria desde as 12h24 (publicação 154); envio desligado. Parecer e testes em `.ai/reports/T-0103-review.md`.
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 
