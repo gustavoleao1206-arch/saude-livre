@@ -15,6 +15,8 @@ import { boletoLinkingUnits } from "@/features/finance/boletos/units";
 import { financeRedesignUnits } from "@/features/finance/workspace/units";
 import { vaccinationCenterUnits, vaccinationRoomUnits } from "@/features/applications/center/units";
 import { RoomUnitsProvider } from "@/features/applications/room/rollout";
+import { MatrixProvider } from "@/features/official-records/matrix/rollout";
+import { officialRecordMatrixUnits } from "@/features/official-records/matrix/units";
 import { OfficialRecordsProvider } from "@/features/official-records/rollout";
 import { officialRecordUnits } from "@/features/official-records/units";
 import { getSessionContext } from "@/lib/session/server";
@@ -43,13 +45,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <PackageProvider units={packageUnits}>
           <PatientRedesignProvider units={patientRedesignUnits(session)}>
             <OfficialRecordsProvider units={officialRecordUnits(session)}>
-              <CompaniesUnitsProvider units={companiesRedesignUnits(session)}>
-                <BoletoUnitsProvider units={boletoLinkingUnits(session)}>
-                  <PatientListProvider units={patientListUnits(session)}>
-                    <RoomUnitsProvider units={vaccinationRoomUnits(session)}>{children}</RoomUnitsProvider>
-                  </PatientListProvider>
-                </BoletoUnitsProvider>
-              </CompaniesUnitsProvider>
+              <MatrixProvider units={officialRecordMatrixUnits(session)}>
+                <CompaniesUnitsProvider units={companiesRedesignUnits(session)}>
+                  <BoletoUnitsProvider units={boletoLinkingUnits(session)}>
+                    <PatientListProvider units={patientListUnits(session)}>
+                      <RoomUnitsProvider units={vaccinationRoomUnits(session)}>{children}</RoomUnitsProvider>
+                    </PatientListProvider>
+                  </BoletoUnitsProvider>
+                </CompaniesUnitsProvider>
+              </MatrixProvider>
             </OfficialRecordsProvider>
           </PatientRedesignProvider>
         </PackageProvider>

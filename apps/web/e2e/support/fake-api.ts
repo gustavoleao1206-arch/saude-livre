@@ -67,6 +67,13 @@ import {
 } from "@sl/contracts";
 import { apiCookieNames } from "../../src/lib/api/cookies";
 import { ProblemError, problemFromCode } from "../../src/lib/api/problem";
+import { officialRecordsWorlds } from "../../src/mocks/official-records/data";
+import {
+  getMatrixSession,
+  MATRIX_SCENARIOS,
+  seedMatrix,
+  type MatrixScenario,
+} from "../../src/mocks/official-records/matrix";
 import { getMockSession, type MockProfile } from "../../src/mocks/session";
 import { FAILURE_TOKEN_PREFIX, PROFILE_TOKEN_PREFIX } from "./env";
 import { createFakeAdminApi } from "./fake-admin-api";
@@ -94,8 +101,17 @@ function worldOf(token: string): string {
   const world = token.startsWith(PROFILE_TOKEN_PREFIX)
     ? token.slice(PROFILE_TOKEN_PREFIX.length).split("-")[1]
     : undefined;
-  return world !== undefined && /^[0-9a-f]{32}$/.test(world) ? world : token;
+  if (world === undefined || !/^[0-9a-f]{32}$/.test(world)) return token;
+  // Cada cenário da matriz tem a própria massa, mesmo no mesmo teste.
+  const matrix = matrixOf(token);
+  return matrix ? `${world}-${matrix}` : world;
 }
+
+/** (ADR-0075) `perfil-<perfil>-<mundo>-<cenário>-…`: a rede fictícia com uma matriz e uma filial, no cenário pedido. */
+const matrixOf = (token: string): MatrixScenario | null =>
+  (token.startsWith(PROFILE_TOKEN_PREFIX) &&
+    MATRIX_SCENARIOS.find((s) => token.slice(PROFILE_TOKEN_PREFIX.length).split("-")[2] === s)) ||
+  null;
 
 const PROFILES: readonly MockProfile[] = [
   "admin",
@@ -137,6 +153,8 @@ interface FakeSession {
   activeUnitId: string | null;
   enrolling: boolean;
   trusted: boolean;
+  /** Presente só na rede fictícia da tela da matriz. */
+  matrix: MatrixScenario | null;
 }
 
 class Fail extends Error {
@@ -243,7 +261,10 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
       activeUnitId: null,
       enrolling: false,
       trusted: false,
+      matrix: matrixOf(token),
     };
+    const { matrix } = session;
+    if (matrix) officialRecordsWorlds.set(supplies.tenantOf(worldOf(token)), () => seedMatrix(matrix));
     sessions.set(token, session);
     return session;
   }
@@ -270,7 +291,7 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
   }
 
   function context(session: FakeSession): SessionContext {
-    const base = getMockSession(session.profile);
+    const base = (session.matrix ? getMatrixSession : getMockSession)(session.profile);
     const account = session.account;
     return SessionContextSchema.parse({
       ...base,
