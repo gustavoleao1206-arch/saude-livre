@@ -1,6 +1,22 @@
 # Status de desenvolvimento — SAÚDE LIVRE CRM
 
-_Atualizado em 22/12/2026 pelo Claude._
+_Atualizado em 23/12/2026 pelo Claude._
+
+## Empresas e contratos, com importação do contrato em PDF (23/12/2026, contratos 0.89.0, ADR-0067, T-0104)
+
+- **Por quê:** pedido do proprietário de 22/12/2026. O contrato chegava em PDF e alguém digitava de novo a empresa, os prazos e os preços. O contrato ativo não aceitava
+  aditivo, e pacote não entrava no contrato.
+- **Importação:** anexar, conferir com o PDF ao lado e salvar, num fluxo só. Cada campo mostra a página e o trecho de onde saiu. O que não foi lido fica "Não localizado",
+  sem adivinhar. Dá para sair e voltar depois.
+- **Preços por vigência, várias unidades e aditivo:** o aditivo parcial mantém o que não mudou, espera a aprovação de outra pessoa e vale a partir da data dele.
+- **Convênio na venda à pessoa:** só com contrato aprovado, que vale hoje e naquela unidade. O preço do convênio não soma outro desconto.
+- **Prazos na central de avisos.** O sistema nunca renova sozinho. Importar não lança nada no caixa, no estoque, nas contas a receber nem nas notas.
+- **Leitura no próprio servidor, sem IA e sem custo.** O PDF com texto funciona ao publicar. O escaneado precisa do Tesseract ligado (`INSTALL_OCR=true` e
+  `DOCUMENT_OCR=tesseract`); sem ele, a tela pede para completar à mão.
+- **Migração** `20261223090000_m05_contratos_importacao_e_aditivos`: sete tabelas novas e seis colunas vazias nas vendas. A publicação exige o backup do proprietário.
+- **Desligada por padrão.** `COMPANIES_REDESIGN_UNITS` liga por unidade. Como ligar, conferir e voltar: `docs/empresas-contratos/ATIVACAO.md`.
+- **Situação:** pronta na branch `feature/claude-empresas-contratos`. **Não integrada nem publicada:** espera o OK do proprietário. Parecer e testes em
+  `.ai/reports/T-0104-review.md`.
 
 ## Cadastro de pacientes e Termo do Pacote preenchido pela contratação (22/12/2026, contratos 0.87.0, ADR-0065, T-0102)
 

@@ -15,13 +15,15 @@
 
 - Um contrato pode atender as duas unidades. Dose avulsa e pacote têm preços separados.
 - "Ativo" e "vale hoje" são coisas diferentes: a tela mostra "Começa em…" ou "Terminou em…".
-- O aditivo parcial muda só o que está nele. Ele **espera a aprovação de outra pessoa** e começa a valer na data escrita.
+- O aditivo parcial muda só o que está nele. Ele **espera a aprovação de outra pessoa** e começa a valer na data escrita. Os aditivos entram em ordem: um com data
+  anterior à do último aprovado é recusado, com a explicação.
 - O sistema avisa antes do fim, do reajuste e do prazo do aditivo. Ele nunca renova sozinho.
 
 **Venda**
 
 - Na venda à pessoa aparece o campo "Convênio", só com os contratos aprovados e que valem hoje naquela unidade. Quem vende confere o direito da pessoa e marca que conferiu.
 - O preço do convênio não aceita outro desconto. Cada item guarda o contrato de onde veio o preço.
+- Trocar a pessoa na venda pede de novo a conferência do direito.
 
 **O que não muda:** o cadastro manual, o CNPJ da empresa (não se altera), a venda faturada à empresa, as retenções, as permissões e as vendas já feitas. Importar não lança
 nada no caixa, no estoque, nas contas a receber nem nas notas.
@@ -31,6 +33,12 @@ nada no caixa, no estoque, nas contas a receber nem nas notas.
 1. **Backup.** Há uma migração (`20261223090000_m05_contratos_importacao_e_aditivos`): sete tabelas novas e seis colunas vazias nas vendas. O proprietário faz o backup do banco no
    Coolify antes, como nas publicações anteriores.
 2. Publicar com `COMPANIES_REDESIGN_UNITS` vazia. As telas anteriores continuam iguais.
+
+**O que já aparece ao publicar, mesmo com a variável vazia:**
+
+- O menu passa a dizer "Empresas e contratos".
+- A central de avisos lembra, 30 dias antes, o fim dos contratos ativos que já existem. Um contrato que já terminou e continua ativo aparece como vencido. Para o aviso
+  sair, encerre o contrato ou lance o aditivo.
 
 ## Como ligar
 
@@ -99,6 +107,8 @@ contrato importado ficaria **sem preço** nela. Antes de voltar, encerrar esses 
 - A venda faturada à empresa continua sem pacote.
 - A renovação automática escrita no contrato vira aviso. Quem decide é uma pessoa, com um aditivo.
 - O PDF de uma importação descartada fica guardado, fora das telas.
+- Página escaneada é lida uma por vez, na mesma fila das fotos de Contas a pagar. Um contrato longo pode levar alguns minutos, e dá para sair da tela enquanto isso.
+- Só há um aditivo esperando aprovação por contrato.
 
 ## Capturas
 

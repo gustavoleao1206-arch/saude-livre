@@ -35,3 +35,4 @@ Ver `.ai/reports/T-0104-review.md`.
 
 ## Histórico
 - 2026-12-22 — criada (in-progress)
+- 2026-12-23 — pronta na branch, com o parecer. Falta o OK do proprietário para integrar e publicar (com backup).

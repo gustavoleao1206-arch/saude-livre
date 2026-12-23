@@ -343,6 +343,15 @@ test("antes do início e depois do fim, o convênio não aparece no caixa", asyn
   await settled(page);
   await expect(page.locator("main")).toContainText(`Começa em ${br(day(10))}`);
   await evidence(page, "contratos");
+  await page.goto("/empresas");
+  const row = page.locator("main").getByRole("row").filter({ hasText: data.client.name });
+  await expect(row).toContainText(br(day(335)));
+  await evidence(page, "empresas");
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("link", { name: "Importar contrato em PDF" }).first()).toBeInViewport();
+  await accessible(page);
+  await evidence(page, "empresas-celular");
+  await page.setViewportSize({ width: 1440, height: 900 });
   expect((await contractOf(later)).validity).toBe("starts_later");
   expect((await agreements()).map((a) => a.contractId)).toEqual([contractId]);
 });

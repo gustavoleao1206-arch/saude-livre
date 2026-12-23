@@ -158,6 +158,46 @@ test("do PDF ao contrato: conferir com o trecho marcado, resolver as dúvidas e 
   await expect(page.getByText(/já foi importado no contrato nº/)).toBeVisible();
 });
 
+test("no tema escuro, sem falha de acessibilidade, e a importação anda só pelo teclado", async ({ page }) => {
+  test.slow();
+  await page.addInitScript(() => localStorage.setItem("theme", "dark"));
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto("/empresas");
+  await expect(page.locator("html")).toHaveClass(/dark/);
+  await sound(page);
+  await page.goto("/empresas/contratos");
+  await sound(page);
+  const link = page.locator("main").getByRole("link", { name: "Importar contrato em PDF" }).first();
+  await link.focus();
+  await page.keyboard.press("Enter");
+  await expect(heading(page, "Importar contrato em PDF")).toBeVisible();
+  await sound(page);
+
+  // O botão que abre a escolha do arquivo responde ao teclado.
+  const chooser = page.waitForEvent("filechooser");
+  await page.getByRole("button", { name: "Escolher PDF" }).focus();
+  await page.keyboard.press("Enter");
+  await (await chooser).setFiles(file("contrato.pdf"));
+  await expect(page.getByText(/campos preenchidos/)).toBeVisible();
+  await sound(page);
+  await evidence(page, "conferencia-escuro");
+
+  // De um campo ao próximo sem o mouse, com o trecho do PDF acompanhando.
+  const name = page.getByLabel("Razão social", { exact: true });
+  await name.focus();
+  await expect(page.locator("[data-highlight]").first()).toBeInViewport();
+  await page.keyboard.press("Tab");
+  await expect(name).not.toBeFocused();
+  await page.getByRole("button", { name: "Confirmar cadastro" }).focus();
+  await page.keyboard.press("Enter");
+  const pending = page.getByRole("dialog", { name: "Falta resolver antes de confirmar" });
+  await expect(pending).toBeVisible();
+  expect(await pending.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(pending).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Confirmar cadastro" })).toBeFocused();
+});
+
 test("o que não abre diz o motivo, aceita outro arquivo e guarda o que foi digitado", async ({ page }) => {
   await page.goto("/empresas/importar");
   await page.getByLabel("Arquivos do contrato").setInputFiles(file("corrompido.pdf"));
