@@ -211,7 +211,7 @@ function Conference({
   const { timezone } = useCenterScope();
   const inset = useKeyboardInset();
   const saving = useSaving();
-  const ria = useRia();
+  const ria = useRia(o);
   const [step, setStepTo] = useState(0);
   const [errors, setErrors] = useState<Record<string, string>>({});
 

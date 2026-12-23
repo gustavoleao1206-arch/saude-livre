@@ -4,8 +4,9 @@ import type { TenantTransactionClient } from '../../../core/tenancy/tenant-trans
 
 /**
  * O envio ao DataSUS quando o registro de uma dose é corrigido (ADR-0068). A fila é a mesma e a regra é a do estorno
- * seguido de um novo registro: o que ainda não saiu não sai mais; o que já saiu ganha o pedido de cancelamento; e o
- * registro certo entra na fila uma vez. Nada é transmitido aqui.
+ * seguido de um novo registro: o que ainda não saiu não sai mais; o que já saiu ganha o pedido de cancelamento, que
+ * espera a decisão de uma pessoa; e o registro certo entra na fila uma vez, parado enquanto a RNDS puder ter o anterior.
+ * Nada é transmitido aqui.
  *
  * O dono da fila é o envio ao DataSUS (ADR-0066). Quando a regra do estorno mudar lá, muda aqui também.
  */
@@ -39,11 +40,13 @@ export async function requeueRectified(
       data: { tenantId: input.tenantId, applicationId: input.fromId, unitId: input.unitId, kind: 'cancel' },
     });
   }
-  // O contexto (condição e grupo) é da dose: vai com o número do registro novo, porque a abertura confere os dois.
+  // O contexto (condição e grupo) é da dose: vai com o número do registro novo, porque a abertura confere os dois. Vale o
+  // da retificação oficial, quando houve uma: é a resposta que uma pessoa já corrigiu (a mesma ordem do `ria-assembler`).
   const owner = { tenantId: input.tenantId, patientId: input.patientId };
-  const context = register.context_sealed
+  const sealed = sends.find((o) => o.kind === 'replace')?.context_sealed ?? register.context_sealed;
+  const context = sealed
     ? {
-        ...(JSON.parse(pii.openNote(owner, 'application_note', register.context_sealed)) as Record<string, unknown>),
+        ...(JSON.parse(pii.openNote(owner, 'application_note', sealed)) as Record<string, unknown>),
         applicationId: input.toId,
       }
     : null;

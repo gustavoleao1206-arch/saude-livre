@@ -1,3 +1,4 @@
+import { VaccineApplicationSchema } from '@sl/contracts';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AuditService } from '../../src/core/audit/audit.service.js';
 import { ClockService } from '../../src/core/clock/clock.service.js';
@@ -796,6 +797,50 @@ describe('Envio ao DATASUS: os 10 cenários do pedido (banco de teste, RNDS fals
     expectStatus(await w.decide(nova.id, { decision: 'release' }), 200);
     await w.queue();
     expect(rnds.valid(nova.id)).toHaveLength(1);
+  });
+
+  it('08h. o registro corrigido na Central espera a decisão sobre o anterior e leva a resposta clínica já corrigida', async () => {
+    await pronto();
+    const corrigir = async (a: { id: string; lot: { id: string }; site: string; applied: { at: string } }) => {
+      const res = await w.admin.post(
+        `/applications/${a.id}/rectification`,
+        { lotId: a.lot.id, dose: 'D2', site: a.site, appliedAt: a.applied.at, reason: 'Era a segunda dose (fictício)' },
+        chave(),
+      );
+      expectStatus(res, 201);
+      return VaccineApplicationSchema.parse(res.body).id;
+    };
+
+    // Ainda na fila: só o registro certo sai, uma vez.
+    const naFila = await w.dose();
+    const certa = await corrigir(naFila);
+    expect(await w.queue()).toMatchObject({ confirmed: 1, failed: 0 });
+    expect(await state(naFila.id)).toBe('not_sent');
+    expect([rnds.valid(naFila.id).length, rnds.valid(certa).length]).toEqual([0, 1]);
+
+    // Já aceita e retificada na RNDS: a correção não manda outra dose nem apaga a anterior sozinha.
+    const aceita = await w.dose();
+    await w.queue();
+    const ria = { group: '001801', maternal: '2' };
+    expectStatus(await w.decide(aceita.id, { decision: 'replace', ria }), 200);
+    await w.queue();
+    const antes = rnds.posts();
+    const nova = await corrigir(aceita);
+    await w.advance(60 * MINUTE);
+    await w.queue();
+    expect(rnds.posts()).toBe(antes);
+    expect(await state(aceita.id)).toBe('exclusion_decision');
+    const d = await w.detail(nova, w.admin);
+    expect(d).toMatchObject({ previousApplicationId: aceita.id, item: { state: 'previous_record' } });
+
+    // Excluído o anterior por decisão de uma pessoa, o certo sai com a resposta que a retificação já tinha corrigido.
+    expectStatus(await w.decide(aceita.id, { decision: 'exclude', cause: 'duplicate' }), 200);
+    await w.queue();
+    await w.queue();
+    expect(rnds.valid(aceita.id)).toHaveLength(0);
+    const [doc] = rnds.valid(nova);
+    expect(JSON.stringify(doc!.bundle)).toContain(ria.group);
+    expect(await state(nova)).toBe('homologated');
   });
 
   it('09. sem permissão na unidade, nada aparece; homologação e produção não dividem fila nem resultado', async () => {

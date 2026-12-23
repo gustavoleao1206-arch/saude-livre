@@ -28,6 +28,8 @@ const spy = vi.hoisted(() => ({
   /** Segura a resposta de uma consulta da fila, para ela chegar depois da seguinte. */
   holdQueue: undefined as ((input: C.VaccinationQueueRequest) => Promise<void> | undefined) | undefined,
   elsewhereLimited: false,
+  /** O que a API diz que o envio ao DATASUS precisa perguntar nesta dose (ADR-0066). */
+  ria: undefined as C.ApplicationOptions["ria"],
   beforeApply: undefined as (() => void) | undefined,
 }));
 vi.mock("@/features/applications/queue", async (original) => {
@@ -61,6 +63,10 @@ vi.mock("@/features/applications/center/data", () => ({
         if (spy.failSummary) throw spy.failSummary;
         return api.summary(input);
       },
+      options: async (entitlementId: string, unitId: string) => ({
+        ...(await api.options(entitlementId, unitId)),
+        ria: spy.ria,
+      }),
       suggestForecast: async (input: C.VaccinationForecastSuggestionRequest) => {
         spy.suggest(input);
         return api.suggestForecast(input);
@@ -102,6 +108,7 @@ beforeEach(async () => {
   spy.failSummary = undefined;
   spy.holdQueue = undefined;
   spy.elsewhereLimited = false;
+  spy.ria = undefined;
   spy.beforeApply = undefined;
 });
 
@@ -136,7 +143,7 @@ const indicator = async (name: RegExp) =>
 const tab = (group: string, name: RegExp) =>
   within(screen.getByRole("group", { name: group })).getByRole("button", { name });
 /** Percorre as etapas da conferência aberta até a confirmação, sem confirmar. */
-async function conference(u: ReturnType<typeof user>, panel: HTMLElement) {
+async function conference(u: ReturnType<typeof user>, panel: HTMLElement, record?: () => Promise<void>) {
   const p = within(panel);
   await u.click(await p.findByRole("checkbox", { name: /Confirmei o nome e o nascimento/ }));
   for (const radio of p.getAllByRole("radio", { name: "Não" })) await u.click(radio);
@@ -144,6 +151,7 @@ async function conference(u: ReturnType<typeof user>, panel: HTMLElement) {
   await u.click(await p.findByRole("checkbox", { name: /Conferi no frasco/ }));
   await u.click(p.getByRole("button", { name: "Continuar" }));
   await u.selectOptions(await p.findByLabelText("Local da aplicação"), "left_deltoid");
+  await record?.();
   await u.click(p.getByRole("button", { name: "Continuar" }));
   await u.click(await p.findByRole("checkbox", { name: /A dose já foi administrada/ }));
 }
@@ -597,6 +605,35 @@ describe("a conferência", () => {
     expect(centerStore.records).toHaveLength(2);
     await u.click(within(done).getByRole("button", { name: "Voltar à fila" }));
     await waitFor(async () => expect(await rows()).toHaveLength(2));
+  });
+  it("na BCG, pergunta o contato com hanseníase, e a condição maternal que não se aplica já vem respondida", async () => {
+    const u = user();
+    spy.ria = { leprosyContact: true, maternalNotApplicable: true };
+    open(`/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    const p = within(panel);
+    await conference(u, panel, async () => {
+      expect(p.getByLabelText("Condição maternal na aplicação")).toHaveValue("1");
+      await u.type(p.getByLabelText("Grupo de atendimento do PNI"), "000210");
+      expect(p.getByText(/Sem as três respostas/)).toBeVisible();
+      await u.selectOptions(p.getByLabelText("A pessoa tem contato com hanseníase?"), "nao");
+      expect(p.getByText("Tudo informado. Confira antes de salvar.")).toBeVisible();
+    });
+    await u.click(p.getByRole("button", { name: "Confirmar aplicação" }));
+    await screen.findByRole("dialog", { name: "Aplicação registrada" });
+    expect(spy.apply.mock.calls[0]![0]).toMatchObject({
+      ria: { group: "000210", maternal: "1", leprosyContact: false },
+    });
+  });
+  it("sem a resposta da BCG, a dose é registrada e o envio fica pendente, sem contexto pela metade", async () => {
+    const u = user();
+    spy.ria = { leprosyContact: true, maternalNotApplicable: true };
+    open(`/aplicacoes?entitlementId=${CENTER.anaFirst}`);
+    const panel = await screen.findByRole("dialog", { name: "Ana Exemplo" });
+    await conference(u, panel, () => u.type(within(panel).getByLabelText("Grupo de atendimento do PNI"), "000210"));
+    await u.click(within(panel).getByRole("button", { name: "Confirmar aplicação" }));
+    await screen.findByRole("dialog", { name: "Aplicação registrada" });
+    expect(spy.apply.mock.calls[0]![0]).not.toHaveProperty("ria");
   });
   it("registrada a dose, o “voltar” do navegador traz a fila já sem ela", async () => {
     const u = user();

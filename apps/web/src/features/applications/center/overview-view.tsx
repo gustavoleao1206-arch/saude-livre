@@ -228,5 +228,5 @@ const RELATED: readonly { needs: C.PermissionCode; href: string; label: string }
   { needs: "appointments.read", href: "/agendamentos", label: "Agenda" },
   { needs: "stock.read", href: "/estoque", label: "Estoque" },
   { needs: "sales.read", href: "/pacotes", label: "Pacotes" },
-  { needs: "applications.read", href: OFFICIAL_HREF, label: "Envios ao DataSUS" },
+  { needs: "applications.read", href: OFFICIAL_HREF, label: "Envio ao DATASUS" },
 ];
