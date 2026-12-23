@@ -256,7 +256,8 @@ export function startFakeApi({ port, appOrigin, production }: FakeApiOptions): P
 
   function requireStep(req: IncomingMessage, ...allowed: AuthStatus[]): { token: string; session: FakeSession } {
     const found = current(req);
-    if (!found) throw new Fail("auth.unauthenticated", true);
+    // Como a API real: o token desconhecido é recusado sem mandar apagar o cookie (pode ser o de antes de uma troca).
+    if (!found) throw new Fail("auth.unauthenticated");
     if (suspended.has(found.token)) throw new Fail("auth.tenant_suspended", true);
     const { step } = found.session;
     if (!allowed.includes(step)) throw new Fail(step === "authenticated" ? "access.forbidden" : STEP_PROBLEM[step]);

@@ -17,7 +17,7 @@ _Atualizado em 22/12/2026 pelo Claude._
 - **Desligada por padrão.** `PATIENTS_REDESIGN_UNITS` liga por unidade. Vazia, continuam as telas anteriores, sem perder as escolhas gravadas. Como
   ligar, conferir e voltar: `docs/cadastro-e-termo/ATIVACAO.md`.
 - **Vale também com a chave desligada:** no celular, a barra do total da venda não engole mais o toque no fim da tela.
-- **Integrada na `develop` em 22/12/2026, com o OK do proprietário. Ainda não publicada.** Parecer e oito testes em `.ai/reports/T-0102-review.md`.
+- **No ar desde 22/12/2026, às 21h38** (publicação 149, producao `4b0c6edf`), com o OK e o backup do proprietário. **Ligada só na Serraria** desde as 21h51 (reinício 150), com o OK dele. Ponta Verde só com novo OK. Parecer e oito testes em `.ai/reports/T-0102-review.md`.
 
 ## Financeiro: leitura do documento da conta e dez telas novas (22/12/2026, contratos 0.85.0 e 0.86.0, ADR-0064, T-0101)
 
@@ -33,8 +33,19 @@ _Atualizado em 22/12/2026 pelo Claude._
 - **Três migrações, só de acréscimo:** `20261222120000`, `20261222160000` e `20261222170000`. Nenhuma permissão mudou.
 - **Telas desligadas por padrão.** `FINANCE_REDESIGN_UNITS` liga por unidade (ids separados por vírgulas, ou `*`). Vazia, continua a tela anterior, com os mesmos
   dados. Como publicar, ligar, conferir e voltar: `docs/financeiro/TELA-NOVA.md`.
-- **Integrada na `develop` em 22/12/2026, com o OK do proprietário. Ainda não publicada.** O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
+- **No ar desde 22/12/2026, às 21h38** (publicação 149, producao `4b0c6edf`), com o OK e o backup do proprietário. **Telas ligadas só na Serraria** desde as 21h51 (reinício 150), com o OK dele. A leitura do documento vale nas duas unidades. Ponta Verde só com novo OK. O reconhecimento do texto de fotos (OCR) está pronto e desligado. Parecer e testes em
   `.ai/reports/T-0101-review.md`.
+- **Correção de 22/12 (contratos 0.87.1, sem migração, ainda sem publicar):** a lista não oferece mais "Aprovar" a quem lançou, conferiu ou mudou o
+  valor da conta, nem a quem fez isso em outra parcela dela. Diz "A aprovar por outra pessoa", com a mesma regra da API (`approvalNeedsOther`).
+
+## Publicar o termo do pacote: confirmação sempre à vista (22/12/2026, sem contrato nem migração)
+
+- **Por quê:** o proprietário salvou seis rascunhos em 22/12 e nenhum foi publicado. O aviso dizia só "Rascunho salvo.", e a conferência e o botão de
+  publicar ficavam depois do texto inteiro, com o "Fechar" fora da tela.
+- **O que mudou** (`features/packages/terms.tsx`): na janela "Publicar versão", o texto rola sozinho, e a conferência, o botão e o "Fechar" ficam à
+  vista no computador e no celular. O aviso diz que o rascunho ainda não vale, e a faixa da página aponta a versão a publicar.
+- **O que não mudou:** quem publica, a conferência obrigatória da revisão jurídica e o texto, que não muda depois de publicado.
+- **Ainda sem publicar no site.**
 
 ## Botão "Buscar endereço" ao lado do CEP (22/12/2026, sem contrato nem migração)
 
