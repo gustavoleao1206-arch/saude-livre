@@ -3,6 +3,7 @@
 // identificadores são inventados. As regras de verdade têm teste na API, em `apps/api/test/applications/rnds-*`.
 import * as C from "@sl/contracts";
 import type { OfficialRecordsData } from "@/features/official-records/data";
+import { getMockSession } from "@/mocks/session";
 import { fail, parse } from "@/mocks/supplies/store";
 
 const HOUR = 3_600_000;
@@ -242,9 +243,9 @@ const SEEDS: Seed[] = [
   },
 ];
 
-function seedRow(session: C.SessionContext, s: Seed, i: number): Row {
+function seedRow(units: C.SessionContext["units"], s: Seed, i: number): Row {
   const base = now().getTime();
-  const unit = session.units[s.unit ?? 0]!;
+  const unit = units[s.unit ?? 0]!;
   const vaccine = VACCINES[s.vaccine]!;
   const vaccinator = PEOPLE[s.who ?? 0]!;
   const applied = base - s.ago * HOUR;
@@ -344,9 +345,9 @@ function seedRow(session: C.SessionContext, s: Seed, i: number): Row {
   };
 }
 
-function seedSettings(session: C.SessionContext): C.OfficialRecordUnitSettings[] {
+function seedSettings(units: C.SessionContext["units"]): C.OfficialRecordUnitSettings[] {
   const base = now().getTime();
-  return session.units.slice(0, 2).map((unit, i) => {
+  return units.slice(0, 2).map((unit, i) => {
     const ready = i === 0;
     const check = (
       key: C.OfficialRecordCheck["key"],
@@ -396,9 +397,11 @@ function seedSettings(session: C.SessionContext): C.OfficialRecordUnitSettings[]
 function store(session: C.SessionContext): Store {
   const found = stores.get(session.tenant.id);
   if (found) return found;
+  // As unidades da rede, e não as de quem abre primeiro: os dados são os mesmos para todos os perfis.
+  const { units } = getMockSession("admin");
   const created: Store = {
-    rows: SEEDS.map((s, i) => seedRow(session, s, i)),
-    settings: seedSettings(session),
+    rows: SEEDS.map((s, i) => seedRow(units, s, i)),
+    settings: seedSettings(units),
     environment: "homologation",
     provider: "fhir",
     revision: 1,
