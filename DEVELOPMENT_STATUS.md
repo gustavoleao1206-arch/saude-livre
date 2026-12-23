@@ -5,15 +5,15 @@ _Atualizado em 23/12/2026 pelo Claude._
 ## Três módulos juntos na `develop`, desligados (23/12/2026, contratos 0.90.0)
 
 - **O que entrou:** Envio ao DATASUS (T-0103), Empresas e contratos (T-0104) e Central de Vacinação (T-0105), nesta ordem, com o OK do proprietário de 23/12/2026.
-  Publicar e ligar cada um são outros OKs. A publicação leva três migrações e exige o backup.
+  Publicar e ligar cada um são outros OKs. A publicação leva quatro migrações e exige o backup.
 - **Ligação entre a Central e o DATASUS:** a conferência pergunta o contato com hanseníase na BCG. A dose corrigida depois de aceita pela RNDS espera a decisão de uma
   pessoa sobre o registro anterior, e nunca sai em dobro (cenário 08h de `rnds-scenarios.e2e.test.ts`).
 - **Falta antes de ligar o envio:** usar a substituição oficial (`replace`) quando a Central corrige lote, data ou dose de um registro já aceito. Hoje o caminho é
   decidir na tela do envio entre excluir e manter o anterior.
 - **Dois pontos pequenos, também antes de ligar o envio:** a dose corrigida enquanto o envio está no ar, e recusada pela RNDS, continua na lista como "Espera o registro
   anterior"; e a dose anterior ao início do envio, quando corrigida, é marcada uma a uma, porque o "marcar em lote" a pula.
-- **Atualização simulada:** num banco na versão 9359829a (a que está no ar), com 194 tabelas preenchidas e 2.845 linhas fictícias, as três migrações entraram em cerca de um
-  segundo e nenhuma linha mudou.
+- **Atualização simulada:** num banco na versão 9359829a (a que está no ar), com 194 tabelas preenchidas e 2.845 linhas fictícias, as quatro migrações entraram em poucos
+  segundos e nenhuma linha mudou.
 - **CI:** os testes da API correm em duas metades, e o E2E com a API real tem job próprio. Nenhuma verificação mudou.
 
 ## Central de Vacinação no lugar da tela Aplicações (23/12/2026, contratos 0.90.0, ADR-0068, T-0105)

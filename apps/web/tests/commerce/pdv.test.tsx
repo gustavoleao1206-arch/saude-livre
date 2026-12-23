@@ -338,7 +338,7 @@ describe("T03 e T07 · recebimento com resposta incerta", () => {
     await mount();
     send();
     const box = await screen.findByRole("region", { name: "Pagamento em conferência" });
-    expect(box).toHaveFocus();
+    await waitFor(() => expect(box).toHaveFocus());
     calls.pay.mockRejectedValueOnce(new ProblemError(problemFromCode("sale.payment_exceeds_balance")));
     fireEvent.click(await within(box).findByRole("button", { name: "Repetir o mesmo registro" }, { timeout: 4000 }));
     expect(await within(box).findByRole("alert")).toHaveTextContent(/O registro não foi aceito/);
